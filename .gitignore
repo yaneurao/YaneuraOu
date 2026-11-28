@@ -30,6 +30,8 @@ embedded_nnue.cpp
 __pycache__/
 
 # Generated architecture headers (nnue_arch_gen.py)
+/source/nnue/architectures/*_[0-9]*x[0-9]*_[0-9]*_[0-9]*.h
+/source/nnue/architectures/*_[0-9]*X[0-9]*_[0-9]*_[0-9]*.h
 /source/nnue/architectures/SFNN_*_[0-9]*_[0-9]*_[0-9]*.h
 /source/nnue/architectures/halfkp_512x2-16-32.h
 /source/nnue/architectures/halfkp_1024x2-8-32.h
