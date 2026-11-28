@@ -17,6 +17,23 @@ namespace YaneuraOu::Eval::NNUE::Features {
 	template <Side AssociatedKing>
 	class HalfKA_hm1 {
 	public:
+        // Finny更新用に盤面・手駒から特徴量番号を直接求める。
+        struct IndexContext {
+            IndexContext(Square king, Color c) : perspective(c), mirror(king >= SQ_61),
+              kingOffset(IndexType(fe_end2) * IndexType(mirror ? Mir(king) : king)) {}
+            IndexType board(Piece pc, Square sq) const {
+                const Square oriented = perspective == BLACK ? sq : Inv(sq);
+                return kingOffset + kpp_board_index[pc].from[perspective] + IndexType(mirror ? Mir(oriented) : oriented);
+            }
+            IndexType hand(Color c, PieceType pt, int slot) const {
+                return kingOffset + kpp_hand_index[c][pt].from[perspective] + slot;
+            }
+            IndexType zero() const { return kingOffset; }
+            Color perspective;
+            bool mirror;
+            IndexType kingOffset;
+        };
+
 		// 特徴量名
 		static constexpr const char* kName =
 			(AssociatedKing == Side::kFriend) ? "HalfKA_hm1(Friend)" : "HalfKA_hm(Enemy)";

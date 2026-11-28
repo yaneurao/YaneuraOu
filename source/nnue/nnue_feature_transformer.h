@@ -25,6 +25,8 @@
 #if defined(USE_FINNY_TABLES) || (defined(USE_LAZY_EVALUATE) && USE_LAZY_EVALUATE > 1)
 #include "features/half_ka_hm2.h"
 #include "features/half_ka2.h"
+#include "features/half_ka1.h"
+#include "features/half_ka_hm1.h"
 #include "features/half_kp_vm.h"
 #include "features/half_kp.h"
 #include "features/k.h"
@@ -982,9 +984,8 @@ class FeatureTransformer {
 #if defined(USE_AVX2) && !defined(USE_AVX512) && defined(USE_FINNY_RESET)
         // 同数なら対応する要素を引き足しすれば、並びが違っても累積値は一致する。
         // 相殺できる列を探すコストを省き、差分が多い場合は呼び出し側で全計算する。
-        // 幅256の４特徴量では、列の再読込より多重集合の探索を省く効果が大きい。
-        // K+A2 FT1536では逆に遅くなるため、測定済みの構成だけに限定する。
-        if constexpr (HalfDimensions == 256 && (kUseKP || kUseHalfKA1 || kUseHalfKAHm1 || kUseHalfKPE9)) {
+        // HalfKPE9は利き数も特徴量に含むため、盤面だけの直接更新を使えない。
+        if constexpr (kUseHalfKPE9) {
             if (old_active.size() == new_active.size()) {
                 for (usize i = 0; i < old_active.size(); ++i) {
                     if (old_active[i] != new_active[i]) {
@@ -1212,7 +1213,9 @@ class FeatureTransformer {
         using DirectFeature = std::conditional_t<kUseKP, Features::K,
           std::conditional_t<kUseHalfKP, Features::HalfKP<Features::Side::kFriend>,
           std::conditional_t<kUseHalfKPvm, Features::HalfKP_vm<Features::Side::kFriend>,
-          std::conditional_t<kUseHalfKAHm2, Features::HalfKA_hm2<Features::Side::kFriend>, Features::HalfKA2<Features::Side::kFriend>>>>>;
+          std::conditional_t<kUseHalfKA1, Features::HalfKA1<Features::Side::kFriend>,
+          std::conditional_t<kUseHalfKAHm1, Features::HalfKA_hm1<Features::Side::kFriend>,
+          std::conditional_t<kUseHalfKAHm2, Features::HalfKA_hm2<Features::Side::kFriend>, Features::HalfKA2<Features::Side::kFriend>>>>>>>;
         using DirectContext = std::conditional_t<kUseKA2, Features::K::IndexContextA2, typename DirectFeature::IndexContext>;
         const DirectContext indices(king, perspective);
         constexpr bool excludesKings = kUseHalfKP || kUseHalfKPvm;
@@ -1429,8 +1432,10 @@ class FeatureTransformer {
                     if (!reset[c])
                         std::conditional_t<kUseHalfKP, Features::HalfKP<Features::Side::kFriend>,
                           std::conditional_t<kUseHalfKPvm, Features::HalfKP_vm<Features::Side::kFriend>,
+                          std::conditional_t<kUseHalfKA1, Features::HalfKA1<Features::Side::kFriend>,
+                          std::conditional_t<kUseHalfKAHm1, Features::HalfKA_hm1<Features::Side::kFriend>,
                           std::conditional_t<kUseHalfKAHm2, Features::HalfKA_hm2<Features::Side::kFriend>,
-                          Features::HalfKA2<Features::Side::kFriend>>>>::append_changed_indices(
+                          Features::HalfKA2<Features::Side::kFriend>>>>>>::append_changed_indices(
                           pos, c, &removed_indices[c], &added_indices[c], state->dirtyPiece);
                 }
             } else

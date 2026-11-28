@@ -41,19 +41,7 @@ class AccumulatorCaches {
 #if defined(USE_AVX512) || defined(USE_AVX2) || defined(USE_SSE2) || defined(USE_NEON)
     static constexpr bool kUseDirectFinny = kUseHalfKAHm2 || kUseHalfKA2 || kUseHalfKPvm || kUseHalfKP
 #if defined(USE_FINNY_RESET) && (defined(USE_AVX2) || defined(USE_AVX512))
-#if defined(EVAL_NNUE) && defined(USE_AVX512)
-      // 512幅では盤面からの直接更新が有効。より広い幅は従来経路を維持する。
-      || (kUseKP && kTransformedFeatureDimensions == 512)
-#elif defined(EVAL_NNUE) && defined(USE_AVX2)
-      // 評価済みのK+Pの幅だけを対象にする。
-      || (kUseKP && (kTransformedFeatureDimensions == 256
-                     || kTransformedFeatureDimensions == 512
-                     || kTransformedFeatureDimensions == 1024
-                     || kTransformedFeatureDimensions == 1536
-                     || kTransformedFeatureDimensions == 2048))
-#elif defined(EVAL_SFNN)
-      || (kUseKA2 && kTransformedFeatureDimensions == 1536)
-#endif
+      || kUseKP || kUseKA2 || kUseHalfKA1 || kUseHalfKAHm1
 #endif
       ;
 #else
