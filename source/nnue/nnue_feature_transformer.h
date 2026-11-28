@@ -192,6 +192,9 @@ class FeatureTransformer {
 		}
 #if defined(USE_LAZY_EVALUATE) && USE_LAZY_EVALUATE > 1
         if constexpr (kUseGenericMultiPly) {
+            if constexpr (kUseKA2)
+                if (update_forward_chain(pos, state, refreshTable))
+                    return true;
 #if defined(NNUE_FT_PACKED8)
             if (sparse8_enabled_) return update_generic_from_computed_ancestor<true>(pos, state);
 #endif
@@ -208,6 +211,34 @@ class FeatureTransformer {
     }
 
 #if defined(USE_LAZY_EVALUATE) && USE_LAZY_EVALUATE > 1
+    // Reuse intermediate accumulators when other branches reach them, as in Stockfish.
+    // 途中局面の累積値も作り、他の枝で再利用する。Stockfishと同じ考え方。
+    bool update_forward_chain(const Position& pos, AccumulatorState* state,
+                              AccumulatorCaches& refreshTable) const {
+        AccumulatorState* frames[USE_LAZY_EVALUATE];
+        int count = 0;
+        auto* current = state;
+        while (current && !accumulator_of(current).computed_accumulation
+               && count < USE_LAZY_EVALUATE) {
+            // 玉基準の特徴量では玉の移動で座標系が変わるため、この経路を使わない。
+            // K+PとK+A2は玉を基準にしないので、玉の移動も差分更新できる。
+            if (!current->previous || (!(kUseKP || kUseKA2) && current->dirtyPiece.king_moved()))
+                return false;
+            frames[count++] = current;
+            current = current->previous;
+        }
+        if (!current || !accumulator_of(current).computed_accumulation) return false;
+        while (count) {
+            auto* frame = frames[--count];
+#if defined(NNUE_FT_PACKED8)
+            if (sparse8_enabled_) update_accumulator<true>(pos, frame, refreshTable);
+            else
+#endif
+                update_accumulator<false>(pos, frame, refreshTable);
+        }
+        return true;
+    }
+
     // 対応する特徴量は、計算済み祖先までの変更をまとめて反映する。
     // 玉基準の特徴量では玉の移動で座標系が変わるため、その場合は通常経路に戻る。
     template<bool Packed>
