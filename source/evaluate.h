@@ -6,17 +6,20 @@
 
 #include "types.h"
 
+#if !STOCKFISH
 // -------------------------------------
 //             評価関数
 // -------------------------------------
+#endif
 
 namespace YaneuraOu {
 
+#if !STOCKFISH
 class OptionsMap;
+#endif
 class Position;
 #if !STOCKFISH
 class ThreadPool;
-#endif
 template<typename T> class LazyNumaReplicatedSystemWide;
 
 #if defined(USE_BONA_PIECE)
@@ -24,6 +27,7 @@ template<typename T> class LazyNumaReplicatedSystemWide;
 namespace Eval { enum BonaPiece : i32; }
 ENABLE_FULL_OPERATORS_ON(Eval::BonaPiece)
 #endif
+#endif // !STOCKFISH
 
 namespace Eval {
 
@@ -69,7 +73,6 @@ class AccumulatorCaches;
 class AccumulatorStack;
 struct Dirties;
 }
-#endif
 #endif
 
 #if !defined(EVAL_SFNN) && !defined(EVAL_NNUE) && !defined(EVAL_KPPT) && !defined(EVAL_KPP_KKPT)
@@ -369,6 +372,7 @@ struct Dirties;
         }
     };
 #endif // defined(USE_BONA_PIECE)
+#endif // STOCKFISH
 
 
 
