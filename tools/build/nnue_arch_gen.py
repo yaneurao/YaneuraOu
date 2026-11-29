@@ -73,7 +73,7 @@ if len(arches) <= 3 :
     print("Error! : architecture name must be like halfkp_256x2-32-32 or kp_256x2-32-32 halfkpvm_256x2_32_32")
     raise SystemExit(1)
 
-# 📝 SFNN_halfkahm2_1536-15-32-k3k3のように指定されていれば、SFNNのheaderを生成する。
+# 📝 SFNN_halfkahm2_1536_15_32_k3k3のように指定されていれば、SFNNのheaderを生成する。
 #     SFNN_ka2_3072_7_64_c1024_s256x8_k3k3 のように、cN_sMxG を置くと
 #     fc_0を common N + shard M x G に分割する。
 #     SFNN_halfka2_1024_7_64 のようにsuffixを省略すると、単一LayerStackになる。
@@ -119,7 +119,7 @@ def parse_sfnn_layer_stack_spec(layer_stack_spec):
 if arches[0].startswith("SFNN"):
     SFNN = True
     if len(arches) < 5:
-        print("Error! : SFNN architecture name must be like SFNN_halfka2_1024_7_64, SFNN_halfkahm2_1536-15-32-k3k3, or SFNN_ka2_3072_7_64_c1024_s256x8_k3k3")
+        print("Error! : SFNN architecture name must be like SFNN_halfka2_1024_7_64, SFNN_halfkahm2_1536_15_32_k3k3, or SFNN_ka2_3072_7_64_c1024_s256x8_k3k3")
         raise SystemExit(1)
 
     layer_stack_start = 5
@@ -230,13 +230,13 @@ header += raw_features
 
 # レイヤ情報
 # 例えば、"256x2_32_32" ならば ["256x2","32","32"]のように分解される。
-#   (SFNNで) "1536-15-32-k3k3" なら ["1536","15","32","9"]のように分解される。(はず)
+#   (SFNNで) "1536_15_32_k3k3" なら ["1536","15","32","9"]になる。
 layers = arches[1:]
 layers[0] = layers[0].lower()
 
 if SFNN:
     if len(layers) != 4:
-        print(f"Error : layers must be like 1536-15-32-k3k3 , layers = {layers}.")
+        print(f"Error : layers must be like 1536_15_32_k3k3 , layers = {layers}.")
         raise SystemExit(1)
 
     hidden1_dims = int(layers[1])
