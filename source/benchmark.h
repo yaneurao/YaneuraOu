@@ -7,7 +7,8 @@
 
 namespace YaneuraOu::Benchmark {
 
-// ベンチマーク用のUSIコマンド列を返す。
+// ベンチマーク実行用のコマンド列を返す。
+// USIコマンドのほか、探索初期化用に内部で解釈する"ucinewgame"を含む。
 // 第1引数は現在のSFEN、第2引数はbenchに続く引数の入力ストリーム。
 std::vector<std::string> setup_bench(const std::string&, std::istream&);
 
