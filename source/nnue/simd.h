@@ -173,6 +173,29 @@ using vec_i8_t = u64;
 #define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
 #define vec_nnz(a) _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
 #endif
+
+#ifdef __i386__
+inline __m128i _mm_cvtsi64_si128(i64 val) {
+    return _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&val));
+}
+#endif
+
+#ifdef USE_SSE41
+    #ifdef __wasm__
+        #define vec_convert_8_16(a) wasm_i16x8_load8x8(reinterpret_cast<const void*>(&a))
+    #else
+        #define vec_convert_8_16(a) _mm_cvtepi8_epi16(_mm_cvtsi64_si128(static_cast<i64>(a)))
+    #endif
+#else
+// Credit: Yoshie2000
+// SSE2では符号ビットを展開して8bit整数を16bitへ拡張する。
+inline __m128i vec_convert_8_16(u64 x) {
+    __m128i v8   = _mm_cvtsi64_si128(static_cast<i64>(x));
+    __m128i sign = _mm_cmpgt_epi8(_mm_setzero_si128(), v8);
+    return _mm_unpacklo_epi8(v8, sign);
+}
+#endif
+
 #if STOCKFISH
 #define NumRegistersSIMD (Is64Bit ? 12 : 6)
 #else
