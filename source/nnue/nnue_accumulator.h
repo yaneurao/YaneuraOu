@@ -176,6 +176,60 @@ class AccumulatorCaches {
 };
 #endif
 
+#if STOCKFISH
+struct AccumulatorState: public Accumulator, Dirties {
+    PSQFeatureSet::BlockState blockBefore;
+};
+
+class AccumulatorStack {
+   public:
+    static constexpr usize MaxSize = MAX_PLY + 1;
+
+    [[nodiscard]] const AccumulatorState& latest() const noexcept;
+
+    void     reset() noexcept;
+    Dirties& push(const Position& pos) noexcept;
+    void     pop() noexcept;
+
+    void evaluate(const Position&           pos,
+                  const FeatureTransformer& featureTransformer,
+                  // Silence spurious warning on GCC 10
+                  // GCC 10での不要な警告を抑制する。
+                  [[maybe_unused]] AccumulatorCaches& cache) noexcept;
+
+   private:
+    [[nodiscard]] AccumulatorState& mut_latest() noexcept;
+
+    void evaluate_side(Color                     perspective,
+                       const Position&           pos,
+                       const FeatureTransformer& featureTransformer,
+                       // Silence spurious warning on GCC 10
+                       // GCC 10での不要な警告を抑制する。
+                       [[maybe_unused]] AccumulatorCaches& cache,
+                       usize                               last_usable_accum) noexcept;
+
+    [[nodiscard]] usize find_last_usable_accumulator(Color           perspective,
+                                                     const Position& pos) const noexcept;
+
+    void forward_update_incremental(Color                     perspective,
+                                    const Position&           pos,
+                                    const FeatureTransformer& featureTransformer,
+                                    const usize               begin) noexcept;
+
+    void backward_update_incremental(Color                     perspective,
+                                     const Position&           pos,
+                                     const FeatureTransformer& featureTransformer,
+                                     const usize               end) noexcept;
+
+    void forward_update_incremental_both(const Position&           pos,
+                                         const FeatureTransformer& featureTransformer,
+                                         usize                     white_begin,
+                                         usize                     black_begin) noexcept;
+
+    std::array<AccumulatorState, MaxSize> accumulators;
+    usize                                 size = 1;
+};
+#else
 // 入力特徴量をアフィン変換した結果を保持するクラス
 // SFNN・従来NNUEとも、手番に依存しないFT累積値だけを保持する。
 // AVX-512命令を使用する場合に64bytesのアライメントが要求される。
@@ -252,6 +306,7 @@ class AccumulatorStack {
     std::array<AccumulatorState, MaxSize> accumulators;
     usize size = 1;
 };
+#endif
 
 
 } // namespace YaneuraOu::Eval::NNUE
