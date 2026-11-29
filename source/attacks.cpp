@@ -1,6 +1,8 @@
 ﻿#include "attacks.h"
 
+#if !STOCKFISH
 #include <array>
+#endif
 
 #include "misc.h"
 
