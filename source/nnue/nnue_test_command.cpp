@@ -7,6 +7,7 @@
 #include "nnue_test_command.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -25,10 +26,42 @@
 #include "../types.h"
 #include "network.h"
 #include "nnue_accumulator.h"
+#include "nnz_helper.h"
 
 namespace YaneuraOu::Eval::NNUE {
 
 namespace {
+
+#if defined(USE_SSSE3) || USE_NEON >= 8
+// Compare sparse indices with a scalar scan, including incomplete SIMD groups.
+// SIMDの端数を含む非ゼロ列挙を、単純な走査結果と照合する。
+template<IndexType Dimensions>
+bool check_nnz() {
+  alignas(64) std::array<i32, Dimensions> input{};
+  std::array<u16, Dimensions> indices{};
+  for (unsigned pattern = 0; pattern < 16; ++pattern) {
+    for (IndexType i = 0; i < Dimensions; ++i)
+      input[i] = ((i * 19 + pattern * 13) % 7 < pattern % 8) ? i32(i + 1) : 0;
+    IndexType count = 0;
+    find_nnz<Dimensions>(input.data(), indices.data(), count);
+    IndexType expected = 0;
+    for (IndexType i = 0; i < Dimensions; ++i)
+      if (input[i] && (expected >= count || indices[expected++] != i))
+        return false;
+    if (count != expected)
+      return false;
+  }
+  return true;
+}
+
+void test_nnz() {
+  const bool ok = check_nnz<1>() && check_nnz<7>() && check_nnz<8>() && check_nnz<9>()
+               && check_nnz<15>() && check_nnz<16>() && check_nnz<17>() && check_nnz<31>()
+               && check_nnz<32>() && check_nnz<33>() && check_nnz<63>() && check_nnz<64>()
+               && check_nnz<65>() && check_nnz<66>() && check_nnz<384>();
+  std::cout << (ok ? "test_nnz passed" : "test_nnz FAILED") << std::endl;
+}
+#endif
 
 // Check the actual int16 accumulator, not only the rounded final score.
 // Exercise both perspectives, promotions, captures, fallback paths and undo.
@@ -403,6 +436,11 @@ void TestCommand(IEngine& engine, std::istream& stream) {
   std::string sub_command;
   stream >> sub_command;
 
+#if defined(USE_SSSE3) || USE_NEON >= 8
+  if (sub_command == "test_nnz") {
+    test_nnz();
+  } else
+#endif
   if (sub_command == "test_features") {
     test_features();
   } else if (sub_command == "test_accumulator") {
@@ -413,6 +451,9 @@ void TestCommand(IEngine& engine, std::istream& stream) {
     print_info(stream);
   } else {
     std::cout << "usage:" << std::endl;
+#if defined(USE_SSSE3) || USE_NEON >= 8
+    std::cout << " test nn test_nnz" << std::endl;
+#endif
     std::cout << " test nn test_features" << std::endl;
     std::cout << " test nn test_accumulator [games=100]" << std::endl;
     std::cout << " test nn info [path/to/" << EvalFileDefaultName << "...]" << std::endl;
