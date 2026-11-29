@@ -1721,8 +1721,8 @@ bool Position::legal_drop(const Square to) const
 	// これが玉の利きと一致しているからこのkingEffect(sq_king)でマスクする必要がない。
 	auto a8_them_movable = Effect8::around8(~pieces(~us), sq_king) & Effect8::board_mask(sq_king);
 
-	// 打った歩での遮断を考える前の段階ですでにすでに歩を打つ側の利きがない升があり、
-	// そこに移動できるのであれば、これは打ち歩ではない。
+	// 打った歩での遮断を考える前の段階で、すでに歩を打つ側の利きがない升があり、
+	// そこに移動できるのであれば、これは打ち歩詰めではない。
 	if (~a8_effet_us & a8_them_movable)
 		return true;
 
