@@ -501,8 +501,10 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
 #endif
 
+#if !STOCKFISH
     // Each worker owns its root history, including repetition metadata.
     // 各Workerは千日手の情報も含め、ルート以前の履歴を自分で所有する。
+#endif
     for (auto&& th : threads)
     {
         th->run_custom_job([&]() {
