@@ -4,6 +4,8 @@
 #ifndef NNUE_ARCHITECTURE_H_INCLUDED
 #define NNUE_ARCHITECTURE_H_INCLUDED
 
+#include "../config.h"
+
 #include <cstdint>
 #if STOCKFISH
 #include <iosfwd>
@@ -161,8 +163,6 @@ struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
 #if !STOCKFISH
 #include <type_traits>
 #endif
-
-#include "../config.h"
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
