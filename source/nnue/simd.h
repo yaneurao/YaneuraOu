@@ -82,18 +82,18 @@ namespace YaneuraOu::Eval::NNUE::SIMD {
 
 #if defined(USE_AVX512)
 using vec_t = __m512i;
-#define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
 #define vec_load(a) _mm512_load_si512(a)
 #define vec_store(a, b) _mm512_store_si512(a, b)
 #define vec_add_16(a, b) _mm512_add_epi16(a, b)
 #define vec_sub_16(a, b) _mm512_sub_epi16(a, b)
 #define vec_mulhi_16(a, b) _mm512_mulhi_epi16(a, b)
+#define vec_zero() _mm512_setzero_si512()
 #define vec_set_16(a) _mm512_set1_epi16(a)
 #define vec_max_16(a, b) _mm512_max_epi16(a, b)
 #define vec_min_16(a, b) _mm512_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm512_slli_epi16(a, b)
 #define vec_packus_16(a, b) _mm512_packus_epi16(a, b)
-#define vec_zero() _mm512_setzero_si512()
+#define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
 #if defined(NNUE_FT_REGS)
 static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in [1, 24]");
 #define NumRegistersSIMD NNUE_FT_REGS
@@ -107,22 +107,22 @@ static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in 
 #elif defined(USE_AVX2)
 // Stockfishの12とは異なり、既存の16レジスタ設定を維持する。
 using vec_t = __m256i;
-#if defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
-#define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
-#else
-#define vec_nnz(a) _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
-#endif
 #define vec_load(a) _mm256_load_si256(a)
 #define vec_store(a, b) _mm256_store_si256(a, b)
 #define vec_add_16(a, b) _mm256_add_epi16(a, b)
 #define vec_sub_16(a, b) _mm256_sub_epi16(a, b)
 #define vec_mulhi_16(a, b) _mm256_mulhi_epi16(a, b)
+#define vec_zero() _mm256_setzero_si256()
 #define vec_set_16(a) _mm256_set1_epi16(a)
 #define vec_max_16(a, b) _mm256_max_epi16(a, b)
 #define vec_min_16(a, b) _mm256_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm256_slli_epi16(a, b)
 #define vec_packus_16(a, b) _mm256_packus_epi16(a, b)
-#define vec_zero() _mm256_setzero_si256()
+#if defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
+#define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
+#else
+#define vec_nnz(a) _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+#endif
 #define NumRegistersSIMD 16
 #define MaxChunkSize 32
 
@@ -137,12 +137,12 @@ using vec_t = __m128i;
 #define vec_add_16(a, b) _mm_add_epi16(a, b)
 #define vec_sub_16(a, b) _mm_sub_epi16(a, b)
 #define vec_mulhi_16(a, b) _mm_mulhi_epi16(a, b)
+#define vec_zero() _mm_setzero_si128()
 #define vec_set_16(a) _mm_set1_epi16(a)
 #define vec_max_16(a, b) _mm_max_epi16(a, b)
 #define vec_min_16(a, b) _mm_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm_slli_epi16(a, b)
 #define vec_packus_16(a, b) _mm_packus_epi16(a, b)
-#define vec_zero() _mm_setzero_si128()
 #define NumRegistersSIMD (Is64Bit ? 16 : 8)
 #define MaxChunkSize 16
 
