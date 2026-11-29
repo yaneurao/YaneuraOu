@@ -1909,7 +1909,7 @@ namespace BookTools
 		// moves以降は1手ずつ進める
 		while (token != "")
 		{
-			// 非合法手ならUSI::to_moveはMOVE_NONEを返すはず…。
+			// 非合法手ならUSIEngine::to_move()はMove::none()を返す。
 			Move move = USIEngine::to_move(pos, token);
 			if (move == Move::none())
 				break;

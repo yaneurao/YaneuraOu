@@ -737,7 +737,7 @@ class Move;
 class Move16;
 
 // USI形式の文字列にする。
-// USI::move(Move m)と同等。互換性のために残されている。
+// USIEngine::move()と同等。互換性のために残されている。
 std::string to_usi_string(Move m);
 std::string to_usi_string(Move16 m);
 

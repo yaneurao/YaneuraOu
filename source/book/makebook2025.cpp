@@ -939,10 +939,9 @@ namespace MakeBook2025
 
 				Parser::LineScanner scanner(line);
 				auto move_str   = scanner.get_text();
-				auto ponder_str = scanner.get_text(); // 使わないがskipはしないといけない。
+				scanner.get_text(); // ponderは使わないが読み飛ばす。
 				auto value      = (s16)std::clamp((int)scanner.get_number(0), BOOK_VALUE_MIN, BOOK_VALUE_MAX);
 				Move16 move16 = (move_str == "none" || move_str == "None" || move_str == "resign") ? Move16::none() : USIEngine::to_move16(move_str);
-				//Move16 ponder = (ponder_str == "none" || ponder_str == "None" || ponder_str == "resign") ? Move16::none() : USI::to_move16(ponder_str);
 
 				// 先手の局面として登録しないといけないので後手番であるなら指し手もflipする。
 				// posは上でblack_sfenが設定されているので先手番になるようにflipされている。
