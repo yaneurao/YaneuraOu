@@ -717,6 +717,13 @@ protected:
 #endif
 };
 
+#if STOCKFISH || defined(YANEURAOU_ENGINE)
+// ContinuationHistoryに対するbonusの係数
+struct ConthistBonus {
+    int index;
+    int weight;
+};
+#endif
 
 } // namespace Search
 } // namespace YaneuraOu

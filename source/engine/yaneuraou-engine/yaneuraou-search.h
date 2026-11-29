@@ -582,12 +582,6 @@ class YaneuraOuWorker: public Worker {
 	friend class SearchManager;
 };
 
-// ContinuationHistoryに対するbonusの係数
-struct ConthistBonus {
-    int index;
-    int weight;
-};
-
 } // namespace Search
 
 } // namespace YaneuraOu
