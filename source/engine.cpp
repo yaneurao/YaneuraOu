@@ -43,6 +43,10 @@
 
 namespace YaneuraOu {
 
+#if STOCKFISH
+namespace NN = Eval::NNUE;
+#endif
+
 int MaxThreads = std::max(1024, 4 * int(get_hardware_concurrency()));
 
 // The default configuration will attempt to group L3 domains up to 32 threads.
@@ -497,10 +501,56 @@ void Engine::set_ponderhit(bool b) {
 }
 
 // network related
+#if STOCKFISH
+void Engine::verify_network() const {
+    const auto file = path_from_utf8(std::string(options["EvalFile"]));
+    network->verify(onVerifyNetwork, networkFile, file);
 
+    auto statuses = network.get_status_and_errors();
+    for (usize i = 0; i < statuses.size(); ++i)
+    {
+        const auto [status, error] = statuses[i];
+        std::string message        = "Network replica " + std::to_string(i + 1) + ": ";
+        if (status == SystemWideSharedConstantAllocationStatus::NoAllocation)
+            message += "No allocation.";
+        else if (status == SystemWideSharedConstantAllocationStatus::LocalMemory)
+            message += "Local memory.";
+        else if (status == SystemWideSharedConstantAllocationStatus::SharedMemory)
+            message += "Shared memory.";
+        else
+            message += "Unknown status.";
 
+        if (error.has_value())
+            message += " " + *error;
+
+        onVerifyNetwork(message);
+    }
+}
+
+std::unique_ptr<Eval::NNUE::Network> Engine::get_default_network() {
+
+    auto network_ = std::make_unique<NN::Network>();
+
+    network_->load(binaryDirectory, std::filesystem::path{}, networkFile);
+
+    return network_;
+}
+
+void Engine::load_network(const std::filesystem::path& file) {
+    network.modify_and_replicate(
+      [this, &file](NN::Network& network_) { network_.load(binaryDirectory, file, networkFile); });
+    threads.clear();
+    threads.ensure_network_replicated();
+}
+
+void Engine::save_network(const std::optional<std::filesystem::path>& file) {
+    network.modify_and_replicate(
+      [&file, this](NN::Network& network_) { network_.save(networkFile, file); });
+}
+#else
 // やねうら王探索部の評価関数読み込みはYaneuraOuEngine::isready()で行う。
 // 基底Engineのverify_network()とsave_network()は何もしない。
+#endif
 
 
 // utility functions
