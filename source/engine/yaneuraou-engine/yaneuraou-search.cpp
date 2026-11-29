@@ -4007,7 +4007,8 @@ moves_loop:  // When in check, search starts here
 
             //  📍 このmargin値は評価関数の性質に合わせて調整されるべき。
 
-            Value singularBeta  = ttData.value - (59 + 66 * (ss->ttPv && !PvNode)) * depth / 63;
+            Value singularBeta =
+              ttData.value - (947 * depth + 970 * (ss->ttPv && !PvNode) * depth) / 1024;
             Depth singularDepth = newDepth / 2;
 
             // 💡 move(ttMove)の指し手を以下のsearch()での探索から除外。
@@ -4025,11 +4026,11 @@ moves_loop:  // When in check, search starts here
 
             if (value < singularBeta)
             {
-				int corrValAdj   = std::abs(correctionValue) / 198368;
-                int doubleMargin = -2 + 204 * PvNode - 152 * !ttCapture - corrValAdj
-                                 - 1175 * ttMoveHistory / 114178 - (ss->ply > rootDepth) * 38;
-                int tripleMargin = 70 + 279 * PvNode - 188 * !ttCapture + 81 * ss->ttPv - corrValAdj
-                                 - (ss->ply > rootDepth) * 43;
+				int corrValAdj   = std::abs(correctionValue) / 201447;
+                int doubleMargin = -2 + 191 * PvNode - 161 * !ttCapture - corrValAdj
+                                 - 383 * ttMoveHistory / 32768 - (ss->ply > rootDepth) * 37;
+                int tripleMargin = 70 + 267 * PvNode - 198 * !ttCapture + 79 * ss->ttPv - corrValAdj
+                                 - (ss->ply > rootDepth) * 42;
 
                 // 📝 2重延長を制限して探索の組合せ爆発を回避する必要がある。
 
