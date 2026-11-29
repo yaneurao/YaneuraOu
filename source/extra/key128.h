@@ -14,9 +14,9 @@ namespace YaneuraOu {
 #if HASH_KEY_BITS <= 64
 #define SET_HASH(x,p0,p1,p2,p3) { x = (p0); auto dummy_func = [](u64,u64,u64){}; dummy_func(p1,p2,p3); }
 #elif HASH_KEY_BITS <= 128
-#define SET_HASH(x,p0,p1,p2,p3) { Key _K0=(p0); Key _K1=(p1); x.set(_K0, _K1); auto dummy_func = [](u64,u64){}; dummy_func(p2,p3); }
+#define SET_HASH(x,p0,p1,p2,p3) { Key hashWord0=(p0); Key hashWord1=(p1); x.set(hashWord0, hashWord1); auto dummy_func = [](u64,u64){}; dummy_func(p2,p3); }
 #else
-#define SET_HASH(x,p0,p1,p2,p3) { Key _K0=(p0); Key _K1=(p1); Key _K2=(p2); Key _K3=(p3); x.set(_K0, _K1, _K2, _K3); }
+#define SET_HASH(x,p0,p1,p2,p3) { Key hashWord0=(p0); Key hashWord1=(p1); Key hashWord2=(p2); Key hashWord3=(p3); x.set(hashWord0, hashWord1, hashWord2, hashWord3); }
 #endif
 
 // Positionで使うHASH_KEYを64/128/256bitから選ぶための型。TTのキー型Keyは64bit固定。
