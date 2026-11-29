@@ -87,6 +87,8 @@ TARGET_CPU = AVX2
 #TARGET_CPU = ARMV8_DOTPROD
 #TARGET_CPU = GRAVITON2
 #TARGET_CPU = WASM
+# --- RISC-V (64bit, vector extension)
+#TARGET_CPU = RISCV64_RVV
 # -- macOS for Intel
 #TARGET_CPU = APPLEAVX2
 #TARGET_CPU = APPLESSE42
@@ -629,6 +631,9 @@ else ifeq ($(TARGET_CPU),ARMV8)
 else ifeq ($(TARGET_CPU),ARMV8_DOTPROD)
 	# ARMv8 + Int8 dot product. Stockfishのarmv8-dotprod相当。
 	CPPFLAGS += -DIS_64BIT -DUSE_NEON=8 -DUSE_NEON_DOTPROD -march=armv8.2-a+dotprod
+else ifeq ($(TARGET_CPU),RISCV64_RVV)
+	# RISC-V 64bit + RVV 1.0。対応するRISC-V向けコンパイラーを指定する。
+	CPPFLAGS += -DIS_64BIT -DNO_SSE -DUSE_RVV=1 -march=rv64gcv
 else ifeq ($(TARGET_CPU),APPLEAVX2)
 	CPPFLAGS += -DIS_64BIT -DUSE_AVX2 -DUSE_BMI2 -target x86_64-apple-macos11 -mbmi -mbmi2 -mavx2 -mpopcnt
 else ifeq ($(TARGET_CPU),APPLESSE42)
