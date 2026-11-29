@@ -250,6 +250,13 @@ inline unsigned neon_vec_nnz(vec_t a) {
 #define NumRegistersSIMD 16
 #define MaxChunkSize 16
 
+#if !defined(__aarch64__) && !defined(_M_ARM64)
+// Instructions that don't exist on 32-bit ARM
+// 32bit ARMにはない高位側の演算を、既存のNEON命令で補う。
+inline int16x8_t vaddw_high_s8(int16x8_t a, int8x16_t b) { return vaddw_s8(a, vget_high_s8(b)); }
+inline int16x8_t vsubw_high_s8(int16x8_t a, int8x16_t b) { return vsubw_s8(a, vget_high_s8(b)); }
+#endif
+
 #else
 #undef VECTOR
 
