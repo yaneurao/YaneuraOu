@@ -234,10 +234,10 @@ namespace Eval {
 		// -----------------------------------
 
 		// バッファを確保してコピー
-		BonaPiece list_fb[40];
-		BonaPiece list_fw[40];
-		std::memcpy(list_fb, pieces.pieces[BLACK], sizeof(BonaPiece) * 40);
-		std::memcpy(list_fw, pieces.pieces[WHITE], sizeof(BonaPiece) * 40);
+		BonaPiece list_fb[PIECE_NUMBER_NB];
+		BonaPiece list_fw[PIECE_NUMBER_NB];
+		std::memcpy(list_fb, pieces.pieces[BLACK], sizeof(BonaPiece) * PIECE_NUMBER_NB);
+		std::memcpy(list_fw, pieces.pieces[WHITE], sizeof(BonaPiece) * PIECE_NUMBER_NB);
 
 		// ユーザーは、この関数でBonaPiece番号の自由な組み換えを行なうものとする。
 		make_list_function(pos, list_fb, list_fw);
@@ -474,8 +474,8 @@ namespace Eval {
             dp.changed_piece[i] = dirtyPiece.change(i);
             const BonaPiece bp = dp.changed_piece[i].new_piece.fb;
             const auto* list = pieces.pieces[BLACK];
-            dp.slots[i] = int(std::find(list, list + 40, bp) - list);
-            assert(dp.slots[i] < 40);
+            dp.slots[i] = int(std::find(list, list + PIECE_NUMBER_NB, bp) - list);
+            assert(dp.slots[i] < PIECE_NUMBER_NB);
         }
 
 		// 移動させた駒は最大2つある。その数

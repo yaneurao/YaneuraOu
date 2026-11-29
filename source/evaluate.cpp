@@ -221,7 +221,7 @@ void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* piec
         if (perspective == WHITE)
             squares = _mm512_sub_epi32(_mm512_set1_epi32(80), squares);
         const auto indices = _mm512_add_epi32(squares, _mm512_permutex2var_epi32(offset0, pcs, offset1));
-        assert(size + _mm_popcnt_u32(mask) <= 38);
+        assert(size + _mm_popcnt_u32(mask) <= PIECE_NUMBER_KING);
         _mm512_mask_compressstoreu_epi32(pieces + size, mask, indices);
         size += _mm_popcnt_u32(mask);
     }
@@ -235,7 +235,7 @@ void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* piec
     while (occupied) {
         const Square s = occupied.pop_lsb();
         const Piece pc = pos.piece_on(s);
-        assert(size < 38);
+        assert(size < PIECE_NUMBER_KING);
         pieces[size++] = board_bona_piece(pc, s).from[perspective];
     }
 #endif
@@ -247,16 +247,16 @@ void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* piec
             const int count = hand_count(hand, pt);
             const int base = kpp_hand_index[c][pt].from[perspective];
             for (int i = 0; i < count; ++i) {
-                assert(size < 38);
+                assert(size < PIECE_NUMBER_KING);
                 pieces[size++] = BonaPiece(base + i);
             }
         }
     }
     // 駒落ちで不足する非玉の枠は、従来どおり0特徴量として残す。
-    std::fill(pieces + size, pieces + 38, BONA_PIECE_ZERO);
+    std::fill(pieces + size, pieces + PIECE_NUMBER_KING, BONA_PIECE_ZERO);
     for (Color c : {BLACK, WHITE}) {
         const Square s = pos.square<KING>(c);
-        pieces[38 + c] = is_ok(s) ? board_bona_piece(make_piece(c, KING), s).from[perspective]
+        pieces[PIECE_NUMBER_KING + c] = is_ok(s) ? board_bona_piece(make_piece(c, KING), s).from[perspective]
                                  : BONA_PIECE_ZERO;
     }
 }
