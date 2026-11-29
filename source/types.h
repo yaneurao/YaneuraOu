@@ -1134,8 +1134,8 @@ enum RepetitionState
 	REPETITION_WIN,      // 連続王手の千日手による勝ち
 	REPETITION_LOSE,     // 連続王手の千日手による負け
 	REPETITION_DRAW,     // 連続王手ではない普通の千日手
-	REPETITION_SUPERIOR, // 優等局面(盤上の駒が同じで手駒が相手より優れている)
-	REPETITION_INFERIOR, // 劣等局面(盤上の駒が同じで手駒が相手より優れている)
+	REPETITION_SUPERIOR, // 同じ盤面・手番の過去局面に比べ、手番側の手駒が優れている。
+	REPETITION_INFERIOR, // 同じ盤面・手番の過去局面に比べ、手番側の手駒が劣っている。
 	REPETITION_NB,
 };
 
