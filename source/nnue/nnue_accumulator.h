@@ -157,8 +157,8 @@ class AccumulatorStack {
     static constexpr usize MaxSize = MAX_PLY + 1;
 
     AccumulatorStack() noexcept { reset(); }
-    const AccumulatorState& latest() const noexcept { return accumulators[size - 1]; }
-    AccumulatorState& latest() noexcept { return accumulators[size - 1]; }
+    [[nodiscard]] const AccumulatorState& latest() const noexcept { return accumulators[size - 1]; }
+    [[nodiscard]] AccumulatorState& latest() noexcept { return accumulators[size - 1]; }
 
     void reset() noexcept {
         // 探索の初回evaluate()では局面の差分更新ができないので、
