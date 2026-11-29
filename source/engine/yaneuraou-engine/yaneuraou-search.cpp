@@ -2682,7 +2682,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     ss->moveCount      = 0;
     bestValue          = -VALUE_INFINITE;
 #if STOCKFISH
-    maxValue           =  VALUE_INFINITE;
+    maxValue      = VALUE_INFINITE;
     // 📝 将棋ではtable probe使っていないのでmaxValueは関係ない。
 #else
     // やねうら王探索で追加した思考エンジンオプション
@@ -6028,8 +6028,7 @@ void syzygy_extend_pv(const OptionsMap&         options,
         RootMoves legalMoves;
         for (const auto& m : MoveList<ALL>(pos))
         {
-            auto&     rm = legalMoves.emplace_back(m);
-
+            auto& rm = legalMoves.emplace_back(m);
             pos.do_move(m);
             // Give a score of each move to break DTZ ties restricting opponent
             // mobility, but not giving the opponent a capture.
