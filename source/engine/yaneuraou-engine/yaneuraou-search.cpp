@@ -4130,13 +4130,13 @@ moves_loop:  // When in check, search starts here
 
 #if STOCKFISH
         if (ss->ttPv)
-            r -= 3023 + PvNode * 1004 + (is_valid(ttData.value) && ttData.value > alpha) * 885
-               + (ttData.depth >= depth) * (816 + cutNode * 940);
+            r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
+               + (ttData.depth >= depth) * (834 + cutNode * 933);
 #else
 
 		if (ss->ttPv)
-            r -= 3023 + PvNode * 1004 + (ttData.value > alpha) * 885
-               + (ttData.depth >= depth) * (816 + cutNode * 940);
+            r -= 3188 + PvNode * 986 + (ttData.value > alpha) * 889
+               + (ttData.depth >= depth) * (834 + cutNode * 933);
 
 #endif
 
@@ -4145,10 +4145,10 @@ moves_loop:  // When in check, search starts here
 
         // Base reduction offset to compensate for other tweaks
         // 他の調整を補償する、削減量の基準オフセット。
-        r += 697;
+        r += 696;
 
-        r -= moveCount * 65;
-        r -= std::abs(correctionValue) / 26310;
+        r -= moveCount * 70;
+        r -= std::abs(correctionValue) / 25622;
 
         // Increase reduction for cut nodes
         // カットノードのreductionを増やす
@@ -4162,39 +4162,39 @@ moves_loop:  // When in check, search starts here
 		*/
 
         if (cutNode)
-            r += 4026 + 933 * !ttData.move;
+            r += 4267 + 1031 * !ttData.move;
 
         // Increase reduction if ttMove is a capture
         // ttMove が捕獲する指し手なら、reductionを増やす
 
         if (ttCapture)
-            r += 1079;
+            r += 1057;
 
         // Increase reduction if next ply has a lot of fail high
         // 次の手でfail highが多い場合、reductionを増やす
 
         if ((ss + 1)->cutoffCnt > 1)
-            r += 264 + 1095 * ((ss + 1)->cutoffCnt > 2) + 1138 * allNode;
+            r += 257 + 1061 * ((ss + 1)->cutoffCnt > 2) + 1154 * allNode;
 
         // For first picked move (ttMove) reduce reduction
         // 最初に選ばれた指し手（ttMove）ではreductionを減らす
 
         else if (move == ttData.move)
-            r -= 2179;
+            r -= 1909;
 
         if (capture)
             ss->statScore = 873 * int(PieceValue[pos.captured_piece()]) / 128
                           + captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())];
         else
             ss->statScore =
-              (2252 * mainHistory[us][move.raw()] + 1126 * (*contHist[0])[movedPiece][move.to_sq()]
-               + 1093 * (*contHist[1])[movedPiece][move.to_sq()])
+              (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
+               + 1082 * (*contHist[1])[movedPiece][move.to_sq()])
               / 1024;
 
         // Decrease/increase reduction for moves with a good/bad history
         // 良い/悪い履歴を持つ手に対して、reductionを減らす/増やす
 
-        r -= ss->statScore * 439 / 4096;
+        r -= ss->statScore * 429 / 4096;
 
         // Reduce less when a quiet move must recover a deficit against alpha.
         // quietな手ではalphaと評価値の差も削減量に反映する。決着値は除外する。
@@ -4204,7 +4204,7 @@ moves_loop:  // When in check, search starts here
         // Scale up reductions for expected ALL nodes
         // ALLノードと見込まれるノードでは、削減量を増やす。
         if (allNode)
-            r += r * 276 / (256 * depth + 268);
+            r += r * 268 / (256 * depth + 286);
 
 		// -----------------------
 		/*
