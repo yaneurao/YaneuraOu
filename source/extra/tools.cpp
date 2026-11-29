@@ -345,7 +345,7 @@ namespace StringExtension
 	}
 
 	// 文字列をint化する。int化に失敗した場合はdefault_の値を返す。
-	int to_int(const std::string input, int default_)
+	int to_int(const std::string& input, int default_)
 	{
 		// stoi()は例外を出すので例外を使わないようにしてビルドしたいのでNG。
 		// atoi()は、セキュリティ的な脆弱性がある。
@@ -359,7 +359,7 @@ namespace StringExtension
 	}
 
 	// 文字列をfloat化する。float化に失敗した場合はdefault_の値を返す。
-	float to_float(const std::string input, float default_)
+	float to_float(const std::string& input, float default_)
 	{
 		std::istringstream ss(input);
 		float result;
