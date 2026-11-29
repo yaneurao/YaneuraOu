@@ -159,6 +159,17 @@ namespace SystemIO
 #endif
     }
 
+	// ファイル末尾の位置を取得し、ファイル位置を先頭に戻す。
+	static size_t file_size_and_rewind(FILE* fp)
+	{
+		fseek64(fp, 0, SEEK_END);
+		// 失敗時の扱いは従来のGetSize()と同じ。
+		size_t endPos = ftell64(fp);
+		fseek64(fp, 0, SEEK_SET);
+		size_t beginPos = ftell64(fp);
+		return endPos - beginPos;
+	}
+
 	// --- TextFileReader
 
 	// C++のifstreamが遅すぎるので、高速化されたテキストファイル読み込み器
@@ -356,15 +367,7 @@ namespace SystemIO
 	size_t TextReader::GetSize()
 	{
 		ASSERT_LV3(fp != nullptr);
-
-		fseek64(fp, 0, SEEK_END);
-		// ftell()は失敗した時に-1を返すらしいのだが…。ここでは失敗を想定していない。
-		size_t endPos = ftell64(fp);
-		fseek64(fp, 0, SEEK_SET);
-		size_t beginPos = ftell64(fp);
-		size_t file_size = endPos - beginPos;
-
-		return file_size;
+		return file_size_and_rewind(fp);
 	}
 
 	// === TextWriter ===
@@ -504,14 +507,7 @@ namespace SystemIO
 	size_t BinaryReader::GetSize()
 	{
 		ASSERT_LV3(fp != nullptr);
-
-		fseek64(fp, 0, SEEK_END);
-		size_t endPos = ftell64(fp);
-		fseek64(fp, 0, SEEK_SET);
-		size_t beginPos = ftell64(fp);
-		size_t file_size = endPos - beginPos;
-
-		return file_size;
+		return file_size_and_rewind(fp);
 	}
 
 	// ptrの指すメモリにsize[byte]だけファイルから読み込む
