@@ -52,7 +52,8 @@
 
 // Stockfishと同じ配置・名前空間でNNUEのSIMDヘルパーを提供する。
 // FT用のベクトル型・マクロもここに集約し、評価実装から共有する。
-// LSX/LASX/RVVのincludeは命令の宣言を読むためのもので、計算経路の移植とは別。
+// LSX/LASX/RVVのincludeは命令を宣言する。将棋版にはそれぞれ専用の計算経路があるが、
+// Stockfishの全SIMD経路が移植済みという意味ではない。
 namespace YaneuraOu::Eval::NNUE::SIMD {
 
 #if STOCKFISH
@@ -140,11 +141,16 @@ using vec_i8_t = __m128i;
 #define vec_unpackhi_8(a, b) _mm256_unpackhi_epi8(a, b)
 #define vec_maddubs_16(a, b) _mm256_maddubs_epi16(a, b)
 #define vec_xor(a, b) _mm256_xor_si256(a, b)
-#if !STOCKFISH && defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
+#if STOCKFISH
+#define vec_nnz(a) \
+    _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+#else
+#if defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
 #define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
 #else
 #define vec_nnz(a) \
     _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+#endif
 #endif
 #if STOCKFISH
 #define NumRegistersSIMD 12
