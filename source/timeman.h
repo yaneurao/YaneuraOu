@@ -91,15 +91,15 @@ class TimeManagement {
 		  つまり、startTime + search_end <= now()になったら停止。
 	      この条件式の左辺のstartTimeを右辺に移項させると、
 
-		    search_end <= now() - startTime = elpased()
+		    search_end <= now() - startTime = elapsed_time()
 
-		  であり、つまり search_end <= elapsed()がその条件。
+		  であり、つまり search_end <= elapsed_time()がその条件。
 
 		  また、search_endはinit()のなかで 0 に初期化されているので、
 		  search_endが非0であれば、終了が確定していてその時刻が設定されているという意味になる。
 
 		  よって、
-			  search_end && search_end <= elapsed()
+			  search_end && search_end <= elapsed_time()
 		  という条件式が必要で、これは通常探索のSearchManager::check_time()に書いてある。
 	*/
     TimePoint search_end;
@@ -109,8 +109,8 @@ class TimeManagement {
     TimePoint round_up(TimePoint t);
 
     // 探索を終了させることが確定しているが、秒単位で切り上げて、search_endにそれを設定したい時に呼び出す。
-	// 💡 引数のeはelapsedTime。これはなくてもelapsedTime()を呼び出せばいいのだが、
-	//     呼び出し元ですでに持っているので、二度elpasedTime()を呼び出すのは嫌だから引数で渡している。
+	// 💡 引数のeは探索開始からの経過時間。呼び出し元ですでに取得しているので、
+	//     elapsed_time()を再度呼び出さず、引数で渡している。
     void set_search_end(TimePoint e);
 
     // ponderhitTimeからの経過時間。
