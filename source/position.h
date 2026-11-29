@@ -518,8 +518,8 @@ class Position {
 			※　置換表の検査だが、pseudo_legal()で擬似合法手かどうかを判定したあとlegal()で自殺手でないことを
 			確認しなくてはならない。このためpseudo_legal()とlegal()とで重複する自殺手チェックはしていない。
 
-			is_ok(m)==falseの時、すなわち、m == MOVE_WINやMOVE_NONEのような時に
-			Position::to_move(m) == mは保証されており、この時、本関数pseudo_legal(m)がfalseを返すことは保証する。
+			MOVE_WINやMOVE_NONEなどの特殊なMove16は、to_move()が駒情報を補わずMoveに変換する。
+			その結果をpseudo_legal()に渡した場合はfalseを返す。
 			generate_all_legal_moves : これがtrueならば、歩の不成も合法手扱い。
 
 		⚠ 常に歩の不成の指し手も合法手として扱いたいならば、

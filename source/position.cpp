@@ -1753,8 +1753,8 @@ bool Position::legal_pawn_drop(const Color us, const Square to) const
 // 確認しなくてはならない。このためpseudo_legal()とlegal()とで重複する自殺手チェックはしていない。
 //
 //
-// is_ok(m)==falseの時、すなわち、m == Move::win()やMove::none()のような時に
-// Position::to_move(m) == mは保証されており、この時、本関数pseudo_legal(m)がfalseを返すことは保証する。
+// Move::win()やMove::none()などの特殊なMove16は、to_move()が駒情報を補わずMoveに変換する。
+// その結果をpseudo_legal()に渡した場合はfalseを返す。
 //
 // generate_all_legal_moves : これがtrueならば、歩の不成も合法手扱い。
 bool Position::pseudo_legal(const Move m, bool generate_all_legal_moves) const {
@@ -1858,7 +1858,7 @@ bool Position::pseudo_legal_s(const Move m) const {
 
 			// is_ok(m) == falseな指し手、具体的にはMOVE_WINやMOVE_NULLに対して本関数がfalseを返すことを保証する。
 			// 
-			// is_ok(m) == falseの時、Position::to_move(m)はそのままmを返すので、この時、
+			// 特殊なMove16をto_move()で変換した場合、駒情報は補われないので、
 			// moved_piece(m) == NO_PIECEであるが、from_sq(m)のPieceがたまたまNO_PIECEであった場合、
 			// ここまで抜けてくるのでその場合、falseを返すことを保証しなければならない。
 			if (pt == NO_PIECE_TYPE)
