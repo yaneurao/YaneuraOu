@@ -497,13 +497,12 @@ class YaneuraOuWorker: public Worker {
 #else
     // 🌈 以下、やねうら王独自追加 🌈
 
-	// WorkerのポインタをYaneuraOuWorkerのポインタにupcastする。
+	// WorkerのポインタをYaneuraOuWorkerのポインタにダウンキャストする。
     // 💡 このWorkerから派生させるようなclass設計だと必要になるので用意した。
     YaneuraOuWorker* toYaneuraOuWorker(LargePagePtr<Worker>& worker) {
         //return dynamic_cast<YaneuraOuWorker*>(worker.get());
-		// ⚠  RTTIが無効(コンパイル時に-frttiを指定している)ので
-		//     dytnamic_castは使えない。
-		//     このupcastができることはわかっているのでstatic_castを行う。
+		// ⚠  RTTIが無効（-fno-rtti）なのでdynamic_castは使えない。
+		//     WorkerがYaneuraOuWorkerであることを前提にstatic_castを行う。
         return static_cast<YaneuraOuWorker*>(worker.get());
     }
 

@@ -1012,7 +1012,7 @@ void Search::YaneuraOuWorker::pre_start_searching() {
     }
 
     // 📝 StockfishではThreadPool::start_thinking()で行っているが、
-    //     やねうら王では、派生classのpre_start_thinking()以降で行う。
+    //     やねうら王では、派生classのpre_start_searching()で行う。
     nmpMinPly       = 0;
     seekMate        = false;
     bestMoveChanges = 0;
@@ -1027,7 +1027,7 @@ void Search::YaneuraOuWorker::pre_start_searching() {
 	if (is_mainthread())
     {
         // 🌈  宣言勝ちできるなら、rootMovesに追加する。
-		// ⚠  ↑のset_erk()をしたあとでないとPosition::DeclarationWin()が正常に機能しない。
+		// ⚠  ↑のset_ekr()をしたあとでないとPosition::DeclarationWin()が正常に機能しない。
         auto bestMove = rootPos.DeclarationWin();
         if (bestMove != Move::none())
         {
