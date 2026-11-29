@@ -215,9 +215,9 @@ class OptionsMap {
     InfoListener info;
 
 #if !STOCKFISH
-    // idxを指定して、それに対応するOptionを取得する。
-    // ⚠ 値が存在しないidxを指定すると落ちる。
-    std::pair<const std::string, const Option&> get_option_by_idx(usize idx) const;
+    // idxに対応する名前とOptionへの参照を返す。参照はoptions_mapが存在する間有効。
+    // 存在しないidxは渡さない。assert無効時は先頭要素を返し、空の場合は未定義動作になる。
+    std::pair<const std::string&, const Option&> get_option_by_idx(usize idx) const;
 
     // 指定がなければ従来互換のV1。
     int book_options_version = 1;

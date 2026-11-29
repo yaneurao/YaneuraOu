@@ -528,7 +528,7 @@ std::string OptionsMap::set_option_if_exists(const std::string& option_name, con
 }
 
 // idxを指定して、それに対応するOptionを取得する。
-std::pair<const std::string, const Option&> OptionsMap::get_option_by_idx(usize idx) const
+std::pair<const std::string&, const Option&> OptionsMap::get_option_by_idx(usize idx) const
 {
 	for (const auto& o : options_map)
 		if (o.second.idx == idx)
