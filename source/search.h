@@ -67,6 +67,7 @@ class SearchManager;
 
 // syzygy_extend_pv() may lead to PVs longer than MAX_PLY
 // ルートのPVはテーブルベースによる延長でMAX_PLYを超えることがある。
+// やねうら王はテーブルベースを使わないが、同じ可変長のPV用コンテナーを使う。
 struct RootPVMoves: public std::vector<Move> {
     RootPVMoves() { reserve(MAX_PLY); }
 };
