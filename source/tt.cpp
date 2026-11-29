@@ -252,6 +252,7 @@ u8 TTEntry::relative_age(const u8 curr_generation) const {
 
 // TTWriter is but a very thin wrapper around the pointer
 // TTWriterはポインタを包む非常に薄いラッパーに過ぎません
+// 現在はClusterへのポインターと、その中のエントリー番号を保持する。
 
 TTWriter::TTWriter(Cluster* cl, int idx) :
     cluster(cl),
