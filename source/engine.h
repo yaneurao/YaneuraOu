@@ -151,7 +151,7 @@ public:
     virtual void wait_for_search_finished() {};
 
 	// set a new position, moves are in UCI format
-    // 新しい局面を設定する。手はUCI形式で指定される
+    // 新しい局面を設定する。やねうら王では指し手をUSI形式で指定する。
     // 💡 "position"コマンドの下請け。
     //      sfen文字列 + movesのあとに書かれていた(USIの)指し手文字列から、現在の局面を設定する。
     virtual std::optional<PositionSetError> set_position(const std::string& sfen, const std::vector<std::string>& moves) = 0;
@@ -185,9 +185,8 @@ public:
     // 🤔 このbool、どう見ても不要なのだが…。
     virtual void set_ponderhit(bool b) = 0;
 
-	// "ucinewgame"に対してWorkerを初期化する。(tt.clear(), threads.clear()を呼び出す)
-	//	🤔 将棋だと"isready"に対するhandlerで処理したほうがいいと思う。
-	//      "bench"コマンドから内部的に呼び出すので用意しておく。
+	// Stockfishでは"ucinewgame"に対して置換表とスレッドを初期化する。
+	// やねうら王のEngine実装ではisready()を呼び、benchなどから内部的に使用する。
 	virtual void search_clear() = 0;
 
 	// 📌 読み筋の出力など、event handlerのsetter
