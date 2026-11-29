@@ -492,8 +492,10 @@ class Engine: public IEngine {
     // 読み筋を出力するためのlistener
     Search::UpdateContext updateContext;
 
+#if STOCKFISH
     // Stockfishの確認結果の通知先。将棋版はコールバックを保存・呼び出ししない。
     std::function<void(std::string_view)> onVerifyNetwork;
+#endif
 
     std::map<NumaIndex, SharedHistories>  sharedHists;
 
