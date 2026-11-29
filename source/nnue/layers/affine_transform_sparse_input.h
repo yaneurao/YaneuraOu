@@ -94,27 +94,27 @@ static inline void sparse_affine_transform_ssse3(const u8* input, i32* output,
 template<IndexType InDims, IndexType OutDims>
 class AffineTransformSparseInput {
    public:
-        // Input/output type
-        // 入出力の型
-        using InputType  = u8;
-        using OutputType = i32;
+    // Input/output type
+    // 入出力の型
+    using InputType  = u8;
+    using OutputType = i32;
 
-        // Number of input/output dimensions
-        // 入出力の次元数
-        static constexpr IndexType InputDimensions  = InDims;
-        static constexpr IndexType OutputDimensions = OutDims;
+    // Number of input/output dimensions
+    // 入出力の次元数
+    static constexpr IndexType InputDimensions  = InDims;
+    static constexpr IndexType OutputDimensions = OutDims;
 #if STOCKFISH
     static_assert(OutputDimensions % 16 == 0,
                   "Only implemented for OutputDimensions divisible by 16.");
 #else
-        // Stockfishの対応する層には OutputDimensions % 16 == 0 の制約がある。
-        // やねうら王はH1=7のSFNNを現役で使っており、ショートカット込みのfc0は8出力になる。
-        // 同じ制約を導入すると既存のH1=7構成をビルドできなくなるため、8出力の対応を維持する。
+    // Stockfishの対応する層には OutputDimensions % 16 == 0 の制約がある。
+    // やねうら王はH1=7のSFNNを現役で使っており、ショートカット込みのfc0は8出力になる。
+    // 同じ制約を導入すると既存のH1=7構成をビルドできなくなるため、8出力の対応を維持する。
 #endif
-        static constexpr IndexType PaddedInputDimensions =
-          ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
-        static constexpr IndexType PaddedOutputDimensions =
-          ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
+    static constexpr IndexType PaddedInputDimensions =
+      ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
+    static constexpr IndexType PaddedOutputDimensions =
+      ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
 
 #if STOCKFISH
 #if (defined(USE_SSSE3) || defined(USE_LSX) || defined(USE_LASX) || (USE_NEON >= 8))
@@ -134,19 +134,19 @@ class AffineTransformSparseInput {
 #endif
 #endif
 
-        using OutputBuffer = OutputType[PaddedOutputDimensions];
+    using OutputBuffer = OutputType[PaddedOutputDimensions];
 
-        // Hash value embedded in the evaluation file
-        // 評価関数ファイルに埋め込むハッシュ値
-        static constexpr u32 get_hash_value(u32 prevHash) {
-                u32 hashValue = 0xCC03DAE4u;
-                hashValue += OutputDimensions;
-                hashValue ^= prevHash >> 1;
-                hashValue ^= prevHash << 31;
-                return hashValue;
-        }
+    // Hash value embedded in the evaluation file
+    // 評価関数ファイルに埋め込むハッシュ値
+    static constexpr u32 get_hash_value(u32 prevHash) {
+        u32 hashValue = 0xCC03DAE4u;
+        hashValue += OutputDimensions;
+        hashValue ^= prevHash >> 1;
+        hashValue ^= prevHash << 31;
+        return hashValue;
+    }
 
-        static constexpr IndexType get_weight_index_scrambled(IndexType i) {
+    static constexpr IndexType get_weight_index_scrambled(IndexType i) {
         return (i / ChunkSize) % (PaddedInputDimensions / ChunkSize) * OutputDimensions * ChunkSize
              + i / PaddedInputDimensions * ChunkSize + i % ChunkSize;
     }

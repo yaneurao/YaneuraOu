@@ -394,39 +394,39 @@ class AffineTransform {
 #endif
 
    public:
-        // Input/output type
-        // 入出力の型
-        using InputType  = u8;
-        using OutputType = i32;
+    // Input/output type
+    // 入出力の型
+    using InputType  = u8;
+    using OutputType = i32;
 
-        // Number of input/output dimensions
-        // 入出力の次元数
-        static constexpr IndexType InputDimensions  = InDims;
-        static constexpr IndexType OutputDimensions = OutDims;
-        static constexpr IndexType PaddedInputDimensions =
-          ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
-        static constexpr IndexType PaddedOutputDimensions =
-          ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
+    // Number of input/output dimensions
+    // 入出力の次元数
+    static constexpr IndexType InputDimensions  = InDims;
+    static constexpr IndexType OutputDimensions = OutDims;
+    static constexpr IndexType PaddedInputDimensions =
+      ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
+    static constexpr IndexType PaddedOutputDimensions =
+      ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
 #if !STOCKFISH
-        static constexpr bool kHasClippedReLUPackedWeights =
-                InputDimensions == 64 && OutputDimensions == 1;
-        static constexpr IndexType kClippedReLUPackedWeightDimensions =
-                kHasClippedReLUPackedWeights ? PaddedInputDimensions : 1;
+    static constexpr bool kHasClippedReLUPackedWeights =
+            InputDimensions == 64 && OutputDimensions == 1;
+    static constexpr IndexType kClippedReLUPackedWeightDimensions =
+            kHasClippedReLUPackedWeights ? PaddedInputDimensions : 1;
 #endif
 
-        using OutputBuffer = OutputType[PaddedOutputDimensions];
+    using OutputBuffer = OutputType[PaddedOutputDimensions];
 
-        // Hash value embedded in the evaluation file
-        // 評価関数ファイルに埋め込むハッシュ値
-        static constexpr u32 get_hash_value(u32 prevHash) {
-                u32 hashValue = 0xCC03DAE4u;
-                hashValue += OutputDimensions;
-                hashValue ^= prevHash >> 1;
-                hashValue ^= prevHash << 31;
-                return hashValue;
-        }
+    // Hash value embedded in the evaluation file
+    // 評価関数ファイルに埋め込むハッシュ値
+    static constexpr u32 get_hash_value(u32 prevHash) {
+        u32 hashValue = 0xCC03DAE4u;
+        hashValue += OutputDimensions;
+        hashValue ^= prevHash >> 1;
+        hashValue ^= prevHash << 31;
+        return hashValue;
+    }
 
-        static constexpr IndexType get_weight_index_scrambled(IndexType i) {
+    static constexpr IndexType get_weight_index_scrambled(IndexType i) {
 #if STOCKFISH
         IndexType inputIndex = i % PaddedInputDimensions;
 
