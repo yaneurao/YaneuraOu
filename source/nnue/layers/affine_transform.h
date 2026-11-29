@@ -176,6 +176,39 @@ static void affine_transform_unaligned(i32*       output,
         }
         output[i] = __riscv_vmv_x_s_i32m1_i32(sum);
     }
+#elif defined(USE_LSX) || defined(USE_LASX)
+    // Input activations are nonnegative signed bytes; multiply adjacent pairs
+    // in 16 bits and accumulate their sums in 32 bits.
+    // 入力は0～127。隣接する積を16bitで足し、その和を32bitで累積する。
+    for (IndexType i = 0; i < OutputDimensions; ++i) {
+        const i8* row = weights + i * PaddedInputDimensions;
+        IndexType j = 0;
+        i32 sum = biases[i];
+#if defined(USE_LASX)
+        __m256i accum = __lasx_xvldi(0);
+        for (; j + 32 <= InputDimensions; j += 32) {
+            const __m256i x = __lasx_xvld(input + j, 0), w = __lasx_xvld(row + j, 0);
+            const __m256i pairs = __lasx_xvadd_h(__lasx_xvmulwev_h_b(x, w), __lasx_xvmulwod_h_b(x, w));
+            accum = __lasx_xvadd_w(accum, __lasx_xvhaddw_w_h(pairs, pairs));
+        }
+        alignas(32) i32 partial[8];
+        __lasx_xvst(accum, partial, 0);
+#else
+        __m128i accum = __lsx_vldi(0);
+        for (; j + 16 <= InputDimensions; j += 16) {
+            const __m128i x = __lsx_vld(input + j, 0), w = __lsx_vld(row + j, 0);
+            const __m128i pairs = __lsx_vadd_h(__lsx_vmulwev_h_b(x, w), __lsx_vmulwod_h_b(x, w));
+            accum = __lsx_vadd_w(accum, __lsx_vhaddw_w_h(pairs, pairs));
+        }
+        alignas(16) i32 partial[4];
+        __lsx_vst(accum, partial, 0);
+#endif
+        for (const auto value : partial)
+            sum += value;
+        for (; j < InputDimensions; ++j)
+            sum += int(input[j]) * int(row[j]);
+        output[i] = sum;
+    }
 #else
     std::memcpy(output, biases, sizeof(i32) * OutputDimensions);
 
