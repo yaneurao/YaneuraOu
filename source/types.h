@@ -1177,8 +1177,6 @@ static Value draw_value(RepetitionState rs, Color c) { /* ASSERT_LV3(is_ok(rs));
 //      評価関数
 // --------------------
 
-class OptionsMap;
-
 namespace Eval
 {
 

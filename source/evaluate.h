@@ -12,6 +12,7 @@
 
 namespace YaneuraOu {
 
+class OptionsMap;
 class Position;
 #if !STOCKFISH
 class ThreadPool;

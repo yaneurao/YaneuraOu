@@ -8,6 +8,8 @@
 
 #include <cstddef>
 
+namespace YaneuraOu { class OptionsMap; }
+
 namespace dlshogi {
 
 using namespace YaneuraOu;
