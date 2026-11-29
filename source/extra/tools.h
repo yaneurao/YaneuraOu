@@ -144,8 +144,7 @@ namespace Tools {
 	// ResultCodeを文字列化する。
 	std::string to_string(ResultCode);
 
-	// エラーを含む関数の返し値を表現する型
-	// RustにあるOption型のような何か
+	// 成功・EOF・エラーの結果コードを保持する型。
 	struct Result
 	{
 		constexpr Result(ResultCode code_) : code(code_) {}

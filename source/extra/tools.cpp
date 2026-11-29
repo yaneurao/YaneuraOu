@@ -247,6 +247,7 @@ namespace Tools {
 		switch (code)
 		{
 		case ResultCode::Ok                   : return "Ok";
+		case ResultCode::Eof                  : return "Eof";
 		case ResultCode::MemoryAllocationError: return "MemoryAllocationError";
 		case ResultCode::SomeError            : return "SomeError";
 		case ResultCode::FileNotFound         : return "FileNotFound";
