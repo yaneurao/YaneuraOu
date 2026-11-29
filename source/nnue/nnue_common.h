@@ -85,6 +85,25 @@ constexpr int HiddenOneVal    = 128;
 // キャッシュラインのサイズ（バイト単位）
 constexpr usize CacheLineSize = 64;
 
+#if STOCKFISH
+// clang-format off
+// Orient a square according to perspective
+// Reflect kings on files a..d, so that it lands on e..h
+// 視点に応じて升の向きを変える。
+// 玉がa～d筋にある場合は左右反転し、e～h筋に配置する。
+alignas(CacheLineSize) inline constexpr u8 OrientTBL[SQUARE_NB] = {
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+    SQ_H1, SQ_H1, SQ_H1, SQ_H1, SQ_A1, SQ_A1, SQ_A1, SQ_A1,
+};
+// clang-format on
+#endif
+
 constexpr usize MaxSimdWidth = 32;
 
 // Type of input feature after conversion
