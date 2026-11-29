@@ -1154,6 +1154,20 @@ class FeatureTransformer {
 				for (const auto index : active_indices)
 					add_weight_to_tile<Packed>(acc, index, tile_offset);
 			});
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+		// Keep a variable-length tile in registers while adding its weight columns.
+		// 可変長のタイルをレジスターに保持し、各特徴量の重みを加算する。
+		for (IndexType j = 0; j < HalfDimensions;) {
+			const usize vl = __riscv_vsetvl_e16m2(HalfDimensions - j);
+			vint16m2_t acc = trigger_index == 0
+			  ? __riscv_vle16_v_i16m2(biases + j, vl)
+			  : __riscv_vmv_v_x_i16m2(0, vl);
+			for (const auto index : active_indices)
+				acc = __riscv_vadd_vv_i16m2(
+				  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
+			__riscv_vse16_v_i16m2(current + j, acc, vl);
+			j += vl;
+		}
 #else
 		if (trigger_index == 0)
 			std::memcpy(current, biases, HalfDimensions * sizeof(BiasType));
