@@ -240,7 +240,7 @@ struct alignas(32) ymm
 
   ymm() {}
 
-  // MSBが1なら1にする
+  // 各バイトの最上位bitを32bitの値に集める。
   u32 to_uint32() const { return _mm256_movemask_epi8(m); }
 
   ymm& operator |= (const ymm& b1) { m = _mm256_or_si256(m, b1.m); return *this; }
@@ -319,7 +319,7 @@ extern ymm ymm_zero;  // all packed bytes are 0.
 extern ymm ymm_one;   // all packed bytes are 1.
 
 // ----------------------------
-//    BSLR
+//    BLSR
 // ----------------------------
 
 // 最下位bitをresetする命令。
