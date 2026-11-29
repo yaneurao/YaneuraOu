@@ -9,7 +9,6 @@
 #include "../benchmark.h"
 #include "../position.h"
 #include "../usi.h"
-#include "../search.h"
 #include "../misc.h"
 #include "../book/book.h"
 #include "../tt.h"
