@@ -33,6 +33,10 @@
 #include "../types.h"
 #include "nnue_common.h"
 
+#if defined(USE_WASM_SIMD)
+#include "wasm_simd.h"
+#endif
+
 // CPU capability switch for NNUE dot-product code. For SFNN H1=7 networks
 // (fc0: ->8, packed tail: 14->64->1), measured AVX512VNNI was slower than
 // AVX512 maddubs/madd, so only that NNUE shape uses the fallback.

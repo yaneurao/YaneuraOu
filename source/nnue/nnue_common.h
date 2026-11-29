@@ -40,10 +40,6 @@
     #include <arm_neon.h>
 #endif
 
-#if defined(USE_WASM_SIMD)
-#include "wasm_simd.h"
-#endif
-
 namespace YaneuraOu::Eval::NNUE {
 
 using BiasType = i16;
