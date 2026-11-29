@@ -331,7 +331,6 @@ ExtMove* MovePicker::generate_and_score() {
           pos.threats_by(KNIGHT) | pos.threats_by(BISHOP) | threatByLesser[KNIGHT];
         threatByLesser[QUEEN] = pos.threats_by(ROOK) | threatByLesser[ROOK];
         threatByLesser[KING]  = 0;
-
     }
 #else
     // 将棋版では歩の脅威だけを使う案を試したが、強くならなかった（2022/04/26）。
@@ -454,7 +453,6 @@ ExtMove* MovePicker::generate_and_score() {
             int v = 20 * (bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to));
             value += PieceValue[pt] * v;
 
-            // → Stockfishのコードそのままは書けない。
 #endif
 
             // lowPlyHistoryも加算
@@ -473,10 +471,12 @@ ExtMove* MovePicker::generate_and_score() {
 #endif
 
             m.value = value;
-
         }
-        else // Type == EVASIONS
+
+        else  // Type == EVASIONS
+#if !STOCKFISH
              // || EVASIONS_ALL
+#endif
         {
             // 王手回避の指し手をスコアリングする。
             if (pos.capture_stage(m))
@@ -520,9 +520,11 @@ Move MovePicker::select(Pred filter) {
 // picking the move with the highest score from a list of generated moves.
 // MovePickerの中心となるメソッド。呼び出しごとに合法手を一手返し、
 // 指し手が尽きるとMove::none()を返す。各段階の採点と並び順に従って選ぶ。
+#if !STOCKFISH
 // 通常探索ではquietを部分ソートするため、全体の厳密なスコア降順とは限らない。
 // TT手は最初に返し、それ以降は重複を除外する。
 // skipQuietsなら通常探索のquietを省くが、TT手と王手回避手は対象外。
+#endif
 SYSV_ABI Move MovePicker::next_move() {
 
     constexpr int goodQuietThreshold = -14000;
@@ -573,6 +575,7 @@ dispatch:
         {
             // initialize quiet moves
             // quietな指し手を生成するための初期化。
+#if !STOCKFISH
             /*
             指し手バッファ（区間はすべて半開区間）。
 
@@ -589,7 +592,8 @@ dispatch:
             BAD_MOVESでは[moves, endBadMoves)を走査する。
             quietをskipする場合はendBadCapturesまでに縮める。
             */
-            cur = endBadMoves;
+#endif
+            cur    = endBadMoves;
 #if STOCKFISH
             endCur = generate_and_score<QUIETS>();
 #else
