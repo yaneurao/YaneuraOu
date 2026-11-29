@@ -1195,24 +1195,8 @@ enum BonaPiece : i32;
 }
 
 // --------------------
-//      UnitTest
-// --------------------
-
-// 前方宣言だけ。
-// 実際に使う時は、"testcmd/unit_test.h"をincludeせよ。
-// 使い方については、Position::UnitTest()などを参考にすること。
-namespace Test
-{
-	class UnitTester;
-	void UnitTest(Position& pos,std::istringstream& is);
-}
-
-// --------------------
 //      Engine
 // --------------------
-
-// 思考エンジンinterface
-class IEngine;
 
 // thread管理class
 class ThreadPool;

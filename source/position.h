@@ -26,6 +26,9 @@ namespace YaneuraOu {
 struct SharedHistories;
 
 #if !STOCKFISH
+class IEngine;
+namespace Test { class UnitTester; }
+
 // 着手差分は参照・ポインターだけで受け取るため、評価実装の定義は不要。
 namespace Eval {
 struct DirtyPiece;
