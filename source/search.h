@@ -647,23 +647,20 @@ struct UpdateContext {
 		例として、USER_ENGINEの実装である engine/user-engine/user-search.cpp を参照。
 */
 
-class Worker
-{
-public:
+class Worker {
+   public:
 
 #if STOCKFISH
-    Worker(SharedState&,
-           std::unique_ptr<SearchManager>,
-           usize,
-           usize,
-           usize,
-           NumaReplicatedAccessToken);
+    Worker(
+      SharedState&, std::unique_ptr<SearchManager>, usize, usize, usize, NumaReplicatedAccessToken);
 #else
     // スレッド識別情報はThreadIdsで受け取り、探索マネージャーは派生クラスが保持する。
     Worker(SharedState& sharedState, const ThreadIds& ids);
 #endif
 
+#if !STOCKFISH
 	virtual ~Worker() { }
+#endif
 
     // Reset histories, usually before a new game.
     // 通常、新しい対局の前に履歴をリセットする。
@@ -671,7 +668,11 @@ public:
 	// 📌 やねうら王では、このworkerの初期化は(派生classで)ここに書く。
 	// スレッドプールの生成・再作成後などに、ThreadPool::clear()から各Workerのスレッド上で呼ぶ。
 	// isready等からの呼び出しはEngine側の初期化経路による。reductionsの初期化とは別の処理。
+#if STOCKFISH
+    void clear();
+#else
     virtual void clear() {}
+#endif
 
 	// Called when the program receives the UCI 'go' command.
     // It searches from the root position and outputs the "bestmove".
@@ -684,18 +685,28 @@ public:
 	//    threads.start_searching()を呼び出す。
 	//    そうすると、sub threadから、このstart_searching()が呼び出される。
 	//    並列探索の具体例としては、YaneuraOuWorker::start_searching()を見ること。
+#if STOCKFISH
+    void start_searching();
+#else
 	virtual void start_searching(){}
+#endif
 
 	// ThreadPool::start_thinking()が、各Workerのスレッド上で探索開始前に呼び出す。
 	// 全Workerの準備完了を待ってから探索を開始し、USIコマンドの受付へ戻る。
 	// ponderや時間管理の初期化をここで済ませることで、先に受信したponderhitの状態を上書きしない。
+#if !STOCKFISH
 	virtual void pre_start_searching() {}
+#endif
 
 	// メインスレッドであるならtrueを返す。
 	bool is_mainthread() const { return threadIdx == 0; }
 
 	// 評価関数パラメーターが各Numaにコピーされるようにする。
+#if STOCKFISH
+    void ensure_network_replicated();
+#else
 	virtual void ensure_network_replicated() {}
+#endif
 
 	// 📝 やねうら王では、以下は、派生class(YaneuraOuWorker)側で実装する。
 #if STOCKFISH
@@ -712,7 +723,11 @@ public:
     ContinuationHistory (&continuationHistory)[2][2];
 #endif
 
+#if STOCKFISH
+   private:
+#else
 protected:
+#endif
 
 	// 📝 やねうら王では、派生class(YaneuraOuWorker)側で実装する。
 	// ⚠ do_move～undo_null_moveは、派生class側でのみ定義する。
@@ -776,7 +791,9 @@ protected:
 
 	// 🤔 外部からrootMovesにアクセスしたいことがあるので、やねうら王では
     //     このへんはpublicにしておく。
+#if !STOCKFISH
 public:
+#endif
 
 	// 探索開始局面
     Position rootPos;
@@ -784,7 +801,9 @@ public:
     // Rootの指し手
     RootMoves rootMoves;
 
+#if !STOCKFISH
 protected:
+#endif
 
 #if STOCKFISH
     Depth     rootDepth;
