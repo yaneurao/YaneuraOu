@@ -34,6 +34,7 @@ namespace Progress {
 	// SFNNのLayerStack選択に使う進行度計算パラメーター。
 	// EvalDir/progress.bin: headerless little-endian doubles, without bias.
 	// EvalDir/progress.binには、ヘッダーとバイアスのないlittle-endianのdouble列を格納する。
+	// 読み込み時に有限値か確認し、Q16固定小数点に丸めてi32の範囲に収める。
 	struct Parameters {
 		static constexpr int kWeightCount = int(SQ_NB) * int(Eval::fe_end);
 
@@ -42,7 +43,7 @@ namespace Progress {
 		i64 sum_q16(const Position& pos, AccumulatorState* state = nullptr) const;
 		int bucket_index(const Position& pos, int bucket_count, AccumulatorState* state = nullptr) const;
 
-		i32 weights_q16[SQ_NB][Eval::fe_end] = {};
+		i32 weights_q16[SQ_NB][Eval::fe_end] = {};  // 読み込み後のQ16形式の重み。
 	};
 
 } // namespace Progress
