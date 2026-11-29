@@ -8,6 +8,8 @@
 #include "../extra/tools.h"
 
 #include <cfloat>
+#include <string>
+#include <utility>
 #include <vector>
 #include "../types.h"
 #include "../extra/key128.h"
