@@ -27,11 +27,13 @@ std::string PieceToCharBW(" PLNSBRGK        plnsbrgk");
 
 std::string pretty(File f) {
     static constexpr const char* files[] = {"１", "２", "３", "４", "５", "６", "７", "８", "９"};
+    if (!is_ok(f)) return "?";
     return pretty_jp ? files[size_t(f)] : std::to_string(size_t(f) + 1);
 }
 
 std::string pretty(Rank r) {
     static constexpr const char* ranks[] = {"一", "二", "三", "四", "五", "六", "七", "八", "九"};
+    if (!is_ok(r)) return "?";
     return pretty_jp ? ranks[size_t(r)] : std::to_string(size_t(r) + 1);
 }
 
