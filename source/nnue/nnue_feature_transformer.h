@@ -1198,6 +1198,38 @@ class FeatureTransformer {
 			__riscv_vse16_v_i16m2(current + j, acc, vl);
 			j += vl;
 		}
+#elif defined(USE_LASX)
+		// Process 16 accumulator elements per LASX vector.
+		// LASXの1ベクトルで累積値16要素を処理する。
+		IndexType j = 0;
+		for (; j + 16 <= HalfDimensions; j += 16) {
+			__m256i acc = trigger_index == 0 ? __lasx_xvld(biases + j, 0) : __lasx_xvldi(0);
+			for (const auto index : active_indices)
+				acc = __lasx_xvadd_h(acc, __lasx_xvld(weights + HalfDimensions * index + j, 0));
+			__lasx_xvst(acc, current + j, 0);
+		}
+		for (; j < HalfDimensions; ++j) {
+			BiasType acc = trigger_index == 0 ? biases[j] : 0;
+			for (const auto index : active_indices)
+				acc += weights[HalfDimensions * index + j];
+			current[j] = acc;
+		}
+#elif defined(USE_LSX)
+		// Process 8 accumulator elements per LSX vector.
+		// LSXの1ベクトルで累積値8要素を処理する。
+		IndexType j = 0;
+		for (; j + 8 <= HalfDimensions; j += 8) {
+			__m128i acc = trigger_index == 0 ? __lsx_vld(biases + j, 0) : __lsx_vldi(0);
+			for (const auto index : active_indices)
+				acc = __lsx_vadd_h(acc, __lsx_vld(weights + HalfDimensions * index + j, 0));
+			__lsx_vst(acc, current + j, 0);
+		}
+		for (; j < HalfDimensions; ++j) {
+			BiasType acc = trigger_index == 0 ? biases[j] : 0;
+			for (const auto index : active_indices)
+				acc += weights[HalfDimensions * index + j];
+			current[j] = acc;
+		}
 #else
 		if (trigger_index == 0)
 			std::memcpy(current, biases, HalfDimensions * sizeof(BiasType));
