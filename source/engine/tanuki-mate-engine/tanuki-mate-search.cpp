@@ -4,6 +4,7 @@
 
 #include <unordered_set>
 #include <cstring>	// std::memset()
+#include <sstream>
 
 #include "../../extra/all.h"
 

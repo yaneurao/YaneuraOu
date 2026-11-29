@@ -5,6 +5,7 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 
 #include <cstring> // memcpy
+#include <sstream>
 
 #include "dlshogi_searcher.h"
 #include "UctSearch.h"

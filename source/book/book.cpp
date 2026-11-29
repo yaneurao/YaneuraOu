@@ -10,6 +10,7 @@
 #include <limits>
 #include <system_error>
 #include <numeric>      // std::accumulate()
+#include <sstream>
 
 #include "book.h"
 #include "apery_book.h"
