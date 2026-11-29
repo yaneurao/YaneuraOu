@@ -153,8 +153,8 @@ namespace SystemIO
 		// 次の文字 c = buffer[cursor]
 		size_t cursor;
 
-		// eofフラグ。
-		// fp.eof()は、bufferにまだ未処理のデータが残っているかも知れないのでそちらを信じるわけにはいかない。
+		// 最後のバッファ読み込みでデータを取得できなかったことを示す。
+		// ファイル終端のほか、読み込みエラーでもtrueになる。
 		bool is_eof;
 
 		// 直前が\r(CR)だったのか？のフラグ
