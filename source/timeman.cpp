@@ -12,10 +12,6 @@
 #include "types.h"
 #include "usioption.h"
 
-#if !STOCKFISH
-#include "usi.h"
-#endif
-
 namespace YaneuraOu {
 
 TimePoint TimeManagement::optimum() const { return optimumTime; }
