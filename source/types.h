@@ -1194,16 +1194,6 @@ enum BonaPiece : i32;
 
 }
 
-// --------------------
-//      Engine
-// --------------------
-
-// thread管理class
-class ThreadPool;
-
-// EngineFuncRegisterで登録されたEngineのうち、priorityの一番高いエンジンを起動する。
-void run_engine_entry();
-
 } // namespace YaneuraOu
 
 // --------------------
@@ -1220,10 +1210,6 @@ struct std::hash<YaneuraOu::Move16> {
 };
 
 #include "extra/macros.h"
-
-// 自作エンジンのEntry Point。
-// 使い方は自作エンジンのサンプルであるUSER_ENGINEの user-engine/user-search.cpp を参考にすること。
-extern void engine_main();
 
 
 #endif // #ifndef TYPES_H_INCLUDED

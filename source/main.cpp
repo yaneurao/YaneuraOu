@@ -2,6 +2,7 @@
 
 #include "attacks.h"
 #include "bitboard.h"
+#include "engine.h"
 #include "misc.h"
 #include "extra/system_io.h"
 #include "position.h"

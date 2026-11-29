@@ -13,6 +13,9 @@
 namespace YaneuraOu {
 
 class Position;
+#if !STOCKFISH
+class ThreadPool;
+#endif
 template<typename T> class LazyNumaReplicatedSystemWide;
 
 namespace Eval {

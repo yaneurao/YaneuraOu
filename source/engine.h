@@ -653,6 +653,9 @@ struct EngineFuncRegister {
 	EngineFuncRegister(std::function<void()> f, const std::string& engine_name, int priority);
 };
 
+// 登録されたエンジンのうち、priorityが最も高いものを起動する。
+void run_engine_entry();
+
 } // namespace YaneuraOu
 
 #endif // #ifndef ENGINE_H_INCLUDED
