@@ -10,6 +10,7 @@
 #include "misc.h"
 
 #if !STOCKFISH
+#include <utility>
 #include <vector>
 #endif
 
