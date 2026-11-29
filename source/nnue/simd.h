@@ -96,8 +96,8 @@ using vec_i8_t = __m256i;
     #define vec_min_16(a, b) _mm512_min_epi16(a, b)
     #define vec_slli_16(a, b) _mm512_slli_epi16(a, b)
     #define vec_srai_16(a, b) _mm512_srai_epi16(a, b)
-// Inverse permuted at load time
-// 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
+    // Inverse permuted at load time
+    // 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
     #define vec_packus_16(a, b) _mm512_packus_epi16(a, b)
     #define vec_set_8(a) _mm512_set1_epi8(a)
     #define vec_unpacklo_8(a, b) _mm512_unpacklo_epi8(a, b)
@@ -133,8 +133,8 @@ using vec_i8_t = __m128i;
     #define vec_min_16(a, b) _mm256_min_epi16(a, b)
     #define vec_slli_16(a, b) _mm256_slli_epi16(a, b)
     #define vec_srai_16(a, b) _mm256_srai_epi16(a, b)
-// Inverse permuted at load time
-// 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
+    // Inverse permuted at load time
+    // 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
     #define vec_packus_16(a, b) _mm256_packus_epi16(a, b)
     #define vec_set_8(a) _mm256_set1_epi8(a)
     #define vec_unpacklo_8(a, b) _mm256_unpacklo_epi8(a, b)
@@ -142,14 +142,14 @@ using vec_i8_t = __m128i;
     #define vec_maddubs_16(a, b) _mm256_maddubs_epi16(a, b)
     #define vec_xor(a, b) _mm256_xor_si256(a, b)
 #if STOCKFISH
-#define vec_nnz(a) \
-    _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+    #define vec_nnz(a) \
+        _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
 #else
 #if defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
 #define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
 #else
-#define vec_nnz(a) \
-    _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+    #define vec_nnz(a) \
+        _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
 #endif
 #endif
 #if STOCKFISH
@@ -180,25 +180,25 @@ using vec_i8_t = u64;
     #define vec_unpacklo_8(a, b) _mm_unpacklo_epi8(a, b)
     #define vec_unpackhi_8(a, b) _mm_unpackhi_epi8(a, b)
     #define vec_xor(a, b) _mm_xor_si128(a, b)
-#ifdef USE_SSSE3
+    #ifdef USE_SSSE3
         #define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
-#define vec_nnz(a) \
-    _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
-#endif
+        #define vec_nnz(a) \
+            _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
+    #endif
 
-#ifdef __i386__
+    #ifdef __i386__
 inline __m128i _mm_cvtsi64_si128(i64 val) {
     return _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&val));
 }
-#endif
-
-#ifdef USE_SSE41
-    #ifdef __wasm__
-            #define vec_convert_8_16(a) wasm_i16x8_load8x8(reinterpret_cast<const void*>(&a))
-    #else
-            #define vec_convert_8_16(a) _mm_cvtepi8_epi16(_mm_cvtsi64_si128(static_cast<i64>(a)))
     #endif
-#else
+
+    #ifdef USE_SSE41
+        #ifdef __wasm__
+            #define vec_convert_8_16(a) wasm_i16x8_load8x8(reinterpret_cast<const void*>(&a))
+        #else
+            #define vec_convert_8_16(a) _mm_cvtepi8_epi16(_mm_cvtsi64_si128(static_cast<i64>(a)))
+        #endif
+    #else
 // Credit: Yoshie2000
 // SSE2では符号ビットを展開して8bit整数を16bitへ拡張する。
 inline __m128i vec_convert_8_16(u64 x) {
@@ -206,7 +206,7 @@ inline __m128i vec_convert_8_16(u64 x) {
     __m128i sign = _mm_cmpgt_epi8(_mm_setzero_si128(), v8);
     return _mm_unpacklo_epi8(v8, sign);
 }
-#endif
+    #endif
 
 #if STOCKFISH
 #define NumRegistersSIMD (Is64Bit ? 12 : 6)
