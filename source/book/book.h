@@ -22,11 +22,6 @@ namespace Test { class UnitTester; }
 
 struct PackedSfen;
 
-namespace Search {
-struct LimitsType;
-using  RootMoves = std::vector<RootMove>;
-};
-
 // 定跡処理関連のnamespace
 namespace Book
 {
