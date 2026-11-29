@@ -563,11 +563,11 @@ constexpr bool is_mated(Value value) {
 
 constexpr bool is_mate_or_mated(Value value) { return is_mate(value) || is_mated(value); }
 
-// ply手で詰ませるときのスコア
+// ルートからply手で詰ませるときのスコア。
 constexpr Value mate_in(int ply) { return VALUE_MATE - ply; }
 
-// ply手で詰まされるときのスコア
-// 💡 現局面で詰まされているなら、mated_in(1)
+// ルートからply手で詰まされるときのスコア。
+// 探索中の局面が詰んでいる場合はmated_in(ss->ply)を使う。
 constexpr Value mated_in(int ply) { return -VALUE_MATE + ply; }
 
 
