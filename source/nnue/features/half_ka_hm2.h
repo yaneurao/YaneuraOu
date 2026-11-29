@@ -1,4 +1,4 @@
-﻿// NNUE評価関数の入力特徴量HalfKA_hmの定義
+﻿// NNUE評価関数の入力特徴量HalfKA_hm2の定義
 
 #ifndef NNUE_FEATURES_HALF_KA_HM2_H_INCLUDED
 #define NNUE_FEATURES_HALF_KA_HM2_H_INCLUDED
@@ -14,7 +14,8 @@
 
 namespace YaneuraOu::Eval::NNUE::Features {
 
-	// 特徴量HalfKP_vm：自玉または敵玉の位置と、すべての駒の位置の組み合わせ
+	// 特徴量HalfKA_hm2：視点側または相手側の玉と、手駒・両玉を含む全駒の組み合わせ。
+	// 両玉は同じ駒種の面にまとめる。
 	// 6筋～9筋に玉がいる場合、4筋～1筋に反転させる
 	template <Side AssociatedKing>
 	class HalfKA_hm2 {
