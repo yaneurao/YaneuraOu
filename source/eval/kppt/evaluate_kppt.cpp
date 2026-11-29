@@ -518,16 +518,13 @@ namespace Eval {
 		// スタックの先頭、または直前の評価が未計算なら全計算する。
 		if (!prev || !prev->sum.evaluated())
 		{
-			// 全計算
+			// 全計算し、結果をaccumulator.sumに保存する。
 			compute_eval_impl(pos, accumulator);
 
 			return;
-			// 結果はaccumulator.sumから取り出す。
 		}
 
-		// 遡るnodeは一つだけ
-		// ひとつずつ遡りながらsumKPPがVALUE_NONEでないところまで探してそこからの差分を計算することは出来るが
-		// 直前の累積値が未計算の場合は、上の分岐で全計算へ切り替える。
+		// 差分計算には直前の累積値だけを使う。それより前へは遡らない。
 
 		auto pieces = collect_bona_pieces(pos);
         const auto& dirtyPiece = now->dirtyPiece;
