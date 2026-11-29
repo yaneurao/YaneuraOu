@@ -23,8 +23,6 @@
 #include <type_traits>
 #include <vector>
 
-
-
 #if !defined(NO_PREFETCH) && (defined(_MSC_VER) || defined(__INTEL_COMPILER))
     #include <immintrin.h>
 #endif

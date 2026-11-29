@@ -81,7 +81,9 @@ Engine::Engine() :
 void Engine::usi()
 {
 #if STOCKFISH
-    sync_cout << "id name " << engine_info(true) << "\n" << engine.get_options() << sync_endl;
+    sync_cout << "id name " << engine_info(true) << "\n"
+              << engine.get_options() << sync_endl;
+
     sync_cout << "uciok" << sync_endl;
 #else
     sync_cout << "id name "
