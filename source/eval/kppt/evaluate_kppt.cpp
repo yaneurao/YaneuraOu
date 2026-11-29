@@ -469,7 +469,7 @@ namespace Eval {
 		sum0 = _mm256_add_epi32(sum0, _mm256_srli_si256(sum0, 8));
 		// sum0の上位128ビットと下位128ビットを足しあわせてsum0_128に代入する
 		__m128i sum0_128 = _mm_add_epi32(_mm256_extracti128_si256(sum0, 0), _mm256_extracti128_si256(sum0, 1));
-		// sum0_128の下位64ビットをdiff.p[1]にストアする
+		// sum0_128の下位64ビットを配列に取り出し、sum.p[0]に加算する。
 		std::array<int32_t, 2> sum0_array;
 		_mm_storel_epi64(reinterpret_cast<__m128i*>(&sum0_array), sum0_128);
 		sum.p[0] += sum0_array;
@@ -478,7 +478,7 @@ namespace Eval {
 		sum1 = _mm256_add_epi32(sum1, _mm256_srli_si256(sum1, 8));
 		// sum1の上位128ビットと下位128ビットを足しあわせてsum1_128に代入する
 		__m128i sum1_128 = _mm_add_epi32(_mm256_extracti128_si256(sum1, 0), _mm256_extracti128_si256(sum1, 1));
-		// sum1_128の下位64ビットをdiff.p[1]にストアする
+		// sum1_128の下位64ビットを配列に取り出し、sum.p[1]に加算する。
 		std::array<int32_t, 2> sum1_array;
 		_mm_storel_epi64(reinterpret_cast<__m128i*>(&sum1_array), sum1_128);
 		sum.p[1] += sum1_array;
