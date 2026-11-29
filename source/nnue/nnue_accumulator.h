@@ -5,7 +5,9 @@
 #define NNUE_ACCUMULATOR_H_INCLUDED
 
 #include "../config.h"
+#if !STOCKFISH
 #include "../evaluate.h"
+#endif
 
 // 探索・評価実装の共通入口。NNUE/SFNNの実装と、他の評価関数用の型をここで選ぶ。
 // 旧評価関数のEvalSum・Accumulatorはこのヘッダーの旧評価分岐にまとめる。
@@ -25,9 +27,15 @@
 #if STOCKFISH
 #include "nnue_common.h"
 #endif
-#if defined(USE_FINNY_TABLES)
+#if !STOCKFISH && defined(USE_FINNY_TABLES)
 #include "../memory.h"
 #include "features/index_list.h"
+#endif
+
+#if STOCKFISH
+namespace YaneuraOu {
+class Position;
+}
 #endif
 
 namespace YaneuraOu::Eval::NNUE {
