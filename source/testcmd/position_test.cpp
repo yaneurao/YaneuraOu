@@ -65,14 +65,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("accept history window", root->set_max_repetition_ply(oldWindow));
         root->set_hirate();
         const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
-        for (int i = 0; i < int(MAX_HIST) * 2 + 12; ++i)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        // 詰将棋エンジンの履歴は固定長。後のMAX_PLY手のテストに余裕を残す。
+        constexpr int historyMoves = 12;
+#else
+        // 通常探索のリングバッファは2周させて履歴の折り返しを検証する。
+        constexpr int historyMoves = int(MAX_HIST) * 2 + 12;
+#endif
+        for (int i = 0; i < historyMoves; ++i)
             root->do_move(USIEngine::to_move(*root, cycle[i % 4]));
         const auto rootSfen = root->sfen();
         const auto rootKey = root->key();
         const auto rootRep = root->is_repetition(16);
         copy->copy_from(*root);
         tester.test("private root state", copy->st != root->st);
-        tester.test("wrapped repetition", rootRep == REPETITION_DRAW
+        tester.test("copied repetition", rootRep == REPETITION_DRAW
                                          && copy->is_repetition(16) == rootRep);
         bool ok = true;
         for (int run = 0; run < 4; ++run) {
