@@ -109,7 +109,9 @@ struct ExtMove: public Move {
     void operator=(Move m) { data = m.to_u32(); }
 #endif
 
+#if !STOCKFISH
     // 補足 : このクラスの変数をMove型にしたいときは、このクラスの変数を Move(m) のようにすれば良い。
+#endif
 
     // Inhibit unwanted implicit conversions to Move
     // with an ambiguity that yields to a compile error.
@@ -142,10 +144,13 @@ std::ostream& operator<<(std::ostream& os, ExtMove m);
 // MoveListを使用することは、低レベルのgenerate()関数を直接呼び出すよりも
 // 好ましい場合があります。
 
+#if !STOCKFISH
 // 💡 指し手生成器のwrapper。範囲forで回すときに便利。
+#endif
 
 template<GenType T>
 struct MoveList {
+#if !STOCKFISH
     /*
         📓
              局面をコンストラクタの引数に渡して使う。
@@ -158,6 +163,7 @@ struct MoveList {
              for(auto move : MoveList<LEGAL_ALL>(pos)) ...
              のような書き方ができる。
     */
+#endif
 
     explicit MoveList(const Position& pos) :
         last(generate<T>(pos, moveList)) {}

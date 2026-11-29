@@ -25,9 +25,8 @@
 
 namespace YaneuraOu {
 
-using namespace Attacks;
-
 #if !STOCKFISH
+using namespace Attacks;
 using namespace BB_Table;
 
 std::ostream& operator<<(std::ostream& os, ExtMove m)
