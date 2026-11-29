@@ -491,6 +491,47 @@ static_assert(MaxChunkSize == sizeof(vec_t), "MaxChunkSize must equal one vector
 
 #endif
 
+#if defined(USE_LASX)
+
+[[maybe_unused]] static int lasx_m256_hadd(__m256i sum, int bias) {
+    __m256i v  = sum;
+    v          = __lasx_xvadd_w(v, __lasx_xvshuf4i_w(v, 0x4E));  // [C,D,A,B] per lane
+    // 各128bitレーンで32bit要素を[C,D,A,B]に並べ替えて加算する。
+    v          = __lasx_xvadd_w(v, __lasx_xvshuf4i_w(v, 0xB1));  // [B,A,D,C] per lane
+    // 各128bitレーンで32bit要素を[B,A,D,C]に並べ替えて加算する。
+    int lo_sum = (int) __lasx_xvpickve2gr_w(v, 0);
+    int hi_sum = (int) __lasx_xvpickve2gr_w(v, 4);
+    return lo_sum + hi_sum + bias;
+}
+
+[[maybe_unused]] static void lasx_m256_add_dpbusd_epi32(__m256i& acc, __m256i a, __m256i b) {
+    __m256i tmp = __lasx_xvmulwev_h_bu_b(a, b);
+    tmp         = __lasx_xvmaddwod_h_bu_b(tmp, a, b);
+    acc         = __lasx_xvadd_w(acc, __lasx_xvhaddw_w_h(tmp, tmp));
+}
+
+#endif  // USE_LASX
+
+#if defined(USE_LSX)
+
+[[maybe_unused]] static int lsx_m128_hadd(__m128i sum, int bias) {
+    sum = __lsx_vadd_w(sum, __lsx_vshuf4i_w(sum, 0x4E));  // [C,D,A,B]
+    // 32bit要素を[C,D,A,B]に並べ替えて加算する。
+    sum = __lsx_vadd_w(sum, __lsx_vshuf4i_w(sum, 0xB1));  // [B,A,D,C]
+    // 32bit要素を[B,A,D,C]に並べ替えて加算する。
+    return __lsx_vpickve2gr_w(sum, 0) + bias;
+}
+
+[[maybe_unused]] static void lsx_m128_add_dpbusd_epi32(__m128i& acc, __m128i a, __m128i b) {
+    // tmp[i] = a[2i]*b[2i] + a[2i+1]*b[2i+1]
+    // 隣接する2組の積を足し、16bit要素ごとに格納する。
+    __m128i tmp = __lsx_vmulwev_h_bu_b(a, b);
+    tmp         = __lsx_vmaddwod_h_bu_b(tmp, a, b);
+    acc         = __lsx_vadd_w(acc, __lsx_vhaddw_w_h(tmp, tmp));
+}
+
+#endif  // USE_LSX
+
 
 } // namespace YaneuraOu::Eval::NNUE::SIMD
 
