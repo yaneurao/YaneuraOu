@@ -56,14 +56,14 @@ namespace SystemIO
 	}
 
 	// ファイルにすべての行を書き出す。
-	Tools::Result WriteAllLines(const fs::path& filename, std::vector<std::string>& lines)
+	Tools::Result WriteAllLines(const fs::path& filename, const std::vector<std::string>& lines)
 	{
 		TextWriter writer;
 
 		if (writer.Open(filename).is_not_ok())
 			return Tools::ResultCode::FileOpenError;
 
-		for(auto& line : lines)
+		for(const auto& line : lines)
 		{
 			if (writer.WriteLine(line).is_not_ok())
 			return Tools::ResultCode::FileWriteError;
@@ -105,7 +105,7 @@ namespace SystemIO
     }
 
 
-	Tools::Result WriteMemoryToFile(const fs::path& filename, void* ptr, size_t size)
+	Tools::Result WriteMemoryToFile(const fs::path& filename, const void* ptr, size_t size)
 	{
 		// 起動フォルダ相対でのpath
 		const auto path = CommandLine::get_binary_directory() / filename;
@@ -119,7 +119,7 @@ namespace SystemIO
 		{
 			// 今回書き出すメモリサイズ
 			u64 write_size = (pos + block_size < size) ? block_size : (size - pos);
-			fs.write((char*)ptr + pos, write_size);
+			fs.write(static_cast<const char*>(ptr) + pos, write_size);
 			//cout << ".";
 
 			if (fs.fail())

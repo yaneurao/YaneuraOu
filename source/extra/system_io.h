@@ -34,11 +34,11 @@ namespace SystemIO
 
 	// ファイルにすべての行を書き出す。
 	// 💡 filenameは、起動フォルダ相対で指定する。
-	Tools::Result WriteAllLines(const std::filesystem::path& filename, std::vector<std::string>& lines);
-    inline Tools::Result WriteAllLines(const std::string& filename, std::vector<std::string>& lines) {
+	Tools::Result WriteAllLines(const std::filesystem::path& filename, const std::vector<std::string>& lines);
+    inline Tools::Result WriteAllLines(const std::string& filename, const std::vector<std::string>& lines) {
         return WriteAllLines(path_from_utf8(filename), lines);
     }
-    inline Tools::Result WriteAllLines(const char* filename, std::vector<std::string>& lines) {
+    inline Tools::Result WriteAllLines(const char* filename, const std::vector<std::string>& lines) {
         return WriteAllLines(path_from_utf8(filename), lines);
     }
 
@@ -60,11 +60,11 @@ namespace SystemIO
     inline Tools::Result ReadFileToMemory(const char* filename, std::function<void* (size_t)> callback_func) {
         return ReadFileToMemory(path_from_utf8(filename), std::move(callback_func));
     }
-	Tools::Result WriteMemoryToFile(const std::filesystem::path& filename, void* ptr, size_t size);
-    inline Tools::Result WriteMemoryToFile(const std::string& filename, void* ptr, size_t size) {
+	Tools::Result WriteMemoryToFile(const std::filesystem::path& filename, const void* ptr, size_t size);
+    inline Tools::Result WriteMemoryToFile(const std::string& filename, const void* ptr, size_t size) {
         return WriteMemoryToFile(path_from_utf8(filename), ptr, size);
     }
-    inline Tools::Result WriteMemoryToFile(const char* filename, void* ptr, size_t size) {
+    inline Tools::Result WriteMemoryToFile(const char* filename, const void* ptr, size_t size) {
         return WriteMemoryToFile(path_from_utf8(filename), ptr, size);
     }
 
