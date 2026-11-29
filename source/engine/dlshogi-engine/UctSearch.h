@@ -5,6 +5,7 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 
 #include <mutex>
+#include <vector>
 #include "../../position.h"
 #include "../../mate/mate.h"
 

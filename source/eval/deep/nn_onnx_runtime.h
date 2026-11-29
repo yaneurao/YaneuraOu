@@ -6,6 +6,8 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 #if defined(ONNXRUNTIME)
 
+#include <memory>
+
 // ONNX Runtimeを使う場合。
 // やねうら王Wiki「ふかうら王のビルド手順」を確認すること。
 // https://github.com/yaneurao/YaneuraOu/wiki/ふかうら王のビルド手順

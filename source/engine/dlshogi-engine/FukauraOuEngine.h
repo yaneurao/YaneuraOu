@@ -4,6 +4,8 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <vector>
+
 #include "../../engine.h"
 #include "../../book/book.h"
 #include "../../usioption.h"

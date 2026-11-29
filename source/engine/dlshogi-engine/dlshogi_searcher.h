@@ -4,7 +4,9 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <memory>
 #include <mutex>
+#include <vector>
 
 #include "../../position.h"
 #include "../../book/book.h"
