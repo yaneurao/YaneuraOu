@@ -153,7 +153,7 @@ struct NetworkArchitecture {
 
 template<>
 struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
-    Stockfish::usize
+    YaneuraOu::usize
     operator()(const YaneuraOu::Eval::NNUE::NetworkArchitecture& arch) const noexcept {
         return arch.get_content_hash();
     }
