@@ -306,6 +306,9 @@ class FeatureTransformer {
 #elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
             update_accumulator_rvv(source, destination, removed[c].data(), removedCount[c],
                                    added[c].data(), addedCount[c]);
+#elif defined(USE_LSX) || defined(USE_LASX)
+            update_accumulator_loong(source, destination, removed[c].data(), removedCount[c],
+                                     added[c].data(), addedCount[c]);
 #else
             std::copy_n(source, HalfDimensions, destination);
             for (int i = 0; i < removedCount[c]; ++i)
@@ -421,6 +424,9 @@ class FeatureTransformer {
 #elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
             update_accumulator_rvv(accumulator_of(ancestor).accumulation[c][0],
               accumulator.accumulation[c][0], removed.begin(), removed.size(), added.begin(), added.size());
+#elif defined(USE_LSX) || defined(USE_LASX)
+            update_accumulator_loong(accumulator_of(ancestor).accumulation[c][0],
+              accumulator.accumulation[c][0], removed.begin(), removed.size(), added.begin(), added.size());
 #else
             auto* destination = accumulator.accumulation[c][0];
             std::copy_n(accumulator_of(ancestor).accumulation[c][0], HalfDimensions, destination);
@@ -471,6 +477,9 @@ class FeatureTransformer {
 #elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
                 update_accumulator_rvv(source, target, added[perspective].begin(), added[perspective].size(),
                                        removed[perspective].begin(), removed[perspective].size());
+#elif defined(USE_LSX) || defined(USE_LASX)
+                update_accumulator_loong(source, target, added[perspective].begin(), added[perspective].size(),
+                                         removed[perspective].begin(), removed[perspective].size());
 #else
                 std::copy_n(source, HalfDimensions, target);
                 for (auto index : added[perspective])
@@ -1173,6 +1182,43 @@ class FeatureTransformer {
 	}
 #endif
 
+#if defined(USE_LSX) || defined(USE_LASX)
+	// Apply the feature changes in vector-sized tiles, then handle the tail.
+	// 特徴量差分をベクトル単位で反映し、端数はスカラーで処理する。
+	void update_accumulator_loong(const BiasType* source, BiasType* destination,
+	                              const IndexType* removed, usize removedCount,
+	                              const IndexType* added, usize addedCount) const {
+		IndexType j = 0;
+#if defined(USE_LASX)
+		for (; j + 16 <= HalfDimensions; j += 16) {
+			__m256i acc = __lasx_xvld(source + j, 0);
+			for (usize n = 0; n < removedCount; ++n)
+				acc = __lasx_xvsub_h(acc, __lasx_xvld(weights + HalfDimensions * removed[n] + j, 0));
+			for (usize n = 0; n < addedCount; ++n)
+				acc = __lasx_xvadd_h(acc, __lasx_xvld(weights + HalfDimensions * added[n] + j, 0));
+			__lasx_xvst(acc, destination + j, 0);
+		}
+#else
+		for (; j + 8 <= HalfDimensions; j += 8) {
+			__m128i acc = __lsx_vld(source + j, 0);
+			for (usize n = 0; n < removedCount; ++n)
+				acc = __lsx_vsub_h(acc, __lsx_vld(weights + HalfDimensions * removed[n] + j, 0));
+			for (usize n = 0; n < addedCount; ++n)
+				acc = __lsx_vadd_h(acc, __lsx_vld(weights + HalfDimensions * added[n] + j, 0));
+			__lsx_vst(acc, destination + j, 0);
+		}
+#endif
+		for (; j < HalfDimensions; ++j) {
+			BiasType acc = source[j];
+			for (usize n = 0; n < removedCount; ++n)
+				acc -= weights[HalfDimensions * removed[n] + j];
+			for (usize n = 0; n < addedCount; ++n)
+				acc += weights[HalfDimensions * added[n] + j];
+			destination[j] = acc;
+		}
+	}
+#endif
+
 	template <bool Packed = false>
 	void refresh_accumulator_from_scratch(
 		BiasType* current, const Features::IndexList& active_indices, IndexType trigger_index) const {
@@ -1692,6 +1738,16 @@ class FeatureTransformer {
 					const auto& removed = removed_indices[perspective];
 					const auto& added = added_indices[perspective];
 					update_accumulator_rvv(source, current, removed.begin(), removed.size(), added.begin(), added.size());
+				}
+#elif defined(USE_LSX) || defined(USE_LASX)
+				auto* current = accumulator.accumulation[perspective][i];
+				if (reset[perspective]) {
+					refresh_accumulator_from_scratch<Packed>(current, added_indices[perspective], i);
+				} else {
+					const auto* source = prev_accumulator.accumulation[perspective][i];
+					const auto& removed = removed_indices[perspective];
+					const auto& added = added_indices[perspective];
+					update_accumulator_loong(source, current, removed.begin(), removed.size(), added.begin(), added.size());
 				}
 #else
 				if (reset[perspective]) {
