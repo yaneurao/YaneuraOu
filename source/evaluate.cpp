@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#if !STOCKFISH
+#include <initializer_list>
+#endif
 #include <map>
 
 #include "misc.h"

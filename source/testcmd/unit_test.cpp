@@ -1,6 +1,7 @@
 ﻿#include "unit_test.h"
 
 #include <algorithm>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <sstream>
