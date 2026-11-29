@@ -71,8 +71,8 @@ public:
 			    これらが必要なのであれば、add_options()をoverrideしてEngine::add_options()を呼び出すこと。
 
 		resize_threads()
-			options["Threads"]やoptions["NumaPolicy"]が変更になった時に呼び出され、
-			スレッドを必要な数だけ再生成するhandler。
+			ThreadsやNumaPolicyの設定を反映し、スレッドを必要な数だけ再生成するhandler。
+			呼び出すタイミングはエンジンによる。やねうら王探索では通常isready()まで遅延する。
 			ここでスレッド生成のためにThreadPool::set()を呼び出しており、その時に
 			Worker派生classのfactoryを渡す必要がある。
 			この部分を変更することによって、生成するWorker派生classを変更することができる。
@@ -162,8 +162,8 @@ public:
 	// 値が不正な場合は構成を変更せずfalseを返す。
     virtual bool set_numa_config_from_option(const std::string& o) = 0;
 
-	// options["Threads"]やoptions["NumaPolicy"]が変更になった時に呼び出され、
-    // スレッドを必要な数だけ再生成するhandler。
+	// ThreadsやNumaPolicyの設定を反映し、スレッドを必要な数だけ再生成するhandler。
+    // 呼び出すタイミングはエンジンによる。やねうら王探索では通常isready()まで遅延する。
     //
     // ここでスレッド生成のためにThreadPool::set()を呼び出しており、その時に
     // Worker派生classのfactoryを渡す必要がある。この部分を変更することによって、
