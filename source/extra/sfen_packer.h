@@ -2,6 +2,7 @@
 #define SFEN_PACKER_H_INCLUDED
 
 #include <cstddef>
+#include <cstring>
 
 #include "../types.h"
 
@@ -28,15 +29,7 @@ struct PackedSfen {
 	// std::unordered_mapで使用できるように==と!=を定義しておく。
 
 	bool operator==(const PackedSfen& rhs) const {
-		static_assert(sizeof(PackedSfen) % sizeof(u64) == 0);
-
-		for (size_t i = 0; i < sizeof(PackedSfen); i += sizeof(size_t))
-		{
-			// 8バイト単位で比較していく。一度でも内容が異なれば不一致。
-			if (*(u64*)&data[i] != *(u64*)&rhs.data[i])
-				return false;
-		}
-		return true;
+		return std::memcmp(data, rhs.data, sizeof(data)) == 0;
 	}
 
 	bool operator!=(const PackedSfen& rhs) const {
@@ -67,8 +60,10 @@ struct PackedSfenHash {
 		size_t s = 0;
 		for (size_t i = 0; i < sizeof(PackedSfen) ; i+= sizeof(size_t))
 		{
-			// size_tのsize分ずつをxorしていき、それをhash keyとする。
-			s ^= *(size_t*)&ps.data[i];
+			// 元のバイト順のまま読み込み、位置合わせに依存せずxorする。
+			size_t word;
+			std::memcpy(&word, ps.data + i, sizeof(word));
+			s ^= word;
 		}
 		return s;
 	}

@@ -628,6 +628,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             // ここでやる必要なし。
         }
         tester.test("handicapped sfen", success);
+
+        // PackedSfenは1バイト境界にも配置される。全バイトの比較とhashの一致を確認する。
+        struct alignas(size_t) UnalignedPackedSfen { u8 padding; PackedSfen value; };
+        UnalignedPackedSfen left{}, right{};
+        for (usize i = 0; i < sizeof(left.value.data); ++i)
+            left.value.data[i] = right.value.data[i] = u8(i * 7);
+        bool bytesCompared = left.value == right.value
+                          && PackedSfenHash{}(left.value) == PackedSfenHash{}(right.value);
+        for (usize i = 0; i < sizeof(left.value.data); ++i) {
+            right.value.data[i] ^= 1;
+            bytesCompared &= left.value != right.value;
+            right.value.data[i] ^= 1;
+        }
+        tester.test("unaligned comparison and hash", bytesCompared);
     }
 
 #if defined(USE_PARTIAL_KEY)
