@@ -475,6 +475,183 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 	}  // namespace
 #endif
 
+#if STOCKFISH
+int Network::layer_stack(const Position& pos) const {
+    const Color stm    = pos.side_to_move();
+    const int   band   = (pos.count<ALL_PIECES>() - 1) / 4;
+    const int   queens = 2 * bool(pos.pieces(stm, QUEEN)) + bool(pos.pieces(~stm, QUEEN));
+
+    // Pawn layout: 0 if pawns stand on both board halves, 1 if on one half only, 2 if there are no pawns
+    // 歩が両側にあれば0、片側だけなら1、歩がなければ2。
+    constexpr Bitboard QueenSide = FileABB | FileBBB | FileCBB | FileDBB;
+    const Bitboard     pawns     = pos.pieces(PAWN);
+    const int          layout    = !pawns ? 2 : (pawns & QueenSide) && (pawns & ~QueenSide) ? 0 : 1;
+
+    // Officers are the pieces other than pawns and kings
+    // 歩と玉以外の駒を数える。
+    const auto officers = [&](Color c) {
+        return popcount(pos.pieces(c) & ~pos.pieces(PAWN, KING));
+    };
+    const bool many = std::max(officers(WHITE), officers(BLACK)) >= 2;
+
+    return layerStackIndex[((band * 4 + queens) * 3 + layout) * 2 + many];
+}
+#endif
+
+#if STOCKFISH
+Value Network::evaluate(const Position&    pos,
+                        AccumulatorStack&  accumulatorStack,
+                        AccumulatorCaches& cache) const {
+
+    constexpr u64 alignment = CacheLineSize;
+
+    alignas(alignment) TransformedFeatureType transformedFeatures[FeatureTransformer::BufferSize];
+
+    ASSERT_ALIGNED(transformedFeatures, alignment);
+
+    NNZInfo<L1> nnzInfo;
+
+    const int bucket = layer_stack(pos);
+
+    featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
+    const auto positional = network[bucket].propagate(transformedFeatures, nnzInfo);
+    return static_cast<Value>(positional / OutputScale);
+}
+#endif
+
+#if STOCKFISH
+void Network::verify(const std::function<void(std::string_view)>& f,
+                     const EvalFile&                              evalFile,
+                     fs::path                                     evalfilePath) const {
+    if (evalfilePath.empty())
+        evalfilePath = evalFile.defaultName;
+
+    if (evalFile.current != evalfilePath)
+    {
+        if (f)
+        {
+            std::string msg1 =
+              "Network evaluation parameters compatible with the engine must be available.";
+            std::string msg2 =
+              "The network file " + evalfilePath.string() + " was not loaded successfully.";
+            std::string msg3 = "The UCI option EvalFile might need to specify the full path, "
+                               "including the directory name, to the network file.";
+            std::string msg4 = "The default net can be downloaded from: "
+                               "https://tests.stockfishchess.org/api/nn/"
+                             + std::string(evalFile.defaultName);
+            std::string msg5 = "The engine will be terminated now.";
+
+            std::string msg = "ERROR: " + msg1 + '\n' + "ERROR: " + msg2 + '\n' + "ERROR: " + msg3
+                            + '\n' + "ERROR: " + msg4 + '\n' + "ERROR: " + msg5 + '\n';
+
+            f(msg);
+        }
+
+        exit(EXIT_FAILURE);
+    }
+
+    if (f)
+    {
+        usize size = sizeof(featureTransformer) + sizeof(NetworkArchitecture) * storedLayerStacks;
+        f("NNUE evaluation using " + evalfilePath.string() + " ("
+          + std::to_string(size / (1024 * 1024)) + "MiB, ("
+          + std::to_string(featureTransformer.InputDimensions) + ", "
+          + std::to_string(network[0].TransformedFeatureDimensions) + ", "
+          + std::to_string(network[0].FC_0_OUTPUTS) + ", " + std::to_string(network[0].FC_1_OUTPUTS)
+          + ", 1))");
+    }
+}
+
+
+NnueEvalTrace Network::trace_evaluate(const Position&    pos,
+                                      AccumulatorStack&  accumulatorStack,
+                                      AccumulatorCaches& cache) const {
+
+    constexpr u64 alignment = CacheLineSize;
+
+    alignas(alignment) TransformedFeatureType transformedFeatures[FeatureTransformer::BufferSize];
+
+    ASSERT_ALIGNED(transformedFeatures, alignment);
+
+    const int bucket = layer_stack(pos);
+
+    NnueEvalTrace t{};
+    t.correctBucket = bucket;
+    t.layerStacks   = storedLayerStacks;
+
+    NNZInfo<L1> nnzInfo;
+    featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
+
+    for (IndexType b = 0; b < storedLayerStacks; ++b)
+    {
+        const auto positional = network[b].propagate(transformedFeatures, nnzInfo);
+        t.positional[b]       = static_cast<Value>(positional / OutputScale);
+    }
+
+    return t;
+}
+
+
+void Network::load_external(const fs::path& dir, const fs::path& evalfilePath, EvalFile& evalFile) {
+    std::ifstream stream(dir / evalfilePath, std::ios::binary);
+    auto          description = load(stream);
+
+    if (description.has_value())
+    {
+        evalFile.current        = evalfilePath;
+        evalFile.netDescription = description.value();
+    }
+}
+
+
+void Network::load_internal(EvalFile& evalFile) {
+    // C++ way to prepare a buffer for a memory stream
+    // メモリストリーム用のバッファーを用意する。
+    class MemoryBuffer: public std::basic_streambuf<char> {
+       public:
+        MemoryBuffer(char* p, usize n) {
+            setg(p, p, p + n);
+            setp(p, p + n);
+        }
+    };
+
+#ifdef UNIVERSAL_BINARY_MACOS_X86_SLICE
+    if (gEmbeddedNNUEData == nullptr)  // failed embedded load
+                                       // 埋め込みデータの読み込みに失敗した。
+        return;
+#endif
+
+    MemoryBuffer buffer(const_cast<char*>(reinterpret_cast<const char*>(gEmbeddedNNUEData)),
+                        usize(gEmbeddedNNUESize));
+
+    std::istream stream(&buffer);
+    auto         description = load(stream);
+
+    if (description.has_value())
+    {
+        evalFile.current        = evalFile.defaultName;
+        evalFile.netDescription = description.value();
+    }
+}
+
+
+void Network::initialize() { initialized = true; }
+
+
+bool Network::save(std::ostream& stream, const std::string& netDescription) const {
+    return write_parameters(stream, netDescription);
+}
+
+
+std::optional<std::string> Network::load(std::istream& stream) {
+    initialize();
+    std::string description;
+
+    return read_parameters(stream, description) ? std::make_optional(description) : std::nullopt;
+}
+
+#endif
+
     // Content hash used to identify shared network parameters.
     // 共有するネットワークパラメーターを識別する。
     usize Network::get_content_hash() const {
@@ -654,28 +831,6 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
     }
 #endif
 
-#if STOCKFISH
-int Network::layer_stack(const Position& pos) const {
-    const Color stm    = pos.side_to_move();
-    const int   band   = (pos.count<ALL_PIECES>() - 1) / 4;
-    const int   queens = 2 * bool(pos.pieces(stm, QUEEN)) + bool(pos.pieces(~stm, QUEEN));
-
-    // Pawn layout: 0 if pawns stand on both board halves, 1 if on one half only, 2 if there are no pawns
-    // 歩が両側にあれば0、片側だけなら1、歩がなければ2。
-    constexpr Bitboard QueenSide = FileABB | FileBBB | FileCBB | FileDBB;
-    const Bitboard     pawns     = pos.pieces(PAWN);
-    const int          layout    = !pawns ? 2 : (pawns & QueenSide) && (pawns & ~QueenSide) ? 0 : 1;
-
-    // Officers are the pieces other than pawns and kings
-    // 歩と玉以外の駒を数える。
-    const auto officers = [&](Color c) {
-        return popcount(pos.pieces(c) & ~pos.pieces(PAWN, KING));
-    };
-    const bool many = std::max(officers(WHITE), officers(BLACK)) >= 2;
-
-    return layerStackIndex[((band * 4 + queens) * 3 + layout) * 2 + many];
-}
-#endif
 
 #if !STOCKFISH
 #if defined(EVAL_SFNN)
@@ -1009,26 +1164,7 @@ int Network::layer_stack(const Position& pos) const {
 #endif
 #endif // !STOCKFISH
 
-#if STOCKFISH
-Value Network::evaluate(const Position&    pos,
-                        AccumulatorStack&  accumulatorStack,
-                        AccumulatorCaches& cache) const {
-
-    constexpr u64 alignment = CacheLineSize;
-
-    alignas(alignment) TransformedFeatureType transformedFeatures[FeatureTransformer::BufferSize];
-
-    ASSERT_ALIGNED(transformedFeatures, alignment);
-
-    NNZInfo<L1> nnzInfo;
-
-    const int bucket = layer_stack(pos);
-
-    featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
-    const auto positional = network[bucket].propagate(transformedFeatures, nnzInfo);
-    return static_cast<Value>(positional / OutputScale);
-}
-#else
+#if !STOCKFISH
     // 評価値を計算する
     static Value compute_score(const Network& network, const Position& pos,
                               AccumulatorState* state, AccumulatorCaches& refreshTable, bool refresh = false) {
@@ -1079,138 +1215,7 @@ Value Network::evaluate(const Position&    pos,
     }
 #endif
 
-#if STOCKFISH
-void Network::verify(const std::function<void(std::string_view)>& f,
-                     const EvalFile&                              evalFile,
-                     fs::path                                     evalfilePath) const {
-    if (evalfilePath.empty())
-        evalfilePath = evalFile.defaultName;
 
-    if (evalFile.current != evalfilePath)
-    {
-        if (f)
-        {
-            std::string msg1 =
-              "Network evaluation parameters compatible with the engine must be available.";
-            std::string msg2 =
-              "The network file " + evalfilePath.string() + " was not loaded successfully.";
-            std::string msg3 = "The UCI option EvalFile might need to specify the full path, "
-                               "including the directory name, to the network file.";
-            std::string msg4 = "The default net can be downloaded from: "
-                               "https://tests.stockfishchess.org/api/nn/"
-                             + std::string(evalFile.defaultName);
-            std::string msg5 = "The engine will be terminated now.";
-
-            std::string msg = "ERROR: " + msg1 + '\n' + "ERROR: " + msg2 + '\n' + "ERROR: " + msg3
-                            + '\n' + "ERROR: " + msg4 + '\n' + "ERROR: " + msg5 + '\n';
-
-            f(msg);
-        }
-
-        exit(EXIT_FAILURE);
-    }
-
-    if (f)
-    {
-        usize size = sizeof(featureTransformer) + sizeof(NetworkArchitecture) * storedLayerStacks;
-        f("NNUE evaluation using " + evalfilePath.string() + " ("
-          + std::to_string(size / (1024 * 1024)) + "MiB, ("
-          + std::to_string(featureTransformer.InputDimensions) + ", "
-          + std::to_string(network[0].TransformedFeatureDimensions) + ", "
-          + std::to_string(network[0].FC_0_OUTPUTS) + ", " + std::to_string(network[0].FC_1_OUTPUTS)
-          + ", 1))");
-    }
-}
-
-
-NnueEvalTrace Network::trace_evaluate(const Position&    pos,
-                                      AccumulatorStack&  accumulatorStack,
-                                      AccumulatorCaches& cache) const {
-
-    constexpr u64 alignment = CacheLineSize;
-
-    alignas(alignment) TransformedFeatureType transformedFeatures[FeatureTransformer::BufferSize];
-
-    ASSERT_ALIGNED(transformedFeatures, alignment);
-
-    const int bucket = layer_stack(pos);
-
-    NnueEvalTrace t{};
-    t.correctBucket = bucket;
-    t.layerStacks   = storedLayerStacks;
-
-    NNZInfo<L1> nnzInfo;
-    featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
-
-    for (IndexType b = 0; b < storedLayerStacks; ++b)
-    {
-        const auto positional = network[b].propagate(transformedFeatures, nnzInfo);
-        t.positional[b]       = static_cast<Value>(positional / OutputScale);
-    }
-
-    return t;
-}
-
-
-void Network::load_external(const fs::path& dir, const fs::path& evalfilePath, EvalFile& evalFile) {
-    std::ifstream stream(dir / evalfilePath, std::ios::binary);
-    auto          description = load(stream);
-
-    if (description.has_value())
-    {
-        evalFile.current        = evalfilePath;
-        evalFile.netDescription = description.value();
-    }
-}
-
-
-void Network::load_internal(EvalFile& evalFile) {
-    // C++ way to prepare a buffer for a memory stream
-    // メモリストリーム用のバッファーを用意する。
-    class MemoryBuffer: public std::basic_streambuf<char> {
-       public:
-        MemoryBuffer(char* p, usize n) {
-            setg(p, p, p + n);
-            setp(p, p + n);
-        }
-    };
-
-#ifdef UNIVERSAL_BINARY_MACOS_X86_SLICE
-    if (gEmbeddedNNUEData == nullptr)  // failed embedded load
-                                       // 埋め込みデータの読み込みに失敗した。
-        return;
-#endif
-
-    MemoryBuffer buffer(const_cast<char*>(reinterpret_cast<const char*>(gEmbeddedNNUEData)),
-                        usize(gEmbeddedNNUESize));
-
-    std::istream stream(&buffer);
-    auto         description = load(stream);
-
-    if (description.has_value())
-    {
-        evalFile.current        = evalFile.defaultName;
-        evalFile.netDescription = description.value();
-    }
-}
-
-
-void Network::initialize() { initialized = true; }
-
-
-bool Network::save(std::ostream& stream, const std::string& netDescription) const {
-    return write_parameters(stream, netDescription);
-}
-
-
-std::optional<std::string> Network::load(std::istream& stream) {
-    initialize();
-    std::string description;
-
-    return read_parameters(stream, description) ? std::make_optional(description) : std::nullopt;
-}
-
-#endif
 
 } // namespace YaneuraOu::Eval::NNUE
 
