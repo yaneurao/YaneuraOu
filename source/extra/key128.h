@@ -56,10 +56,7 @@ struct alignas(16) Key128
 #endif
 	}
 
-	// これ暗黙で変換するの便利だが、バグに気づかずに危ない意味があるな…。
-	//operator Key() const { return extract64<0>(); }
-
-	// _u64[n]を取り出す。SSE4の命令が使えるときはそれを使う。
+	// p[n]を取り出す。64bit環境でSSE4.1が使えるときは専用命令を使う。
 	// n == 0なら下位64bit、n == 1なら上位64bitが取り出される。
 	template <int n>
 	u64 extract64() const
