@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <utility>
 
 namespace YaneuraOu {
 
@@ -49,7 +50,7 @@ namespace SystemIO
 
 		std::string line;
 		while (reader.ReadLine(line).is_ok())
-			lines.emplace_back(line);
+			lines.emplace_back(std::move(line));
 
 		return Tools::Result::Ok();
 	}
