@@ -12,6 +12,7 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #if !STOCKFISH
+#include <cstring>
 #include <string>
 #endif
 

@@ -17,6 +17,7 @@
 #include <iosfwd>
 #if !STOCKFISH
 #include <string>
+#include <type_traits>
 #endif
 
 #include "../position.h"
