@@ -1,5 +1,4 @@
 ﻿#include "long_effect.h"
-#include "../misc.h"
 
 // Effect8::direc_tableはtypes.cppで定義し、attacks.cppで初期化する。
 // LONG_EFFECT_LIBRARY専用ではなく、共通の方向テーブルとして利用する。
@@ -10,11 +9,12 @@
 
 #if defined(LONG_EFFECT_LIBRARY)
 
+#include <cstring>  // std::memset()
+#include <ostream>
+
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../position.h"
-
-#include <cstring>	// std::memset()
 
 namespace YaneuraOu {
 
