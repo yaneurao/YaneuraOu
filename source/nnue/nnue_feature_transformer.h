@@ -578,6 +578,27 @@ class FeatureTransformer {
 
 		}
 
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+		// Process the two accumulator halves in the same order as the scalar path.
+		// 累積値の前半と後半をスカラー版と同じ順序で処理する。
+		const Color perspectives[2] = { pos.side_to_move(), ~pos.side_to_move() };
+		for (IndexType p = 0; p < 2; ++p) {
+			const IndexType offset = (HalfDimensions / 2) * p;
+			const BiasType* in = accumulation[perspectives[p]][0];
+			for (IndexType j = 0; j < HalfDimensions / 2;) {
+				const usize vl = __riscv_vsetvl_e16m2(HalfDimensions / 2 - j);
+				vint16m2_t a = __riscv_vle16_v_i16m2(in + j, vl);
+				vint16m2_t b = __riscv_vle16_v_i16m2(in + j + HalfDimensions / 2, vl);
+				a = __riscv_vmin_vx_i16m2(__riscv_vmax_vx_i16m2(a, 0, vl), 254, vl);
+				b = __riscv_vmin_vx_i16m2(__riscv_vmax_vx_i16m2(b, 0, vl), 254, vl);
+				const vuint32m4_t product = __riscv_vwmulu_vv_u32m4(
+				  __riscv_vreinterpret_v_i16m2_u16m2(a), __riscv_vreinterpret_v_i16m2_u16m2(b), vl);
+				const vuint16m2_t value = __riscv_vnsrl_wx_u16m2(product, 9, vl);
+				__riscv_vse8_v_u8m1(output + offset + j, __riscv_vnsrl_wx_u8m1(value, 0, vl), vl);
+				j += vl;
+			}
+		}
+
 #else
 		constexpr int shift =
 #if defined(VECTOR) && !defined(USE_SSE2)
