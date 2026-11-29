@@ -109,9 +109,8 @@
 // ---------------------
 
 
-// 評価関数を使うオプション。
-// これを定義するなら、Eval::init() , Eval::compute_eval() , Eval::print_eval_stat()などを
-// 評価関数側で定義しないといけない。これらの評価関数を用いないなら、これは定義しないこと。
+// 評価関数を使う構成で定義する。
+// 必要なインターフェースは評価関数の種類によって異なる。宣言はevaluate.hを参照。
 //#define USE_EVAL
 
 
@@ -482,7 +481,7 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 
 // DEBUGビルドでないとassertが無効化されてしまうので無効化されないASSERT
 // 故意にメモリアクセス違反を起こすコード。
-// USE_DEBUG_ASSERTが有効なときには、ASSERTの内容を出力したあと、3秒待ってから
+// USE_DEBUG_ASSERTが有効なときには、ASSERTの内容を出力したあと、3ミリ秒待ってから
 // アクセス違反になるようなコードを実行する。
 #if !defined (USE_DEBUG_ASSERT)
 #define ASSERT(X) { if (!(X)) *(int*)1 = 0; }
