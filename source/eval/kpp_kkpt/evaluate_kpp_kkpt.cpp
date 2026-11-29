@@ -28,27 +28,17 @@ using namespace std;
 // ============================================================
 
 #if defined(USE_CLASSIC_EVAL)
-using namespace YaneuraOu;
-void add_options_(OptionsMap& options);
-
 namespace {
 YaneuraOu::OptionsMap* options_ptr;
-}
-
-namespace YaneuraOu::Eval {
-void add_options(OptionsMap& options, ThreadPool&) {
-    options_ptr = &options;
-    add_options_(options);
-}
-}
-// ============================================================
-
 // 評価関数を読み込み済みであるか
 bool        eval_loaded   = false;
 std::string last_eval_dir = "None";
+}
 
 // 📌 この評価関数で追加したいエンジンオプションはここで追加する。
-void add_options_(OptionsMap& options) {
+namespace YaneuraOu::Eval {
+void add_options(OptionsMap& options, ThreadPool&) {
+    options_ptr = &options;
 
     const char* default_eval_dir = "eval";
     options.add("EvalDir", Option(default_eval_dir, [](const Option& o) {
@@ -62,6 +52,7 @@ void add_options_(OptionsMap& options) {
                     return std::nullopt;
                 }));
 
+}
 }
 #endif
 
