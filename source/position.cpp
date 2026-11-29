@@ -979,8 +979,8 @@ std::optional<PositionSetError> Position::set(const std::string& sfen) {
 
     set_state();
 
-    // 現局面で王手がかかっているならst->continuous_check[them] = 1にしないと
-    // 連続王手の千日手の判定が不正確な気がするが、どのみち2回目の出現を負け扱いしているのでまあいいか..
+	// SFENには直前までの指し手履歴がないため、連続王手の手数はreset_state()で0に初期化する。
+	// この局面以降の指し手については、do_move()で連続王手の手数を更新する。
 
     // --- long effect
 
