@@ -543,9 +543,7 @@ inline Bitboard pawn_attacks_bb(Color c, const Bitboard& bb)
 #endif
 
 #if STOCKFISH
-constexpr Bitboard pawn_single_push_bb(Color c, Bitboard b) {
-    return shift(b, c == WHITE ? NORTH : SOUTH);
-}
+constexpr Bitboard pawn_single_push_bb(Color c, Bitboard b) { return shift(b, pawn_push(c)); }
 
 inline constexpr auto PawnPairBB = []() {
     std::array<Bitboard, SQUARE_NB> result{};
