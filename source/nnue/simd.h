@@ -106,7 +106,7 @@ using vec_i8_t = __m256i;
     #define vec_xor(a, b) _mm512_xor_si512(a, b)
     #define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
 #if STOCKFISH
-#define NumRegistersSIMD 16
+    #define NumRegistersSIMD 16
 #else
 #if defined(NNUE_FT_REGS)
 static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in [1, 24]");
@@ -116,7 +116,7 @@ static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in 
 #define NumRegistersSIMD 24
 #endif
 #endif
-#define MaxChunkSize 64
+    #define MaxChunkSize 64
 
 #elif USE_AVX2
 using vec_t    = __m256i;
@@ -153,12 +153,12 @@ using vec_i8_t = __m128i;
 #endif
 #endif
 #if STOCKFISH
-#define NumRegistersSIMD 12
+    #define NumRegistersSIMD 12
 #else
 // Stockfishの12とは異なり、既存の16レジスタ設定を維持する。
-#define NumRegistersSIMD 16
+    #define NumRegistersSIMD 16
 #endif
-#define MaxChunkSize 32
+    #define MaxChunkSize 32
 
 #elif USE_SSE2
 // Stockfishの12/6とは異なり、既存の64bit/32bit向け16/8レジスタ設定を維持する。
@@ -209,11 +209,11 @@ inline __m128i vec_convert_8_16(u64 x) {
     #endif
 
 #if STOCKFISH
-#define NumRegistersSIMD (Is64Bit ? 12 : 6)
+    #define NumRegistersSIMD (Is64Bit ? 12 : 6)
 #else
 #define NumRegistersSIMD (Is64Bit ? 16 : 8)
 #endif
-#define MaxChunkSize 16
+    #define MaxChunkSize 16
 
 #elif USE_NEON
 #if STOCKFISH
@@ -239,7 +239,7 @@ using vec_i32x4_t __attribute__((may_alias)) = int32x4_t;
 #endif
 
 #if STOCKFISH
-using vec_t __attribute__((may_alias)) = int16x8_t;
+using vec_t __attribute__((may_alias))    = int16x8_t;
 using vec_i8_t __attribute__((may_alias)) = int8x16_t;
 #else
 // 現在の将棋版の累積値アクセスでは、既存のエイリアス条件を維持する。
@@ -273,8 +273,8 @@ inline unsigned neon_vec_nnz(vec_t a) {
     #define vec_min_16(a, b) vminq_s16(a, b)
     #define vec_slli_16(a, b) vshlq_s16(a, vec_set_16(b))
     #define vec_packus_16(a, b) reinterpret_cast<vec_t>(vcombine_u8(vqmovun_s16(a), vqmovun_s16(b)))
-#define NumRegistersSIMD 16
-#define MaxChunkSize 16
+    #define NumRegistersSIMD 16
+    #define MaxChunkSize 16
 
 #if STOCKFISH
 #ifndef __aarch64__
@@ -427,15 +427,13 @@ inline __m128i vec_convert_8_16(u64 x) {
 #endif
 
 #else
-#undef VECTOR
+    #undef VECTOR
 
 #endif
 
 #ifdef VECTOR
 static_assert(MaxChunkSize == sizeof(vec_t), "MaxChunkSize must equal one vector.");
 #endif
-
-
 
 #if defined(USE_AVX512)
 
