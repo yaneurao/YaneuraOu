@@ -472,13 +472,11 @@ class AffineTransform {
         // Read network parameters
         // パラメーターを読み込む。重みの並び替えと融合計算用の複製は従来どおり行う。
         bool read_parameters(std::istream& stream) {
-#if STOCKFISH
         read_little_endian<BiasType>(stream, biases, OutputDimensions);
+#if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             weights[get_weight_index(i)] = read_little_endian<WeightType>(stream);
-
 #else
-                read_little_endian(stream, biases, OutputDimensions);
                 for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
                         weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
                 if constexpr (kHasClippedReLUPackedWeights) {
@@ -501,16 +499,13 @@ class AffineTransform {
         // Write network parameters
         // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
         bool write_parameters(std::ostream& stream) const {
-#if STOCKFISH
         write_little_endian<BiasType>(stream, biases, OutputDimensions);
-
+#if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             write_little_endian<WeightType>(stream, weights[get_weight_index(i)]);
-
 #else
-                write_little_endian(stream, biases, OutputDimensions);
                 for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-                        write_little_endian(stream, weights[get_weight_index(IndexType(i))]);
+                        write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
 #endif
                 return !stream.fail();
         }
