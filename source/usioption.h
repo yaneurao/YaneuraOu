@@ -165,8 +165,8 @@ class OptionsMap {
 
     // 📌 やねうら王独自拡張 📌
 
-    // カレントフォルダにfilename(例えば"engine_option_profile.txt")が
-    // あればそれを読み込み、どのエンジンオプション群を生やすかを決定する。
+    // filename(例えば"engine_option_profile.txt")があれば読み込み、オプション群を決める。
+    // 相対パスは実行ファイルのディレクトリを基準にする。
     // このファイルは"usi"応答より前に読む必要があるため、読み込みログは出力しない。
     void read_engine_option_profile(const std::string& filename);
 

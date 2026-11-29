@@ -352,8 +352,8 @@ void OptionsMap::set_engine_options(const std::string& options)
 //  やねうら王独自拡張
 // --------------------
 
-// カレントフォルダに"engine_option_profile.txt"(これは引数で指定されている)が
-// あればそれを読み込み、どのエンジンオプション群を生やすかを決定する。
+// 指定されたファイルがあれば読み込み、どのエンジンオプション群を生やすかを決定する。
+// 相対パスは実行ファイルのディレクトリを基準にする。
 // この関数は"usi"応答より前に呼ばれるため、USIプロトコルに余計な出力を混ぜない。
 void OptionsMap::read_engine_option_profile(const std::string& filename)
 {
