@@ -1774,7 +1774,7 @@ bool Position::pseudo_legal_s(const Move m) const {
 		// 置換表から取り出してきている以上、一度は指し手生成ルーチンで生成した指し手のはずであり、
 		// KING打ちのような値であることはないと仮定できる。
 
-		// 上位32bitに移動後の駒が格納されている。それと一致するかのテスト
+		// Moveの上位16bitに含まれる移動後の駒と一致するかを確認する。
 		if (moved_piece(m) != make_piece(us, pr))
 			return false;
 
@@ -1843,7 +1843,7 @@ bool Position::pseudo_legal_s(const Move m) const {
 			if (is_non_promotable_piece(pc))
 				return false;
 
-			// 上位32bitに移動後の駒が格納されている。それと一致するかのテスト
+			// Moveの上位16bitに含まれる移動後の駒と一致するかを確認する。
 			if (moved_piece(m) != make_promoted_piece(pc))
 				return false;
 		}
@@ -1852,7 +1852,7 @@ bool Position::pseudo_legal_s(const Move m) const {
 			// --- 成らない指し手
 			// ※　MOVE_WINやMOVE_NULLに対してfalseが返ることを保証しなければならないので以下の実装時に注意すること。
 
-			// 上位32bitに移動後の駒が格納されている。それと一致するかのテスト
+			// Moveの上位16bitに含まれる移動後の駒と一致するかを確認する。
 			if (moved_piece(m) != pc)
 				return false;
 
