@@ -1,4 +1,5 @@
 // BulletOu nn16: byte activations, int16 FC weights, int64 accumulation.
+// BulletOuのnn16形式。活性化値は8bit、全結合層の重みは16bit、累積値は64bit。
 #ifndef NNUE_SFNN_NETWORK_16_H_INCLUDED
 #define NNUE_SFNN_NETWORK_16_H_INCLUDED
 
@@ -87,6 +88,8 @@ struct SfnnNetwork16 {
     u8 squared(i64 z) const {
         // Beyond this bound the result saturates. Inside it, z*z fits int64
         // even for QB=16384. This also handles INT64_MIN without negation.
+        // この範囲外では結果は飽和する。範囲内ならQB=16384でもz*zはint64に収まる。
+        // 符号を反転しないため、INT64_MINも扱える。
         const i64 bound = i64(weight_scale) * 128;
         if (z <= -bound || z >= bound) return 127;
         return u8(std::min<i64>((z * z) >> (2 * shift + 7), 127));
@@ -105,6 +108,7 @@ struct SfnnNetwork16 {
         fc_2.propagate(b.second_activated, b.output);
         if constexpr (UseShortcut) b.output[0] += b.first[Hidden1Dims];
         // Restore the QB=64 units expected by FV_SCALE (truncate toward zero).
+        // FV_SCALEが想定するQB=64の単位に戻す（ゼロ方向に丸める）。
         b.output[0] /= weight_scale / 64;
         return b.output;
     }
