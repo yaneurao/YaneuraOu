@@ -46,17 +46,15 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
+using BiasType = i16;
 #if STOCKFISH
-using BiasType         = i16;
 using ThreatWeightType = i8;
 using WeightType       = i8;
-using IndexType        = u32;
 #else
-using BiasType   = i16;
 // StockfishのFT重み型はi8だが、将棋用nn.binはi16を使う。SPARSE8でもファイル形式は変えない。
 using WeightType = i16;
-using IndexType  = u32;
 #endif
+using IndexType = u32;
 
 // Version of the evaluation file
 // 評価関数ファイルのバージョン。
@@ -73,14 +71,14 @@ constexpr u32 Version = 0x7AF32F16u;
 
 // Constant used in evaluation value calculation
 // 評価値の計算で利用する定数。
+// 将棋版の可変のFV_SCALEはnetwork.hで宣言する。
 #if STOCKFISH
 constexpr int OutputScale     = 16;
+#endif
 constexpr int WeightScaleBits = 6;
+#if STOCKFISH
 constexpr int FtMaxVal        = 255;
 constexpr int HiddenOneVal    = 128;
-#else
-// 将棋版の可変のFV_SCALEはnetwork.hで宣言する。
-constexpr int WeightScaleBits = 6;
 #endif
 
 // Size of cache line (in bytes)
