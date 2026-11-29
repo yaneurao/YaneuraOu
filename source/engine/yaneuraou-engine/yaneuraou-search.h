@@ -8,8 +8,6 @@
 #include "../../engine.h"
 #include "../../search.h"
 #include "../../book/book.h"
-#include "../../tt.h"
-#include "../../score.h"
 #include "../../nnue/nnue_accumulator.h"
 
 namespace YaneuraOu {
