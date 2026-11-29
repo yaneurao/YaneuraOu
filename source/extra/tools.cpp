@@ -284,10 +284,10 @@ namespace StringExtension
 	}
 
 	// スペースに相当する文字か
-	bool is_space(char c) { return c == '\r' || c == '\n' || c == ' ' || c == '\t'; }
+	static constexpr bool is_space(char c) { return c == '\r' || c == '\n' || c == ' ' || c == '\t'; }
 
 	// 数字に相当する文字か
-	bool is_number(char c) { return '0' <= c && c <= '9'; }
+	static constexpr bool is_number(char c) { return '0' <= c && c <= '9'; }
 
 	// 行の末尾の"\r","\n",スペース、"\t"を除去した文字列を返す。
 	std::string trim(const std::string& input)
