@@ -17,6 +17,9 @@
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
+#if STOCKFISH
+#include "../simd.h"
+#endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
