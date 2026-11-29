@@ -414,45 +414,6 @@ void PolicyBook::append_sfen_to_db_bin(const std::string& sfen)
 	sync_cout << "info string append " << POLICY_BOOK_LEARN_DB_BIN_NAME << ". status = " << result.to_string() << sync_endl;
 }
 
-#if 0
-// PolicyBookのmergeが正常にできているかをテストするコード。
-void merge_test()
-{
-	PolicyBook book1;
-	book1.read_book_db_bin("C:/Users/yaneen/largefile/YaneuraOuBookWork/policy_book_2020-2024.20241204.db.bin");
-
-	Position pos;
-
-	pos.set_hirate();
-	auto key = pos.key();
-
-	{
-		auto ptr = book1.probe_policy_book(key);
-		if (ptr != nullptr)
-			for (int i = 0; i < POLICY_BOOK_NUM; ++i)
-			{
-				auto& mr = ptr->move_freq[i];
-				sync_cout << "move = " << mr.move16 << " , ratio = " << mr.freq << sync_endl;
-			}
-	}
-
-	PolicyBook book2;
-	book2.read_book_db_bin("C:/Users/yaneen/largefile/YaneuraOuBookWork/policy_book_2020-2024.20241204.db.bin");
-	book1.merge_book(book2);
-
-	{
-		auto ptr = book1.probe_policy_book(key);
-		if (ptr != nullptr)
-			for (int i = 0; i < POLICY_BOOK_NUM; ++i)
-			{
-				auto& mr = ptr->move_freq[i];
-				sync_cout << "move = " << mr.move16 << " , ratio = " << mr.freq << sync_endl;
-			}
-	}
-
-}
-#endif
-
 } // namespace YaneuraOu
 
 #endif // defined(USE_POLICY_BOOK)
