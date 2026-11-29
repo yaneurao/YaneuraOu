@@ -10,6 +10,15 @@
 // 探索・評価実装の共通入口。NNUE/SFNNの実装と、他の評価関数用の型をここで選ぶ。
 // 旧評価関数のEvalSum・Accumulatorはこのヘッダーの旧評価分岐にまとめる。
 #if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#include <array>
+#if STOCKFISH
+#include <cstddef>
+#include <cstring>
+#else
+#include <cassert>
+#include <type_traits>
+#endif
+
 #include "../types.h"
 #include "../misc.h"
 #include "nnue_architecture.h"
@@ -20,14 +29,6 @@
 #include "../memory.h"
 #include "features/index_list.h"
 #endif
-
-#include <array>
-#if STOCKFISH
-#include <cstddef>
-#include <cstring>
-#endif
-#include <cassert>
-#include <type_traits>
 
 namespace YaneuraOu::Eval::NNUE {
 

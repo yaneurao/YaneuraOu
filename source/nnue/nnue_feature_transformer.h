@@ -9,17 +9,15 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <algorithm>
-#if STOCKFISH
-#include <array>
-#include <cstddef>
-#include <iterator>
-#endif
 #if !STOCKFISH
 #include <array>
 #endif
 #include <cstdint>
 #include <cstring>
 #include <iosfwd>
+#if STOCKFISH
+#include <iterator>
+#endif
 #if !STOCKFISH
 #include <initializer_list>
 #include <string>

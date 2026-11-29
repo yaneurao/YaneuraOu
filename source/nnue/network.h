@@ -15,10 +15,14 @@
 #include <string_view>
 #include <filesystem>
 #endif
+#if !STOCKFISH
 #include <type_traits>
+#endif
 
 #include "../config.h"
+#if !STOCKFISH
 #include "../evaluate.h"
+#endif
 
 // 探索・Engine・評価実装で共用するネットワーク定義。
 // 旧NNUE/SFNN以外では、重みを持たないダミーの参照口を提供する。
@@ -35,8 +39,10 @@
 #endif
 
 namespace YaneuraOu {
+#if !STOCKFISH
 // 入出力の結果型は宣言だけで足りる。結果を使う実装側でextra/tools.hを読み込む。
 namespace Tools { struct Result; }
+#endif
 class Position;
 } // namespace YaneuraOu
 
