@@ -3,6 +3,8 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <cstddef>
+
 #if defined (ONNXRUNTIME)
 	#include "nn_onnx_runtime.h"
 #elif defined (TENSOR_RT)
@@ -14,15 +16,12 @@
 
 #include "../../misc.h"
 
-using namespace std;
-
 namespace YaneuraOu {
-using namespace Tools;
 
 namespace Eval::dlshogi {
 
 	// forwardに渡すメモリの確保
-	void* NN::alloc(size_t size)
+	void* NN::alloc(std::size_t size)
 	{
 		void* ptr;
 #if defined (ONNXRUNTIME)
