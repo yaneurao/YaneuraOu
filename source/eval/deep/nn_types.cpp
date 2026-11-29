@@ -4,12 +4,11 @@
 
 #include <cstring> // memset,wchar_t
 #include <cmath>   // expf,logf
+#include <limits>
 
 #include "../../usi.h"
 #include "../../attacks.h"
 #include "../../bitboard.h"
-
-using namespace std;
 
 namespace YaneuraOu {
 
@@ -125,7 +124,7 @@ const InputFeatureSpec& input_feature_spec() {
 
 		// 駒種ごとの利き・先後の区別はある。
 		Bitboard attacks[COLOR_NB][PieceTypeNum];
-		memset(&attacks, 0, sizeof(attacks));
+		std::memset(&attacks, 0, sizeof(attacks));
 		// これ本当にゼロクリア必要なのか？あとで
 
 		for (Square sq = SQ_11; sq < SQ_NB; sq++)
@@ -143,7 +142,7 @@ const InputFeatureSpec& input_feature_spec() {
 
 			// 駒種ごとの配置
 			Bitboard bb[PieceTypeNum];
-			memset(&bb, 0, sizeof(bb));
+			std::memset(&bb, 0, sizeof(bb));
 
 			for (PieceType pt = PAWN; pt < (u32)PieceTypeNum; ++pt)
 				bb[pt] = position.pieces(c , pt);
@@ -710,7 +709,7 @@ void softmax_temperature_with_normalize(std::vector<float>& log_probabilities) {
 
     // apply beta exponent to probabilities(in log space)
 
-    float max = numeric_limits<float>::min();
+    float max = std::numeric_limits<float>::min();
     for (float& x : log_probabilities)
     {
         x *= beta;
