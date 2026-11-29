@@ -83,8 +83,8 @@ namespace Tools {
 		void check(std::uint64_t current);
 
 		// Progress Barの有効/無効を切り替える。
-		// "readyok"までにProgressBarが被るとよろしくないので
-		// learnコマンドとmakebookコマンドの時以外はオフでいいと思う。
+		// "readyok"までに進捗表示が重ならないよう、既定ではオフ。
+		// makebookコマンドの実行中に有効化する。
 		static void enable(bool b) { enable_ = b; }
 
 	private:
