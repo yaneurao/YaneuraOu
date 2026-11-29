@@ -317,11 +317,11 @@ public:
 	// increaseDepth : aspiration searchでdepthが増えていっているかのフラグ
 	//                 🤔 このフラグはSearchManagerに移動
 
-	std::atomic_bool stop
 #if STOCKFISH
-		, increaseDepth
+    std::atomic_bool stop, increaseDepth;
+#else
+    std::atomic_bool stop;
 #endif
-		;
 
 #if !STOCKFISH
     // Threadの所有権はThreadPoolが管理し、外部にはThreadへの参照だけを返す。

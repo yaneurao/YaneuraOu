@@ -1069,15 +1069,15 @@ inline const std::array<Piece, SQ_NB_PLUS1>& Position::piece_array() const { ret
 
 inline bool Position::empty(Square s) const { return piece_on(s) == NO_PIECE; }
 
-inline Piece Position::moved_piece(Move m) const {
 #if STOCKFISH
-    return piece_on(m.from_sq());
+inline Piece Position::moved_piece(Move m) const { return piece_on(m.from_sq()); }
 #else
+inline Piece Position::moved_piece(Move m) const {
     // Stockfishは盤上の移動前の駒を返すが、将棋版はMoveに保持した成り後の駒を返す。
     // Move::none()に対しても呼ばれるため、通常手であるというassertは置かない。
     return m.moved_after_piece();
-#endif
 }
+#endif
 
 inline Bitboard Position::pieces() const { return byTypeBB[ALL_PIECES]; }
 
@@ -1175,12 +1175,14 @@ inline Bitboard Position::blockers_for_king(Color c) const { return st->blockers
 
 inline Bitboard Position::pinners(Color c) const { return st->pinners[c]; }
 
+#if STOCKFISH
+inline Bitboard Position::check_squares(PieceType pt) const { return st->checkSquares[pt]; }
+#else
 inline Bitboard Position::check_squares(PieceType pt) const {
-#if !STOCKFISH
     ASSERT_LV3(pt != NO_PIECE_TYPE && pt < PIECE_TYPE_NB);
-#endif
     return st->checkSquares[pt];
 }
+#endif
 
 #if STOCKFISH
 inline Key Position::key() const { return adjust_key50(st->key); }
@@ -1274,8 +1276,7 @@ inline bool Position::capture(Move m) const {
 // 捕獲段階で生成される指し手ならtrueを返す。Stockfishではクイーンへの成りも含み、
 // 重複生成を避けるため、捕獲段階の指し手生成と判定条件を一致させる必要がある。
 // 将棋側は捕獲段階で実際の捕獲だけを生成するため、capture()と同じ判定にする。
-inline bool Position::capture_stage(Move m) const
-{
+inline bool Position::capture_stage(Move m) const {
 #if STOCKFISH
     assert(m.is_ok());
 
