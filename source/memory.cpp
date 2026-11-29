@@ -44,6 +44,8 @@
 // first to define the corresponding function pointers.
 // 古いWindowsで不足するAPIを実行時に読み込めるようにする。
 // 対応する関数ポインターの型はmemory.hで定義する。
+// 注: 上流のコメントはプロセッサーグループに言及しているが、memory.hで動的に
+// 読み込むのはLarge Pagesに必要なトークン権限関連のAPIである。
 
 #endif
 
