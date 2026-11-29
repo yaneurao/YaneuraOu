@@ -280,7 +280,7 @@ void TTWriter::penalize(int penalty) {
 #if STOCKFISH
 void TranspositionTable::resize(usize mbSize, ThreadPool& threads) {
 #else
-void TranspositionTable::resize(usize mbSize, ThreadPool& threads, bool force) {
+void TranspositionTable::resize(usize mbSize, ThreadPool&, bool force) {
 #endif
 #if STOCKFISH
     aligned_large_pages_free(table);
