@@ -19,13 +19,11 @@ namespace Effect8
 {
   // --- Directions
 
-  // types.hへ移した共通の方向定義は、ここではコメントとして残している。
+  // 共通の方向定義と操作はtypes.hを参照する。
 
   // 方角を表す。遠方駒の利きや、玉から見た方角を表すのに用いる。
   // bit0..右上、bit1..右、bit2..右下、bit3..上、bit4..下、bit5..左上、bit6..左、bit7..左下
   // 同時に複数のbitが1であることがありうる。
-
-  //  enum Directions : uint8_t { DIRECTIONS_ZERO = 0 };
 
   const uint32_t DIRECTIONS_NB = 256; // Directionsの範囲(uint8_t)で表現できない値なので外部に出しておく。
 
@@ -38,10 +36,6 @@ namespace Effect8
   extern Directions board_mask_table[SQ_NB_PLUS1];
   inline Directions board_mask(Square sq) { return board_mask_table[sq]; }
 
-
-  // sq1にとってsq2がどのdirectionにあるか。
-  //extern Directions direc_table[SQ_NB][SQ_NB];
-  //inline Directions directions_of(Square sq1, Square sq2) { return direc_table[sq1][sq2]; }
 
   // sq1とsq2が桂の移動元、移動先の関係にあることがわかっているときにsq1から見たsq2の方角を返す。
   template <Color c> Direct direct_knight_of(Square sq1, Square sq2) {
@@ -58,15 +52,6 @@ namespace Effect8
 
   // Directionsをpopしたもの。複数の方角を同時に表すことはない。
   // おまけで桂馬の移動も追加しておく。
-  //enum Direct {
-  //  DIRECT_RU, DIRECT_R, DIRECT_RD, DIRECT_U, DIRECT_D, DIRECT_LU, DIRECT_L, DIRECT_LD,
-  //  DIRECT_NB, DIRECT_ZERO = 0, DIRECT_RUU = 8, DIRECT_LUU, DIRECT_RDD, DIRECT_LDD, DIRECT_NB_PLUS4
-  //};
-  // inline bool is_ok(Direct d) { return DIRECT_ZERO <= d && d < DIRECT_NB; }
-
-  // Directionsに相当するものを引数に渡して1つ方角を取り出す。
-  // inline Direct pop_directions(Directions& d) { return (Direct)pop_lsb(*(uint8_t*)&d); }
-
   // dの方角が右上、右下、左上、左下であるか。
   static_assert(DIRECT_RU == 0 && DIRECT_RD == 2 && DIRECT_LU == 5 && DIRECT_LD == 7, "ERROR , DIRECT_DIAG");
   inline bool is_diag(Direct d) { return ((d & 1) - (d >> 2))==0; /* (d==0 || d==2 || d==5 || d==7) */}
@@ -75,14 +60,6 @@ namespace Effect8
   const Square DirectToDelta_[DIRECT_NB_PLUS4] = { SQ_RU,SQ_R,SQ_RD,SQ_U,SQ_D,SQ_LU,SQ_L,SQ_LD,SQ_RUU,SQ_LUU,SQ_RDD,SQ_LDD, };
   inline Square DirectToDelta(Direct d) { ASSERT_LV3(is_ok(d));  return DirectToDelta_[d]; }
 
-  // DirectからDirectionsへの逆変換
-  // inline Directions to_directions(Direct d) { return Directions(1 << d); }
-
-  // DirectをSquareWithWall型の差分値で表現したもの。
-  //const SquareWithWall DirectToDeltaWW_[DIRECT_NB] = { SQWW_RU,SQWW_R,SQWW_RD,SQWW_U,SQWW_D,SQWW_LU,SQWW_L,SQWW_LD, };
-  //inline SquareWithWall DirectToDeltaWW(Direct d) { ASSERT_LV3(is_ok(d));  return DirectToDeltaWW_[d]; }
-
-  // → 共通のDirectToDeltaWW()はtypes.hで定義している。
 
   ENABLE_BIT_OPERATORS_ON(Directions)
   ENABLE_RANGE_OPERATORS_ON(Direct, DIRECT_ZERO, DIRECT_NB)
