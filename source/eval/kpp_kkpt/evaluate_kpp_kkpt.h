@@ -7,6 +7,9 @@
 
 #if defined(EVAL_KPP_KKPT)
 
+#include <array>
+#include <cstdint>
+
 #include "../../evaluate.h"
 
 namespace YaneuraOu {
