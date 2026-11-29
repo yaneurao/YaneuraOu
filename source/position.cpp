@@ -3343,8 +3343,6 @@ SYSV_ABI bool Position::see_ge(Move m, int threshold) const
         {
             if ((swap = Eval::HorseValue - swap) < res)
                 break;
-            //occupied ^= least_significant_square_bb(bb);
-            //attackers |= attacks_bb(BISHOP, to, occupied) & pieces(BISHOP, QUEEN);
         }
 
         // 竜を試す(将棋only)
@@ -3352,8 +3350,6 @@ SYSV_ABI bool Position::see_ge(Move m, int threshold) const
         {
             if ((swap = Eval::DragonValue - swap) < res)
                 break;
-            //occupied ^= least_significant_square_bb(bb);
-            //attackers |= attacks_bb(ROOK, to, occupied) & pieces(ROOK, QUEEN);
         }
 #endif
 
