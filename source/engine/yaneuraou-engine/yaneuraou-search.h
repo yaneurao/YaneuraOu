@@ -5,6 +5,11 @@
 
 #if defined (YANEURAOU_ENGINE)
 
+#include <array>
+#include <functional>
+#include <memory>
+#include <string_view>
+
 #include "../../engine.h"
 #include "../../search.h"
 #include "../../book/book.h"
