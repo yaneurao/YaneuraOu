@@ -155,7 +155,7 @@ struct BookMoves
 	// [ASYNC] ある指し手と同じBookMoveのエントリーを探して、あればそのポインターを返す。
 	std::shared_ptr<BookMove> find_move(const Move16 move) const;
 
-	// [ASYNC] この局面に登録されている指し手の数を返す。
+	// この局面に登録されている指し手の数を返す。ロックしないため、同時に変更してはならない。
 	// 指し手の数は、MAX_MOVESであるので、intの範囲で十分であるのだが、
 	// std::vector.size()とコンパチでないと色んなところで警告が出てうざいのでsize_tにしておく。
 	size_t size() const { return moves.size(); }

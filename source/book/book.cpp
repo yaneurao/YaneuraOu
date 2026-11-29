@@ -66,8 +66,8 @@ namespace Book
 		sorted = false; // sort関係が崩れたのでフラグをfalseに戻しておく。
 	}
 
-	// ある指し手と同じBookMoveのエントリーを探して、あればそのiteratorを返す。
-	// thread safeにするためにコピーして返す。
+	// ある指し手と同じBookMoveのエントリーを探し、あればそのコピーを返す。
+	// 見つからなければ空のshared_ptrを返す。
 	std::shared_ptr<BookMove> BookMoves::find_move(const Move16 m16) const
 	{
 		std::lock_guard<std::recursive_mutex> lock(const_cast<BookMoves*>(this)->mutex_);
