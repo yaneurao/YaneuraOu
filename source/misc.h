@@ -649,8 +649,7 @@ inline usize get_raw_data_hash(const T& value) {
     // charとして再解釈するため、パディングバイトがあってはならない。
     static_assert(std::has_unique_object_representations_v<T>);
 
-    return static_cast<usize>(
-      hash_bytes(reinterpret_cast<const char*>(&value), sizeof(value)));
+    return static_cast<usize>(hash_bytes(reinterpret_cast<const char*>(&value), sizeof(value)));
 }
 
 template<typename T>
@@ -676,7 +675,7 @@ inline u64 hash_string(const std::string& sv) { return hash_bytes(sv.data(), sv.
 // --------------------
 
 struct CommandLine {
-public:
+   public:
     CommandLine(int _argc, char** _argv);
 
     CommandLine(const CommandLine&)            = delete;
@@ -705,8 +704,8 @@ public:
     // WindowsではOSから取得した実行ファイルのパスを優先する。
     static std::filesystem::path get_binary_directory(std::filesystem::path argv0);
 
-	int    argc;
-	char** argv;
+    int    argc;
+    char** argv;
 
    private:
 #ifdef _WIN32
