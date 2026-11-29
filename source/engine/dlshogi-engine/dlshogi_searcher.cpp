@@ -153,13 +153,17 @@ void DlshogiSearcher::NewGame()
 {
 }
 
-// 対局終了時に呼び出されるハンドラ
+// 対局終了時の処理。現在のUSIのgameover経路からは呼び出されない。
+// 接続する場合、Stochastic Ponderで巻き戻した局面を元に戻してから呼ぶ必要がある。
 void DlshogiSearcher::GameOver()
 {
 #if defined(ENABLE_POLICY_BOOK_LEARN)
-	// 今回の棋譜をPolicyBookを書き出す必要がある。
-	auto last_position_cmd = Threads.main()->last_position_cmd_string;
-	auto sfen = last_position_cmd.substr(strlen("position "));
+	// Engineが保持する開始局面と指し手列をpositionコマンド形式に戻す。
+	// 開始局面が未指定の場合は、通常の探索開始時と同じく平手初期局面を使う。
+	std::string sfen = "sfen " + (engine.game_root_sfen.empty() ? StartSFEN : engine.game_root_sfen);
+	sfen += " moves";
+	for (Move move : engine.moves_from_game_root)
+		sfen += " " + to_usi_string(move);
 	policy_book.append_sfen_to_db_bin(sfen);
 #endif
 
