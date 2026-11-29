@@ -109,13 +109,7 @@ public:
 	using InfoFull   = Search::InfoFull;
 	using InfoIter   = Search::InfoIteration;
 
-#if STOCKFISH
-        // 💡 StockfishではEngineのコンストラクタでは、起動path(main関数で渡されたargv[0])を渡す。
-        //     やねうら王では、起動フォルダはCommandLine::gから取得できるので不要。
-        IEngine(std::optional<std::filesystem::path> path = std::nullopt);
-#else
-        IEngine() {}
-#endif
+    IEngine() {}
 
 	// Cannot be movable due to components holding backreferences to fields
     // フィールドへの逆参照を持つコンポーネントがあるため、ムーブ可能にはできない
@@ -279,11 +273,6 @@ public:
     }
 #endif
 
-#if STOCKFISH
-   private:
-    const std::filesystem::path binaryDirectory;
-#endif
-
 	// 🌈 エンジンに追加オプションを設定したいときは、この関数をoverrideする。
 	//     この関数は、USIEngine::set_engine()のタイミングで呼び出される。
 	// 📝 この関数のなかでget_options().add()を用いて、Optionを追加する。
@@ -293,22 +282,9 @@ public:
 
 	// 📌 Properties
 
-#if STOCKFISH
-	// 📝 やねうら王では、これらはすべてEngineに持つ。
-
-    OptionsMap                                         options;
-    ThreadPool                                         threads;
-    TranspositionTable                                 tt;
-    LazyNumaReplicatedSystemWide<Eval::NNUE::Network> network;
-
-    Search::SearchManager::UpdateContext  updateContext;
-    std::function<void(std::string_view)> onVerifyNetwork;
-    std::map<NumaIndex, SharedHistories>  sharedHists;
-#else
 	// スレッドプール(探索用スレッド)の取得
 	virtual ThreadPool& get_threads() = 0;
 	virtual const ThreadPool& get_threads() const = 0;
-#endif
 
 	// 局面の取得
 	// 探索開始局面(root)を格納するPositionクラス
@@ -469,8 +445,11 @@ class Engine: public IEngine {
     bool deferResourceOptions = false;
     std::optional<NumaConfig> pendingNumaConfig;
 
-    //const std::filesystem::path binaryDirectory;
+#if STOCKFISH
+    const std::filesystem::path binaryDirectory;
+#else
     // 📝 やねうら王では、CommandLine::gから取得できるので不要。
+#endif
 
     // Numaの管理用(どのNumaを使うかというIDみたいなもの)
     NumaReplicationContext numaContext;
@@ -491,10 +470,19 @@ class Engine: public IEngine {
 	//     置換表を実際に確保しないなら、使用メモリは無視できると思うのでこうしておく。
     TranspositionTable tt;
 
+#if STOCKFISH
+    Eval::NNUE::EvalFile                              networkFile;
+    LazyNumaReplicatedSystemWide<Eval::NNUE::Network> network;
+#else
     Eval::NetworkStorage network;
+#endif
 
     // 読み筋を出力するためのlistener
+#if STOCKFISH
+    Search::SearchManager::UpdateContext updateContext;
+#else
     Search::UpdateContext updateContext;
+#endif
 
 #if STOCKFISH
     // Stockfishの確認結果の通知先。将棋版はコールバックを保存・呼び出ししない。
