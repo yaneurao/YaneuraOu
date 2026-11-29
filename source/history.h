@@ -188,9 +188,10 @@ using ButterflyHistory = Stats<i16, 7183, COLOR_NB, UINT_16_HISTORY_SIZE>;
 // LowPlyHistory is addressed by ply and move's from and to squares, used
 // to improve move ordering near the root
 
-// LowPlyHistoryはplyおよび手の「from」と「to」のマスで管理され、
-// ルート付近での手順の順序を改善するために使用されます。
-// 💡 ply とは 探索開始局面からの手数のこと。
+// LowPlyHistoryは探索開始局面からの手数と指し手を添字とし、
+// ルート付近での指し手の順序付けに使う。
+// やねうら王ではMove::raw()の下位16bitを使うため、移動元・移動先に加え、
+// 駒打ちと成りも区別する。
 
 using LowPlyHistory = Stats<i16, 7183, LOW_PLY_HISTORY_SIZE, UINT_16_HISTORY_SIZE>;
 
