@@ -145,9 +145,8 @@ public:
     virtual void stop() = 0;
 
 	// blocking call to wait for search to finish
-    // 探索の完了を待機する。(blocking呼び出し)
-    // 📝 ThreadPoolのmain_threadの完了を待機している。
-	// 💡 「blocking呼び出し」とは、完了するまでreturnしないような関数のこと。
+    // 探索の完了を待機する。IEngineの既定実装は空なので、必要なエンジンで実装する。
+    // Engineの実装は、スレッドが存在するときmain_threadの完了を待機する。
     virtual void wait_for_search_finished() {};
 
 	// set a new position, moves are in UCI format
