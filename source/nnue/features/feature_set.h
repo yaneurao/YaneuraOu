@@ -9,6 +9,7 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <array>
+#include <string>
 
 #include "../../evaluate.h"
 #include "features_common.h"
