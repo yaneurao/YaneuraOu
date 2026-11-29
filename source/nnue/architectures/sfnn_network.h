@@ -1,5 +1,7 @@
 // Common SFNN without PSQT network implementation.
 // Architecture headers should only select types and constants.
+// PSQTを持たないSFNNネットワークの共通実装。
+// 各architectureヘッダーでは型と定数の選択を行う。
 
 #ifndef NNUE_SFNN_NETWORK_H_INCLUDED
 #define NNUE_SFNN_NETWORK_H_INCLUDED
