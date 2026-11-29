@@ -15,6 +15,7 @@
 #include <memory>
 #endif
 #include <queue>
+#include <vector>
 #endif
 
 namespace YaneuraOu {
