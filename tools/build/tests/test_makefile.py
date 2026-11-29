@@ -199,6 +199,21 @@ class WindowsMakeCommandTest(MakeCommandTest):
 
 
 class GeneratedArchitectureTest(unittest.TestCase):
+    def test_common_shard_layer_is_selected_only_for_sharded_architecture(self):
+        generator = ROOT / "tools/build/nnue_arch_gen.py"
+        layer = "affine_transform_common_shard_input_explicit.h"
+        layer_type = "Layers::AffineTransformCommonShardInputExplicit<"
+        with tempfile.TemporaryDirectory() as tmp:
+            for arch, expected in (
+                ("SFNN_ka2_3072_7_64_c1024_s256x8_k3k3", True),
+                ("SFNN_halfka2_1536_7_64_k3k3z", False),
+            ):
+                subprocess.run([sys.executable, str(generator), arch, tmp],
+                               check=True, stdout=subprocess.DEVNULL)
+                header = (Path(tmp) / f"{arch}.h").read_text(encoding="utf-8")
+                self.assertEqual(layer in header, expected)
+                self.assertEqual(layer_type in header, expected)
+
     def test_unchanged_header_keeps_timestamp(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = [sys.executable, str(ROOT / "tools/build/nnue_arch_gen.py"),
