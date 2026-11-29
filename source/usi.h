@@ -55,8 +55,9 @@ class USIEngine {
 
     // main threadをUSIメッセージの受信のために待機させる。
     // "quit"コマンドが送られてくるまでこのループは抜けない。
-    // 📝 wasmではブラウザのメインスレッドをブロックできないため、この関数は何もしない。
-    //     代わりにwasm_pre.jsからusi_command()経由でexec_command_from_js()が呼び出される。
+    // 📝 wasmではコンソールを初期化するが、ブラウザのメインスレッドをブロックしないよう
+    //     コマンドの受信ループは実行しない。代わりにwasm_pre.jsから
+    //     usi_command()経由でexec_command_from_js()が呼び出される。
     void loop();
 
     // --------------------
@@ -103,8 +104,8 @@ class USIEngine {
     static Move to_move(const Position& pos, std::string str);
 
 #if !STOCKFISH
-    // USI形式から指し手への変換。本来この関数は要らないのだが、
-    // 棋譜を大量に読み込む都合、この部分をそこそこ高速化しておきたい。
+    // USI形式の通常の指し手をMove16に変換する。局面を参照せず、合法性は確認しない。
+    // 定跡や棋譜の読み込みにも使う。変換できない場合はMove16::none()を返す。
     static Move16 to_move16(const std::string& str);
 #endif
 

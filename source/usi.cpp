@@ -1411,9 +1411,8 @@ static Square usi_to_sq(char f, char r) {
     return SQ_NB;
 }
 
-// USI形式から指し手への変換。本来この関数は要らないのだが、
-// 棋譜を大量に読み込む都合、この部分をそこそこ高速化しておきたい。
-// やねうら王、独自追加。
+// USI形式の通常の指し手をMove16に変換する。局面を参照せず、合法性は確認しない。
+// 定跡や棋譜の読み込みにも使う。変換できない場合はMove16::none()を返す。
 Move16 USIEngine::to_move16(const std::string& str)
 {
 	Move16 move = Move16::none();
