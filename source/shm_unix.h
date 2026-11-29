@@ -320,7 +320,7 @@ class SharedMemory {
             return {};
 
         // 1-second timeout for connect and receive
-        // 接続と受信のタイムアウトを1秒にする。
+        // ソケットの送信と受信のタイムアウトを1秒にする。
         struct timeval tv = {1, 0};
         setsockopt(peer_fd.get(), SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
         setsockopt(peer_fd.get(), SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
