@@ -16,6 +16,10 @@
 #include "types.h"
 #include "misc.h"
 
+#if !STOCKFISH && defined(_WIN64)
+#include <mutex>
+#endif
+
 #if defined(_WIN64)
 
     #if _WIN32_WINNT < 0x0601
@@ -345,6 +349,14 @@ inline void* mmap_huge_aligned(usize size, int flags, int fd = -1, off_t offset 
 
 #if defined(_WIN32)
 
+#if !STOCKFISH && defined(_WIN64)
+// プロセストークンの権限変更は、呼び出し元のテンプレート型に関係なく直列化する。
+inline std::mutex& large_page_privilege_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+#endif
+
 template<typename FuncYesT, typename FuncNoT>
 auto windows_try_with_large_page_privileges([[maybe_unused]] FuncYesT&& fyes, FuncNoT&& fno) {
 
@@ -382,6 +394,11 @@ auto windows_try_with_large_page_privileges([[maybe_unused]] FuncYesT&& fyes, Fu
 
     // We need SeLockMemoryPrivilege, so try to enable it for the process
     // プロセスでSeLockMemoryPrivilegeを有効にする。
+
+#if !STOCKFISH
+    // 他スレッドが権限を戻す前に、この確保と元の状態への復元を完了する。
+    std::lock_guard lock(large_page_privilege_mutex());
+#endif
 
     if (!OpenProcessToken_f(  // OpenProcessToken()
           GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hProcessToken))
