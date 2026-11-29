@@ -28,6 +28,8 @@
 #include "network.h"
 #if defined(EVAL_SFNN)
 #include "layers/affine_transform_sparse_input.h"
+#include "layers/clipped_relu.h"
+#include "layers/sqr_clipped_relu.h"
 #endif
 #include "nnue_accumulator.h"
 #include "nnz_helper.h"
@@ -117,6 +119,38 @@ void test_dense_affine() {
                && check_affine<Layers::AffineTransform, 32, 8>()
                && check_affine<Layers::AffineTransform, 32, 16>();
   std::cout << (ok ? "test_dense_affine passed" : "test_dense_affine FAILED") << std::endl;
+}
+
+// Test separate and combined activation paths, including adjacent outputs in the network layout.
+// 個別計算と融合計算を、出力が隣接するネットワーク上の配置でも比較する。
+template<IndexType Dimensions>
+bool check_activation() {
+  alignas(64) std::array<i32, 64> input{};
+  alignas(64) std::array<u8, 128> squared{}, clipped{}, combined{};
+  Layers::SqrClippedReLU<Dimensions> sqr_layer;
+  Layers::ClippedReLU<Dimensions> clip_layer;
+  for (int pattern = 0; pattern < 40; ++pattern) {
+    for (IndexType i = 0; i < Dimensions; ++i)
+      input[i] = int((i * 9329 + pattern * 1013) % 100001) - 50000;
+    sqr_layer.propagate(input.data(), squared.data());
+    clip_layer.propagate(input.data(), clipped.data());
+    sqr_layer.propagate_pair(input.data(), combined.data(), combined.data() + Dimensions);
+    for (IndexType i = 0; i < Dimensions; ++i) {
+      const i64 value = input[i];
+      const u8 expected_sqr = u8(std::min<i64>(127, (value * value) >> (2 * WeightScaleBits + 7)));
+      const u8 expected_clip = u8(std::clamp(input[i] >> WeightScaleBits, 0, 127));
+      if (squared[i] != expected_sqr || clipped[i] != expected_clip
+          || combined[i] != expected_sqr || combined[Dimensions + i] != expected_clip)
+        return false;
+    }
+  }
+  return true;
+}
+
+void test_activation() {
+  const bool ok = check_activation<7>() && check_activation<8>() && check_activation<15>()
+               && check_activation<16>() && check_activation<32>();
+  std::cout << (ok ? "test_activation passed" : "test_activation FAILED") << std::endl;
 }
 #endif
 
@@ -498,6 +532,8 @@ void TestCommand(IEngine& engine, std::istream& stream) {
     test_sparse_affine();
   } else if (sub_command == "test_dense_affine") {
     test_dense_affine();
+  } else if (sub_command == "test_activation") {
+    test_activation();
   } else
 #endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
@@ -518,6 +554,7 @@ void TestCommand(IEngine& engine, std::istream& stream) {
 #if defined(EVAL_SFNN)
     std::cout << " test nn test_sparse_affine" << std::endl;
     std::cout << " test nn test_dense_affine" << std::endl;
+    std::cout << " test nn test_activation" << std::endl;
 #endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
     std::cout << " test nn test_nnz" << std::endl;
