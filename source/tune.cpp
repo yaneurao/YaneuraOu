@@ -66,7 +66,8 @@ void Tune::make_option(OptionsMap* opts, const string& n, int v, const SetRange&
 }
 
 // namesというカンマ区切りの文字列から一つ要素を取り出す。
-// "1, (2,3) , 4"のようになっている場合、呼び出すごとに"1", "2 3", "4"が返ってくる。
+// "1, (2,3) , 4"の場合、呼び出すごとに"1", "(23)", "4"が返る。
+// 括弧内のカンマも区切って読み、結果にはカンマを残さず連結する。
 // pop : 取り出した部分の要素を消すフラグ。
 string Tune::next(string& names, bool pop) {
 
