@@ -203,8 +203,29 @@ inline __m128i vec_convert_8_16(u64 x) {
 #endif
 #define MaxChunkSize 16
 
-#elif defined(USE_NEON)
+#elif USE_NEON
+#if defined(_MSC_VER) && !defined(__clang__)
+using vec_i8x8_t  = int8x8_t;
+using vec_i16x8_t = int16x8_t;
+using vec_i8x16_t = int8x16_t;
+using vec_u16x8_t = uint16x8_t;
+using vec_i32x4_t = int32x4_t;
+using vec_i8_t    = int8x16_t;
+#else
+using vec_i8x8_t __attribute__((may_alias))  = int8x8_t;
+using vec_i16x8_t __attribute__((may_alias)) = int16x8_t;
+using vec_i8x16_t __attribute__((may_alias)) = int8x16_t;
+using vec_u16x8_t __attribute__((may_alias)) = uint16x8_t;
+using vec_i32x4_t __attribute__((may_alias)) = int32x4_t;
+using vec_i8_t __attribute__((may_alias))    = int8x16_t;
+#endif
+
+#if STOCKFISH
+using vec_t __attribute__((may_alias)) = int16x8_t;
+#else
+// 現在の将棋版の累積値アクセスでは、既存のエイリアス条件を維持する。
 using vec_t = int16x8_t;
+#endif
 #if USE_NEON >= 8
 // Nonzero masks use the same 32-bit chunks as the x86 sparse input path.
 // x86の疎な入力経路と同じ32bitチャンク単位で非ゼロ判定する。
@@ -220,13 +241,12 @@ inline unsigned neon_vec_nnz(vec_t a) {
 #define vec_add_16(a, b) vaddq_s16(a, b)
 #define vec_sub_16(a, b) vsubq_s16(a, b)
 #define vec_mulhi_16(a, b) vqdmulhq_s16(a, b)
+#define vec_zero() vec_t{0}
 #define vec_set_16(a) vdupq_n_s16(a)
 #define vec_max_16(a, b) vmaxq_s16(a, b)
 #define vec_min_16(a, b) vminq_s16(a, b)
 #define vec_slli_16(a, b) vshlq_s16(a, vec_set_16(b))
 #define vec_packus_16(a, b) reinterpret_cast<vec_t>(vcombine_u8(vqmovun_s16(a), vqmovun_s16(b)))
-#define vec_zero() \
-	vec_t { 0 }
 #define NumRegistersSIMD 16
 #define MaxChunkSize 16
 
