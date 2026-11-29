@@ -238,9 +238,6 @@ class USIEngine {
 	// ファイルからUSIコマンドをコマンドキューに積む。
 	void enqueue_command_from_file(std::istringstream& is);
 
-	// option名とvalueを指定して、そのoption名があるなら、そのoptionの値を変更する。
-	void set_option_if_exists(const std::string& option_name, const std::string& option_value);
-
 	/*
 		📓 Stochastic Ponderの実装について
 
