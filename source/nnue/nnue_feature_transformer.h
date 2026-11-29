@@ -124,6 +124,11 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 // 入力特徴量変換器
 class FeatureTransformer {
    private:
+#if STOCKFISH
+    // Number of output dimensions for one side
+    // 片側分の出力の次元数。
+    static constexpr IndexType HalfDimensions = L1;
+#else
 #if defined(VECTOR)
     using vec_t = SIMD::vec_t;
 #endif
@@ -136,25 +141,46 @@ class FeatureTransformer {
   #elif defined(USE_SSE2) || defined(USE_NEON) || defined(USE_WASM_SIMD)
   static constexpr usize kSimdWidth = 16;
   #endif
+#endif
 
    public:
+#if !STOCKFISH
 	// Number of output dimensions for one side
 	// 片側分の出力の次元数
 	static constexpr IndexType HalfDimensions = kTransformedFeatureDimensions;
+#endif
 
 	// Output type
 	// 出力の型
 	using OutputType = TransformedFeatureType;
+#if !STOCKFISH
 	using BiasType   = Eval::NNUE::BiasType;
 	using WeightType = Eval::NNUE::WeightType;
+#endif
 
 	// Number of input/output dimensions
 	// 入出力の次元数
+#if STOCKFISH
+    static constexpr IndexType ThreatInputDimensions = ThreatFeatureSet::Dimensions;
+    static constexpr IndexType PairInputDimensions   = PairFeatureSet::Dimensions;
+    static constexpr IndexType PsqDimensions         = PSQFeatureSet::Dimensions;
+    static constexpr IndexType ThreatAndPpDimensions = ThreatInputDimensions + PairInputDimensions;
+    static constexpr IndexType InputDimensions       = PsqDimensions + ThreatAndPpDimensions;
+    static constexpr IndexType OutputDimensions      = HalfDimensions;
+    static constexpr IndexType ThreatWeightSize      = ThreatInputDimensions * HalfDimensions;
+    static constexpr IndexType PairWeightSize        = PairInputDimensions * HalfDimensions;
+    static constexpr IndexType ThreatAndPpWeightSize = ThreatAndPpDimensions * HalfDimensions;
+
+    using BiasesArray            = std::array<BiasType, HalfDimensions>;
+    using WeightArray            = std::array<WeightType, HalfDimensions * PsqDimensions>;
+    using ThreatAndPpWeightArray = std::array<ThreatWeightType, ThreatAndPpWeightSize>;
+#else
 	static constexpr IndexType InputDimensions  = RawFeatures::Dimensions;
 #if defined(EVAL_SFNN)
 	static constexpr IndexType OutputDimensions = HalfDimensions;
 #else
 	static constexpr IndexType OutputDimensions = HalfDimensions * 2;
+#endif
 #endif
 
 	// Size of forward propagation buffer
