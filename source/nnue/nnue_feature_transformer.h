@@ -102,6 +102,7 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 }
 #endif
 
+#if !STOCKFISH
 /*
  例) FT1536のときのkNumChunksの計算
 
@@ -117,6 +118,7 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 │ NEON             │ 16                           │ 8                                │ 1536/8=192             │
 └─────────┴───────────────┴─────────────────┴────────────┘
 */
+#endif
 
 // Input feature converter
 // 入力特徴量変換器

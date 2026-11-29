@@ -1218,6 +1218,7 @@ std::optional<std::string> Network::load(std::istream& stream) {
 
 } // namespace YaneuraOu::Eval::NNUE
 
+#if !STOCKFISH
 namespace YaneuraOu::Eval {
 
 // 評価関数ファイルを読み込む
@@ -1316,5 +1317,6 @@ void print_eval_stat(Position& /*pos*/) {
 }
 
 } // namespace YaneuraOu::Eval
+#endif
 
 #endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
