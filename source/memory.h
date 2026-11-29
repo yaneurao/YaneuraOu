@@ -88,10 +88,8 @@ bool has_large_pages();
 
 // Frees memory which was placed there with placement new.
 // Works for both single objects and arrays of unknown bound.
-
-// placement newで構築した単一オブジェクトを破棄し、メモリを解放する。
-// 配列には下のmemory_deleter_array()を使う。
-
+// placement newで構築したメモリを解放する。単一オブジェクトと要素数不定の配列に対応する。
+// ここでは単一オブジェクトを扱う。配列にはmemory_deleter_array()を使う。
 template<typename T, typename FREE_FUNC>
 void memory_deleter(T* ptr, FREE_FUNC free_func) {
     if (!ptr)
@@ -119,7 +117,8 @@ inline constexpr usize array_header_size<T, true> = 0;
 
 // Frees memory which was placed there with placement new.
 // Works for both single objects and arrays of unknown bound.
-// placement newで構築した配列を破棄し、メモリを解放する。
+// placement newで構築したメモリを解放する。単一オブジェクトと要素数不定の配列に対応する。
+// ここでは配列を扱う。単一オブジェクトにはmemory_deleter()を使う。
 template<typename T, typename FREE_FUNC>
 void memory_deleter_array(T* ptr, FREE_FUNC free_func) {
     if (!ptr)
