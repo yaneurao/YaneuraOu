@@ -91,7 +91,8 @@ public:
 			毎局、開始時にGUI側から送られてくるので1局ごとに行う探索部の初期化などはここに書く。
 
 		verify_network()
-			評価関数部の初期化が行えているかのチェックを行う。
+			評価関数の確認用インターフェース。基底classでは何もしない。
+			やねうら王探索部の評価関数はisready()で読み込む。
 
 		save_network()
 			評価関数パラメーターを保存する。
@@ -190,7 +191,8 @@ public:
 	virtual void search_clear() = 0;
 
 	// 📌 読み筋の出力など、event handlerのsetter
-    //     例えば、verify_network()を呼び出した時に、NN::network.verify()からcallbackされるfunctionを設定する。
+    //     Stockfishではverify_network()からの通知にも使う。
+    //     やねうら王のEngine::verify_network()は現在空実装。
     // 📝 InfoShort, InfoFull, InfoIterなどの意味については、search.hにある定義に書いてある。
 
     virtual void set_on_update_no_moves(std::function<void(const InfoShort&)>&&) {}
@@ -212,8 +214,8 @@ public:
     // network related
 	// ネットワーク(評価関数)関連
 
-	// ネットワークの読み込みができているか確認する。
-	// 読み込まれていなければload_network()で読み込む。
+	// 評価関数の確認用インターフェース。基底classでは何もしない。
+	// やねうら王探索部では、isready()で評価関数を読み込む。
     virtual void verify_network() const {}
 
 	// TODO あとで考える。
@@ -490,7 +492,7 @@ class Engine: public IEngine {
     // 読み筋を出力するためのlistener
     Search::UpdateContext updateContext;
 
-    // TODO : あとで検討する
+    // 確認結果の通知先。現在のEngine::verify_network()は空実装なので、呼び出されない。
     std::function<void(std::string_view)> onVerifyNetwork;
 
     std::map<NumaIndex, SharedHistories>  sharedHists;
