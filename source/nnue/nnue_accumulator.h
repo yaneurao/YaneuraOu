@@ -29,9 +29,11 @@
 #if STOCKFISH
 #include "nnue_common.h"
 #endif
-#if !STOCKFISH && defined(USE_FINNY_TABLES)
+#if !STOCKFISH
+#if defined(USE_FINNY_TABLES)
 #include "../memory.h"
 #include "features/index_list.h"
+#endif
 #endif
 
 #if STOCKFISH

@@ -200,9 +200,9 @@ namespace Progress {
 // 同一の評価関数パラメーターを持つプロセス同士で自動的にメモリが共有される。
 template<>
 struct std::hash<YaneuraOu::Eval::NNUE::Network> {
-	YaneuraOu::usize operator()(const YaneuraOu::Eval::NNUE::Network& network) const noexcept {
-		return network.get_content_hash();
-	}
+    YaneuraOu::usize operator()(const YaneuraOu::Eval::NNUE::Network& network) const noexcept {
+        return network.get_content_hash();
+    }
 };
 #else
 #if !STOCKFISH
