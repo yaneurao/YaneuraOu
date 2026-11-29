@@ -17,6 +17,8 @@
 using namespace std;
 namespace YaneuraOu {
 
+static void test_bitboard(Test::UnitTester& tester, IEngine& engine);
+
 namespace Test
 {
 
@@ -266,7 +268,7 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		tester.run(Book::UnitTest);
 
 		// Bitboard class
-		tester.run(Bitboard::UnitTest);
+		tester.run(test_bitboard);
 
 		// Position class
 		tester.run(Position::UnitTest);
@@ -291,7 +293,7 @@ using namespace BB_Table;
 using namespace Attacks;
 
 // UnitTest
-void Bitboard::UnitTest(Test::UnitTester& tester, IEngine& engine)
+static void test_bitboard(Test::UnitTester& tester, IEngine& engine)
 {
 	//Bitboard b(SQ_75);
 	//std::cout << lanceEffect<WHITE>(SQ_71, b) << std::endl;

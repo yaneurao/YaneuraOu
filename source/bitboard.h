@@ -321,8 +321,6 @@ struct alignas(16) Bitboard
 		while (p1) { t( (Square)(YaneuraOu::pop_lsb(p1) + 63),1); }
 	}
 
-	// UnitTest
-	static void UnitTest(Test::UnitTester& tester, IEngine& engine);
 };
 
 // 抑制していた警告を元に戻す。
