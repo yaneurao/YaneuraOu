@@ -160,6 +160,22 @@ static void affine_transform_unaligned(i32*       output,
 
 #endif
     }
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+    // The input activations are in [0, 127], so signed widening is exact.
+    // 入力の活性化値は0～127なので、符号付き拡張で正しく計算できる。
+    for (IndexType i = 0; i < OutputDimensions; ++i) {
+        vint32m1_t sum = __riscv_vmv_v_x_i32m1(biases[i], 1);
+        const i8* row = weights + i * PaddedInputDimensions;
+        for (IndexType j = 0; j < InputDimensions;) {
+            const usize vl = __riscv_vsetvl_e8m1(InputDimensions - j);
+            const vint8m1_t x = __riscv_vle8_v_i8m1(reinterpret_cast<const i8*>(input + j), vl);
+            const vint8m1_t w = __riscv_vle8_v_i8m1(row + j, vl);
+            const vint16m2_t products = __riscv_vwmul_vv_i16m2(x, w, vl);
+            sum = __riscv_vwredsum_vs_i16m2_i32m1(products, sum, vl);
+            j += vl;
+        }
+        output[i] = __riscv_vmv_x_s_i32m1_i32(sum);
+    }
 #else
     std::memcpy(output, biases, sizeof(i32) * OutputDimensions);
 
