@@ -19,6 +19,7 @@
 #include "../extra/sfen_packer.h"
 #include "../search.h"
 #include "../thread.h"
+#include "../testcmd/unit_test.h"
 #include "../usi.h"
 #include "../movegen.h"
 

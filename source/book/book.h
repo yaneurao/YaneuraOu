@@ -7,7 +7,6 @@
 #include "../misc.h"
 #include "../usi.h"
 #include "../usioption.h"
-#include "../testcmd/unit_test.h"
 
 #include <fstream>
 #include <memory>
@@ -16,6 +15,8 @@
 #include <vector>
 
 namespace YaneuraOu {
+
+namespace Test { class UnitTester; }
 
 
 
