@@ -54,7 +54,7 @@ class USIEngine {
 #endif
 
     // main threadをUSIメッセージの受信のために待機させる。
-    // "quit"コマンドが送られてくるまでこのループは抜けない。
+    // "quit"コマンド、または標準入力のEOFでループを抜ける。
     // 📝 wasmではコンソールを初期化するが、ブラウザのメインスレッドをブロックしないよう
     //     コマンドの受信ループは実行しない。代わりにwasm_pre.jsから
     //     usi_command()経由でexec_command_from_js()が呼び出される。
