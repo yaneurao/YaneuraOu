@@ -1827,7 +1827,7 @@ bool Search::YaneuraOuWorker::iterative_deepening() {
 
             // Reset aspiration window starting size
             // aspiration windowの開始サイズをリセットする。
-            delta     = 5 + threadIdx % 8 + std::abs(rootMoves[pvIdx].meanSquaredScore) / 10193;
+            delta     = 5 + threadIdx % 8 + std::abs(rootMoves[pvIdx].meanSquaredScore) / 11172;
             Value avg = rootMoves[pvIdx].averageScore;
             alpha     = std::max(avg - delta, -VALUE_INFINITE);
             beta      = std::min(avg + delta, VALUE_INFINITE);
@@ -3278,7 +3278,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 
             if (!ttCapture)
                 update_quiet_histories(pos, ss, *this, ttData.move,
-                                       131 * depth);
+                                       142 * depth);
 
             // Extra penalty for early quiet moves of the previous ply
             // 1手前の早い時点のquietの指し手に対する追加のペナルティ
@@ -3286,7 +3286,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
             // 💡 1手前がMove::null()であることを考慮する必要がある。
 
             if (prevSq != SQ_NONE && (ss - 1)->moveCount < 5 && !priorCapture)
-                update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -2210);
+                update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -2240);
         }
 
         // Partial workaround for the graph history interaction problem.
@@ -3429,20 +3429,20 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     if (((ss - 1)->currentMove).is_ok() && !(ss - 1)->inCheck && !priorCapture)
     {
 #if STOCKFISH
-        int evalDiff = std::clamp(-int((ss - 1)->staticEval + ss->staticEval), -189, 194) + 60;
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiff * 11;
+        int evalDiff = std::clamp(-int((ss - 1)->staticEval + ss->staticEval), -191, 177) + 60;
+        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiff * 10;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
             && ((ss - 1)->currentMove).type_of() != PROMOTION)
-            sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << evalDiff * 13;
+            sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << evalDiff * 14;
 #else
         // やねうら王ではQ8化する。評価差と係数の積はQ16なので65536で割る。
         const int evalDiffQ8 =
-          std::clamp(-int((ss - 1)->staticEval + ss->staticEval) * 256, -48384, 49664) + 15360;
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiffQ8 * 2816 / 65536;
+          std::clamp(-int((ss - 1)->staticEval + ss->staticEval) * 256, -48896, 45312) + 15360;
+        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiffQ8 * 2560 / 65536;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
             && ((ss - 1)->currentMove).type_of() != PROMOTION)
             sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq]
-              << evalDiffQ8 * 3328 / 65536;
+              << evalDiffQ8 * 3584 / 65536;
 #endif
     }
 
@@ -3534,14 +3534,14 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
         // Odd threads reduce one ply less; cap the evaluation margin's contribution near the root.
         // 奇数スレッドは1手浅く削減し、ルート付近では評価差による追加削減を制限する。
 #if STOCKFISH
-        Depth R = 7 + depth / 3 + std::clamp((ss->staticEval - beta) / 256, 0, ss->ply / 2)
+        Depth R = 7 + depth / 3 + std::clamp((ss->staticEval - beta) / 261, 0, ss->ply / 2)
                 - int(threadIdx & 1);
 #else
         // Scale the ply-dependent cap without tuning the basic reduction or its depth divisor.
         // 基本削減量と深さの除数を固定し、plyに応じた上限の強さだけを調整する。
         const int nmpPlyCapQ10 = 512;
         Depth R = 7 + depth / 3
-                + std::clamp((ss->staticEval - beta) / 256, 0, ss->ply * nmpPlyCapQ10 / 1024)
+                + std::clamp((ss->staticEval - beta) / 261, 0, ss->ply * nmpPlyCapQ10 / 1024)
                 - int(threadIdx & 1);
 #endif
         R -= seekMate * R / 2;
@@ -4069,14 +4069,14 @@ moves_loop:  // When in check, search starts here
 
             else if (value >= beta && !is_decisive(value))
             {
-                ttMoveHistory << -421 - 110 * depth;
+                ttMoveHistory << -396 - 102 * depth;
 
                 if (!ss->inCheck && value > ss->staticEval)
                 {
                     const int bonus =
-                      std::clamp(int(value - ss->staticEval) * 664 / 1024,
+                      std::clamp(int(value - ss->staticEval) * 704 / 1024,
                                  -CORRECTION_HISTORY_LIMIT / 4, CORRECTION_HISTORY_LIMIT / 4);
-                    update_correction_history(pos, ss, *this, bonus);
+                    update_correction_history(pos, ss, *this, 1098 * bonus / 1024);
                 }
                 return value;
             }
@@ -5670,7 +5670,8 @@ void update_all_stats(const Position&          pos,
     PieceType              capturedPiece;
 
     int bonus =
-      std::min(133 * depth - 81, 1487) + 364 * (bestMove == ttMove) + (ss - 1)->statScore / 28;
+      std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
+      + 38 * (ss - 1)->statScore / 1024;
     int malus = std::min(968 * depth - 235, 2244);
 
     // Important: don't remove the cast to a 64-bit number else the multiplication
@@ -5686,14 +5687,14 @@ void update_all_stats(const Position&          pos,
 
     if (!pos.capture_stage(bestMove))
     {
-        update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 899 / 1024);
+        update_quiet_histories(pos, ss, workerThread, bestMove, bonus * 903 / 1024);
 
         // Decrease stats for all non-best quiet moves
         // 最善手以外のすべてのquiet手について履歴値を減らす。
-        int actualMalus = malus * 1159 / 1024;
+        int actualMalus = malus * 1168 / 1024;
         for (Move move : quietsSearched)
         {
-            actualMalus = actualMalus * 921 / 1024;
+            actualMalus = actualMalus * 922 / 1024;
             update_quiet_histories(pos, ss, workerThread, move, -actualMalus);
         }
     }
@@ -5703,7 +5704,7 @@ void update_all_stats(const Position&          pos,
         // 最善手が捕獲する指し手だった場合、その統計を増加させる
 
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
-        captureHistory[movedPiece][bestMove.to_sq()][capturedPiece] << bonus * 1427 / 1024;
+        captureHistory[movedPiece][bestMove.to_sq()][capturedPiece] << bonus * 1423 / 1024;
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
@@ -5716,7 +5717,7 @@ void update_all_stats(const Position&          pos,
     // 💡 Move::null()の場合、Stockfishでは65(移動後の升がSQ_NONEであることを保証している。やねうら王もそう変更した。)
 
     if (prevSq != SQ_NONE && ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit) && !pos.captured_piece())
-        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 713 / 1024);
+        update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 704 / 1024);
 
     // Decrease stats for all non-best capture moves
     // 最善の捕獲する指し手以外のすべての手の統計を減少させます
@@ -5727,7 +5728,7 @@ void update_all_stats(const Position&          pos,
 
         movedPiece    = pos.moved_piece(move);
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
-        captureHistory[movedPiece][move.to_sq()][capturedPiece] << -malus * 1489 / 1024;
+        captureHistory[movedPiece][move.to_sq()][capturedPiece] << -malus * 1380 / 1024;
     }
 }
 
