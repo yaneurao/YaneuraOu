@@ -3897,9 +3897,10 @@ moves_loop:  // When in check, search starts here
             }
             else if (!ss->followPV || !PvNode)
             {
-                int history = (*contHist[0])[movedPiece][move.to_sq()]
-                            + (*contHist[1])[movedPiece][move.to_sq()]
-                            + sharedHistory.pawn_entry(pos)[movedPiece][move.to_sq()];
+                int history = (961 * (*contHist[0])[movedPiece][move.to_sq()]
+                               + 923 * (*contHist[1])[movedPiece][move.to_sq()]
+                               + 1012 * sharedHistory.pawn_entry(pos)[movedPiece][move.to_sq()])
+                            / 1024;
 
                 // Continuation history based pruning
                 // Continuation historyに基づいた枝刈り(historyの値が悪いものに関してはskip)
@@ -4183,8 +4184,10 @@ moves_loop:  // When in check, search starts here
             r -= 1909;
 
         if (capture)
-            ss->statScore = 873 * int(PieceValue[pos.captured_piece()]) / 128
-                          + captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())];
+            ss->statScore =
+              (973 * int(PieceValue[pos.captured_piece()])
+               + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
+              / 128;
         else
             ss->statScore =
               (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
