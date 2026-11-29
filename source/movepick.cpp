@@ -242,16 +242,20 @@ MovePicker::MovePicker(const Position&              p,
     stage = ttm && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
 #endif
 
+#if !STOCKFISH
     // TT手はpseudo_legalとlegalの両方を満たすなら最初に返す。静止探索でも捕獲手には限定しない。
     // TT手が無効なら、対応する指し手生成の段階から開始する。
     // 生成手はselect()で返却直前に合法性を確認する。千日手への対処は探索側で行う。
+#endif
 }
 
 // MovePicker constructor for ProbCut: we generate captures with Static Exchange
 // Evaluation (SEE) greater than or equal to the given threshold.
 // ProbCut用のコンストラクタ。SEEが指定された閾値以上の捕獲手を返す。
+#if !STOCKFISH
 // thresholdは呼び出し元が指定する枝刈りの閾値（probCutBeta - ss->staticEval）。
 // ただし、先に返すTT手は捕獲手かつ合法手であることを確認し、SEEでは制限しない。
+#endif
 
 #if STOCKFISH
 MovePicker::MovePicker(const Position& p, Move ttm, int th, const CapturePieceToHistory* cph) :
@@ -288,7 +292,9 @@ MovePicker::MovePicker(const Position& p,
     stage = ttm && pos.capture(ttm) && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm)
               ? TT : INIT_FIRST_STAGE;
 #endif
+#if !STOCKFISH
     // TT手にはSEEの閾値を適用しない。生成した捕獲手にはPROBCUT段階で適用する。
+#endif
 }
 
 // Assigns a numerical value to each move in a list, used for sorting.
@@ -299,7 +305,9 @@ MovePicker::MovePicker(const Position& p,
 // 捕獲手は取る駒の価値（MVV）と履歴を用いて採点する。
 // quietな手は履歴テーブルなどを用いて採点する。
 
+#if !STOCKFISH
 // QUIETS、EVASIONS、CAPTURESの指し手のオーダリングのためのスコアリング。似た処理なので一本化。
+#endif
 template<GenType Type>
 ExtMove* MovePicker::generate_and_score() {
 
@@ -376,8 +384,10 @@ ExtMove* MovePicker::generate_and_score() {
 #else
         if constexpr (Type == CAPTURES || Type == CAPTURES_ALL)
 #endif
+#if !STOCKFISH
             // MVVとcaptureHistoryで採点する。ここではSEEを呼ばない。
             // CAPTURESは捕獲手だけを生成し、駒を取らない歩の成りは含めない。
+#endif
 
 #if STOCKFISH
             m.value =
@@ -391,8 +401,10 @@ ExtMove* MovePicker::generate_and_score() {
             m.value = captureScoreQ8 / 256;
         }
 #endif
+#if !STOCKFISH
             // GOOD_CAPTUREでは、このスコアからSEEの閾値（-cur->value / 18）を求める。
             // 駒の価値だけでなくcaptureHistoryも、良い捕獲手と後回しにする捕獲手の分類に影響する。
+#endif
 
 #if STOCKFISH
         else if constexpr (Type == QUIETS)
