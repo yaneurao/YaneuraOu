@@ -106,6 +106,7 @@ const unsigned int  gEmbeddedNNUESize = 1;
 
 namespace YaneuraOu::Eval::NNUE {
 
+#if !STOCKFISH
 	int FV_SCALE = 16; // 水匠5では24がベストらしいのでエンジンオプション"FV_SCALE"で変更可能にした。
 
 #if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
@@ -294,6 +295,7 @@ int Parameters::bucket_index(const Position& pos, int bucket_count, AccumulatorS
 		return base;
 #endif
     }
+#endif
 
 #if STOCKFISH
 namespace fs = std::filesystem;
@@ -679,6 +681,7 @@ int Network::layer_stack(const Position& pos) const {
 }
 #endif
 
+#if !STOCKFISH
 #if defined(EVAL_SFNN)
     static_assert(NNUE_SFNN_HAND_BUCKETS == 1 || NNUE_SFNN_HAND_BUCKETS == 4
         || NNUE_SFNN_HAND_BUCKETS == 16 || NNUE_SFNN_HAND_BUCKETS == 64
@@ -1008,6 +1011,7 @@ int Network::layer_stack(const Position& pos) const {
 #endif
     }
 #endif
+#endif // !STOCKFISH
 
 #if STOCKFISH
 Value Network::evaluate(const Position&    pos,
