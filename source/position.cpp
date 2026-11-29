@@ -1410,7 +1410,7 @@ inline bool needs_update_bitboards(Piece a, Piece b, Piece c) {
 }
 }
 
-// put_piece(),remove_piece(),xor_piece()で合成Bitboardに関わる駒を変更したあとに呼び出す。
+// put_piece(), remove_piece(), move_piece()で合成Bitboardに関わる駒を変更したあとに呼び出す。
 // これらは指し手生成や1手詰め判定の時に用いる。
 void Position::update_bitboards()
 {
