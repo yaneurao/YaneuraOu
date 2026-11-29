@@ -35,6 +35,7 @@
 
 
 // Lossless packed FT weights; keep unsupported builds on the original path.
+// FT重みを可逆に圧縮する。非対応のビルドでは従来経路を使う。
 #if defined(NNUE_FT_SPARSE8) && (defined(USE_AVX512) || defined(USE_AVX2)) && defined(EVAL_SFNN)
 #define NNUE_FT_PACKED8
 #include <limits>
@@ -154,6 +155,7 @@ class FeatureTransformer {
 #if defined(NNUE_FT_PACKED8)
 		if (sparse8_enabled_) {
 			// Preserve the existing writer's int16 layout, including permutation/scaling.
+			// 並べ替えとスケールを含め、既存の書き出し処理のint16配置を維持する。
 			alignas(CacheLineSize) WeightType column[HalfDimensions];
 			const auto* packed = reinterpret_cast<const i8*>(weights);
 			for (IndexType i = 0; i < InputDimensions; ++i) {
@@ -489,6 +491,7 @@ class FeatureTransformer {
 #if defined(ENABLE_TEST_CMD)
 	// Independent reference for checking both incremental updates and Finny.
 	// Deliberately bypass all cached accumulators.
+	// 差分更新とFinnyを検査するため、キャッシュを使わない独立した基準値を計算する。
 	void refresh_accumulator_for_test(const Position& pos, AccumulatorState* state) const {
         assert(state);
 		auto& accumulator = accumulator_of(state);
@@ -521,6 +524,7 @@ class FeatureTransformer {
 
 #if defined(VECTOR) && !defined(NNUE_SMALL_SFNN_FT)
 			// Packed output is sizeof(vec_t) bytes for each SIMD register
+			// SIMDレジスター1個につきsizeof(vec_t)バイトの出力を得る。
 			constexpr IndexType OutputChunkSize = MaxChunkSize;
 		static_assert((HalfDimensions / 2) % OutputChunkSize == 0);
 		constexpr IndexType NumOutputChunks = HalfDimensions / 2 / OutputChunkSize;
@@ -767,6 +771,10 @@ class FeatureTransformer {
 	// outside [-128,127] need a (position, residual) correction. The first half
 	// of weights holds bytes; its second half holds correction records.
 	// Allocation size stays unchanged; the frequently read weight data is halved.
+	// すでにスケール済みの重みの半分を符号付き8bitで保持し、
+	// [-128, 127]の範囲外だけ位置と残差を記録する。
+	// 重み領域の前半に8bit値、後半に補正情報を置く。
+	// 確保サイズは変えず、頻繁に読む重みデータを半分にする。
 	struct Sparse8Correction {
 		u16 position;
 		i16 residual;
@@ -801,6 +809,7 @@ class FeatureTransformer {
 				const int value = weights[usize(i) * HalfDimensions + j];
 				const auto base = static_cast<i8>(value / 2);
 				// Forward packing cannot overwrite the next unread int16.
+				// 前から詰めるので、まだ読んでいないint16の重みは上書きしない。
 				packed[usize(i) * HalfDimensions + j] = base;
 				const int residual = value - int(base) * 2;
 				if (residual)
@@ -827,6 +836,7 @@ class FeatureTransformer {
 		for (auto i = sparse8_offsets_[index]; i < sparse8_offsets_[index + 1]; ++i) {
 			Sparse8Correction item;
 			// memcpy avoids aliasing/lifetime assumptions about the int16 storage.
+			// int16領域の型別名やオブジェクト寿命に依存しないようmemcpyで取り出す。
 			std::memcpy(&item, bytes + usize(i) * sizeof(item), sizeof(item));
 			destination[item.position] += sign * item.residual;
 		}
@@ -836,6 +846,7 @@ class FeatureTransformer {
 	void change_sparse8_tile(vec_t* acc, IndexType index, IndexType offset) const {
 		// A final callback after the SIMD pass applies the sparse corrections
 		// directly to the destination, once per column rather than once per tile.
+		// SIMD処理後のコールバックで、タイルごとではなく列ごとに補正を適用する。
 		if (offset == HalfDimensions) {
 			apply_sparse8_corrections(reinterpret_cast<BiasType*>(acc), index, Add ? 1 : -1);
 			return;
@@ -1176,6 +1187,7 @@ class FeatureTransformer {
 		bool rebuild = !entry.is_initialized();
 #if defined(USE_FINNY_RESET)
 		// Avoid reading more weight columns than rebuilding from the bias.
+		// 差分の列数が全計算と同数以上の場合は、biasから再構築する。
 		rebuild = rebuild || removed_indices.size() + added_indices.size() >= active_indices.size();
 #endif
 
@@ -1300,6 +1312,7 @@ class FeatureTransformer {
                     if (after != NO_PIECE && type_of(after) == KING) after = NO_PIECE;
                 }
                 // Promoted minor pieces share the gold feature in these nets.
+                // この特徴量では成香・成桂・成銀が金と同じ特徴を使う。
                 if (before != NO_PIECE && after != NO_PIECE
                     && kpp_board_index[before].from[perspective] == kpp_board_index[after].from[perspective])
                     continue;
@@ -1492,6 +1505,7 @@ class FeatureTransformer {
 						auto& entry = cache.entries[i][perspective][bucket];
 						// On reset, added_indices contains every active feature.
 						// The other perspective keeps its ordinary incremental update.
+						// reset側のadded_indicesは全特徴を含む。反対側は通常の差分更新を使う。
 #if defined(VECTOR)
                         if constexpr (kUseDirectFinny)
                             refresh_from_position<Packed>(pos, perspective,

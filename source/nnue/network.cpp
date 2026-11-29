@@ -113,6 +113,7 @@ Tools::Result Parameters::read_parameters(std::istream& stream) {
 			double value;
 			std::memcpy(&value, &bits, sizeof(value));
 			// Check the IEEE exponent directly, also with -ffast-math enabled.
+			// -ffast-mathが有効でも判定できるよう、IEEE形式の指数部を直接調べる。
 			if ((bits & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL)
 				return Tools::ResultCode::FileMismatch;
 			weight = i32(std::clamp(std::round(value * kQ16Scale),
