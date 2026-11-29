@@ -278,7 +278,7 @@ void test_features() {
   auto update_index_sets = [&](const Position& pos, const Eval::DirtyPiece& dirty, auto* index_sets) {
     for (IndexType i = 0; i < kRefreshTriggers.size(); ++i) {
       Features::IndexList removed_indices[2], added_indices[2];
-      bool reset[2];
+      bool reset[2]{};
       RawFeatures::append_changed_indices(pos, kRefreshTriggers[i],
                                         removed_indices, added_indices, reset, dirty);
       for (const auto perspective : COLOR) {
