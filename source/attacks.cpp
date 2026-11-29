@@ -2,6 +2,7 @@
 
 #if !STOCKFISH
 #include <array>
+#include <utility>
 #endif
 
 #include "misc.h"
