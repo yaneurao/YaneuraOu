@@ -285,10 +285,6 @@
 // #define LONG_EFFECT_LIBRARY
 
 
-// USIプロトコルでgameoverコマンドが送られてきたときに gameover_handler()を呼び出す。
-// #define USE_GAMEOVER_HANDLER
-
-
 // PVの出力時の千日手に関する出力をすべて"rep_draw"に変更するオプション。
 // GUI側が、何らかの都合で"rep_draw"のみしか処理できないときに用いる。
 // #define PV_OUTPUT_DRAW_ONLY
