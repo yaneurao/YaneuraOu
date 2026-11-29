@@ -652,21 +652,17 @@ void Position::reset_to_root(const Position& root) {
 #endif
 
 // Initializes the position object with the given FEN string.
-// This function is not very robust - make sure that input FENs are correct,
-// this is assumed to be the responsibility of the GUI.
-
-// 指定されたFEN文字列でPositionオブジェクトを初期化します。
-// この関数はあまり堅牢ではありません。入力されるFEN文字列が正しいことを確認してください。
-// FENの正当性はGUI側の責任であると想定されています。
+// The FEN string is strictly validated; if it is invalid or inconsistent,
+// a PositionSetError describing the problem is returned, otherwise std::nullopt.
+// StockfishではFENを検証し、不正な場合はPositionSetErrorを返す。
+// 将棋版はSFENの盤面・手番・手駒などの形式を検査し、不正を検出するとPositionSetErrorを返す。
+// 将棋版の検査は局面の合法性すべてを保証するものではない。
 
 // sfen文字列で盤面を設定する。
 std::optional<PositionSetError> Position::set_hirate() { return set(StartSFEN); }
 
 std::optional<PositionSetError> Position::set(const std::string& sfen) {
     reset_state();
-
-    // 変な入力をされることはあまり想定していない。
-    // sfen文字列は、普通GUI側から渡ってくるのでおかしい入力であることはありえないからである。
 
     // --- 盤面
 
