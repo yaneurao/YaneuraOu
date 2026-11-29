@@ -384,12 +384,6 @@ namespace SystemIO
                              : Tools::ResultCode::Ok;
 	}
 
-	// 文字列を書き出す(改行コードは書き出さない)
-	Tools::Result TextWriter::Write(const std::string& str)
-	{
-		return Write(str.c_str(), str.size());
-	}
-
 	// 1行を書き出す(改行コードも書き出す) 改行コードは"\r\n"とする。
 	Tools::Result TextWriter::WriteLine(const std::string& line)
 	{

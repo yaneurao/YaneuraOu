@@ -184,9 +184,6 @@ namespace SystemIO
         Tools::Result Open(const std::string& filename) { return Open(path_from_utf8(filename)); }
         Tools::Result Open(const char* filename) { return Open(path_from_utf8(filename)); }
 
-		// 文字列を書き出す(改行コードは書き出さない)
-		Tools::Result Write(const std::string& str);
-
 		// 1行を書き出す(改行コードも書き出す) 改行コードは"\r\n"とする。
 		Tools::Result WriteLine(const std::string& line);
 
