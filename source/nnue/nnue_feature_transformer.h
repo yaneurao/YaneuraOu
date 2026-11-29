@@ -1187,7 +1187,8 @@ class FeatureTransformer {
 	// 特徴量差分をベクトル単位で反映し、端数はスカラーで処理する。
 	void update_accumulator_loong(const BiasType* source, BiasType* destination,
 	                              const IndexType* removed, usize removedCount,
-	                              const IndexType* added, usize addedCount) const {
+	                              const IndexType* added, usize addedCount,
+	                              BiasType* destination2 = nullptr) const {
 		IndexType j = 0;
 #if defined(USE_LASX)
 		for (; j + 16 <= HalfDimensions; j += 16) {
@@ -1197,6 +1198,8 @@ class FeatureTransformer {
 			for (usize n = 0; n < addedCount; ++n)
 				acc = __lasx_xvadd_h(acc, __lasx_xvld(weights + HalfDimensions * added[n] + j, 0));
 			__lasx_xvst(acc, destination + j, 0);
+			if (destination2)
+				__lasx_xvst(acc, destination2 + j, 0);
 		}
 #else
 		for (; j + 8 <= HalfDimensions; j += 8) {
@@ -1206,6 +1209,8 @@ class FeatureTransformer {
 			for (usize n = 0; n < addedCount; ++n)
 				acc = __lsx_vadd_h(acc, __lsx_vld(weights + HalfDimensions * added[n] + j, 0));
 			__lsx_vst(acc, destination + j, 0);
+			if (destination2)
+				__lsx_vst(acc, destination2 + j, 0);
 		}
 #endif
 		for (; j < HalfDimensions; ++j) {
@@ -1215,6 +1220,8 @@ class FeatureTransformer {
 			for (usize n = 0; n < addedCount; ++n)
 				acc += weights[HalfDimensions * added[n] + j];
 			destination[j] = acc;
+			if (destination2)
+				destination2[j] = acc;
 		}
 	}
 #endif
@@ -1395,11 +1402,11 @@ class FeatureTransformer {
 				j += vl;
 			}
 #elif defined(USE_LSX) || defined(USE_LASX)
-			// Update the cached accumulator, then copy it to the current position below.
-			// キャッシュの累積値を更新し、後で現在局面へコピーする。
+			// Update both the cached and current accumulators from the same tile.
+			// キャッシュと現在局面の累積値へ、同じ差分をまとめて反映する。
 			update_accumulator_loong(entry.accumulation, entry.accumulation,
 			                         removed_indices.begin(), removed_indices.size(),
-			                         added_indices.begin(), added_indices.size());
+			                         added_indices.begin(), added_indices.size(), current);
 #else
 			for (const auto index : removed_indices) {
 				const IndexType offset = HalfDimensions * index;
@@ -1413,7 +1420,8 @@ class FeatureTransformer {
 			}
 #endif
 			copy_index_list(entry.active_indices, active_indices);
-#if !defined(VECTOR) && !(defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000)
+#if !defined(VECTOR) && !defined(USE_LSX) && !defined(USE_LASX) \
+  && !(defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000)
 			std::memcpy(current, entry.accumulation, HalfDimensions * sizeof(BiasType));
 #endif
 		}
