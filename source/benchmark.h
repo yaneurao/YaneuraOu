@@ -19,7 +19,7 @@ struct BenchmarkSetup {
     int                      threads;
     // setup_benchmark()が生成するコマンド列。
     std::vector<std::string> commands;
-    // 呼び出し時に指定された引数。
+    // 呼び出し時に指定された引数。範囲外の値は制限後の値になる。
     std::string              originalInvocation;
     // 省略された引数を既定値で補った呼び出し内容。
     std::string              filledInvocation;
@@ -27,7 +27,7 @@ struct BenchmarkSetup {
 
 // speedtestに続く引数（スレッド数、置換表サイズMiB、合計時間秒）を読み込み、
 // 設定とコマンド列を返す。省略時は順にハードウェアのスレッド数、
-// 1スレッドあたり128 MiB、150秒を使用する。
+// 1スレッドあたり128 MiB（置換表サイズの上限まで）、150秒を使用する。
 BenchmarkSetup setup_benchmark(std::istream&);
 
 }  // namespace YaneuraOu::Benchmark
