@@ -1063,9 +1063,9 @@ constexpr void add_hand(Hand &hand, PieceType pr) { hand = Hand(hand + PIECE_TO_
 constexpr void sub_hand(Hand &hand, PieceType pr) { hand = Hand(hand - PIECE_TO_HAND[pr]); }
 
 
-// 手駒h1のほうがh2より優れているか。(すべての種類の手駒がh2のそれ以上ある)
-// 優等局面の判定のとき、局面のhash key(Position::key())が一致していなくて、盤面のhash key(Position::board_key())が
-// 一致しているときに手駒の比較に用いるので、手駒がequalというケースは前提により除外されているから、この関数を以ってsuperiorであるという判定が出来る。
+// h1の各駒種の枚数がh2以上ならtrueを返す。同一の手駒もtrueになる。
+// 千日手判定では、盤面キーが一致し、手番側の手駒が一致しない場合の優劣判定に使う。
+// 詰み探索でも、手駒が同一の場合を含めて使う。
 constexpr bool hand_is_equal_or_superior(Hand h1, Hand h2) { return ((h1-h2) & HAND_BORROW_MASK) == 0; }
 
 // 手駒を表示する(USI形式ではない) デバッグ用
