@@ -135,7 +135,7 @@ public:
 
 	// 評価関数パラメーターが、このthreadが属するNUMAにも配置されているかを確かめて、
 	// 配置されていなければ、評価関数パラメーターをコピーする。
-	void ensure_network_replicated();
+    void ensure_network_replicated();
 
 	// Thread has been slightly altered to allow running custom jobs, so
 	// this name is no longer correct. However, this class (and ThreadPool)
@@ -165,7 +165,7 @@ public:
 	// 実行しているjob
 	std::function<void()>           jobFunc;
 
-private:
+   private:
 	// exitフラグやsearchingフラグの状態を変更するときのmutex
 	std::mutex                mutex;
 
@@ -307,7 +307,7 @@ public:
     usize numa_nodes() const;
 
 	// 評価関数パラメーターがいま実行しているNUMAに配置されているようにする。
-	void ensure_network_replicated();
+    void ensure_network_replicated();
 
 	// stop          : 探索の停止フラグ
 	// increaseDepth : aspiration searchでdepthが増えていっているかのフラグ
@@ -333,23 +333,23 @@ public:
     auto size() const noexcept { return threads.size(); }
     auto empty() const noexcept { return threads.empty(); }
 
-private:
+   private:
 
     // 抱えているすべてのThread。生成・破棄はThreadPool内で行う。
     std::vector<std::unique_ptr<Thread>> threads;
 
 	// 各threadに対応するNUMAのindex
-	std::vector<NumaIndex>               boundThreadToNumaNode;
+    std::vector<NumaIndex>               boundThreadToNumaNode;
 
 	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
-	u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
 
-		u64 sum = 0;
-		for (auto&& th : threads)
-			sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
-		return sum;
-	}
+        u64 sum = 0;
+        for (auto&& th : threads)
+            sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
+        return sum;
+    }
 };
 
 } // namespace YaneuraOu
