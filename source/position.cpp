@@ -13,7 +13,7 @@
 #include <sstream>
 #include <string_view>
 
-#if !STOCKFISH
+#if !STOCKFISH && defined(KEEP_LAST_MOVE)
 #include <stack>
 #endif
 
