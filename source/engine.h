@@ -256,7 +256,7 @@ public:
 	// (探索中の)現在の局面のsfen文字列を返す。
     virtual std::string sfen() const = 0;
 
-	// 盤面を180°回転させる。デバッグ用
+	// 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。デバッグ用。
     virtual std::optional<PositionSetError> flip() = 0;
 
     // 局面を視覚化した文字列を取得する。(デバッグ用)

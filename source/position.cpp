@@ -3852,7 +3852,7 @@ Move Position::DeclarationWin() const
 // 白と黒の立場を反転させて局面を反転させる。
 // 評価関数の対称性バグを見つけるなど、デバッグの目的でのみ有用。
 
-// 盤面を180°回転させる。
+// 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。
 
 std::optional<PositionSetError> Position::flip() {
 

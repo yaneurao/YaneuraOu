@@ -475,7 +475,7 @@ std::string Engine::fen() const { return pos.fen(); }
 std::string Engine::sfen() const { return pos.sfen(); }
 #endif
 
-// 盤面を180°回転させる。
+// 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。
 std::optional<PositionSetError> Engine::flip() { return pos.flip(); }
 
 // 局面を視覚化した文字列を取得する。
