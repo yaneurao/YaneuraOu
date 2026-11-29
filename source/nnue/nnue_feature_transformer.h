@@ -16,6 +16,7 @@
 #include <cstring>
 #include <iosfwd>
 #if !STOCKFISH
+#include <initializer_list>
 #include <string>
 #include <type_traits>
 #endif
