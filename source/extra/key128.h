@@ -193,7 +193,7 @@ struct alignas(32) Key256
 static std::ostream& operator << (std::ostream& os, const Key256& k)
 {
 	// 上位bitから出力する。(数字ってそういうものであるから…)
-	os <<  k.extract64<3>() << ":" << k.extract64<2>() <<  k.extract64<1>() << ":" << k.extract64<0>();
+	os <<  k.extract64<3>() << ":" << k.extract64<2>() << ":" << k.extract64<1>() << ":" << k.extract64<0>();
 	return os;
 }
 
