@@ -183,6 +183,14 @@ class ClippedReLU {
   // パラメーターを書き込む。この層自身は重みを持たない。
   bool write_parameters(std::ostream&) const { return true; }
 
+#if STOCKFISH
+  usize get_content_hash() const {
+    usize h = 0;
+    hash_combine(h, get_hash_value(0));
+    return h;
+  }
+#endif
+
   // Forward propagation
   // 順伝播
   void propagate(const InputType* input, OutputType* output) const {
