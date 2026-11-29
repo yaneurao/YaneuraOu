@@ -561,6 +561,29 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
     }
 #endif
 
+#if STOCKFISH
+int Network::layer_stack(const Position& pos) const {
+    const Color stm    = pos.side_to_move();
+    const int   band   = (pos.count<ALL_PIECES>() - 1) / 4;
+    const int   queens = 2 * bool(pos.pieces(stm, QUEEN)) + bool(pos.pieces(~stm, QUEEN));
+
+    // Pawn layout: 0 if pawns stand on both board halves, 1 if on one half only, 2 if there are no pawns
+    // 歩が両側にあれば0、片側だけなら1、歩がなければ2。
+    constexpr Bitboard QueenSide = FileABB | FileBBB | FileCBB | FileDBB;
+    const Bitboard     pawns     = pos.pieces(PAWN);
+    const int          layout    = !pawns ? 2 : (pawns & QueenSide) && (pawns & ~QueenSide) ? 0 : 1;
+
+    // Officers are the pieces other than pawns and kings
+    // 歩と玉以外の駒を数える。
+    const auto officers = [&](Color c) {
+        return popcount(pos.pieces(c) & ~pos.pieces(PAWN, KING));
+    };
+    const bool many = std::max(officers(WHITE), officers(BLACK)) >= 2;
+
+    return layerStackIndex[((band * 4 + queens) * 3 + layout) * 2 + many];
+}
+#endif
+
 #if defined(EVAL_SFNN)
     static_assert(NNUE_SFNN_HAND_BUCKETS == 1 || NNUE_SFNN_HAND_BUCKETS == 4
         || NNUE_SFNN_HAND_BUCKETS == 16 || NNUE_SFNN_HAND_BUCKETS == 64
