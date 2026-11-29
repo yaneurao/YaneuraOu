@@ -34,6 +34,7 @@ namespace YaneuraOu {
 // コンストラクタはスレッドを起動し、スレッドが idle_loop() 内で
 // スリープ状態に入るまで待機します。
 // 'searching' および 'exit' は、すでに設定されている必要がある点に注意してください。
+// 将棋版のWasm経路では、ブラウザのメインスレッドをブロックしないよう待機しない。
 
 #if STOCKFISH
 Thread::Thread(Search::SharedState&                   sharedState,
