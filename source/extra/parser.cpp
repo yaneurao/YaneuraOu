@@ -85,7 +85,7 @@ namespace Parser
 	i64 LineScanner::get_number(i64 defaultValue)
 	{
 		std::string token = get_text();
-		return token.empty() ? defaultValue : atoll(token.c_str());
+		return token.empty() ? defaultValue : std::atoll(token.c_str());
 	}
 
 	// 次のtokenを数値化する。空のときだけ引数の既定値を返し、数値を読み取れないtokenは0になる。
