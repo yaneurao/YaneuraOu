@@ -3707,9 +3707,8 @@ moves_loop:  // When in check, search starts here
     // 🚀 moves loopに入る前の準備
     // -----------------------
 
-	// continuationHistory[0]  = Counter Move History    : ある指し手が指されたときの応手
-    // continuationHistory[1]  = Follow up Move History  : 2手前の自分の指し手の継続手
-    // continuationHistory[3]  = Follow up Move History2 : 4手前からの継続手
+    // contHist[i]は、i+1手前の指し手に対応するcontinuation historyを指す。
+    // MovePickerの指し手の採点に使用する。
 
     const PieceToHistory* contHist[] = {
       (ss - 1)->continuationHistory, (ss - 2)->continuationHistory, (ss - 3)->continuationHistory,
