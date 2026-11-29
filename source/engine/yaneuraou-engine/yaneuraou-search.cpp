@@ -3627,16 +3627,10 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     // probCutに使うbeta値。
     probCutBeta = beta + 242 - 66 * improving;
 
-#if STOCKFISH
+    // If value from transposition table is lower than probCutBeta, don't attempt
+    // probCut there
+    // 置換表から得た値が probCutBeta より低い場合は、そこで probCut を試みない。
     if (depth >= 3 && !is_decisive(beta) && !(is_valid(ttData.value) && ttData.value < probCutBeta))
-#else
-	if (depth >= 3
-        && !is_decisive(beta)
-        // If value from transposition table is lower than probCutBeta, don't attempt
-        // probCut there
-        // 置換表から得た値が probCutBeta より低い場合は、そこで probCut を試みない
-        && !(is_valid(ttData.value) && ttData.value < probCutBeta))
-#endif
     {
 #if STOCKFISH
         assert(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
@@ -4981,15 +4975,10 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 		    PVでは置換表の指し手では枝刈りしない(前回evaluateした値は使える)
 	*/
 
-#if STOCKFISH
+    // Can happen when !ttHit or when access race in probe()
+    // TTにヒットしなかった場合や、読み出し中に他スレッドが値を書き換えた場合は無効値になり得る。
     if (!PvNode && ttData.depth >= DEPTH_QS && is_valid(ttData.value)
         && (ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER)))
-#else
-    if (!PvNode && ttData.depth >= DEPTH_QS
-        && is_valid(ttData.value)  // Can happen when !ttHit or when access race in probe()
-        // 置換表から取り出したときに他スレッドが値を潰している可能性がありうる
-        && (ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER)))
-#endif
         /*
 				💡 ↑ここは、↓この意味。
 				&& (ttData.value >= beta ? (ttData.bound & BOUND_LOWER)
