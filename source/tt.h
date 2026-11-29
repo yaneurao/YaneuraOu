@@ -188,10 +188,6 @@ class TranspositionTable {
 
     Cluster* get_cluster(const Key key) const;
 
-#if !STOCKFISH
-	static void UnitTest(Test::UnitTester& unittest, IEngine& engine);
-#endif
-
 private:
 	friend struct TTEntry;
 
