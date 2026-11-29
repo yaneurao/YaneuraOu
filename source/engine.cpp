@@ -429,6 +429,8 @@ void Engine::set_tt_size(usize mb) {
 #if STOCKFISH
 	wait_for_search_finished();
     tt.resize(mb, threads);
+#else
+    (void) mb;
 #endif
     // 🌈 やねうら王ではEngine classはTTを持たない。派生class側で処理する。
 }
@@ -436,6 +438,8 @@ void Engine::set_tt_size(usize mb) {
 void Engine::set_ponderhit(bool b) {
 #if STOCKFISH
 	threads.main_manager()->ponder = b;
+#else
+    (void) b;
 #endif
     // 🌈 やねうら王ではThreadPool classはmain_managerを持たない。Engine派生class側で処理する。
 }
@@ -488,7 +492,7 @@ std::string Engine::visualize() const {
 #if STOCKFISH
 int Engine::get_hashfull(int maxAge) const { return tt.hashfull(maxAge); }
 #else
-int Engine::get_hashfull(int maxAge) const { return 0; }
+int Engine::get_hashfull(int) const { return 0; }
 #endif
 
 std::vector<std::pair<usize, usize>> Engine::get_bound_thread_count_by_numa_node() const {
