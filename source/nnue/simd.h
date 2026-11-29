@@ -117,7 +117,7 @@ static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in 
 #endif
 #endif
 
-#elif defined(USE_AVX2)
+#elif USE_AVX2
 // Stockfishの12とは異なり、既存の16レジスタ設定を維持する。
 using vec_t    = __m256i;
 using vec_i8_t = __m128i;

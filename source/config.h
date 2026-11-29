@@ -75,7 +75,7 @@
 
 //#define USE_AVX512VNNI
 //#define USE_AVX512
-//#define USE_AVX2
+//#define USE_AVX2 1
 //#define USE_SSE42
 //#define USE_SSE41
 //#define USE_SSSE3
@@ -586,7 +586,9 @@ constexpr bool pretty_jp = false;
 #endif
 
 #if defined (USE_AVX512)
-#define USE_AVX2
+#ifndef USE_AVX2
+#define USE_AVX2 1
+#endif
 #endif
 
 #if defined (USE_AVX2)
