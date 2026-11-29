@@ -1086,8 +1086,7 @@ void Search::YaneuraOuWorker::start_searching() {
     tt.new_search();
     main_manager()->updates.onStart();
 
-#if STOCKFISH
-#else
+#if !STOCKFISH
     // 🌈 やねうら王固有の初期化 🌈
 
     auto& search_options = mainManager.search_options;
@@ -4846,8 +4845,7 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 #endif
 #endif
 
-#if STOCKFISH
-#else
+#if !STOCKFISH
     // やねうら王探索で追加した思考エンジンオプション
     auto& search_options = main_manager()->search_options;
 #endif
