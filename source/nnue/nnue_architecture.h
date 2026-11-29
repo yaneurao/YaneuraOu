@@ -160,9 +160,7 @@ struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
 };
 
 #else
-#if !STOCKFISH
 #include <type_traits>
-#endif
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 

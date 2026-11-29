@@ -324,12 +324,10 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 // blocking call to wait for search to finish
 // 探索の完了を待機する。(完了したらリターンする)
 void Engine::wait_for_search_finished() {
-#if !STOCKFISH
 	// やねうら王では、まだスレッド初期化が終わっていない可能性がある。
 	// スレッドが生成されていないとmain_thread()がないので、この場合、無視する。
     if (!threads.size())
         return;
-#endif
 
 	threads.main_thread()->wait_for_search_finished();
 }
@@ -346,9 +344,7 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 	if (err.has_value())
 		return err;
 
-#if !STOCKFISH
     std::vector<Move> moves0;
-#endif
 
 	for (const auto& move : moves)
 	{
@@ -362,16 +358,12 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 		else
 			pos.do_move(m);
 
-#if !STOCKFISH
 		moves0.emplace_back(m);
-#endif
 	}
 
-#if !STOCKFISH
 	// 🌈 やねうら王では、ここに保存しておくことになっている。
     game_root_sfen = sfen;
 	moves_from_game_root = std::move(moves0);
-#endif
 
 	return std::nullopt;
 }

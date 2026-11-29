@@ -126,11 +126,7 @@ public:
 
 	// "perft"コマンド。perftとは、performance testの略。
 	// 成功時はノード数、局面設定に失敗した場合はPositionSetErrorを返す。
-#if STOCKFISH
-    std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth, bool isChess960);
-#else
     virtual std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth) = 0;
-#endif
 
 	// "go"コマンド。ThreadPoolのmain threadに対して探索を開始(start_searching)する。
     // non blocking call to start searching
