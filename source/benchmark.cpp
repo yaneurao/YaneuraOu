@@ -406,13 +406,8 @@ namespace YaneuraOu::Benchmark {
 // where to look for positions in FEN format, and the type of the limit:
 // depth, perft, nodes and movetime (in milliseconds). Examples:
 //
-#if STOCKFISH
 // bench                            : search default positions up to depth 13
 // bench 64 1 15                    : search default positions up to depth 15 (TT = 64MB)
-#else
-// bench                            : search each default position for 15 seconds (TT = 1024MB)
-// bench 64 1 15 default depth      : search default positions up to depth 15 (TT = 64MB)
-#endif
 // bench 64 1 100000 default nodes  : search default positions for 100K nodes each
 // bench 64 4 5000 current movetime : search current position with 4 threads for 5 sec
 // bench 16 1 5 blah perft          : run a perft 5 on positions in file "blah"
@@ -421,8 +416,9 @@ namespace YaneuraOu::Benchmark {
 // 引数は以下の5つです：TTサイズ（MB単位）、使用するサーチスレッド数、
 // 各局面に費やす制限値、FEN形式の局面を読み込むファイル名、
 // そして制限の種類（depth、perft、nodes、movetime（ミリ秒））。
-// やねうら王では局面ファイルをSFEN形式で読み込む。
-// 使用例：
+// 上の使用例では、benchは既定局面を深さ13まで、bench 64 1 15は深さ15まで探索する。
+// やねうら王では局面ファイルをSFEN形式で読み込み、既定の探索制限も異なる。
+// やねうら王での使用例：
 // bench                            : 各デフォルト局面を15秒ずつ探索（TT=1024MB）
 // bench 64 1 15 default depth      : デフォルトの局面を深さ15まで探索（TT=64MB）
 // bench 64 1 100000 default nodes  : デフォルトの局面を各局面100,000ノードで探索
