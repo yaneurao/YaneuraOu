@@ -46,7 +46,7 @@ public:
 	// 玉の位置とBonaPieceから特徴量のインデックスを求める
 	static IndexType make_index(Square sq_k, BonaPiece p);
 
-    // 自玉の筋に応じた反転と特徴量番号を、盤面・手駒から直接求める。
+    // 基準玉の筋に応じた反転と特徴量番号を、盤面・手駒から直接求める。
     struct IndexContext {
         static inline constexpr auto Squares = [] {
             std::array<std::array<Square, SQ_NB>, 4> result{};

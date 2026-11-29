@@ -12,7 +12,8 @@
 
 namespace YaneuraOu::Eval::NNUE::Features {
 
-// 特徴量HalfRelativeKP：自玉または敵玉を基準とした、玉以外の各駒の相対位置
+// 特徴量HalfRelativeKP：自玉または敵玉を基準とした、盤上の玉以外の駒の相対位置。
+// 手駒は含めない。
 template <Side AssociatedKing>
 class HalfRelativeKP {
  public:
