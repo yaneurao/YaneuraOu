@@ -301,8 +301,8 @@ class YaneuraOuWorker: public Worker {
     // 通常は新しい対局の前に、履歴をリセットする。
     virtual void clear() override;
 
-    // Called when the program receives the UCI 'go' command. It searches
-    // from the root position and outputs the "bestmove".
+    // Called when the program receives the UCI 'go' command.
+    // It searches from the root position and outputs the "bestmove".
     // goコマンドを受信したときに呼び出され、ルート局面から探索してbestmoveを出力する。
     // やねうら王ではUSIのgoを扱う。補助スレッドでは探索のみを行う。
     virtual void start_searching() override;
