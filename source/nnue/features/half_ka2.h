@@ -43,7 +43,8 @@ namespace YaneuraOu::Eval::NNUE::Features {
 		// 玉の位置とBonaPieceから特徴量のインデックスを求める
 		static IndexType make_index(Square sq_k, BonaPiece p);
 
-        // 盤面と手駒からFinny更新用の特徴量番号を直接求める。
+        // 盤面と手駒から特徴量番号を直接求める。
+        // Finnyの再構築と、複数手前からの遅延差分更新で使う。
         struct IndexContext {
             IndexContext(Square king, Color c) : perspective(c), kingOffset(IndexType(e_king) * IndexType(king)) {}
             IndexType board(Piece pc, Square sq) const {
