@@ -2886,6 +2886,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 			つまり、probeして情報だけ利用する感じのようだ。情報は使えるということなのだろうか…。
 
 			posKey = excludedMove == Move::none() ? pos.hash_key() : pos.hash_key() ^ HASH_KEY(make_key(excludedMove));
+			↑これは旧APIでの例。現在のPositionではhash_key()ではなくkey()を用いる。
 			↑このときpos.key()のbit0を破壊することは許されないので、make_key()でbit0はクリアしておく。
 			excludedMoveがMove::none()の時はkeyを変更してはならない。
 
@@ -2910,7 +2911,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 			だからexcluded moveがある時は、局面のhash keyを、このexcluded moveを
 			考慮したhash keyに変更して別のTTEntryを用いるようにしていた。
 
-			そのコードが上の pos.hash_key() ^ HASH_KEY(make_key(excludedMove) の部分である。
+			そのコードが上の pos.hash_key() ^ HASH_KEY(make_key(excludedMove)) の部分である。
 			(make_keyはexcludedMoveをseedとする疑似乱数を生成する)
 
 			ところが、これをStockfishの上のcommitは、廃止するというのである。
@@ -3134,7 +3135,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 		📝  excludedMoveがあるときは、この局面の情報をTTに保存してはならない。
 			 (同一局面で異なるexcludedMoveを持つ局面が同じhashkeyを持つので情報の一貫性がなくなる。)
 			 ⇨ 異なるexcludedMoveに対して異なるhashkeyを持てばいいのだが
-			   例: auto posKey = pos.hash_key() ^ make_key(excludedMove);
+			   例: auto posKey = pos.key() ^ make_key(excludedMove); // make_keyは旧実装の関数
 			 (以前のStockfishのバージョンではそのようにしていた)
 			  現在のコードのほうが強いようで、そのコードは取り除かれた。
 	*/
