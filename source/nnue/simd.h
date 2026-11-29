@@ -33,6 +33,7 @@
 #include "../types.h"
 #include "nnue_common.h"
 
+#if !STOCKFISH
 #if defined(USE_WASM_SIMD)
 #include "wasm_simd.h"
 #endif
@@ -46,6 +47,7 @@
 // Stockfishと層幅が異なるので、VNNIの選択条件を無条件に同じにはしない。
 #if defined(USE_VNNI) && !defined(NNUE_SFNN_HIDDEN1_7)
     #define USE_NNUE_VNNI
+#endif
 #endif
 
 // Stockfishと同じ配置・名前空間でNNUEのSIMDヘルパーを提供する。
