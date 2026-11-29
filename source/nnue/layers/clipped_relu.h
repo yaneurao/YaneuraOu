@@ -149,49 +149,49 @@ template<IndexType InDims, int WeightScaleBitsLocal = WeightScaleBits>
 template<IndexType InDims>
 #endif
 class ClippedReLU {
- public:
-  // Input/output type
-  // 入出力の型
-  using InputType  = i32;
-  using OutputType = u8;
+   public:
+    // Input/output type
+    // 入出力の型
+    using InputType  = i32;
+    using OutputType = u8;
 
-  // Number of input/output dimensions
-  // 入出力の次元数
-  static constexpr IndexType InputDimensions  = InDims;
-  static constexpr IndexType OutputDimensions = InputDimensions;
-  static constexpr IndexType PaddedOutputDimensions =
-          ceil_to_multiple<IndexType>(OutputDimensions, 32);
+    // Number of input/output dimensions
+    // 入出力の次元数
+    static constexpr IndexType InputDimensions  = InDims;
+    static constexpr IndexType OutputDimensions = InputDimensions;
+    static constexpr IndexType PaddedOutputDimensions =
+      ceil_to_multiple<IndexType>(OutputDimensions, 32);
 
-  using OutputBuffer = OutputType[PaddedOutputDimensions];
+    using OutputBuffer = OutputType[PaddedOutputDimensions];
 
-  // Hash value embedded in the evaluation file
-  // 評価関数ファイルに埋め込むハッシュ値
-  static constexpr u32 get_hash_value(u32 prevHash) {
-    u32 hashValue = 0x538D24C7u;
-    hashValue += prevHash;
+    // Hash value embedded in the evaluation file
+    // 評価関数ファイルに埋め込むハッシュ値
+    static constexpr u32 get_hash_value(u32 prevHash) {
+        u32 hashValue = 0x538D24C7u;
+        hashValue += prevHash;
 #if STOCKFISH
-    // TODO: consider including WeightScaleBitsLocal in the hash value.
-    // For now omitted on purpose because not written by trainer (yet)
-    // WeightScaleBitsLocalをハッシュに含めることを検討する。
-    // 現時点では学習器が書き出していないため、意図的に含めていない。
+        // TODO: consider including WeightScaleBitsLocal in the hash value.
+        // For now omitted on purpose because not written by trainer (yet)
+        // WeightScaleBitsLocalをハッシュに含めることを検討する。
+        // 現時点では学習器が書き出していないため、意図的に含めていない。
 #endif
-    return hashValue;
-  }
+        return hashValue;
+    }
 
-  // Read network parameters
-  // パラメーターを読み込む。この層自身は重みを持たない。
-  bool read_parameters(std::istream&) { return true; }
+    // Read network parameters
+    // パラメーターを読み込む。この層自身は重みを持たない。
+    bool read_parameters(std::istream&) { return true; }
 
-  // Write network parameters
-  // パラメーターを書き込む。この層自身は重みを持たない。
-  bool write_parameters(std::ostream&) const { return true; }
+    // Write network parameters
+    // パラメーターを書き込む。この層自身は重みを持たない。
+    bool write_parameters(std::ostream&) const { return true; }
 
 #if STOCKFISH
-  usize get_content_hash() const {
-    usize h = 0;
-    hash_combine(h, get_hash_value(0));
-    return h;
-  }
+    usize get_content_hash() const {
+        usize h = 0;
+        hash_combine(h, get_hash_value(0));
+        return h;
+    }
 #endif
 
 #if STOCKFISH
