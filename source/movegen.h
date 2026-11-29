@@ -6,9 +6,11 @@
 #include "misc.h"
 #include "types.h"
 
+#if !STOCKFISH
 // --------------------
 //    指し手生成器
 // --------------------
+#endif
 
 namespace YaneuraOu {
 
@@ -82,6 +84,7 @@ enum GenType {
 };
 #endif
 
+#if !STOCKFISH
 // --------------------
 //   拡張された指し手
 // --------------------
@@ -89,10 +92,14 @@ enum GenType {
 // 指し手とオーダリングのためのスコアがペアになっている構造体。
 // オーダリングのときにスコアで並べ替えしたいが、一つになっているほうが並び替えがしやすいのでこうしてある。
 // ⇨ Moveがclassになったので、このclass memberを呼び出したいから、Moveから派生させるように変更になった。
+#endif
 
 struct ExtMove: public Move {
 
-    int value;  // 指し手オーダリング(並び替え)のときのスコア(符号つき32bit)
+#if !STOCKFISH
+    // 指し手オーダリング(並び替え)のときのスコア(符号つき32bit)
+#endif
+    int value;
 
 #if STOCKFISH
     void operator=(Move m) { data = m.raw(); }

@@ -650,7 +650,7 @@ void MovePicker::skip_quiet_moves() {
     skipQuiets = true;
     if (stage == BAD_MOVES || stage == GOOD_QUIET)
         endCur = endBadMoves = endBadCaptures;  // discards current-stage and bad quiet moves
-                                              // 現段階の残りのquietと、退避した悪いquietを除外する。
+                                                // 現段階の残りのquietと、退避した悪いquietを除外する。
 }
 
 } // namespace YaneuraOu
