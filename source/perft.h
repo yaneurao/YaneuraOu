@@ -21,6 +21,7 @@ namespace YaneuraOu::Benchmark {
 // 💡 perftとはperformance testの略。
 //     開始局面から全合法手で深さdepthまで進めたときの末端node数を数えあげる。
 //     指し手生成が正常に行われているかや、生成速度等のテストとして有用。
+//     rootのdepthが1以下の場合は、合法手の数を返す。
 
 template<bool Root>
 u64 perft(Position& pos, Depth depth) {
