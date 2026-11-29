@@ -14,6 +14,8 @@
 #include "../book/book.h"
 #include "../eval/deep/nn.h"
 
+namespace YaneuraOu {
+
 // freqの和がUINT16_MAXに収まるようにする。
 u16 MoveFreq32Record::overflow_check()
 {
@@ -112,7 +114,7 @@ Tools::Result PolicyBook::read_book_db(std::string path)
 					if (j >= POLICY_BOOK_NUM)
 						continue;
 
-					Move16 move16 = USI::to_move16(movestr);
+					Move16 move16 = USIEngine::to_move16(movestr);
 
 					// 不成の指し手があるなら、それを無視する。
 					// (これを計算に入れてしまうと、Policyの合計が100%にならなくなる)
@@ -131,7 +133,7 @@ Tools::Result PolicyBook::read_book_db(std::string path)
 
 			PolicyBookEntry pbe;
 
-			pbe.key = pos.hash_key();
+			pbe.key = pos.key();
 			pbe.from_move_freq32rec(mf32r);
 
 			book_body.push_back(pbe);
@@ -151,7 +153,7 @@ Tools::Result PolicyBook::read_book_db(std::string path)
 		/*
 		// テストコード
 		pos.set_hirate();
-		auto key = pos.hash_key();
+		auto key = pos.key();
 		auto ptr = probe_policy_book(key);
 		if (ptr != nullptr)
 			for(int i=0; i < POLICY_BOOK_NUM; ++i)
@@ -400,7 +402,7 @@ void PolicyBook::append_sfen_to_db_bin(const std::string& sfen)
 		if (m == Move::none() || !pos.pseudo_legal_s<false>(m))
 			return;
 		PolicyBookEntry entry;
-		entry.key = p.hash_key();
+		entry.key = p.key();
 		entry.move_freq[0] = MoveFreq(m.to_move16(), 1);
 		entries.push_back(entry);
 		});
@@ -422,7 +424,7 @@ void merge_test()
 	Position pos;
 
 	pos.set_hirate();
-	auto key = pos.hash_key();
+	auto key = pos.key();
 
 	{
 		auto ptr = book1.probe_policy_book(key);
@@ -450,5 +452,7 @@ void merge_test()
 
 }
 #endif
+
+} // namespace YaneuraOu
 
 #endif // defined(USE_POLICY_BOOK)

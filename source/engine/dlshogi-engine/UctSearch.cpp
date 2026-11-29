@@ -297,7 +297,7 @@ bool UctSearcher::QueuingNode(const Position *pos, Node* node, float* value_win)
 	// 現在のNodeと手番を保存しておく。
 	policy_value_batch[current_policy_value_batch_index] = { node, pos->side_to_move() ,
 #if defined(USE_POLICY_BOOK)
-		pos->hash_key() ,
+		pos->key() ,
 #endif
 #if defined(ENABLE_NN_CACHE)
 		policy_value_cache_key,
