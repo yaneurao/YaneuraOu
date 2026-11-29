@@ -3455,7 +3455,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     // 評価値が非常に低いallNodeでは通常探索を省き、qsearchの値を返す。
     // 詰み探索モードでは、この枝刈りを行わない。
 
-    if (allNode && eval < alpha - 342 * depth && !seekMate)
+    if (allNode && eval < alpha - 339 * depth && !seekMate)
         return qsearch<NonPV>(pos, ss, alpha, beta);
 
 	// -----------------------
@@ -3480,21 +3480,21 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     if (!ss->ttPv && depth < (seekMate ? 6 : 19) && eval >= beta && (!ttData.move || ttCapture)
         && !is_loss(beta) && !is_win(eval))
     {
-        Value futilityMult = std::min(45 + depth * 4, 85);
+        Value futilityMult = std::min(45 + depth * 4, 87);
         futilityMult -= 20 * !ss->ttHit;
 
         Value futilityMargin = futilityMult * depth
-                             - (2789 * improving + 335 * opponentWorsening) * futilityMult / 1024
-                             + std::abs(correctionValue) / 198435;
+                             - (2790 * improving + 316 * opponentWorsening) * futilityMult / 1024
+                             + std::abs(correctionValue) / 187260;
 
         if (eval - futilityMargin >= beta)
 #if STOCKFISH
-            return (661 * beta + 363 * eval) / 1024;
+            return (702 * beta + 322 * eval) / 1024;
 #else
         {
             // Keep the weights complementary when tuning the blend.
             // SPSAでは重みの合計を1024に保ち、混合によって評価値の範囲が広がるのを防ぐ。
-            const int betaWeight = 661;
+            const int betaWeight = 702;
             return (betaWeight * beta + (1024 - betaWeight) * eval) / 1024;
         }
 #endif
@@ -3507,7 +3507,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 
     // 静的評価などの条件を満たすcut nodeでは、1手パスしてもbeta以上になるか試す。
     if (cutNode
-        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 13 * depth - 47 * improving + 365
+        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 13 * depth - 46 * improving + 390
         && !excludedMove
 #if STOCKFISH
         && pos.non_pawn_material(us)
@@ -3627,7 +3627,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
     // 直前の手を（ほぼ）安全に枝刈りできます。
 
     // probCutに使うbeta値。
-    probCutBeta = beta + 241 - 64 * improving;
+    probCutBeta = beta + 242 - 66 * improving;
 
 #if STOCKFISH
     if (depth >= 3 && !is_decisive(beta) && !(is_valid(ttData.value) && ttData.value < probCutBeta))
@@ -3708,7 +3708,7 @@ moves_loop:  // When in check, search starts here
     // Step 13. 小規模なProbCutの考え方
     // -----------------------
 
-    probCutBeta = beta + 428;
+    probCutBeta = beta + 404;
     if ((ttData.bound & BOUND_LOWER) && ttData.depth >= depth - 4 && ttData.value >= probCutBeta
         && !is_decisive(beta) && is_valid(ttData.value) && !is_decisive(ttData.value) && !seekMate)
         return probCutBeta;
@@ -3814,7 +3814,7 @@ moves_loop:  // When in check, search starts here
         // PVノードの削減量を小さくする。
         // この割引はaspiration windowの幅には依存しない。
         if (PvNode)
-            r -= 512;
+            r -= 532;
 
         // Increase reduction for ttPv nodes
         // (*Scaler) Larger values scale well.
@@ -3827,7 +3827,7 @@ moves_loop:  // When in check, search starts here
         //   長い持ち時間制限では、より大きい値のほうが望ましい
 
         if (ss->ttPv)
-            r += 929;
+            r += 958;
 
         // -----------------------
         // Step 15. Pruning at shallow depths.
@@ -3870,8 +3870,8 @@ moves_loop:  // When in check, search starts here
                     // 🤔 StockfishのPieceValue[]より、捕獲価値に成りの増分も加えた値のほうが、
                     //     より正確な評価ではないか？
 
-                    Value futilityValue = ss->staticEval + 234 + 247 * lmrDepth
-                                        + PieceValue[capturedPiece] + 134 * captHist / 1024;
+                    Value futilityValue = ss->staticEval + 234 + 238 * lmrDepth
+                                        + PieceValue[capturedPiece] + 117 * captHist / 1024;
 
                     if (futilityValue <= alpha)
                         continue;
@@ -3882,7 +3882,7 @@ moves_loop:  // When in check, search starts here
                 // 駒取りや王手に対するSEE（静的交換評価）に基づく枝刈り
 				// ステイルメイト（引き分け）を狙うために、最後の駒を犠牲にする手の枝刈りは避ける
 
-                int margin = 177 * depth + captHist * 34 / 1024;
+                int margin = 173 * depth + captHist * 33 / 1024;
 #if STOCKFISH
 				if ((alpha >= VALUE_DRAW || pos.non_pawn_material(us) != PieceValue[movedPiece])
 #else
@@ -3904,7 +3904,7 @@ moves_loop:  // When in check, search starts here
                 // Continuation history based pruning
                 // Continuation historyに基づいた枝刈り(historyの値が悪いものに関してはskip)
 
-                if (history < -4136 * depth)
+                if (history < -4346 * depth)
                     continue;
 
                 history += 69 * mainHistory[us][move.raw()] / 32;
@@ -3915,7 +3915,7 @@ moves_loop:  // When in check, search starts here
                 lmrDepth += history / lmr_divisor(depth);
 
                 Value futilityValue =
-                  ss->staticEval + 119 * lmrDepth + 90 * (ss->staticEval > alpha) + 164;
+                  ss->staticEval + 112 * lmrDepth + 86 * (ss->staticEval > alpha) + 152;
 
                 // Futility pruning: parent node
                 // (*Scaler): Generally, more frequent futility pruning scales well
@@ -3947,7 +3947,7 @@ moves_loop:  // When in check, search starts here
                 // 負のSEEを持つ指し手を枝刈りする
                 // 💡 lmrDepthの2乗に比例するのでこのパラメーターの影響はすごく大きい。
 
-                if (!pos.see_ge(move, -23 * lmrDepth * lmrDepth))
+                if (!pos.see_ge(move, -25 * lmrDepth * lmrDepth))
                     continue;
             }
         }
