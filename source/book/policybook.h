@@ -2,10 +2,12 @@
 #define POLICYBOOK_H_INCLUDED
 
 #include "../config.h"
-#include "../extra/tools.h"
 
 #if defined(USE_POLICY_BOOK)
 
+#include "../extra/tools.h"
+
+#include <cfloat>
 #include <vector>
 #include "../types.h"
 #include "../extra/key128.h"
