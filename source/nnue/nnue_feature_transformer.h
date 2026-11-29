@@ -1270,6 +1270,22 @@ class FeatureTransformer {
 					for (const auto index : added_indices)
 						add_weight_to_tile<Packed>(acc, index, tile_offset);
 				});
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+			// Update the cached and current accumulators from the same tile.
+			// キャッシュと現在局面の累積値へ、同じ差分をまとめて反映する。
+			for (IndexType j = 0; j < HalfDimensions;) {
+				const usize vl = __riscv_vsetvl_e16m2(HalfDimensions - j);
+				vint16m2_t acc = __riscv_vle16_v_i16m2(entry.accumulation + j, vl);
+				for (const auto index : removed_indices)
+					acc = __riscv_vsub_vv_i16m2(
+					  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
+				for (const auto index : added_indices)
+					acc = __riscv_vadd_vv_i16m2(
+					  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
+				__riscv_vse16_v_i16m2(entry.accumulation + j, acc, vl);
+				__riscv_vse16_v_i16m2(current + j, acc, vl);
+				j += vl;
+			}
 #else
 			for (const auto index : removed_indices) {
 				const IndexType offset = HalfDimensions * index;
@@ -1283,7 +1299,7 @@ class FeatureTransformer {
 			}
 #endif
 			copy_index_list(entry.active_indices, active_indices);
-#if !defined(VECTOR)
+#if !defined(VECTOR) && !(defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000)
 			std::memcpy(current, entry.accumulation, HalfDimensions * sizeof(BiasType));
 #endif
 		}
