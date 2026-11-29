@@ -5,7 +5,13 @@
 #define NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
 
 #include <algorithm>
+#if STOCKFISH
+#include <cstddef>
+#endif
 #include <cstdint>
+#if STOCKFISH
+#include <cstring>
+#endif
 #include <iostream>
 
 #include "../../config.h"
@@ -17,11 +23,22 @@
 #include <type_traits>
 #endif
 
+#if STOCKFISH
+#include "../../bitboard.h"
+#include "../../memory.h"
+#endif
 #include "../simd.h"
 #include "../nnue_common.h"
 #include "../nnz_helper.h"
 #if !STOCKFISH
 #include "affine_transform.h"
+#endif
+
+#if STOCKFISH
+/*
+  This file contains the definition for a fully connected layer (aka affine transform) with block sparse input.
+*/
+// ブロック単位の疎な入力を扱う全結合層（アフィン変換）の定義。
 #endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
