@@ -1,17 +1,105 @@
 ﻿#include "evaluate.h"
 
 #include <algorithm>
-#include <array>
-#include <cassert>
 #if !STOCKFISH
-#include <initializer_list>
+#include <array>
 #endif
+#include <cassert>
+#if STOCKFISH
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#else
+#include <initializer_list>
 #include <map>
+#endif
 
 #include "misc.h"
+#if STOCKFISH
+#include "nnue/network.h"
+#include "nnue/nnue_misc.h"
+#endif
 #include "position.h"
 #include "types.h"
+#if STOCKFISH
+#include "uci.h"
+#include "nnue/nnue_accumulator.h"
+#endif
 
+#if STOCKFISH
+namespace YaneuraOu {
+
+Value scale_evaluation(Value nnue, const Position& pos);
+
+Value Eval::evaluate(const Eval::NNUE::Network&     network,
+                     const Position&                pos,
+                     Eval::NNUE::AccumulatorStack&  accumulators,
+                     Eval::NNUE::AccumulatorCaches& caches) {
+
+    assert(!pos.checkers());
+    Value nnue = network.evaluate(pos, accumulators, caches);
+    return scale_evaluation(nnue, pos);
+}
+
+// Applies material and rule50 scaling to the raw NNUE eval
+// 生のNNUE評価値に駒の総価値とrule50による補正を適用する。
+Value scale_evaluation(Value nnue, const Position& pos) {
+    int v = nnue;
+
+    // Scale the evaluation by total material
+    // 駒の総価値に応じて評価値を補正する。
+    int material = 521 * pos.count<PAWN>() + pos.non_pawn_material();
+    v += i64(material) * v / 90649;
+
+    // Damp down the evaluation linearly when shuffling
+    // 駒取りやポーン移動がない手数に応じて評価値を減衰させる。
+    v -= v * pos.rule50_count() / 189;
+
+    // Guarantee that the evaluation does not hit the tablebase range
+    // 評価値がテーブルベース用の値域に入らないよう制限する。
+    v = std::clamp(v, VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1);
+
+    return v;
+}
+
+// Like evaluate(), but instead of returning a value, it returns
+// a string (suitable for outputting to stdout) that contains the detailed
+// descriptions and values of each evaluation term. Useful for debugging.
+// Trace scores are from white's point of view
+// デバッグ用に各評価項目の内訳を文字列で返す。表示は白側の視点。
+std::string Eval::trace(Position& pos, const Eval::NNUE::Network& network) {
+
+    if (pos.checkers())
+        return "Final evaluation: none (in check)";
+
+    auto accumulators = std::make_unique<Eval::NNUE::AccumulatorStack>();
+    auto caches       = std::make_unique<Eval::NNUE::AccumulatorCaches>(network);
+
+    std::stringstream ss;
+    ss << std::showpoint << std::noshowpos << std::fixed << std::setprecision(2);
+    ss << '\n' << NNUE::trace(pos, network, *caches) << '\n';
+
+    ss << std::showpoint << std::showpos << std::fixed << std::setprecision(2) << std::setw(15);
+
+    Value nnue = network.evaluate(pos, *accumulators, *caches);
+    Value s_v  = scale_evaluation(nnue, pos);  // requires stm perspective
+
+    ss << "NNUE evaluation          " << nnue << " (side to move, internal units)\n";
+
+    nnue = pos.side_to_move() == WHITE ? nnue : -nnue;
+    s_v  = pos.side_to_move() == WHITE ? s_v : -s_v;
+
+    ss << "NNUE evaluation        " << 0.01 * UCIEngine::to_cp(nnue, pos) << " (white side)\n";
+    ss << "Final evaluation      ";
+    ss << 0.01 * UCIEngine::to_cp(s_v, pos) << " (white side)";
+    ss << " [with scaled NNUE, ...]\n";
+
+    return ss.str();
+}
+
+}  // namespace YaneuraOu
+#else
 namespace YaneuraOu {
 namespace Eval
 {
@@ -362,3 +450,4 @@ BonaPieceList collect_bona_pieces(const Position& pos) {
 
 } // namespace Eval
 } // namespace YaneuraOu
+#endif // STOCKFISH
