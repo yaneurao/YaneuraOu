@@ -1,4 +1,4 @@
-﻿// NNUE評価関数の入力特徴量HalfKAの定義
+﻿// NNUE評価関数の入力特徴量HalfKA1の定義
 
 #ifndef NNUE_FEATURES_HALF_KA1_H_INCLUDED
 #define NNUE_FEATURES_HALF_KA1_H_INCLUDED

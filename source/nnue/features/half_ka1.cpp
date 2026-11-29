@@ -1,4 +1,4 @@
-﻿// NNUE評価関数の入力特徴量HalfKAの定義
+﻿// NNUE評価関数の入力特徴量HalfKA1の定義
 
 #include "../../config.h"
 
