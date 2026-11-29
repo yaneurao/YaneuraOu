@@ -44,7 +44,8 @@ enum Stages : i8 {
     INIT_FIRST_STAGEでは王手回避手または捕獲手を生成・採点・全数ソートする。
     GOOD_CAPTUREの終了後、quietを生成して部分ソートし、GOOD_QUIETで良い手を返す。
     BAD_MOVESでは悪い捕獲手、悪いquietの順に返す。
-    skip_quiet_moves()はquietの生成・返却を省略し、生成済みの悪いquietも除外する。
+    skip_quiet_moves()は通常探索のquiet生成・返却を省略し、生成済みの悪いquietも除外する。
+    TT手と王手回避手はこの指定にかかわらず返す。
     静止探索の生成対象は捕獲手のみ。ただし、先行するTT手には捕獲の制約がない。
     王手中は捕獲手以外の王手回避手も生成する。
 
@@ -502,7 +503,8 @@ Move MovePicker::select(Pred filter) {
 // MovePickerの中心となるメソッド。呼び出しごとに合法手を一手返し、
 // 指し手が尽きるとMove::none()を返す。各段階の採点と並び順に従って選ぶ。
 // 通常探索ではquietを部分ソートするため、全体の厳密なスコア降順とは限らない。
-// TT手は最初に返し、それ以降は重複を除外する。skipQuietsならquietを返さない。
+// TT手は最初に返し、それ以降は重複を除外する。
+// skipQuietsなら通常探索のquietを省くが、TT手と王手回避手は対象外。
 SYSV_ABI Move MovePicker::next_move() {
 
     constexpr int goodQuietThreshold = -14000;

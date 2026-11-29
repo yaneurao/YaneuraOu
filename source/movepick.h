@@ -74,7 +74,8 @@ class MovePicker {
     // 置換表の指し手(ttMove)を返したあとは、それを取り除いた指し手を返す。
     SYSV_ABI Move next_move();
 
-    // 以降のnext_move()でquietを省略し、生成済みの悪いquietも返却対象から外す。
+    // 通常探索のquietを省略し、生成済みの悪いquietも返却対象から外す。
+    // TT手と王手回避手は省略しない。
     void skip_quiet_moves();
 
    private:
