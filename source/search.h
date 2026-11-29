@@ -48,6 +48,12 @@ class TranspositionTable;
 class ThreadPool;
 class OptionsMap;
 
+#if STOCKFISH
+namespace Eval::NNUE {
+class Network;
+}
+#endif
+
 // 探索関係
 namespace Search {
 
