@@ -1221,7 +1221,7 @@ inline HASH_KEY Position::non_pawn_key(Color c) const { return st->nonPawnKey[c]
 inline HASH_KEY Position::pawn_key() const { return HASH_KEY(); }
 inline HASH_KEY Position::material_key() const { return HASH_KEY(); }
 inline HASH_KEY Position::minor_piece_key() const { return HASH_KEY(); }
-inline HASH_KEY Position::non_pawn_key(Color c) const { return HASH_KEY(); }
+inline HASH_KEY Position::non_pawn_key(Color) const { return HASH_KEY(); }
 
 #endif
 
