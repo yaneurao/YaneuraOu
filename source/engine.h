@@ -178,11 +178,9 @@ public:
     // 置換表的なものを使用するときは、これをoverrideすると便利。
 	virtual void set_tt_size(usize mb) = 0;
 
-	// USIの"ponderhit"に対するhandler。
-	// 💡 "ponderhit"に対して set_ponderhit(false)として呼び出される。
-    // 📓 Engine派生classを"ponderhit"に対応させるには、これをEngine派生class側でoverrideして、
-    //    "ponderhit"に対してmain_manager()->ponder = false;にするなどの処理が必要である。
-    // 🤔 このbool、どう見ても不要なのだが…。
+	// USIの"ponderhit"に対するhandler。引数は変更後のponderフラグ。
+	// 通常のponderhitでは、Stockfishと同様にfalseを渡して通常探索へ切り替える。
+    // 派生classではponderフラグの更新や、必要に応じて時刻の記録を行う。
     virtual void set_ponderhit(bool b) = 0;
 
 	// Stockfishでは"ucinewgame"に対して置換表とスレッドを初期化する。
