@@ -23,7 +23,7 @@ namespace SystemIO
 	// 引数で渡されるlinesは空であるを期待しているが、空でない場合は、そこに追加されていく。
 	// 引数で渡されるtrimはtrueを渡すと末尾のスペース、タブがトリムされる。
 	// 先頭のUTF-8のBOM(EF BB BF)は無視する。
-	// 💡 filenameは、起動フォルダ相対で指定する。
+	// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 	Tools::Result ReadAllLines(const std::filesystem::path& filename, std::vector<std::string>& lines, bool trim = false);
     inline Tools::Result ReadAllLines(const std::string& filename, std::vector<std::string>& lines, bool trim = false) {
         return ReadAllLines(path_from_utf8(filename), lines, trim);
@@ -33,7 +33,7 @@ namespace SystemIO
     }
 
 	// ファイルにすべての行を書き出す。
-	// 💡 filenameは、起動フォルダ相対で指定する。
+	// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 	Tools::Result WriteAllLines(const std::filesystem::path& filename, const std::vector<std::string>& lines);
     inline Tools::Result WriteAllLines(const std::string& filename, const std::vector<std::string>& lines) {
         return WriteAllLines(path_from_utf8(filename), lines);
@@ -46,12 +46,12 @@ namespace SystemIO
 	// ファイルサイズを64bit対応の位置取得APIで調べ、1GB単位で読み込む。
 	// ファイルサイズはsize_tで表現できる範囲に限る。
 	//
-	// read_file_to_memory()の引数のcallback_funcは、ファイルがオープン出来た時点でそのファイルサイズを引数として
+	// ReadFileToMemory()の引数のcallback_funcは、ファイルがオープン出来た時点でそのファイルサイズを引数として
 	// callbackされるので、バッファを確保して、その先頭ポインタを返す関数を渡すと、そこに読み込んでくれる。
 	//
 	// また、callbackされた関数のなかでバッファが確保できなかった場合や、想定していたファイルサイズと異なった場合は、
-	// nullptrを返せば良い。このとき、read_file_to_memory()は、読み込みを中断し、エラーリターンする。
-	// 💡 filenameは、起動フォルダ相対で指定する。
+	// nullptrを返せば良い。このとき、ReadFileToMemory()は、読み込みを中断し、エラーリターンする。
+	// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 
 	Tools::Result ReadFileToMemory(const std::filesystem::path& filename, std::function<void* (size_t)> callback_func);
     inline Tools::Result ReadFileToMemory(const std::string& filename, std::function<void* (size_t)> callback_func) {
@@ -82,7 +82,7 @@ namespace SystemIO
 		virtual ~TextReader();
 
 		// ファイルをopenする。
-		// 💡 filenameは、起動フォルダ相対で指定する。
+		// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 		Tools::Result Open(const std::filesystem::path& filename);
         Tools::Result Open(const std::string& filename) { return Open(path_from_utf8(filename)); }
         Tools::Result Open(const char* filename) { return Open(path_from_utf8(filename)); }
@@ -179,7 +179,7 @@ namespace SystemIO
 		// 書き出し用のバッファサイズ([byte])
 		static constexpr size_t buf_size = 4096;
 
-		// 💡 filenameは、起動フォルダ相対で指定する。
+		// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 		Tools::Result Open(const std::filesystem::path& filename);
         Tools::Result Open(const std::string& filename) { return Open(path_from_utf8(filename)); }
         Tools::Result Open(const char* filename) { return Open(path_from_utf8(filename)); }
@@ -229,7 +229,7 @@ namespace SystemIO
 	{
 	public:
 		// ファイルのopen
-		// 💡 filenameは、起動フォルダ相対で指定する。
+		// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 		Tools::Result Open(const std::filesystem::path& filename);
         Tools::Result Open(const std::string& filename) { return Open(path_from_utf8(filename)); }
         Tools::Result Open(const char* filename) { return Open(path_from_utf8(filename)); }
@@ -253,7 +253,7 @@ namespace SystemIO
 	public:
 		// ファイルのopen
 		// append == trueで呼び出すと、このあとWriteしたものはファイル末尾に追記される。
-		// 💡 filenameは、起動フォルダ相対で指定する。
+		// 💡 filenameは絶対パス、または実行ファイルのディレクトリからの相対パスで指定する。
 		Tools::Result Open(const std::filesystem::path& filename, bool append = false);
         Tools::Result Open(const std::string& filename, bool append = false) { return Open(path_from_utf8(filename), append); }
         Tools::Result Open(const char* filename, bool append = false) { return Open(path_from_utf8(filename), append); }

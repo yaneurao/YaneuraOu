@@ -74,7 +74,7 @@ namespace SystemIO
 
     Tools::Result ReadFileToMemory(const fs::path& filename, std::function<void* (size_t)> callback_func)
     {
-        // 起動フォルダ相対でのpath。途中で戻る場合もファイルを閉じる。
+        // 相対パスは実行ファイルのディレクトリを基準にする。途中で戻る場合もファイルを閉じる。
         const auto path = CommandLine::get_binary_directory() / filename;
         std::unique_ptr<FILE, decltype(&std::fclose)> fp(open_file(path, "rb"), &std::fclose);
         if (!fp)
@@ -107,7 +107,7 @@ namespace SystemIO
 
 	Tools::Result WriteMemoryToFile(const fs::path& filename, const void* ptr, size_t size)
 	{
-		// 起動フォルダ相対でのpath
+		// 相対パスは実行ファイルのディレクトリを基準にする。
 		const auto path = CommandLine::get_binary_directory() / filename;
 
 		std::fstream fs(path, std::ios::out | std::ios::binary);
@@ -207,7 +207,7 @@ namespace SystemIO
 	{
 		Close();
 
-		// 起動フォルダ相対でのpath
+		// 相対パスは実行ファイルのディレクトリを基準にする。
 		const auto path = CommandLine::get_binary_directory() / filename;
 
 		// 高速化のためにbinary open
@@ -376,7 +376,7 @@ namespace SystemIO
 	{
 		Close();
 
-		// 起動フォルダ相対でのpath
+		// 相対パスは実行ファイルのディレクトリを基準にする。
 		const auto path = CommandLine::get_binary_directory() / filename;
 
 		fp = open_file(path, "wb");
@@ -486,7 +486,7 @@ namespace SystemIO
 			return close_result;
 		}
 
-		// 起動フォルダ相対でのpath
+		// 相対パスは実行ファイルのディレクトリを基準にする。
 		const auto path = CommandLine::get_binary_directory() / filename;
 
 		fp = open_file(path, "rb");
@@ -531,7 +531,7 @@ namespace SystemIO
 	// ファイルのopen
 	Tools::Result BinaryWriter::Open(const fs::path& filename, bool append)
 	{
-		// 起動フォルダ相対でのpath
+		// 相対パスは実行ファイルのディレクトリを基準にする。
 		const auto path = CommandLine::get_binary_directory() / filename;
 
 		fp = open_file(path, append ? "ab" : "wb");
