@@ -25,8 +25,15 @@ std::string PieceToCharBW(" PLNSBRGK        plnsbrgk");
 // operator<<(std::ostream& os,...)とpretty() 
 // ----------------------------------------
 
-std::string pretty(File f) { return pretty_jp ? std::string("１２３４５６７８９").substr((size_t)f * 2, 2) : std::to_string((size_t)f + 1); }
-std::string pretty(Rank r) { return pretty_jp ? std::string("一二三四五六七八九").substr((size_t)r * 2, 2) : std::to_string((size_t)r + 1); }
+std::string pretty(File f) {
+    static constexpr const char* files[] = {"１", "２", "３", "４", "５", "６", "７", "８", "９"};
+    return pretty_jp ? files[size_t(f)] : std::to_string(size_t(f) + 1);
+}
+
+std::string pretty(Rank r) {
+    static constexpr const char* ranks[] = {"一", "二", "三", "四", "五", "六", "七", "八", "九"};
+    return pretty_jp ? ranks[size_t(r)] : std::to_string(size_t(r) + 1);
+}
 
 // ↑のpretty()だと先手の駒を表示したときに先頭にスペースが入るので、それが嫌な場合はこちらを用いる。
 static std::string pretty2(Piece pc) { ASSERT_LV1(color_of(pc) == BLACK); auto s = pretty(pc); return s.substr(1, s.length() - 1); }
