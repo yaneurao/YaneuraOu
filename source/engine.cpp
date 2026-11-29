@@ -198,6 +198,7 @@ void Engine::add_options() {
     // 遅延反映を使うエンジンではisready()で設定をまとめて反映する。
 }
 
+#if !STOCKFISH
 // NumaConfig(numaContextのこと)を Options["NumaPolicy"]の値 から設定する。
 bool Engine::set_numa_config_from_option(const std::string& o) {
     // 遅延反映を使うエンジンでは、検証済みのNUMA構成をisready()まで保持する。
@@ -300,6 +301,8 @@ void Engine::isready()
 	sync_cout << "readyok" << sync_endl;
 }
 
+#endif // !STOCKFISH
+
 #if STOCKFISH
 std::variant<u64, PositionSetError>
 Engine::perft(const std::string& fen, Depth depth, bool isChess960) {
@@ -369,6 +372,55 @@ void Engine::set_on_verify_network(std::function<void(std::string_view)>&& f) {
     (void) f;
 #endif
 }
+
+#if STOCKFISH
+void Engine::wait_for_search_finished() { threads.main_thread()->wait_for_search_finished(); }
+
+std::optional<PositionSetError> Engine::set_position(const std::string&              fen,
+                                                     const std::vector<std::string>& moves) {
+    auto err = pos.set(fen, options["UCI_Chess960"]);
+    if (err.has_value())
+        return err;
+
+    for (const auto& move : moves)
+    {
+        auto m = UCIEngine::to_move(pos, move);
+
+        if (m == Move::none())
+            return PositionSetError("Illegal move: " + move);
+
+        pos.do_move(m);
+    }
+
+    return std::nullopt;
+}
+
+// modifiers
+
+bool Engine::set_numa_config_from_option(const std::string& o) {
+    if (o == "auto" || o == "system")
+        numaContext.set_numa_config(NumaConfig::from_system(DefaultNumaPolicy));
+    else if (o == "hardware")
+        // Don't respect affinity set in the system.
+        // システムで設定されたアフィニティーを考慮しない。
+        numaContext.set_numa_config(NumaConfig::from_system(DefaultNumaPolicy, false));
+    else if (o == "none")
+        numaContext.set_numa_config(NumaConfig{});
+    else
+    {
+        auto parsed = NumaConfig::from_string(o);
+        if (!parsed.has_value())
+            return false;
+        numaContext.set_numa_config(std::move(*parsed));
+    }
+
+    // Force reallocation of threads in case affinities need to change.
+    // アフィニティーの変更に備え、スレッドを再生成する。
+    resize_threads();
+    threads.ensure_network_replicated();
+    return true;
+}
+#endif
 
 #if !STOCKFISH
 void Engine::set_on_update_string(std::function<void(std::string_view)>&& f) {
