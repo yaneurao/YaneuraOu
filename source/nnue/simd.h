@@ -104,21 +104,18 @@ using vec_i8_t = __m256i;
 #define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
 #if STOCKFISH
 #define NumRegistersSIMD 16
-#define MaxChunkSize 64
 #else
 #if defined(NNUE_FT_REGS)
 static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in [1, 24]");
 #define NumRegistersSIMD NNUE_FT_REGS
-#define MaxChunkSize 64
 #else
 // Stockfishの16とは異なり、既存のAVX512向け24レジスタ最適化を維持する。
 #define NumRegistersSIMD 24
+#endif
+#endif
 #define MaxChunkSize 64
-#endif
-#endif
 
 #elif USE_AVX2
-// Stockfishの12とは異なり、既存の16レジスタ設定を維持する。
 using vec_t    = __m256i;
 using vec_i8_t = __m128i;
 #define vec_load(a) _mm256_load_si256(a)
@@ -139,12 +136,17 @@ using vec_i8_t = __m128i;
 #define vec_unpackhi_8(a, b) _mm256_unpackhi_epi8(a, b)
 #define vec_maddubs_16(a, b) _mm256_maddubs_epi16(a, b)
 #define vec_xor(a, b) _mm256_xor_si256(a, b)
-#if defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
+#if !STOCKFISH && defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
 #define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
 #else
 #define vec_nnz(a) _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
 #endif
+#if STOCKFISH
+#define NumRegistersSIMD 12
+#else
+// Stockfishの12とは異なり、既存の16レジスタ設定を維持する。
 #define NumRegistersSIMD 16
+#endif
 #define MaxChunkSize 32
 
 #elif USE_SSE2
