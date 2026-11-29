@@ -345,7 +345,7 @@ namespace YaneuraOu::Eval {
 			const i32 scoreTurn = p[0][1] + p[1][1] + p[2][1];
 #endif
 
-			// この関数は手番側から見た評価値を返すのでscoreTurnは必ずプラス
+			// 手番項は視点による符号反転をせず加算する。scoreTurn自体は負にもなりうる。
 
 			return (c == BLACK ? scoreBoard : -scoreBoard) + scoreTurn;
 		}
