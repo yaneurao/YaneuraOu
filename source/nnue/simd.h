@@ -257,6 +257,138 @@ inline int16x8_t vaddw_high_s8(int16x8_t a, int8x16_t b) { return vaddw_s8(a, vg
 inline int16x8_t vsubw_high_s8(int16x8_t a, int8x16_t b) { return vsubw_s8(a, vget_high_s8(b)); }
 #endif
 
+#elif USE_LASX
+using vec_t    = __m256i;
+using vec_i8_t = __m128i;
+
+inline __m256i lasx_load256(const __m256i* a) {
+    return __lasx_xvld(reinterpret_cast<const void*>(a), 0);
+}
+
+inline void lasx_store256(__m256i* a, __m256i b) { __lasx_xvst(b, reinterpret_cast<void*>(a), 0); }
+
+inline __m256i lasx_packus_16(__m256i a, __m256i b) {
+    #if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lasx_xvssrani_bu_h)
+    return (__m256i) __builtin_lasx_xvssrani_bu_h((v32i8) b, (v32i8) a, 0);
+    #else
+    return __lasx_xvssrani_bu_h(b, a, 0);
+    #endif
+}
+
+inline __m256i lasx_packus_32(__m256i a, __m256i b) {
+    #if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lasx_xvssrani_hu_w)
+    return (__m256i) __builtin_lasx_xvssrani_hu_w((v16i16) b, (v16i16) a, 0);
+    #else
+    return __lasx_xvssrani_hu_w(b, a, 0);
+    #endif
+}
+
+    #define vec_load(a) lasx_load256(a)
+    #define vec_store(a, b) lasx_store256(a, b)
+    #define vec_add_16(a, b) __lasx_xvadd_h(a, b)
+    #define vec_sub_16(a, b) __lasx_xvsub_h(a, b)
+    #define vec_mulhi_16(a, b) __lasx_xvmuh_h(a, b)
+    #define vec_zero() __lasx_xvldi(0)
+    #define vec_set_16(a) __lasx_xvreplgr2vr_h(a)
+    #define vec_max_16(a, b) __lasx_xvmax_h(a, b)
+    #define vec_min_16(a, b) __lasx_xvmin_h(a, b)
+    #define vec_slli_16(a, b) __lasx_xvslli_h(a, b)
+    // Inverse permuted at load time
+    // 読み込み時に逆順列を適用済み。
+    #define vec_packus_16(a, b) lasx_packus_16(a, b)
+    #define vec_nnz(a) lasx_vec_nnz(a)
+    #define vec_convert_8_16(a) lasx_cvtepi8_epi16(a)
+    #define vec_mulhi_8 __lasx_xvmuh_bu
+    #define vec_srli_8 __lasx_xvsrli_b
+
+    #define NumRegistersSIMD 24
+    #define MaxChunkSize 32
+
+#if !STOCKFISH
+// 将棋版は既存のLoongArch専用経路を使い、汎用VECTOR経路へ切り替えない。
+#undef VECTOR
+#endif
+
+inline __m256i lasx_cvtepi8_epi16(__m128i a) {
+    #if defined(__has_builtin) && __has_builtin(__builtin_lasx_cast_128)
+    return __lasx_vext2xv_h_b(__lasx_cast_128(a));
+    #elif defined(__GNUC__) && !defined(__clang__)
+    __m256i out;
+    __asm__("vext2xv.h.b %u0, %u1" : "=f"(out) : "f"(a));
+    return out;
+    #else
+    i64     lo = (i64) __lsx_vpickve2gr_d(a, 0);
+    i64     hi = (i64) __lsx_vpickve2gr_d(a, 1);
+    __m256i v  = __lasx_xvldi(0);
+    v          = __lasx_xvinsgr2vr_d(v, lo, 0);
+    v          = __lasx_xvinsgr2vr_d(v, hi, 2);
+    return __lasx_xvsllwil_h_b(v, 0);
+    #endif
+}
+
+inline int lasx_vec_nnz(__m256i a) {
+    const __m256i cmp = __lasx_xvslt_w(__lasx_xvldi(0), a);
+    const __m256i msk = __lasx_xvmskltz_w(cmp);
+    return ((int) __lasx_xvpickve2gr_w(msk, 0)) | (((int) __lasx_xvpickve2gr_w(msk, 4)) << 4);
+}
+
+#elif USE_LSX
+using vec_t    = __m128i;
+using vec_i8_t = u64;
+
+inline __m128i lsx_packus_16(__m128i a, __m128i b) {
+    #if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lsx_vssrani_bu_h)
+    return (__m128i) __builtin_lsx_vssrani_bu_h((v16i8) b, (v16i8) a, 0);
+    #else
+    return __lsx_vssrani_bu_h(b, a, 0);
+    #endif
+}
+
+inline __m128i lsx_packus_32(__m128i a, __m128i b) {
+    #if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lsx_vssrani_hu_w)
+    return (__m128i) __builtin_lsx_vssrani_hu_w((v8i16) b, (v8i16) a, 0);
+    #else
+    return __lsx_vssrani_hu_w(b, a, 0);
+    #endif
+}
+
+    #define vec_load(a) (*(a))
+    #define vec_store(a, b) *(a) = (b)
+    #define vec_add_16(a, b) __lsx_vadd_h(a, b)
+    #define vec_sub_16(a, b) __lsx_vsub_h(a, b)
+    #define vec_mulhi_16(a, b) __lsx_vmuh_h(a, b)
+    #define vec_zero() __lsx_vldi(0)
+    #define vec_set_16(a) __lsx_vreplgr2vr_h(a)
+    #define vec_max_16(a, b) __lsx_vmax_h(a, b)
+    #define vec_min_16(a, b) __lsx_vmin_h(a, b)
+    #define vec_slli_16(a, b) __lsx_vslli_h(a, b)
+    // Inverse permuted at load time
+    // 読み込み時に逆順列を適用済み。
+    #define vec_packus_16(a, b) lsx_packus_16(a, b)
+
+inline int lsx_vec_nnz(__m128i a) {
+    const __m128i cmp = __lsx_vslt_w(__lsx_vldi(0), a);
+    const __m128i msk = __lsx_vmskltz_w(cmp);
+    return ((int) __lsx_vpickve2gr_w(msk, 0));
+}
+    #define vec_nnz(a) lsx_vec_nnz(a)
+
+inline __m128i vec_convert_8_16(u64 x) {
+    __m128i v = __lsx_vldrepl_d(reinterpret_cast<const void*>(&x), 0);
+    return __lsx_vsllwil_h_b(v, 0);
+}
+
+    #define vec_mulhi_8 __lsx_vmuh_bu
+    #define vec_srli_8 __lsx_vsrli_b
+
+    #define NumRegistersSIMD 24
+    #define MaxChunkSize 16
+
+#if !STOCKFISH
+// 将棋版は既存のLoongArch専用経路を使い、汎用VECTOR経路へ切り替えない。
+#undef VECTOR
+#endif
+
 #else
 #undef VECTOR
 
