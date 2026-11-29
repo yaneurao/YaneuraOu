@@ -50,10 +50,17 @@
     #include <psapi.h>
 
 extern "C" {
+#if STOCKFISH
 using OpenProcessToken_t      = bool (*)(HANDLE, DWORD, PHANDLE);
 using LookupPrivilegeValueA_t = bool (*)(LPCSTR, LPCSTR, PLUID);
 using AdjustTokenPrivileges_t =
   bool (*)(HANDLE, BOOL, PTOKEN_PRIVILEGES, DWORD, PTOKEN_PRIVILEGES, PDWORD);
+#else
+// Windows APIのBOOL戻り値と呼び出し規約を宣言どおりに使う。
+using OpenProcessToken_t      = decltype(&::OpenProcessToken);
+using LookupPrivilegeValueA_t = decltype(&::LookupPrivilegeValueA);
+using AdjustTokenPrivileges_t = decltype(&::AdjustTokenPrivileges);
+#endif
 }
 #endif
 
