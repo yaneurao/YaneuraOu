@@ -145,6 +145,19 @@ static void affine_transform_unaligned(i32*       output,
                                        const i8*  weights,
                                        const i32* biases,
                                        const u8* input) {
+#if defined(USE_AVX512)
+    // A 32-byte padded row is neither large nor aligned enough for a 64-byte load.
+    // 32バイトのパディングでは64バイトロードに必要な容量・アラインメントを満たさない。
+    if constexpr (PaddedInputDimensions % 64 != 0) {
+        for (IndexType row = 0; row < OutputDimensions; ++row) {
+            i32 sum = biases[row];
+            for (IndexType col = 0; col < InputDimensions; ++col)
+                sum += int(input[col]) * int(weights[row * PaddedInputDimensions + col]);
+            output[row] = sum;
+        }
+        return;
+    }
+#endif
 #if defined(USE_SSE2) || defined(USE_NEON)
 
 #if defined(USE_AVX512)

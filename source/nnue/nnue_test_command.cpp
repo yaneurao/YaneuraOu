@@ -119,6 +119,9 @@ void test_sparse_affine() {
 
 void test_dense_affine() {
   const bool ok = check_affine<Layers::AffineTransform, 64, 1>()
+               && check_affine<Layers::AffineTransform, 32, 3>()
+               && check_affine<Layers::AffineTransform, 64, 3>()
+               && check_affine<Layers::AffineTransform, 96, 3>()
                && check_affine<Layers::AffineTransform, 32, 8>()
                && check_affine<Layers::AffineTransform, 32, 16>();
   std::cout << (ok ? "test_dense_affine passed" : "test_dense_affine FAILED") << std::endl;
