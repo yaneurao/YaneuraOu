@@ -103,16 +103,33 @@ class AffineTransformSparseInput {
         // 入出力の次元数
         static constexpr IndexType InputDimensions       = InDims;
         static constexpr IndexType OutputDimensions      = OutDims;
+#if STOCKFISH
+    static_assert(OutputDimensions % 16 == 0,
+                  "Only implemented for OutputDimensions divisible by 16.");
+#else
         // Stockfishの対応する層には OutputDimensions % 16 == 0 の制約がある。
         // やねうら王はH1=7のSFNNを現役で使っており、ショートカット込みのfc0は8出力になる。
         // 同じ制約を導入すると既存のH1=7構成をビルドできなくなるため、8出力の対応を維持する。
+#endif
         static constexpr IndexType PaddedInputDimensions = ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
         static constexpr IndexType PaddedOutputDimensions = ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
 
+#if STOCKFISH
+#if (defined(USE_SSSE3) || defined(USE_LSX) || defined(USE_LASX) || (USE_NEON >= 8))
+    static constexpr IndexType ChunkSize = 4;
+#elif defined(USE_SSE2) && !defined(__VSX__)
+    // The PowerPC VSX build also sets USE_SSE2 and uses the dense weight layout.
+    // PowerPC VSXでもUSE_SSE2が設定されるが、重みには密な配置を使う。
+    static constexpr IndexType ChunkSize = 2;
+#else
+    static constexpr IndexType ChunkSize = 1;
+#endif
+#else
 #if defined(USE_SSSE3) || USE_NEON >= 8
     static constexpr IndexType ChunkSize = 4;
 #else
     static constexpr IndexType ChunkSize = 1;
+#endif
 #endif
 
         using OutputBuffer = OutputType[PaddedOutputDimensions];
