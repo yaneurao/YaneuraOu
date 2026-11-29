@@ -137,9 +137,6 @@ class USIEngine {
     // 単一エンジン起動用に、コマンドラインとstartup.txtのUSIコマンドをコマンドキューに積む。
     void enqueue_startup_commands(const CommandLine& cli);
 
-    // このclassのUnitTest。
-    static void UnitTest(Test::UnitTester& tester, IEngine& engine);
-
 #if defined(__EMSCRIPTEN__)
     // yaneuraou.wasm : JS側から渡されたUSIコマンドを1つ実行する。
     // 戻り値はそのままwasm_pre.jsに返る。
