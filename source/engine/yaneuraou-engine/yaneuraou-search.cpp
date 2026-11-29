@@ -4908,14 +4908,10 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 	        return value_from_tt(draw_value(draw_type, us), ss->ply);
     }
 
-// TODO : あとで検討する。
-#if 0
-	// 16手以内の循環になってないのにqsearchで16手も延長している場合、
-    // 置換表の指し手だけで長い循環になっている可能性が高く、
-    // これは引き分け扱いにしてしまう。
-    if (depth <= -16)
-        return draw_value(REPETITION_DRAW, us);
-#endif
+    // TODO: qsearchで長い循環が生じた場合の扱いを検討する。
+    // 以前は、16手以内の循環にならずにqsearchが16手以上続く場合、
+    // 置換表の指し手による長い循環とみなして引き分けにする案があった。
+    // 現在のqsearchはdepthを受け取らないため、判定方法の再検討が必要。
 
     if (ss->ply >= MAX_PLY)
         return draw_value(REPETITION_DRAW, us) + value_draw(nodes);
