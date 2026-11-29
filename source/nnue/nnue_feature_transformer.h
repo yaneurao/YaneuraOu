@@ -220,9 +220,8 @@ class FeatureTransformer {
         auto* current = state;
         while (current && !accumulator_of(current).computed_accumulation
                && count < USE_LAZY_EVALUATE) {
-            // 玉基準の特徴量では玉の移動で座標系が変わるため、この経路を使わない。
-            // K+PとK+A2は玉を基準にしないので、玉の移動も差分更新できる。
-            if (!current->previous || (!(kUseKP || kUseKA2) && current->dirtyPiece.king_moved()))
+            // K+A2は玉を基準にしないので、玉の移動も差分更新できる。
+            if (!current->previous)
                 return false;
             frames[count++] = current;
             current = current->previous;
