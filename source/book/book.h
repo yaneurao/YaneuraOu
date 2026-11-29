@@ -2,11 +2,11 @@
 #define BOOK_H_INCLUDED
 
 #include "../types.h"
-#include "../extra/tools.h"
 #include "../score.h"
 #include "../misc.h"
 #include "../usioption.h"
 
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -21,6 +21,7 @@ class IEngine;
 class Position;
 namespace Search { struct UpdateContext; }
 namespace Test { class UnitTester; }
+namespace Tools { struct Result; }
 
 
 
