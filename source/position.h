@@ -95,7 +95,7 @@ struct StateInfo {
 	// 歩のhash key(盤上のみ)
     HASH_KEY pawnKey;
 
-	// 小駒(香、桂、銀、金 とその成り駒)によるhash key
+	// 盤上の香・桂・銀・金と、と金・成香・成桂・成銀によるhash key。
 	// 📝 チェスだとKnight, Bishop。
     HASH_KEY minorPieceKey;
 
