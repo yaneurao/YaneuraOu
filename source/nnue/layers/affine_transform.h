@@ -17,8 +17,26 @@
 #include <type_traits>
 #endif
 
+#if STOCKFISH
+#include "../../memory.h"
+#endif
 #include "../nnue_common.h"
 #include "../simd.h"
+
+#if STOCKFISH
+/*
+  This file contains the definition for a fully connected layer (aka affine transform).
+
+    - expected use-case is for when PaddedInputDimensions == 32 and InputDimensions <= 32.
+      - that's why AVX512 is hard to implement
+    - expected use-case is small layers
+    - inputs are processed in chunks of 4, weights are respectively transposed
+    - accumulation happens directly to int32s
+*/
+// Stockfishの全結合層はパディング後32要素・実入力32要素以下の小さい層を想定する。
+// このサイズのため、AVX512の実装は難しい。入力は4要素ずつ処理する。
+// 対応する重みを転置し、int32に直接累積する。
+#endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
