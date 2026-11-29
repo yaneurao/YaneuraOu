@@ -49,7 +49,8 @@ namespace YaneuraOu::Eval::NNUE::Features {
                 count += n;
             }
         }
-        for (; count < 40; ++count)
+        // 駒落ち局面などで不足する分は、従来の未使用駒の特徴量で埋める。
+        for (; count < PIECE_NUMBER_NB; ++count)
             active->push_back(indices.zero());
 	}
 
