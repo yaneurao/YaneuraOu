@@ -273,7 +273,6 @@ BonaPieceList collect_bona_pieces(const Position& pos) {
 #if !defined(USE_EVAL)
 	// 評価関数を用いない時用に、ここでダミーの評価関数を定義しておく。
 
-	void init() {}
 	Value compute_eval(const Position& pos) { return VALUE_ZERO; }
 	void evaluate_with_no_return(const Position& pos) {}
 	void print_eval_stat(Position& pos) {}

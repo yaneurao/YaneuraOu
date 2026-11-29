@@ -178,8 +178,6 @@ namespace Eval {
 		return sum;
 	}
 
-	void init(){}
-
 	// 与えられたsize_of_evalサイズの連続したalign 32されているメモリに、kk_,kkp_,kpp_を割り当てる。
 	void eval_assign(void* ptr)
 	{
