@@ -387,8 +387,17 @@ auto windows_try_with_large_page_privileges([[maybe_unused]] FuncYesT&& fyes, Fu
           GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hProcessToken))
         return fno();
 
+#if STOCKFISH
     if (!LookupPrivilegeValueA_f(nullptr, "SeLockMemoryPrivilege", &luid))
         return fno();
+#else
+    if (!LookupPrivilegeValueA_f(nullptr, "SeLockMemoryPrivilege", &luid))
+    {
+        // OpenProcessTokenで取得したハンドルを、失敗時にも解放する。
+        CloseHandle(hProcessToken);
+        return fno();
+    }
+#endif
 
     TOKEN_PRIVILEGES tp{};
     TOKEN_PRIVILEGES prevTp{};
@@ -404,10 +413,21 @@ auto windows_try_with_large_page_privileges([[maybe_unused]] FuncYesT&& fyes, Fu
     // AdjustTokenPrivileges()の成功だけでは権限を取得できたとは限らないため、
     // GetLastError()も確認する。
 
+#if STOCKFISH
     if (!AdjustTokenPrivileges_f(hProcessToken, FALSE, &tp, sizeof(TOKEN_PRIVILEGES), &prevTp,
                                  &prevTpLen)
         || GetLastError() != ERROR_SUCCESS)
         return fno();
+#else
+    if (!AdjustTokenPrivileges_f(hProcessToken, FALSE, &tp, sizeof(TOKEN_PRIVILEGES), &prevTp,
+                                 &prevTpLen)
+        || GetLastError() != ERROR_SUCCESS)
+    {
+        // 権限を取得できない通常のフォールバックでもハンドルを残さない。
+        CloseHandle(hProcessToken);
+        return fno();
+    }
+#endif
 
     auto&& ret = fyes(largePageSize);
 
