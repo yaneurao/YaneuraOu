@@ -383,9 +383,23 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 	}  // namespace
 
     // Content hash used to identify shared network parameters.
-    // 共有するネットワークパラメーターを識別する。従来どおり構造体全体をハッシュ化する。
+    // 共有するネットワークパラメーターを識別する。
     usize Network::get_content_hash() const {
+#if STOCKFISH
+        if (!initialized)
+            return 0;
+
+        usize h = 0;
+        hash_combine(h, featureTransformer);
+        for (const u16 f : layerStackFallback)
+            hash_combine(h, f);
+        for (usize i = 0; i < storedLayerStacks; ++i)
+            hash_combine(h, network[i]);
+        return h;
+#else
+        // やねうら王は従来どおり構造体全体をハッシュ化する。
         return static_cast<usize>(hash_bytes(reinterpret_cast<const char*>(this), sizeof(*this)));
+#endif
     }
 
     // ヘッダを読み込む
