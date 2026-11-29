@@ -28,7 +28,9 @@
 #endif
 
 #include "misc.h"
+#if !STOCKFISH
 #include "extra/bitop.h"
+#endif
 
 #if defined(_MSC_VER)
 // Disable some silly and noisy warnings from MSVC compiler
