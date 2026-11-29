@@ -968,8 +968,12 @@ void USIEngine::benchmark(std::istream& args) {
 
     engine.search_clear();  // search_clear may take a while
 
-#if STOCKFISH || defined(YANEURAOU_ENGINE)
+#if STOCKFISH
     Time::time_point elapsed;
+#else
+#if defined(YANEURAOU_ENGINE)
+    Time::time_point elapsed;
+#endif
 #endif
 
     Time::duration totalTime(0);
@@ -977,7 +981,7 @@ void USIEngine::benchmark(std::istream& args) {
 
     engine.set_on_update_full([&](const Engine::InfoFull& i) { nodesSearched = i.nodes; });
 
-#if STOCKFISH || defined(YANEURAOU_ENGINE)
+#if STOCKFISH
     engine.set_on_start([&elapsed, &nodesSearched]() {
         elapsed       = Time::now();
         nodesSearched = 0;
@@ -988,6 +992,19 @@ void USIEngine::benchmark(std::istream& args) {
           totalTime += Time::now() - elapsed;
           nodes += nodesSearched;
       });
+#else
+#if defined(YANEURAOU_ENGINE)
+    engine.set_on_start([&elapsed, &nodesSearched]() {
+        elapsed       = Time::now();
+        nodesSearched = 0;
+    });
+
+    engine.set_on_bestmove(
+      [&totalTime, &elapsed, &nodes, &nodesSearched](const auto&, const auto&) {
+          totalTime += Time::now() - elapsed;
+          nodes += nodesSearched;
+      });
+#endif
 #endif
 
     for (const auto& cmd : setup.commands)
@@ -1004,10 +1021,12 @@ void USIEngine::benchmark(std::istream& args) {
 
             Search::LimitsType limits = parse_limits(is);
 
-#if !STOCKFISH && !defined(YANEURAOU_ENGINE)
+#if !STOCKFISH
+#if !defined(YANEURAOU_ENGINE)
             // 開始通知を送らない構成では、goから探索終了待ちまでを測る。
             nodesSearched = 0;
             const auto elapsed = Time::now();
+#endif
 #endif
 
             // Run with silenced network verification
@@ -1016,9 +1035,11 @@ void USIEngine::benchmark(std::istream& args) {
             engine.go(limits);
             engine.wait_for_search_finished();
 
-#if !STOCKFISH && !defined(YANEURAOU_ENGINE)
+#if !STOCKFISH
+#if !defined(YANEURAOU_ENGINE)
             totalTime += Time::now() - elapsed;
             nodes += nodesSearched;
+#endif
 #endif
             updateHashfullReadings();
         }
