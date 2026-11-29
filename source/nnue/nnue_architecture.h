@@ -5,7 +5,9 @@
 #define NNUE_ARCHITECTURE_H_INCLUDED
 
 #include <cstdint>
+#if !STOCKFISH
 #include <type_traits>
+#endif
 
 #include "../config.h"
 
