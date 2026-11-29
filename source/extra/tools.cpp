@@ -29,11 +29,13 @@ std::string config_info()
 	std::string eval_type =
 #if defined(YANEURAOU_ENGINE_DEEP)
 	"DEEP";
-#elif defined(YANEURAOU_ENGINE_NNUE)
+#elif defined(YANEURAOU_ENGINE_NNUE) || defined(YANEURAOU_ENGINE_SFNN)
 
-	// NNUE
+	// NNUE / SFNN
 	#if defined(NNUE_ARCHITECTURE_HEADER)
 		NNUE_ARCHITECTURE_HEADER;
+	#elif defined(YANEURAOU_ENGINE_SFNN)
+		"SFNN";
 	#elif defined(EVAL_NNUE_HALFKP256)
 		"halfkp_256x2_32_32";
 	#elif defined(EVAL_NNUE_KP256)
