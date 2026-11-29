@@ -19,6 +19,12 @@ class ThreadPool;
 #endif
 template<typename T> class LazyNumaReplicatedSystemWide;
 
+#if defined(USE_BONA_PIECE)
+// Bonanza系評価関数の特徴量番号。AVX2での利用とオーバーフロー防止のため32bitにする。
+namespace Eval { enum BonaPiece : i32; }
+ENABLE_FULL_OPERATORS_ON(Eval::BonaPiece)
+#endif
+
 namespace Eval {
 
 #if defined(EVAL_SFNN) || defined(EVAL_NNUE)

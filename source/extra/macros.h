@@ -50,7 +50,6 @@ ENABLE_INCR_OPERATORS_ON(PieceType)
 ENABLE_BASE_OPERATORS_ON(PieceType)
 ENABLE_FULL_OPERATORS_ON(PieceNumber)
 ENABLE_FULL_OPERATORS_ON(Hand)
-ENABLE_FULL_OPERATORS_ON(Eval::BonaPiece)
 ENABLE_FULL_OPERATORS_ON(Effect8::Direct)
 
 // enumに対して標準的なビット演算を定義するマクロ(やねうら王独自拡張)

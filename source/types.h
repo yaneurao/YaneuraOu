@@ -1173,25 +1173,6 @@ std::ostream& operator<<(std::ostream& os, RepetitionState rs);
 extern Value drawValueTable[REPETITION_NB][COLOR_NB];
 static Value draw_value(RepetitionState rs, Color c) { /* ASSERT_LV3(is_ok(rs)); */ return drawValueTable[rs][c]; }
 
-// --------------------
-//      評価関数
-// --------------------
-
-namespace Eval
-{
-
-// BonanzaでKKP/KPPと言うときのP(Piece)を表現する型。
-/*
-    📓 AVX2を用いて評価関数を最適化するときに32bitでないと困る。
-		AVX2より前のCPUではこれは16bitでも構わないのだが、
- 　		1) 16bitだと32bitだと思いこんでいてオーバーフローさせてしまうコードを書いてしまうことが多々あり、保守が困難。
-	 　	2) ここが32bitであってもそんなに速度低下しないし、それはSSE4.2以前に限るから許容範囲。
-		という2つの理由から、32bitに固定する。
-*/
-enum BonaPiece : i32;
-
-}
-
 } // namespace YaneuraOu
 
 // --------------------
