@@ -1004,10 +1004,6 @@ static Move16 flip_move(Move16 m) {
 // 見た目に、わかりやすい形式で表示する
 std::string pretty(Move m);
 
-// 移動させた駒がわかっているときに指し手をわかりやすい表示形式で表示する。
-std::string pretty(Move m, Piece movedPieceType);
-static std::string pretty(Move m, PieceType movedPieceType) { return pretty(m, (Piece)movedPieceType); }
-
 // --------------------
 //       手駒
 // --------------------

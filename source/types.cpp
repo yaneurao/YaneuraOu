@@ -38,14 +38,6 @@ std::string pretty(Move m)
 		return pretty(m.from_sq()) + pretty(m.to_sq())           + (m.is_promote() ? (pretty_jp ? "成" : "+") : "");
 }
 
-std::string pretty(Move m, Piece movedPieceType)
-{
-	if (m.is_drop())
-		return pretty(m.to_sq()) + pretty2(movedPieceType) + (pretty_jp ? "打" : "*");
-	else
-		return pretty(m.to_sq()) + pretty2(movedPieceType) + (m.is_promote() ? (pretty_jp ? "成" : "+") : "") + "[" + pretty(m.from_sq()) + "]";
-}
-
 std::string to_usi_string(Move   m){ return USIEngine::move(m); }
 std::string to_usi_string(Move16 m){ return USIEngine::move(m); }
 
