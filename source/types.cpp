@@ -54,7 +54,7 @@ std::ostream& operator<<(std::ostream& os, Color c) { os << ((c == BLACK) ? (pre
 std::ostream& operator<<(std::ostream& os, Piece pc)
 {
 	auto s = usi_piece(pc);
-	if (s[1] == ' ') s.resize(1); // 手動trim
+	if (!s.empty() && s.back() == ' ') s.pop_back(); // 末尾の空白を除く
 	os << s;
 	return os;
 }

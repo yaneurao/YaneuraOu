@@ -635,7 +635,7 @@ enum Piece : u8
 
 // USIプロトコルで駒を表す文字列を返す。
 // 駒打ちの駒なら先頭に"D"。
-static std::string usi_piece(Piece pc) { return (pc & 32) ? "D":""
+static std::string usi_piece(Piece pc) { return ((pc & 32) ? "D" : "")
 		  + std::string(USI_PIECE).substr((pc & 31) * 2, 2); }
 
 // 駒に対して、それが先後、どちらの手番の駒であるかを返す。
