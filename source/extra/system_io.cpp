@@ -404,7 +404,7 @@ namespace SystemIO
 
 		// 書き込みカーソルの終端がどこに来るのか。
 		size_t write_cursor_end = write_cursor + size;
-		char* ptr2 = const_cast<char*>(ptr);
+		const char* ptr2 = ptr;
 
 		size_t write_size;
 		while (write_cursor_end >= buf_size)
@@ -542,9 +542,9 @@ namespace SystemIO
 	}
 
 	// ptrの指すメモリからsize[byte]だけファイルに書き込む
-	Tools::Result BinaryWriter::Write(void* ptr, size_t size)
+	Tools::Result BinaryWriter::Write(const void* ptr, size_t size)
 	{
-		if (std::fwrite((u8*)ptr, 1, size, fp) != size)
+		if (std::fwrite(ptr, 1, size, fp) != size)
 			return Tools::Result(Tools::ResultCode::FileWriteError);
 
 		return Tools::Result::Ok();

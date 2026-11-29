@@ -260,7 +260,7 @@ namespace SystemIO
 
 		// ptrの指すメモリからsize[byte]だけファイルに書き込む。
 		// sizeはsize_tで表現できる範囲。実際に扱えるサイズは環境や標準ライブラリにも依存する。
-		Tools::Result Write(void* ptr, size_t size);
+		Tools::Result Write(const void* ptr, size_t size);
 	};
 };
 
