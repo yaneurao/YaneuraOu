@@ -136,7 +136,8 @@ public:
 
 	// "go"コマンド。ThreadPoolのmain threadに対して探索を開始(start_searching)する。
     // non blocking call to start searching
-    // 探索を開始する。(non blocking呼び出し)
+    // 探索を開始し、その終了を待たずに返る。
+    // Engineの実装は、開始前に前回の探索終了と各Workerの準備完了を待つ。
     virtual void go(Search::LimitsType& limits) = 0;
 
     // "stop"コマンド。ThreadPoolに対してstop信号を送信する。
