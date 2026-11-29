@@ -440,7 +440,8 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
               << sync_endl;
 
     else if (!token.empty() && token[0] != '#')
-        sync_cout << "Unknown command: '" << cmd << "'. Type help for more information." << sync_endl;
+        sync_cout << "Unknown command: '" << cmd << "'. Type help for more information."
+                  << sync_endl;
 #else
 
 	// --------------------------------
