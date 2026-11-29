@@ -967,13 +967,6 @@ constexpr Move make_move_promote(Square from, Square to , Color us , PieceType p
 static Move16 make_move_drop16(PieceType pt, Square to) { return Move16(u32(to) + (u32(pt) << 7) + MOVE_DROP); }
 constexpr Move make_move_drop(PieceType pt, Square to , Color us ) { return Move(u32(to) + (u32(pt) << 7) + MOVE_DROP + (((us ? u32(PIECE_WHITE) : 0) + u32(pt)) << 16)); }
 
-// 移動元の升と移動先の升を逆転させた指し手を生成する。現在の探索部からは呼んでいない。
-// 通常の盤上の手を対象とする補助関数として残している。
-// 将棋はチェスと違って元の場所に戻れない駒が多いのでreverse_move()を用いるhistory updateは
-// 大抵、悪影響しかない。
-// また、reverse_move()を用いるならば、ifの条件式に " && !is_drop(move)"が要ると思う。
-static Move16 reverse_move(Move m) { return make_move16(m.to_sq(), m.from_sq()); }
-
 // 指し手を反転させる(盤面を180°回転させた指し手にする)
 // 駒打ちもちゃんと考慮する。mがMOVE_NONEでも良い。(MOVE_NONEが返る)
 // ※　この関数はやねうら王独自拡張。
