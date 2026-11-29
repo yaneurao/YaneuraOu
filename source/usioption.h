@@ -7,12 +7,12 @@
 #include <optional>
 #include <string>
 
-#include "misc.h"
-
 #if !STOCKFISH
 #include <utility>
 #include <vector>
 #endif
+
+#include "misc.h"
 
 namespace YaneuraOu {
 
