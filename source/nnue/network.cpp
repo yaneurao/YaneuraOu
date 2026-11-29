@@ -705,7 +705,7 @@ namespace {
             + hand1024_single_bucket(pos.hand_of(~stm));
     }
 
-    static int progress_bucket(const Position& pos, [[maybe_unused]] const Network& network,
+    static int progress_bucket([[maybe_unused]] const Position& pos, [[maybe_unused]] const Network& network,
                                [[maybe_unused]] AccumulatorState* state) {
 #if NNUE_SFNN_PROGRESS_BUCKETS == 1
         return 0;
