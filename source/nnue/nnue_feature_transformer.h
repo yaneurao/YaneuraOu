@@ -394,6 +394,10 @@ class FeatureTransformer {
 
         return h;
     }
+
+    const WeightType* psq_weights(int block) const {
+        return &weights[usize(PSQFeatureSet::block_offset(block)) * HalfDimensions];
+    }
 #endif
 
 #if !STOCKFISH
