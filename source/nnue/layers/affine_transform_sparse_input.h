@@ -1,5 +1,5 @@
-﻿// Definition of the AffineTransform layer with block-sparse input in the NNUE evaluation function
-// NNUE評価関数におけるブロック疎な入力を持つAffineTransform層の定義
+﻿// Definition of layer AffineTransformSparseInput of NNUE evaluation function
+// NNUE評価関数の層AffineTransformSparseInputの定義。入力をブロック単位の疎なデータとして扱う。
 
 #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
 #define NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
