@@ -1621,6 +1621,25 @@ class FeatureTransformer {
 								add_weight_to_tile<Packed>(acc, index, tile_offset);
 						});
 				}
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+				auto* current = accumulator.accumulation[perspective][i];
+				if (reset[perspective]) {
+					refresh_accumulator_from_scratch<Packed>(current, added_indices[perspective], i);
+				} else {
+					const auto* source = prev_accumulator.accumulation[perspective][i];
+					for (IndexType j = 0; j < HalfDimensions;) {
+						const usize vl = __riscv_vsetvl_e16m2(HalfDimensions - j);
+						vint16m2_t acc = __riscv_vle16_v_i16m2(source + j, vl);
+						for (const auto index : removed_indices[perspective])
+							acc = __riscv_vsub_vv_i16m2(
+							  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
+						for (const auto index : added_indices[perspective])
+							acc = __riscv_vadd_vv_i16m2(
+							  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
+						__riscv_vse16_v_i16m2(current + j, acc, vl);
+						j += vl;
+					}
+				}
 #else
 				if (reset[perspective]) {
 					if (i == 0) {
