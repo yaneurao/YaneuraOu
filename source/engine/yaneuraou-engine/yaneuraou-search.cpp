@@ -681,18 +681,24 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
 // utility functions
 // 補助関数
 
-void YaneuraOuEngine::trace_eval() const {
-
-    Position     p;
 #if STOCKFISH
-	p.set(pos.fen(), options["UCI_Chess960"]);
+void Engine::trace_eval() const {
+    std::unique_ptr<Position> p = std::make_unique<Position>();
+    p->set(pos.fen(), options["UCI_Chess960"]);
 #else
+void YaneuraOuEngine::trace_eval() const {
+    Position p;
     p.set(pos.sfen());
 #endif
+
     verify_network();
 
+#if STOCKFISH
+    sync_cout << "\n" << Eval::trace(*p, *network) << sync_endl;
+#else
     //sync_cout << "\n" << Eval::trace(p, *network) << sync_endl;
 	// TODO あとで
+#endif
 }
 
 // 現在の局面の評価値を出力する。
