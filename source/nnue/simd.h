@@ -147,12 +147,10 @@ using vec_i8_t = __m128i;
 #define NumRegistersSIMD 16
 #define MaxChunkSize 32
 
-#elif defined(USE_SSE2)
+#elif USE_SSE2
 // Stockfishの12/6とは異なり、既存の64bit/32bit向け16/8レジスタ設定を維持する。
-using vec_t = __m128i;
-#if defined(USE_SSSE3)
-#define vec_nnz(a) _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
-#endif
+using vec_t    = __m128i;
+using vec_i8_t = u64;
 #define vec_load(a) (*(a))
 #define vec_store(a, b) *(a) = (b)
 #define vec_add_16(a, b) _mm_add_epi16(a, b)
@@ -163,8 +161,21 @@ using vec_t = __m128i;
 #define vec_max_16(a, b) _mm_max_epi16(a, b)
 #define vec_min_16(a, b) _mm_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm_slli_epi16(a, b)
+#define vec_srai_16(a, b) _mm_srai_epi16(a, b)
 #define vec_packus_16(a, b) _mm_packus_epi16(a, b)
+#define vec_set_8(a) _mm_set1_epi8(a)
+#define vec_unpacklo_8(a, b) _mm_unpacklo_epi8(a, b)
+#define vec_unpackhi_8(a, b) _mm_unpackhi_epi8(a, b)
+#define vec_xor(a, b) _mm_xor_si128(a, b)
+#ifdef USE_SSSE3
+#define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
+#define vec_nnz(a) _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
+#endif
+#if STOCKFISH
+#define NumRegistersSIMD (Is64Bit ? 12 : 6)
+#else
 #define NumRegistersSIMD (Is64Bit ? 16 : 8)
+#endif
 #define MaxChunkSize 16
 
 #elif defined(USE_NEON)

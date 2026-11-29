@@ -79,7 +79,7 @@
 //#define USE_SSE42
 //#define USE_SSE41
 //#define USE_SSSE3
-//#define USE_SSE2
+//#define USE_SSE2 1
 //#define NO_SSE
 
 // BMI2命令を使う/使わない
@@ -604,7 +604,9 @@ constexpr bool pretty_jp = false;
 #endif
 
 #if defined (USE_SSSE3)
-#define USE_SSE2
+#ifndef USE_SSE2
+#define USE_SSE2 1
+#endif
 #endif
 
 // ----------------------------
