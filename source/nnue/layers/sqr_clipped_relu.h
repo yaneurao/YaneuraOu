@@ -117,6 +117,14 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 			}
 		}
 
+#if STOCKFISH
+    // Produce the squared and linear clipped activations together, sharing the input loads and
+    // the initial signed 32-to-16-bit saturating narrowing. No shuffle is needed to fix up the
+    // pack lane order because the next layer's weights were already reverse pre-permuted to match
+    // by AffineTransform::get_weight_index_scrambled().
+    // 二乗と線形の活性化をまとめて計算し、入力の読み込みと32bitから16bitへの飽和変換を共有する。
+    // 次の層の重みは対応する逆順列を適用済みなので、パック後の順序を直すシャッフルは不要。
+#endif
 		// SqrClippedReLUとClippedReLUをまとめて計算する。
 		// 入力の先頭InputDimensions要素について、sqrとclipの両方の出力を作る。
 		// SFNNでは、これらを順に連結して後段への入力にする。
