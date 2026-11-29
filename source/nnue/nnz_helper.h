@@ -4,14 +4,14 @@
 #ifndef NNZ_HELPER_H_INCLUDED
 #define NNZ_HELPER_H_INCLUDED
 
+#include "../config.h"
+
 #if STOCKFISH
 #include <utility>
 #else
 #include <algorithm>
 #include <array>
 #endif
-
-#include "../config.h"
 
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "nnue_common.h"

@@ -4,6 +4,8 @@
 #ifndef NETWORK_H_INCLUDED
 #define NETWORK_H_INCLUDED
 
+#include "../config.h"
+
 #include <functional>
 #include <iostream>
 #if STOCKFISH
@@ -19,7 +21,6 @@
 #include <type_traits>
 #endif
 
-#include "../config.h"
 #if !STOCKFISH
 #include "../evaluate.h"
 #endif
