@@ -274,8 +274,9 @@ public:
 	// mainスレッドを取得する。これはthis[0]がそう。
     Thread* main_thread() const { return threads.front().get(); }
 
-	// 今回、goコマンド以降に探索したノード数
-    // →　これはPosition::do_move()を呼び出した回数。
+	// 今回、goコマンド以降に各Workerが数えた探索ノード数の合計。
+    // 通常探索ではYaneuraOuWorker::do_move()で加算する。
+    // Position::do_move()の全呼び出しを数えるわけではない。
     // ※　dlshogiエンジンで、探索ノード数が知りたい場合は、
     // 　dlshogi::nodes_visited()を呼び出すこと。
     u64 nodes_searched() const;
