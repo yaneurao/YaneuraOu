@@ -5618,7 +5618,7 @@ Value value_from_tt(Value v, int ply) {
 
 /*
 	統計情報一式を更新する。
-	prevSq           : 直前の指し手の駒の移動先。直前の指し手がMove::none()の時はSQ_NONE
+	prevSq           : 直前の通常手の移動先。null moveなどの特殊手ならSQ_NONE。
 	quietsSearched   : このnodeで探索し、bestMoveに選ばれなかったquietな手、探索順
 	capturesSearched : 同じ条件のcaptureの手、探索順
 */
@@ -5695,7 +5695,7 @@ void update_all_stats(const Position&          pos,
     // かつ反証された場合に追加のペナルティを与えます。
 
     // 📝 (ss-1)->ttHit : 一つ前のnodeで置換表にhitしたか
-    // 💡 Move::null()の場合、Stockfishでは65(移動後の升がSQ_NONEであることを保証している。やねうら王もそう変更した。)
+    // null moveなどは、呼び出し側でprevSqをSQ_NONEにしている。
 
     if (prevSq != SQ_NONE && ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit) && !pos.captured_piece())
         update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 704 / 1024);
