@@ -416,7 +416,8 @@ namespace YaneuraOu::Benchmark {
 // 引数はTTサイズ（MB）、探索スレッド数、各局面の制限値、FEN形式の局面ファイル名、
 // 制限の種類（depth、perft、nodes、movetime（ミリ秒））の5つ。
 // 上のStockfishの使用例では、benchは深さ13まで、bench 64 1 15は深さ15まで探索する。
-// やねうら王ではUSIコマンドを構築し、局面ファイルをSFEN形式で読み込む。
+// やねうら王ではUSI形式のコマンドと内部用の"ucinewgame"を構築し、
+// 局面ファイルをSFEN形式で読み込む。
 // また、既定の探索制限も異なる。
 // やねうら王での使用例：
 // bench                            : 各デフォルト局面を15秒ずつ探索（TT=1024MB）
@@ -487,7 +488,7 @@ std::vector<std::string> setup_bench(const std::string& currentFen, std::istream
 #else
     list.emplace_back("setoption name USI_Hash value " + ttSize);
 #endif
-    // 🤔 どうせ内部的にしか使わない符号みたいなものなので"usinewgame"に変更しないことにする。
+    // Stockfishと同じ内部コマンド名を使い、bench実行時にsearch_clear()を呼ぶ。
     list.emplace_back("ucinewgame");
 
     for (const std::string& fen : fens)
