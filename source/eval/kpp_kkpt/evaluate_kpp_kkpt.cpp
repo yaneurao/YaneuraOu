@@ -35,9 +35,6 @@ namespace {
 YaneuraOu::OptionsMap* options_ptr;
 }
 
-// 📌 旧Optionsとの互換性のためのマクロ 📌
-#define Options (*options_ptr)
-
 namespace YaneuraOu::Eval {
 void add_options(OptionsMap& options, ThreadPool&) {
     options_ptr = &options;
@@ -54,7 +51,7 @@ std::string last_eval_dir = "None";
 void add_options_(OptionsMap& options) {
 
     const char* default_eval_dir = "eval";
-    Options.add("EvalDir", Option(default_eval_dir, [](const Option& o) {
+    options.add("EvalDir", Option(default_eval_dir, [](const Option& o) {
                     std::string eval_dir = std::string(o);
                     if (last_eval_dir != eval_dir)
                     {
@@ -116,7 +113,7 @@ namespace Eval {
         // 形式変換せず、現在のKK・KKP・KPP配列と同じサイズのファイルだけを読み込む。
         // 既存の64bitサイズ定数を使い、fe_end変更時も実際の配列サイズに追従する。
         const auto evalDir = CommandLine::get_binary_directory()
-                           / path_from_utf8(std::string(Options["EvalDir"]));
+                           / path_from_utf8(std::string((*options_ptr)["EvalDir"]));
         auto read = [&](const char* filename, void* destination, u64 expectedSize) {
             const auto path = evalDir / path_from_utf8(filename);
             const auto result = SystemIO::ReadFileToMemory(path, [&](size_t size) -> void* {
