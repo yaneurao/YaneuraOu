@@ -316,10 +316,9 @@ namespace {
 				continue;
 			}
 
-			// IEngine::evaluate() は内部で verify_network() + Eval::evaluate(pos) を
-			// 呼ぶ。NNUE accumulator は set_from_packed_sfen 後に invalid 状態に
-			// なっているはずなので、Eval::evaluate 側で full refresh される (= 通常の
-			// 探索開始時と同じ経路)。
+			// YaneuraOuEngine::evaluate()で現在の局面を探索外として評価する。
+			// NNUE/SFNNは独立したAccumulatorStateを作り、盤面から累積値を再構築する。
+			// KPPT/KPP_KKPTも局面から全計算する。評価関数は上のisready()で読み込み済み。
 			Value v = engine.evaluate();
 
 			bool pred  = v >= VALUE_ZERO;
