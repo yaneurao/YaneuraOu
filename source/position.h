@@ -16,7 +16,9 @@
 
 #if !STOCKFISH
 #include "extra/key128.h"
+#if defined(LONG_EFFECT_LIBRARY)
 #include "extra/long_effect.h"
+#endif
 #endif
 
 namespace YaneuraOu {
