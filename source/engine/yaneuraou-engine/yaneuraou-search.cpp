@@ -1684,13 +1684,13 @@ bool Search::YaneuraOuWorker::iterative_deepening() {
     bool uciPvSent          = false;
 
     // 💡 lowPlyHistoryは、試合開始時に1回だけではなく、"go"の度に初期化したほうが強い。
-    lowPlyHistory.fill(102);
+    lowPlyHistory.fill(105);
 
     // Adjust main history for the new root position.
     // 新しいルート局面の探索を始めるとき、以前のmain historyを減衰させる。
     for (Color c : {WHITE, BLACK})
         for (int i = 0; i < UINT_16_HISTORY_SIZE; i++)
-            mainHistory[c][i] = mainHistory[c][i] * 729 / 1024;
+            mainHistory[c][i] = mainHistory[c][i] * 720 / 1024;
 
     // Iterative deepening loop until requested to stop or the target depth is reached
     // 停止が要求されるか、目標深度に達するまで反復深化ループを実行する。
@@ -2459,14 +2459,14 @@ void Search::YaneuraOuWorker::clear() {
 #endif
 
     mainHistory.fill(-5);
-    captureHistory.fill(-742);
+    captureHistory.fill(-731);
 
     // Each thread clears its part of the dynamically-sized shared histories.
     // The constant-size continuation history is initialized by thread 0 of each NUMA node.
     // 各スレッドは、動的な共有履歴のうち自分の担当範囲を初期化する。
     // 固定サイズのcontinuation historyは、各NUMAノードの先頭スレッドだけが初期化する。
     sharedHistory.correctionHistory.clear_range(-5, numaThreadIdx, numaTotal);
-    sharedHistory.pawnHistory.clear_range(-1338, numaThreadIdx, numaTotal);
+    sharedHistory.pawnHistory.clear_range(-1292, numaThreadIdx, numaTotal);
 
     //     ほとんどの履歴エントリがいずれにせよ後で負になるため、
     //     開始値を「正しい」方向に少しシフトさせるため、負の数で埋めている。
@@ -2481,9 +2481,9 @@ void Search::YaneuraOuWorker::clear() {
             for (StatsType c : {NoCaptures, Captures})
                 for (auto& to : continuationHistory[inCheck][c])
                     for (auto& h : to)
-                        h.fill(-586);
+                        h.fill(-553);
 
-    ttMoveHistory = 0;
+    ttMoveHistory = -40;
 
     for (auto& to : continuationCorrectionHistory)
         for (auto& h : to)
@@ -2506,7 +2506,7 @@ Value YaneuraOuWorker::qsearch_pv(Position& pos, PVMoves& pv) {
 
     nodes.store(0, std::memory_order_relaxed);
     selDepth = 0;
-    lowPlyHistory.fill(102);
+    lowPlyHistory.fill(105);
     pv.clear();
 
     // iterative_deepening()と同じ余白つきStack初期化。
@@ -4261,7 +4261,7 @@ moves_loop:  // When in check, search starts here
                 // LMRの結果に基づいて完全な探索深さを調整します -
                 // 結果が十分に良ければ深く探索し、十分に悪ければ浅く探索します。
 
-                const bool doDeeperSearch    = d < newDepth && value > bestValue + 53;
+                const bool doDeeperSearch    = d < newDepth && value > bestValue + 58;
                 const bool doShallowerSearch = value < bestValue + 8;
 
                 newDepth += doDeeperSearch - doShallowerSearch;
@@ -4272,7 +4272,7 @@ moves_loop:  // When in check, search starts here
                 // Post LMR continuation history updates
                 // LMR後のcontinuation historyの更新
 
-                update_continuation_histories(ss, movedPiece, move.to_sq(), 1334);
+                update_continuation_histories(ss, movedPiece, move.to_sq(), 1305);
             }
         }
 
@@ -4287,13 +4287,13 @@ moves_loop:  // When in check, search starts here
             // ttMoveが存在しない場合、削減を増やします。
 
             if (!ttData.move)
-                r += 1127;
+                r += 1244;
 
             // If expected reduction is high, we reduce search depth here
             // 予想される削減量が大きい場合は、ここで探索深さを減らす。
 
 			value = -search<NonPV>(pos, ss + 1, -(alpha + 1), -alpha,
-                                   newDepth - (r > 5234) - (r > 5487 && newDepth > 2), !cutNode);
+                                   newDepth - (r > 5114) - (r > 5309 && newDepth > 2), !cutNode);
 		}
 
         // Step 20. For PV nodes only, do a full PV search on the first move
@@ -4605,7 +4605,7 @@ moves_loop:  // When in check, search starts here
         update_all_stats(pos, ss, *this, bestMove, prevSq, quietsSearched, capturesSearched, depth,
                          ttData.move);
         if (!PvNode)
-            ttMoveHistory << (bestMove == ttData.move ? 918 : -747);
+            ttMoveHistory << (bestMove == ttData.move ? 948 : -786);
     }
 
     // Bonus for the prior quiet move that caused the fail low
@@ -5161,7 +5161,7 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
         {
             assert(!is_decisive(bestValue));
 #if STOCKFISH
-            bestValue = (441 * bestValue + 583 * beta) / 1024;
+            bestValue = (478 * bestValue + 546 * beta) / 1024;
 #else
             const int standPatWeight = 441;
             bestValue = (standPatWeight * bestValue + (1024 - standPatWeight) * beta) / 1024;
@@ -5184,7 +5184,7 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
         // 💡 futilityの基準となる値をbestValueにmargin値を加算したものとして、
         //     これを下回るようであれば枝刈りする。
 
-        futilityBase = ss->staticEval + 306;
+        futilityBase = ss->staticEval + 316;
 
     }
 
@@ -5447,7 +5447,7 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 #endif
 
     if (!is_decisive(bestValue) && bestValue > beta)
-        bestValue = (462 * bestValue + 562 * beta) / 1024;
+        bestValue = (482 * bestValue + 542 * beta) / 1024;
 
     // Step 10. Save gathered info in transposition table. The static evaluation
     // is saved as it was before adjustment by correction history.
@@ -5489,12 +5489,12 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 #if STOCKFISH
 int Search::Worker::reduction(bool i, Depth d, int mn) const {
     int reductionScale = reductions[d] * reductions[mn];
-    return reductionScale + !i * reductionScale * 197 / 512 + 948;
+    return reductionScale + !i * reductionScale * 193 / 512 + 961;
 }
 #else
 int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
     int reductionScale = reductions[d] * reductions[mn];
-    return reductionScale + !i * reductionScale * 197 / 512 + 948;
+    return reductionScale + !i * reductionScale * 193 / 512 + 961;
 }
 #endif
 
@@ -5747,11 +5747,11 @@ void update_all_stats(const Position&          pos,
 */
 void update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus) {
     static constexpr std::array<ConthistBonus, 5> conthist_bonuses = {
-      {{1, 520}, {2, 390}, {3, 145}, {4, 251}, {6, 209}}};
+      {{1, 511}, {2, 345}, {3, 151}, {4, 257}, {6, 203}}};
 
     // Multipliers for positive history consistency
     // 正のcontinuation historyが続くほど更新量を増やす。
-    constexpr int CMHCMultipliers[] = {94, 103, 110, 106, 119, 126};
+    constexpr int CMHCMultipliers[] = {95, 98, 113, 108, 123, 119};
     int positiveCount = 0;
 
     for (const auto [i, weight] : conthist_bonuses)
@@ -5793,12 +5793,12 @@ void update_quiet_histories(
 														// 重複した処理を防ぐためにチューニングされていない
 
     if (ss->ply < LOW_PLY_HISTORY_SIZE)
-        workerThread.lowPlyHistory[ss->ply][move.raw()] << bonus * 712 / 1024;
+        workerThread.lowPlyHistory[ss->ply][move.raw()] << bonus * 734 / 1024;
 
-    update_continuation_histories(ss, pos.moved_piece(move), move.to_sq(), bonus * 750 / 1024);
+    update_continuation_histories(ss, pos.moved_piece(move), move.to_sq(), bonus * 795 / 1024);
 
 	workerThread.sharedHistory.pawn_entry(pos)[pos.moved_piece(move)][move.to_sq()]
-      << bonus * (bonus > -4 ? 1104 : 459) / 1024;
+      << bonus * (bonus > -5 ? 1056 : 423) / 1024;
 }
 
 } // namespace
