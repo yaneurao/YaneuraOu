@@ -6,12 +6,8 @@
 #include "../../position.h"
 #include "../../evaluate.h"
 
-// パラメーターの自動調整フレームワーク
-#include <array>
 #include <cmath>
 #include <algorithm> // for std::min()
-#include <numeric>	 // for std::accumulate()
-#define SIZE_OF_ARRAY(array) (sizeof(array)/sizeof(array[0]))
 
 namespace YaneuraOu {
 namespace Eval {
