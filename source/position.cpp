@@ -3667,7 +3667,7 @@ void Position::update_entering_point() {
 		break;
 
     case EKR_NULL :
-		// set_erk()を呼び出すのを忘れている。
+		// set_ekr()を呼び出すのを忘れている。
         sync_cout << "ekr == EKR_NULL in update_entering_point()" << sync_endl;
         Tools::exit();
         return;
