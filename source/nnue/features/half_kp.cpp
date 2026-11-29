@@ -22,7 +22,7 @@ inline IndexType HalfKP<AssociatedKing>::make_index(Square sq_k, BonaPiece p) {
 template <Side AssociatedKing>
 void HalfKP<AssociatedKing>::append_active_indices(
     const Position& pos, Color perspective, IndexList* active) {
-  // コンパイラの警告を回避するため、配列サイズが小さい場合は何もしない
+  // 選択されていない特徴量もコンパイルされるため、格納容量が不足する構成では書き込まない。
   if (RawFeatures::MaxActiveDimensions < MaxActiveDimensions) return;
 
   BonaPiece pieces[PIECE_NUMBER_NB];

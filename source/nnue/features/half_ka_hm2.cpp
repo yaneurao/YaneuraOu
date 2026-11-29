@@ -27,7 +27,7 @@ namespace YaneuraOu::Eval::NNUE::Features {
 	template <Side AssociatedKing>
 	void HalfKA_hm2<AssociatedKing>::append_active_indices(
 		const Position& pos, Color perspective, IndexList* active) {
-		// コンパイラの警告を回避するため、配列サイズが小さい場合は何もしない
+		// 選択されていない特徴量もコンパイルされるため、格納容量が不足する構成では書き込まない。
 		if (RawFeatures::MaxActiveDimensions < MaxActiveDimensions) return;
 
         const Square king = oriented_king_square<AssociatedKing>(pos, perspective);
