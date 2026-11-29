@@ -243,6 +243,12 @@ inline void find_nnz(const i32* input, u16* out, IndexType& count_out) {
 #endif
         }
     }
+    // Complete a partial SIMD group without reading or writing past its end.
+    // SIMDの処理単位に満たない末尾も、範囲外へアクセスせず列挙する。
+    for (IndexType i = kNumChunks * ChunkSize; i < InputDimensions; ++i)
+        if (input[i] > 0)
+            out[count++] = u16(i);
+
     count_out = count;
 }
 
