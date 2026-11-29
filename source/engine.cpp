@@ -629,8 +629,8 @@ void Engine::run_heavy_job(std::function<void()> job) {
 using EngineEntry = std::tuple<std::function<void()>, std::string, int>;
 
 // エンジンの共通の登録先
-// 📝 static EngineFuncRegister reg_a(engine_main_a, 1); のようにしてengine_main_a()を登録する。
-//     USER_ENGINEであるuser-engine.cpp を参考にすること。
+// 📝 static EngineFuncRegister reg_a(engine_main_a, "EngineA", 1); のように登録する。
+//     引数はエントリーポイント、エンジン名、優先度の順。engine/user-engine/user-search.cppも参照。
 static std::vector<EngineEntry>& engineFuncs() {
 	// 💡 関数のなかのstatic変数は最初に呼び出された時に初期化されることが保証されている。
 	//     なので、初期化順の問題は発生しない。
