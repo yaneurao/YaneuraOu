@@ -278,6 +278,83 @@ int Parameters::bucket_index(const Position& pos, int bucket_count, AccumulatorS
 #endif
     }
 
+#if STOCKFISH
+namespace fs = std::filesystem;
+
+namespace Detail {
+
+// Read evaluation function parameters
+// 評価関数パラメーターを読み込む。
+template<typename T>
+bool read_parameters(std::istream& stream, T& reference) {
+
+    u32 header;
+    header = read_little_endian<u32>(stream);
+    if (!stream || header != T::get_hash_value())
+        return false;
+    return reference.read_parameters(stream);
+}
+
+// Write evaluation function parameters
+// 評価関数パラメーターを書き込む。
+template<typename T>
+bool write_parameters(std::ostream& stream, const T& reference) {
+
+    write_little_endian<u32>(stream, T::get_hash_value());
+    return reference.write_parameters(stream);
+}
+
+}  // namespace Detail
+
+void Network::load(const fs::path& rootDirectory, fs::path evalfilePath, EvalFile& evalFile) {
+#if defined(DEFAULT_NNUE_DIRECTORY)
+    std::vector<fs::path> dirs = {fs::path{}, rootDirectory,
+                                  fs::path(stringify(DEFAULT_NNUE_DIRECTORY))};
+#else
+    std::vector<fs::path> dirs = {fs::path{}, rootDirectory};
+#endif
+
+    if (evalfilePath.empty())
+        evalfilePath = evalFile.defaultName;
+
+    if (evalFile.current != evalfilePath && evalfilePath == evalFile.defaultName)
+        load_internal(evalFile);
+
+    for (const auto& directory : dirs)
+        if (evalFile.current != evalfilePath)
+            load_external(directory, evalfilePath, evalFile);
+}
+
+bool Network::save(const EvalFile& evalFile, const std::optional<fs::path>& filename) const {
+    if (!evalFile.current.has_value())
+    {
+        sync_cout << "Failed to export a net. No network file is currently loaded. "
+                     "Please load a network file first."
+                  << sync_endl;
+        return false;
+    }
+
+    if (!filename.has_value() && evalFile.current != evalFile.defaultName)
+    {
+        sync_cout << "Failed to export a net. A non-embedded net can only be "
+                     "saved if the filename is specified"
+                  << sync_endl;
+        return false;
+    }
+
+    fs::path      actualFilename = filename.value_or(evalFile.defaultName);
+    std::ofstream stream(actualFilename, std::ios_base::binary);
+
+    bool saved = save(stream, evalFile.netDescription);
+
+    sync_cout << (saved ? "Network saved successfully to " + actualFilename.string()
+                        : "Failed to export a net")
+              << sync_endl;
+
+    return saved;
+}
+
+#else
 namespace {
 namespace Detail {
 
@@ -381,6 +458,7 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 	}
 
 	}  // namespace
+#endif
 
     // Content hash used to identify shared network parameters.
     // 共有するネットワークパラメーターを識別する。
