@@ -367,7 +367,13 @@ class AffineTransformSparseInput {
 
         // Forward propagation
         // 順伝播
+#if STOCKFISH
+    void propagate(const InputType*                        input,
+                   OutputType*                             output,
+                   [[maybe_unused]] const NNZInfo<InDims>& nnzInfo) const {
+#else
         void propagate(const InputType* input, OutputType* output) const {
+#endif
 #if defined(USE_WASM_SIMD)
                 {
                         constexpr int n = InputDimensions;
