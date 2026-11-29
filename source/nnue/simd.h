@@ -601,7 +601,7 @@ dotprod_m128_add_dpbusd_epi32(int32x4_t& acc, int8x16_t a, int8x16_t b) {
 
 #endif  // USE_LSX
 
-#if STOCKFISH
+#if STOCKFISH || defined(EVAL_SFNN) || defined(EVAL_NNUE)
 // Compute optimal SIMD register count for feature transformer accumulation.
 // 特徴量変換の累積値更新に使うSIMDレジスター数を求める。
 template<IndexType TransformedFeatureWidth, IndexType HalfDimensions>
@@ -654,8 +654,6 @@ class SIMDTiling {
     static_assert(HalfDimensions % TileHeight == 0, "TileHeight must divide HalfDimensions");
 #endif
 };
-#else
-// 将棋版は16bit重みを使い、FeatureTransformer内で従来のタイル幅を決める。
 #endif
 
 

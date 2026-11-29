@@ -971,14 +971,11 @@ class FeatureTransformer {
 	// SIMDレジスタに収まるタイル単位で差分をまとめて適用する。
 	static constexpr IndexType kVectorHeight = sizeof(vec_t) / sizeof(BiasType);
 	static_assert(HalfDimensions % kVectorHeight == 0, "kVectorHeight must divide HalfDimensions");
-	static constexpr IndexType kNumVectorChunks = HalfDimensions / kVectorHeight;
-	static constexpr IndexType kTileRegs = [] {
-		IndexType regs = std::min<IndexType>(NumRegistersSIMD, kNumVectorChunks);
-		while (kNumVectorChunks % regs != 0)
-			--regs;
-		return regs;
-	}();
-	static constexpr IndexType kTileHeight = kTileRegs * kVectorHeight;
+	// 将棋版では重みと累積値がどちらも16bitなので、従来と同じタイル幅になる。
+	static_assert(sizeof(WeightType) == sizeof(BiasType));
+	using Tiling = SIMD::SIMDTiling<HalfDimensions, HalfDimensions>;
+	static constexpr IndexType kTileRegs = Tiling::NumRegs;
+	static constexpr IndexType kTileHeight = Tiling::TileHeight;
 
 #if defined(NNUE_FT_SPECIALIZED) || defined(NNUE_FT_PACKED8)
 	template <IndexType Removed, IndexType Added, bool Packed>
