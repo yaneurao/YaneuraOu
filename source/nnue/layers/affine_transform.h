@@ -46,6 +46,7 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 #endif
 #endif
 
+#if !STOCKFISH
 // 旧NNUE・SFNNで共用する密な行列向けの実装。既存のSIMD経路を維持する。
 // 関数名のunalignedは、入力アドレスのアラインメントが不要という意味ではない。
 // SIMD経路ではアラインされたロードを使うため、呼び出し側は対応する配置を満たす。
@@ -294,6 +295,8 @@ static inline void affine_transform_output(const u8* input, i32* output,
 #endif
 }
 #endif
+
+#endif // !STOCKFISH
 
 #if defined(EVAL_SFNN)
 // Affine transformation layer

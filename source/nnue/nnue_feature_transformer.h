@@ -398,6 +398,7 @@ class FeatureTransformer {
     }
 #endif
 
+#if !STOCKFISH
 	// Proceed with the difference calculation if possible
 	// 可能なら差分計算を進める
 	bool update_accumulator_if_possible(const Position& pos, AccumulatorState* state, [[maybe_unused]] AccumulatorCaches& refreshTable) const {
@@ -758,11 +759,11 @@ class FeatureTransformer {
 	}
 #endif
 
+#endif // !STOCKFISH
+
 	// Convert input features
 	// 入力特徴量を変換する
 #if STOCKFISH
-    // Convert input features
-    // 入力特徴量を変換する。
     void transform(const Position&                             pos,
                    AccumulatorStack&                           accumulatorStack,
                    AccumulatorCaches&                          cache,
@@ -1226,6 +1227,7 @@ class FeatureTransformer {
 
 #endif
 
+#if !STOCKFISH
     // Convert loaded shogi SFNN weights to the existing SIMD order and scale.
     // 読み込んだ将棋用SFNNの重みを、従来のSIMD配置・内部スケールへ変換する。
     // 書き出し側からは呼ばず、共有ネットワークを確定する前の読み込み時だけ変更する。
@@ -1246,7 +1248,6 @@ class FeatureTransformer {
 #endif
 	}
 
-#if !STOCKFISH
 	void permute_weights() {
 #if defined(USE_AVX2)
 #if defined(USE_AVX512)
@@ -1268,7 +1269,6 @@ class FeatureTransformer {
 		}
 #endif
 	}
-#endif
 
 	void scale_weights() {
 		for (IndexType j = 0; j < InputDimensions; ++j)
@@ -2263,6 +2263,7 @@ class FeatureTransformer {
 		accumulator.computed_accumulation = true;
 	}
 
+#endif // !STOCKFISH
 
 #if STOCKFISH
    public:

@@ -19,6 +19,7 @@
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
+#if !STOCKFISH
 // 旧NNUEとSFNNで共通のClippedReLU計算本体。
 // SIMD幅の選択・出力順序・末尾のゼロ埋めは従来の両実装と同じ。
 template<IndexType InputDimensions>
@@ -137,6 +138,8 @@ static inline void clipped_relu(const i32* input, u8* output) {
 
 // StockfishはWeightScaleBitsLocalをテンプレート引数で指定できるが、
 // やねうら王では共通のWeightScaleBitsを使う。
+#endif // !STOCKFISH
+
 #if defined(EVAL_SFNN)
 // Clipped ReLU
 // 入力次元を直接指定するSFNN用のレイヤー。既存のSIMD経路とパディングを維持する。

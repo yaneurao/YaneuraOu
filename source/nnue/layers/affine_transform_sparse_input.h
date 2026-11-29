@@ -43,6 +43,7 @@
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
+#if !STOCKFISH
 #if defined(USE_SSSE3)
 // Shared 128-bit block-sparse kernel. Wider kernels retain each layer's accumulation strategy.
 // 共通の128bitブロック疎行列計算。広いSIMD幅では各層の累積器の使い分けを維持する。
@@ -83,6 +84,8 @@ static inline void sparse_affine_transform_ssse3(const u8* input, i32* output,
 
 }
 #endif
+
+#endif // !STOCKFISH
 
 #if defined(EVAL_SFNN)
 // Stockfishと同じ明示次元型のAPIを使う。非ゼロ抽出とFTからの直接計算は既存の最適化を維持する。
