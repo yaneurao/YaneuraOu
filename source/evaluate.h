@@ -306,8 +306,8 @@ struct Dirties;
 
     // 入力番号は従来のnn.bin / KPPTと互換。配列は評価時だけ生成し、Positionには保持しない。
     struct BonaPieceList {
-        alignas(32) BonaPiece pieces[2][40];
-        static constexpr int length() { return 38; }
+        alignas(32) BonaPiece pieces[COLOR_NB][PIECE_NUMBER_NB];
+        static constexpr int length() { return PIECE_NUMBER_KING; }
     };
 
     void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* pieces);
