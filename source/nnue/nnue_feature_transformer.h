@@ -44,8 +44,6 @@
 #include "features/k.h"
 #include "features/king_piece_helpers.h"
 #endif
-#endif
-
 
 // Lossless packed FT weights; keep unsupported builds on the original path.
 // FT重みを可逆に圧縮する。非対応のビルドでは従来経路を使う。
@@ -54,6 +52,7 @@
 #include <limits>
 #include <vector>
 #endif
+#endif // !STOCKFISH
 
 
 namespace YaneuraOu::Eval::NNUE {
@@ -347,8 +346,10 @@ class FeatureTransformer {
 
 	// Write network parameters
 	// パラメータを書き込む
+#if !STOCKFISH
 	// SFNNの読み込みはLEB128形式と重みの変換を使うが、この書き出しはその逆変換に対応していない。
 	// そのため、SFNNのnn.binを再読込可能な形式で保存する用途には使えない。
+#endif
 	bool write_parameters(std::ostream& stream) const {
 #if STOCKFISH
         std::unique_ptr<FeatureTransformer> copy = std::make_unique<FeatureTransformer>(*this);

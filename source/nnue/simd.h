@@ -84,27 +84,27 @@ namespace YaneuraOu::Eval::NNUE::SIMD {
 #ifdef USE_AVX512
 using vec_t    = __m512i;
 using vec_i8_t = __m256i;
-#define vec_load(a) _mm512_load_si512(a)
-#define vec_store(a, b) _mm512_store_si512(a, b)
-#define vec_convert_8_16(a) _mm512_cvtepi8_epi16(a)
-#define vec_add_16(a, b) _mm512_add_epi16(a, b)
-#define vec_sub_16(a, b) _mm512_sub_epi16(a, b)
-#define vec_mulhi_16(a, b) _mm512_mulhi_epi16(a, b)
-#define vec_zero() _mm512_setzero_epi32()
-#define vec_set_16(a) _mm512_set1_epi16(a)
-#define vec_max_16(a, b) _mm512_max_epi16(a, b)
-#define vec_min_16(a, b) _mm512_min_epi16(a, b)
-#define vec_slli_16(a, b) _mm512_slli_epi16(a, b)
-#define vec_srai_16(a, b) _mm512_srai_epi16(a, b)
+    #define vec_load(a) _mm512_load_si512(a)
+    #define vec_store(a, b) _mm512_store_si512(a, b)
+    #define vec_convert_8_16(a) _mm512_cvtepi8_epi16(a)
+    #define vec_add_16(a, b) _mm512_add_epi16(a, b)
+    #define vec_sub_16(a, b) _mm512_sub_epi16(a, b)
+    #define vec_mulhi_16(a, b) _mm512_mulhi_epi16(a, b)
+    #define vec_zero() _mm512_setzero_epi32()
+    #define vec_set_16(a) _mm512_set1_epi16(a)
+    #define vec_max_16(a, b) _mm512_max_epi16(a, b)
+    #define vec_min_16(a, b) _mm512_min_epi16(a, b)
+    #define vec_slli_16(a, b) _mm512_slli_epi16(a, b)
+    #define vec_srai_16(a, b) _mm512_srai_epi16(a, b)
 // Inverse permuted at load time
 // 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
-#define vec_packus_16(a, b) _mm512_packus_epi16(a, b)
-#define vec_set_8(a) _mm512_set1_epi8(a)
-#define vec_unpacklo_8(a, b) _mm512_unpacklo_epi8(a, b)
-#define vec_unpackhi_8(a, b) _mm512_unpackhi_epi8(a, b)
-#define vec_maddubs_16(a, b) _mm512_maddubs_epi16(a, b)
-#define vec_xor(a, b) _mm512_xor_si512(a, b)
-#define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
+    #define vec_packus_16(a, b) _mm512_packus_epi16(a, b)
+    #define vec_set_8(a) _mm512_set1_epi8(a)
+    #define vec_unpacklo_8(a, b) _mm512_unpacklo_epi8(a, b)
+    #define vec_unpackhi_8(a, b) _mm512_unpackhi_epi8(a, b)
+    #define vec_maddubs_16(a, b) _mm512_maddubs_epi16(a, b)
+    #define vec_xor(a, b) _mm512_xor_si512(a, b)
+    #define vec_nnz(a) _mm512_cmpgt_epi32_mask(a, _mm512_setzero_si512())
 #if STOCKFISH
 #define NumRegistersSIMD 16
 #else
@@ -121,26 +121,26 @@ static_assert(NNUE_FT_REGS >= 1 && NNUE_FT_REGS <= 24, "NNUE_FT_REGS must be in 
 #elif USE_AVX2
 using vec_t    = __m256i;
 using vec_i8_t = __m128i;
-#define vec_load(a) _mm256_load_si256(a)
-#define vec_store(a, b) _mm256_store_si256(a, b)
-#define vec_convert_8_16(a) _mm256_cvtepi8_epi16(a)
-#define vec_add_16(a, b) _mm256_add_epi16(a, b)
-#define vec_sub_16(a, b) _mm256_sub_epi16(a, b)
-#define vec_mulhi_16(a, b) _mm256_mulhi_epi16(a, b)
-#define vec_zero() _mm256_setzero_si256()
-#define vec_set_16(a) _mm256_set1_epi16(a)
-#define vec_max_16(a, b) _mm256_max_epi16(a, b)
-#define vec_min_16(a, b) _mm256_min_epi16(a, b)
-#define vec_slli_16(a, b) _mm256_slli_epi16(a, b)
-#define vec_srai_16(a, b) _mm256_srai_epi16(a, b)
+    #define vec_load(a) _mm256_load_si256(a)
+    #define vec_store(a, b) _mm256_store_si256(a, b)
+    #define vec_convert_8_16(a) _mm256_cvtepi8_epi16(a)
+    #define vec_add_16(a, b) _mm256_add_epi16(a, b)
+    #define vec_sub_16(a, b) _mm256_sub_epi16(a, b)
+    #define vec_mulhi_16(a, b) _mm256_mulhi_epi16(a, b)
+    #define vec_zero() _mm256_setzero_si256()
+    #define vec_set_16(a) _mm256_set1_epi16(a)
+    #define vec_max_16(a, b) _mm256_max_epi16(a, b)
+    #define vec_min_16(a, b) _mm256_min_epi16(a, b)
+    #define vec_slli_16(a, b) _mm256_slli_epi16(a, b)
+    #define vec_srai_16(a, b) _mm256_srai_epi16(a, b)
 // Inverse permuted at load time
 // 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
-#define vec_packus_16(a, b) _mm256_packus_epi16(a, b)
-#define vec_set_8(a) _mm256_set1_epi8(a)
-#define vec_unpacklo_8(a, b) _mm256_unpacklo_epi8(a, b)
-#define vec_unpackhi_8(a, b) _mm256_unpackhi_epi8(a, b)
-#define vec_maddubs_16(a, b) _mm256_maddubs_epi16(a, b)
-#define vec_xor(a, b) _mm256_xor_si256(a, b)
+    #define vec_packus_16(a, b) _mm256_packus_epi16(a, b)
+    #define vec_set_8(a) _mm256_set1_epi8(a)
+    #define vec_unpacklo_8(a, b) _mm256_unpacklo_epi8(a, b)
+    #define vec_unpackhi_8(a, b) _mm256_unpackhi_epi8(a, b)
+    #define vec_maddubs_16(a, b) _mm256_maddubs_epi16(a, b)
+    #define vec_xor(a, b) _mm256_xor_si256(a, b)
 #if STOCKFISH
 #define vec_nnz(a) \
     _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
@@ -164,24 +164,24 @@ using vec_i8_t = __m128i;
 // Stockfishの12/6とは異なり、既存の64bit/32bit向け16/8レジスタ設定を維持する。
 using vec_t    = __m128i;
 using vec_i8_t = u64;
-#define vec_load(a) (*(a))
-#define vec_store(a, b) *(a) = (b)
-#define vec_add_16(a, b) _mm_add_epi16(a, b)
-#define vec_sub_16(a, b) _mm_sub_epi16(a, b)
-#define vec_mulhi_16(a, b) _mm_mulhi_epi16(a, b)
-#define vec_zero() _mm_setzero_si128()
-#define vec_set_16(a) _mm_set1_epi16(a)
-#define vec_max_16(a, b) _mm_max_epi16(a, b)
-#define vec_min_16(a, b) _mm_min_epi16(a, b)
-#define vec_slli_16(a, b) _mm_slli_epi16(a, b)
-#define vec_srai_16(a, b) _mm_srai_epi16(a, b)
-#define vec_packus_16(a, b) _mm_packus_epi16(a, b)
-#define vec_set_8(a) _mm_set1_epi8(a)
-#define vec_unpacklo_8(a, b) _mm_unpacklo_epi8(a, b)
-#define vec_unpackhi_8(a, b) _mm_unpackhi_epi8(a, b)
-#define vec_xor(a, b) _mm_xor_si128(a, b)
+    #define vec_load(a) (*(a))
+    #define vec_store(a, b) *(a) = (b)
+    #define vec_add_16(a, b) _mm_add_epi16(a, b)
+    #define vec_sub_16(a, b) _mm_sub_epi16(a, b)
+    #define vec_mulhi_16(a, b) _mm_mulhi_epi16(a, b)
+    #define vec_zero() _mm_setzero_si128()
+    #define vec_set_16(a) _mm_set1_epi16(a)
+    #define vec_max_16(a, b) _mm_max_epi16(a, b)
+    #define vec_min_16(a, b) _mm_min_epi16(a, b)
+    #define vec_slli_16(a, b) _mm_slli_epi16(a, b)
+    #define vec_srai_16(a, b) _mm_srai_epi16(a, b)
+    #define vec_packus_16(a, b) _mm_packus_epi16(a, b)
+    #define vec_set_8(a) _mm_set1_epi8(a)
+    #define vec_unpacklo_8(a, b) _mm_unpacklo_epi8(a, b)
+    #define vec_unpackhi_8(a, b) _mm_unpackhi_epi8(a, b)
+    #define vec_xor(a, b) _mm_xor_si128(a, b)
 #ifdef USE_SSSE3
-#define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
+        #define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
 #define vec_nnz(a) \
     _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
 #endif
@@ -194,9 +194,9 @@ inline __m128i _mm_cvtsi64_si128(i64 val) {
 
 #ifdef USE_SSE41
     #ifdef __wasm__
-        #define vec_convert_8_16(a) wasm_i16x8_load8x8(reinterpret_cast<const void*>(&a))
+            #define vec_convert_8_16(a) wasm_i16x8_load8x8(reinterpret_cast<const void*>(&a))
     #else
-        #define vec_convert_8_16(a) _mm_cvtepi8_epi16(_mm_cvtsi64_si128(static_cast<i64>(a)))
+            #define vec_convert_8_16(a) _mm_cvtepi8_epi16(_mm_cvtsi64_si128(static_cast<i64>(a)))
     #endif
 #else
 // Credit: Yoshie2000
@@ -262,17 +262,17 @@ inline unsigned neon_vec_nnz(vec_t a) {
 #define vec_nnz(a) SIMD::neon_vec_nnz(a)
 #endif
 #endif
-#define vec_load(a) (*(a))
-#define vec_store(a, b) *(a) = (b)
-#define vec_add_16(a, b) vaddq_s16(a, b)
-#define vec_sub_16(a, b) vsubq_s16(a, b)
-#define vec_mulhi_16(a, b) vqdmulhq_s16(a, b)
-#define vec_zero() vec_t{0}
-#define vec_set_16(a) vdupq_n_s16(a)
-#define vec_max_16(a, b) vmaxq_s16(a, b)
-#define vec_min_16(a, b) vminq_s16(a, b)
-#define vec_slli_16(a, b) vshlq_s16(a, vec_set_16(b))
-#define vec_packus_16(a, b) reinterpret_cast<vec_t>(vcombine_u8(vqmovun_s16(a), vqmovun_s16(b)))
+    #define vec_load(a) (*(a))
+    #define vec_store(a, b) *(a) = (b)
+    #define vec_add_16(a, b) vaddq_s16(a, b)
+    #define vec_sub_16(a, b) vsubq_s16(a, b)
+    #define vec_mulhi_16(a, b) vqdmulhq_s16(a, b)
+    #define vec_zero() vec_t{0}
+    #define vec_set_16(a) vdupq_n_s16(a)
+    #define vec_max_16(a, b) vmaxq_s16(a, b)
+    #define vec_min_16(a, b) vminq_s16(a, b)
+    #define vec_slli_16(a, b) vshlq_s16(a, vec_set_16(b))
+    #define vec_packus_16(a, b) reinterpret_cast<vec_t>(vcombine_u8(vqmovun_s16(a), vqmovun_s16(b)))
 #define NumRegistersSIMD 16
 #define MaxChunkSize 16
 
