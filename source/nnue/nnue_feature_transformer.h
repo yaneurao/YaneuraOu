@@ -1394,6 +1394,12 @@ class FeatureTransformer {
 				__riscv_vse16_v_i16m2(current + j, acc, vl);
 				j += vl;
 			}
+#elif defined(USE_LSX) || defined(USE_LASX)
+			// Update the cached accumulator, then copy it to the current position below.
+			// キャッシュの累積値を更新し、後で現在局面へコピーする。
+			update_accumulator_loong(entry.accumulation, entry.accumulation,
+			                         removed_indices.begin(), removed_indices.size(),
+			                         added_indices.begin(), added_indices.size());
 #else
 			for (const auto index : removed_indices) {
 				const IndexType offset = HalfDimensions * index;
