@@ -1,7 +1,10 @@
 ﻿// Definition of layer SqrClippedReLU of NNUE evaluation function
 // NNUE評価関数の層SqrClippedReLUの定義
 
+#if STOCKFISH
 // Definition of layer ClippedReLU of NNUE evaluation function
+// Stockfish原文の層名はClippedReLUだが、このファイルはSqrClippedReLUを定義する。
+#endif
 #ifndef NNUE_LAYERS_SQR_CLIPPED_RELU_H_INCLUDED
 #define NNUE_LAYERS_SQR_CLIPPED_RELU_H_INCLUDED
 
