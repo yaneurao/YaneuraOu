@@ -55,10 +55,10 @@ class OptionalThreadToNumaNodeBinder {
 
          そのあと (void) (network[numaAccessToken]); とやると、
          必要に応じてそのNUMAノード用のnetworkが初期化される。
-         (これは、Search::Worker::ensure_network_replicated()で行っている)
+         (やねうら王探索では、Search::YaneuraOuWorker::ensure_network_replicated()で行う)
 
-         LazyNumaReplicatedのoperator[]でensure_present()が呼び出され、
-         未作成ならNumaConfig::execute_on_numa_node()でノード上に作成する。
+         LazyNumaReplicatedSystemWideのoperator[]でensure_present()が呼び出され、
+         未作成ならNumaConfig::execute_on_numa_node()でノード上の共有領域を用意する。
     */
     NumaReplicatedAccessToken operator()() const {
         if (numaConfig != nullptr)
