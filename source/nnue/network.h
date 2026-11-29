@@ -6,7 +6,15 @@
 
 #include <functional>
 #include <iostream>
+#if STOCKFISH
+#include <memory>
+#include <optional>
+#endif
 #include <string>
+#if STOCKFISH
+#include <string_view>
+#include <filesystem>
+#endif
 #include <type_traits>
 
 #include "../config.h"
@@ -18,7 +26,13 @@
 #include "../misc.h"
 #include "../types.h"
 #include "nnue_architecture.h"
+#if STOCKFISH
+#include "nnue_common.h"
+#endif
 #include "nnue_feature_transformer.h"
+#if STOCKFISH
+#include "nnue_misc.h"
+#endif
 
 namespace YaneuraOu {
 // 入出力の結果型は宣言だけで足りる。結果を使う実装側でextra/tools.hを読み込む。
@@ -28,6 +42,83 @@ class Position;
 
 namespace YaneuraOu::Eval::NNUE {
 
+#if STOCKFISH
+class AccumulatorStack;
+struct AccumulatorCaches;
+
+// The network must be a trivial type, i.e. the memory must be in-line.
+// This is required to allow sharing the network via shared memory, as
+// there is no way to run destructors.
+// 共有メモリではデストラクターを呼べないため、networkのデータはインラインで保持する。
+class Network {
+   public:
+    Network() = default;
+
+    Network(const Network& other) = default;
+    Network(Network&& other)      = default;
+
+    Network& operator=(const Network& other) = default;
+    Network& operator=(Network&& other)      = default;
+
+    void load(const std::filesystem::path& rootDirectory,
+              std::filesystem::path        evalfilePath,
+              EvalFile&                    evalFile);
+    bool save(const EvalFile& evalFile, const std::optional<std::filesystem::path>& filename) const;
+
+    usize get_content_hash() const;
+
+    Value evaluate(const Position&    pos,
+                   AccumulatorStack&  accumulatorStack,
+                   AccumulatorCaches& cache) const;
+
+    void verify(const std::function<void(std::string_view)>& f,
+                const EvalFile&                              evalFile,
+                std::filesystem::path                        evalfilePath) const;
+
+    NnueEvalTrace trace_evaluate(const Position&    pos,
+                                 AccumulatorStack&  accumulatorStack,
+                                 AccumulatorCaches& cache) const;
+
+    void load_external(const std::filesystem::path&, const std::filesystem::path&, EvalFile&);
+    void load_internal(EvalFile&);
+
+   private:
+    void initialize();
+
+    bool                       save(std::ostream&, const std::string&) const;
+    std::optional<std::string> load(std::istream&);
+
+    bool read_header(std::istream&, u32*, std::string*) const;
+    bool write_header(std::ostream&, u32, const std::string&) const;
+
+    bool read_parameters(std::istream&, std::string&);
+    bool write_parameters(std::ostream&, const std::string&) const;
+
+    int layer_stack(const Position& pos) const;
+
+    // Input feature converter
+    // 入力特徴量変換器。
+    FeatureTransformer featureTransformer;
+
+    // Evaluation function
+    // 評価関数。
+    NetworkArchitecture network[LayerStacks];
+    u16                 layerStackFallback[RawLayerStacks];
+    u16                 layerStackIndex[RawLayerStacks];
+    IndexType           storedLayerStacks = 0;
+
+    bool initialized = false;
+
+    static constexpr u32 LayerStackTableHash = 0x5A7AB1E5u;
+
+    // Hash value of evaluation function structure
+    // 評価関数の構造ハッシュ値。
+    static constexpr u32 hash = FeatureTransformer::get_hash_value()
+                              ^ NetworkArchitecture::get_hash_value() ^ LayerStackTableHash;
+
+    friend struct AccumulatorCaches;
+};
+#else
 #if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
 namespace Progress {
 
@@ -95,6 +186,7 @@ namespace Progress {
 
 	// 評価関数パラメータを書き込む
 	bool write_parameters(const Network& network, std::ostream& stream);
+#endif
 
 } // namespace YaneuraOu::Eval::NNUE
 
