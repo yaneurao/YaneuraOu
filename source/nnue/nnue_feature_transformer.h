@@ -952,12 +952,12 @@ class FeatureTransformer {
 		const auto* packed = reinterpret_cast<const i8*>(weights) + usize(HalfDimensions) * index + offset;
 		for (IndexType k = 0; k < kTileRegs; ++k) {
 #if defined(USE_AVX512)
-			const auto w = _mm512_slli_epi16(_mm512_cvtepi8_epi16(
+			const auto w = _mm512_slli_epi16(vec_convert_8_16(
 				_mm256_load_si256(reinterpret_cast<const __m256i*>(packed + k * 32))), 1);
 #else
 			// Expand only the bytes used by this AVX2 vector; corrections stay unchanged.
 			// AVX2の1ベクトル分だけ8bitから16bitへ展開する。範囲外の重みの補正は共通。
-			const auto w = _mm256_slli_epi16(_mm256_cvtepi8_epi16(
+			const auto w = _mm256_slli_epi16(vec_convert_8_16(
 				_mm_load_si128(reinterpret_cast<const __m128i*>(packed + k * 16))), 1);
 #endif
 			if constexpr (Add) acc[k] = vec_add_16(acc[k], w);
