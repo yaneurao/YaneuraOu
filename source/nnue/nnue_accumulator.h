@@ -13,8 +13,8 @@
 #include "../types.h"
 #include "../misc.h"
 #include "nnue_architecture.h"
-#include "../memory.h"
 #if defined(USE_FINNY_TABLES)
+#include "../memory.h"
 #include "features/index_list.h"
 #endif
 
