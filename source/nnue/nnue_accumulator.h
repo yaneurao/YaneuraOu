@@ -320,6 +320,7 @@ class AccumulatorStack {
 
 } // namespace YaneuraOu::Eval::NNUE
 #else
+#if !STOCKFISH
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
 #include <array>
 #include <cassert>
@@ -620,6 +621,7 @@ class AccumulatorCaches {
 };
 
 } // namespace YaneuraOu::Eval::NNUE
+#endif // !STOCKFISH
 #endif
 
 #endif

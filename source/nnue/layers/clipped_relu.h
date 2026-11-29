@@ -311,6 +311,7 @@ class ClippedReLU {
 
 };
 #else
+#if !STOCKFISH
 // 従来NNUEは前段レイヤーを所有し、順伝播・読み込みを前段へ再帰させる。
 // 明示次元型のStockfish/SFNNとはAPIが異なるため、従来の型とバッファ配置を残す。
 // Clipped ReLU
@@ -382,6 +383,7 @@ class ClippedReLU {
    // この層の直前の層
    PreviousLayer previous_layer_;
 };
+#endif // !STOCKFISH
 #endif
 
 } // namespace YaneuraOu::Eval::NNUE::Layers

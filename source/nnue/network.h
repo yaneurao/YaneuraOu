@@ -205,6 +205,7 @@ struct std::hash<YaneuraOu::Eval::NNUE::Network> {
 	}
 };
 #else
+#if !STOCKFISH
 namespace YaneuraOu {
 class NumaReplicationContext;
 class NumaReplicatedAccessToken;
@@ -220,6 +221,7 @@ class NetworkStorage {
 };
 
 } // namespace YaneuraOu::Eval
+#endif // !STOCKFISH
 #endif
 
 #endif

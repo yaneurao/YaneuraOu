@@ -1052,6 +1052,7 @@ class AffineTransform {
 #endif
 };
 #else
+#if !STOCKFISH
 // 従来NNUEは前段レイヤーを所有するため、再帰型APIとバッファ配置を維持する。
 // Affine transformation layer
 // アフィン変換層
@@ -1306,6 +1307,7 @@ class AffineTransform {
 	alignas(CacheLineSize) BiasType biases[OutputDimensions];
 	alignas(CacheLineSize) WeightType weights[OutputDimensions * PaddedInputDimensions];
 };
+#endif // !STOCKFISH
 #endif
 
 } // namespace YaneuraOu::Eval::NNUE::Layers

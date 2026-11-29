@@ -1019,6 +1019,7 @@ class AffineTransformSparseInput {
 };
 
 #else
+#if !STOCKFISH
 // 従来NNUEでは前段レイヤーを所有するため、現行Stockfishの明示次元型とはAPIが異なる。
 // SFNNの明示次元型とは分岐を分け、従来の再帰型APIとバッファ配置を維持する。
 
@@ -1275,6 +1276,7 @@ class AffineTransformSparseInput {
 	alignas(CacheLineSize) BiasType biases[OutputDimensions];
 	alignas(CacheLineSize) WeightType weights[OutputDimensions * PaddedInputDimensions];
 };
+#endif // !STOCKFISH
 #endif
 
 } // namespace YaneuraOu::Eval::NNUE::Layers
