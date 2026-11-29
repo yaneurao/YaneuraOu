@@ -4,6 +4,7 @@
 #ifndef NNZ_HELPER_H_INCLUDED
 #define NNZ_HELPER_H_INCLUDED
 
+#include <algorithm>
 #include <array>
 
 #include "../config.h"

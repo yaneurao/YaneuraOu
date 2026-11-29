@@ -4,6 +4,9 @@
 #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_COMMON_SHARD_INPUT_EXPLICIT_H_INCLUDED
 #define NNUE_LAYERS_AFFINE_TRANSFORM_COMMON_SHARD_INPUT_EXPLICIT_H_INCLUDED
 
+#include <algorithm>
+#include <iostream>
+
 #include "../../config.h"
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
