@@ -187,14 +187,78 @@ class FeatureTransformer {
 	// 順伝播用バッファのサイズ
 	static constexpr usize BufferSize = OutputDimensions * sizeof(OutputType);
 
+#if STOCKFISH
+    // Store the order by which 128-bit blocks of a 1024-bit data must
+    // be permuted so that calling packus on adjacent vectors of 16-bit
+    // integers loaded from the data results in the pre-permutation order
+    // packusの結果が元の順序になるよう、128bitブロックの事前並べ替え順を保持する。
+    static constexpr auto PackusEpi16Order = []() -> std::array<usize, 8> {
+#if defined(USE_AVX512)
+        // _mm512_packus_epi16 after permutation:
+        // |   0   |   2   |   4   |   6   | // Vector 0
+        // |   1   |   3   |   5   |   7   | // Vector 1
+        // | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | // Packed Result
+        return {0, 2, 4, 6, 1, 3, 5, 7};
+#elif defined(USE_AVX2) || defined(USE_LASX)
+        // _mm256_packus_epi16 after permutation:
+        // |   0   |   2   |  |   4   |   6   | // Vector 0, 2
+        // |   1   |   3   |  |   5   |   7   | // Vector 1, 3
+        // | 0 | 1 | 2 | 3 |  | 4 | 5 | 6 | 7 | // Packed Result
+        return {0, 2, 1, 3, 4, 6, 5, 7};
+#else
+        return {0, 1, 2, 3, 4, 5, 6, 7};
+#endif
+    }();
+
+    static constexpr auto InversePackusEpi16Order = invert_permutation(PackusEpi16Order);
+
+#if defined(USE_PAIRED_WIDENING_ADD)
+    // The int8 weight rows are consumed one full vector register (sizeof(vec_t)
+    // bytes) at a time: unpack{lo,hi}_epi8 interleave the bytes of two rows and
+    // maddubs against a vector of ones sums each pair into an int16 lane. Both
+    // unpacks work within 128-bit lanes, so the int16 results of a chunk come out
+    // with its 8-byte blocks in the order {0, 2, 4, 6, ...} (lo) and {1, 3, 5, 7,
+    // ...} (hi). Storing the 8-byte blocks of every chunk in this order at load
+    // time makes the two output registers hold consecutive accumulator lanes, so
+    // the accumulator layout is unchanged.
+    // 2行の8bit重みをunpackとmaddubsで加算する際のレーン順に合わせて、
+    // 読み込み時に8byteブロックを並べ替え、累積値の配置を維持する。
+    static constexpr auto WideningPairOrder = []() {
+        constexpr usize              NumBlocks = sizeof(SIMD::vec_t) / 8;
+        std::array<usize, NumBlocks> order{};
+        for (usize i = 0; i < NumBlocks; ++i)
+            order[i] = i % 2 == 0 ? i / 2 : NumBlocks / 2 + i / 2;
+        return order;
+    }();
+
+    static constexpr auto InverseWideningPairOrder = invert_permutation(WideningPairOrder);
+#endif
+
+    static constexpr u32 combine_hash(std::initializer_list<u32> hashes) {
+        u32 hash = 0;
+        for (const auto component_hash : hashes)
+        {
+            hash = (hash << 1) | (hash >> 31);
+            hash ^= component_hash;
+        }
+        return hash;
+    }
+#endif
+
 	// Hash value embedded in the evaluation file
 	// 評価関数ファイルに埋め込むハッシュ値
 	static constexpr u32 get_hash_value() {
+#if STOCKFISH
+        return combine_hash(
+                 {ThreatFeatureSet::HashValue, PairFeatureSet::HashValue, PSQFeatureSet::HashValue})
+             ^ (OutputDimensions * 2);
+#else
 #if defined(EVAL_SFNN)
 		// 学習部と整合性とるの面倒なのでSFNNのときはこれに固定しておく。
 		return 0x5f134ab8u;
 #else
 		return RawFeatures::HashValue ^ OutputDimensions;
+#endif
 #endif
 	}
 
