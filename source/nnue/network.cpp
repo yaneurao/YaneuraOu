@@ -194,8 +194,8 @@ i64 Parameters::sum_q16(const Position& pos, AccumulatorState* state) const {
         }
         // Missing non-king pieces retain their zero feature, including nonzero custom weights.
         // 駒落ちの不足分は0特徴量を残す。独自モデルでその重みが非0の場合も同じ和になる。
-        sum_q16 += i64(38 - count) * blackWeights[BONA_PIECE_ZERO];
-        sum_q16 += i64(38 - count) * whiteWeights[BONA_PIECE_ZERO];
+        sum_q16 += i64(PIECE_NUMBER_KING - count) * blackWeights[BONA_PIECE_ZERO];
+        sum_q16 += i64(PIECE_NUMBER_KING - count) * whiteWeights[BONA_PIECE_ZERO];
     }
 
     if (state) {
