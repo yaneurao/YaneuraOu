@@ -5,8 +5,12 @@
 #include "misc.h"
 
 #if !STOCKFISH
+#if defined(LONG_EFFECT_LIBRARY)
 #include "extra/long_effect.h"
+#endif
+#if defined(USE_MATE_1PLY)
 #include "mate/mate.h"
+#endif
 #endif
 
 namespace YaneuraOu::Attacks {

@@ -15,7 +15,7 @@ namespace YaneuraOu {
 namespace Mate {
 
 	// Mate関連で使うテーブルの初期化
-	// ※　Bitboard::init()から呼び出される。
+	// ※　Attacks::init()から呼び出される。
 	void init();
 
 	// 現局面で1手詰めであるかを判定する。1手詰めであればその指し手を返す。
