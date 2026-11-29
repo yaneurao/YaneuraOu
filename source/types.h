@@ -106,7 +106,8 @@ std::ostream& operator<<(std::ostream& os, Color c);
 // --------------------
 
 //  例) FILE_3なら3筋。
-// 📝 Stockfishではuint8_tに変更になっているが、それだとダウンカウントできないのであとで見直す。
+// Stockfishはu8を使う。将棋版は FILE_1 以上を条件とする降順ループがあるためi8を使う。
+// u8のまま0からデクリメントすると循環し、そのループが終了しない。
 enum File : i8 { FILE_1, FILE_2, FILE_3, FILE_4, FILE_5, FILE_6, FILE_7, FILE_8, FILE_9 , FILE_NB , FILE_ZERO=0 };
 
 // 正常な値であるかを検査する。assertで使う用。
@@ -128,7 +129,8 @@ static std::ostream& operator<<(std::ostream& os, File f) { os << (char)('1' + f
 // --------------------
 
 // 例) RANK_4なら4段目。
-// 📝 Stockfishではuint8_tに変更になっているが、それだとダウンカウントできないのであとで見直す。
+// Stockfishはu8を使う。将棋版は RANK_1 以上を条件とする降順ループがあるためi8を使う。
+// u8のまま0からデクリメントすると循環し、そのループが終了しない。
 enum Rank : i8 { RANK_1, RANK_2, RANK_3, RANK_4, RANK_5, RANK_6, RANK_7, RANK_8, RANK_9 , RANK_NB , RANK_ZERO = 0};
 
 // 正常な値であるかを検査する。assertで使う用。
