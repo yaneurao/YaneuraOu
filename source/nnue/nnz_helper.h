@@ -4,8 +4,10 @@
 #ifndef NNZ_HELPER_H_INCLUDED
 #define NNZ_HELPER_H_INCLUDED
 
+#if !STOCKFISH
 #include <algorithm>
 #include <array>
+#endif
 
 #include "../config.h"
 
