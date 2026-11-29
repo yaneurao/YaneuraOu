@@ -716,7 +716,7 @@ protected:
     usize              pvIdx, pvLast;
     RelaxedAtomic<u64> nodes, tbHits, bestMoveChanges;
 #else
-	// nodes           : 探索したnode数。do_move()で(自分で)カウントする。
+	// nodes           : Workerが探索中に数えるnode数。加算箇所は探索実装によって異なる。
     // tbHits          : tablebaseにhitした回数。将棋では使わない。
     // bestMoveChanges : bestMoveが反復深化のなかで変化した回数。📝 派生classのほうで。
     RelaxedAtomic<u64> nodes /*, tbHits, bestMoveChanges*/;
