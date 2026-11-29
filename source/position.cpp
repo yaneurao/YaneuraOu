@@ -1943,6 +1943,10 @@ bool Position::pseudo_legal_s(const Move m) const {
 #endif
 
 #if STOCKFISH
+// Takes a random move and tests whether the move is legal. It is used to validate moves
+// from TT that can be corrupted due to SMP concurrent access or hash position key aliasing.
+// 任意の指し手の合法性を調べる。並行アクセスやハッシュキーの衝突で壊れ得る
+// 置換表の指し手を検証するために使う。
 bool Position::legal(Move m) const {
 
     Color  us   = sideToMove;
