@@ -617,6 +617,55 @@ class FeatureTransformer {
 			}
 		}
 
+#elif defined(USE_LSX) || defined(USE_LASX)
+		// Convert in the scalar layout; LASX packing needs its 64-bit lanes reordered.
+		// スカラー版の順序で変換する。LASXのパック後は64bit単位の並びを戻す。
+		const Color perspectives[2] = { pos.side_to_move(), ~pos.side_to_move() };
+		for (IndexType p = 0; p < 2; ++p) {
+			const IndexType offset = (HalfDimensions / 2) * p;
+			const BiasType* a = accumulation[perspectives[p]][0];
+			const BiasType* b = a + HalfDimensions / 2;
+			IndexType j = 0;
+#if defined(USE_LASX)
+			const __m256i zero = __lasx_xvldi(0), limit = __lasx_xvreplgr2vr_h(254);
+			for (; j + 32 <= HalfDimensions / 2; j += 32) {
+				const __m256i a0 = __lasx_xvmax_h(__lasx_xvmin_h(__lasx_xvld(a + j, 0), limit), zero);
+				const __m256i a1 = __lasx_xvmax_h(__lasx_xvmin_h(__lasx_xvld(a + j + 16, 0), limit), zero);
+				const __m256i b0 = __lasx_xvmax_h(__lasx_xvmin_h(__lasx_xvld(b + j, 0), limit), zero);
+				const __m256i b1 = __lasx_xvmax_h(__lasx_xvmin_h(__lasx_xvld(b + j + 16, 0), limit), zero);
+				const __m256i lo = __lasx_xvmuh_h(__lasx_xvslli_h(a0, 7), b0);
+				const __m256i hi = __lasx_xvmuh_h(__lasx_xvslli_h(a1, 7), b1);
+#if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lasx_xvssrani_bu_h)
+				const __m256i packed = (__m256i) __builtin_lasx_xvssrani_bu_h((v32i8) hi, (v32i8) lo, 0);
+#else
+				const __m256i packed = __lasx_xvssrani_bu_h(hi, lo, 0);
+#endif
+				__lasx_xvst(__lasx_xvpermi_d(packed, 0xd8), output + offset + j, 0);
+			}
+#else
+			const __m128i zero = __lsx_vldi(0), limit = __lsx_vreplgr2vr_h(254);
+			for (; j + 16 <= HalfDimensions / 2; j += 16) {
+				const __m128i a0 = __lsx_vmax_h(__lsx_vmin_h(__lsx_vld(a + j, 0), limit), zero);
+				const __m128i a1 = __lsx_vmax_h(__lsx_vmin_h(__lsx_vld(a + j + 8, 0), limit), zero);
+				const __m128i b0 = __lsx_vmax_h(__lsx_vmin_h(__lsx_vld(b + j, 0), limit), zero);
+				const __m128i b1 = __lsx_vmax_h(__lsx_vmin_h(__lsx_vld(b + j + 8, 0), limit), zero);
+				const __m128i lo = __lsx_vmuh_h(__lsx_vslli_h(a0, 7), b0);
+				const __m128i hi = __lsx_vmuh_h(__lsx_vslli_h(a1, 7), b1);
+#if defined(__clang__) && defined(__has_builtin) && __has_builtin(__builtin_lsx_vssrani_bu_h)
+				const __m128i packed = (__m128i) __builtin_lsx_vssrani_bu_h((v16i8) hi, (v16i8) lo, 0);
+#else
+				const __m128i packed = __lsx_vssrani_bu_h(hi, lo, 0);
+#endif
+				__lsx_vst(packed, output + offset + j, 0);
+			}
+#endif
+			for (; j < HalfDimensions / 2; ++j) {
+				const int x = std::clamp<int>(a[j], 0, 254);
+				const int y = std::clamp<int>(b[j], 0, 254);
+				output[offset + j] = static_cast<OutputType>(x * y / 512);
+			}
+		}
+
 #else
 		constexpr int shift =
 #if defined(VECTOR) && !defined(USE_SSE2)
