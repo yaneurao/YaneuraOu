@@ -295,8 +295,8 @@ public:
     // 💡 このmethodはmainスレッドで呼び出す。
     void start_searching();
 
-	// 探索の終了(すべてのスレッドの終了)を待つ
-    // start_searching()で開始したすべてのスレッドの終了を待つ。
+	// start_searching()で開始したメイン以外のスレッドの探索終了を待つ。
+    // メインスレッドの終了待ちにはThread::wait_for_search_finished()を使う。
     void wait_for_search_finished() const;
 
 
