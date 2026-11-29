@@ -87,7 +87,7 @@ struct SetRange {
 
 	   TUNE(SetRange(my_range), myValue, my_post_update);
 
-	 範囲を直接設定し、最後にデフォルト値に戻すこともできます:
+	 範囲を直接設定し、最後に以降のパラメーター用の範囲を既定に戻すこともできます:
 
 	   TUNE(SetRange(-100, 100), myValue, SetDefaultRange);
 
