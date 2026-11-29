@@ -267,18 +267,6 @@ namespace Tools {
 //    文字列 拡張
 // --------------------
 
-namespace {
-	// 文字列を大文字化する
-	std::string to_upper(const std::string source)
-	{
-		std::string destination;
-		destination.resize(source.size());
-		std::transform(source.cbegin(), source.cend(), destination.begin(),
-		               [](unsigned char c) { return (char)std::toupper(c); });
-		return destination;
-	}
-}
-
 namespace StringExtension
 {
 	// 大文字・小文字を無視して文字列の比較を行う。
@@ -289,7 +277,10 @@ namespace StringExtension
 		// Windowsだと_stricmp() , Linuxだとstrcasecmp()を使うのだが、
 		// 後者がどうも動作が怪しい。自前実装しておいたほうが無難。
 
-		return to_upper(s1) != to_upper(s2);
+		return !std::equal(s1.begin(), s1.end(), s2.begin(), s2.end(),
+		                   [](unsigned char a, unsigned char b) {
+		                       return std::toupper(a) == std::toupper(b);
+		                   });
 	}
 
 	// スペースに相当する文字か
