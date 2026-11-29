@@ -953,7 +953,7 @@ private:
     template<Color Us>
     void undo_move_impl(Move m);
 
-	// 📝 update_entering_point()は、現在の盤面から、事前にset_ekr_ruleで設定されたルールに基づき、
+	// 📝 update_entering_point()は、現在の盤面から、set_ekr()で設定されたルールに基づき、
 	//     入玉に必要な駒点を計算し、enteringKingPoint[]に設定する。
 	//     ここで設定された値が、DeclarationWin()の時に用いられる。
 
