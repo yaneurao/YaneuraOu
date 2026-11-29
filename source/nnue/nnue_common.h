@@ -42,7 +42,7 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
-using BiasType = i16;
+using BiasType         = i16;
 #if STOCKFISH
 using ThreatWeightType = i8;
 using WeightType       = i8;
@@ -50,7 +50,7 @@ using WeightType       = i8;
 // StockfishのFT重み型はi8だが、将棋用nn.binはi16を使う。SPARSE8でもファイル形式は変えない。
 using WeightType = i16;
 #endif
-using IndexType = u32;
+using IndexType        = u32;
 
 // Version of the evaluation file
 // 評価関数ファイルのバージョン。
