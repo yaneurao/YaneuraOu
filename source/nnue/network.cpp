@@ -10,6 +10,9 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <algorithm>
+#if STOCKFISH
+#include <cstdlib>
+#endif
 #if !STOCKFISH
 #include <array>
 #include <cmath>
@@ -17,6 +20,11 @@
 #endif
 #include <fstream>
 #include <iostream>
+#if STOCKFISH
+#include <optional>
+#include <type_traits>
+#include <vector>
+#endif
 #include <filesystem>
 #if !STOCKFISH
 #include <initializer_list>
@@ -40,6 +48,10 @@
 
 #include "nnue_architecture.h"
 #include "nnue_common.h"
+#if STOCKFISH
+#include "nnue_misc.h"
+#include "nnz_helper.h"
+#endif
 
 // Macro to embed the default efficiently updatable neural network (NNUE) file
 // data in the engine binary (using incbin.h, by Dale Weiler).
