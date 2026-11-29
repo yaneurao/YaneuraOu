@@ -341,7 +341,7 @@ private:
 	// 各threadに対応するNUMAのindex
 	std::vector<NumaIndex>               boundThreadToNumaNode;
 
-	// Threadクラスの特定のメンバー変数を足し合わせたものを返す。
+	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
 	u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
 

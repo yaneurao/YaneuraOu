@@ -29,7 +29,7 @@ namespace
 //  main()
 // ----------------------------------------
 
-// main関数は、namespaceに入れてはならない。(それをするとWindowsアプリ扱いされてしまう)
+// C++のmain関数はグローバル名前空間に定義する必要がある。
 int main(int argc, char* argv[])
 {
 	// CommandLineにはglobal objectがあるので、これに設定しておく。
