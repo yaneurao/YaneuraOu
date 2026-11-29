@@ -206,9 +206,10 @@ static_assert(sizeof(TimePoint) == sizeof(i64), "TimePoint should be 64 bits");
 
 // ms単位で現在時刻を返す
 inline TimePoint now() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    //(std::chrono::steady_clock::now().time_since_epoch()).count() * 10;
-    // 💡 10倍早く時間が経過するようにして、持ち時間制御のテストなどを行う時は↑このように10をかけ算する。
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+    // 💡 持ち時間制御のテストなどで時間を10倍速く進める場合は、count()の結果に10を掛ける。
 }
 
 
@@ -551,20 +552,21 @@ class RelaxedAtomic {
 // 擬似乱数生成器
 // Stockfishで用いられているもの + 現在時刻によるseedの初期化機能。
 // UniformRandomNumberGenerator互換にして、std::shuffle()等でも使えるようにするべきか？
-class PRNG
-{
+class PRNG {
 
-	u64 s;
-	u64 rand64() {
-		s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
-		return s * 2685821657736338717LL;
-	}
+    u64 s;
+
+    u64 rand64() {
+
+        s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
+        return s * 2685821657736338717LL;
+    }
 
    public:
-	PRNG(u64 seed) :
-		s(seed) {
-		ASSERT_LV1(seed);
-	}
+    PRNG(u64 seed) :
+        s(seed) {
+        ASSERT_LV1(seed);
+    }
 
 	// 乱数を一つ取り出す。
     template<typename T>
