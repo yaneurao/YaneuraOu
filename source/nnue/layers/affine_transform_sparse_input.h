@@ -132,10 +132,19 @@ class AffineTransformSparseInput {
     // 将棋側は対応SIMDを使い、出力が4の倍数の場合だけ並べ替える。
     // Stockfishとは対応するSIMD経路が異なり、重みの内部配置も異なる場合がある。
     static constexpr IndexType get_weight_index(IndexType i) {
+#if STOCKFISH
+#if (defined(USE_SSSE3) || defined(USE_LSX) || defined(USE_LASX) || (USE_NEON >= 8) \
+     || defined(USE_RVV) || (defined(USE_SSE2) && !defined(__VSX__)))
+        return get_weight_index_scrambled(i);
+#else
+        return i;
+#endif
+#else
 #if defined(USE_SSSE3) || USE_NEON >= 8
         return OutputDimensions % 4 == 0 ? get_weight_index_scrambled(i) : i;
 #else
         return i;
+#endif
 #endif
     }
 
