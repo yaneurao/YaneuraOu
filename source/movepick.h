@@ -12,11 +12,13 @@ class Position;
 
 enum Stages : i8;
 
+#if !STOCKFISH
 // -----------------------
 //   MovePicker
 // -----------------------
 
 // 指し手オーダリング器
+#endif
 
 
 // The MovePicker class is used to pick one legal move at a time from the

@@ -16,7 +16,9 @@ namespace YaneuraOu {
 using Eval::PieceValue;
 #endif
 
+#if !STOCKFISH
 // 指し手生成・返却の段階。headerの前方宣言と同じYaneuraOu名前空間で定義する。
+#endif
 enum Stages : i8 {
     TT,
     INIT_FIRST_STAGE,
@@ -32,6 +34,7 @@ enum Stages : i8 {
     PROBCUT,
 };
 
+#if !STOCKFISH
 /*
 状態遷移（有効なTT手がなければINIT_FIRST_STAGEから開始する）。
 
@@ -53,6 +56,7 @@ enum Stages : i8 {
      r300, 2585 - 62 - 2993(46.34% R - 25.46)[2016/08/19]
     b1000, 1051 - 43 - 1256(45.56% R - 30.95)[2016/08/19]
 */
+#endif
 
 namespace {
 
@@ -180,7 +184,9 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
 
 } // namespace
 
+#if !STOCKFISH
 // 指し手オーダリング器
+#endif
 
 // Constructors of the MovePicker class. As arguments, we pass information
 // to decide which class of moves to emit, to help sorting the (presumably)
