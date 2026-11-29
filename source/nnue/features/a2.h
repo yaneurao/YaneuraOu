@@ -1,5 +1,5 @@
 // NNUE評価関数の入力特徴量A2の定義
-// 玉を含む全駒のBonaPiece。後手玉を自玉と同じplaneにマージするv2エンコーディング。
+// 玉を含む全駒のBonaPiece。視点側の玉と相手玉を同じplaneにまとめるv2エンコーディング。
 
 #ifndef NNUE_FEATURES_A2_H_INCLUDED
 #define NNUE_FEATURES_A2_H_INCLUDED
@@ -14,7 +14,7 @@
 namespace YaneuraOu::Eval::NNUE::Features {
 
 // 特徴量A2：玉を含む全駒のBonaPiece
-// 後手玉(e_king..fe_end2)は自玉plane(f_king..e_king)にマージするので次元数は e_king
+// 相手玉(e_king..fe_end2)は視点側の玉のplane(f_king..e_king)にまとめるので、次元数はe_king。
 class A2 {
  public:
   static constexpr const char* kName = "A2";

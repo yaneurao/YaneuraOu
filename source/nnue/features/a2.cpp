@@ -10,7 +10,7 @@
 namespace YaneuraOu::Eval::NNUE::Features {
 
 namespace {
-  // 後手玉(e_king..fe_end2)を自玉plane(f_king..e_king)に折りたたむv2マッピング
+  // 相手玉(e_king..fe_end2)を視点側の玉のplane(f_king..e_king)にまとめる。
   inline IndexType MapToA2Index(BonaPiece bp) {
     return static_cast<IndexType>(bp >= e_king ? bp - SQ_NB : bp);
   }

@@ -19,7 +19,7 @@ namespace YaneuraOu::Eval::NNUE::Features {
 			sq_k = Mir(sq_k);
 			p = mirror_piece(p);
 		}
-		// 後手玉は自玉と同じPLANEに持っていく
+		// 相手玉は視点側の玉と同じplaneにまとめる。
 		return static_cast<IndexType>(e_king) * static_cast<IndexType>(sq_k) + static_cast<IndexType>(p >= e_king ? p - SQ_NB : p);
 	}
 

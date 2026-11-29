@@ -14,7 +14,7 @@ namespace YaneuraOu::Eval::NNUE::Features {
 	// 玉の位置とBonaPieceから特徴量のインデックスを求める
 	template <Side AssociatedKing>
 	inline IndexType HalfKA2<AssociatedKing>::make_index(Square sq_k, BonaPiece p) {
-		// 後手玉は自玉と同じPLANEに持っていく
+		// 相手玉は視点側の玉と同じplaneにまとめる。
 		return static_cast<IndexType>(e_king) * static_cast<IndexType>(sq_k) + static_cast<IndexType>(p >= e_king ? p - SQ_NB : p);
 	}
 
