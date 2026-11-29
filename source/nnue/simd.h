@@ -95,6 +95,8 @@ using vec_i8_t = __m256i;
 #define vec_min_16(a, b) _mm512_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm512_slli_epi16(a, b)
 #define vec_srai_16(a, b) _mm512_srai_epi16(a, b)
+// Inverse permuted at load time
+// 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
 #define vec_packus_16(a, b) _mm512_packus_epi16(a, b)
 #define vec_set_8(a) _mm512_set1_epi8(a)
 #define vec_unpacklo_8(a, b) _mm512_unpacklo_epi8(a, b)
@@ -130,6 +132,8 @@ using vec_i8_t = __m128i;
 #define vec_min_16(a, b) _mm256_min_epi16(a, b)
 #define vec_slli_16(a, b) _mm256_slli_epi16(a, b)
 #define vec_srai_16(a, b) _mm256_srai_epi16(a, b)
+// Inverse permuted at load time
+// 将棋版ではSFNNの通常経路で読み込み時に逆順列を適用する。
 #define vec_packus_16(a, b) _mm256_packus_epi16(a, b)
 #define vec_set_8(a) _mm256_set1_epi8(a)
 #define vec_unpacklo_8(a, b) _mm256_unpacklo_epi8(a, b)
@@ -139,7 +143,8 @@ using vec_i8_t = __m128i;
 #if !STOCKFISH && defined(USE_NNUE_VNNI) && !defined(USE_AVXVNNI)
 #define vec_nnz(a) _mm256_cmpgt_epi32_mask(a, _mm256_setzero_si256())
 #else
-#define vec_nnz(a) _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
+#define vec_nnz(a) \
+    _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(a, _mm256_setzero_si256())))
 #endif
 #if STOCKFISH
 #define NumRegistersSIMD 12
@@ -171,7 +176,8 @@ using vec_i8_t = u64;
 #define vec_xor(a, b) _mm_xor_si128(a, b)
 #ifdef USE_SSSE3
 #define vec_maddubs_16(a, b) _mm_maddubs_epi16(a, b)
-#define vec_nnz(a) _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
+#define vec_nnz(a) \
+    _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(a, _mm_setzero_si128())))
 #endif
 
 #ifdef __i386__
@@ -204,28 +210,41 @@ inline __m128i vec_convert_8_16(u64 x) {
 #define MaxChunkSize 16
 
 #elif USE_NEON
+#if STOCKFISH
+using vec_i8x8_t __attribute__((may_alias))  = int8x8_t;
+using vec_i16x8_t __attribute__((may_alias)) = int16x8_t;
+using vec_i8x16_t __attribute__((may_alias)) = int8x16_t;
+using vec_u16x8_t __attribute__((may_alias)) = uint16x8_t;
+using vec_i32x4_t __attribute__((may_alias)) = int32x4_t;
+#else
 #if defined(_MSC_VER) && !defined(__clang__)
 using vec_i8x8_t  = int8x8_t;
 using vec_i16x8_t = int16x8_t;
 using vec_i8x16_t = int8x16_t;
 using vec_u16x8_t = uint16x8_t;
 using vec_i32x4_t = int32x4_t;
-using vec_i8_t    = int8x16_t;
 #else
 using vec_i8x8_t __attribute__((may_alias))  = int8x8_t;
 using vec_i16x8_t __attribute__((may_alias)) = int16x8_t;
 using vec_i8x16_t __attribute__((may_alias)) = int8x16_t;
 using vec_u16x8_t __attribute__((may_alias)) = uint16x8_t;
 using vec_i32x4_t __attribute__((may_alias)) = int32x4_t;
-using vec_i8_t __attribute__((may_alias))    = int8x16_t;
+#endif
 #endif
 
 #if STOCKFISH
 using vec_t __attribute__((may_alias)) = int16x8_t;
+using vec_i8_t __attribute__((may_alias)) = int8x16_t;
 #else
 // 現在の将棋版の累積値アクセスでは、既存のエイリアス条件を維持する。
 using vec_t = int16x8_t;
+#if defined(_MSC_VER) && !defined(__clang__)
+using vec_i8_t = int8x16_t;
+#else
+using vec_i8_t __attribute__((may_alias)) = int8x16_t;
 #endif
+#endif
+#if !STOCKFISH
 #if USE_NEON >= 8
 // Nonzero masks use the same 32-bit chunks as the x86 sparse input path.
 // x86の疎な入力経路と同じ32bitチャンク単位で非ゼロ判定する。
@@ -235,6 +254,7 @@ inline unsigned neon_vec_nnz(vec_t a) {
     return vaddvq_u32(vandq_u32(vtstq_u32(chunks, chunks), vld1q_u32(Mask)));
 }
 #define vec_nnz(a) SIMD::neon_vec_nnz(a)
+#endif
 #endif
 #define vec_load(a) (*(a))
 #define vec_store(a, b) *(a) = (b)
@@ -250,11 +270,20 @@ inline unsigned neon_vec_nnz(vec_t a) {
 #define NumRegistersSIMD 16
 #define MaxChunkSize 16
 
+#if STOCKFISH
+#ifndef __aarch64__
+// Instructions that don't exist on 32-bit ARM
+// 32bit ARMにはない高位側の演算を、既存のNEON命令で補う。
+inline int16x8_t vaddw_high_s8(int16x8_t a, int8x16_t b) { return vaddw_s8(a, vget_high_s8(b)); }
+inline int16x8_t vsubw_high_s8(int16x8_t a, int8x16_t b) { return vsubw_s8(a, vget_high_s8(b)); }
+#endif
+#else
 #if !defined(__aarch64__) && !defined(_M_ARM64)
 // Instructions that don't exist on 32-bit ARM
 // 32bit ARMにはない高位側の演算を、既存のNEON命令で補う。
 inline int16x8_t vaddw_high_s8(int16x8_t a, int8x16_t b) { return vaddw_s8(a, vget_high_s8(b)); }
 inline int16x8_t vsubw_high_s8(int16x8_t a, int8x16_t b) { return vsubw_s8(a, vget_high_s8(b)); }
+#endif
 #endif
 
 #elif USE_LASX
@@ -450,9 +479,19 @@ static_assert(MaxChunkSize == sizeof(vec_t), "MaxChunkSize must equal one vector
 }
 
 [[maybe_unused]] static void m128_add_dpbusd_epi32(__m128i& acc, __m128i a, __m128i b) {
+#if STOCKFISH
+    #if defined(__wasm_relaxed_simd__)
+    acc = wasm_i32x4_relaxed_dot_i8x16_i7x16_add(b, a, acc);
+    #else
     __m128i product0 = _mm_maddubs_epi16(a, b);
     product0         = _mm_madd_epi16(product0, _mm_set1_epi16(1));
     acc              = _mm_add_epi32(acc, product0);
+    #endif
+#else
+    __m128i product0 = _mm_maddubs_epi16(a, b);
+    product0         = _mm_madd_epi16(product0, _mm_set1_epi16(1));
+    acc              = _mm_add_epi32(acc, product0);
+#endif
 }
 
 #endif
@@ -531,6 +570,63 @@ static_assert(MaxChunkSize == sizeof(vec_t), "MaxChunkSize must equal one vector
 }
 
 #endif  // USE_LSX
+
+#if STOCKFISH
+// Compute optimal SIMD register count for feature transformer accumulation.
+// 特徴量変換の累積値更新に使うSIMDレジスター数を求める。
+template<IndexType TransformedFeatureWidth, IndexType HalfDimensions>
+class SIMDTiling {
+#ifdef VECTOR
+        // We use __m* types as template arguments, which causes GCC to emit warnings
+        // about losing some attribute information. This is irrelevant to us as we
+        // only take their size, so the following pragma are harmless.
+        // __m*型のテンプレート引数によるGCCの属性警告を抑制する。ここではサイズのみ使う。
+    #if defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wignored-attributes"
+    #endif
+
+    template<typename SIMDRegisterType, typename LaneType, int NumLanes, int MaxRegisters>
+    static constexpr int BestRegisterCount() {
+        constexpr usize RegisterSize = sizeof(SIMDRegisterType);
+        constexpr usize LaneSize     = sizeof(LaneType);
+
+        static_assert(RegisterSize >= LaneSize);
+        static_assert(MaxRegisters <= NumRegistersSIMD);
+        static_assert(MaxRegisters > 0);
+        static_assert(NumRegistersSIMD > 0);
+        static_assert(RegisterSize % LaneSize == 0);
+        static_assert((NumLanes * LaneSize) % RegisterSize == 0);
+
+        const int ideal = (NumLanes * LaneSize) / RegisterSize;
+        if (ideal <= MaxRegisters)
+            return ideal;
+
+        // Look for the largest divisor of the ideal register count that is smaller than MaxRegisters
+        // idealの約数のうち、上限以下で最大の値を探す。
+        for (int divisor = MaxRegisters; divisor > 1; --divisor)
+            if (ideal % divisor == 0)
+                return divisor;
+
+        return 1;
+    }
+
+    #if defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
+
+   public:
+    static constexpr int NumRegs =
+      BestRegisterCount<vec_t, WeightType, TransformedFeatureWidth, NumRegistersSIMD>();
+
+    static constexpr IndexType TileHeight = NumRegs * sizeof(vec_t) / 2;
+
+    static_assert(HalfDimensions % TileHeight == 0, "TileHeight must divide HalfDimensions");
+#endif
+};
+#else
+// 将棋版は16bit重みを使い、FeatureTransformer内で従来のタイル幅を決める。
+#endif
 
 
 } // namespace YaneuraOu::Eval::NNUE::SIMD
