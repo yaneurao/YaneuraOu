@@ -72,9 +72,7 @@ namespace Test {
 
 		// それぞれのUnitTestに渡すオプション一式。
 		// 繰り返し回数などをこのパラメーターで設定する。
-		// string->Variant(何でも取れる型)みたいなものがあれば良いだけなのだが、
-		// C++にそういうのはないし、いまやりたいのは、パラメーター名からu64とstringにmapできる程度で良いので
-		// OptionsMapを流用して用いることにする。
+		// 名前付きの数値・文字列を扱うため、OptionsMapを利用する。
 		OptionsMap options;
 
 		IEngine* engine;
