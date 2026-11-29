@@ -40,6 +40,12 @@
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
+#if STOCKFISH
+#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD) || defined(USE_LSX) || defined(USE_LASX)
+    #define ENABLE_SEQ_OPT
+#endif
+#endif
+
 // 旧NNUE・SFNNで共用する密な行列向けの実装。既存のSIMD経路を維持する。
 // 関数名のunalignedは、入力アドレスのアラインメントが不要という意味ではない。
 // SIMD経路ではアラインされたロードを使うため、呼び出し側は対応する配置を満たす。
@@ -328,17 +334,45 @@ class AffineTransform {
         }
 
         static constexpr IndexType get_weight_index_scrambled(IndexType i) {
+#if STOCKFISH
+        IndexType inputIndex = i % PaddedInputDimensions;
+
+#if defined(USE_PAIR_ACTIVATIONS) || defined(USE_LASX)
+        // At load time, pre-permute the weights to match the per-128-bit-lane interleaving that
+        // the previous layer produces, either via SqrClippedReLU::propagate_pair() or via the
+        // separate SqrClippedReLU/ClippedReLU propagate() calls, so no shuffle is needed at runtime.
+        // 読み込み時に前段の128bitレーン内の並びに合わせ、実行時のシャッフルを省く。
+        const IndexType block = inputIndex / 32;
+        const IndexType chunk = (inputIndex % 32) / 4;
+    #if defined(USE_AVX512)
+        inputIndex = block * 32 + ((chunk % 4) * 2 + chunk / 4) * 4 + inputIndex % 4;
+    #else
+        inputIndex = block * 32 + ((chunk % 2) * 4 + chunk / 2) * 4 + inputIndex % 4;
+    #endif
+#endif
+        return inputIndex / 4 * OutputDimensions * 4 + i / PaddedInputDimensions * 4
+             + inputIndex % 4;
+#else
         return (i / 4) % (PaddedInputDimensions / 4) * OutputDimensions * 4
              + i / PaddedInputDimensions * 4 + i % 4;
+#endif
     }
 
     // 将棋側は対応SIMDを使い、出力が4の倍数の場合だけ並べ替える。
     // Stockfishは対応SIMDで前段の出力配置に合わせた並べ替えも行う。
     static constexpr IndexType get_weight_index(IndexType i) {
+#if STOCKFISH
+#ifdef ENABLE_SEQ_OPT
+        return get_weight_index_scrambled(i);
+#else
+        return i;
+#endif
+#else
 #if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
         return OutputDimensions % 4 == 0 ? get_weight_index_scrambled(i) : i;
 #else
         return i;
+#endif
 #endif
     }
 
