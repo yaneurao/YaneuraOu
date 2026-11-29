@@ -479,6 +479,63 @@ bool Network::write_header(std::ostream& stream, u32 hashValue, const std::strin
 } // namespace
 #endif
 
+#if STOCKFISH
+bool Network::read_parameters(std::istream& stream, std::string& netDescription) {
+    u32 hashValue;
+    if (!read_header(stream, &hashValue, &netDescription))
+        return false;
+    if (hashValue != Network::hash)
+        return false;
+    if (read_little_endian<u32>(stream) != LayerStackTableHash
+        || read_little_endian<u32>(stream) != RawLayerStacks)
+        return false;
+    storedLayerStacks = read_little_endian<u32>(stream);
+    if (storedLayerStacks == 0 || storedLayerStacks > LayerStacks)
+        return false;
+    for (u16& f : layerStackFallback)
+        if ((f = read_little_endian<u16>(stream)) >= RawLayerStacks)
+            return false;
+    IndexType stored = 0;
+    for (IndexType s = 0; s < RawLayerStacks; ++s)
+        if (layerStackFallback[s] == s)
+            layerStackIndex[s] = u16(stored++);
+    if (stored != storedLayerStacks)
+        return false;
+    for (IndexType s = 0; s < RawLayerStacks; ++s)
+    {
+        const u16 f = layerStackFallback[s];
+        if (layerStackFallback[f] != f)
+            return false;
+        layerStackIndex[s] = layerStackIndex[f];
+    }
+    if (!Detail::read_parameters(stream, featureTransformer))
+        return false;
+    for (usize i = 0; i < storedLayerStacks; ++i)
+    {
+        if (!Detail::read_parameters(stream, network[i]))
+            return false;
+    }
+    return stream && stream.peek() == std::ios::traits_type::eof();
+}
+
+bool Network::write_parameters(std::ostream& stream, const std::string& netDescription) const {
+    if (!write_header(stream, Network::hash, netDescription))
+        return false;
+    write_little_endian<u32>(stream, LayerStackTableHash);
+    write_little_endian<u32>(stream, RawLayerStacks);
+    write_little_endian<u32>(stream, storedLayerStacks);
+    for (const u16 f : layerStackFallback)
+        write_little_endian<u16>(stream, f);
+    if (!Detail::write_parameters(stream, featureTransformer))
+        return false;
+    for (usize i = 0; i < storedLayerStacks; ++i)
+    {
+        if (!Detail::write_parameters(stream, network[i]))
+            return false;
+    }
+    return bool(stream);
+}
+#else
     // 評価関数パラメータを読み込む
     Tools::Result read_parameters(
         LazyNumaReplicatedSystemWide<Network>& network, const OptionsMap& options,
@@ -502,6 +559,7 @@ bool Network::write_header(std::ostream& stream, u32 hashValue, const std::strin
         }
         return !stream.fail();
     }
+#endif
 
 #if defined(EVAL_SFNN)
     static_assert(NNUE_SFNN_HAND_BUCKETS == 1 || NNUE_SFNN_HAND_BUCKETS == 4
