@@ -717,7 +717,7 @@ namespace YaneuraOu {
 
 inline int lmr_divisor(int depth) {
     int d = std::min(depth, 16);
-    return 3000 + 7 * (d - 8) * (d - 8);
+    return 2989 + 6 * (d - 9) * (d - 8);
 }
 
 #if STOCKFISH
