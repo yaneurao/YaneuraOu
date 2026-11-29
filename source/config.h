@@ -285,13 +285,6 @@
 // #define LONG_EFFECT_LIBRARY
 
 
-// position.hのStateInfoに直前の指し手、移動させた駒などの情報を保存しておくのか
-// これが保存されていると詰将棋ルーチンなどを自作する場合においてそこまでの手順を表示するのが簡単になる。
-// (Position::moves_from_start_pretty()などにより、わかりやすい手順が得られる。
-// ただし通常探索においてはやや遅くなるので思考エンジンとしてリリースするときには無効にしておくこと。
-// #define KEEP_LAST_MOVE
-
-
 // USIプロトコルでgameoverコマンドが送られてきたときに gameover_handler()を呼び出す。
 // #define USE_GAMEOVER_HANDLER
 
@@ -457,10 +450,7 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 // --- tanuki-詰将棋エンジンとして実行ファイルを公開するとき用の設定集
 
 #if defined(TANUKI_MATE_ENGINE)
-	// 🤔 CLASSIC EVALは用いないが、KEEP_LAST_MOVEのようなStateInfo上の
-	//     追加メンバー変数を用いるには、USE_CLASSIC_EVALを定義する必要がある。
 	#define USE_CLASSIC_EVAL
-	#define KEEP_LAST_MOVE
 	#undef  MAX_PLY_NUM
 	#define MAX_PLY_NUM 2000
 	#define USE_MATE_1PLY
@@ -471,8 +461,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 // --- やねうら王詰将棋エンジンとして実行ファイルを公開するとき用の設定集
 
 #if defined(YANEURAOU_MATE_ENGINE)
-	// 🤔 CLASSIC EVALは用いないが、KEEP_LAST_MOVEのようなStateInfo上の
-	//     追加メンバー変数を用いるには、USE_CLASSIC_EVALを定義する必要がある。
 	#define USE_CLASSIC_EVAL
 	#undef MAX_PLY_NUM
 	#define MAX_PLY_NUM 2000
@@ -499,7 +487,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #if defined(FOR_TOURNAMENT)
 	#undef ASSERT_LV
 	#undef ENABLE_TEST_CMD
-	#undef KEEP_LAST_MOVE
 
 	// 千日手検出を簡略化する
 	#define ENABLE_QUICK_DRAW
@@ -573,14 +560,6 @@ constexpr bool pretty_jp = false;
 // HASH_KEY および HASH_KEY_BITSの定義。
 #if !defined(HASH_KEY_BITS)
 #define HASH_KEY_BITS 64
-#endif
-
-// --- lastMove
-
-// KIF形式に変換するときにPositionクラスにその局面へ至る直前の指し手が保存されていないと
-// "同"金のように出力できなくて困る。
-#if defined (USE_KIF_CONVERT_TOOLS)
-	#define KEEP_LAST_MOVE
 #endif
 
 // ----------------------------

@@ -1521,26 +1521,6 @@ std::ostream& operator<<(std::ostream& os, const Position& pos)
 
 #endif
 
-#if defined (KEEP_LAST_MOVE)
-
-std::string Position::moves_from_start() const { return moves_from_start(false); }
-std::string Position::moves_from_start_pretty() const { return moves_from_start(true); }
-
-// 保持している履歴の範囲で、この局面にいたるまでの指し手を表示する。
-std::string Position::moves_from_start(bool is_pretty) const
-{
-    std::stringstream ss;
-    for (usize distance = std::min(stateIdx, MAX_HIST - 1); distance > 0; --distance)
-    {
-        const auto* state = previous_state(distance - 1);
-        if (is_pretty)
-            ss << pretty(state->lastMove, state->lastMovedPieceType) << ' ';
-        else
-            ss << state->lastMove << ' ';
-    }
-    return ss.str();
-}
-#endif
 
 
 
@@ -2232,16 +2212,6 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     board_effect_prev_valid = true;
 #endif
 
-    // 評価値の差分計算用の初期化
-#if defined(USE_CLASSIC_EVAL)
-    // 直前の指し手を保存するならばここで行なう。
-
-#if defined(KEEP_LAST_MOVE)
-    st->lastMove           = m;
-    st->lastMovedPieceType = m.is_drop() ? PieceType(m.from_sq()) : type_of(piece_on(m.from_sq()));
-#endif
-
-#endif
 
     // ----------------------
     //    盤面の更新処理

@@ -184,17 +184,7 @@ struct StateInfo {
         Value materialValue;
 #endif
 
-#if defined(USE_CLASSIC_EVAL)
 
-#if defined(KEEP_LAST_MOVE)
-	// 直前の指し手。デバッグ時などにおいてその局面までの手順を表示出来ると便利なことがあるのでそのための機能
-	Move lastMove;
-
-	// lastMoveで移動させた駒(先後の区別なし)
-	PieceType lastMovedPieceType;
-#endif
-
-#endif
 #endif
 };
 
@@ -888,12 +878,6 @@ class Position {
 
 	// --- デバッグ用の出力
 
-#if defined(KEEP_LAST_MOVE)
-  // 開始局面からこの局面にいたるまでの指し手を表示する。
-	std::string moves_from_start() const;
-	std::string moves_from_start_pretty() const;
-	std::string moves_from_start(bool is_pretty) const;
-#endif
 
 	// 盤面を出力する。(USI形式ではない) デバッグ用。
 	friend std::ostream& operator<<(std::ostream& os, const Position& pos);
