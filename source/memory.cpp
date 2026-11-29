@@ -4,6 +4,10 @@
 #include <cstdlib>
 #include <iostream>  // std::cerr
 
+#if !STOCKFISH && defined(_WIN32)
+#include <atomic>
+#endif
+
 #if __has_include("features.h")
     #include <features.h>
 #endif
@@ -109,7 +113,7 @@ static void* aligned_large_pages_alloc_windows([[maybe_unused]] usize allocSize)
 #if !STOCKFISH
 // 🌈 やねうら王独自
 // Large Pagesの確保に初めて成功したとき、メッセージを出力するためのフラグ。
-bool first_large_pages_allocation = true;
+static std::atomic<bool> first_large_pages_allocation{true};
 #endif
 
 void* aligned_large_pages_alloc_with_hint(usize allocSize, bool) {
@@ -135,11 +139,10 @@ void* aligned_large_pages_alloc_with_hint(usize allocSize, bool) {
 		// 🌈 やねうら王独自
 		// large pageのallocationに成功したのでメッセージを出力。
 		
-		if (first_large_pages_allocation)
+		if (first_large_pages_allocation.exchange(false, std::memory_order_relaxed))
 		{
 			// Large Pagesを確保した旨を出力。
 			sync_cout << "info string Large Pages are used." << sync_endl;
-			first_large_pages_allocation = false;
 		}
 	}
 #endif
