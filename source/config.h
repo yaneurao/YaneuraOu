@@ -309,15 +309,14 @@
 // ここ以降では、↑↑↑で設定した内容に基づき必要なdefineを行う。
 // ===============================================================
 
-// 通常探索時の最大探索深さ
-constexpr int MAX_PLY_NUM = 246;
-
-// Positionが保持するStateInfoの数（初期局面・過去の履歴を含む）。
+// 最大探索深さとPositionが保持するStateInfoの数（初期局面・過去の履歴を含む）。
 // 詰将棋では2000手の探索と詰み判定用の補助着手を収める固定長領域、
-// 通常探索では512枠のリングバッファとして使う。
+// 通常探索では246手と512枠のリングバッファを使う。
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+constexpr int MAX_PLY_NUM = 2000;
 constexpr int POSITION_HISTORY_SIZE = 2048;
 #else
+constexpr int MAX_PLY_NUM = 246;
 constexpr int POSITION_HISTORY_SIZE = 512;
 #endif
 
@@ -435,8 +434,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 
 #if defined(TANUKI_MATE_ENGINE)
 	#define USE_CLASSIC_EVAL
-	#undef  MAX_PLY_NUM
-	#define MAX_PLY_NUM 2000
 	#define USE_MATE_1PLY
 	//#define LONG_EFFECT_LIBRARY
 	#define ENABLE_TEST_CMD
@@ -446,8 +443,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 
 #if defined(YANEURAOU_MATE_ENGINE)
 	#define USE_CLASSIC_EVAL
-	#undef MAX_PLY_NUM
-	#define MAX_PLY_NUM 2000
 	#define USE_MATE_1PLY
 	//#define LONG_EFFECT_LIBRARY
 	#define USE_MATE_SOLVER
