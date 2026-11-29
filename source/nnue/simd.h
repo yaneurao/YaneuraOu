@@ -329,7 +329,8 @@ inline __m256i lasx_packus_32(__m256i a, __m256i b) {
     #define vec_min_16(a, b) __lasx_xvmin_h(a, b)
     #define vec_slli_16(a, b) __lasx_xvslli_h(a, b)
     // Inverse permuted at load time
-    // 読み込み時に逆順列を適用済み。
+    // Stockfishでは読み込み時に逆順列を適用する。
+    // 将棋版はこのマクロを使わず、専用の特徴量変換で出力順を整える。
     #define vec_packus_16(a, b) lasx_packus_16(a, b)
     #define vec_nnz(a) lasx_vec_nnz(a)
     #define vec_convert_8_16(a) lasx_cvtepi8_epi16(a)
@@ -398,7 +399,8 @@ inline __m128i lsx_packus_32(__m128i a, __m128i b) {
     #define vec_min_16(a, b) __lsx_vmin_h(a, b)
     #define vec_slli_16(a, b) __lsx_vslli_h(a, b)
     // Inverse permuted at load time
-    // 読み込み時に逆順列を適用済み。
+    // Stockfishでは読み込み時に逆順列を適用する。
+    // 将棋版はこのマクロを使わず、専用の特徴量変換で出力順を整える。
     #define vec_packus_16(a, b) lsx_packus_16(a, b)
 
 inline int lsx_vec_nnz(__m128i a) {
