@@ -3725,7 +3725,7 @@ moves_loop:  // When in check, search starts here
 
     value = bestValue;
 
-	// 調べた指し手の数(合法手に限る)
+	// 除外手やルートの探索対象外を除く、合法な候補手の数。枝刈りされた手も含む。
     int moveCount = 0;
 
 	// -----------------------
