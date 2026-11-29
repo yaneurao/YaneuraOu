@@ -144,7 +144,7 @@ struct alignas(32) Key256
 
 	//operator Key() const { return extract64<0>(); }
 
-	// p[n]を取り出す。SSE4の命令が使えるときはそれを使う。
+	// p[n]を取り出す。64bit環境でAVX2が使えるときは専用命令を使う。
 	template <int n>
 	u64 extract64() const
 	{
