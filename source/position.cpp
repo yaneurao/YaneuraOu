@@ -897,27 +897,45 @@ std::optional<PositionSetError> Position::set(const std::string& sfen) {
     // 4. En passant square.
     // Ignore if square is invalid or not on side to move relative rank 6.
     // 4. アンパッサンの升。無効な升や、手番側から見て6段目でない升は無視する。
-    bool enpassant = false;
-
-    if (((ss >> col) && (col >= 'a' && col <= 'h'))
-        && ((ss >> row) && (row == (sideToMove == WHITE ? '6' : '3'))))
+    bool          legalEP = false;
+    unsigned char col     = '-', row;
+    ss >> col;
+    if (col != '-')
     {
-        st->epSquare = make_square(File(col - 'a'), Rank(row - '1'));
+        if (!(ss >> row))
+            return PositionSetError("Invalid FEN. Unexpected end of stream.");
 
-        // En passant square will be considered only if
-        // a) side to move have a pawn threatening epSquare
-        // b) there is an enemy pawn in front of epSquare
-        // c) there is no piece on epSquare or behind epSquare
-        // アンパッサンの升は、次の条件をすべて満たす場合にのみ有効とする。
-        // a) 手番側のポーンがその升に利いている。
-        // b) その升の前に相手のポーンがある。
-        // c) その升とその後ろの升に駒がない。
-        enpassant = attacks_bb(PAWN, st->epSquare, ~sideToMove) & pieces(sideToMove, PAWN)
-                 && (pieces(~sideToMove, PAWN) & (st->epSquare + pawn_push(~sideToMove)))
-                 && !(pieces() & (st->epSquare | (st->epSquare + pawn_push(sideToMove))));
+        if ((col >= 'a' && col <= 'h') && (row == (sideToMove == WHITE ? '6' : '3')))
+        {
+            st->epSquare = make_square(File(col - 'a'), Rank(row - '1'));
+
+            Bitboard pawns = attacks_bb(PAWN, st->epSquare, ~sideToMove) & pieces(sideToMove, PAWN);
+            Bitboard target = (pieces(~sideToMove, PAWN) & (st->epSquare + pawn_push(~sideToMove)));
+            Bitboard occ    = pieces() ^ target ^ st->epSquare;
+
+            // En passant square will be considered only if
+            // a) side to move have a pawn threatening epSquare
+            // b) there is an enemy pawn in front of epSquare
+            // c) there is no piece on epSquare or behind epSquare
+            // アンパッサンの升は、次の条件をすべて満たす場合にのみ有効とする。
+            // a) 手番側のポーンがその升に利いている。
+            // b) その升の前に相手のポーンがある。
+            // c) その升とその後ろの升に駒がない。
+            const bool enpassant =
+              pawns && target
+              && !(pieces() & (st->epSquare | (st->epSquare + pawn_push(sideToMove))));
+
+            // If no pawn can execute the en passant capture without leaving the king in check, don't record the epSquare
+            // 王手を放置せずにアンパッサンできるポーンがなければ、その升を記録しない。
+            while (enpassant && pawns && !legalEP)
+                legalEP = !(attackers_to(square<KING>(sideToMove), occ ^ pop_lsb(pawns))
+                            & pieces(~sideToMove) & ~target);
+        }
+        else
+            return PositionSetError("Invalid FEN. Invalid en-passant square.");
     }
 
-    if (!enpassant)
+    if (!legalEP)
         st->epSquare = SQ_NONE;
 
 #endif
@@ -931,6 +949,16 @@ std::optional<PositionSetError> Position::set(const std::string& sfen) {
     //     足してやる必要がある。
 
     ss >> std::skipws >> st->rule50 >> gamePly;
+
+    // Normally values larger than 99 would be pointless but we do support ignoring 50 move rule for TB purposes.
+    // Limit at 2**15 as it's used multiplicatively with position evaluation during search.
+    // 通常は99を超える値に意味はないが、テーブルベースで50手ルールを無視する場合にも対応する。
+    // 探索中に局面の評価値との乗算に使うため、上限を2の15乗とする。
+    if (st->rule50 < 0 || st->rule50 > 32767)
+        return PositionSetError("Unsupported position. Rule50 counter out of range.");
+
+    if (gamePly < 0 || gamePly > 100000)
+        return PositionSetError("Unsupported position. Game ply out of range.");
 
     // Convert from fullmove starting from 1 to gamePly starting from 0,
     // handle also common incorrect FEN with fullmove = 0.
