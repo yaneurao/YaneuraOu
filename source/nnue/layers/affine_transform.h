@@ -16,7 +16,9 @@
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
-// 旧NNUE・SFNNで共用する非整列入力向けの実装。既存のSIMD経路を維持する。
+// 旧NNUE・SFNNで共用する密な行列向けの実装。既存のSIMD経路を維持する。
+// 関数名のunalignedは、入力アドレスのアラインメントが不要という意味ではない。
+// SIMD経路ではアラインされたロードを使うため、呼び出し側は対応する配置を満たす。
 
 template<IndexType InputDimensions, IndexType PaddedInputDimensions, IndexType OutputDimensions>
 static void affine_transform_unaligned(i32*       output,
