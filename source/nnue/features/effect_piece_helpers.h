@@ -8,6 +8,8 @@
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN)) && defined(LONG_EFFECT_LIBRARY) && defined(USE_BOARD_EFFECT_PREV)
 
+#include <algorithm>
+
 #include "../../evaluate.h"
 #include "../../position.h"
 
