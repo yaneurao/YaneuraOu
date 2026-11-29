@@ -22,6 +22,8 @@
 #include "nnue_architecture.h"
 #include "nnue_common.h"
 #include "simd.h"
+
+#if !STOCKFISH
 #include "features/index_list.h"
 
 #if defined(USE_FINNY_TABLES) || (defined(USE_LAZY_EVALUATE) && USE_LAZY_EVALUATE > 1)
@@ -33,6 +35,7 @@
 #include "features/half_kp.h"
 #include "features/k.h"
 #include "features/king_piece_helpers.h"
+#endif
 #endif
 
 
