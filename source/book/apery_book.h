@@ -22,11 +22,19 @@
 #ifndef APERY_BOOK_H_INCLUDED
 #define APERY_BOOK_H_INCLUDED
 
+#include <cstddef>
+#include <cstdint>
+#include <string>
 #include <unordered_map>
+#include <vector>
+
 #include "../types.h"
-#include "../position.h"
+#include "../extra/key128.h"
 
 namespace YaneuraOu {
+
+class Position;
+
 namespace Book {
 
 struct AperyBookEntry {
