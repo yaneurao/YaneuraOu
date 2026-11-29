@@ -262,6 +262,42 @@ class FeatureTransformer {
 #endif
 	}
 
+#if STOCKFISH
+    void permute_weights() {
+        permute<16>(biases, PackusEpi16Order);
+        permute<8>(weights, PackusEpi16Order);
+
+        permute<8>(threatAndPpWeights, PackusEpi16Order);
+
+#if defined(USE_PAIRED_WIDENING_ADD)
+        // With 128-bit vectors the order is the identity
+        // 128bitベクトルでは並べ替えは不要。
+        if constexpr (sizeof(SIMD::vec_t) > 16)
+        {
+            permute<8>(weights, WideningPairOrder);
+            permute<8>(threatAndPpWeights, WideningPairOrder);
+        }
+#endif
+    }
+
+    void unpermute_weights() {
+#if defined(USE_PAIRED_WIDENING_ADD)
+        if constexpr (sizeof(SIMD::vec_t) > 16)
+        {
+            permute<8>(weights, InverseWideningPairOrder);
+            permute<8>(threatAndPpWeights, InverseWideningPairOrder);
+        }
+#endif
+
+        permute<16>(biases, InversePackusEpi16Order);
+        permute<8>(weights, InversePackusEpi16Order);
+        permute<8>(threatAndPpWeights, InversePackusEpi16Order);
+    }
+
+    ThreatWeightType* threatWeightData() { return threatAndPpWeights.data(); }
+    ThreatWeightType* pawnPairWeightData() { return threatWeightData() + ThreatWeightSize; }
+#endif
+
 	// A string that represents the structure
 	// 構造を表す文字列
 	static std::string GetStructureString() {
@@ -968,6 +1004,7 @@ class FeatureTransformer {
 #endif
 	}
 
+#if !STOCKFISH
 	void permute_weights() {
 #if defined(USE_AVX2)
 #if defined(USE_AVX512)
@@ -989,6 +1026,7 @@ class FeatureTransformer {
 		}
 #endif
 	}
+#endif
 
 	void scale_weights() {
 		for (IndexType j = 0; j < InputDimensions; ++j)
