@@ -19,6 +19,7 @@
 #include <iostream>
 #include <filesystem>
 #if !STOCKFISH
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <utility>

@@ -4,6 +4,8 @@
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
+#include <initializer_list>
+
 #include "k.h"
 #include "../../position.h"
 #include "index_list.h"
