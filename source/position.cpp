@@ -2573,8 +2573,8 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     // occurrence of the same position, negative in the 3-fold case, or zero
     // if the position was not repeated.
 
-    // 繰り返し情報を計算します。これは、同じ局面の前回の発生からの手数で(1,2回目)、
-    // 3回繰り返しの場合は負の値、または局面が繰り返されていない場合はゼロです。
+    // Stockfishでは同一局面の前回からの手数を記録する。
+    // 同一局面の2回目の出現では正、3回目以降では負、繰り返しがなければ0。
 #if STOCKFISH
     st->repetition = 0;
     for (int i = 4; i <= st->repWindow; i += 2)
@@ -2587,8 +2587,8 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
         }
     }
 #else
-    // やねうら王では、同一局面が見つからなければ0、2・3回目は正、4回目以降は負。
 #if !defined(ENABLE_QUICK_DRAW)
+    // やねうら王では、同一局面が見つからなければ0、2・3回目の出現では正、4回目以降は負。
     st->repetition       = 0;
     st->repetition_times = 0;
     st->repetition_type  = REPETITION_NONE;
