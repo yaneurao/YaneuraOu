@@ -6251,7 +6251,8 @@ void SearchManager::output_pv(Search::YaneuraOuWorker&   worker,
         info.selDepth = rootMoves[i].selDepth;
         info.multiPV  = i + 1;
 #if STOCKFISH
-        info.score    = {v, pos};  // 📝 StockfishではValue,Position&からScore型に変換する。
+        // StockfishではValueとPositionからScore型に変換する。
+        info.score    = {v, pos};
         info.wdl      = wdl;
 #else
         info.score = v;
