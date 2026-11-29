@@ -2950,13 +2950,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 			それが置換表にあったものとして指し手を進める。
 	*/
 
-#if STOCKFISH
     ttData.move  = rootNode ? rootMoves[pvIdx].pv[0] : ttHit ? ttData.move : Move::none();
-#else
-	ttData.move  = rootNode ? rootMoves[pvIdx].pv[0]
-                 : ttHit    ? ttData.move
-                            : Move::none();
-#endif
 
 	// 置換表上のスコア
     // 💡 置換表にhitしなければVALUE_NONE
