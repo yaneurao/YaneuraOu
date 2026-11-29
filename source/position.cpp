@@ -2504,9 +2504,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
             st->continuousCheck[Us] = 0;
         }
     }
-    // 非手番側のほうは関係ないので前ノードの値をそのまま受け継ぐ。
-    //st->continuousCheck[them] = prev->continuousCheck[them];
-    // 💡 memcpy()するので自動的にそうなっている。
+    // 非手番側のcontinuousCheckは、memcpy()によって前ノードから引き継がれる。
 
 #if defined(USE_MATERIAL_VALUE)
     st->materialValue =
