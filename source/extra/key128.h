@@ -107,7 +107,7 @@ struct alignas(16) Key128
     }
 
 	// Key64への暗黙の変換子
-	operator Key64() const { return static_cast<int64_t>(extract64<0>()); }
+	operator Key64() const { return extract64<0>(); }
 };
 
 static std::ostream& operator << (std::ostream& os, const Key128& k)
@@ -187,7 +187,7 @@ struct alignas(32) Key256
 	Key256 operator ^ (const Key256& rhs) const { return Key256(*this) ^= rhs; }
 
 	// Key64への暗黙の変換子
-    operator Key64() const { return static_cast<int64_t>(extract64<0>()); }
+    operator Key64() const { return extract64<0>(); }
 };
 
 static std::ostream& operator << (std::ostream& os, const Key256& k)
