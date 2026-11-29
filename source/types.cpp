@@ -1,7 +1,5 @@
 ﻿#include "types.h"
 #include "usi.h"
-#include "search.h"
-#include "tt.h"
 
 namespace YaneuraOu {
 
