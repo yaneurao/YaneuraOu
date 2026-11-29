@@ -255,7 +255,7 @@ namespace Tools {
 		case ResultCode::FileReadError        : return "FileReadError";
 		case ResultCode::FileWriteError       : return "FileWriteError";
 		case ResultCode::FileCloseError       : return "FileCloseError";
-		case ResultCode::FileMismatch         : return "FileMissMatch";
+		case ResultCode::FileMismatch         : return "FileMismatch";
 		case ResultCode::CreateFolderError    : return "CreateFolderError";
 		case ResultCode::NotImplementedError  : return "NotImplementedError";
 		default                               : return "OtherError";
