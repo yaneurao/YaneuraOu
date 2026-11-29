@@ -3,20 +3,12 @@
 #include "network.h"
 
 #include "../config.h"
-#if !STOCKFISH
-#include "../extra/tools.h"
-#endif
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <algorithm>
 #if STOCKFISH
 #include <cstdlib>
-#endif
-#if !STOCKFISH
-#include <array>
-#include <cmath>
-#include <cstring>
 #endif
 #include <fstream>
 #include <iostream>
@@ -27,6 +19,9 @@
 #endif
 #include <filesystem>
 #if !STOCKFISH
+#include <array>
+#include <cmath>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -42,6 +37,7 @@
 #include "../position.h"
 #include "../types.h"
 #if !STOCKFISH
+#include "../extra/tools.h"
 #include "../numa.h"
 #include "../usioption.h"
 #endif
