@@ -235,7 +235,7 @@ void ThreadPool::set(const NumaConfig&                           numaConfig,
 #else
 void ThreadPool::set(const NumaConfig&             numaConfig,
                      Search::SharedState          sharedState,
-                     const Search::UpdateContext& updateContext,
+                     const Search::UpdateContext&,
                      usize                       requested_threads,
                      const Search::WorkerFactory& worker_factory) {
 #endif
