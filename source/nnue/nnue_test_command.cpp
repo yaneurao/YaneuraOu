@@ -107,7 +107,10 @@ bool check_affine() {
 }
 
 void test_sparse_affine() {
-  const bool ok = check_affine<Layers::AffineTransformSparseInput, 66, 8>()
+  // FT幅32はAVX512の非ゼロ列挙では1 SIMD単位に満たない。
+  const bool ok = check_affine<Layers::AffineTransformSparseInput, 32, 8>()
+               && check_affine<Layers::AffineTransformSparseInput, 96, 8>()
+               && check_affine<Layers::AffineTransformSparseInput, 66, 8>()
                && check_affine<Layers::AffineTransformSparseInput, 66, 16>()
                && check_affine<Layers::AffineTransformSparseInput, 1536, 8>()
                && check_affine<Layers::AffineTransformSparseInput, 1536, 16>();
