@@ -914,6 +914,26 @@ int Network::layer_stack(const Position& pos) const {
     }
 #endif
 
+#if STOCKFISH
+Value Network::evaluate(const Position&    pos,
+                        AccumulatorStack&  accumulatorStack,
+                        AccumulatorCaches& cache) const {
+
+    constexpr u64 alignment = CacheLineSize;
+
+    alignas(alignment) TransformedFeatureType transformedFeatures[FeatureTransformer::BufferSize];
+
+    ASSERT_ALIGNED(transformedFeatures, alignment);
+
+    NNZInfo<L1> nnzInfo;
+
+    const int bucket = layer_stack(pos);
+
+    featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
+    const auto positional = network[bucket].propagate(transformedFeatures, nnzInfo);
+    return static_cast<Value>(positional / OutputScale);
+}
+#else
     // 評価値を計算する
     static Value compute_score(const Network& network, const Position& pos,
                               AccumulatorState* state, AccumulatorCaches& refreshTable, bool refresh = false) {
@@ -962,6 +982,7 @@ int Network::layer_stack(const Position& pos) const {
 
         return score;
     }
+#endif
 
 } // namespace YaneuraOu::Eval::NNUE
 
