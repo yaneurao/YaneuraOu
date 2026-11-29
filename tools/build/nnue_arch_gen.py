@@ -162,6 +162,8 @@ if SFNN:
 
     #ifndef NNUE_{arch}_H_INCLUDED
     #define NNUE_{arch}_H_INCLUDED
+
+    #include <string>
     """
 else:
     header = f"""
