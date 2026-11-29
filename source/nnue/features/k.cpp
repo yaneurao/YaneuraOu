@@ -25,7 +25,7 @@ void K::append_active_indices(
 
 // 特徴量のうち、一手前から値が変化したインデックスのリストを取得する
 void K::append_changed_indices(
-    const Position& pos, Color perspective,
+    const Position&, Color perspective,
     IndexList* removed, IndexList* added, const Eval::DirtyPiece& dp) {
   if (dp.king_moved()) {
     removed->push_back(

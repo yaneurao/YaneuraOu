@@ -31,7 +31,7 @@ void A2::append_active_indices(
 
 // 特徴量のうち、一手前から値が変化したインデックスのリストを取得する
 void A2::append_changed_indices(
-    const Position& pos, Color perspective,
+    const Position&, Color perspective,
     IndexList* removed, IndexList* added, const Eval::DirtyPiece& dp) {
   for (int i = 0; i < dp.count(); ++i) {
     removed->push_back(MapToA2Index(static_cast<BonaPiece>(
