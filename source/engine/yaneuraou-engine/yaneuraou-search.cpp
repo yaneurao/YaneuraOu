@@ -1358,8 +1358,6 @@ SKIP_SEARCH:
 
     Skill skill =
       Skill(options["Skill Level"], options["UCI_LimitStrength"] ? int(options["UCI_Elo"]) : 0);
-    // TODO : Skillの導入はあとで検討する。
-    //  🤔  それにしてもオプションが3つも増えるの嫌だな…。
 
 #else
     YaneuraOuWorker* bestThread = this;
