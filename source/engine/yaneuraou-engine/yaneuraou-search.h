@@ -462,11 +462,9 @@ class YaneuraOuWorker: public Worker {
     // 📝 tablebaseは将棋では使わない。
     Tablebases::Config tbConfig;
 
-    const OptionsMap&                               options;
-    ThreadPool&                                     threads;
-    TranspositionTable&                             tt;
-	// TODO : あとで考える。
-    //const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
+    const OptionsMap&                                        options;
+    ThreadPool&                                              threads;
+    TranspositionTable&                                      tt;
 
 #endif
 
