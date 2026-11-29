@@ -709,7 +709,7 @@ void softmax_temperature_with_normalize(std::vector<float>& log_probabilities) {
 
     // apply beta exponent to probabilities(in log space)
 
-    float max = std::numeric_limits<float>::min();
+    float max = std::numeric_limits<float>::lowest();
     for (float& x : log_probabilities)
     {
         x *= beta;
