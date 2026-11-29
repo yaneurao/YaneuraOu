@@ -53,10 +53,11 @@
 // データをエンジンのバイナリに埋め込むためのマクロ
 // （Dale Weiler 氏の incbin.h を使用）。
 // このマクロを使うことで、以下の3つの変数が宣言されます：
-//     const unsigned char        gEmbeddedNNUEData[];  // 埋め込まれたデータへのポインタ
+//     const unsigned char        gEmbeddedNNUEData[];  // 埋め込まれたデータの配列
 //     const unsigned char *const gEmbeddedNNUEEnd;     // データの終端を示すマーカー
 //     const unsigned int         gEmbeddedNNUESize;    // 埋め込まれたファイルのサイズ
 // なお、この方法は Microsoft Visual Studio では動作しません。
+// WebAssemblyでは下記のとおり別の埋め込み方法を使い、変数の型も異なる。
 
 #if defined(__EMSCRIPTEN__) && !defined(NNUE_EMBEDDING_OFF)
 // 📝 WebAssemblyではincbin.hは使えない。incbin.hはモジュールレベルのinline asmで
