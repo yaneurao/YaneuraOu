@@ -71,6 +71,22 @@
 // なお、この方法は Microsoft Visual Studio では動作しません。
 // WebAssemblyでは下記のとおり別の埋め込み方法を使い、変数の型も異なる。
 
+#if STOCKFISH
+#if !defined(UNIVERSAL_BINARY) && !defined(_MSC_VER) && !defined(NNUE_EMBEDDING_OFF)
+INCBIN(EmbeddedNNUE, EvalFileDefaultName);
+#elif defined(UNIVERSAL_BINARY_MACOS_X86_SLICE)
+// Determined at runtime, see universal/nnue_embed.cpp
+// 実行時に決定する。universal/nnue_embed.cppを参照。
+extern const unsigned char* const gEmbeddedNNUEData;
+extern const unsigned int         gEmbeddedNNUESize;
+#elif defined(UNIVERSAL_BINARY)
+extern const unsigned char gEmbeddedNNUEData[];
+extern const unsigned int  gEmbeddedNNUESize;
+#else
+const unsigned char gEmbeddedNNUEData[1] = {0x0};
+const unsigned int  gEmbeddedNNUESize    = 1;
+#endif
+#else
 #if defined(__EMSCRIPTEN__) && !defined(NNUE_EMBEDDING_OFF)
 // 📝 WebAssemblyではincbin.hは使えない。incbin.hはモジュールレベルのinline asmで
 //     データシンボルを置くが、wasmはデータシンボルをtextセクションに置けないため
@@ -85,6 +101,7 @@ INCBIN(EmbeddedNNUE, EvalFileDefaultName);
 #else
 const unsigned char gEmbeddedNNUEData[1] = {0x0};
 const unsigned int  gEmbeddedNNUESize = 1;
+#endif
 #endif
 
 namespace YaneuraOu::Eval::NNUE {
