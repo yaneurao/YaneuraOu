@@ -3,7 +3,6 @@
 
 #include "../types.h"
 #include "../extra/tools.h"
-#include "../position.h"
 #include "../score.h"
 #include "../misc.h"
 #include "../usioption.h"
@@ -19,6 +18,7 @@
 namespace YaneuraOu {
 
 class IEngine;
+class Position;
 namespace Search { struct UpdateContext; }
 namespace Test { class UnitTester; }
 
