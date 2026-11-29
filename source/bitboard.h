@@ -307,20 +307,6 @@ struct alignas(16) Bitboard
 		while (p1) t( (Square)(YaneuraOu::pop_lsb(p1) + 63));
 	}
 
-	// Bitboard bbに対して、1であるbitのSquareがsqに入ってきて、このときにTを呼び出す。
-	// bb.p[0]のbitに対してはT(sq,0)と呼び出す。bb.p[1]のbitに対してはT(sq,1)と呼び出す。
-	// 使用例) bb.foreach_part([&](Square sq, int part){ ... } );
-	// bbの内容は破壊しない。
-	// コードは展開されるのでわりと大きくなるから注意。
-	template <typename T> FORCE_INLINE void foreach_part(T t) const
-	{
-		u64 p0 = this->extract64<0>();
-		while (p0) { t( (Square)(YaneuraOu::pop_lsb(p0)     ),0); }
-
-		u64 p1 = this->extract64<1>();
-		while (p1) { t( (Square)(YaneuraOu::pop_lsb(p1) + 63),1); }
-	}
-
 };
 
 // 抑制していた警告を元に戻す。
