@@ -207,7 +207,7 @@ class AccumulatorStack {
 // KPPT・KPP_KKPT専用。NNUE/SFNNやダミー構成ではこれらの定義は読み込まない。
 namespace YaneuraOu::Eval {
 
-	// KPPT,KPP_PPTで使うためのヘルパクラス
+	// KPPT・KPP_KKPTで使うための補助処理。
 	// 手番つきの評価値の合計を計算するために用いる。
 
 	// std::array<T,2>に対して 基本的な演算を提供する。
