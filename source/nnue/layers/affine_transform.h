@@ -44,6 +44,11 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 #if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD) || defined(USE_LSX) || defined(USE_LASX)
     #define ENABLE_SEQ_OPT
 #endif
+#else
+// 将棋版はLSX/LASXで密な重み配置を使うため、対応する経路だけを有効にする。
+#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
+    #define ENABLE_SEQ_OPT
+#endif
 #endif
 
 #if STOCKFISH
@@ -334,7 +339,7 @@ static void affine_transform_unaligned(i32*       output,
 #endif
 }
 
-#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
+#ifdef ENABLE_SEQ_OPT
 // Shared final-layer dot product for SFNN and the recursive legacy NNUE layers.
 // SFNNと再帰型の旧NNUEで共用する最終層の内積。SIMD幅と加算順序は従来どおり。
 template<IndexType PaddedInputDimensions>
@@ -451,18 +456,14 @@ class AffineTransform {
     // 将棋側は対応SIMDを使い、出力が4の倍数の場合だけ並べ替える。
     // Stockfishは対応SIMDで前段の出力配置に合わせた並べ替えも行う。
     static constexpr IndexType get_weight_index(IndexType i) {
-#if STOCKFISH
 #ifdef ENABLE_SEQ_OPT
+#if STOCKFISH
         return get_weight_index_scrambled(i);
 #else
-        return i;
-#endif
-#else
-#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
         return OutputDimensions % 4 == 0 ? get_weight_index_scrambled(i) : i;
+#endif
 #else
         return i;
-#endif
 #endif
     }
 
@@ -747,7 +748,7 @@ class AffineTransform {
                 }
 #endif
 
-#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
+#ifdef ENABLE_SEQ_OPT
 
                 if constexpr (OutputDimensions > 1)
                 {
@@ -1096,7 +1097,7 @@ class AffineTransform {
 
     // 旧NNUEも、対応SIMDかつ出力が4の倍数の場合だけ並べ替える。
     static constexpr IndexType get_weight_index(IndexType i) {
-#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
+#ifdef ENABLE_SEQ_OPT
         return OutputDimensions % 4 == 0 ? get_weight_index_scrambled(i) : i;
 #else
         return i;
@@ -1146,7 +1147,7 @@ class AffineTransform {
 #endif
 		const auto output = reinterpret_cast<OutputType*>(buffer);
 
-#if defined(USE_SSSE3) || defined(USE_NEON_DOTPROD)
+#ifdef ENABLE_SEQ_OPT
 
 		if constexpr (OutputDimensions > 1)
 		{
