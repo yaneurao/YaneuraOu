@@ -2,15 +2,11 @@
 
 #include "../config.h"
 
+#include <cstring>  // std::memcpy(), std::memset()
+
 #include "../evaluate.h"
-#include "../misc.h"
 #include "../position.h"
 
-#include <sstream>
-#include <fstream>
-#include <cstring>	// std::memset()
-
-using namespace std;
 namespace YaneuraOu {
 
 // -----------------------------------
@@ -201,7 +197,7 @@ struct SfenPacker
 			2/*BISHOP*/, 2/*ROOK*/, 4/*GOLD*/
 		};
 
-		memset(data, 0, 32 /* 256bit */);
+		std::memset(data, 0, 32 /* 256bit */);
 		stream.set_data(data);
 
 		// 手番
@@ -273,7 +269,7 @@ struct SfenPacker
 			2/*BISHOP*/, 2/*ROOK*/, 4/*GOLD*/
 		};
 
-		memset(data, 0, 32 /* 256bit */);
+		std::memset(data, 0, 32 /* 256bit */);
 		stream.set_data(data);
 
 		// 手番
@@ -338,7 +334,7 @@ struct SfenPacker
 	{
 		stream.set_data(data);
 
-		memset(board, 0, sizeof(Piece) * 81);
+		std::memset(board, 0, sizeof(Piece) * 81);
 		hand[BLACK] = hand[WHITE] = HAND_ZERO;
 
 		// 手番
@@ -540,7 +536,7 @@ PackedSfen PackedSfen::flipped() const
 	unpacker.unpack_rawdata(board, hand, turn);
 
 	Piece flipped_board[81];
-	memset(flipped_board, 0, sizeof(flipped_board));
+	std::memset(flipped_board, 0, sizeof(flipped_board));
 
 	for (auto sq : SQ)
 	{
@@ -698,8 +694,8 @@ std::string Position::sfen_from_rawdata(Piece board[81], Hand hands[2], Color tu
 	// これで正常に変換されるのでは…。
 	Position pos;
 
-	memcpy(&pos.board, board, sizeof(Piece) * 81);
-	memcpy(pos.hand, hands, sizeof(Hand) * 2);
+	std::memcpy(&pos.board, board, sizeof(Piece) * 81);
+	std::memcpy(pos.hand, hands, sizeof(Hand) * 2);
 	pos.sideToMove = turn;
 	pos.gamePly = gamePly_;
 
