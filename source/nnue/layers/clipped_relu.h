@@ -194,10 +194,10 @@ class ClippedReLU {
     }
 #endif
 
-#if STOCKFISH
-#if !defined(USE_PAIR_ACTIVATIONS)
     // Forward propagation
     // 順伝播。
+#if STOCKFISH
+#if !defined(USE_PAIR_ACTIVATIONS)
     void propagate(const InputType* input, OutputType* output) const {
 
     #if defined(USE_SSE2)
@@ -302,13 +302,10 @@ class ClippedReLU {
     }
 #endif
 #else
-  // Forward propagation
-  // 順伝播
-  void propagate(const InputType* input, OutputType* output) const {
-    clipped_relu<InputDimensions>(input, output);
-  }
+    void propagate(const InputType* input, OutputType* output) const {
+        clipped_relu<InputDimensions>(input, output);
+    }
 #endif
-
 };
 #else
 #if !STOCKFISH
