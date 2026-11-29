@@ -169,7 +169,7 @@ struct Stack {
     bool ttHit;
 
     // 前回の反復深化で得たPVを辿っているnodeか。
-    // Stockfishでは、このPV line上では一部の浅い枝刈りを抑制する。
+    // Stockfishと同様、このPV line上では一部の浅い枝刈りを抑制する。
     bool followPV;
 
     // cut off(betaを超えたので枝刈りとしてreturn)した回数。

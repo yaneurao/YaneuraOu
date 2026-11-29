@@ -2690,7 +2690,7 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
 #endif
 
     // 前回の反復深化で得たPV lineを辿っているか。
-    // Stockfishでは、このline上でIIRとquiet shallow pruningを抑制して、
+    // Stockfishと同様、このline上でIIRとquiet shallow pruningを抑制して、
     // 前回のPVを浅い枝刈りで壊しにくくしている。
     ss->followPV = rootNode
                 || ((ss - 1)->followPV
