@@ -19,6 +19,7 @@ namespace {
 // 特徴量のうち、値が1であるインデックスのリストを取得する
 void A2::append_active_indices(
     const Position& pos, Color perspective, IndexList* active) {
+  // 選択されていない特徴量もコンパイルされるため、格納容量が不足する構成では書き込まない。
   if (RawFeatures::MaxActiveDimensions < MaxActiveDimensions) return;
 
   BonaPiece pieces[PIECE_NUMBER_NB];

@@ -74,7 +74,7 @@ template<typename Feature, Side AssociatedKing>
 sf_always_inline void append_halfka_active_indices(
   const Position& pos, Color perspective, IndexList* active) {
     // Preserve the compile-time guard for architectures with smaller index storage.
-    // インデックス格納領域が小さい構成では、従来どおりコンパイル時に処理を省く。
+    // 選択されていない特徴量もコンパイルされるため、格納容量が不足する構成では書き込まない。
     if (RawFeatures::MaxActiveDimensions < Feature::MaxActiveDimensions) return;
 
     BonaPiece pieces[PIECE_NUMBER_NB];
