@@ -67,6 +67,7 @@ struct SearchOptions
     TimePoint computed_pv_interval;
 };
 
+#if !STOCKFISH
 // 残り時間チェックを行ったり、main threadからのみアクセスされる探索manager
 // 💡 Stockfishの同名のclassとほぼ同じ内容。Stockfishのsearch.hにあるSearchManagerを参考にすること。
 // 🤔 YaneuraOuEngineの1インスタンスに対して、SearchManagerが1インスタンスあれば良いので、
@@ -77,43 +78,16 @@ struct SearchOptions
 // 時間の追跡と、メインスレッド専用のデータの保持を担当する。
 class SearchManager {
    public:
-    // 📝 やねうら王では、これはnamespace Searchで定義しておく。
-#if STOCKFISH
-    // Infoを更新した時のcallback。このcallbackを行うと標準出力に出力する。
-    using UpdateShort    = std::function<void(const InfoShort&)>;
-    using UpdateFull     = std::function<void(const InfoFull&)>;
-    using UpdateIter     = std::function<void(const InfoIteration&)>;
-    using UpdateBestmove = std::function<void(std::string_view, std::string_view)>;
-    using UpdateStart    = std::function<void()>;
-
-    // PVを設定した時に出力するためのlistener
-    struct UpdateContext {
-        UpdateShort    onUpdateNoMoves;  // root局面で指し手がない時のhandler
-        UpdateFull     onUpdateFull;
-        UpdateIter     onIter;
-        UpdateBestmove onBestmove;
-        UpdateStart    onStart;
-    };
-#endif
-
     SearchManager(const UpdateContext& updateContext) :
         updates(updateContext) {}
 
     // 指し手をGUIに返す時刻になったかをチェックする。
-#if STOCKFISH
-    void check_time(Search::Worker& worker);
-#else
     void check_time(YaneuraOuWorker& worker);
-#endif
 
     // 現在のPV(読み筋)をUpdateContext::onUpdateFull()で登録する。
     // tt      : このスレッドに属する置換表
     // depth   : 反復深化のiteration深さ。
-#if STOCKFISH
-    void output_pv(Search::Worker&           worker,
-#else
     void output_pv(Search::YaneuraOuWorker&   worker,
-#endif
                    const ThreadPool&         threads,
                    const TranspositionTable& tt,
                    Depth                     depth);
@@ -132,9 +106,6 @@ class SearchManager {
 		callsCnt           :     main threadが一定のnode数を探索するごとにcheck_time()を呼び出したいので、そのためのカウンター。
 	*/
     TimeManagement tm;
-#if STOCKFISH
-    double originalTimeAdjust;
-#endif
     int callsCnt;
 
     // "go ponder"実行中であるかのフラグ
@@ -181,6 +152,7 @@ class SearchManager {
     //     この時、bestPreviousScore、bestPreviousAverageScoreを反転させる必要がある。
     int lastGamePly;
 };
+#endif // !STOCKFISH
 
 /*
    やねうら王 Engine(やねうら王の通常探索部)
