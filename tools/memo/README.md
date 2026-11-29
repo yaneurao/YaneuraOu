@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | [bench_finny_reset.py](bench_finny_reset.py) | `USE_FINNY_RESET`なしの`baseline`と、ありの`finny_reset`をビルド・検証・比較。 | `--arch`、`--eval-dir`必須。既定は1スレッド、CPU 2に固定、各版4回。`--threads`と`--pin`を変更可能。 |
 | [bench_finny_reset_verify.py](bench_finny_reset_verify.py) | 過去の測定を監査して作った再比較用。全翻訳単位のビルド引数と実マクロを照合し、外部時計・CPU時間・メモリ情報も保存。 | アーキテクチャは`SFNN_halfka2_2304_15_64_progress8`、AVX512VNNI、clang++、32スレッド、CPU 0–31、各版2回に固定。 |
-| [bench_sfnn_experiments.py](bench_sfnn_experiments.py) | FTの8/12/24レジスタ版、固定差分更新の特化、差分相殺、FTと後段の融合の6構成を比較。 | `--arch`、`--eval-dir`必須。AVX512VNNI・clang++に固定。共通でlazy evaluate・Finny tables・Finny resetを有効化。 |
+| [bench_sfnn_experiments.py](bench_sfnn_experiments.py) | FTの8/12/24レジスタ版、固定差分更新の特化、FTと後段の融合の5構成を比較。 | `--arch`、`--eval-dir`必須。AVX512VNNI・clang++に固定。共通でlazy evaluate・Finny tables・Finny resetを有効化。 |
 | [bench_finny_mask_long.py](bench_finny_mask_long.py) | 検証済みバイナリ2版の長時間比較。ビルドは行わず、過去の正当性検証をハッシュ照合後に再利用。 | `--candidate mask`または`finny_reset`。既定は32スレッド、CPU 0–31、各版12回。`--reference`と`--bin-dir`に既存の結果・バイナリが必要。 |
 
 ### 実行例

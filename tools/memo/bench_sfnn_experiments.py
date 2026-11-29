@@ -25,13 +25,12 @@ VARIANTS = {
     "specialized": "-DNNUE_FT_SPECIALIZED -DNNUE_FT_REGS=8",
     "regs12": "-DNNUE_FT_REGS=12",
     "regs24": "-DNNUE_FT_REGS=24",
-    "cancel": "-DNNUE_FINNY_CANCEL -DNNUE_FT_REGS=8",
     "fused16": "-DNNUE_SFNN_FUSED_FT -DNNUE_FT_REGS=8",
 }
 NAMES = list(VARIANTS)
 # Reverse each pair of orders: every variant has the same mean time slot.
-ORDER_IDS = [[0, 1, 5, 2, 4, 3], [3, 4, 2, 5, 1, 0],
-             [4, 5, 3, 0, 2, 1], [1, 2, 0, 3, 5, 4]]
+ORDER_IDS = [[0, 1, 4, 2, 3], [3, 2, 4, 1, 0],
+             [4, 3, 0, 2, 1], [1, 2, 0, 3, 4]]
 SUMMARY = re.compile(r"Total time \(ms\)\s*:\s*(\d+)\s+Nodes searched\s*:\s*(\d+)\s+Nodes/second\s*:\s*(\d+)")
 
 
