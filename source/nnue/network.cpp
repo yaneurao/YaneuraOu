@@ -3,7 +3,9 @@
 #include "network.h"
 
 #include "../config.h"
+#if !STOCKFISH
 #include "../extra/tools.h"
+#endif
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
@@ -30,8 +32,10 @@
 #include "../misc.h"
 #include "../position.h"
 #include "../types.h"
+#if !STOCKFISH
 #include "../numa.h"
 #include "../usioption.h"
+#endif
 
 #include "nnue_architecture.h"
 #include "nnue_common.h"
