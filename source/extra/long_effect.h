@@ -10,6 +10,7 @@
 
 namespace YaneuraOu {
 
+class Position;
 struct Bitboard;
 
 // ----------------------

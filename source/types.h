@@ -59,8 +59,6 @@ constexpr bool HasPext = true;
 constexpr bool HasPext = false;
 #endif
 
-class Position;
-
 // TTなどで使うキーは常に64bit。局面の完全なキーは設定に応じて切り替える。
 using Key = u64;
 struct Key128;
@@ -873,9 +871,6 @@ public:
 	// USI形式の文字列にする。
 	std::string to_usi_string() const { return YaneuraOu::to_usi_string(*this); }
 
-	// USI形式の文字列からMoveに変換する。
-	static Move from_string(const Position& pos, const std::string usi_move);
-
 	// -- unordered_mapなどで比較するときに用いる。operator<()は定義したくないので、こちらを用いる。
 	struct MoveHash {
 		usize operator()(const Move& m) const { return make_key(m.data); }
@@ -946,9 +941,6 @@ public:
 
 	// USI形式の文字列にする。
 	std::string to_usi_string() const { return YaneuraOu::to_usi_string(*this); }
-
-	// USI形式の文字列からMove16に変換する。
-	static Move16 from_string(const std::string usi_move);
 
 protected:
 	u16 data;
