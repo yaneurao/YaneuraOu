@@ -2076,12 +2076,8 @@ bool Position::legal_promote(Move m) const
 // 置換表から取り出したMoveを32bit化する。
 Move Position::to_move(Move16 m16) const
 {
-	//		ASSERT_LV3(is_ok(m));
-	// 置換表から取り出した値なので m==Move::none()である可能性があり、ASSERTは書けない。
-
-	// 上位16bitは0でなければならない
-	//      ASSERT_LV3((m >> 16) == 0);
-
+	// Move16には特殊な指し手も含まれるため、is_ok()を前提にしない。
+	// 32bitのMoveに変換した時点では、上位16bitの駒情報はまだ0。
 	Move m = (Move)m16.to_u16();
 
 	// 特殊な指し手は駒情報を補わずそのまま返す。
