@@ -249,7 +249,7 @@ Option& Option::assign(const std::string& v, bool& accepted) {
     if (type == "combo")
     {
         OptionsMap         comboMap;  // To have case insensitive compare
-                                      // 📝 comboのvalueを小文字化して比較したいのでOptionsMapを流用する。
+                                      // 大文字と小文字を区別せずに比較するため、OptionsMapを流用する。
         std::string        token;
         std::istringstream ss(defaultValue);
         // defaultValueにスペース区切りで書かれているのでこれをparseする。
