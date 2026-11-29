@@ -96,7 +96,7 @@ void Engine::usi()
 }
 
 // どのエンジンでも共通で必要なエンジンオプションを生やす。
-// "NumaPolicy","DebugLogFile","DepthLimit", "NodesLimit", "DebugLogFile"
+// NumaPolicy、USI_Ponder、Stochastic_Ponder、DepthLimit、NodesLimit、DebugLogFile。
 void Engine::add_base_options() {
 
     // NumaPolicy
@@ -552,6 +552,7 @@ std::string Engine::thread_allocation_information_as_string() const {
     return ss.str();
 }
 
+#if !STOCKFISH
 // --------------------
 //  やねうら王独自拡張
 // --------------------
@@ -676,6 +677,7 @@ void run_engine_entry()
 		std::get<0>(*m)(); // このエンジンを実行
 	}
 }
+#endif // !STOCKFISH
 
 
 } // namespace YaneuraOu
