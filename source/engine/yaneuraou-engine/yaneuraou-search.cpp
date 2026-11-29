@@ -212,7 +212,7 @@ void YaneuraOuEngine::add_options() {
 
 #if STOCKFISH
     options.add(  //
-        "USI_Hash", Option(16, 1, MaxHashMB, [this](const Option& o) {
+        "Hash", Option(16, 1, MaxHashMB, [this](const Option& o) {
             set_tt_size(o);
             return std::nullopt;
         }));
