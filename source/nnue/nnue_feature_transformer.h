@@ -298,16 +298,29 @@ class FeatureTransformer {
     ThreatWeightType* pawnPairWeightData() { return threatWeightData() + ThreatWeightSize; }
 #endif
 
+#if !STOCKFISH
 	// A string that represents the structure
 	// 構造を表す文字列
 	static std::string GetStructureString() {
 		return RawFeatures::GetName() + "[" + std::to_string(InputDimensions) + "->"
 		       + std::to_string(HalfDimensions) + "x2]";
 	}
+#endif
 
 	// Read network parameters
 	// パラメータを読み込む
 	bool read_parameters(std::istream& stream) {
+#if STOCKFISH
+        read_little_endian(stream, biases.data(), HalfDimensions);
+
+        read_little_endian(stream, threatWeightData(), ThreatWeightSize);
+        read_little_endian(stream, pawnPairWeightData(), PairWeightSize);
+
+        read_little_endian(stream, weights.data(), weights.size());
+
+        permute_weights();
+
+#else
 #if defined(EVAL_SFNN)
 #if defined(NNUE_FT_PACKED8)
 		sparse8_enabled_ = false;
@@ -328,6 +341,7 @@ class FeatureTransformer {
 		read_little_endian(stream, biases, HalfDimensions);
 		read_little_endian(stream, weights, HalfDimensions * InputDimensions);
 #endif
+#endif
 		return !stream.fail();
 	}
 
@@ -336,6 +350,19 @@ class FeatureTransformer {
 	// SFNNの読み込みはLEB128形式と重みの変換を使うが、この書き出しはその逆変換に対応していない。
 	// そのため、SFNNのnn.binを再読込可能な形式で保存する用途には使えない。
 	bool write_parameters(std::ostream& stream) const {
+#if STOCKFISH
+        std::unique_ptr<FeatureTransformer> copy = std::make_unique<FeatureTransformer>(*this);
+
+        copy->unpermute_weights();
+
+        write_little_endian(stream, copy->biases.data(), HalfDimensions);
+
+        write_little_endian(stream, copy->threatWeightData(), ThreatWeightSize);
+        write_little_endian(stream, copy->pawnPairWeightData(), PairWeightSize);
+
+        write_little_endian(stream, copy->weights.data(), copy->weights.size());
+
+#else
 		write_little_endian(stream, biases, HalfDimensions);
 #if defined(NNUE_FT_PACKED8)
 		if (sparse8_enabled_) {
@@ -352,8 +379,24 @@ class FeatureTransformer {
 		} else
 #endif
 		write_little_endian(stream, weights, HalfDimensions * InputDimensions);
+#endif
 		return !stream.fail();
 	}
+
+#if STOCKFISH
+    usize get_content_hash() const {
+        usize h = 0;
+
+        hash_combine(h, get_raw_data_hash(biases));
+        hash_combine(h, get_raw_data_hash(weights));
+
+        hash_combine(h, get_raw_data_hash(threatAndPpWeights));
+
+        hash_combine(h, get_hash_value());
+
+        return h;
+    }
+#endif
 
 	// Proceed with the difference calculation if possible
 	// 可能なら差分計算を進める
