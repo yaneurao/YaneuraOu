@@ -112,7 +112,7 @@ inline i32 POPCNT64(uint64_t a) {
 #endif
 
 // ----------------------------
-//      PEXT(AVX2の命令)
+//      PEXT(BMI2の命令)
 // ----------------------------
 
 #if defined(USE_AVX2) && defined(USE_BMI2)
@@ -140,7 +140,7 @@ static u64 pext(u64 val, u64 mask)
 	for (u64 bb = 1; mask; bb += bb) {
 		if ((i64)val & (i64)mask & -(i64)mask)
 			res |= bb;
-		// マスクを1bitずつ剥がしていく実装なので処理時間がbit長に依存しない。
+		// マスクの立っているbitを1つずつ取り除くため、反復回数はそのbit数に等しい。
 		// ゆえに、32bit用のpextを別途用意する必要がない。
 		mask &= mask - 1;
 	}
