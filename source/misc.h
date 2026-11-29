@@ -605,8 +605,9 @@ class PRNG {
 
 #if STOCKFISH
 inline usize mul_hi64(u64 a, usize b) {
-// Stockfishのこの部分、u64に書き換え忘れているのだと思う。
+// Stockfishはテーブルの要素数と添字に合わせてusizeを使う。
 #else
+// やねうら王は従来どおり、両方の引数と戻り値をu64とする。
 inline u64 mul_hi64(u64 a, u64 b) {
 #endif
 #if defined(__GNUC__) && defined(IS_64BIT) && !defined(__wasm__)
