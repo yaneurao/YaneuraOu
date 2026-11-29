@@ -31,6 +31,7 @@ namespace YaneuraOu::Eval::NNUE::Features {
         };
 
 		// 特徴量名
+		// Enemy側の名前は既存の評価関数の構造文字列との互換性のため維持する。
 		static constexpr const char* kName =
 			(AssociatedKing == Side::kFriend) ? "HalfKA1(Friend)" : "HalfKA(Enemy)";
 		// 評価関数ファイルに埋め込むハッシュ値
