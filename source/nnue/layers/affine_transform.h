@@ -469,55 +469,54 @@ class AffineTransform {
 #endif
     }
 
-        // Read network parameters
-        // パラメーターを読み込む。重みの並び替えと融合計算用の複製は従来どおり行う。
-        bool read_parameters(std::istream& stream) {
+    // Read network parameters
+    // パラメーターを読み込む。重みの並び替えと融合計算用の複製は従来どおり行う。
+    bool read_parameters(std::istream& stream) {
         read_little_endian<BiasType>(stream, biases, OutputDimensions);
 #if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             weights[get_weight_index(i)] = read_little_endian<WeightType>(stream);
 #else
-                for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-                        weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
-                if constexpr (kHasClippedReLUPackedWeights) {
-                        constexpr IndexType kDwordCount = PaddedInputDimensions / 4;
-                        constexpr IndexType kPerm[kDwordCount] = {
-                                0, 4, 8, 12, 1, 5, 9, 13,
-                                2, 6, 10, 14, 3, 7, 11, 15};
-                        for (IndexType lane = 0; lane < kDwordCount; ++lane) {
-                                const IndexType src_lane = kPerm[lane];
-                                for (IndexType b = 0; b < 4; ++b) {
-                                        weights_clipped_relu_packed_[src_lane * 4 + b] =
-                                                weights[lane * 4 + b];
-                                }
-                        }
+        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
+            weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
+        if constexpr (kHasClippedReLUPackedWeights) {
+            constexpr IndexType kDwordCount = PaddedInputDimensions / 4;
+            constexpr IndexType kPerm[kDwordCount] = {
+              0, 4, 8, 12, 1, 5, 9, 13,
+              2, 6, 10, 14, 3, 7, 11, 15};
+            for (IndexType lane = 0; lane < kDwordCount; ++lane) {
+                const IndexType src_lane = kPerm[lane];
+                for (IndexType b = 0; b < 4; ++b) {
+                    weights_clipped_relu_packed_[src_lane * 4 + b] = weights[lane * 4 + b];
                 }
-#endif
-                return !stream.fail();
+            }
         }
+#endif
+        return !stream.fail();
+    }
 
-        // Write network parameters
-        // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
-        bool write_parameters(std::ostream& stream) const {
+    // Write network parameters
+    // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
+    bool write_parameters(std::ostream& stream) const {
         write_little_endian<BiasType>(stream, biases, OutputDimensions);
 #if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             write_little_endian<WeightType>(stream, weights[get_weight_index(i)]);
 #else
-                for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-                        write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
+        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
+            write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
 #endif
-                return !stream.fail();
-        }
+        return !stream.fail();
+    }
 
 #if STOCKFISH
-        usize get_content_hash() const {
-            usize h = 0;
-            hash_combine(h, get_raw_data_hash(biases));
-            hash_combine(h, get_raw_data_hash(weights));
-            hash_combine(h, get_hash_value(0));
-            return h;
-        }
+    usize get_content_hash() const {
+        usize h = 0;
+        hash_combine(h, get_raw_data_hash(biases));
+        hash_combine(h, get_raw_data_hash(weights));
+        hash_combine(h, get_hash_value(0));
+        return h;
+    }
 #endif
 
 #if STOCKFISH

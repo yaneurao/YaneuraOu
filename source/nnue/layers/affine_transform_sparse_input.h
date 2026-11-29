@@ -170,42 +170,42 @@ class AffineTransformSparseInput {
 #endif
     }
 
-        // Read network parameters
-        // パラメーターを読み込む。既存の重みの並び替えを維持する。
-        bool read_parameters(std::istream& stream) {
+    // Read network parameters
+    // パラメーターを読み込む。既存の重みの並び替えを維持する。
+    bool read_parameters(std::istream& stream) {
         read_little_endian<BiasType>(stream, biases, OutputDimensions);
 #if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             weights[get_weight_index(i)] = read_little_endian<WeightType>(stream);
 #else
-                for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-                        weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
+        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
+            weights[get_weight_index(IndexType(i))] = read_little_endian<WeightType>(stream);
 #endif
-                return !stream.fail();
-        }
+        return !stream.fail();
+    }
 
-        // Write network parameters
-        // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
-        bool write_parameters(std::ostream& stream) const {
+    // Write network parameters
+    // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
+    bool write_parameters(std::ostream& stream) const {
         write_little_endian<BiasType>(stream, biases, OutputDimensions);
 #if STOCKFISH
         for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
             write_little_endian<WeightType>(stream, weights[get_weight_index(i)]);
 #else
-                for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-                        write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
+        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
+            write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
 #endif
-                return !stream.fail();
-        }
+        return !stream.fail();
+    }
 
 #if STOCKFISH
-        usize get_content_hash() const {
-            usize h = 0;
-            hash_combine(h, get_raw_data_hash(biases));
-            hash_combine(h, get_raw_data_hash(weights));
-            hash_combine(h, get_hash_value(0));
-            return h;
-        }
+    usize get_content_hash() const {
+        usize h = 0;
+        hash_combine(h, get_raw_data_hash(biases));
+        hash_combine(h, get_raw_data_hash(weights));
+        hash_combine(h, get_hash_value(0));
+        return h;
+    }
 #endif
 
 #if !STOCKFISH
