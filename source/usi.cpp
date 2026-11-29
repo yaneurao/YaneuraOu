@@ -206,7 +206,7 @@ void USIEngine::loop()
     {
         // Wait for an input or an end-of-file (EOF) indication.
         // 入力またはファイル終端を待つ。
-        if (cli.argc <= 1 // diff:ignore
+        if (cli.argc == 1
             && !getline(std::cin, cmd))  // Wait for an input or an end-of-file (EOF) indication
             cmd = "quit";
     } while (!usi_cmdexec(cmd) && cli.argc <= 1); // diff:ignore
