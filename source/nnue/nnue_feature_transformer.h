@@ -144,21 +144,21 @@ class FeatureTransformer {
 
    public:
 #if !STOCKFISH
-	// Number of output dimensions for one side
-	// 片側分の出力の次元数
-	static constexpr IndexType HalfDimensions = kTransformedFeatureDimensions;
+    // Number of output dimensions for one side
+    // 片側分の出力の次元数
+    static constexpr IndexType HalfDimensions = kTransformedFeatureDimensions;
 #endif
 
-	// Output type
-	// 出力の型
-	using OutputType = TransformedFeatureType;
+    // Output type
+    // 出力の型
+    using OutputType = TransformedFeatureType;
 #if !STOCKFISH
-	using BiasType   = Eval::NNUE::BiasType;
-	using WeightType = Eval::NNUE::WeightType;
+    using BiasType   = Eval::NNUE::BiasType;
+    using WeightType = Eval::NNUE::WeightType;
 #endif
 
-	// Number of input/output dimensions
-	// 入出力の次元数
+    // Number of input/output dimensions
+    // 入出力の次元数
 #if STOCKFISH
     static constexpr IndexType ThreatInputDimensions = ThreatFeatureSet::Dimensions;
     static constexpr IndexType PairInputDimensions   = PairFeatureSet::Dimensions;
@@ -174,17 +174,17 @@ class FeatureTransformer {
     using WeightArray            = std::array<WeightType, HalfDimensions * PsqDimensions>;
     using ThreatAndPpWeightArray = std::array<ThreatWeightType, ThreatAndPpWeightSize>;
 #else
-	static constexpr IndexType InputDimensions  = RawFeatures::Dimensions;
+    static constexpr IndexType InputDimensions  = RawFeatures::Dimensions;
 #if defined(EVAL_SFNN)
-	static constexpr IndexType OutputDimensions = HalfDimensions;
+    static constexpr IndexType OutputDimensions = HalfDimensions;
 #else
-	static constexpr IndexType OutputDimensions = HalfDimensions * 2;
+    static constexpr IndexType OutputDimensions = HalfDimensions * 2;
 #endif
 #endif
 
-	// Size of forward propagation buffer
-	// 順伝播用バッファのサイズ
-	static constexpr usize BufferSize = OutputDimensions * sizeof(OutputType);
+    // Size of forward propagation buffer
+    // 順伝播用バッファのサイズ
+    static constexpr usize BufferSize = OutputDimensions * sizeof(OutputType);
 
 #if STOCKFISH
     // Store the order by which 128-bit blocks of a 1024-bit data must
@@ -244,9 +244,9 @@ class FeatureTransformer {
     }
 #endif
 
-	// Hash value embedded in the evaluation file
-	// 評価関数ファイルに埋め込むハッシュ値
-	static constexpr u32 get_hash_value() {
+    // Hash value embedded in the evaluation file
+    // 評価関数ファイルに埋め込むハッシュ値
+    static constexpr u32 get_hash_value() {
 #if STOCKFISH
         return combine_hash(
                  {ThreatFeatureSet::HashValue, PairFeatureSet::HashValue, PSQFeatureSet::HashValue})
@@ -259,7 +259,7 @@ class FeatureTransformer {
 		return RawFeatures::HashValue ^ OutputDimensions;
 #endif
 #endif
-	}
+    }
 
 #if STOCKFISH
     void permute_weights() {
@@ -306,9 +306,9 @@ class FeatureTransformer {
 	}
 #endif
 
-	// Read network parameters
-	// パラメータを読み込む
-	bool read_parameters(std::istream& stream) {
+    // Read network parameters
+    // パラメータを読み込む
+    bool read_parameters(std::istream& stream) {
 #if STOCKFISH
         read_little_endian(stream, biases.data(), HalfDimensions);
 
@@ -341,16 +341,16 @@ class FeatureTransformer {
 		read_little_endian(stream, weights, HalfDimensions * InputDimensions);
 #endif
 #endif
-		return !stream.fail();
-	}
+        return !stream.fail();
+    }
 
-	// Write network parameters
-	// パラメータを書き込む
+    // Write network parameters
+    // パラメータを書き込む
 #if !STOCKFISH
 	// SFNNの読み込みはLEB128形式と重みの変換を使うが、この書き出しはその逆変換に対応していない。
 	// そのため、SFNNのnn.binを再読込可能な形式で保存する用途には使えない。
 #endif
-	bool write_parameters(std::ostream& stream) const {
+    bool write_parameters(std::ostream& stream) const {
 #if STOCKFISH
         std::unique_ptr<FeatureTransformer> copy = std::make_unique<FeatureTransformer>(*this);
 
@@ -381,8 +381,8 @@ class FeatureTransformer {
 #endif
 		write_little_endian(stream, weights, HalfDimensions * InputDimensions);
 #endif
-		return !stream.fail();
-	}
+        return !stream.fail();
+    }
 
 #if STOCKFISH
     usize get_content_hash() const {
