@@ -629,7 +629,7 @@ namespace Eval {
 				diffp1 = _mm256_add_epi32(diffp1, _mm256_srli_si256(diffp1, 8));
 				// diffp1の上位128ビットと下位128ビットを足しあわせてdiffp1_128に代入する
 				__m128i diffp1_128 = _mm_add_epi32(_mm256_extracti128_si256(diffp1, 0), _mm256_extracti128_si256(diffp1, 1));
-				// diffp1_128の下位64ビットをdiff.p[1]にストアする
+				// diffp1_128の下位64ビットを配列に取り出し、diff.p[1]に加算する。
 				std::array<int32_t, 2> diffp1_sum;
 				_mm_storel_epi64(reinterpret_cast<__m128i*>(&diffp1_sum), diffp1_128);
 				diff.p[1] += diffp1_sum;
@@ -724,7 +724,7 @@ namespace Eval {
 				diffp0 = _mm256_add_epi32(diffp0, _mm256_srli_si256(diffp0, 8));
 				// diffp0の上位128ビットと下位128ビットを足しあわせてdiffp0_128に代入する
 				__m128i diffp0_128 = _mm_add_epi32(_mm256_extracti128_si256(diffp0, 0), _mm256_extracti128_si256(diffp0, 1));
-				// diffp0_128の下位64ビットをdiff.p[1]にストアする
+				// diffp0_128の下位64ビットを配列に取り出し、diff.p[0]に加算する。
 				std::array<int32_t, 2> diffp0_sum;
 				_mm_storel_epi64(reinterpret_cast<__m128i*>(&diffp0_sum), diffp0_128);
 				diff.p[0] += diffp0_sum;
