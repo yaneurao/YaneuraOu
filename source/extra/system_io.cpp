@@ -43,10 +43,7 @@ namespace SystemIO
 		// 空行をスキップするモードにする。
 		reader.SkipEmptyLine(true);
 
-		// 起動フォルダ相対でのpath
-		const auto path = CommandLine::get_binary_directory() / filename;
-
-		auto result = reader.Open(path);
+		auto result = reader.Open(filename);
 		if (!result.is_ok())
 			return result;
 
@@ -62,10 +59,7 @@ namespace SystemIO
 	{
 		TextWriter writer;
 
-		// 起動フォルダ相対でのpath
-		const auto path = CommandLine::get_binary_directory() / filename;
-
-		if (writer.Open(path).is_not_ok())
+		if (writer.Open(filename).is_not_ok())
 			return Tools::ResultCode::FileOpenError;
 
 		for(auto& line : lines)
