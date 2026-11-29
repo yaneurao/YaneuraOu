@@ -1814,7 +1814,7 @@ namespace Book
 
 
 	// 定跡部のUnitTest
-	void UnitTest(Test::UnitTester& tester, IEngine& engine)
+	void UnitTest(Test::UnitTester& tester, IEngine&)
 	{
 
 		// BookToolsのテスト
