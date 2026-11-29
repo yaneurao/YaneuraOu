@@ -1,5 +1,4 @@
 ﻿#include "mate.h"
-#include "../misc.h"
 
 #if defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
 
