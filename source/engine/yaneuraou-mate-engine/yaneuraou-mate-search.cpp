@@ -182,7 +182,7 @@ class YaneuraOuMateEngine: public Engine {
     }
 
     // USI拡張コマンド"user"が送られてくるとこの関数が呼び出される。実験に使う。
-    virtual void user(std::istringstream& is) override {
+    virtual void user(std::istringstream&) override {
         sync_cout << "UserEngine::user_cmd" << sync_endl;
     }
 
@@ -231,7 +231,7 @@ namespace Eval {
 		しかしYaneuraOuWorker::add_options()でエンジンオプションの
 		追加をしているので、空のEval::add_options()を用意しておく。
 */
-void add_options(OptionsMap& options, ThreadPool& threads) {}
+void add_options(OptionsMap&, ThreadPool&) {}
 
 } // namespace Eval
 } // namespace YaneuraOu
