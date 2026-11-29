@@ -209,9 +209,6 @@ enum Square : i8
 // 駒は駒落ちのときにSQ_NBに移動するので、値としてSQ_NBは許容する。
 constexpr bool is_ok(Square sq) { return SQ_ZERO <= sq && sq <= SQ_NB; }
 
-// sqが盤面の内側を指しているかを判定する。assert()などで使う用。玉は盤上にないときにSQ_NBを取るのでこの関数が必要。
-constexpr bool is_ok_plus1(Square sq) { return SQ_ZERO <= sq && sq < SQ_NB_PLUS1; }
-
 // 与えられたSquareに対応する筋を返すテーブル。file_of()で用いる。
 constexpr File SquareToFile[SQ_NB_PLUS1] =
 {
