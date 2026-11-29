@@ -1115,7 +1115,7 @@ inline Square Position::square(Color c) const {
     // やねうら王ではPt == KINGしか許容しない。
     static_assert(Pt == KING);
 
-    // 📝 やねうら王では、lsb()が重いのでこれを使わない実装を考える。
+    // 玉の位置は着手・局面設定時に保持しておき、lsb()を使わず取得する。
     return kingSquare[c];
 }
 #endif
