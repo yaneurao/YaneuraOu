@@ -16,8 +16,10 @@
 #include "types.h"
 #include "misc.h"
 
-#if !STOCKFISH && defined(_WIN64)
+#if !STOCKFISH
+#if defined(_WIN64)
 #include <mutex>
+#endif
 #endif
 
 #if defined(_WIN64)
@@ -356,12 +358,14 @@ inline void* mmap_huge_aligned(usize size, int flags, int fd = -1, off_t offset 
 
 #if defined(_WIN32)
 
-#if !STOCKFISH && defined(_WIN64)
+#if !STOCKFISH
+#if defined(_WIN64)
 // プロセストークンの権限変更は、呼び出し元のテンプレート型に関係なく直列化する。
 inline std::mutex& large_page_privilege_mutex() {
     static std::mutex mutex;
     return mutex;
 }
+#endif
 #endif
 
 template<typename FuncYesT, typename FuncNoT>

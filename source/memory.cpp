@@ -4,8 +4,10 @@
 #include <cstdlib>
 #include <iostream>  // std::cerr
 
-#if !STOCKFISH && defined(_WIN32)
+#if !STOCKFISH
+#if defined(_WIN32)
 #include <atomic>
+#endif
 #endif
 
 #if __has_include("features.h")
