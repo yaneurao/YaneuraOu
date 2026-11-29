@@ -18,8 +18,10 @@
 namespace YaneuraOu::Eval::NNUE {
 
 // Stockfishのnnz_helper.hと同じく、非ゼロ入力の列挙をAffine層から分離する。
-// 現行StockfishはFT変換中にNNZInfoへ記録するが、やねうら王は既存の変換後の走査と、
-// FT・Affine融合経路を維持する。このヘルパーは旧NNUEとSFNNで共用する。
+// 現行StockfishはFT変換中にNNZInfoへ非ゼロ位置を記録し、Affine層で再利用する。
+// やねうら王は変換後にfind_nnz()で走査する経路と、FT・Affine融合経路を使う。
+// NNZInfoへの統一にはFTとAffineの受け渡しも変更する必要がある。
+// このヘルパーは旧NNUEとSFNNで共用する。
 // 入力は各バイトが0～127の活性化値で、i32単位の比較でも非ゼロなら正になる。
 
 #if defined(USE_SSSE3) || USE_NEON >= 8
