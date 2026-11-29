@@ -116,7 +116,7 @@ DualMagicTables DualMagics;
 
 // sqの升から各方向への利き
 // 右上・右・右下のマスクはbyteswap_bb()済み。上下はこのテーブルに含めない。
-// 6方向しか使っていないの、ちょっともったいないので詰める。
+// 上下を除いた6方向だけを格納する。
 Bitboard QUGIY_STEP_EFFECT[Effect8::DIRECT_NB - 2][SQ_NB_PLUS1];
 
 
@@ -256,7 +256,7 @@ static void init_dual_magics() {
 static void init_sliding_attacks() {
     init_dual_magics();
 
-	// 4) Qugiyのアルゴリズムで用いる、sqの升から各方向への利きテーブルの初期化
+	// Qugiyのアルゴリズムで用いる、sqの升から各方向への利きテーブルを初期化する。
 	// DIRECT_UとDIRECT_Dを用いないので、これをskipする。
 	int dd = 0;
 	for (auto d = Effect8::DIRECT_ZERO; d < Effect8::DIRECT_NB ; d++)
