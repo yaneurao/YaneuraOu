@@ -506,18 +506,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 // memoryがalignされているかのassert
 #define ASSERT_ALIGNED(ptr, alignment) assert(reinterpret_cast<uintptr_t>(ptr) % alignment == 0)
 
-// --- alignment tools
-
-// 構造体などのアライメントを揃えるための宣言子
-
-#if defined(_MSC_VER)
-#define ALIGNED(X) __declspec(align(X))
-#elif defined(__GNUC__)
-#define ALIGNED(X) __attribute__ ((aligned(X)))
-#else
-#define ALIGNED(X)
-#endif
-
 // --- output for Japanese notation
 
 // PRETTY_JPが定義されているかどうかによって三項演算子などを使いたいので。
