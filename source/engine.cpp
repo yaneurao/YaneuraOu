@@ -441,7 +441,8 @@ void Engine::set_ponderhit(bool b) {
 // network related
 
 
-// 🚧 工事中 🚧
+// やねうら王探索部の評価関数読み込みはYaneuraOuEngine::isready()で行う。
+// 基底Engineのverify_network()とsave_network()は何もしない。
 
 
 // utility functions

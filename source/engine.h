@@ -218,7 +218,6 @@ public:
 	// やねうら王探索部では、isready()で評価関数を読み込む。
     virtual void verify_network() const {}
 
-	// TODO あとで考える。
 #if STOCKFISH
     // 評価関数の読み込み
     std::unique_ptr<Eval::NNUE::Network> get_default_network();
