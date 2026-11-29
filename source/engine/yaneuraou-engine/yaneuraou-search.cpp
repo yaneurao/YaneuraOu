@@ -5510,12 +5510,16 @@ Value Search::Worker::evaluate(const Position& pos) {
 Value Search::YaneuraOuWorker::evaluate(const Position& pos) {
 #endif
 
-#if STOCKFISH || defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if STOCKFISH
+    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+#else
+#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
 #elif defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
     return Eval::evaluate(pos, accumulatorStack);
 #else
 	return Eval::evaluate(pos);
+#endif
 #endif
 }
 

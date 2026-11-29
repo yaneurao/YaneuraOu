@@ -479,7 +479,6 @@ struct InfoIteration {
     usize currmovenumber;
 };
 
-#if STOCKFISH || defined(YANEURAOU_ENGINE)
 // 📌 Skill .. 手加減のための仕組み 📌
 //    やねうら王では実装しない。
 
@@ -536,6 +535,7 @@ struct Skill {
 
 #else
 
+#if defined(YANEURAOU_ENGINE)
 // 💡 やねうら王ではSkillLevelを実装しない。
 struct Skill {
     // dummy constructor
