@@ -437,7 +437,8 @@ usize ThreadPool::num_threads() const { return threads.size(); }
 // Wakes up main thread waiting in idle_loop() and returns immediately.
 // Main thread will wake up other threads and start the search.
 
-// idle_loop() で待機しているメインスレッドを起こし、すぐにリターンする。
+// 前回の探索終了を待ち、各Workerにルート局面などを設定して準備の完了を待つ。
+// その後メインスレッドを起こしてリターンし、探索自体の終了は待たない。
 // メインスレッドは他のスレッドを起こして探索を開始する。
 
 void ThreadPool::start_thinking(const OptionsMap&  options,
