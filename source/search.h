@@ -545,7 +545,7 @@ struct Skill {
     // 常にfalseを返す。つまり、手加減の無効化。
     bool enabled() { return false; }
     bool time_to_pick(Depth) const { return true; }
-    Move pick_best(const RootMoves&, usize multiPV) { return Move::none(); }
+    Move pick_best(const RootMoves&, usize) { return Move::none(); }
     Move best = Move::none();
 };
 
