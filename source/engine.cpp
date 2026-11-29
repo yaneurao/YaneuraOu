@@ -362,8 +362,10 @@ void Engine::set_on_start(std::function<void()>&& f) { updateContext.onStart = s
 void Engine::set_on_verify_network(std::function<void(std::string_view)>&& f) {
 #if STOCKFISH
     onVerifyNetwork = std::move(f);
+#else
+    // 将棋版のverify_network()は空実装のため、通知先を保存しない。
+    (void) f;
 #endif
-	// TODO : あとで
 }
 
 #if !STOCKFISH
