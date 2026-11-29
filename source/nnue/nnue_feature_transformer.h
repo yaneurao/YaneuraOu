@@ -2065,6 +2065,19 @@ class FeatureTransformer {
 	}
 
 
+#if STOCKFISH
+   public:
+    alignas(CacheLineSize) BiasesArray biases;
+    alignas(CacheLineSize) WeightArray weights;
+
+    // Threats and pawn-pair features are concatenated into one array to allow for a single index to address either.
+    // The first pawn-pair feature is at index ThreatFeatureSet::Dimensions.
+    // 利きと歩ペアの特徴量は同じ配列に連結し、単一のインデックスで参照する。
+    // 歩ペアの先頭はThreatFeatureSet::Dimensionsから始まる。
+    static_assert(PairFeatureSet::IndexBase == ThreatFeatureSet::Dimensions);
+
+    alignas(CacheLineSize) ThreatAndPpWeightArray threatAndPpWeights;
+#else
 	// parameter
 	// パラメータ
 	// Stockfishはstd::arrayだが、ここは既存のコード生成を保つため生配列を維持する。
@@ -2074,10 +2087,21 @@ class FeatureTransformer {
 	u32 sparse8_offsets_[InputDimensions + 1];
 	bool sparse8_enabled_ = false;
 #endif
+#endif
 
 };
 
 } // namespace YaneuraOu::Eval::NNUE
+
+#if STOCKFISH
+template<>
+struct std::hash<YaneuraOu::Eval::NNUE::FeatureTransformer> {
+    YaneuraOu::usize
+    operator()(const YaneuraOu::Eval::NNUE::FeatureTransformer& ft) const noexcept {
+        return ft.get_content_hash();
+    }
+};
+#endif
 
 #endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
