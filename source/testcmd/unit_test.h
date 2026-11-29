@@ -5,9 +5,12 @@
 #include <vector>
 #include <sstream>
 #include <functional>
-#include "../usi.h"
+#include "../usioption.h"
 
 namespace YaneuraOu {
+
+class IEngine;
+
 namespace Test {
 
 	// --------------------
