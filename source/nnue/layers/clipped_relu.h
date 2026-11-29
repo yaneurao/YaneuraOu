@@ -140,7 +140,11 @@ static inline void clipped_relu(const i32* input, u8* output) {
 #if defined(EVAL_SFNN)
 // Clipped ReLU
 // 入力次元を直接指定するSFNN用のレイヤー。既存のSIMD経路とパディングを維持する。
+#if STOCKFISH
+template<IndexType InDims, int WeightScaleBitsLocal = WeightScaleBits>
+#else
 template<IndexType InDims>
+#endif
 class ClippedReLU {
  public:
   // Input/output type
@@ -161,7 +165,13 @@ class ClippedReLU {
   // 評価関数ファイルに埋め込むハッシュ値
   static constexpr u32 get_hash_value(u32 prevHash) {
     u32 hashValue = 0x538D24C7u;
-        hashValue += prevHash;
+    hashValue += prevHash;
+#if STOCKFISH
+    // TODO: consider including WeightScaleBitsLocal in the hash value.
+    // For now omitted on purpose because not written by trainer (yet)
+    // WeightScaleBitsLocalをハッシュに含めることを検討する。
+    // 現時点では学習器が書き出していないため、意図的に含めていない。
+#endif
     return hashValue;
   }
 

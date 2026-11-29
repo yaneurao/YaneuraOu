@@ -23,7 +23,11 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 	// SqrClippedReLUレイヤー。
 	// StockfishはWeightScaleBitsLocalをテンプレート引数で指定できるが、
 	// やねうら王では共通のWeightScaleBitsを使う。
+#if STOCKFISH
+	template<IndexType InDims, int WeightScaleBitsLocal = WeightScaleBits>
+#else
 	template<IndexType InDims>
+#endif
 	class SqrClippedReLU {
 	public:
 		// Input/output type
@@ -45,6 +49,12 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 		static constexpr u32 get_hash_value(u32 prevHash) {
 			u32 hashValue = 0x538D24C7u;
 			hashValue += prevHash;
+#if STOCKFISH
+			// TODO: consider including WeightScaleBitsLocal in the hash value.
+			// For now omitted on purpose because not written by trainer (yet)
+			// WeightScaleBitsLocalをハッシュに含めることを検討する。
+			// 現時点では学習器が書き出していないため、意図的に含めていない。
+#endif
 			return hashValue;
 		}
 
