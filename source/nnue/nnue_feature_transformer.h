@@ -1364,6 +1364,7 @@ class FeatureTransformer {
         }
         bool rebuild = !entry.is_initialized();
 #if defined(USE_FINNY_RESET)
+        // 除去・追加する特徴量が合計40個以上なら、差分更新せず全計算する。
         rebuild = rebuild || removed.size() + added.size() >= 40;
 #endif
         Features::IndexList active;
