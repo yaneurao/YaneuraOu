@@ -61,6 +61,7 @@ class TimeManagement {
         return useNodesTime ? TimePoint(nodes()) : elapsed_time();
 #else
         // 📝 やねうら王ではNodesTimeを使わないのでelapsed()はそのままelapsed_time()に委譲しておく。
+        (void) nodes;
         return elapsed_time();
 #endif
     }
