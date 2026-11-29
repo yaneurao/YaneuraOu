@@ -9,6 +9,11 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <algorithm>
+#if STOCKFISH
+#include <array>
+#include <cstddef>
+#include <iterator>
+#endif
 #if !STOCKFISH
 #include <array>
 #endif
@@ -54,6 +59,50 @@
 
 
 namespace YaneuraOu::Eval::NNUE {
+
+#if STOCKFISH
+// Returns the inverse of a permutation
+// 順列の逆順列を返す。
+template<usize Len>
+constexpr std::array<usize, Len> invert_permutation(const std::array<usize, Len>& order) {
+    std::array<usize, Len> inverse{};
+    for (usize i = 0; i < order.size(); i++)
+        inverse[order[i]] = i;
+    return inverse;
+}
+
+// Divide a byte region of size TotalSize to chunks of size
+// BlockSize, and permute the blocks by a given order
+// バイト領域をBlockSize単位に分け、指定された順序でブロックを並べ替える。
+template<usize BlockSize, typename T, usize N, usize OrderSize>
+void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) {
+    constexpr usize TotalSize = N * sizeof(T);
+
+    static_assert(TotalSize % (BlockSize * OrderSize) == 0,
+                  "ChunkSize * OrderSize must perfectly divide TotalSize");
+
+    constexpr usize ProcessChunkSize = BlockSize * OrderSize;
+
+    std::array<std::byte, ProcessChunkSize> buffer{};
+
+    std::byte* const bytes = reinterpret_cast<std::byte*>(data.data());
+
+    for (usize i = 0; i < TotalSize; i += ProcessChunkSize)
+    {
+        std::byte* const values = &bytes[i];
+
+        for (usize j = 0; j < OrderSize; j++)
+        {
+            auto* const buffer_chunk = &buffer[j * BlockSize];
+            auto* const value_chunk  = &values[order[j] * BlockSize];
+
+            std::copy(value_chunk, value_chunk + BlockSize, buffer_chunk);
+        }
+
+        std::copy(std::begin(buffer), std::end(buffer), values);
+    }
+}
+#endif
 
 /*
  例) FT1536のときのkNumChunksの計算
