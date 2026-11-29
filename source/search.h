@@ -405,6 +405,10 @@ struct SharedState {
 #endif
 };
 
+#if STOCKFISH
+class Worker;
+#endif
+
 /*
 	📌  読み筋を表現する構造体  📌
 
