@@ -27,6 +27,28 @@ ENABLE_FULL_OPERATORS_ON(Eval::BonaPiece)
 
 namespace Eval {
 
+#if STOCKFISH
+// The default net name MUST follow the format nn-[SHA256 first 12 digits].nnue
+// for the build process (profile-build and fishtest) to work. Do not change the
+// name of the macro or the location where this macro is defined, as it is used
+// in the Makefile/Fishtest.
+// ビルドとfishtestのため、既定名はnn-[SHA256の先頭12桁].nnueの形式にする。
+// Makefileとfishtestが参照するため、マクロ名と定義位置を変更しない。
+#define EvalFileDefaultName "nn-684d0e60e71d.nnue"
+
+namespace NNUE {
+class Network;
+struct AccumulatorCaches;
+class AccumulatorStack;
+}
+
+std::string trace(Position& pos, const Eval::NNUE::Network& network);
+
+Value evaluate(const NNUE::Network&           network,
+               const Position&                pos,
+               Eval::NNUE::AccumulatorStack&  accumulators,
+               Eval::NNUE::AccumulatorCaches& caches);
+#else
 #if defined(EVAL_SFNN) || defined(EVAL_NNUE)
 // Shogi models use fixed filenames instead of Stockfish's hash-based default name.
 // Stockfishのハッシュ付きファイル名とは異なり、将棋用評価関数は固定名を使う。
@@ -47,6 +69,7 @@ class AccumulatorCaches;
 class AccumulatorStack;
 struct Dirties;
 }
+#endif
 #endif
 
 #if !defined(EVAL_SFNN) && !defined(EVAL_NNUE) && !defined(EVAL_KPPT) && !defined(EVAL_KPP_KKPT)
