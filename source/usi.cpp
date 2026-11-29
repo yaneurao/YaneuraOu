@@ -1543,7 +1543,7 @@ void USIEngine::isready() {
 
 	auto& options = engine.get_options();
 
-	// 🌈 カレントフォルダに"engine_options.txt"があれば
+	// 🌈 実行ファイルのディレクトリに"engine_options.txt"があれば
     //    それをオプションとしてOptions[]の値をオーバーライドする機能。
     options.read_engine_options("engine_options.txt");
 

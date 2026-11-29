@@ -173,8 +173,8 @@ class OptionsMap {
     // engine_option_profile.txtでBOOK_OPTIONS=V2が指定されているか。
     bool book_options_v2() const { return book_options_version == 2; }
 
-    // カレントフォルダにfilename(例えば"engine_options.txt")が
-    // あればそれをオプションとしてOptions[]の値をオーバーライドする機能。
+    // filename(例えば"engine_options.txt")があれば、Options[]の値を上書きする。
+    // 相対パスは実行ファイルのディレクトリを基準にする。
     // ここで設定した値は、そのあとfixedフラグが立ち、その後、
     // 通常の"setoption"では変更できない。
     void read_engine_options(const std::string& filename);

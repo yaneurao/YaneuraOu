@@ -393,8 +393,8 @@ void OptionsMap::read_engine_option_profile(const std::string& filename)
 	}
 }
 
-// カレントフォルダに"engine_options.txt"(これは引数で指定されている)が
-// あればそれをオプションとしてOptions[]の値をオーバーライドする機能。
+// 指定されたファイルがあれば、それをオプションとしてOptions[]の値を上書きする。
+// 相対パスは実行ファイルのディレクトリを基準にする。
 // ここで設定した値は、そのあとfixedフラグが立ち、その後、
 // 通常の"setoption"では変更できない。
 void OptionsMap::read_engine_options(const std::string& filename)
