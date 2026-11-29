@@ -202,7 +202,7 @@ class USIEngine {
     // 読み筋を出力するevent handler
     // 📝 Engine class(およびその派生class)から、読み筋を出力したいタイミングで
     //     updateContext経由で呼び出される。
-    // 🌈 on_update_info_string()はやねうら王独自拡張。
+    // 🌈 on_update_string()はやねうら王独自拡張。
 
     static void on_update_no_moves(const Engine::InfoShort& info);
 #if STOCKFISH
