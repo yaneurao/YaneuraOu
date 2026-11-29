@@ -303,6 +303,9 @@ class FeatureTransformer {
                 for (int i = 0; i < removedCount[c]; ++i) sub_weight_from_tile<Packed>(acc, removed[c][i], offset);
                 for (int i = 0; i < addedCount[c]; ++i) add_weight_to_tile<Packed>(acc, added[c][i], offset);
             });
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+            update_accumulator_rvv(source, destination, removed[c].data(), removedCount[c],
+                                   added[c].data(), addedCount[c]);
 #else
             std::copy_n(source, HalfDimensions, destination);
             for (int i = 0; i < removedCount[c]; ++i)
@@ -415,6 +418,9 @@ class FeatureTransformer {
                   for (auto index : removed) sub_weight_from_tile<Packed>(acc, index, offset);
                   for (auto index : added) add_weight_to_tile<Packed>(acc, index, offset);
               });
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+            update_accumulator_rvv(accumulator_of(ancestor).accumulation[c][0],
+              accumulator.accumulation[c][0], removed.begin(), removed.size(), added.begin(), added.size());
 #else
             auto* destination = accumulator.accumulation[c][0];
             std::copy_n(accumulator_of(ancestor).accumulation[c][0], HalfDimensions, destination);
@@ -462,6 +468,9 @@ class FeatureTransformer {
                     for (auto index : added[perspective]) sub_weight_from_tile<Packed>(acc, index, offset);
                     for (auto index : removed[perspective]) add_weight_to_tile<Packed>(acc, index, offset);
                 });
+#elif defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+                update_accumulator_rvv(source, target, added[perspective].begin(), added[perspective].size(),
+                                       removed[perspective].begin(), removed[perspective].size());
 #else
                 std::copy_n(source, HalfDimensions, target);
                 for (auto index : added[perspective])
@@ -1143,6 +1152,27 @@ class FeatureTransformer {
 	}
 #endif
 
+#if defined(USE_RVV) && defined(__riscv_v_intrinsic) && __riscv_v_intrinsic >= 12000
+	// Apply feature changes in FT order; 16-bit additions wrap as in the scalar path.
+	// FTの順に特徴量差分を反映する。16bit加算はスカラー版と同じく桁あふれを切り捨てる。
+	void update_accumulator_rvv(const BiasType* source, BiasType* destination,
+	                            const IndexType* removed, usize removedCount,
+	                            const IndexType* added, usize addedCount) const {
+		for (IndexType j = 0; j < HalfDimensions;) {
+			const usize vl = __riscv_vsetvl_e16m2(HalfDimensions - j);
+			vint16m2_t acc = __riscv_vle16_v_i16m2(source + j, vl);
+			for (usize n = 0; n < removedCount; ++n)
+				acc = __riscv_vsub_vv_i16m2(
+				  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * removed[n] + j, vl), vl);
+			for (usize n = 0; n < addedCount; ++n)
+				acc = __riscv_vadd_vv_i16m2(
+				  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * added[n] + j, vl), vl);
+			__riscv_vse16_v_i16m2(destination + j, acc, vl);
+			j += vl;
+		}
+	}
+#endif
+
 	template <bool Packed = false>
 	void refresh_accumulator_from_scratch(
 		BiasType* current, const Features::IndexList& active_indices, IndexType trigger_index) const {
@@ -1627,18 +1657,9 @@ class FeatureTransformer {
 					refresh_accumulator_from_scratch<Packed>(current, added_indices[perspective], i);
 				} else {
 					const auto* source = prev_accumulator.accumulation[perspective][i];
-					for (IndexType j = 0; j < HalfDimensions;) {
-						const usize vl = __riscv_vsetvl_e16m2(HalfDimensions - j);
-						vint16m2_t acc = __riscv_vle16_v_i16m2(source + j, vl);
-						for (const auto index : removed_indices[perspective])
-							acc = __riscv_vsub_vv_i16m2(
-							  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
-						for (const auto index : added_indices[perspective])
-							acc = __riscv_vadd_vv_i16m2(
-							  acc, __riscv_vle16_v_i16m2(weights + HalfDimensions * index + j, vl), vl);
-						__riscv_vse16_v_i16m2(current + j, acc, vl);
-						j += vl;
-					}
+					const auto& removed = removed_indices[perspective];
+					const auto& added = added_indices[perspective];
+					update_accumulator_rvv(source, current, removed.begin(), removed.size(), added.begin(), added.size());
 				}
 #else
 				if (reset[perspective]) {
