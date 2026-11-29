@@ -130,17 +130,18 @@
 // #define EVAL_KPP       // ！  Bonanza型 3駒関係、手番なし
 // #define EVAL_KPPT      // ○  Bonanza型 3駒関係、手番つき(Apery WCSC26相当)
 // #define EVAL_KPP_KKPT  // ○  KK手番あり + KKP手番あり + KPP手番なし(Ponanza WCSC26相当？)
+// #define EVAL_NNUE      // ○  従来NNUE
+// #define EVAL_SFNN      // ○  SFNN
 // #define EVAL_KPP_PPT   // ×  PP手番あり + KKP手番あり + KPP手番なし(実装、途中まで)※1
-// #define EVAL_KPPP_KKPT // △  KKP手番あり + KPP手番なし + KPPP(4駒関係)手番なし。→　※2,※3
-// #define EVAL_KPPPT     // △  KPPP(4駒関係)手番あり。→　実装したけどいまひとつだったので差分計算実装せず。※2,※3
+// #define EVAL_KPPP_KKPT // ！  KKP手番あり + KPP手番なし + KPPP(4駒関係)手番なし。→　※2,※3
+// #define EVAL_KPPPT     // ！  KPPP(4駒関係)手番あり。→　※2,※3
 // #define EVAL_PPET      // ×  技巧型 2駒+利き+手番(実装予定なし)
-// #define EVAL_KKPPT     // ○  KKPP型 4駒関係 手番あり。(55将棋、56将棋でも使えそう)※3
-// #define EVAL_KKPP_KKPT // ○  KKPP型 4駒関係 手番はKK,KKPTにのみあり。※3
+// #define EVAL_KKPPT     // ！  KKPP型 4駒関係 手番あり。※3
+// #define EVAL_KKPP_KKPT // ！  KKPP型 4駒関係 手番はKK,KKPTにのみあり。※3
 
 // ※1 : KPP_PPTは、差分計算が面倒で割に合わないことが判明したのでこれを使うぐらいならKPP_KKPTで十分だという結論。
-// ※2 : 実装したけどいまひとつだったので差分計算実装せず。そのため遅すぎて、実質使い物にならない。ソースコードの参考用。
-// ※3 : このシンボルの値として対象とする王の升の数を指定する。例えばEVAL_KPPPTを27とdefineすると玉が自陣(3*9升 = 27)に
-//       いるときのみがKPPPTの評価対象となる。(そこ以外に玉があるときは普通のKPPT)
+// ※2 : 旧実装では差分計算がなく遅かった。現在はサポートしていない。
+// ※3 : 旧実装では、シンボルの値に対象とする玉の升数を指定していた。現在はサポートしていない。
 // ※4 : MATERIAL_LEVELというシンボルで評価関数のタイプを選択できる。
 //       #define MATERIAL_LEVEL 1 なら、駒得のみの評価関数
 //       #define MATERIAL_LEVEL 2 なら…
@@ -359,9 +360,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	//#define USE_DEBUG_ASSERT
 
 	#define ENABLE_TEST_CMD
-
-	// 定跡生成絡み
-	#define ENABLE_MAKEBOOK_CMD
 
 	//#define LONG_EFFECT_LIBRARY
 
