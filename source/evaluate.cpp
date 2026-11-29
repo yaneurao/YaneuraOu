@@ -219,7 +219,7 @@ void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* piec
             continue;
         auto squares = _mm512_add_epi32(lanes, _mm512_set1_epi32(base));
         if (perspective == WHITE)
-            squares = _mm512_sub_epi32(_mm512_set1_epi32(80), squares);
+            squares = _mm512_sub_epi32(_mm512_set1_epi32(SQ_NB - 1), squares);
         const auto indices = _mm512_add_epi32(squares, _mm512_permutex2var_epi32(offset0, pcs, offset1));
         assert(size + _mm_popcnt_u32(mask) <= PIECE_NUMBER_KING);
         _mm512_mask_compressstoreu_epi32(pieces + size, mask, indices);
