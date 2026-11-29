@@ -4014,7 +4014,7 @@ bool Position::pos_is_ok() const
 		return false;
 
 	// 2) それぞれの駒の枚数は合っているか
-	for (Piece pt = PIECE_ZERO; pt < KING; ++pt)
+	for (PieceType pt = NO_PIECE_TYPE; pt < KING; ++pt)
 		if (ptc[pt] != ptc0[pt])
 			return false;
 
