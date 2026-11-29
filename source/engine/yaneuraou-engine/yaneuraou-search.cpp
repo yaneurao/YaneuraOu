@@ -6110,9 +6110,9 @@ void SearchManager::output_pv(Search::YaneuraOuWorker&   worker,
     const auto nodes     = threads.nodes_searched();
     auto&      rootMoves = worker.rootMoves;
     auto&      pos       = worker.rootPos;
-    usize     multiPV   = std::min(usize(worker.options["MultiPV"]), rootMoves.size());
+    usize      multiPV   = std::min(usize(worker.options["MultiPV"]), rootMoves.size());
 #if STOCKFISH
-    u64 tbHits = threads.tb_hits() + (worker.tbConfig.rootInTB ? rootMoves.size() : 0);
+    u64        tbHits    = threads.tb_hits() + (worker.tbConfig.rootInTB ? rootMoves.size() : 0);
 #endif
 
     for (usize i = 0; i < multiPV; ++i)
