@@ -16,8 +16,8 @@
 #include <cstring>
 #endif
 #include <fstream>
-#include <filesystem>
 #include <iostream>
+#include <filesystem>
 #if !STOCKFISH
 #include <limits>
 #include <memory>
