@@ -16,6 +16,8 @@
 
 #include "../../nnue/nnue_accumulator.h"
 
+#include <cstddef>
+#include <cstring>
 #include <iostream>
 
 #include "evaluate_kppt.h"
@@ -28,7 +30,6 @@
 #include "../../usi.h"
 #include "../../extra/bitop.h"
 
-using namespace std;
 
 
 // ============================================================
@@ -115,7 +116,7 @@ namespace Eval {
                            / path_from_utf8(std::string((*options_ptr)["EvalDir"]));
         auto read = [&](const char* filename, void* destination, u64 expectedSize) {
             const auto path = evalDir / path_from_utf8(filename);
-            const auto result = SystemIO::ReadFileToMemory(path, [&](size_t size) -> void* {
+            const auto result = SystemIO::ReadFileToMemory(path, [&](std::size_t size) -> void* {
                 if (u64(size) != expectedSize) {
                     sync_cout << "info string Error! : file size incorrect , file = "
                               << path.u8string() << " , actual size = " << size
@@ -186,7 +187,7 @@ namespace Eval {
 			for (BonaPiece p1 = BONA_PIECE_ZERO; p1 < fe_hand_end; ++p1)
 				for (BonaPiece p2 = BONA_PIECE_ZERO; p2 < fe_end; ++p2)
 				{
-					cout << p1 << "," << p2 << " = " << (int)kpp[SQ_88][p1][p2][1] << endl;
+					std::cout << p1 << "," << p2 << " = " << (int)kpp[SQ_88][p1][p2][1] << std::endl;
 				}
 #endif
 		}
@@ -205,9 +206,9 @@ namespace Eval {
 	{
 		u64 sum = 0;
 
-		auto add_sum = [&](u16*ptr, size_t t)
+		auto add_sum = [&](u16*ptr, std::size_t t)
 		{
-			for (size_t i = 0; i < t; ++i)
+			for (std::size_t i = 0; i < t; ++i)
 				sum += ptr[i];
 		};
 
@@ -295,8 +296,8 @@ namespace Eval {
 		// バッファを確保してコピー
 		BonaPiece list_fb[40];
 		BonaPiece list_fw[40];
-		memcpy(list_fb, pieces.pieces[BLACK], sizeof(BonaPiece) * 40);
-		memcpy(list_fw, pieces.pieces[WHITE], sizeof(BonaPiece) * 40);
+		std::memcpy(list_fb, pieces.pieces[BLACK], sizeof(BonaPiece) * 40);
+		std::memcpy(list_fw, pieces.pieces[WHITE], sizeof(BonaPiece) * 40);
 
 		// ユーザーは、この関数でBonaPiece番号の自由な組み換えを行なうものとする。
 		make_list_function(pos, list_fb, list_fw);
@@ -863,7 +864,7 @@ namespace Eval {
 	// 現在の局面の評価値の内訳を表示する。
 	void print_eval_stat(Position& pos)
 	{
-		cout << "--- EVAL STAT\n";
+		std::cout << "--- EVAL STAT\n";
 
 		Square sq_bk = pos.square<KING>(BLACK);
 		Square sq_wk = pos.square<KING>(WHITE);
@@ -882,7 +883,7 @@ namespace Eval {
 
 		// 38枚の駒を表示
 		for (i = 0; i < length ; ++i)
-			cout << int(list_fb[i]) << " = " << list_fb[i] << " , " << int(list_fw[i]) << " =  " << list_fw[i] << endl;
+			std::cout << int(list_fb[i]) << " = " << list_fb[i] << " , " << int(list_fw[i]) << " =  " << list_fw[i] << std::endl;
 
 		// 評価値の合計
 		EvalSum sum;
@@ -896,7 +897,7 @@ namespace Eval {
 
 		// KK
 		sum.p[2] = kk[sq_bk][sq_wk];
-		cout << "KKC : " << sq_bk << " " << sq_wk << " = " << kk[sq_bk][sq_wk][0] << " + " << kk[sq_bk][sq_wk][1] << endl;
+		std::cout << "KKC : " << sq_bk << " " << sq_wk << " = " << kk[sq_bk][sq_wk][0] << " + " << kk[sq_bk][sq_wk][1] << std::endl;
 
 		for (i = 0; i < length ; ++i)
 		{
@@ -919,8 +920,8 @@ namespace Eval {
 				tmp = _mm_cvtepi16_epi32(tmp);
 				sum.m[0] = _mm_add_epi32(sum.m[0], tmp);
 
-				cout << "BKPP : " << sq_bk << " " << k0 << " " << l0 << " = " << pkppb[l0][0] << " + " << pkppb[l0][1] << endl;
-				cout << "WKPP : " << sq_wk << " " << k1 << " " << l1 << " = " << pkppw[l1][0] << " + " << pkppw[l1][1] << endl;
+				std::cout << "BKPP : " << sq_bk << " " << k0 << " " << l0 << " = " << pkppb[l0][0] << " + " << pkppb[l0][1] << std::endl;
+				std::cout << "WKPP : " << sq_wk << " " << k1 << " " << l1 << " = " << pkppw[l1][0] << " + " << pkppw[l1][1] << std::endl;
 
 #else
 				sum.p[0] += pkppb[l0];
@@ -929,13 +930,13 @@ namespace Eval {
 			}
 			sum.p[2] += kkp[sq_bk][sq_wk][k0];
 
-			cout << "KKP : " << sq_bk << " " << sq_wk << " " << k0 << " = " << kkp[sq_bk][sq_wk][k0][0] << " + " << kkp[sq_bk][sq_wk][k0][1] << endl;
+			std::cout << "KKP : " << sq_bk << " " << sq_wk << " " << k0 << " = " << kkp[sq_bk][sq_wk][k0][0] << " + " << kkp[sq_bk][sq_wk][k0][1] << std::endl;
 
 		}
 
-		cout << "Material = " << pos.material_value() << endl;
-		cout << sum;
-		cout << "---" << endl;
+		std::cout << "Material = " << pos.material_value() << std::endl;
+		std::cout << sum;
+		std::cout << "---" << std::endl;
 
 		// KKのKの値を出力する実験的コード
 //		kk_stat();
