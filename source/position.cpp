@@ -473,8 +473,7 @@ void Position::set_state() const {
     st->pawnKey                                   = Zobrist::zero;
 
 #endif
-    // 歩以外の駒の価値。やねうら王では使っていない。
-    // st->nonPawnMaterial[WHITE] = st->nonPawnMaterial[BLACK] = VALUE_ZERO;
+    // 歩以外の駒の価値（nonPawnMaterial）は将棋版では使わない。
 
     // この局面で自玉に王手している敵駒
     st->checkersBB = attackers_to(square<KING>(sideToMove)) & pieces(~sideToMove);
