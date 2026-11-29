@@ -3517,7 +3517,11 @@ SYSV_ABI Value Search::YaneuraOuWorker::search(
         && ss->ply >= nmpMinPly
         // Limit dynamic NMP reductions in deeply negative windows.
         // 深い負の探索窓では、評価差に応じたNMPの過大な削減を避ける。閾値は将棋用に調整する。
+#if STOCKFISH
+        && beta >= -2028
+#else
         && beta >= -2000
+#endif
     )
     {
 #if STOCKFISH
