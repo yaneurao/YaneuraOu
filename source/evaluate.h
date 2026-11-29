@@ -326,8 +326,8 @@ struct Dirties;
     // 着手が変える盤面・手駒だけを記録する。特徴量番号への変換は評価側で行う。
     // handSlotは、打つ手駒または捕獲で追加する手駒の0始まりの位置。
     struct DirtyPiece {
-        Piece pc = NO_PIECE;
-        Piece after = NO_PIECE;
+        Piece pc = NO_PIECE;     // 移動前の駒。駒打ちの場合は打つ駒。
+        Piece after = NO_PIECE;  // 移動後の駒。成る手では成りを反映する。
         Piece captured = NO_PIECE;
         Square from = SQ_NONE;
         Square to = SQ_NONE;
