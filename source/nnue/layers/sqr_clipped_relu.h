@@ -94,8 +94,8 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 		}
 
 		// SqrClippedReLUとClippedReLUをまとめて計算する。
-		// SFNNの後段入力は [sqr(input[0..n-2]), clip(input[0..n-2])] という連結なので、
-		// 1回の入力変換から両方の出力を作る。
+		// 入力の先頭InputDimensions要素について、sqrとclipの両方の出力を作る。
+		// SFNNでは、これらを順に連結して後段への入力にする。
 		// Stockfishの現行実装とは出力配置が異なるため、連結配置と重なりを許す書き込み順を維持する。
 		void propagate_pair(const InputType* input, OutputType* sqrOut, OutputType* clipOut) const {
 			static_assert(WeightScaleBits == 6);
