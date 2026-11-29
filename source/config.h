@@ -60,11 +60,12 @@
 //                  VNNI命令を使うには別途USE_VNNIとコンパイラーの対応設定が必要。
 // USE_AVX512     : AVX-512(サーバー向けSkylake以降)でサポートされた命令を使うか。
 // USE_AVX2       : AVX2(Haswell以降)でサポートされた命令を使うか。
-// USE_SSE42      : SSE4.2でサポートされた命令を使うか。popcnt命令など。
+// USE_SSE42      : SSE4.2でサポートされた命令を使うか。
 // USE_SSE41      : SSE4.1でサポートされた命令を使うか。_mm_testz_si128など。
 // USE_SSE2       : SSE2  でサポートされた命令を使うか。
 // NO_SSE         : SSEは使用しない。
 // (Windowsの64bit環境だと自動的にSSE2は使えるはず)
+// POPCNTはSSE4.2とは別のCPU機能なので、コンパイラーのターゲット設定でも確認すること。
 // noSSE ⊂ SSE2 ⊂ SSE4.1 ⊂ SSE4.2 ⊂ AVX2 ⊂  AVX-512
 
 // Visual Studioのプロジェクト設定で「構成のプロパティ」→「C / C++」→「コード生成」→「拡張命令セットを有効にする」
@@ -295,6 +296,7 @@
 
 // NNUE評価関数の実行ファイルへの埋め込み(incbinを用いる)
 // ⚠ ビルドするときにsourceフォルダ直下に"nn.bin"を配置すること。
+// ENABLE_SFNN_16BIT_WEIGHTを指定する場合は、代わりに"nn16.bin"を配置する。
 // #define NNUE_EMBEDDING
 
 // このシンボルはStockfishの元のコードを示すのに用いる。
