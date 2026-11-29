@@ -182,8 +182,10 @@ std::optional<std::string> read_file_to_string(const std::string& path);
 //  統計情報
 // --------------------
 
-// bがtrueであった回数 / dbg_hit_on()が呼び出された回数を調べる。
-// slotを指定すると、複数の統計を独立して記録できる。戻り値は観測した値。
+// slotごとに独立して統計を記録する。
+// dbg_hit_on()はcondがtrueだった回数と呼び出し回数を記録し、condを返す。
+// 平均・標準偏差・最大最小の記録関数は、観測したvalueをそのまま返す。
+// dbg_correl_of()は2つの値を記録するが、戻り値はない。
 bool dbg_hit_on(bool cond, int slot = 0);
 i64  dbg_mean_of(i64 value, int slot = 0);
 i64  dbg_stdev_of(i64 value, int slot = 0);
