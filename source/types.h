@@ -499,7 +499,7 @@ constexpr Value VALUE_DRAW     = 0;
 // 無効な値
 constexpr Value VALUE_NONE     = 32002;
 
-// Valueの取りうる最大値(最小値はこの符号を反転させた値)
+// 探索窓に使う正の無限大。無効値を示すVALUE_NONEはこれより大きい。
 constexpr Value VALUE_INFINITE = 32001;
 
 // 0手詰めのスコア(rootで詰んでいるときのscore)
@@ -540,7 +540,7 @@ constexpr bool is_win(Value value) {
 	return value >= VALUE_TB_WIN_IN_MAX_PLY;
 }
 
-// Valueが詰まされ確定のスコアより低いならtrue。
+// Valueが詰まされ確定の閾値以下ならtrue。
 constexpr bool is_loss(Value value) {
 	assert(is_valid(value));
 	return value <= VALUE_TB_LOSS_IN_MAX_PLY;
