@@ -2195,8 +2195,8 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 
     StateInfo* previousSt = st;
 #if STOCKFISH
-    stateIdx = (stateIdx + 1) & (MAX_HIST - 1);
-    st       = &stateInfos[stateIdx];
+    stateIdx              = (stateIdx + 1) & (MAX_HIST - 1);
+    st                    = &stateInfos[stateIdx];
     std::memcpy(st, previousSt, offsetof(StateInfo, key));
 
     Key k = previousSt->key ^ Zobrist::side;
@@ -3046,8 +3046,8 @@ void Position::do_null_move(const T& tt) {
 
     StateInfo* previousSt = st;
 #if STOCKFISH
-    stateIdx = (stateIdx + 1) & (MAX_HIST - 1);
-    st       = &stateInfos[stateIdx];
+    stateIdx              = (stateIdx + 1) & (MAX_HIST - 1);
+    st                    = &stateInfos[stateIdx];
     // Remaining fields are recomputed, invalidated or overwritten below.
     // 残りのフィールドは、後で再計算、無効化、または上書きする。
     std::memcpy(st, previousSt, offsetof(StateInfo, blockersForKing));
@@ -3861,6 +3861,7 @@ std::optional<PositionSetError> Position::flip() {
     std::stringstream ss(fen());
 
     for (Rank r = RANK_8;; --r)  // Piece placement
+    // 駒の配置を段ごとに逆順にする。
     {
         std::getline(ss, token, r > RANK_1 ? '/' : ' ');
         f.insert(0, token + (f.empty() ? " " : "/"));
@@ -3871,17 +3872,21 @@ std::optional<PositionSetError> Position::flip() {
 
     ss >> token;                        // Active color
     f += (token == "w" ? "B " : "W ");  // Will be lowercased later
+    // 手番を反転する。後で小文字に変換する。
 
     ss >> token;  // Castling availability
+    // キャスリング権。
     f += token + " ";
 
     std::transform(f.begin(), f.end(), f.begin(),
-                   [](unsigned char c) { return char(std::islower(c) ? std::toupper(c) : std::tolower(c)); });
+                   [](unsigned char c) { return char(islower(c) ? toupper(c) : tolower(c)); });
 
     ss >> token;  // En passant square
+    // アンパッサンの升。
     f += (token == "-" ? token : token.replace(1, 1, token[1] == '3' ? "6" : "3"));
 
     std::getline(ss, token);  // Half and full moves
+    // ハーフムーブ数とフルムーブ数。
     f += token;
 
     return set(f, is_chess960());
