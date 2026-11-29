@@ -89,6 +89,9 @@ TARGET_CPU = AVX2
 #TARGET_CPU = WASM
 # --- RISC-V (64bit, vector extension)
 #TARGET_CPU = RISCV64_RVV
+# --- LoongArch (64bit, LSX / LASX)
+#TARGET_CPU = LOONGARCH64_LSX
+#TARGET_CPU = LOONGARCH64_LASX
 # -- macOS for Intel
 #TARGET_CPU = APPLEAVX2
 #TARGET_CPU = APPLESSE42
@@ -634,6 +637,12 @@ else ifeq ($(TARGET_CPU),ARMV8_DOTPROD)
 else ifeq ($(TARGET_CPU),RISCV64_RVV)
 	# RISC-V 64bit + RVV 1.0。対応するRISC-V向けコンパイラーを指定する。
 	CPPFLAGS += -DIS_64BIT -DNO_SSE -DUSE_RVV=1 -march=rv64gcv
+else ifeq ($(TARGET_CPU),LOONGARCH64_LSX)
+	# LoongArch 64bit + LSX。LSX対応のLoongArch向けコンパイラーを指定する。
+	CPPFLAGS += -DIS_64BIT -DNO_SSE -DUSE_LSX=1 -mlsx
+else ifeq ($(TARGET_CPU),LOONGARCH64_LASX)
+	# LoongArch 64bit + LASX。LASX対応のLoongArch向けコンパイラーを指定する。
+	CPPFLAGS += -DIS_64BIT -DNO_SSE -DUSE_LASX=1 -mlasx
 else ifeq ($(TARGET_CPU),APPLEAVX2)
 	CPPFLAGS += -DIS_64BIT -DUSE_AVX2 -DUSE_BMI2 -target x86_64-apple-macos11 -mbmi -mbmi2 -mavx2 -mpopcnt
 else ifeq ($(TARGET_CPU),APPLESSE42)
