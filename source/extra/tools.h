@@ -70,6 +70,7 @@ namespace Tools {
 	class ProgressBar
 	{
 	public:
+		// 既定コンストラクタを使う場合、check()の前にreset()で件数を設定する。
 		ProgressBar(){}
 
 		// size_ : 全件でいくらあるかを設定する。
@@ -181,7 +182,7 @@ namespace StringExtension
 	// Windowsだと_stricmp() , Linuxだとstrcasecmp()を使うのだが、
 	// 後者がどうも動作が怪しい。自前実装しておいたほうが無難。
 	// stricmpは、string case insensitive compareの略？
-	// s1==s2のとき0(false)を返す。
+	// 等しいときfalse、異なるときtrueを返す。大小関係は返さない。
 	bool stricmp(const std::string& s1, const std::string& s2);
 
 	// 行の末尾の"\r","\n",スペース、"\t"を除去した文字列を返す。

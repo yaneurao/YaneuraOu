@@ -272,7 +272,7 @@ namespace StringExtension
 {
 	// 大文字・小文字を無視して文字列の比較を行う。
 	// string-case insensitive-compareの略？
-	// s1==s2のとき0(false)を返す。
+	// 等しいときfalse、異なるときtrueを返す。大小関係は返さない。
 	bool stricmp(const std::string& s1, const std::string& s2)
 	{
 		// Windowsだと_stricmp() , Linuxだとstrcasecmp()を使うのだが、
