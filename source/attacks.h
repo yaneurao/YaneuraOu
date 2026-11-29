@@ -30,10 +30,6 @@ void init();
 // Initialize attack tables after Bitboards::init().
 // 利きテーブルを初期化するinit()は、Bitboards::init()のあとに呼ぶ。
 // StockfishにはBitboards::init()がないが、将棋版では先に基本表の初期化が必要。
-#if defined(ENABLE_TEST_CMD)
-void test_sliding_attacks(Test::UnitTester& tester);
-#endif
-
 #endif
 
 #if STOCKFISH

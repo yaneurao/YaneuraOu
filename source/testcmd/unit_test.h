@@ -101,6 +101,13 @@ namespace Test {
 	void UnitTest(std::istringstream& is, IEngine& engine);
 
 } // namespace Test
+
+#if defined(ENABLE_TEST_CMD)
+namespace Attacks {
+void test_sliding_attacks(Test::UnitTester& tester);
+}
+#endif
+
 } // namespace YaneuraOu
 
 #endif // UNIT_TEST_H_INCLUDED
