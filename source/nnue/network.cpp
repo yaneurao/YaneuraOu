@@ -402,7 +402,35 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 #endif
     }
 
-    // ヘッダを読み込む
+    // Read network header
+    // ネットワークのヘッダーを読み込む。
+#if STOCKFISH
+bool Network::read_header(std::istream& stream, u32* hashValue, std::string* desc) const {
+    u32 version, size;
+
+    version    = read_little_endian<u32>(stream);
+    *hashValue = read_little_endian<u32>(stream);
+    size       = read_little_endian<u32>(stream);
+    if (!stream || version != Version)
+        return false;
+
+    constexpr u32 Chunk = 4096;
+    char          buf[Chunk];
+
+    desc->clear();
+    for (u32 remaining = size; remaining > 0;)
+    {
+        const u32 want = std::min(remaining, Chunk);
+        stream.read(buf, want);
+        const u32 got = u32(stream.gcount());
+        desc->append(buf, got);
+        if (got != want)
+            return false;
+        remaining -= want;
+    }
+    return !stream.fail();
+}
+#else
     Tools::Result read_header(std::istream& stream,
         u32* hashValue, std::string* architecture) {
         u32 version = 0, size = 0;
@@ -419,11 +447,25 @@ bool write_parameters(std::ostream& stream, const T& reference) {
         stream.read(&(*architecture)[0], size);
 		return !stream.fail() ? Tools::ResultCode::Ok : Tools::ResultCode::FileReadError;
     }
+#endif
 
+#if !STOCKFISH
 namespace {
 
     // Header writing is internal; the public interface writes complete parameters.
     // ヘッダー単独の書き込みは内部処理とし、外部にはパラメーター全体の書き込みを公開する。
+#endif
+// Write network header
+// ネットワークのヘッダーを書き込む。
+#if STOCKFISH
+bool Network::write_header(std::ostream& stream, u32 hashValue, const std::string& desc) const {
+    write_little_endian<u32>(stream, Version);
+    write_little_endian<u32>(stream, hashValue);
+    write_little_endian<u32>(stream, u32(desc.size()));
+    stream.write(&desc[0], desc.size());
+    return !stream.fail();
+}
+#else
     bool write_header(std::ostream& stream,
         u32 hashValue, const std::string& architecture) {
         write_little_endian(stream, Version);
@@ -435,6 +477,7 @@ namespace {
     }
 
 } // namespace
+#endif
 
     // 評価関数パラメータを読み込む
     Tools::Result read_parameters(
