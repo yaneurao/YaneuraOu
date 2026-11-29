@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iosfwd>
+#include <iostream>
 
 #include "../../config.h"
 
