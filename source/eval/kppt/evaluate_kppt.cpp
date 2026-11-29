@@ -434,8 +434,8 @@ namespace Eval {
 		__m256i sum0 = zero;
 		__m256i sum1 = zero;
 
-		// list0[38],list0[39],list1[38],list1[39]が0であることを期待したコード
-		ASSERT_LV3(list0[38] == 0);
+		// AVX2で末尾まで読み込むため、両リストの玉の枠は0であることを期待する。
+		ASSERT_LV3(list0[PIECE_NUMBER_BKING] == 0);
 
 		for (int i = 0; i < length ; i += 8)
 		{
@@ -748,10 +748,10 @@ namespace Eval {
 			const int listIndex = dp.slots[0];
 
 			// do_a_pc()の最適化の関係で使わない玉の情報を吹き飛ばし、0にする
-			list0[38] = static_cast<BonaPiece>(0);
-			list0[39] = static_cast<BonaPiece>(0);
-			list1[38] = static_cast<BonaPiece>(0);
-			list1[39] = static_cast<BonaPiece>(0);
+			list0[PIECE_NUMBER_BKING] = static_cast<BonaPiece>(0);
+			list0[PIECE_NUMBER_WKING] = static_cast<BonaPiece>(0);
+			list1[PIECE_NUMBER_BKING] = static_cast<BonaPiece>(0);
+			list1[PIECE_NUMBER_WKING] = static_cast<BonaPiece>(0);
 
 			auto diff = do_a_pc(pos, dp.changed_piece[0].new_piece, pieces);
 			if (moved_piece_num == 1) {
