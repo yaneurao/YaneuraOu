@@ -5,6 +5,159 @@
 #define NNUE_ARCHITECTURE_H_INCLUDED
 
 #include <cstdint>
+#if STOCKFISH
+#include <iosfwd>
+
+#include "features/k32h3.h"
+#include "features/full_threats.h"
+#include "features/pp_3wide.h"
+#include "layers/affine_transform.h"
+#include "layers/affine_transform_sparse_input.h"
+#include "layers/clipped_relu.h"
+#include "layers/sqr_clipped_relu.h"
+#include "nnue_common.h"
+#include "nnz_helper.h"
+
+namespace YaneuraOu::Eval::NNUE {
+
+// Input features used in evaluation function
+// 評価関数で使用する入力特徴量。
+using ThreatFeatureSet = Features::FullThreats;
+using PairFeatureSet   = Features::PP_3Wide;
+using PSQFeatureSet    = Features::K32H3;
+
+// Number of input feature dimensions after conversion
+// 変換後の入力特徴量の次元数。
+constexpr IndexType L1 = 1024;
+constexpr int       L2 = 32;
+constexpr int       L3 = 32;
+
+constexpr IndexType RawLayerStacks = 192;
+constexpr IndexType LayerStacks    = RawLayerStacks;
+
+struct NetworkArchitecture {
+    static constexpr IndexType TransformedFeatureDimensions = L1;
+    static constexpr int       FC_0_OUTPUTS                 = L2;
+    static constexpr int       FC_1_OUTPUTS                 = L3;
+
+    Layers::AffineTransformSparseInput<TransformedFeatureDimensions, FC_0_OUTPUTS> fc_0;
+    Layers::SqrClippedReLU<FC_0_OUTPUTS, WeightScaleBits + 1>                      ac_sqr_0;
+    Layers::ClippedReLU<FC_0_OUTPUTS, WeightScaleBits + 1>                         ac_0;
+    Layers::AffineTransform<FC_0_OUTPUTS * 2, FC_1_OUTPUTS>                        fc_1;
+    Layers::SqrClippedReLU<FC_1_OUTPUTS, WeightScaleBits>                          ac_sqr_1;
+    Layers::ClippedReLU<FC_1_OUTPUTS, WeightScaleBits>                             ac_1;
+    Layers::AffineTransform<FC_0_OUTPUTS * 2 + FC_1_OUTPUTS * 2, 1>                fc_2;
+
+    // Hash value embedded in the evaluation file
+    // 評価関数ファイルに埋め込むハッシュ値。
+    static constexpr u32 get_hash_value() {
+        // input slice hash
+        // 入力スライスのハッシュ。
+        u32 hashValue = 0xEC42E90Du;
+        hashValue ^= TransformedFeatureDimensions * 2;
+
+        hashValue = decltype(fc_0)::get_hash_value(hashValue);
+        // TODO: consider including hash value of ac_sqr_0 in the overall hash value.
+        // For now omitted on purpose because hash value is not written by trainer (yet)
+        // 学習器がまだ出力しないため、ac_sqr_0のハッシュは意図的に省いている。
+        hashValue = decltype(ac_0)::get_hash_value(hashValue);
+        hashValue = decltype(fc_1)::get_hash_value(hashValue);
+        hashValue = decltype(ac_1)::get_hash_value(hashValue);
+        hashValue = decltype(fc_2)::get_hash_value(hashValue);
+
+        return hashValue;
+    }
+
+    // Read network parameters
+    // ネットワークのパラメーターを読み込む。
+    bool read_parameters(std::istream& stream) {
+        return fc_0.read_parameters(stream) && ac_0.read_parameters(stream)
+            && fc_1.read_parameters(stream) && ac_1.read_parameters(stream)
+            && fc_2.read_parameters(stream);
+    }
+
+    // Write network parameters
+    // ネットワークのパラメーターを書き込む。
+    bool write_parameters(std::ostream& stream) const {
+        return fc_0.write_parameters(stream) && ac_0.write_parameters(stream)
+            && fc_1.write_parameters(stream) && ac_1.write_parameters(stream)
+            && fc_2.write_parameters(stream);
+    }
+
+    i32 propagate(const TransformedFeatureType* transformedFeatures,
+                  const NNZInfo<L1>&            nnzInfo) const {
+        struct alignas(CacheLineSize) Buffer {
+            alignas(CacheLineSize) typename decltype(fc_0)::OutputBuffer fc_0_out;
+            alignas(CacheLineSize) typename decltype(ac_sqr_0)::OutputType
+              concat_buffer[ceil_to_multiple<IndexType>(FC_0_OUTPUTS * 2 + FC_1_OUTPUTS * 2, 32)];
+            alignas(CacheLineSize) typename decltype(fc_1)::OutputBuffer fc_1_out;
+            alignas(CacheLineSize) typename decltype(fc_2)::OutputBuffer fc_2_out;
+        };
+
+        Buffer buffer;
+
+        fc_0.propagate(transformedFeatures, buffer.fc_0_out, nnzInfo);
+#if defined(USE_PAIR_ACTIVATIONS)
+        ac_sqr_0.propagate_pair(buffer.fc_0_out, buffer.concat_buffer,
+                                buffer.concat_buffer + FC_0_OUTPUTS);
+#else
+        ac_sqr_0.propagate(buffer.fc_0_out, buffer.concat_buffer);
+        ac_0.propagate(buffer.fc_0_out, buffer.concat_buffer + FC_0_OUTPUTS);
+#endif
+
+        fc_1.propagate(buffer.concat_buffer, buffer.fc_1_out);
+#if defined(USE_PAIR_ACTIVATIONS)
+        ac_sqr_1.propagate_pair(buffer.fc_1_out, buffer.concat_buffer + FC_0_OUTPUTS * 2,
+                                buffer.concat_buffer + FC_0_OUTPUTS * 2 + FC_1_OUTPUTS);
+#else
+        ac_sqr_1.propagate(buffer.fc_1_out, buffer.concat_buffer + FC_0_OUTPUTS * 2);
+        ac_1.propagate(buffer.fc_1_out, buffer.concat_buffer + FC_0_OUTPUTS * 2 + FC_1_OUTPUTS);
+#endif
+
+        fc_2.propagate(buffer.concat_buffer, buffer.fc_2_out);
+
+        static_assert(FC_0_OUTPUTS >= 2);
+        i32 fwdOut = buffer.fc_2_out[0];
+        i32 skip_0 = buffer.fc_0_out[FC_0_OUTPUTS - 2] - buffer.fc_0_out[FC_0_OUTPUTS - 1];
+        fwdOut += skip_0;
+
+        // fwdOut is such that 1.0 is equal to HiddenOneVal*(1<<WeightScaleBits)*2 in
+        // quantized form, but we want 1.0 to be equal to 600*OutputScale
+        // to make overflow impossible we cast to int64_t
+        // 量子化された出力を目標スケールへ変換する。オーバーフロー防止のためint64_tに変換する。
+        constexpr i64 multiplier = 600 * OutputScale;
+        constexpr i64 denominator =
+          static_cast<i64>(HiddenOneVal) * static_cast<i64>(1U << WeightScaleBits) * 2;
+
+        i32 outputValue = static_cast<i32>((static_cast<i64>(fwdOut) * multiplier) / denominator);
+        return outputValue;
+    }
+
+    usize get_content_hash() const {
+        usize h = 0;
+        hash_combine(h, fc_0.get_content_hash());
+        hash_combine(h, ac_sqr_0.get_content_hash());
+        hash_combine(h, ac_0.get_content_hash());
+        hash_combine(h, fc_1.get_content_hash());
+        // hash_combine(h, ac_sqr_1.get_content_hash()); TODO
+        hash_combine(h, ac_1.get_content_hash());
+        hash_combine(h, fc_2.get_content_hash());
+        hash_combine(h, get_hash_value());
+        return h;
+    }
+};
+
+}  // namespace YaneuraOu::Eval::NNUE
+
+template<>
+struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
+    Stockfish::usize
+    operator()(const YaneuraOu::Eval::NNUE::NetworkArchitecture& arch) const noexcept {
+        return arch.get_content_hash();
+    }
+};
+
+#else
 #if !STOCKFISH
 #include <type_traits>
 #endif
@@ -183,5 +336,7 @@ inline constexpr bool kUseHalfKPE9 = std::is_same_v<
 } // namespace YaneuraOu::Eval::NNUE
 
 #endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+
+#endif // STOCKFISH
 
 #endif // #ifndef NNUE_ARCHITECTURE_H_INCLUDED
