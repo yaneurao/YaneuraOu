@@ -35,12 +35,12 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 	public:
 		// Input/output type
 		// 入出力の型
-		using InputType = i32;
+		using InputType  = i32;
 		using OutputType = u8;
 
 		// Number of input/output dimensions
 		// 入出力の次元数
-		static constexpr IndexType InputDimensions = InDims;
+		static constexpr IndexType InputDimensions  = InDims;
 		static constexpr IndexType OutputDimensions = InputDimensions;
 		static constexpr IndexType PaddedOutputDimensions =
 			ceil_to_multiple<IndexType>(OutputDimensions, 32);

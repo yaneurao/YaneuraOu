@@ -396,15 +396,17 @@ class AffineTransform {
    public:
         // Input/output type
         // 入出力の型
-        using InputType = u8;
+        using InputType  = u8;
         using OutputType = i32;
 
         // Number of input/output dimensions
         // 入出力の次元数
-        static constexpr IndexType InputDimensions       = InDims;
-        static constexpr IndexType OutputDimensions      = OutDims;
-        static constexpr IndexType PaddedInputDimensions = ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
-        static constexpr IndexType PaddedOutputDimensions = ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
+        static constexpr IndexType InputDimensions  = InDims;
+        static constexpr IndexType OutputDimensions = OutDims;
+        static constexpr IndexType PaddedInputDimensions =
+          ceil_to_multiple<IndexType>(InputDimensions, MaxSimdWidth);
+        static constexpr IndexType PaddedOutputDimensions =
+          ceil_to_multiple<IndexType>(OutputDimensions, MaxSimdWidth);
 #if !STOCKFISH
         static constexpr bool kHasClippedReLUPackedWeights =
                 InputDimensions == 64 && OutputDimensions == 1;
