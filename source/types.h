@@ -1100,12 +1100,6 @@ enum HandKind : u32 {
 // これをPEXT32で回収するという戦略。	
 static HandKind toHandKind(Hand h) { return (HandKind)PEXT32(h + HAND_BIT_MASK, HAND_BORROW_MASK); }
 
-// 特定種類の駒を持っているかを判定する	
-constexpr bool hand_exists(HandKind hk, Piece pt) { /* ASSERT_LV2(PIECE_HAND_ZERO <= pt && pt < PIECE_HAND_NB); */ return static_cast<bool>(hk & (1 << (pt - 1))); }
-
-// 歩以外の手駒を持っているかを判定する	
-constexpr bool hand_exceptPawnExists(HandKind hk) { return hk & ~HAND_KIND_PAWN; }
-
 // 手駒の有無を表示する(USI形式ではない) デバッグ用	
 //std::ostream& operator<<(std::ostream& os, HandKind hk);
 
