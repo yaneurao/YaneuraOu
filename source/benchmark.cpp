@@ -412,12 +412,12 @@ namespace YaneuraOu::Benchmark {
 // bench 64 4 5000 current movetime : search current position with 4 threads for 5 sec
 // bench 16 1 5 blah perft          : run a perft 5 on positions in file "blah"
 
-// benchで実行するUCIコマンドのリストを構築します。
-// 引数は以下の5つです：TTサイズ（MB単位）、使用するサーチスレッド数、
-// 各局面に費やす制限値、FEN形式の局面を読み込むファイル名、
-// そして制限の種類（depth、perft、nodes、movetime（ミリ秒））。
-// 上の使用例では、benchは既定局面を深さ13まで、bench 64 1 15は深さ15まで探索する。
-// やねうら王では局面ファイルをSFEN形式で読み込み、既定の探索制限も異なる。
+// Stockfishのbenchは、実行するUCIコマンドのリストを構築する。
+// 引数はTTサイズ（MB）、探索スレッド数、各局面の制限値、FEN形式の局面ファイル名、
+// 制限の種類（depth、perft、nodes、movetime（ミリ秒））の5つ。
+// 上のStockfishの使用例では、benchは深さ13まで、bench 64 1 15は深さ15まで探索する。
+// やねうら王ではUSIコマンドを構築し、局面ファイルをSFEN形式で読み込む。
+// また、既定の探索制限も異なる。
 // やねうら王での使用例：
 // bench                            : 各デフォルト局面を15秒ずつ探索（TT=1024MB）
 // bench 64 1 15 default depth      : デフォルトの局面を深さ15まで探索（TT=64MB）
