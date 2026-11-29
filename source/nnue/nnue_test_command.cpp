@@ -68,11 +68,11 @@ void test_nnz() {
 #endif
 
 #if defined(EVAL_SFNN)
-// Compare the sparse affine layer with a scalar matrix multiplication.
-// 疎な全結合層の出力を、通常の行列積と比較する。
-template<IndexType Inputs, IndexType Outputs>
-bool check_sparse_affine() {
-  using Layer = Layers::AffineTransformSparseInput<Inputs, Outputs>;
+// Compare affine layers with a scalar matrix multiplication and verify serialization.
+// 全結合層の出力を通常の行列積と比較し、パラメーターの読み書きも検証する。
+template<template<IndexType, IndexType> class LayerType, IndexType Inputs, IndexType Outputs>
+bool check_affine() {
+  using Layer = LayerType<Inputs, Outputs>;
   const auto weight = [](IndexType row, IndexType col) { return int((row * 7 + col * 3) % 11) - 5; };
   std::stringstream parameters(std::ios::in | std::ios::out | std::ios::binary);
   for (IndexType row = 0; row < Outputs; ++row)
@@ -83,6 +83,9 @@ bool check_sparse_affine() {
 
   Layer layer{};
   if (!layer.read_parameters(parameters))
+    return false;
+  std::stringstream saved(std::ios::in | std::ios::out | std::ios::binary);
+  if (!layer.write_parameters(saved) || saved.str() != parameters.str())
     return false;
   alignas(64) std::array<u8, Layer::PaddedInputDimensions> input{};
   alignas(64) std::array<i32, Layer::PaddedOutputDimensions> output{};
@@ -102,9 +105,18 @@ bool check_sparse_affine() {
 }
 
 void test_sparse_affine() {
-  const bool ok = check_sparse_affine<66, 8>() && check_sparse_affine<66, 16>()
-               && check_sparse_affine<1536, 8>() && check_sparse_affine<1536, 16>();
+  const bool ok = check_affine<Layers::AffineTransformSparseInput, 66, 8>()
+               && check_affine<Layers::AffineTransformSparseInput, 66, 16>()
+               && check_affine<Layers::AffineTransformSparseInput, 1536, 8>()
+               && check_affine<Layers::AffineTransformSparseInput, 1536, 16>();
   std::cout << (ok ? "test_sparse_affine passed" : "test_sparse_affine FAILED") << std::endl;
+}
+
+void test_dense_affine() {
+  const bool ok = check_affine<Layers::AffineTransform, 64, 1>()
+               && check_affine<Layers::AffineTransform, 32, 8>()
+               && check_affine<Layers::AffineTransform, 32, 16>();
+  std::cout << (ok ? "test_dense_affine passed" : "test_dense_affine FAILED") << std::endl;
 }
 #endif
 
@@ -484,6 +496,8 @@ void TestCommand(IEngine& engine, std::istream& stream) {
 #if defined(EVAL_SFNN)
   if (sub_command == "test_sparse_affine") {
     test_sparse_affine();
+  } else if (sub_command == "test_dense_affine") {
+    test_dense_affine();
   } else
 #endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
@@ -503,6 +517,7 @@ void TestCommand(IEngine& engine, std::istream& stream) {
     std::cout << "usage:" << std::endl;
 #if defined(EVAL_SFNN)
     std::cout << " test nn test_sparse_affine" << std::endl;
+    std::cout << " test nn test_dense_affine" << std::endl;
 #endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
     std::cout << " test nn test_nnz" << std::endl;
