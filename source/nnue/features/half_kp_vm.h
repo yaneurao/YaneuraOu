@@ -14,7 +14,7 @@
 
 namespace YaneuraOu::Eval::NNUE::Features {
 
-// 特徴量HalfKP_vm：自玉または敵玉の位置と、玉以外の駒の位置の組み合わせ
+// 特徴量HalfKP_vm：自玉または敵玉の位置と、玉以外の盤上の駒・手駒の組み合わせ。
 // 6筋～9筋に玉がいる場合、4筋～1筋に反転させる
 template <Side AssociatedKing>
 class HalfKP_vm {
