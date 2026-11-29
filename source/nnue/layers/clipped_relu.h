@@ -13,6 +13,7 @@
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if !STOCKFISH
 #include <string>
+#include <type_traits>
 #endif
 #include "../nnue_common.h"
 

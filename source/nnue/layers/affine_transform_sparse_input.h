@@ -14,6 +14,7 @@
 
 #if !STOCKFISH
 #include <string>
+#include <type_traits>
 #endif
 
 #include "../simd.h"

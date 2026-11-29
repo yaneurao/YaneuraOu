@@ -14,6 +14,7 @@
 #if !STOCKFISH
 #include <cstring>
 #include <string>
+#include <type_traits>
 #endif
 
 #include "../nnue_common.h"
