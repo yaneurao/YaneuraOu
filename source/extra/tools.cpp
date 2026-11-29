@@ -292,9 +292,14 @@ namespace StringExtension
 	// 行の末尾の"\r","\n",スペース、"\t"を除去した文字列を返す。
 	std::string trim(const std::string& input)
 	{
-		// copyしておく。
 		std::string s = input;
+		trim_inplace(s);
+		return s;
+	}
 
+	// trim()の高速版。引数で受け取った文字列を直接trimする。(この関数は返し値を返さない)
+	void trim_inplace(std::string& s)
+	{
 		// curを現在位置( s[cur]のような )カーソルだとして扱うと、最後、-1になるまで
 		// ループするコードになり、符号型が必要になる。
 		// size_tのまま扱いたいので、curを現在の(注目位置+1)を示すカーソルだという扱いに
@@ -308,18 +313,6 @@ namespace StringExtension
 			cur--;
 
 		s.resize(cur);
-		return s;
-	}
-
-	// trim()の高速版。引数で受け取った文字列を直接trimする。(この関数は返し値を返さない)
-	void trim_inplace(std::string& s)
-	{
-		auto cur = s.length();
-
-		while (cur > 0 && is_space(s[cur-1]))
-			cur--;
-
-		s.resize(cur);
 	}
 
 	// 行の末尾の数字を除去した文字列を返す。
@@ -327,27 +320,16 @@ namespace StringExtension
 	std::string trim_number(const std::string& input)
 	{
 		std::string s = input;
-		auto cur = s.length();
-
-		// 末尾のスペースを詰めたあと数字を詰めてそのあと再度スペースを詰める。
-		// 例 : "abc 123 "→"abc"となって欲しいので。
-
-		while (cur > 0 && is_space(s[cur-1]))
-			cur--;
-
-		while (cur > 0 && is_number(s[cur-1]))
-			cur--;
-
-		while (cur > 0 && is_space(s[cur-1]))
-			cur--;
-
-		s.resize(cur);
+		trim_number_inplace(s);
 		return s;
 	}
 
 	// trim_number()の高速版。引数で受け取った文字列を直接trimする。(この関数は返し値を返さない)
 	void trim_number_inplace(std::string& s)
 	{
+		// 末尾のスペースを詰めたあと数字を詰めてそのあと再度スペースを詰める。
+		// 例 : "abc 123 "→"abc"となって欲しいので。
+
 		auto cur = s.length();
 
 		while (cur > 0 && is_space(s[cur - 1]))
