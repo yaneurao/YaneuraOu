@@ -120,9 +120,10 @@ public:
     IEngine& operator=(const IEngine&) = delete;
     IEngine& operator=(IEngine&&)      = delete;
 
-	// 💡 interfaceなので仮想デストラクタが必要
-	//     また、終了するときにwait_for_search_finished()を呼び出して探索が終了するのを待つ。
-    virtual ~IEngine() { wait_for_search_finished(); }
+	// 💡 interfaceなので仮想デストラクタが必要。
+	// デストラクタ内の仮想呼び出しは派生classへ委譲されないため、
+	// 探索の終了待ちは派生classのメンバーを破棄する前に行う。
+    virtual ~IEngine() = default;
 
 	// "perft"コマンド。perftとは、performance testの略。
 	// 成功時はノード数、局面設定に失敗した場合はPositionSetErrorを返す。
