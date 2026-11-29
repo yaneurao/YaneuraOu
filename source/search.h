@@ -178,7 +178,7 @@ struct Stack {
     // このnodeでのreductionの量
     int reduction;
 
-    // 同一ノードでこれまでにNMPがfail highした回数。
+    // 同一ノードでNMPにより枝刈りした回数。検証探索が必要な場合は、その成功時に加算する。
     int priorNMPFailHigh;
 };
 #endif // defined(YANEURAOU_ENGINE)
