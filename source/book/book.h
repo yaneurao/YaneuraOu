@@ -4,11 +4,13 @@
 #include "../types.h"
 #include "../extra/tools.h"
 #include "../position.h"
+#include "../score.h"
 #include "../misc.h"
-#include "../usi.h"
 #include "../usioption.h"
 
 #include <fstream>
+#include <functional>
+#include <string>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -16,6 +18,8 @@
 
 namespace YaneuraOu {
 
+class IEngine;
+namespace Search { struct UpdateContext; }
 namespace Test { class UnitTester; }
 
 

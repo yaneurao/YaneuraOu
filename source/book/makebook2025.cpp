@@ -45,6 +45,7 @@
 #include "book.h"
 #include "peta_shock_solver.h"
 #include "../thread.h"
+#include "../usi.h"
 #include "../position.h"
 #include "../movegen.h"
 #include "../misc.h"

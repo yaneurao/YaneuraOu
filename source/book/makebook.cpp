@@ -3,6 +3,7 @@
 #if defined (ENABLE_MAKEBOOK_CMD)
 
 #include "book.h"
+#include "../engine.h"
 #include "../misc.h"
 #include "../extra/tools.h"
 #include "../position.h"
