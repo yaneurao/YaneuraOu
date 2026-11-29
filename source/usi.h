@@ -6,10 +6,6 @@
 #include <string>
 #include <string_view>
 
-#include "engine.h"
-#include "misc.h"
-#include "search.h"
-
 #if !STOCKFISH
 #if defined(__EMSCRIPTEN__)
 #include <memory>
@@ -17,6 +13,10 @@
 #include <queue>
 #include <vector>
 #endif
+
+#include "engine.h"
+#include "misc.h"
+#include "search.h"
 
 namespace YaneuraOu {
 
