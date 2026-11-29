@@ -13,6 +13,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -25,6 +26,9 @@
 #include "../position.h"
 #include "../types.h"
 #include "network.h"
+#if defined(EVAL_SFNN)
+#include "layers/affine_transform_sparse_input.h"
+#endif
 #include "nnue_accumulator.h"
 #include "nnz_helper.h"
 
@@ -60,6 +64,47 @@ void test_nnz() {
                && check_nnz<32>() && check_nnz<33>() && check_nnz<63>() && check_nnz<64>()
                && check_nnz<65>() && check_nnz<66>() && check_nnz<384>();
   std::cout << (ok ? "test_nnz passed" : "test_nnz FAILED") << std::endl;
+}
+#endif
+
+#if defined(EVAL_SFNN)
+// Compare the sparse affine layer with a scalar matrix multiplication.
+// 疎な全結合層の出力を、通常の行列積と比較する。
+template<IndexType Inputs, IndexType Outputs>
+bool check_sparse_affine() {
+  using Layer = Layers::AffineTransformSparseInput<Inputs, Outputs>;
+  const auto weight = [](IndexType row, IndexType col) { return int((row * 7 + col * 3) % 11) - 5; };
+  std::stringstream parameters(std::ios::in | std::ios::out | std::ios::binary);
+  for (IndexType row = 0; row < Outputs; ++row)
+    write_little_endian<i32>(parameters, int(row) - 3);
+  for (IndexType row = 0; row < Outputs; ++row)
+    for (IndexType col = 0; col < Layer::PaddedInputDimensions; ++col)
+      write_little_endian<i8>(parameters, col < Inputs ? weight(row, col) : 0);
+
+  Layer layer{};
+  if (!layer.read_parameters(parameters))
+    return false;
+  alignas(64) std::array<u8, Layer::PaddedInputDimensions> input{};
+  alignas(64) std::array<i32, Layer::PaddedOutputDimensions> output{};
+  for (unsigned pattern = 0; pattern < 10; ++pattern) {
+    for (IndexType col = 0; col < Inputs; ++col)
+      input[col] = ((col * 19 + pattern * 13) % 7 < pattern % 8) ? u8(col % 100 + 1) : 0;
+    layer.propagate(input.data(), output.data());
+    for (IndexType row = 0; row < Outputs; ++row) {
+      int expected = int(row) - 3;
+      for (IndexType col = 0; col < Inputs; ++col)
+        expected += int(input[col]) * weight(row, col);
+      if (output[row] != expected)
+        return false;
+    }
+  }
+  return true;
+}
+
+void test_sparse_affine() {
+  const bool ok = check_sparse_affine<66, 8>() && check_sparse_affine<66, 16>()
+               && check_sparse_affine<1536, 8>() && check_sparse_affine<1536, 16>();
+  std::cout << (ok ? "test_sparse_affine passed" : "test_sparse_affine FAILED") << std::endl;
 }
 #endif
 
@@ -436,6 +481,11 @@ void TestCommand(IEngine& engine, std::istream& stream) {
   std::string sub_command;
   stream >> sub_command;
 
+#if defined(EVAL_SFNN)
+  if (sub_command == "test_sparse_affine") {
+    test_sparse_affine();
+  } else
+#endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
   if (sub_command == "test_nnz") {
     test_nnz();
@@ -451,6 +501,9 @@ void TestCommand(IEngine& engine, std::istream& stream) {
     print_info(stream);
   } else {
     std::cout << "usage:" << std::endl;
+#if defined(EVAL_SFNN)
+    std::cout << " test nn test_sparse_affine" << std::endl;
+#endif
 #if defined(USE_SSSE3) || USE_NEON >= 8
     std::cout << " test nn test_nnz" << std::endl;
 #endif
