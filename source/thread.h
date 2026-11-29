@@ -287,8 +287,12 @@ public:
 
 #endif
 
-#if STOCKFISH || defined(YANEURAOU_ENGINE)
+#if STOCKFISH
     Thread* get_best_thread() const;
+#else
+#if defined(YANEURAOU_ENGINE)
+    Thread* get_best_thread() const;
+#endif
 #endif
 
 	// メイン以外のすべてのスレッドのstart_searching()を呼び出す。(並列探索の開始)

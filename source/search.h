@@ -795,12 +795,20 @@ protected:
 #endif
 };
 
-#if STOCKFISH || defined(YANEURAOU_ENGINE)
+#if STOCKFISH
 // ContinuationHistoryに対するbonusの係数
 struct ConthistBonus {
     int index;
     int weight;
 };
+#else
+#if defined(YANEURAOU_ENGINE)
+// ContinuationHistoryに対するbonusの係数
+struct ConthistBonus {
+    int index;
+    int weight;
+};
+#endif
 #endif
 
 } // namespace Search
