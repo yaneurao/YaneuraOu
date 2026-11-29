@@ -71,7 +71,7 @@ class TimeManagement {
 
 
 	// 初期化。
-    // 🌈　やねうら王では使わない。Stockfishとの互換性のために用意。
+    // やねうら王でも対局開始時に呼び出されるが、処理は空。
     void clear();
 
 #if STOCKFISH
