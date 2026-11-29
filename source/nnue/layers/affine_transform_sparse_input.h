@@ -12,6 +12,10 @@
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
+#if !STOCKFISH
+#include <string>
+#endif
+
 #include "../simd.h"
 #include "../nnue_common.h"
 #include "../nnz_helper.h"

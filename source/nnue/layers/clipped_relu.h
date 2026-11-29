@@ -11,6 +11,9 @@
 #include "../../config.h"
 
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
+#if !STOCKFISH
+#include <string>
+#endif
 #include "../nnue_common.h"
 
 namespace YaneuraOu::Eval::NNUE::Layers {

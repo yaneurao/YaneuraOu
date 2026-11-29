@@ -8,6 +8,8 @@
 
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
+#include <string>
+
 #include "../nnue_common.h"
 
 namespace YaneuraOu::Eval::NNUE::Layers {

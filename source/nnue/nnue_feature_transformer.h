@@ -15,6 +15,9 @@
 #include <cstdint>
 #include <cstring>
 #include <iosfwd>
+#if !STOCKFISH
+#include <string>
+#endif
 
 #include "../position.h"
 #include "../types.h"
