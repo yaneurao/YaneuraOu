@@ -52,6 +52,43 @@ struct alignas(CacheLineSize) Accumulator {
 // AccumulatorCachesは、玉の位置などに対応する累積値をスレッドごとに保持する。
 // 再計算時にキャッシュとの差分を使い、最初から全て計算し直すコストを抑える。
 // この方式はKoivistoの作者Luecxによって紹介され、Finny Tablesと呼ばれる。
+#if STOCKFISH
+struct AccumulatorCaches {
+    template<typename Network>
+    AccumulatorCaches(const Network& network) {
+        clear(network);
+    }
+
+    struct alignas(CacheLineSize) Entry {
+        std::array<BiasType, L1>     accumulation;
+        std::array<Piece, SQUARE_NB> pieces;
+        Bitboard                     pieceBB;
+
+        // To initialize a refresh entry, we set all its bitboards empty,
+        // so we put the biases in the accumulation, without any weights on top
+        // エントリーの盤面を空にし、累積値には重みを加算せずbiasだけを設定する。
+        void clear(const std::array<BiasType, L1>& biases) {
+            accumulation = biases;
+            std::memset(reinterpret_cast<std::byte*>(this) + offsetof(Entry, pieces), 0,
+                        sizeof(Entry) - offsetof(Entry, pieces));
+        }
+    };
+
+    template<typename Network>
+    void clear(const Network& network) {
+        for (auto& entries2D : entries)
+            for (auto& entries1D : entries2D)
+                for (auto& entry : entries1D)
+                    entry.clear(network.featureTransformer.biases);
+    }
+
+    auto&       operator[](int psqBlock) { return entries[psqBlock]; }
+    const auto& operator[](int psqBlock) const { return entries[psqBlock]; }
+
+    std::array<std::array<std::array<Entry, COLOR_NB>, SQUARE_NB>, PSQFeatureSet::NumBlocks>
+      entries;
+};
+#else
 // Per-worker Finny tables; the shared network contains only immutable parameters.
 // WorkerごとのFinny Tables。共有ネットワークには読み取り専用のパラメーターだけを置く。
 class AccumulatorCaches {
@@ -137,6 +174,7 @@ class AccumulatorCaches {
     LargePagePtr<Data> storage;
 #endif
 };
+#endif
 
 // 入力特徴量をアフィン変換した結果を保持するクラス
 // SFNN・従来NNUEとも、手番に依存しないFT累積値だけを保持する。
