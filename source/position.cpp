@@ -13,10 +13,6 @@
 #include <sstream>
 #include <string_view>
 
-#if !STOCKFISH && defined(KEEP_LAST_MOVE)
-#include <stack>
-#endif
-
 #if !STOCKFISH
 #include "attacks.h"
 #endif
@@ -1533,19 +1529,14 @@ std::string Position::moves_from_start_pretty() const { return moves_from_start(
 // 保持している履歴の範囲で、この局面にいたるまでの指し手を表示する。
 std::string Position::moves_from_start(bool is_pretty) const
 {
-    std::stack<StateInfo*> states;
-    for (usize distance = 0; distance < std::min(stateIdx, MAX_HIST - 1); ++distance)
-        states.push(previous_state(distance));
-
     std::stringstream ss;
-    while (states.size())
+    for (usize distance = std::min(stateIdx, MAX_HIST - 1); distance > 0; --distance)
     {
-        auto& top = states.top();
+        const auto* state = previous_state(distance - 1);
         if (is_pretty)
-            ss << pretty(top->lastMove, top->lastMovedPieceType) << ' ';
+            ss << pretty(state->lastMove, state->lastMovedPieceType) << ' ';
         else
-            ss << top->lastMove << ' ';
-        states.pop();
+            ss << state->lastMove << ' ';
     }
     return ss.str();
 }
