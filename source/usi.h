@@ -120,7 +120,8 @@ class USIEngine {
     // 🌈 やねうら王独自 🌈
     // --------------------
 
-    // cpからValueへ。to_cpの逆変換。
+    // cpからValueへ換算する。通常値はto_cpと逆向きの換算だが、整数除算で丸めが生じる。
+    // 詰み領域の値は換算せずそのまま返す。
     static Value cp_to_value(int v);
 
     // Move16をUSIプロトコルで使う文字列に変換する。
