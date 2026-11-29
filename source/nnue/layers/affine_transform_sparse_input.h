@@ -140,6 +140,16 @@ class AffineTransformSparseInput {
                 return !stream.fail();
         }
 
+#if STOCKFISH
+        usize get_content_hash() const {
+            usize h = 0;
+            hash_combine(h, get_raw_data_hash(biases));
+            hash_combine(h, get_raw_data_hash(weights));
+            hash_combine(h, get_hash_value(0));
+            return h;
+        }
+#endif
+
 #if defined(USE_AVX512)
         // Fused EWM + sparse affine for 16 outputs (H1=15 with shortcut or H1=16).
         // Keep the existing on-disk and in-memory weight ordering.
