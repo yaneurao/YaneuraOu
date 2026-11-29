@@ -814,8 +814,8 @@ python3 tools/memo/bench_finny_reset.py --build \
 
 ## Additional SFNN experiments
 
-AVX512（`USE_AVX512`定義時）かつFT幅2304の場合は、FTタイルに24レジスタを使う。
-その他のFT幅・SIMDでは従来の本数を使う。次元数はC++の定数式で判定する。
+FTタイルのレジスタ数は、FT幅とSIMD幅からコンパイル時に選ぶ。
+AVX512では既定の上限を24本とし、タイルがFT幅を割り切る範囲で使用本数を決める。
 
 次の実験用指定で候補を個別に比較できる。モデル形式と評価値は変更しない。
 専用化・相殺・融合はデフォルトでは無効である。
@@ -824,7 +824,7 @@ AVX512（`USE_AVX512`定義時）かつFT幅2304の場合は、FTタイルに24�
 | --- | --- |
 | `-DNNUE_FT_SPECIALIZED` | 通常更新のremove 1/add 1とremove 2/add 2を固定本数のループで処理する。 |
 | `-DNNUE_FT_SPARSE8` | AVX2／AVX512・SFNN向け。FT1024・1536・2304などで、FT重みを8bit＋少数の補正値として格納し、差分更新の重み転送量を減らす。 |
-| `-DNNUE_FT_REGS=8` / `12` / `24` | AVX512かつFT幅2304のFTタイル用レジスタ数を上書きする。 |
+| `-DNNUE_FT_REGS=8` / `12` / `24` | AVX512のFTタイル用レジスタ数の上限を指定する。実際の使用本数はFT幅に応じて選ばれる。 |
 | `-DNNUE_FINNY_CANCEL` | Finnyで発生したremove/addを多重集合として比較し、相殺分を除く。 |
 | `-DNNUE_SFNN_FUSED_FT` | EWM変換と疎入力の第1層を融合する。生成architectureの16出力・FT幅128の倍数・8bit重み向け。 |
 
