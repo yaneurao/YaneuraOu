@@ -87,7 +87,7 @@ using vec_t = __m512i;
 #define vec_add_16(a, b) _mm512_add_epi16(a, b)
 #define vec_sub_16(a, b) _mm512_sub_epi16(a, b)
 #define vec_mulhi_16(a, b) _mm512_mulhi_epi16(a, b)
-#define vec_zero() _mm512_setzero_si512()
+#define vec_zero() _mm512_setzero_epi32()
 #define vec_set_16(a) _mm512_set1_epi16(a)
 #define vec_max_16(a, b) _mm512_max_epi16(a, b)
 #define vec_min_16(a, b) _mm512_min_epi16(a, b)
