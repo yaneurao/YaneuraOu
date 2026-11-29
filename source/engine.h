@@ -219,16 +219,9 @@ public:
 	// やねうら王探索部では、isready()で評価関数を読み込む。
     virtual void verify_network() const {}
 
-#if STOCKFISH
-    // 評価関数の読み込み
-    std::unique_ptr<Eval::NNUE::Network> get_default_network();
-    void load_network(const std::filesystem::path& file);
-#endif
     // 評価関数パラメーターを保存する。
     // "export_net"コマンドに対して呼び出される。
-#if STOCKFISH
-    void         save_network(const std::optional<std::filesystem::path>& file);
-#else
+#if !STOCKFISH
     // 評価関数をファイルに保存する。
     virtual void save_network(const std::string& path) = 0;
 #endif
@@ -397,8 +390,15 @@ class Engine: public IEngine {
     virtual std::function<void(std::string_view, std::string_view)>
     get_on_bestmove() override final;
 
+#if STOCKFISH
+    void                                 verify_network() const;
+    std::unique_ptr<Eval::NNUE::Network> get_default_network();
+    void                                 load_network(const std::filesystem::path& file);
+    void save_network(const std::optional<std::filesystem::path>& file);
+#else
     virtual void verify_network() const override {}
     virtual void save_network(const std::string&) override {}
+#endif
 
     virtual void              trace_eval() const override;
     virtual Value             evaluate() const override;
