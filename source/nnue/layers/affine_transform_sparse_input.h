@@ -15,7 +15,9 @@
 #include "../simd.h"
 #include "../nnue_common.h"
 #include "../nnz_helper.h"
+#if !STOCKFISH
 #include "affine_transform.h"
+#endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 
