@@ -236,7 +236,7 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 
 
 // blocking call to wait for search to finish
-// 探索が完了のを待機する。(完了したらリターンする)
+// 探索の完了を待機する。(完了したらリターンする)
 void Engine::wait_for_search_finished() {
 #if !STOCKFISH
 	// やねうら王では、まだスレッド初期化が終わっていない可能性がある。

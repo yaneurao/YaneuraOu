@@ -145,7 +145,7 @@ public:
     virtual void stop() = 0;
 
 	// blocking call to wait for search to finish
-    // 探索が完了のを待機する。(blocking呼び出し)
+    // 探索の完了を待機する。(blocking呼び出し)
     // 📝 ThreadPoolのmain_threadの完了を待機している。
 	// 💡 「blocking呼び出し」とは、完了するまでreturnしないような関数のこと。
     virtual void wait_for_search_finished() {};
