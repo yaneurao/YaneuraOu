@@ -8,15 +8,19 @@
 #if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
 #include <algorithm>
+#if !STOCKFISH
 #include <array>
 #include <cmath>
 #include <cstring>
+#endif
 #include <fstream>
 #include <filesystem>
 #include <iostream>
+#if !STOCKFISH
 #include <limits>
 #include <memory>
 #include <utility>
+#endif
 
 #define INCBIN_SILENCE_BITCODE_WARNING
 #include "../incbin/incbin.h"
