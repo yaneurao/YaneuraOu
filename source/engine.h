@@ -357,7 +357,11 @@ public:
 //     USIEngine::set_engine()でその派生クラスを渡して使う。
 class Engine: public IEngine {
    public:
+#if STOCKFISH
+    Engine(std::optional<std::filesystem::path> path = std::nullopt);
+#else
     Engine();
+#endif
 
 #if STOCKFISH
     std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth, bool isChess960);

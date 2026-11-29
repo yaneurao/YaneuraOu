@@ -62,6 +62,94 @@ int MaxThreads = std::max(1024, 4 * int(get_hardware_concurrency()));
 
 constexpr NumaAutoPolicy DefaultNumaPolicy = BundledL3Policy{32};
 
+#if STOCKFISH
+Engine::Engine(std::optional<std::filesystem::path> path) :
+    binaryDirectory(path ? CommandLine::get_binary_directory(*path) : std::filesystem::path{}),
+    numaContext(NumaConfig::from_system(DefaultNumaPolicy)),
+    threads(),
+    networkFile{std::nullopt, ""},
+    network(numaContext, get_default_network()) {
+
+    pos.set(StartFEN, false);
+
+    options.add(  //
+      "Debug Log File", Option("", [](const Option& o) {
+          start_logger(path_from_utf8(std::string(o)));
+          return std::nullopt;
+      }));
+
+    options.add(  //
+      "NumaPolicy", Option("auto", [this](const Option& o) {
+          if (!set_numa_config_from_option(o))
+              return "NumaPolicy: invalid value '" + std::string(o) + "', keeping previous config.";
+          return numa_config_information_as_string() + "\n"
+               + thread_allocation_information_as_string();
+      }));
+
+    options.add(  //
+      "Threads", Option(1, 1, MaxThreads, [this](const Option&) {
+          resize_threads();
+          return thread_allocation_information_as_string();
+      }));
+
+    options.add(  //
+      "Hash", Option(16, 1, MaxHashMB, [this](const Option& o) {
+          set_tt_size(o);
+          return std::nullopt;
+      }));
+
+    options.add(  //
+      "Clear Hash", Option([this](const Option&) {
+          search_clear();
+          return std::nullopt;
+      }));
+
+    options.add(  //
+      "Ponder", Option(false));
+
+    options.add(  //
+      "MultiPV", Option(1, 1, MAX_MOVES));
+
+    options.add("Skill Level", Option(20, 0, 20));
+
+    options.add("Move Overhead", Option(10, 0, 5000));
+
+    options.add("nodestime", Option(0, 0, 10000));
+
+    options.add("UCI_Chess960", Option(false));
+
+    options.add("UCI_LimitStrength", Option(false));
+
+    options.add("UCI_Elo",
+                Option(Stockfish::Search::Skill::LowestElo, Stockfish::Search::Skill::LowestElo,
+                       Stockfish::Search::Skill::HighestElo));
+
+    options.add("UCI_ShowWDL", Option(false));
+
+    options.add(  //
+      "SyzygyPath", Option("", [](const Option& o) {
+          Tablebases::init(o);
+          return std::nullopt;
+      }));
+
+    options.add("SyzygyProbeDepth", Option(1, 1, 100));
+
+    options.add("Syzygy50MoveRule", Option(true));
+
+    options.add("SyzygyProbeLimit", Option(7, 0, 7));
+
+    options.add(  //
+      "EvalFile", Option(EvalFileDefaultName, [this](const Option& o) {
+          load_network(path_from_utf8(std::string(o)));
+          return std::nullopt;
+      }));
+
+    threads.clear();
+    threads.ensure_network_replicated();
+    resize_threads();
+}
+
+#else
 Engine::Engine() :
 	numaContext(NumaConfig::from_system(DefaultNumaPolicy)),
 	threads(),
@@ -188,19 +276,12 @@ void Engine::add_options() {
     // 基本オプションを生やす。
     add_base_options();
 
-#if STOCKFISH
-    // Stockfishには、探索部を初期化するエンジンオプションがあるが使わないので未サポートとする。
-    options.add(  //
-      "Clear Hash", Option([this](const Option&) {
-          search_clear();
-          return std::nullopt;
-      }));
-#endif
-
     // ここでは共通オプションの登録だけを行う。
     // スレッド生成・TT確保は各Engineの初期化経路で行い、
     // 遅延反映を使うエンジンではisready()で設定をまとめて反映する。
 }
+
+#endif
 
 #if !STOCKFISH
 // NumaConfig(numaContextのこと)を Options["NumaPolicy"]の値 から設定する。
