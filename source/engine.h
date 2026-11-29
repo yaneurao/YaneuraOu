@@ -36,6 +36,9 @@ namespace YaneuraOu {
 //       定数
 // --------------------
 
+#if STOCKFISH
+constexpr int MaxHashMB = Is64Bit ? 33554432 : 2048;
+#else
 // 最大USI_Hash
 #if !defined(__EMSCRIPTEN__)
 // Hash上限。32bitモードなら2GB、64bitモードなら32TB
@@ -45,6 +48,7 @@ constexpr int MaxHashMB = Is64Bit ? 33554432 : 2048;
 // メモリの調整
 // stockfish.wasmの数値を基本的に使用している
 constexpr int MaxHashMB = 2048;
+#endif
 #endif
 
 // 最大スレッド数。実体とCPU数の取得はengine.cppの1箇所にまとめる。
