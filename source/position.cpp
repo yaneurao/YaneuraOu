@@ -3719,8 +3719,8 @@ Move Position::DeclarationWin() const
 		// 入玉ルールなし
 	case EKR_NONE: return Move::none();
 
-		// CSAルールに基づく宣言勝ちの条件を満たしているか
-		// 満たしているならば非0が返る。返し値は駒点の合計。
+		// 点数制の入玉宣言勝ちの条件を調べる。27点法はCSAルールに基づく。
+		// 条件を満たす場合はMove::win()、満たさない場合はMove::none()を返す。
 		// cf.http://www.computer-shogi.org/protocol/tcp_ip_1on1_11.html
 	case EKR_24_POINT: // 24点法(31点以上で宣言勝ち)
 	case EKR_27_POINT: // 27点法 == CSAルール
