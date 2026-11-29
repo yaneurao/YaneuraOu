@@ -13,16 +13,35 @@
 #include "../types.h"
 #include "../misc.h"
 #include "nnue_architecture.h"
+#if STOCKFISH
+#include "nnue_common.h"
+#endif
 #if defined(USE_FINNY_TABLES)
 #include "../memory.h"
 #include "features/index_list.h"
 #endif
 
 #include <array>
+#if STOCKFISH
+#include <cstddef>
+#include <cstring>
+#endif
 #include <cassert>
 #include <type_traits>
 
 namespace YaneuraOu::Eval::NNUE {
+
+#if STOCKFISH
+class FeatureTransformer;
+
+// Class that holds the result of affine transformation of input features,
+// combined HalfKA + Threats
+// HalfKAと利きを合わせた入力特徴量のアフィン変換結果を保持する。
+struct alignas(CacheLineSize) Accumulator {
+    std::array<std::array<i16, L1>, COLOR_NB> accumulation;
+    std::array<bool, COLOR_NB>                computed = {};
+};
+#endif
 
 // AccumulatorCaches struct provides per-thread accumulator caches, where each
 // cache contains multiple entries for each of the possible king squares.
