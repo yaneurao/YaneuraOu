@@ -276,9 +276,9 @@ public:
     // USI拡張コマンド "qsearch_psv" 用のhook。
     // inputPathの.psv(PsvRecord列)を読み、各局面をqsearch PVのleaf nodeで置換して
     // outputPathへ書き出す。対応していないEngine派生classではfalseを返す。
-    virtual bool qsearch_psv(const std::string& inputPath,
-                             const std::string& outputPath,
-                             usize             workerCount,
+    virtual bool qsearch_psv(const std::string&,
+                             const std::string&,
+                             usize,
                              std::string&       message) {
         message = "qsearch_psv is not supported by this engine.";
         return false;
@@ -397,7 +397,7 @@ class Engine: public IEngine {
     get_on_bestmove() override final;
 
     virtual void verify_network() const override {}
-    virtual void save_network(const std::string& path) override {}
+    virtual void save_network(const std::string&) override {}
 
     virtual void              trace_eval() const override;
     virtual Value             evaluate() const override;
@@ -421,9 +421,9 @@ class Engine: public IEngine {
 #if !STOCKFISH
     // USI拡張コマンド "qsearch_psv" 用のhook。
     // 標準Engine基底classは未対応扱いとし、標準探索部(YaneuraOuEngine)でoverrideする。
-    virtual bool qsearch_psv(const std::string& inputPath,
-                             const std::string& outputPath,
-                             usize             workerCount,
+    virtual bool qsearch_psv(const std::string&,
+                             const std::string&,
+                             usize,
                              std::string&       message) override {
         message = "qsearch_psv is not supported by this engine.";
         return false;
@@ -438,7 +438,7 @@ class Engine: public IEngine {
     virtual void usi() override;
     virtual void isready() override;
     virtual void usinewgame() override {};
-    virtual void user(std::istringstream& is) override {};
+    virtual void user(std::istringstream&) override {};
 
     virtual std::string get_engine_name() const override { return "YaneuraOu"; }
     virtual std::string get_engine_author() const override { return "yaneurao"; }
