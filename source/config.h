@@ -56,9 +56,10 @@
 // --------------------
 
 
-// USE_AVX512VNNI : AVX-512かつ、VNNI命令対応(Cascade Lake以降)でサポートされた命令を使うか。
+// USE_AVX512VNNI : TARGET_CPUの表示とUSE_AVX512の有効化に使う。
+//                  VNNI命令を使うには別途USE_VNNIとコンパイラーの対応設定が必要。
 // USE_AVX512     : AVX-512(サーバー向けSkylake以降)でサポートされた命令を使うか。
-// USE_AVX2       : AVX2(Haswell以降)でサポートされた命令を使うか。pextなど。
+// USE_AVX2       : AVX2(Haswell以降)でサポートされた命令を使うか。
 // USE_SSE42      : SSE4.2でサポートされた命令を使うか。popcnt命令など。
 // USE_SSE41      : SSE4.1でサポートされた命令を使うか。_mm_testz_si128など。
 // USE_SSE2       : SSE2  でサポートされた命令を使うか。
@@ -669,16 +670,15 @@ constexpr bool pretty_jp = false;
 #endif
 
 
-// -- 評価関数の種類により、盤面の利きの更新ときの処理が異なる。(このタイミングで評価関数の差分計算をしたいので)
-
-// 盤面上の利きを更新するときに呼び出したい関数。(評価関数の差分更新などのために差し替え可能にしておく。)
+// 盤面上の利きの数を更新するマクロ。いずれもboard_effectを加減算する。
+// 着手時と巻き戻し時は別名を使うが、現在の処理は同じ。
 
 // color = 手番 , sq = 升 , e = 利きの加算量
 #define ADD_BOARD_EFFECT(color_,sq_,e1_) { board_effect[color_].e[sq_] += (uint8_t)e1_; }
 // e1 = color側の利きの加算量 , e2 = ~color側の利きの加算量
 #define ADD_BOARD_EFFECT_BOTH(color_,sq_,e1_,e2_) { board_effect[color_].e[sq_] += (uint8_t)e1_; board_effect[~color_].e[sq_] += (uint8_t)e2_; }
 
-// ↑の関数のundo_move()時用。こちらは、評価関数の差分更新を行わない。(評価関数の値を巻き戻すのは簡単であるため)
+// undo_move()での巻き戻し時用。
 #define ADD_BOARD_EFFECT_REWIND(color_,sq_,e1_) { board_effect[color_].e[sq_] += (uint8_t)e1_; }
 #define ADD_BOARD_EFFECT_BOTH_REWIND(color_,sq_,e1_,e2_) { board_effect[color_].e[sq_] += (uint8_t)e1_; board_effect[~color_].e[sq_] += (uint8_t)e2_; }
 
