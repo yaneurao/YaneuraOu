@@ -4567,6 +4567,7 @@ moves_loop:  // When in check, search starts here
     // すべての合法手を探索済みなので、合法手がなければ詰みかステイルメイトである。
     // singular extensionの除外探索中なら、単にfail lowのスコアを返す。
     // 将棋ではステイルメイトも負けとして扱う。
+    // betaカットオフ時は全手を探索していないが、その場合moveCountは0ではない。
 
 	// ⚠ Stockfishでは、ここのコードは以下のようになっているが、これは、
     //     自玉に王手がかかっておらず指し手がない場合は、stalemateで引き分けだから。
