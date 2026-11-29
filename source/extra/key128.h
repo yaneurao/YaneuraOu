@@ -9,8 +9,8 @@ namespace YaneuraOu {
 //     拡張hash key
 // --------------------
 
-// 関数の引数の評価順序は、C++11でもC++17でも左からとは保証されない。
-// キーに格納する乱数は文を分けて順序を固定し、未使用のワード分も乱数を消費する。
+// 使用するワードは左から順に評価する。未使用ワードはラムダの引数として評価するが、
+// その引数同士の評価順序は未規定。Position::init()は乱数を事前に順番に生成する。
 #if HASH_KEY_BITS <= 64
 #define SET_HASH(x,p0,p1,p2,p3) { x = (p0); auto dummy_func = [](u64,u64,u64){}; dummy_func(p1,p2,p3); }
 #elif HASH_KEY_BITS <= 128
@@ -45,8 +45,6 @@ struct alignas(16) Key128
 #if defined (USE_SSE2)
 	Key128(const Key128& bb) { _mm_store_si128(&this->m, bb.m); }
 	Key128& operator = (const Key128& rhs) { _mm_store_si128(&this->m, rhs.m); return *this; }
-#else
-	// 定義不要？
 #endif
 
 	// 下位64bitをk0、上位64bitをk1にする。

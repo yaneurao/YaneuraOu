@@ -204,6 +204,7 @@ void Position::init() {
 	auto set_rand = [&](HASH_KEY& h) {
         // Reserve the least significant bit for the side to move.
         // 最下位bitを手番用に空ける。手駒キーを加減算しても、このbitは変化しない。
+        // HASH_KEYの幅によらず4語分の乱数を同じ順で消費する。
         auto r1 = rng.rand<u64>() << 1;
         auto r2 = rng.rand<u64>();
         auto r3 = rng.rand<u64>();
