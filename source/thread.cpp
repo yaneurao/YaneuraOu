@@ -96,7 +96,7 @@ Thread::Thread(Search::SharedState&         sharedState,
     run_custom_job([this, &binder, &sharedState, &engine, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
-          sharedState, Search::ThreadIds{n, idxInNuma, totalNuma, this->numaAccessToken}, engine);
+          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, engine);
     });
     wait_for_search_finished();
 #else
@@ -236,20 +236,13 @@ Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker
 #endif
 
 #if STOCKFISH
-u64 ThreadPool::accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
 #else
-u64 ThreadPool::accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const {
-#endif
-    u64 sum = 0;
-    for (auto&& th : threads)
-        sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
-    return sum;
-}
-
-#if STOCKFISH
+#if defined(YANEURAOU_DIRECT_WORKER)
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
 #else
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::WorkerBase::nodes); }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
 #if STOCKFISH

@@ -251,8 +251,6 @@ class YaneuraOuEngine: public Engine {
 };
 
 // やねうら王の探索Worker
-// 📌 Stockfishから拡張して、やねうら王はエンジンを自由に差し替えられるようになっているので、
-//     自分のWorkerを定義するには、Search::WorkerBase classから派生させる。
 // 💡 このclassのコードは、Stockfishのsearch.hにあるWorker classを参考にすること。
 // Search::Worker is the class that does the actual search.
 // It is instantiated once per thread, and it is responsible for keeping track
@@ -260,30 +258,55 @@ class YaneuraOuEngine: public Engine {
 // Search::Workerは実際の探索を担当するクラスで、スレッドごとに1つ生成される。
 // 探索履歴と探索に必要なデータを保持する。
 // やねうら王では、この役割をWorkerが担う。
-class Worker: public WorkerBase {
+#if defined(YANEURAOU_DIRECT_WORKER)
+class Worker {
    public:
-    // 💡 コンストラクタでWorkerBaseのコンストラクタを初期化しないといけないので、
-    //     少なくともWorkerBaseのコンストラクタと同じ引数が必要。
+    virtual ~Worker() = default;
+
+   private:
+    LimitsType limits;
+    RelaxedAtomic<u64> nodes;
+
+   public:
+    Position rootPos;
+    RootMoves rootMoves;
+
+   private:
+    usize threadIdx, numaThreadIdx, numaTotal;
+    NumaReplicatedAccessToken numaAccessToken;
+    const OptionsMap& options;
+    ThreadPool& threads;
+    TranspositionTable& tt;
+
+   public:
+    bool is_mainthread() const { return threadIdx == 0; }
+#else
+class Worker: public WorkerBase {
+#endif // defined(YANEURAOU_DIRECT_WORKER)
+   public:
+    // 共有状態、スレッド識別情報、通常探索エンジンを受け取る。
+#if defined(YANEURAOU_DIRECT_WORKER)
+    Worker(SharedState& sharedState, usize threadId, usize numaThreadId, usize numaTotalThreads,
+           NumaReplicatedAccessToken token, YaneuraOuEngine& engine);
+#else
     Worker(SharedState&        sharedState,
 					const ThreadIds&	ids,
                     // 追加でYaneuraOuEngineからもらいたいもの
                     YaneuraOuEngine&    engine);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
     // Reset histories, usually before a new game.
     // 通常は新しい対局の前に、履歴をリセットする。
-    virtual void clear() override;
+    virtual void clear();
 
     // Called when the program receives the UCI 'go' command.
     // It searches from the root position and outputs the "bestmove".
     // goコマンドを受信したときに呼び出され、ルート局面から探索してbestmoveを出力する。
     // やねうら王ではUSIのgoを扱う。補助スレッドでは探索のみを行う。
-    virtual void start_searching() override;
-
-	// 📝 これは、やねうら王ではbase classで定義されている。
-    //bool is_mainthread() const { return threadIdx == 0; }
+    virtual void start_searching();
 
     // 評価関数のパラメーターが各NUMAにコピーされているようにする。
-    virtual void ensure_network_replicated() override;
+    virtual void ensure_network_replicated();
 
     // qsearch<PV>()をTT hitなし扱いで行い、この呼び出し中に得られたPVを返す。
     // 返されたPVを進めた局面が、qsearchで到達したleaf nodeになる。
@@ -379,14 +402,10 @@ class Worker: public WorkerBase {
 	// 評価関数
     Value evaluate(const Position& pos);
 
-	// "go"で渡された探索条件。
-	// 💡 やねうら王ではbase classが持っている。
-    //LimitsType limits;
-
     // MultiPVの時の現在探索中のPVのindexと、PVの末尾
     usize pvIdx, pvLast;
 
-    // nodes           : 探索node数これはbase classのほうにある。
+    // nodes           : 探索node数は共通状態側にある。
     // tbHits          : tablebaseにhitした回数。将棋では使わない。
     // bestMoveChanges : bestMoveが反復深化のなかで変化した回数
     RelaxedAtomic<u64> /* nodes, tbHits,*/ bestMoveChanges;
@@ -446,7 +465,7 @@ class Worker: public WorkerBase {
 
 	// start_searching()より前にUI threadから呼び出される。
     // 📝 より詳しい説明は、Worker::pre_start_searching()のコメントを読むこと。
-    virtual void pre_start_searching() override;
+    virtual void pre_start_searching();
 
 #if STOCKFISH
     // NNUE評価関数のパラメーターをNUMAノードごとに複製する。

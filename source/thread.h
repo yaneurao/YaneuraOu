@@ -14,7 +14,9 @@
 #include "search.h"
 #include "thread_native.h"
 #if !STOCKFISH
+#if !defined(YANEURAOU_DIRECT_WORKER)
 #include "extra/legacy_worker.h"
+#endif // !defined(YANEURAOU_DIRECT_WORKER)
 #endif // !STOCKFISH
 
 namespace YaneuraOu {
@@ -378,10 +380,19 @@ public:
 	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
 #if STOCKFISH
-    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const;
+    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
 #else
-    u64 accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const;
+#if defined(YANEURAOU_DIRECT_WORKER)
+    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+#else
+    u64 accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const {
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
+        u64 sum = 0;
+        for (auto&& th : threads)
+            sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
+        return sum;
+    }
 };
 
 } // namespace YaneuraOu

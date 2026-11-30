@@ -941,14 +941,34 @@ Search::Worker::Worker(SharedState&                   sharedState,
 }
 #else
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 Search::Worker::Worker(SharedState& sharedState,
-                                         const ThreadIds& ids,
-										 YaneuraOuEngine&          engine) :
+                       usize threadId,
+                       usize numaThreadId,
+                       usize numaTotalThreads,
+                       NumaReplicatedAccessToken token,
+                       YaneuraOuEngine& engine) :
+    threadIdx(threadId),
+    numaThreadIdx(numaThreadId),
+    numaTotal(numaTotalThreads),
+    numaAccessToken(token),
+    options(sharedState.options),
+    threads(sharedState.threads),
+    tt(sharedState.tt),
+#else
+Search::Worker::Worker(SharedState& sharedState,
+                       const ThreadIds& ids,
+                       YaneuraOuEngine& engine) :
 	// 基底クラスのWorkerBaseが共通の状態を展開する。
 	Search::WorkerBase(sharedState, ids),
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 	// Unpack the SharedState struct into member variables
 	// SharedState構造体の内容を各メンバー変数へ展開する。
+#if defined(YANEURAOU_DIRECT_WORKER)
+    sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
+#else
     sharedHistory(sharedState.sharedHistories.at(ids.numaAccessToken.get_numa_index())),
+#endif // defined(YANEURAOU_DIRECT_WORKER)
     continuationHistory(sharedHistory.continuationHistory()),
     reductions(engine.reductions),
 	manager(engine.manager),
