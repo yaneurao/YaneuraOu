@@ -1,0 +1,121 @@
+// Experimental integration test. This file replaces main.cpp only when
+// DUAL_ENGINE_SMOKE=1 and receives the SFNN directory and ONNX model path.
+#include "../attacks.h"
+#include "../bitboard.h"
+#include "../engine/dlshogi-engine/FukauraOuEngine.h"
+#include "../engine/dlshogi-engine/UctSearch.h"
+#include "../engine/yaneuraou-engine/yaneuraou-search.h"
+#include "../misc.h"
+#include "../position.h"
+#include "../thread.h"
+#include "../usi.h"
+#include "../usioption.h"
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <thread>
+
+using namespace YaneuraOu;
+
+namespace {
+void set_option(IEngine& engine, const std::string& name, const std::string& value) {
+    std::istringstream args("name " + name + " value " + value);
+    engine.get_options().setoption(args);
+}
+}
+
+int main(int argc, char** argv) {
+    if (argc != 3) {
+        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX\n";
+        return 2;
+    }
+    CommandLine::g.set_arg(argc, argv);
+    Bitboards::init();
+    Attacks::init();
+    Position::init();
+
+    Search::YaneuraOuEngine alphaBeta;
+    dlshogi::FukauraOuEngine fukaura;
+    USIEngine alphaUsi, fukauraUsi;
+    alphaUsi.set_engine(alphaBeta);
+    fukauraUsi.set_engine(fukaura);
+
+    const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
+    set_option(alphaBeta, "EvalDir", argv[1]);
+    set_option(alphaBeta, "Threads", "2");
+    set_option(alphaBeta, "USI_Hash", "16");
+    set_option(alphaBeta, "BookFile", "no_book");
+    set_option(fukaura, "EvalDir", model.parent_path().u8string());
+    set_option(fukaura, "DNN_Model", model.filename().u8string());
+    set_option(fukaura, "BookFile", "no_book");
+    set_option(fukaura, "UCT_Threads", "2");
+    set_option(fukaura, "DNN_Batch_Size", "1");
+    set_option(fukaura, "UCT_NodeLimit", "100000");
+    set_option(fukaura, "PV_Mate_Search_Threads", "0");
+    set_option(fukaura, "LeafDfpnNodesLimit", "0");
+
+    std::atomic<int> alphaResults{0}, fukauraResults{0};
+    alphaBeta.set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
+    fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
+    alphaBeta.isready();
+    fukaura.isready();
+
+    for (int round = 0; round < 2; ++round) {
+        const std::vector<std::string> alphaMoves = round ? std::vector<std::string>{"7g7f"}
+                                                          : std::vector<std::string>{};
+        const std::vector<std::string> fukauraMoves = round ? std::vector<std::string>{"2g2f"}
+                                                            : std::vector<std::string>{};
+        if (alphaBeta.set_position(StartSFEN, alphaMoves) || fukaura.set_position(StartSFEN, fukauraMoves)) {
+            std::cerr << "failed to set the initial position\n";
+            return 1;
+        }
+
+        Search::LimitsType alphaLimits, fukauraLimits;
+        alphaLimits.infinite = fukauraLimits.infinite = 1;
+        alphaLimits.startTime = fukauraLimits.startTime = now();
+        fukaura.searcher.search_limits.nodes_searched = 0;
+        alphaBeta.go(alphaLimits);
+        fukaura.go(fukauraLimits);
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while ((alphaBeta.get_threads().nodes_searched() == 0
+                || fukaura.searcher.search_limits.nodes_searched.load() == 0)
+               && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const bool bothSearched = alphaBeta.get_threads().nodes_searched() != 0
+                               && fukaura.searcher.search_limits.nodes_searched.load() != 0;
+
+        if (round == 0) {
+            alphaBeta.stop();
+            alphaBeta.wait_for_search_finished();
+        } else {
+            fukaura.stop();
+            fukaura.wait_for_search_finished();
+        }
+        const auto currentNodes = [&]() -> u64 {
+            return round == 0 ? fukaura.searcher.search_limits.nodes_searched.load()
+                              : alphaBeta.get_threads().nodes_searched();
+        };
+        const auto before = currentNodes();
+        const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (currentNodes() <= before && std::chrono::steady_clock::now() < progressDeadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const bool otherContinued = currentNodes() > before;
+        alphaBeta.stop();
+        fukaura.stop();
+        alphaBeta.wait_for_search_finished();
+        fukaura.wait_for_search_finished();
+
+        if (!bothSearched || !otherContinued || alphaResults != round + 1 || fukauraResults != round + 1) {
+            std::cerr << "dual engine smoke failed: round=" << round << " both=" << bothSearched
+                      << " independent=" << otherContinued << " results=" << alphaResults
+                      << "," << fukauraResults << '\n';
+            return 1;
+        }
+    }
+    std::cout << "dual engine smoke passed\n";
+    return 0;
+}

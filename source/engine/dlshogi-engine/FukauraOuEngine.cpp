@@ -26,6 +26,12 @@ namespace dlshogi {
 FukauraOuEngine::FukauraOuEngine() :
     searcher(*this){}
 
+FukauraOuEngine::~FukauraOuEngine() {
+    // searcherを破棄する前に、それを参照するWorkerの探索を終了させる。
+    stop();
+    wait_for_search_finished();
+}
+
 // NN関係のoptionを生やす。
 void FukauraOuEngine::add_nn_options()
 {
@@ -516,6 +522,7 @@ void gameover_handler(const std::string& cmd)
 
 } // namespace dlshogi
 
+#if !defined(YANEURAOU_DUAL_ENGINE)
 namespace {
 
 // 自作のエンジンのentry point
@@ -542,6 +549,7 @@ void engine_main() {
 // このentry pointを登録しておく。
 static YaneuraOu::EngineFuncRegister r(engine_main, "FukauraOuEngine", 0);
 }
+#endif // !defined(YANEURAOU_DUAL_ENGINE)
 
 
 #endif // defined(YANEURAOU_ENGINE_DEEP)

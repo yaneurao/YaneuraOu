@@ -12,6 +12,20 @@ Linux・Windows・Android・WebAssembly向けのビルド補助ツールです�
 
 ## ビルド
 
+### 実験用の両エンジン同時ビルド
+
+Linux の ONNX Runtime CPU 版を用意し、`source/` で次のように指定すると、固定した SFNN とふかうら王を同じ実行ファイルに組み込めます。`ORT_DIR` は ONNX Runtime の `include/` と `lib/` を含むディレクトリです。
+
+```sh
+make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
+  YANEURAOU_EDITION=YANEURAOU_ENGINE_SFNN_halfka2_1024_7_64_k3k3z \
+  DUAL_ENGINE=1 \
+  EXTRA_CPPFLAGS="-I$ORT_DIR/include" \
+  EXTRA_LDFLAGS="-L$ORT_DIR/lib -Wl,-rpath,$ORT_DIR/lib"
+```
+
+通常の USI エントリーポイントはやねうら王です。同一プロセスで両方を起動する実験用のテストは、上記に `DUAL_ENGINE_SMOKE=1` と別の `OBJDIR`、`TARGET` を加えてビルドし、生成した実行ファイルに SFNN の評価関数ディレクトリと ONNX モデルファイルを順に渡します。このテストは同時探索と、それぞれの停止・再開を確認します。両者を操作する USI インターフェースはまだ実装していません。
+
 `source/Makefile`はコンパイル・リンクのコマンドを出力ファイルの隣の`.cmd`ファイルへ記録します。コンパイラー・CPU・フラグを変えると、必要なオブジェクトを再コンパイルします。リンク設定だけの変更では再リンクし、同じ設定での再実行では既存の成果物を再利用します。`make clean`で記録も削除できます。
 
 各スクリプトに列挙されたエディション・コンパイラ・CPU・makeターゲットの組み合わせをビルドします。引数を省略すると多数の組み合わせが対象になるので、単一構成を作る場合は条件を指定してください。

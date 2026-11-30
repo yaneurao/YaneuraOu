@@ -128,6 +128,7 @@ ENGINE_ARCH_UPPER := $(shell printf '%s' '$(ENGINE_ARCH)' | tr '[:lower:]' '[:up
 NNUE_ARCH         := $(shell printf '%s' '$(ENGINE_ARCH)' | sed -E 's/^[Nn][Nn][Uu][Ee]_//')
 NNUE_ARCH_UPPER   := $(shell printf '%s' '$(NNUE_ARCH)' | tr '[:lower:]' '[:upper:]')
 IS_NNUE_EDITION   := $(filter NNUE NNUE_% SFNN%,$(ENGINE_ARCH_UPPER))
+DUAL_ENGINE ?= 0
 INVALID_ENGINE_ARCH := $(strip $(findstring SFNNWOP,$(ENGINE_ARCH_UPPER)) $(findstring LS9,$(ENGINE_ARCH_UPPER)))
 
 ifneq (,$(INVALID_ENGINE_ARCH))
@@ -451,6 +452,27 @@ ifneq (,$(findstring YANEURAOU_ENGINE_DEEP,$(YANEURAOU_EDITION)))
 
 endif
 
+ifeq ($(DUAL_ENGINE),1)
+ifeq (,$(filter SFNN%,$(NNUE_ARCH_UPPER)))
+$(error DUAL_ENGINE=1 requires a YANEURAOU_ENGINE_SFNN_... edition)
+endif
+# 実験用: 通常のSFNNアーキテクチャを固定したまま、ふかうら王のCPU版も同じ実行ファイルに含める。
+CPPFLAGS += -DYANEURAOU_DUAL_ENGINE -DYANEURAOU_ENGINE_DEEP -DONNXRUNTIME -DORT_NO_EXCEPTIONS -DORT_CPU
+LDFLAGS += -lonnxruntime
+SOURCES += \
+		eval/deep/nn_types.cpp \
+		eval/deep/nn.cpp \
+		eval/deep/nn_onnx_runtime.cpp \
+		eval/deep/nn_tensorrt.cpp \
+		engine/dlshogi-engine/dlshogi_searcher.cpp \
+		engine/dlshogi-engine/PrintInfo.cpp \
+		engine/dlshogi-engine/UctSearch.cpp \
+		engine/dlshogi-engine/Node.cpp \
+		engine/dlshogi-engine/PvMateSearch.cpp \
+		engine/dlshogi-engine/FukauraOuEngine.cpp \
+		engine/dlshogi-engine/SearchOptions.cpp
+endif
+
 ifneq (,$(IS_NNUE_EDITION))
 	ifeq ($(ENGINE_ARCH_UPPER),NNUE)
 	else
@@ -659,6 +681,14 @@ endif
 # YANEURAOU_EDITION , CPUターゲット名 などのシンボルをコンパイル時に定義してやる。
 CPPFLAGS += -D$(YANEURAOU_EDITION) -DTARGET_CPU=\"$(TARGET_CPU)\"
 NVCC_CPPFLAGS += -D$(YANEURAOU_EDITION) -DTARGET_CPU=\"$(TARGET_CPU)\"
+
+ifeq ($(DUAL_ENGINE_SMOKE),1)
+ifneq ($(DUAL_ENGINE),1)
+$(error DUAL_ENGINE_SMOKE=1 requires DUAL_ENGINE=1)
+endif
+# テスト専用のmainで両エンジンを同時に起動する。
+SOURCES := $(filter-out main.cpp,$(SOURCES)) testcmd/dual_engine_smoke.cpp
+endif
 
 OBJECTS  = $(addprefix $(OBJDIR)/, $(SOURCES:.cpp=.o))
 CUDA_OBJECTS = $(addprefix $(OBJDIR)/, $(CUDA_SOURCES:.cu=.o))

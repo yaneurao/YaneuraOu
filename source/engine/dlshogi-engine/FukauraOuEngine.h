@@ -56,6 +56,7 @@ class FukauraOuWorker : public Worker {
 class FukauraOuEngine: public YaneuraOu::Engine {
    public:
     FukauraOuEngine();
+    ~FukauraOuEngine() override;
 
     // エンジンoptionを生やす。
     virtual void add_options() override;
