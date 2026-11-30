@@ -84,6 +84,7 @@ class UserEngine : public Engine {
         sync_cout << "UserEngine::user_cmd" << sync_endl;
     }
 
+    // Engine派生クラスでは必須。ここで汎用プールとWorkerを用意する。
     void resize_threads() override {
         const auto count = std::size_t(options["Threads"]);
         Generic::resize_with_numa(userThreads, numaContext.get_numa_config(),

@@ -77,6 +77,7 @@ public:
 			    これらが必要なのであれば、add_options()をoverrideしてEngine::add_options()を呼び出すこと。
 
 		resize_threads()
+			Engineを継承する自作エンジンでは必ずoverrideして実装する。
 			ThreadsやNumaPolicyの設定を反映し、スレッドを必要な数だけ再生成するhandler。
 			呼び出すタイミングはエンジンによる。やねうら王探索では通常isready()まで遅延する。
 			通常探索は専用ThreadPoolでWorkerを生成する。
@@ -355,7 +356,9 @@ class Engine: public IEngine {
 #if STOCKFISH
     virtual void resize_threads() override;
 #else
-    // スレッドの所有方法はエンジンごとに異なる。
+    // Engineを継承する自作エンジンでは必ずoverrideする。
+    // スレッドの所有方法はエンジンごとに異なるため、使用するプールをここで用意する。
+    // 不要なエンジンでも空の実装を定義する。
     virtual void resize_threads() override = 0;
 #endif
     virtual void set_tt_size(usize mb) override;
