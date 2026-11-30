@@ -333,12 +333,6 @@ void MateHashTable::resize(size_t mbSize) {
     }
 }
 
-// 置換表のエントリーの全クリア
-void MateHashTable::clear(ThreadPool& threads) {
-    Tools::memclear(threads, "MateHash", table, entryCount * sizeof(MateHashEntry));
-}
-
-
 #endif  // #if defined(USE_MATE_SOLVER)|| defined(USE_MATE_DFPN)
 
 }  // namespace Mate

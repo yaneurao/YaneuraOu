@@ -8,7 +8,8 @@
 #include <memory> // std::unique_ptr<>
 #include <atomic> // std::atomic<>
 
-#include "../thread.h"
+#include "../position.h"
+#include "../extra/tools.h"
 
 namespace YaneuraOu {
 
@@ -150,7 +151,10 @@ namespace Mate {
 
 		// 置換表のエントリーの全クリア
 		// 連続対局の時はクリアしなくともいいような気はするが…。
-		void clear(ThreadPool& threads);
+		template<typename ThreadPoolType>
+		void clear(ThreadPoolType& threads) {
+			Tools::memclear(threads, "MateHash", table, entryCount * sizeof(MateHashEntry));
+		}
 
 	private:
 		// 置換表の先頭アドレス

@@ -11,7 +11,6 @@
 #include <thread>
 
 #include "../misc.h"
-#include "../thread.h"
 
 namespace YaneuraOu {
 #if !STOCKFISH
@@ -123,59 +122,6 @@ TimePoint ElapsedTimer::elapsed() const { return TimePoint(now() - startTime); }
 #endif
 
 namespace Tools {
-
-	// memclear
-
-	// 進捗を表示しながら並列化してゼロクリア
-	// ※ Stockfishのtt.cppのTranspositionTable::clear()にあるコードと同等のコード。
-	void memclear(ThreadPool& threads, const char* name_, void* table, size_t size)
-	{
-#if !defined(__EMSCRIPTEN__)
-
-		// Windows10では、このゼロクリアには非常に時間がかかる。
-		// malloc()時点ではメモリを実メモリに割り当てられておらず、
-		// 初回にアクセスするときにその割当てがなされるため。
-		// ゆえに、分割してゼロクリアして、一定時間ごとに進捗を出力する。
-
-		// Options["Threads"]が使用できるスレッド数とは限らない(ふかうら王など)
-		const size_t threadCount = threads.num_threads();
-
-		if (name_ != nullptr)
-			sync_cout << "info string " + std::string(name_) + " : Start clearing with " << threadCount << " threads , size =  " << size / (1024 * 1024) << "[MB]" << sync_endl;
-
-		// マルチスレッドで並列化してクリアする。
-
-		for (size_t i = 0; i < threadCount; ++i)
-		{
-			threads.run_on_thread(i, [table, size, threadCount, i]() {
-				// それぞれのスレッドがhash tableの各パートをゼロ初期化する。
-				// start  : このスレッドによるゼロクリア開始位置
-				// stride : 各スレッドのゼロクリアするサイズ
-				// len    : このスレッドによるゼロクリアするサイズ。
-				//          strideと等しいが、最後のスレッドだけは端数を考慮し、
-				//			size - start のサイズだけクリアする必要がある。
-				const size_t stride = size / threadCount,
-				start = stride * i,
-				len = (i != threadCount - 1) ? stride : size - start;
-
-				std::memset((u8*)table + start, 0, len);
-			});
-		}
-
-		for (size_t i = 0; i < threadCount; ++i)
-			threads.wait_on_thread(i);
-
-		if (name_ != nullptr)
-			sync_cout << "info string " + std::string(name_) + " : Finish clearing." << sync_endl;
-
-#else
-		// yaneuraou.wasm
-		// pthread_joinによってブラウザのメインスレッドがブロックされるため、単一スレッドでメモリをクリアする処理に変更
-
-		std::memset(table, 0, size);
-#endif
-
-	}
 
 	// 途中での終了処理のためのwrapper
 	// コンソールの出力が完了するのを待ちたいので3秒待ってから::exit(EXIT_FAILURE)する。

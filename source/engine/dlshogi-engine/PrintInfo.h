@@ -4,6 +4,8 @@
 #include "../../config.h"
 #if defined(YANEURAOU_ENGINE_DEEP)
 #include "../../position.h"
+#include "../../search.h"
+#include "../../timeman.h"
 #include "Node.h"
 #include "UctSearch.h"
 
