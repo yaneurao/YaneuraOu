@@ -92,18 +92,17 @@ Thread::Thread(Search::SharedState&         sharedState,
     wait_for_search_finished();
 #else
 #if defined(YANEURAOU_DIRECT_WORKER)
-#if defined(__EMSCRIPTEN__)
-    // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
-    this->numaAccessToken = binder();
-    this->worker = make_unique_large_page<Search::Worker>(
-      sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, engine);
-#else
-    wait_for_search_finished();
-    run_custom_job([this, &binder, &sharedState, &engine, n]() {
+    auto create_worker = [this, &binder, &sharedState, &engine, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
           sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, engine);
-    });
+    };
+#if defined(__EMSCRIPTEN__)
+    // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
+    create_worker();
+#else
+    wait_for_search_finished();
+    run_custom_job(create_worker);
     wait_for_search_finished();
 #endif // defined(__EMSCRIPTEN__)
 #else
