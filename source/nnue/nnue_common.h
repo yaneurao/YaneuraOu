@@ -5,6 +5,7 @@
 #define NNUE_COMMON_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -205,48 +206,60 @@ inline void write_little_endian(std::ostream& stream, const IntType* values, usi
 inline constexpr char Leb128MagicString[] = "COMPRESSED_LEB128";
 inline constexpr usize Leb128MagicStringSize = sizeof(Leb128MagicString) - 1;
 
-// 将棋用FTファイルのsigned LEB128形式を読み込む。従来の復号処理を維持する。
+// 将棋用FTファイルのsigned LEB128形式を読み込む。
 template<typename IntType>
 inline void read_leb_128(std::istream& stream, IntType* out, usize count) {
-    // Check the presence of our LEB128 magic string
-    // LEB128圧縮データの識別文字列を読み、assert有効時に一致を確認する。
-    // NDEBUGを定義したビルドでは、この一致確認は行われない。
+    static_assert(std::is_signed_v<IntType>, "Not implemented for unsigned types");
+    static_assert(sizeof(IntType) <= 4, "Not implemented for types larger than 32 bit");
+
+    // Stockfishの旧LEB128リーダーと同様に、識別文字列と読み込めた長さを確認する。
     char leb128MagicString[Leb128MagicStringSize];
     stream.read(leb128MagicString, Leb128MagicStringSize);
-    assert(std::strncmp(Leb128MagicString, leb128MagicString, Leb128MagicStringSize) == 0);
-
-    static_assert(std::is_signed_v<IntType>, "Not implemented for unsigned types");
-
-    const u32 BUF_SIZE = 4096;
-    u8 buf[BUF_SIZE];
-    auto bytes_left = read_little_endian<u32>(stream);
-    u32 buf_pos = BUF_SIZE;
-    for (usize i = 0; i < count; ++i)
+    if (stream.gcount() != Leb128MagicStringSize
+        || std::strncmp(Leb128MagicString, leb128MagicString, Leb128MagicStringSize) != 0)
     {
-        IntType result = 0;
-        usize shift = 0;
-        do
-        {
-            if (buf_pos == BUF_SIZE)
-            {
-                stream.read(reinterpret_cast<char*>(buf), std::min(bytes_left, BUF_SIZE));
-                buf_pos = 0;
-            }
-
-            u8 byte = buf[buf_pos++];
-            --bytes_left;
-            result |= (byte & 0x7f) << shift;
-            shift += 7;
-
-            if ((byte & 0x80) == 0)
-            {
-                out[i] = (sizeof(IntType) * 8 <= shift || (byte & 0x40) == 0)
-                  ? result : result | ~((1 << shift) - 1);
-                break;
-            }
-        } while (shift < sizeof(IntType) * 8);
+        stream.setstate(std::ios::failbit);
+        return;
     }
-    assert(bytes_left == 0);
+
+    // 短い長さフィールドも、未初期化の値を使わず読み込みエラーにする。
+    std::array<u8, 4> sizeBytes{};
+    stream.read(reinterpret_cast<char*>(sizeBytes.data()), sizeBytes.size());
+    if (!stream)
+        return;
+    u32 bytes_left = u32(sizeBytes[0]) | (u32(sizeBytes[1]) << 8)
+                   | (u32(sizeBytes[2]) << 16) | (u32(sizeBytes[3]) << 24);
+    std::array<u8, 8192> buf;
+    u32 buf_pos = 0, buf_end = 0, result = 0;
+    usize shift = 0, i = 0;
+
+    while (i < count)
+    {
+        if (buf_pos == buf_end)
+        {
+            stream.read(reinterpret_cast<char*>(buf.data()), std::min(usize(bytes_left), buf.size()));
+            buf_pos = 0;
+            buf_end = u32(stream.gcount());
+            if (buf_end == 0)
+            {
+                stream.setstate(std::ios::failbit);
+                return;
+            }
+        }
+        const u8 byte = buf[buf_pos++];
+        --bytes_left;
+        result |= u32(byte & 0x7f) << (shift % 32);
+        shift += 7;
+        if ((byte & 0x80) == 0)
+        {
+            out[i++] = IntType((shift >= 32 || (byte & 0x40) == 0)
+                                 ? result : result | ~((u32(1) << shift) - 1));
+            result = 0;
+            shift = 0;
+        }
+    }
+    if (bytes_left != 0)
+        stream.setstate(std::ios::failbit);
 }
 #endif
 

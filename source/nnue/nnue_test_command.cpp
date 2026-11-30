@@ -70,6 +70,38 @@ void test_nnz() {
 #endif
 
 #if defined(EVAL_SFNN)
+// 正常な符号付き整数と、途中で切れた圧縮データの読み込みを確認する。
+void test_leb128() {
+  auto block = [](u32 size, const std::string& payload) {
+    std::string data = Leb128MagicString;
+    for (int i = 0; i < 4; ++i)
+      data += char((size >> (8 * i)) & 0xff);
+    return data + payload;
+  };
+  auto check = [](const std::string& data, usize count, bool success,
+                  const std::vector<i32>& expected = {}) {
+    std::istringstream stream(data, std::ios::in | std::ios::binary);
+    std::vector<i32> values(count);
+    read_leb_128(stream, values.data(), count);
+    return !stream.fail() == success && (!success || values == expected);
+  };
+
+  const std::string payload("\x00\x7f\xc0\x00\xbf\x7f\xff\xff\xff\xff\x07"
+                            "\x80\x80\x80\x80\x78", 16);
+  const std::string valid = block(u32(payload.size()), payload);
+  bool ok = check(valid, 6, true, {0, -1, 64, -65, 2147483647, (-2147483647 - 1)});
+  ok &= check("COMPRESSED", 1, false);
+  ok &= check(std::string(Leb128MagicStringSize, 'x'), 1, false);
+  ok &= check(std::string(Leb128MagicString) + std::string("\x01\x00", 2), 1, false);
+  ok &= check(block(0, ""), 1, false);
+  ok &= check(block(1, std::string("\x80", 1)), 1, false);
+  ok &= check(block(2, std::string("\x00", 1)), 2, false);
+  ok &= check(block(2, std::string("\x00\x00", 2)), 1, false);
+  const std::string large(8200, '\0');
+  ok &= check(block(u32(large.size()), large), large.size(), true, std::vector<i32>(large.size()));
+  std::cout << (ok ? "test_leb128 passed" : "test_leb128 FAILED") << std::endl;
+}
+
 // Compare affine layers with a scalar matrix multiplication and verify serialization.
 // 全結合層の出力を通常の行列積と比較し、パラメーターの読み書きも検証する。
 template<template<IndexType, IndexType> class LayerType, IndexType Inputs, IndexType Outputs>
@@ -534,7 +566,9 @@ void TestCommand(IEngine& engine, std::istream& stream) {
   stream >> sub_command;
 
 #if defined(EVAL_SFNN)
-  if (sub_command == "test_sparse_affine") {
+  if (sub_command == "test_leb128") {
+    test_leb128();
+  } else if (sub_command == "test_sparse_affine") {
     test_sparse_affine();
   } else if (sub_command == "test_dense_affine") {
     test_dense_affine();
@@ -558,6 +592,7 @@ void TestCommand(IEngine& engine, std::istream& stream) {
   } else {
     std::cout << "usage:" << std::endl;
 #if defined(EVAL_SFNN)
+    std::cout << " test nn test_leb128" << std::endl;
     std::cout << " test nn test_sparse_affine" << std::endl;
     std::cout << " test nn test_dense_affine" << std::endl;
     std::cout << " test nn test_activation" << std::endl;
