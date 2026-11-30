@@ -48,6 +48,11 @@ class ThreadPool::Thread {
         cv.wait(lock, [this] { return !running; });
     }
 
+    bool is_idle() {
+        std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
+        return lock.owns_lock() && !running;
+    }
+
    private:
     void idle_loop() {
         for (;;) {
@@ -119,6 +124,13 @@ void ThreadPool::wait_on_thread(std::size_t index) {
 void ThreadPool::wait_for_search_finished() {
     for (auto& thread : threads)
         thread->wait();
+}
+
+bool ThreadPool::is_idle() const {
+    for (const auto& thread : threads)
+        if (!thread->is_idle())
+            return false;
+    return true;
 }
 
 void ThreadPool::set_workers(const std::function<std::unique_ptr<Worker>(std::size_t)>& factory) {

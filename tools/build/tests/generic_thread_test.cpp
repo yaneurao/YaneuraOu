@@ -50,10 +50,18 @@ int main() {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (running != 3 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     if (running != 3) { pool.stop = true; return 2; }
+    if (pool.is_idle()) { pool.stop = true; return 8; }
     other.run_on_thread(0, [&] { ++otherRuns; });
     pool.resize(2);
     other.wait_for_search_finished();
     if (finished != 3 || otherRuns != 1 || pool.stop || pool.num_threads() != 2) return 3;
+    const auto idleDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    bool idle = pool.is_idle();
+    while (!idle && std::chrono::steady_clock::now() < idleDeadline) {
+        std::this_thread::yield();
+        idle = pool.is_idle();
+    }
+    if (!idle) return 9;
     std::vector<unsigned char> bytes(1031, 0xA5);
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
     if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||
@@ -72,6 +80,6 @@ int main() {
             || pool.nodes_searched() != std::uint64_t((round + 1) * 2)) return 6;
     }
     pool.resize(0);
-    if (pool.num_threads() != 0 || destroyed != 2) return 7;
+    if (pool.num_threads() != 0 || destroyed != 2 || !pool.is_idle()) return 7;
     std::cout << "generic thread pool passed\n";
 }

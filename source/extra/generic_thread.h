@@ -31,6 +31,11 @@ class ThreadPool {
     void wait_on_thread(std::size_t index);
     void wait_for_search_finished();
 
+    // 待機せずに各スレッドの状態を確認する。制御側から呼び出す。
+    // 状態を確認できなかった場合もfalseを返すので、後で再確認する。
+    // 各スレッドを順に確認するため、同時にジョブが投入される場合の同期には使えない。
+    bool is_idle() const;
+
     // 対応する各スレッド上でWorkerを生成し、各Workerのclear()を実行する。
     // 探索は事前に停止しておく。全Workerの生成と初期化を待ってから戻る。
     void set_workers(const std::function<std::unique_ptr<Worker>(std::size_t)>& factory);
