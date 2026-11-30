@@ -19,7 +19,6 @@ class OptionsMap;
 #endif
 class Position;
 #if !STOCKFISH
-class ThreadPool;
 template<typename T> class LazyNumaReplicatedSystemWide;
 
 #if defined(USE_BONA_PIECE)
@@ -99,7 +98,7 @@ struct Dirties;
 	// 💡 引数で受け取ったoptionsを用いて、
 	//     評価関数に必要なエンジンオプションを追加することができる。
 #if defined(USE_CLASSIC_EVAL) && !defined(EVAL_NNUE)
-	void add_options(OptionsMap& options, ThreadPool& threads);
+	void add_options(OptionsMap& options);
 
 	// 駒割りを含む評価値を全計算し、手番側から見た値を返す。
 	// 探索外の評価や検証用の再計算に用いる。差分計算不能時は内部の全計算処理も使う。

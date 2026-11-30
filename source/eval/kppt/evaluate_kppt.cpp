@@ -46,7 +46,7 @@ std::string last_eval_dir = "None";
 
 // 📌 この評価関数で追加したいエンジンオプションはここで追加する。
 namespace YaneuraOu::Eval {
-void add_options(OptionsMap& options, ThreadPool&) {
+void add_options(OptionsMap& options) {
     options_ptr = &options;
 
     const char* default_eval_dir = "eval";

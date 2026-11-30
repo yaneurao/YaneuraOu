@@ -231,7 +231,7 @@ namespace Eval {
 		しかしYaneuraOuWorker::add_options()でエンジンオプションの
 		追加をしているので、空のEval::add_options()を用意しておく。
 */
-void add_options(OptionsMap&, ThreadPool&) {}
+void add_options(OptionsMap&) {}
 
 } // namespace Eval
 } // namespace YaneuraOu

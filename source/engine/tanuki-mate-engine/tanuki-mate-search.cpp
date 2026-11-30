@@ -1141,7 +1141,7 @@ namespace YaneuraOu::Eval {
 		しかし追加したいエンジンオプションはないので、空の
 		add_options()を用意しておく。
 */
-void add_options(OptionsMap&, ThreadPool&) {}
+void add_options(OptionsMap&) {}
 
 } // namespace YaneuraOu::Eval {
 

@@ -127,7 +127,7 @@ void USIEngine::set_engine(IEngine& _engine) {
     //     また、その時にエンジンオプションを追加する。
 
 #if defined(USE_CLASSIC_EVAL) && !defined(EVAL_NNUE)
-    Eval::add_options(engine.get_options(), engine.get_threads());
+    Eval::add_options(engine.get_options());
 #endif
 
 	// optionの値が変更された時に、その結果文字列を出力するためのhandlerを設定してやる。
