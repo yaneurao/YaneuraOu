@@ -90,7 +90,10 @@ class SearchManager {
     void output_pv(Search::YaneuraOuWorker&   worker,
                    const ThreadPool&         threads,
                    const TranspositionTable& tt,
-                   Depth                     depth);
+                   Depth                     depth,
+                   bool                      hold = false);
+
+    std::vector<std::pair<Search::InfoFull, std::string>> heldPv;
 
     // 🌈 start_searching()より前にUI threadから
     //		Worker::pre_start_searching()が呼び出され、virtualなので派生classの

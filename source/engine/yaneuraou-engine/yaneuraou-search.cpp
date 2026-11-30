@@ -1093,6 +1093,8 @@ void Search::YaneuraOuWorker::start_searching() {
     // PVが詰まるのを抑制するために、前回出力時刻を記録しておく。
     search_options.lastPvInfoTime = limits.startTime;
 
+    mainManager.heldPv.clear();
+
     // PVの出力間隔[ms]
     // go infiniteはShogiGUIなどの検討モードで動作させていると考えられるので
     // この場合は、PVを毎回出力しないと読み筋が出力されないことがある。
@@ -2034,6 +2036,10 @@ bool Search::YaneuraOuWorker::iterative_deepening() {
 #endif
                 uciPvSent = (pvIdx + 1 == multiPV);
             }
+#if !STOCKFISH
+            else if (mainThread && !threads.stop && (pvIdx + 1 == multiPV || nodes > NODES_LIMIT_OUTPUT))
+                main_manager()->output_pv(*this, threads, tt, rootDepth, true);
+#endif
 
 
             if (mainThread && !pvIdx)
@@ -5870,6 +5876,20 @@ void SearchManager::check_time(Search::YaneuraOuWorker& worker) {
         dbg_print();
     }
 
+#if !STOCKFISH
+    if (!heldPv.empty()
+        && search_options.lastPvInfoTime + search_options.computed_pv_interval <= now())
+    {
+        for (auto& [info, pv] : heldPv)
+        {
+            info.pv = pv;
+            updates.onUpdateFull(info);
+        }
+        heldPv.clear();
+        search_options.lastPvInfoTime = now();
+    }
+#endif
+
     // We should not stop pondering until told so by the GUI
     // GUIから指示があるまで、ポンダリングを停止すべきではない
     // 💡 ponderフラグが立っていたら、"go ponder"の最中なので
@@ -6108,7 +6128,12 @@ void SearchManager::output_pv(Search::YaneuraOuWorker&   worker,
 #endif
                               const ThreadPool&         threads,
                               const TranspositionTable& tt,
-                              Depth                     depth) {
+                              Depth                     depth,
+                              bool                      hold) {
+
+#if !STOCKFISH
+    heldPv.clear();
+#endif
 
     const auto nodes     = threads.nodes_searched();
     auto&      rootMoves = worker.rootMoves;
@@ -6278,7 +6303,12 @@ void SearchManager::output_pv(Search::YaneuraOuWorker&   worker,
         info.pv       = pv;
         info.hashfull = tt.hashfull();
 
-        updates.onUpdateFull(info);
+#if !STOCKFISH
+        if (hold)
+            heldPv.emplace_back(info, pv);
+        else
+#endif
+            updates.onUpdateFull(info);
     }
 }
 
