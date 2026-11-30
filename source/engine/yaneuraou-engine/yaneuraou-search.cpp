@@ -4590,8 +4590,8 @@ moves_loop:  // When in check, search starts here
     {
         // bestMoveがquietか捕獲手かに応じて、探索した手の履歴を更新する。
 
-        update_all_stats(pos, ss, *this, bestMove, prevSq, quietsSearched, capturesSearched, depth,
-                         ttData.move);
+        update_all_stats(pos, ss, *this, bestMove, prevSq, quietsSearched, capturesSearched,
+                         depth + (!ss->inCheck && ss->staticEval <= bestValue), ttData.move);
         if (!PvNode)
             ttMoveHistory << (bestMove == ttData.move ? 948 : -786);
     }
