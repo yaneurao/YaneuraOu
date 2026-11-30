@@ -13,7 +13,7 @@
 
 #include "../../types.h"
 #include "../../extra/all.h"
-#include "../../extra/generic_thread.h"
+#include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 
 #if !defined(__EMSCRIPTEN__)
@@ -87,34 +87,20 @@ class UserEngine : public Engine {
 
     void resize_threads() override {
         const auto count = std::size_t(options["Threads"]);
-        const auto& config = numaContext.get_numa_config();
-        const std::string policy = options["NumaPolicy"];
-        const bool bind = policy != "none" && (policy != "auto" || config.suggests_binding_threads(count));
-        boundNodes = bind ? config.distribute_threads_among_numa_nodes(count) : std::vector<NumaIndex>{};
-        userThreads.resize(count, [&](std::size_t i) {
-            if (!boundNodes.empty())
-                (void) config.bind_current_thread_to_numa_node(boundNodes[i]);
-        });
+        Generic::resize_with_numa(userThreads, numaContext.get_numa_config(),
+                                  std::string(options["NumaPolicy"]), count, boundNodes);
         userThreads.set_workers([&](std::size_t i) {
             return std::make_unique<UserWorker>(userThreads, i);
         });
     }
 
     std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override {
-        if (boundNodes.empty()) return {};
-        const auto& config = numaContext.get_numa_config();
-        std::vector<std::pair<usize, usize>> counts;
-        for (NumaIndex i = 0; i < config.num_numa_nodes(); ++i)
-            counts.emplace_back(0, config.num_cpus_in_numa_node(i));
-        for (auto i : boundNodes) ++counts[i].first;
-        return counts;
+        return Generic::bound_thread_counts(numaContext.get_numa_config(), boundNodes);
     }
 
     std::string thread_allocation_information_as_string() const override {
-        auto count = userThreads.num_threads();
-        auto result = "Using " + std::to_string(count) + (count > 1 ? " threads" : " thread");
-        auto binding = thread_binding_information_as_string();
-        return binding.empty() ? result : result + " with NUMA node thread binding: " + binding;
+        return Generic::thread_allocation_information(userThreads.num_threads(),
+                                                      thread_binding_information_as_string());
     }
 
    private:

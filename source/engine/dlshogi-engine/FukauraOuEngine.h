@@ -11,7 +11,7 @@
 #include "../../usioption.h"
 #include "../../numa.h"
 #if defined(YANEURAOU_GENERIC_DEEP)
-#include "../../extra/generic_thread.h"
+#include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 #if defined(__EMSCRIPTEN__)
 #error YANEURAOU_GENERIC_DEEP requires a native build

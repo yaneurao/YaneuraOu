@@ -67,16 +67,9 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 #if defined(YANEURAOU_GENERIC_DEEP)
     // ふかうら王のWorkerを汎用プール上でNUMAに配置して生成する。
     const auto threadCount = total_thread_num + 1; // 終了条件の監視用スレッドを含む。
-    const auto& config = engine.numaContext.get_numa_config();
-    const std::string policy = engine.options["NumaPolicy"];
-    const bool bind = policy != "none"
-                   && (policy != "auto" || config.suggests_binding_threads(threadCount));
-    engine.boundNodes = bind ? config.distribute_threads_among_numa_nodes(threadCount)
-                             : std::vector<NumaIndex>{};
-    engine.threads.resize(threadCount, [&](std::size_t i) {
-        if (!engine.boundNodes.empty())
-            (void) config.bind_current_thread_to_numa_node(engine.boundNodes[i]);
-    });
+    YaneuraOu::Generic::resize_with_numa(engine.threads, engine.numaContext.get_numa_config(),
+                              std::string(engine.options["NumaPolicy"]), threadCount,
+                              engine.boundNodes);
     engine.threads.set_workers([&](std::size_t i) {
         return std::make_unique<FukauraOuWorker>(i, *this, engine);
     });

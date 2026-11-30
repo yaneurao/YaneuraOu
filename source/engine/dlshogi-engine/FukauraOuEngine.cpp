@@ -50,20 +50,12 @@ void FukauraOuEngine::stop() { threads.stop = true; }
 void FukauraOuEngine::wait_for_search_finished() { threads.wait_for_search_finished(); }
 
 std::vector<std::pair<usize, usize>> FukauraOuEngine::get_bound_thread_count_by_numa_node() const {
-    if (boundNodes.empty()) return {};
-    const auto& config = numaContext.get_numa_config();
-    std::vector<std::pair<usize, usize>> counts;
-    for (NumaIndex i = 0; i < config.num_numa_nodes(); ++i)
-        counts.emplace_back(0, config.num_cpus_in_numa_node(i));
-    for (auto i : boundNodes) ++counts[i].first;
-    return counts;
+    return Generic::bound_thread_counts(numaContext.get_numa_config(), boundNodes);
 }
 
 std::string FukauraOuEngine::thread_allocation_information_as_string() const {
-    const auto count = threads.num_threads();
-    auto result = "Using " + std::to_string(count) + (count > 1 ? " threads" : " thread");
-    const auto binding = thread_binding_information_as_string();
-    return binding.empty() ? result : result + " with NUMA node thread binding: " + binding;
+    return Generic::thread_allocation_information(threads.num_threads(),
+                                                  thread_binding_information_as_string());
 }
 #endif // defined(YANEURAOU_GENERIC_DEEP)
 
