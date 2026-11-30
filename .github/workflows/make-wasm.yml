@@ -27,6 +27,7 @@ jobs:
           - k-p.noeval
           - material
           - material9
+          - user
           - yaneuraou-mate
           - tanuki-mate
 
@@ -42,12 +43,21 @@ jobs:
 
       - name: build wasm
         run: |
-          docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/wasm_build.js ${{ matrix.edition }}
+          if [ '${{ matrix.edition }}' = 'user' ]; then
+            docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 bash -c 'mkdir -p build/wasm/user/lib && cd source && make -j2 tournament COMPILER=em++ TARGET_CPU=WASM YANEURAOU_EDITION=USER_ENGINE TARGET=../build/wasm/user/lib/yaneuraou.user.js EM_EXPORT_NAME=YaneuraOu_User EM_INITIAL_MEMORY_SIZE=134217728'
+          else
+            docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/wasm_build.js ${{ matrix.edition }}
+          fi
 
       - name: test wasm search threads
         if: matrix.edition == 'material'
         run: |
           docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_thread_smoke.js build/wasm/material/lib/yaneuraou.material.js
+
+      - name: test wasm generic user engine
+        if: matrix.edition == 'user'
+        run: |
+          docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_generic_user_smoke.js build/wasm/user/lib/yaneuraou.user.js
 
       # - uses: actions/upload-artifact@v4
       #   with:

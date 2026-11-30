@@ -141,8 +141,9 @@ class USIEngine {
     void enqueue_startup_commands(const CommandLine& cli);
 
 #if defined(__EMSCRIPTEN__)
-    // yaneuraou.wasm : JS側から渡されたUSIコマンドを1つ実行し、0を返す。
-    // 外側のusi_command()は、インスタンスが未生成なら1を返して再送を要求する。
+    // yaneuraou.wasm : USIコマンドを1つ実行し、0を返す。
+    // USER_ENGINEでは専用スレッドから呼ばれる。
+    // 外側のusi_command()は、未初期化または処理中なら1を返して再送を要求する。
     int exec_command_from_js(const std::string& cmd);
 #endif
 #endif

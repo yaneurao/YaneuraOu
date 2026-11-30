@@ -44,7 +44,8 @@
       [command]
     );
     if (tryLater) queue.unshift(command);
-    backoff = tryLater ? backoff * 2 : 1;
+    // 初期化などが長く続いた後も、完了したコマンドの次を速やかに処理する。
+    backoff = tryLater ? Math.min(backoff * 2, 32) : 1;
     setTimeout(poll, backoff);
   }
 

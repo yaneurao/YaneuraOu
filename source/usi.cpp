@@ -33,6 +33,11 @@
 #if defined(__EMSCRIPTEN__)
 // yaneuraou.wasm
 #include <emscripten.h>
+#if defined(USER_ENGINE)
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif // defined(USER_ENGINE)
 #endif
 #endif
 
@@ -1751,11 +1756,58 @@ namespace {
 // wasm_keep_alive()で保持するインスタンス。プロセス終了まで解放しない。(理由はusi.hを参照)
 std::unique_ptr<IEngine>   wasm_engine;
 std::unique_ptr<USIEngine> wasm_usi;
+
+#if defined(USER_ENGINE)
+// 汎用プールの待機をブラウザのメインスレッドで行わないよう、
+// USIコマンドを専用スレッドで直列に実行する。
+class WasmCommandDispatcher {
+   public:
+    explicit WasmCommandDispatcher(USIEngine& usi) : usi(usi) {
+        std::thread([this] { run(); }).detach();
+    }
+
+    int submit(const std::string& cmd) {
+        std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
+        if (!lock.owns_lock() || busy)
+            return 1; // JS側で同じコマンドを再送する。
+        busy = true;
+        command = cmd;
+        cv.notify_one();
+        return 0;
+    }
+
+   private:
+    void run() {
+        for (;;) {
+            std::unique_lock<std::mutex> lock(mutex);
+            cv.wait(lock, [this] { return command.has_value(); });
+            auto cmd = std::move(*command);
+            command.reset();
+            lock.unlock();
+            usi.exec_command_from_js(cmd);
+            lock.lock();
+            busy = false;
+        }
+    }
+
+    USIEngine& usi;
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::optional<std::string> command;
+    bool busy = false;
+};
+
+// WorkerとUSIEngineはWasmインスタンスの終了まで生存させる。
+WasmCommandDispatcher* wasm_dispatcher = nullptr;
+#endif // defined(USER_ENGINE)
 }  // namespace
 
 void wasm_keep_alive(std::unique_ptr<IEngine> engine, std::unique_ptr<USIEngine> usi) {
     wasm_engine = std::move(engine);
     wasm_usi    = std::move(usi);
+#if defined(USER_ENGINE)
+    wasm_dispatcher = new WasmCommandDispatcher(*wasm_usi);
+#endif // defined(USER_ENGINE)
 }
 
 USIEngine* wasm_usi_instance() { return wasm_usi.get(); }
@@ -1777,7 +1829,11 @@ EMSCRIPTEN_KEEPALIVE extern "C" int usi_command(const char* c_cmd) {
     if (usi == nullptr)
         return 1;
 
+#if defined(USER_ENGINE)
+    return wasm_dispatcher ? wasm_dispatcher->submit(c_cmd) : 1;
+#else
     return usi->exec_command_from_js(std::string(c_cmd));
+#endif // defined(USER_ENGINE)
 }
 #endif
 
