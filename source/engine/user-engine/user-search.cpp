@@ -54,10 +54,13 @@ class UserEngine : public Engine {
     void go(Search::LimitsType& limits) override {
         wait_for_search_finished();
         for (std::size_t i = 0; i < userThreads.num_threads(); ++i) {
-            auto& worker = static_cast<UserWorker&>(userThreads.worker(i));
-            worker.rootPos.copy_from(pos);
-            worker.limits = limits;
+            userThreads.run_on_thread(i, [&, i] {
+                auto& worker = static_cast<UserWorker&>(userThreads.worker(i));
+                worker.rootPos.copy_from(pos);
+                worker.limits = limits;
+            });
         }
+        userThreads.wait_for_search_finished();
         userThreads.start_thinking();
     }
 
