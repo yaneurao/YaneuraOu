@@ -44,6 +44,11 @@ jobs:
         run: |
           docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/wasm_build.js ${{ matrix.edition }}
 
+      - name: test wasm search threads
+        if: matrix.edition == 'material'
+        run: |
+          docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_thread_smoke.js build/wasm/material/lib/yaneuraou.material.js
+
       # - uses: actions/upload-artifact@v4
       #   with:
       #     name: build-wasm_${{ github.run_number }}_${{ matrix.edition }}_${{ github.sha }}
