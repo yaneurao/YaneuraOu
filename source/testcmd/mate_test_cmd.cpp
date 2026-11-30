@@ -18,6 +18,7 @@
 #include "../usi.h"
 #include "../thread.h"
 #include "../search.h"
+#include "../extra/generic_thread.h"
 
 using namespace std;
 namespace YaneuraOu {
@@ -241,13 +242,15 @@ namespace {
 
 		if (test_mode & 16)
 		{
-			mate_hash.clear(threads);
+			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
+			else mate_hash.clear(threads);
 			bench([&]() { auto m = dfpn4.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn4.get_nodes_searched(); return m; }, "mate_dfpn4 : Node32bitWithHash");
 		}
 
 		if (test_mode & 32)
 		{
-			mate_hash.clear(threads);
+			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
+			else mate_hash.clear(threads);
 			bench([&]() { auto m = dfpn5.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn5.get_nodes_searched(); return m; }, "mate_dfpn5 : Node48bitOrderingWithHash");
 		}
 

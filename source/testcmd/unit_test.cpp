@@ -148,8 +148,13 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		TranspositionTable tt;
 
 		// 1024[MB]確保
-		tt.resize(1024,engine.get_threads());
-		tt.clear(engine.get_threads());
+		if (auto* pool = engine.get_generic_threads()) {
+			tt.resize(1024, *pool);
+			tt.clear(*pool);
+		} else {
+			tt.resize(1024, engine.get_threads());
+			tt.clear(engine.get_threads());
+		}
 
 		auto section2 = unittest.section("probe()");
 		Position pos;
