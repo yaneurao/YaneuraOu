@@ -400,7 +400,7 @@ void YaneuraOuEngine::set_ponderhit(bool b) {
 
 // スレッド数を反映させる関数
 void YaneuraOuEngine::resize_threads() {
-    // 💡 Engine::resize_threads()を参考に書く。
+    // 通常探索用のWorkerと置換表を設定し直す。
 
     // 📌 探索の終了を待つ
     threads.wait_for_search_finished();

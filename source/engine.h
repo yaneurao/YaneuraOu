@@ -162,8 +162,7 @@ public:
     //
     // 通常探索は専用ThreadPoolを使い、自作エンジンは汎用ThreadPoolも利用できる。
     //
-    // 💡 Engine::resize_threads()とEngine派生クラスの実装を参考にすること。
-    //     USER_ENGINEの実装はengine/user-engine/user-search.cppにある。
+    // 💡 USER_ENGINEの実装はengine/user-engine/user-search.cppにある。
     virtual void resize_threads() = 0;
 
 	// options["USI_Hash"]などの置換表サイズを反映するhandler。
@@ -353,7 +352,12 @@ class Engine: public IEngine {
                                                          const std::vector<std::string>& moves) override;
 
     virtual bool set_numa_config_from_option(const std::string& o) override;
+#if STOCKFISH
     virtual void resize_threads() override;
+#else
+    // スレッドの所有方法はエンジンごとに異なる。
+    virtual void resize_threads() override = 0;
+#endif
     virtual void set_tt_size(usize mb) override;
     virtual void set_ponderhit(bool b) override;
     virtual void search_clear() override;

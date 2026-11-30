@@ -508,6 +508,7 @@ std::function<void(std::string_view, std::string_view)> Engine::get_on_bestmove(
 }
 #endif
 
+#if STOCKFISH
 void Engine::resize_threads() {
 
 	// 📌 探索の終了を待つ
@@ -515,48 +516,22 @@ void Engine::resize_threads() {
 
 	// 📌 スレッド数のリサイズ
 
-#if STOCKFISH
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
                 updateContext);
-#else
-
-#if defined(YANEURAOU_DIRECT_WORKER)
-    // 通常探索では派生エンジンが専用Workerを生成する。
-    return;
-#else
-	// 🌈  やねうら王ではここでWorkerFactoryを渡すように変更。
-	//    これにより、生成Worker(Worker派生class)をEngine派生classで選択できる。
-
-	// Engine派生classが"Threads"オプションを用意していない。
-	// Engine派生class側のresize_threads()かThreadPool::set()が直接が呼び出されるべき。
-	if (!options.count("Threads"))
-        return;
-
-	auto worker_factory = [&](Search::SharedState& sharedState, const Search::ThreadIds& ids)
-		{ return make_unique_large_page<Search::WorkerBase>(sharedState, ids); };
-
-    threads.set(numaContext.get_numa_config(),
-                {options, threads, tt, sharedHists, network}, /* これはSharedState 相当 */
-				updateContext,
-                options["Threads"],
-				worker_factory);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
-#endif
 
 	// 📌 置換表の再割り当て。
 
-#if STOCKFISH
 	// Reallocate the hash with the new threadpool size
 	// 新しいスレッドプールのサイズに合わせてハッシュを再割り当てする
 	set_tt_size(options["Hash"]);
 	//  ⇨  EngineがTTを持っているとは限らないので、やねうら王ではこの部分を分離したい。
-#endif
 
 	// 📌 NUMAの設定
 
 	// スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
 	threads.ensure_network_replicated();
 }
+#endif // STOCKFISH
 
 void Engine::set_tt_size(usize mb) {
 #if STOCKFISH

@@ -32,6 +32,8 @@ make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
 
 ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/build/tests/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
 
+`Engine` の派生クラスは `resize_threads()` を実装し、使用するプールを自分で初期化します。既定のダミー Worker は生成されません。汎用プールを使う例は `source/engine/user-engine/user-search.cpp` を参照してください。
+
 tanuki-詰将棋エンジンもネイティブと Wasm の両方で汎用プールを使用します。詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/build/tests/wasm_generic_mate_smoke.js` は両エンジンの探索、スレッド数変更、停止と再探索を確認します。
 
 `source/Makefile`はコンパイル・リンクのコマンドを出力ファイルの隣の`.cmd`ファイルへ記録します。コンパイラー・CPU・フラグを変えると、必要なオブジェクトを再コンパイルします。リンク設定だけの変更では再リンクし、同じ設定での再実行では既存の成果物を再利用します。`make clean`で記録も削除できます。

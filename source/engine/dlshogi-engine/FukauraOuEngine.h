@@ -95,6 +95,9 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     // "isready"コマンド応答。
     virtual void isready() override;
 
+    // UCTスレッドはGPU設定に基づいてisready()中に生成する。
+    void resize_threads() override {}
+
 	// 🌈 "ponderhit"に対する処理。
     virtual void set_ponderhit(bool b) override;
 
