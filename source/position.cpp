@@ -3101,6 +3101,8 @@ void Position::do_null_move(const T& tt) {
 
 	st->repWindow = 0;
 
+    st->capturedPiece = NO_PIECE;
+
 	// 手番が変わるので手番側の手駒情報であるst->handの更新が必要。
     st->hand = hand[sideToMove];
 
