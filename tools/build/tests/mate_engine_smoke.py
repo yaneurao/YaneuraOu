@@ -1,4 +1,4 @@
-"""Exercise YaneuraOuMateEngine: python mate_engine_smoke.py ENGINE."""
+"""Exercise a mate engine: python mate_engine_smoke.py ENGINE."""
 
 import subprocess
 import sys
@@ -63,7 +63,7 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("YaneuraOuMateEngine USI search, resize, stop and active-search quit passed")
+    print("Mate engine USI search, resize, stop and active-search quit passed")
 
 
 if __name__ == "__main__":

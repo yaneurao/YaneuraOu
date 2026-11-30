@@ -483,6 +483,11 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #define YANEURAOU_GENERIC_MATE
 #endif
 
+// tanuki-詰将棋エンジンのネイティブビルドも汎用プールを使用する。
+#if defined(TANUKI_MATE_ENGINE) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_TANUKI) && !defined(YANEURAOU_GENERIC_TANUKI)
+#define YANEURAOU_GENERIC_TANUKI
+#endif
+
 // --------------------
 //      configure
 // --------------------
