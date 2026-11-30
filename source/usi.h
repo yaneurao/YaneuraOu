@@ -259,6 +259,8 @@ class USIEngine {
 
     // 今回のponderで実際に1手戻した場合だけ、ponderhit時に元の局面へ戻す。
     bool stochastic_ponder_rewound = false;
+
+    bool infinite_go_open = false;
 #endif
 };
 

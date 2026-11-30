@@ -346,6 +346,12 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
 #else
 		// Stochastic Ponderのために"go"コマンド行を保存しておく。
         last_go_cmd_string = cmd;
+
+        if (infinite_go_open)
+        {
+            engine.stop();
+            engine.wait_for_search_finished();
+        }
 #endif
         go(is);
     }
@@ -733,6 +739,7 @@ void USIEngine::go(std::istringstream& is) {
 #else
     {
         stochastic_ponder_rewound = false;
+        infinite_go_open = limits.infinite && !limits.ponderMode;
         // Stochastic Ponderでは、moves節の最後の指し手だけを除いて1手戻す。
         // 履歴がなければ元の局面のまま通常のponderを行う。
         if (limits.ponderMode && engine.get_options().count("Stochastic_Ponder")
