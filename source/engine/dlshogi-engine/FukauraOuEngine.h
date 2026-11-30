@@ -10,12 +10,23 @@
 #include "../../book/book.h"
 #include "../../usioption.h"
 #include "../../numa.h"
+#if defined(YANEURAOU_GENERIC_DEEP)
+#include "../../extra/generic_thread.h"
+#include "../../extra/generic_worker.h"
+#if defined(ENABLE_TEST_CMD) || defined(__EMSCRIPTEN__)
+#error YANEURAOU_GENERIC_DEEP requires a native build without ENABLE_TEST_CMD
+#endif
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 #include "dlshogi_types.h"
 #include "dlshogi_searcher.h"
 #include "SearchOptions.h"
 
+#if defined(YANEURAOU_GENERIC_DEEP)
+using Worker = YaneuraOu::Generic::Worker;
+#else
 using Worker = YaneuraOu::Search::WorkerBase;
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 namespace dlshogi {
 
@@ -29,10 +40,18 @@ class FukauraOuEngine;
 class FukauraOuWorker : public Worker {
    public:
 
+#if defined(YANEURAOU_GENERIC_DEEP)
+    FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher, FukauraOuEngine& engine);
+    bool is_mainthread() const { return threadIdx == 0; }
+    Position rootPos;
+    Search::LimitsType limits;
+    std::size_t threadIdx;
+#else
 	FukauraOuWorker(Search::SharedState&     sharedState,
                     const Search::ThreadIds& ids,
                     DlshogiSearcher&         searcher,
                     FukauraOuEngine&         engine);
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 
 	// "go"コマンドの初期化時に呼び出される。
@@ -57,6 +76,16 @@ class FukauraOuEngine: public YaneuraOu::Engine {
    public:
     FukauraOuEngine();
     ~FukauraOuEngine() override;
+
+#if defined(YANEURAOU_GENERIC_DEEP)
+    void go(Search::LimitsType& limits) override;
+    void stop() override;
+    void wait_for_search_finished() override;
+    std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override;
+    std::string thread_allocation_information_as_string() const override;
+    YaneuraOu::Generic::ThreadPool threads;
+    std::vector<NumaIndex> boundNodes;
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
     // エンジンoptionを生やす。
     virtual void add_options() override;

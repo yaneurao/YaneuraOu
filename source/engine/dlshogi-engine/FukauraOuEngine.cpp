@@ -32,6 +32,41 @@ FukauraOuEngine::~FukauraOuEngine() {
     wait_for_search_finished();
 }
 
+#if defined(YANEURAOU_GENERIC_DEEP)
+void FukauraOuEngine::go(Search::LimitsType& limits) {
+    wait_for_search_finished();
+    for (std::size_t i = 0; i < threads.num_threads(); ++i) {
+        threads.run_on_thread(i, [&, i] {
+            auto& worker = static_cast<FukauraOuWorker&>(threads.worker(i));
+            worker.rootPos.copy_from(pos);
+            worker.limits = limits;
+        });
+    }
+    threads.wait_for_search_finished();
+    threads.start_thinking();
+}
+
+void FukauraOuEngine::stop() { threads.stop = true; }
+void FukauraOuEngine::wait_for_search_finished() { threads.wait_for_search_finished(); }
+
+std::vector<std::pair<usize, usize>> FukauraOuEngine::get_bound_thread_count_by_numa_node() const {
+    if (boundNodes.empty()) return {};
+    const auto& config = numaContext.get_numa_config();
+    std::vector<std::pair<usize, usize>> counts;
+    for (NumaIndex i = 0; i < config.num_numa_nodes(); ++i)
+        counts.emplace_back(0, config.num_cpus_in_numa_node(i));
+    for (auto i : boundNodes) ++counts[i].first;
+    return counts;
+}
+
+std::string FukauraOuEngine::thread_allocation_information_as_string() const {
+    const auto count = threads.num_threads();
+    auto result = "Using " + std::to_string(count) + (count > 1 ? " threads" : " thread");
+    const auto binding = thread_binding_information_as_string();
+    return binding.empty() ? result : result + " with NUMA node thread binding: " + binding;
+}
+#endif // defined(YANEURAOU_GENERIC_DEEP)
+
 // NN関係のoptionを生やす。
 void FukauraOuEngine::add_nn_options()
 {
@@ -228,6 +263,12 @@ std::string FukauraOuEngine::get_engine_author() const { return "Tadao Yamaoka ,
 
 // 🌈 やねうら王フレームワークと、dlshogiの橋渡しを行うコード 🌈
 
+#if defined(YANEURAOU_GENERIC_DEEP)
+FukauraOuWorker::FukauraOuWorker(std::size_t threadIdx,
+                                DlshogiSearcher& searcher,
+                                FukauraOuEngine& engine) :
+    threadIdx(threadIdx), searcher(searcher), engine(engine) {}
+#else
 FukauraOuWorker::FukauraOuWorker(Search::SharedState&     sharedState,
                                 const Search::ThreadIds& ids,
                                 DlshogiSearcher&          searcher,
@@ -235,6 +276,7 @@ FukauraOuWorker::FukauraOuWorker(Search::SharedState&     sharedState,
     Worker(sharedState, ids),
     searcher(searcher),
     engine(engine) {}
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 void FukauraOuWorker::pre_start_searching() {
 
@@ -284,7 +326,7 @@ void FukauraOuWorker::start_searching()
     // "go infinite"に対してはstopが送られてくるまで待つ。
     // ちなみにStockfishのほう、ここのコードに長らく同期上のバグがあった。
     // やねうら王のほうは、かなり早くからこの構造で書いていた。最近のStockfishではこの書き方に追随した。
-    while (!threads.stop && (searcher.search_limits.ponder || limits.infinite))
+    while (!engine.threads.stop && (searcher.search_limits.ponder || limits.infinite))
     {
         //	こちらの思考は終わっているわけだから、ある程度細かく待っても問題ない。
         // (思考のためには計算資源を使っていないので。)

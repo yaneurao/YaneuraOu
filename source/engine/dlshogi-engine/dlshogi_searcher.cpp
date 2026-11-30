@@ -64,6 +64,23 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 	// ThreadPool::set()は、前回と同じスレッド数でもスレッドを作り直す。
 	// GC用スレッドは探索スレッドから割り当てない。GCの完了を待つとbestmoveが遅れるため。
 
+#if defined(YANEURAOU_GENERIC_DEEP)
+    // ふかうら王のWorkerを汎用プール上でNUMAに配置して生成する。
+    const auto threadCount = total_thread_num + 1; // 終了条件の監視用スレッドを含む。
+    const auto& config = engine.numaContext.get_numa_config();
+    const std::string policy = engine.options["NumaPolicy"];
+    const bool bind = policy != "none"
+                   && (policy != "auto" || config.suggests_binding_threads(threadCount));
+    engine.boundNodes = bind ? config.distribute_threads_among_numa_nodes(threadCount)
+                             : std::vector<NumaIndex>{};
+    engine.threads.resize(threadCount, [&](std::size_t i) {
+        if (!engine.boundNodes.empty())
+            (void) config.bind_current_thread_to_numa_node(engine.boundNodes[i]);
+    });
+    engine.threads.set_workers([&](std::size_t i) {
+        return std::make_unique<FukauraOuWorker>(i, *this, engine);
+    });
+#else
 	auto worker_factory = [&](Search::SharedState& sharedState,
 								const Search::ThreadIds& ids)
 	{
@@ -83,6 +100,7 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 
     engine.threads.set(engine.numaContext.get_numa_config(), {engine.options, engine.threads, engine.tt, engine.sharedHists, engine.network},
 					engine.updateContext, total_thread_num + search_interruption_check_thread_num , worker_factory);
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 	// GPUごとのスレッド設定が変わった場合、探索グループを作り直す。
 
@@ -145,7 +163,11 @@ void DlshogiSearcher::TeminateThreads()
 	// Threads.stopはここでは変更しないようにする。(呼び出し元でponderの時に待つのに必要だから)
 
 	// 各スレッドが終了するのを待機する(main以外の探索スレッドが終了するのを待機する)
+#if defined(YANEURAOU_GENERIC_DEEP)
+    engine.threads.wait_for_helpers();
+#else
     engine.threads.wait_for_search_finished();
+#endif // defined(YANEURAOU_GENERIC_DEEP)
 }
 
 // 対局開始時に呼び出されるハンドラ
