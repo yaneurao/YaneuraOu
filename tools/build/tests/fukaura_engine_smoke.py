@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import queue
 import sys
 import threading
 import time
@@ -13,6 +14,14 @@ def main(engine_path, model_path):
         [engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, bufsize=1,
     )
+    output = queue.Queue()
+
+    def collect_output():
+        for line in process.stdout:
+            output.put(line)
+        output.put(None)
+
+    threading.Thread(target=collect_output, daemon=True).start()
     watchdog = threading.Timer(45, process.kill)
     watchdog.start()
 
@@ -23,12 +32,29 @@ def main(engine_path, model_path):
     def read_until(prefix):
         lines = []
         while True:
-            line = process.stdout.readline()
-            if not line:
+            line = output.get(timeout=40)
+            if line is None:
                 raise RuntimeError(f"engine exited while waiting for {prefix}: {lines[-8:]}")
             lines.append(line.rstrip())
             if line.startswith(prefix):
                 return lines
+
+    def wait_without_bestmove(seconds):
+        lines = []
+        deadline = time.monotonic() + seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return lines
+            try:
+                line = output.get(timeout=remaining)
+            except queue.Empty:
+                return lines
+            if line is None:
+                raise RuntimeError("engine exited while searching")
+            if line.startswith("bestmove "):
+                raise RuntimeError(f"bestmove arrived before stop: {line.rstrip()}")
+            lines.append(line.rstrip())
 
     try:
         send("usi")
@@ -49,18 +75,26 @@ def main(engine_path, model_path):
                 read_until("readyok")
             send(position)
             send("go infinite")
-            time.sleep(0.3)
+            lines = wait_without_bestmove(0.3)
             send("stop")
-            lines = read_until("bestmove ")
+            lines += read_until("bestmove ")
             if not any(" nodes " in line for line in lines):
                 raise RuntimeError(f"no search information: {lines[-5:]}")
             print(lines[-1])
         send("position startpos")
         send("go ponder btime 60000 wtime 60000")
+        wait_without_bestmove(0.2)
         send("ponderhit")
         send("stop")
         print(read_until("bestmove ")[-1])
+        for limit in ("nodes 100", "movetime 100"):
+            send("position startpos")
+            send("go " + limit)
+            print(read_until("bestmove ")[-1])
+        send("position startpos")
+        send("go infinite")
         send("quit")
+        print(read_until("bestmove ")[-1])
         if process.wait(timeout=5) != 0:
             raise RuntimeError(f"engine exited with {process.returncode}")
     finally:
@@ -68,7 +102,7 @@ def main(engine_path, model_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("FukauraOu USI stop, restart and ponderhit passed")
+    print("FukauraOu USI stop, restart, ponderhit and active-search quit passed")
 
 
 if __name__ == "__main__":
