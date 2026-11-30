@@ -28,11 +28,11 @@ make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
 
 ふかうら王のネイティブビルドでは汎用スレッドプールを使用します。従来版との比較には `EXTRA_CPPFLAGS` に `-DYANEURAOU_LEGACY_DEEP` を指定してください。Wasm は従来のプールを使用します。汎用プールを使用中のエンジンからそのプールを取得するには `IEngine::get_generic_threads()` を使います。`get_threads()` は従来プール用です。
 
-やねうら王詰将棋エンジンのネイティブビルドでも汎用プールを使用します。従来版との比較には `-DYANEURAOU_LEGACY_MATE` を指定してください。Wasm は従来のプールを使用します。
+やねうら王詰将棋エンジンはネイティブと Wasm の両方で汎用プールを使用します。従来版との比較には `-DYANEURAOU_LEGACY_MATE` を指定してください。
 
 ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/build/tests/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
 
-tanuki-詰将棋エンジンもネイティブでは汎用プールを使用します。従来版との比較には `-DYANEURAOU_LEGACY_TANUKI` を指定してください。
+tanuki-詰将棋エンジンもネイティブと Wasm の両方で汎用プールを使用します。従来版との比較には `-DYANEURAOU_LEGACY_TANUKI` を指定してください。詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/build/tests/wasm_generic_mate_smoke.js` は両エンジンの探索、スレッド数変更、停止と再探索を確認します。
 
 `source/Makefile`はコンパイル・リンクのコマンドを出力ファイルの隣の`.cmd`ファイルへ記録します。コンパイラー・CPU・フラグを変えると、必要なオブジェクトを再コンパイルします。リンク設定だけの変更では再リンクし、同じ設定での再実行では既存の成果物を再利用します。`make clean`で記録も削除できます。
 

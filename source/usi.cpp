@@ -33,11 +33,11 @@
 #if defined(__EMSCRIPTEN__)
 // yaneuraou.wasm
 #include <emscripten.h>
-#if defined(USER_ENGINE)
+#if defined(USER_ENGINE) || defined(YANEURAOU_GENERIC_MATE) || defined(YANEURAOU_GENERIC_TANUKI)
 #include <condition_variable>
 #include <mutex>
 #include <thread>
-#endif // defined(USER_ENGINE)
+#endif // 汎用プールを使うエンジン
 #endif
 #endif
 
@@ -1757,7 +1757,7 @@ namespace {
 std::unique_ptr<IEngine>   wasm_engine;
 std::unique_ptr<USIEngine> wasm_usi;
 
-#if defined(USER_ENGINE)
+#if defined(USER_ENGINE) || defined(YANEURAOU_GENERIC_MATE) || defined(YANEURAOU_GENERIC_TANUKI)
 // 汎用プールの待機をブラウザのメインスレッドで行わないよう、
 // USIコマンドを専用スレッドで直列に実行する。
 class WasmCommandDispatcher {
@@ -1799,15 +1799,15 @@ class WasmCommandDispatcher {
 
 // WorkerとUSIEngineはWasmインスタンスの終了まで生存させる。
 WasmCommandDispatcher* wasm_dispatcher = nullptr;
-#endif // defined(USER_ENGINE)
+#endif // 汎用プールを使うエンジン
 }  // namespace
 
 void wasm_keep_alive(std::unique_ptr<IEngine> engine, std::unique_ptr<USIEngine> usi) {
     wasm_engine = std::move(engine);
     wasm_usi    = std::move(usi);
-#if defined(USER_ENGINE)
+#if defined(USER_ENGINE) || defined(YANEURAOU_GENERIC_MATE) || defined(YANEURAOU_GENERIC_TANUKI)
     wasm_dispatcher = new WasmCommandDispatcher(*wasm_usi);
-#endif // defined(USER_ENGINE)
+#endif // 汎用プールを使うエンジン
 }
 
 USIEngine* wasm_usi_instance() { return wasm_usi.get(); }
@@ -1829,11 +1829,11 @@ EMSCRIPTEN_KEEPALIVE extern "C" int usi_command(const char* c_cmd) {
     if (usi == nullptr)
         return 1;
 
-#if defined(USER_ENGINE)
+#if defined(USER_ENGINE) || defined(YANEURAOU_GENERIC_MATE) || defined(YANEURAOU_GENERIC_TANUKI)
     return wasm_dispatcher ? wasm_dispatcher->submit(c_cmd) : 1;
 #else
     return usi->exec_command_from_js(std::string(c_cmd));
-#endif // defined(USER_ENGINE)
+#endif // 汎用プールを使うエンジン
 }
 #endif
 

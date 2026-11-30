@@ -477,14 +477,14 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #define YANEURAOU_GENERIC_DEEP
 #endif
 
-// やねうら王詰将棋エンジンもネイティブでは汎用プールを使用する。
+// やねうら王詰将棋エンジンは汎用プールを使用する。
 // 従来版との比較にはYANEURAOU_LEGACY_MATEを指定する。
-#if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_MATE) && !defined(YANEURAOU_GENERIC_MATE)
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(YANEURAOU_LEGACY_MATE) && !defined(YANEURAOU_GENERIC_MATE)
 #define YANEURAOU_GENERIC_MATE
 #endif
 
-// tanuki-詰将棋エンジンのネイティブビルドも汎用プールを使用する。
-#if defined(TANUKI_MATE_ENGINE) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_TANUKI) && !defined(YANEURAOU_GENERIC_TANUKI)
+// tanuki-詰将棋エンジンも汎用プールを使用する。
+#if defined(TANUKI_MATE_ENGINE) && !defined(YANEURAOU_LEGACY_TANUKI) && !defined(YANEURAOU_GENERIC_TANUKI)
 #define YANEURAOU_GENERIC_TANUKI
 #endif
 

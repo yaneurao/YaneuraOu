@@ -59,6 +59,11 @@ jobs:
         run: |
           docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_generic_user_smoke.js build/wasm/user/lib/yaneuraou.user.js
 
+      - name: test wasm generic mate engine
+        if: matrix.edition == 'yaneuraou-mate' || matrix.edition == 'tanuki-mate'
+        run: |
+          docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_generic_mate_smoke.js build/wasm/${{ matrix.edition }}/lib/yaneuraou.${{ matrix.edition }}.js
+
       # - uses: actions/upload-artifact@v4
       #   with:
       #     name: build-wasm_${{ github.run_number }}_${{ matrix.edition }}_${{ github.sha }}
