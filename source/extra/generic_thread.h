@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -25,6 +26,7 @@ class ThreadPool {
     // initializeは各スレッド上で呼ばれ、resizeは全初期化の完了後に戻る。
     void resize(std::size_t count, const std::function<void(std::size_t)>& initialize = {});
     std::size_t num_threads() const;
+    std::uint64_t nodes_searched() const;
     void run_on_thread(std::size_t index, std::function<void()> job);
     void wait_on_thread(std::size_t index);
     void wait_for_search_finished();

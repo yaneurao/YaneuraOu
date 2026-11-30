@@ -17,15 +17,18 @@ struct TestWorker final : YaneuraOu::Generic::Worker {
     std::atomic<int>& searches;
     std::atomic<int>& destroyed;
     std::atomic<bool>& premature;
+    std::atomic<std::uint64_t> nodes{0};
     TestWorker(YaneuraOu::Generic::ThreadPool& p, std::size_t i, std::atomic<int>& c,
                std::atomic<int>& r, std::atomic<int>& s, std::atomic<int>& d, std::atomic<bool>& e) :
         pool(p), index(i), clears(c), prepared(r), searches(s), destroyed(d), premature(e) {}
     ~TestWorker() override { ++destroyed; }
     void clear() override { ++clears; }
     void pre_start_searching() override { ++prepared; }
+    std::uint64_t nodes_searched() const override { return nodes.load(); }
     void start_searching() override {
         if (prepared.load() != int(pool.num_threads())) premature = true;
         ++searches;
+        ++nodes;
         if (index == 0) {
             pool.start_searching();
             pool.wait_for_helpers();
@@ -65,7 +68,8 @@ int main() {
         prepared = 0;
         pool.start_thinking();
         pool.wait_for_search_finished();
-        if (prepared != 2 || searches != (round + 1) * 2 || premature) return 6;
+        if (prepared != 2 || searches != (round + 1) * 2 || premature
+            || pool.nodes_searched() != std::uint64_t((round + 1) * 2)) return 6;
     }
     pool.resize(0);
     if (pool.num_threads() != 0 || destroyed != 2) return 7;

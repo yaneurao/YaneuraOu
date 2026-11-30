@@ -99,6 +99,13 @@ void ThreadPool::resize(std::size_t count, const std::function<void(std::size_t)
 
 std::size_t ThreadPool::num_threads() const { return threads.size(); }
 
+std::uint64_t ThreadPool::nodes_searched() const {
+    std::uint64_t total = 0;
+    for (const auto& worker : workers)
+        total += worker->nodes_searched();
+    return total;
+}
+
 void ThreadPool::run_on_thread(std::size_t index, std::function<void()> job) {
     assert(index < threads.size());
     threads[index]->run(std::move(job));
