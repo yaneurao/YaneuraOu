@@ -13,8 +13,8 @@
 #if defined(YANEURAOU_GENERIC_DEEP)
 #include "../../extra/generic_thread.h"
 #include "../../extra/generic_worker.h"
-#if defined(ENABLE_TEST_CMD) || defined(__EMSCRIPTEN__)
-#error YANEURAOU_GENERIC_DEEP requires a native build without ENABLE_TEST_CMD
+#if defined(__EMSCRIPTEN__)
+#error YANEURAOU_GENERIC_DEEP requires a native build
 #endif
 #endif // defined(YANEURAOU_GENERIC_DEEP)
 
