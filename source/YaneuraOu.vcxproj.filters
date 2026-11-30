@@ -94,6 +94,9 @@
     <ClInclude Include="extra\bitop.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>
+    <ClInclude Include="extra\generic_worker.h">
+      <Filter>リソース ファイル\extra</Filter>
+    </ClInclude>
     <ClInclude Include="extra\tools.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>

@@ -643,22 +643,11 @@ struct UpdateContext {
 
 #if STOCKFISH
 class Worker {
-#else
-class WorkerBase {
-#endif
    public:
 
-#if STOCKFISH
     Worker(
       SharedState&, std::unique_ptr<SearchManager>, usize, usize, usize, NumaReplicatedAccessToken);
-#else
-    // スレッド識別情報はThreadIdsで受け取り、探索マネージャーは派生クラスが保持する。
-    WorkerBase(SharedState& sharedState, const ThreadIds& ids);
-#endif
 
-#if !STOCKFISH
-	virtual ~WorkerBase() { }
-#endif
 
     // Reset histories, usually before a new game.
     // 通常、新しい対局の前に履歴をリセットする。
@@ -666,11 +655,7 @@ class WorkerBase {
 	// 📌 やねうら王では、このworkerの初期化は(派生classで)ここに書く。
 	// スレッドプールの生成・再作成後などに、ThreadPool::clear()から各Workerのスレッド上で呼ぶ。
 	// isready等からの呼び出しはEngine側の初期化経路による。reductionsの初期化とは別の処理。
-#if STOCKFISH
     void clear();
-#else
-    virtual void clear() {}
-#endif
 
 	// Called when the program receives the UCI 'go' command.
     // It searches from the root position and outputs the "bestmove".
@@ -683,31 +668,19 @@ class WorkerBase {
 	//    threads.start_searching()を呼び出す。
 	//    そうすると、sub threadから、このstart_searching()が呼び出される。
 	//    並列探索の具体例としては、Worker::start_searching()を見ること。
-#if STOCKFISH
     void start_searching();
-#else
-	virtual void start_searching(){}
-#endif
 
 	// ThreadPool::start_thinking()が、各Workerのスレッド上で探索開始前に呼び出す。
 	// 全Workerの準備完了を待ってから探索を開始し、USIコマンドの受付へ戻る。
 	// ponderや時間管理の初期化をここで済ませることで、先に受信したponderhitの状態を上書きしない。
-#if !STOCKFISH
-	virtual void pre_start_searching() {}
-#endif
 
 	// メインスレッドであるならtrueを返す。
 	bool is_mainthread() const { return threadIdx == 0; }
 
 	// 評価関数パラメーターが各Numaにコピーされるようにする。
-#if STOCKFISH
     void ensure_network_replicated();
-#else
-	virtual void ensure_network_replicated() {}
-#endif
 
 	// 📝 やねうら王では、以下は、派生class(Worker)側で実装する。
-#if STOCKFISH
     // Public because they need to be updatable by the stats
     // 統計更新処理から更新できるように、publicにする。
     ButterflyHistory mainHistory;
@@ -719,19 +692,13 @@ class WorkerBase {
     TTMoveHistory    ttMoveHistory;
     SharedHistories& sharedHistory;
     ContinuationHistory (&continuationHistory)[2][2];
-#endif
 
-#if STOCKFISH
    private:
-#else
-protected:
-#endif
 
 	// 📝 やねうら王では、派生class(Worker)側で実装する。
 	// ⚠ do_move～undo_null_moveは、派生class側でのみ定義する。
 	//     これを仮想関数にしてしまうと、呼び出しのoverheadが気になる。
 
-#if STOCKFISH
     bool iterative_deepening();
 
     void
@@ -767,31 +734,18 @@ protected:
     // the side to move.
     // 手番側から見た、現在の探索木上の局面を評価する。
     Value evaluate(const Position&);
-#endif
 
     // 今回の"go"コマンドで渡された思考条件
 	LimitsType limits;
 
-#if STOCKFISH
     usize              pvIdx, pvLast;
     RelaxedAtomic<u64> nodes, tbHits, bestMoveChanges;
-#else
-	// nodes           : Workerが探索中に数えるnode数。加算箇所は探索実装によって異なる。
-    // tbHits          : tablebaseにhitした回数。将棋では使わない。
-    // bestMoveChanges : bestMoveが反復深化のなかで変化した回数。📝 派生classのほうで。
-    RelaxedAtomic<u64> nodes /*, tbHits, bestMoveChanges*/;
-#endif
 
 	// 📝 派生class側で。
-#if STOCKFISH
     int selDepth, nmpMinPly;
-#endif
 
 	// 🤔 外部からrootMovesにアクセスしたいことがあるので、やねうら王では
     //     このへんはpublicにしておく。
-#if !STOCKFISH
-public:
-#endif
 
 	// 探索開始局面
     Position rootPos;
@@ -799,18 +753,11 @@ public:
     // Rootの指し手
     RootMoves rootMoves;
 
-#if !STOCKFISH
-protected:
-#endif
 
-#if STOCKFISH
     Depth     rootDepth;
     bool      seekMate = false;
 
     PVMoves lastIterationIdxPV;
-#else
-    // やねうら王ではrootDepth・seekMate・lastIterationIdxPVを派生Workerが持つ。
-#endif
 
     // Stockfishでは個別の引数、やねうら王ではThreadIdsにまとめてコンストラクターへ渡す。
 	// threadIdx       : threadのindex。0からの連番。0がmain thread
@@ -820,15 +767,11 @@ protected:
     usize                    threadIdx, numaThreadIdx, numaTotal;
     NumaReplicatedAccessToken numaAccessToken;
 
-#if STOCKFISH
     // The main thread has a SearchManager, the others have a nullptr
     // メインスレッドだけがSearchManagerを持ち、他はnullptr。
     std::unique_ptr<SearchManager> manager;
 
     Tablebases::Config tbConfig;
-#else
-    // やねうら王の探索管理は派生class側で行い、tablebaseは使わない。
-#endif
 
 	// エンジンOption管理
     // 💡 コンストラクタで渡されたもの
@@ -843,20 +786,17 @@ protected:
 
     // network参照・accumulatorStack・refreshTableは派生クラスWorkerが保持する。
     // 評価関数ごとの実装はnnue/network.h・nnue/nnue_accumulator.hで選択する。
-#if STOCKFISH
 	const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
 
     // Used by NNUE
     // NNUEで使用する。
     Eval::NNUE::AccumulatorStack  accumulatorStack;
     Eval::NNUE::AccumulatorCaches refreshTable;
-#endif
 
 	friend class YaneuraOu::ThreadPool;
-#if STOCKFISH
     friend class SearchManager;
-#endif
 };
+#endif // STOCKFISH
 
 #if STOCKFISH
 // ContinuationHistoryに対するbonusの係数
@@ -876,7 +816,6 @@ struct ConthistBonus {
 
 } // namespace Search
 } // namespace YaneuraOu
-
 
 #endif  // #ifndef SEARCH_H_INCLUDED
 

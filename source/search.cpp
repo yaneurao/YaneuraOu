@@ -15,32 +15,17 @@ Search::Worker::Worker(SharedState&                   sharedState,
                        usize                          numaThreadId,
                        usize                          numaTotalThreads,
                        NumaReplicatedAccessToken      token) :
-#else
-Search::WorkerBase::WorkerBase(SharedState& sharedState, const ThreadIds& ids) :
-#endif
     // Unpack the SharedState struct into member variables
     // SharedState構造体の内容を各メンバー変数へ展開する。
-#if STOCKFISH
     threadIdx(threadId),
     numaThreadIdx(numaThreadId),
     numaTotal(numaTotalThreads),
     numaAccessToken(token),
     manager(std::move(sm)),
-#else
-    threadIdx(ids.threadIdx),
-    numaThreadIdx(ids.numaThreadIdx),
-    numaTotal(ids.numaTotal),
-    numaAccessToken(ids.numaAccessToken),
-#endif
     options(sharedState.options),
     threads(sharedState.threads),
-    tt(sharedState.tt) {
-#if !STOCKFISH
-    // sharedHistory・network・refreshTableは、通常探索のWorkerが保持する。
-    // Worker生成後、ThreadPool::set()からThreadPool::clear()を経てclear()を呼ぶ。
-    // 派生Workerの初期化も必要なため、この基底コンストラクターではclear()を呼ばない。
-#endif
-}
+    tt(sharedState.tt) {}
+#endif // STOCKFISH
 
 } // namespace YaneuraOu
 

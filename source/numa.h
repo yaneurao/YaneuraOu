@@ -2082,29 +2082,6 @@ inline const NumaConfig& NumaReplicatedBase::get_numa_config() const {
 }
 
 
-#if !STOCKFISH
-// 🌈 やねうら王ではThreadIds構造体でまとめて管理する。
-
-namespace Search {
-
-	// StockfishのWorker, Threadで渡している構造体。
-	struct ThreadIds
-	{
-		usize threadIdx;
-		usize numaThreadIdx;
-		usize numaTotal;
-		NumaReplicatedAccessToken numaAccessToken;
-	};
-
-	class Worker;
-    class WorkerBase;
-    struct SharedState;
-
-	// Worker派生classのfactory
-	typedef std::function<LargePagePtr<WorkerBase>(SharedState& sharedState, const ThreadIds& ids)> WorkerFactory;
-}
-#endif
-
 } // namespace YaneuraOu
 
 #endif  // #ifndef NUMA_H_INCLUDED
