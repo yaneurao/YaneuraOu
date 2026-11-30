@@ -488,8 +488,8 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #define YANEURAOU_GENERIC_TANUKI
 #endif
 
-// 通常探索は専用Workerを直接生成する。Wasmと旧ふかうら王同時ビルドは従来経路を使用する。
-#if defined(YANEURAOU_ENGINE) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_DEEP)
+// 通常探索は専用Workerを直接生成する。旧ふかうら王同時ビルドは従来経路を使用する。
+#if defined(YANEURAOU_ENGINE) && !defined(YANEURAOU_LEGACY_DEEP)
 #define YANEURAOU_DIRECT_WORKER
 #endif
 
