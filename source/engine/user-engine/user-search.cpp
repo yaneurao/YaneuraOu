@@ -16,7 +16,7 @@
 #include "../../extra/generic_thread.h"
 #include "../../extra/generic_worker.h"
 
-#if !defined(__EMSCRIPTEN__) && !defined(ENABLE_TEST_CMD)
+#if !defined(__EMSCRIPTEN__)
 namespace YaneuraOu {
 
 // 汎用Workerを派生させ、探索ごとの局面と処理を実装する。
@@ -45,8 +45,6 @@ class UserWorker final : public Generic::Worker {
     std::size_t index;
 };
 
-// IEngine::get_threads()は旧プール型を返すため、旧テストコマンドを使う構成は
-// 下の従来実装を使う。汎用プールへのテスト側の移行後にこの分岐を外す。
 class UserEngine : public Engine {
    public:
     ~UserEngine() override { stop(); wait_for_search_finished(); }
@@ -126,7 +124,7 @@ class UserEngine : public Engine {
 
 } // namespace YaneuraOu
 #else
-// Wasmと従来のテストコマンドは、対応するまで従来のプールを使う。
+// ブラウザのメインスレッドでの待機には未対応のため、Wasmは従来のプールを使う。
 using Worker = YaneuraOu::Search::WorkerBase;
 
 namespace YaneuraOu {
@@ -247,7 +245,7 @@ class UserEngine : public Engine
 
 } // namespace YaneuraOu
 
-#endif // !defined(__EMSCRIPTEN__) && !defined(ENABLE_TEST_CMD)
+#endif // !defined(__EMSCRIPTEN__)
 
 namespace YaneuraOu {
 
