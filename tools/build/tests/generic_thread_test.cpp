@@ -1,4 +1,5 @@
 #include "extra/generic_thread.h"
+#include "extra/generic_worker.h"
 #include "extra/tools.h"
 #include <algorithm>
 #include <atomic>
@@ -7,6 +8,31 @@
 #include <thread>
 #include <vector>
 namespace YaneuraOu { std::ostream& operator<<(std::ostream& s, SyncCout) { return s; } }
+
+struct TestWorker final : YaneuraOu::Generic::Worker {
+    YaneuraOu::Generic::ThreadPool& pool;
+    std::size_t index;
+    std::atomic<int>& clears;
+    std::atomic<int>& prepared;
+    std::atomic<int>& searches;
+    std::atomic<int>& destroyed;
+    std::atomic<bool>& premature;
+    TestWorker(YaneuraOu::Generic::ThreadPool& p, std::size_t i, std::atomic<int>& c,
+               std::atomic<int>& r, std::atomic<int>& s, std::atomic<int>& d, std::atomic<bool>& e) :
+        pool(p), index(i), clears(c), prepared(r), searches(s), destroyed(d), premature(e) {}
+    ~TestWorker() override { ++destroyed; }
+    void clear() override { ++clears; }
+    void pre_start_searching() override { ++prepared; }
+    void start_searching() override {
+        if (prepared.load() != int(pool.num_threads())) premature = true;
+        ++searches;
+        if (index == 0) {
+            pool.start_searching();
+            pool.wait_for_helpers();
+        }
+    }
+};
+
 int main() {
     using YaneuraOu::Generic::ThreadPool;
     ThreadPool pool, other;
@@ -29,7 +55,19 @@ int main() {
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
     if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||
         !std::all_of(bytes.begin() + 1, bytes.end() - 1, [](unsigned char v) { return v == 0; })) return 4;
+    std::atomic<int> clears{0}, prepared{0}, searches{0}, destroyed{0};
+    std::atomic<bool> premature{false};
+    pool.set_workers([&](std::size_t i) {
+        return std::make_unique<TestWorker>(pool, i, clears, prepared, searches, destroyed, premature);
+    });
+    if (clears != 2) return 5;
+    for (int round = 0; round < 2; ++round) {
+        prepared = 0;
+        pool.start_thinking();
+        pool.wait_for_search_finished();
+        if (prepared != 2 || searches != (round + 1) * 2 || premature) return 6;
+    }
     pool.resize(0);
-    if (pool.num_threads() != 0) return 5;
+    if (pool.num_threads() != 0 || destroyed != 2) return 7;
     std::cout << "generic thread pool passed\n";
 }

@@ -9,7 +9,9 @@
 
 namespace YaneuraOu::Generic {
 
-// 各エンジンがWorkerを所有し、その処理をスレッドごとに実行するためのプール。
+class Worker;
+
+// 各エンジンのWorkerを所有し、その処理をスレッドごとに実行するためのプール。
 // resize、run_on_thread、wait_on_threadは制御側のスレッドから呼び出す。
 // 現在の待機処理はWasmのブラウザメインスレッドには対応していない。
 class ThreadPool {
@@ -27,12 +29,26 @@ class ThreadPool {
     void wait_on_thread(std::size_t index);
     void wait_for_search_finished();
 
+    // 対応する各スレッド上でWorkerを生成し、各Workerのclear()を実行する。
+    // 探索は事前に停止しておく。全Workerの生成と初期化を待ってから戻る。
+    void set_workers(const std::function<std::unique_ptr<Worker>(std::size_t)>& factory);
+    void clear_workers();
+    Worker& worker(std::size_t index);
+
+    // 全Workerを準備してから、メインWorkerの探索を非同期に開始する。
+    // メインWorkerはstart_searching()で補助Workerを開始し、
+    // wait_for_helpers()で自分以外の探索完了を待てる。
+    void start_thinking();
+    void start_searching();
+    void wait_for_helpers();
+
     // 探索中のWorkerが自身で監視する停止フラグ。
     std::atomic_bool stop{false};
 
    private:
     class Thread;
     std::vector<std::unique_ptr<Thread>> threads;
+    std::vector<std::unique_ptr<Worker>> workers;
 };
 
 } // namespace YaneuraOu::Generic

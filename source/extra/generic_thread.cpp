@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "../thread_native.h"
+#include "generic_worker.h"
 
 namespace YaneuraOu::Generic {
 
@@ -75,11 +76,15 @@ ThreadPool::ThreadPool() = default;
 
 ThreadPool::~ThreadPool() {
     stop = true;
+    wait_for_search_finished();
+    workers.clear();
     threads.clear();
 }
 
 void ThreadPool::resize(std::size_t count, const std::function<void(std::size_t)>& initialize) {
     stop = true;
+    wait_for_search_finished();
+    workers.clear();
     threads.clear();
     stop = false;
     threads.reserve(count);
@@ -107,6 +112,54 @@ void ThreadPool::wait_on_thread(std::size_t index) {
 void ThreadPool::wait_for_search_finished() {
     for (auto& thread : threads)
         thread->wait();
+}
+
+void ThreadPool::set_workers(const std::function<std::unique_ptr<Worker>(std::size_t)>& factory) {
+    wait_for_search_finished();
+    workers.clear();
+    workers.resize(threads.size());
+    for (std::size_t i = 0; i < threads.size(); ++i)
+        run_on_thread(i, [&, i] { workers[i] = factory(i); });
+    wait_for_search_finished();
+    for (const auto& worker : workers)
+        if (!worker) {
+            std::cerr << "Failed to create generic engine worker\n";
+            std::exit(EXIT_FAILURE);
+        }
+    clear_workers();
+}
+
+void ThreadPool::clear_workers() {
+    assert(workers.size() == threads.size());
+    for (std::size_t i = 0; i < workers.size(); ++i)
+        run_on_thread(i, [this, i] { workers[i]->clear(); });
+    wait_for_search_finished();
+}
+
+Worker& ThreadPool::worker(std::size_t index) {
+    assert(index < workers.size());
+    return *workers[index];
+}
+
+void ThreadPool::start_thinking() {
+    assert(!threads.empty() && workers.size() == threads.size());
+    wait_for_search_finished();
+    stop = false;
+    for (std::size_t i = 0; i < workers.size(); ++i)
+        run_on_thread(i, [this, i] { workers[i]->pre_start_searching(); });
+    wait_for_search_finished();
+    run_on_thread(0, [this] { workers[0]->start_searching(); });
+}
+
+void ThreadPool::start_searching() {
+    assert(workers.size() == threads.size());
+    for (std::size_t i = 1; i < workers.size(); ++i)
+        run_on_thread(i, [this, i] { workers[i]->start_searching(); });
+}
+
+void ThreadPool::wait_for_helpers() {
+    for (std::size_t i = 1; i < threads.size(); ++i)
+        threads[i]->wait();
 }
 
 } // namespace YaneuraOu::Generic

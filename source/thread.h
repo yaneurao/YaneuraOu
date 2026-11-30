@@ -14,7 +14,7 @@
 #include "search.h"
 #include "thread_native.h"
 #if !STOCKFISH
-#include "extra/generic_worker.h"
+#include "extra/legacy_worker.h"
 #endif // !STOCKFISH
 
 namespace YaneuraOu {

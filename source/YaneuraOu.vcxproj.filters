@@ -97,6 +97,9 @@
     <ClInclude Include="extra\generic_worker.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>
+    <ClInclude Include="extra\legacy_worker.h">
+      <Filter>リソース ファイル\extra</Filter>
+    </ClInclude>
     <ClInclude Include="extra\generic_thread.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>
