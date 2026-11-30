@@ -182,6 +182,7 @@ LOCAL_SRC_FILES := \
   ../../../source/book/apery_book.cpp                                        \
   ../../../source/book/book.cpp                                              \
   ../../../source/extra/bitop.cpp                                            \
+  ../../../source/extra/generic_thread.cpp                                   \
   ../../../source/extra/tools.cpp                                            \
   ../../../source/extra/system_io.cpp                                        \
   ../../../source/extra/parser.cpp                                           \
