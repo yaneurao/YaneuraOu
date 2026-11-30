@@ -544,6 +544,7 @@
     <ClInclude Include="extra\all.h" />
     <ClInclude Include="extra\bitop.h" />
     <ClInclude Include="extra\generic_worker.h" />
+    <ClInclude Include="extra\generic_thread.h" />
     <ClInclude Include="extra\tools.h" />
     <ClInclude Include="extra\system_io.h" />
     <ClInclude Include="extra\parser.h" />
@@ -618,6 +619,7 @@
     <ClCompile Include="nnue\features\pe9.cpp" />
     <ClCompile Include="nnue\nnue_test_command.cpp" />
     <ClCompile Include="extra\bitop.cpp" />
+    <ClCompile Include="extra\generic_thread.cpp" />
     <ClCompile Include="extra\tools.cpp" />
     <ClCompile Include="extra\system_io.cpp" />
     <ClCompile Include="extra\parser.cpp" />

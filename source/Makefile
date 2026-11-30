@@ -352,6 +352,7 @@ SOURCES  = \
 	book/apery_book.cpp                                                        \
 	book/policybook.cpp                                                        \
 	extra/bitop.cpp                                                            \
+	extra/generic_thread.cpp                                                   \
 	extra/tools.cpp                                                            \
 	extra/system_io.cpp                                                            \
 	extra/parser.cpp                                                            \

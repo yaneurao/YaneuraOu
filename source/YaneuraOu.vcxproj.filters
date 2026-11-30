@@ -97,6 +97,9 @@
     <ClInclude Include="extra\generic_worker.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>
+    <ClInclude Include="extra\generic_thread.h">
+      <Filter>リソース ファイル\extra</Filter>
+    </ClInclude>
     <ClInclude Include="extra\tools.h">
       <Filter>リソース ファイル\extra</Filter>
     </ClInclude>
@@ -376,6 +379,9 @@
       <Filter>リソース ファイル\extra</Filter>
     </ClCompile>
     <ClCompile Include="extra\tools.cpp">
+      <Filter>リソース ファイル\extra</Filter>
+    </ClCompile>
+    <ClCompile Include="extra\generic_thread.cpp">
       <Filter>リソース ファイル\extra</Filter>
     </ClCompile>
     <ClCompile Include="extra\system_io.cpp">
