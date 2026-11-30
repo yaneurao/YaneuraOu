@@ -66,6 +66,8 @@ class UserEngine : public Engine {
 
     void stop() override { userThreads.stop = true; }
     void wait_for_search_finished() override { userThreads.wait_for_search_finished(); }
+    Generic::ThreadPool* get_generic_threads() override { return &userThreads; }
+    const Generic::ThreadPool* get_generic_threads() const override { return &userThreads; }
 
     std::string get_engine_name() const override { return "my engine"; }
     std::string get_engine_author() const override { return "myself"; }

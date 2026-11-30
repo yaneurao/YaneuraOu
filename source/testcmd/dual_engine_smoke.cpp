@@ -63,6 +63,26 @@ int main(int argc, char** argv) {
     alphaBeta.isready();
     fukaura.isready();
 
+    EngineWrapper fukauraWrapper;
+    fukauraWrapper.set_engine(fukaura);
+    if (alphaBeta.get_generic_threads() != nullptr) {
+        std::cerr << "standard engine unexpectedly exposes a generic pool\n";
+        return 1;
+    }
+#if defined(YANEURAOU_GENERIC_DEEP)
+    if (fukauraWrapper.get_generic_threads() != &fukaura.threads
+        || fukauraWrapper.get_generic_threads()->num_threads() != 3
+        || std::as_const(fukauraWrapper).get_generic_threads() != &fukaura.threads) {
+        std::cerr << "generic FukauraOu pool is not exposed correctly\n";
+        return 1;
+    }
+#else
+    if (fukauraWrapper.get_generic_threads() != nullptr) {
+        std::cerr << "legacy FukauraOu unexpectedly exposes a generic pool\n";
+        return 1;
+    }
+#endif // defined(YANEURAOU_GENERIC_DEEP)
+
     for (int round = 0; round < 2; ++round) {
         const std::vector<std::string> alphaMoves = round ? std::vector<std::string>{"7g7f"}
                                                           : std::vector<std::string>{};

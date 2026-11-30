@@ -81,6 +81,8 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     void go(Search::LimitsType& limits) override;
     void stop() override;
     void wait_for_search_finished() override;
+    YaneuraOu::Generic::ThreadPool* get_generic_threads() override { return &threads; }
+    const YaneuraOu::Generic::ThreadPool* get_generic_threads() const override { return &threads; }
     std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override;
     std::string thread_allocation_information_as_string() const override;
     YaneuraOu::Generic::ThreadPool threads;

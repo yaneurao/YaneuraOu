@@ -32,6 +32,8 @@
 
 namespace YaneuraOu {
 
+namespace Generic { class ThreadPool; }
+
 // --------------------
 //       定数
 // --------------------
@@ -278,9 +280,13 @@ public:
 
 	// 📌 Properties
 
-	// スレッドプール(探索用スレッド)の取得
+	// 従来のスレッドプール。汎用プールを使うエンジンでは探索に使われない。
 	virtual ThreadPool& get_threads() = 0;
 	virtual const ThreadPool& get_threads() const = 0;
+
+	// 汎用プールを使わないエンジンではnullptrを返す。
+	virtual Generic::ThreadPool* get_generic_threads() { return nullptr; }
+	virtual const Generic::ThreadPool* get_generic_threads() const { return nullptr; }
 
 	// 局面の取得
 	// 探索開始局面(root)を格納するPositionクラス
@@ -616,6 +622,8 @@ class EngineWrapper: public IEngine {
     virtual void              add_options() override { return engine->add_options(); }
     virtual ThreadPool&       get_threads() override { return engine->get_threads(); }
     virtual const ThreadPool& get_threads() const override { return engine->get_threads(); }
+    virtual Generic::ThreadPool* get_generic_threads() override { return engine->get_generic_threads(); }
+    virtual const Generic::ThreadPool* get_generic_threads() const override { return std::as_const(*engine).get_generic_threads(); }
     virtual Position&         get_position() override { return engine->get_position(); }
 
     virtual void usi() override { engine->usi(); }
