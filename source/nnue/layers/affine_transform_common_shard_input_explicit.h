@@ -9,7 +9,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
 #include "../simd.h"
@@ -252,6 +252,6 @@ class AffineTransformCommonShardInputExplicit {
 
 } // namespace YaneuraOu::Eval::NNUE::Layers
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif  // NNUE_LAYERS_AFFINE_TRANSFORM_COMMON_SHARD_INPUT_EXPLICIT_H_INCLUDED

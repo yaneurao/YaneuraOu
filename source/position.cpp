@@ -32,9 +32,9 @@
 #include "mate/mate.h"
 #endif
 
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "nnue/nnue_accumulator.h"
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 using std::string;
 
@@ -2882,7 +2882,7 @@ void Position::do_move(Move m, bool givesCheck, const T* tt, const SharedHistori
                               );
 }
 
-#if (defined(EVAL_SFNN) || defined(EVAL_NNUE))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 template <typename T>
 void Position::do_move(Move m, bool givesCheck,
                        Eval::NNUE::Dirties& dirties, const T* tt,
@@ -2892,7 +2892,7 @@ void Position::do_move(Move m, bool givesCheck,
     else
         do_move_impl<WHITE, T>(m, givesCheck, tt, history, &dirties.dirtyPiece);
 }
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
 template <typename T>
@@ -4053,12 +4053,12 @@ template bool Position::pseudo_legal_s< true>(const Move m) const;
 
 template void Position::do_move(Move m, bool givesCheck, const TranspositionTable* tt, const SharedHistories* history);
 template void Position::do_move(Move m, bool givesCheck, const void* tt, const SharedHistories* history);
-#if (defined(EVAL_SFNN) || defined(EVAL_NNUE))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 template void Position::do_move(Move, bool, Eval::NNUE::Dirties&,
                                 const TranspositionTable*, const SharedHistories*);
 template void Position::do_move(Move, bool, Eval::NNUE::Dirties&,
                                 const void*, const SharedHistories*);
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
 template void Position::do_move(Move, bool, Eval::DirtyPiece&,

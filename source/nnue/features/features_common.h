@@ -6,7 +6,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
 
@@ -37,7 +37,7 @@ enum class Side {
 
 } // namespace YaneuraOu::Eval::NNUE::Features
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif // #ifndef NNUE_FEATURES_COMMON_H_INCLUDED
 

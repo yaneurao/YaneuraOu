@@ -18,9 +18,9 @@
 #include "../evaluate.h"
 #include "../extra/sfen_packer.h"
 #include "unit_test.h"
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "../nnue/nnue_test_command.h"
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 namespace YaneuraOu {
 namespace {
@@ -373,9 +373,9 @@ namespace Test
 	bool normal_test_cmd(IEngine& engine , std::istringstream& is, const std::string& token)
 	{
 		if (token == "genmoves")              gen_moves(engine, is);       // 現在の局面に対して指し手生成のテストを行う。
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 		else if (token == "nn")              Eval::NNUE::TestCommand(engine, is);
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
         else if (token == "sliding") {
             UnitTester tester;
             Attacks::test_sliding_attacks(tester);

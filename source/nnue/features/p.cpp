@@ -2,7 +2,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "p.h"
 #include "index_list.h"
@@ -35,4 +35,4 @@ void P::append_changed_indices(
 
 } // namespace YaneuraOu::Eval::NNUE::Features
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

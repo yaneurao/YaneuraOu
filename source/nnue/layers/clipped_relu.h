@@ -198,6 +198,7 @@ class ClippedReLU {
     // 順伝播。
 #if STOCKFISH
 #if !defined(USE_PAIR_ACTIVATIONS)
+    // Forward propagation
     void propagate(const InputType* input, OutputType* output) const {
 
     #if defined(USE_SSE2)
@@ -307,7 +308,7 @@ class ClippedReLU {
     }
 #endif
 };
-#else
+#else // defined(EVAL_SFNN)
 #if !STOCKFISH
 // 従来NNUEは前段レイヤーを所有し、順伝播・読み込みを前段へ再帰させる。
 // 明示次元型のStockfish/SFNNとはAPIが異なるため、従来の型とバッファ配置を残す。
@@ -381,7 +382,7 @@ class ClippedReLU {
    PreviousLayer previous_layer_;
 };
 #endif // !STOCKFISH
-#endif
+#endif // defined(EVAL_SFNN)
 
 } // namespace YaneuraOu::Eval::NNUE::Layers
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

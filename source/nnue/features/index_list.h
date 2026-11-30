@@ -6,7 +6,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
 #include "../nnue_architecture.h"
@@ -42,6 +42,6 @@ class IndexList
 
 } // namespace YaneuraOu::Eval::NNUE::Features
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif // NNUE_FEATURES_INDEX_LIST_H_INCLUDED

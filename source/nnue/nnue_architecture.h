@@ -162,7 +162,7 @@ struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
 #else
 #include <type_traits>
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 // 後段構成はStockfishと同じNetworkArchitectureという型で表す。
 // 重み全体を保持するNetworkはnetwork.hで定義する。
@@ -333,7 +333,7 @@ inline constexpr bool kUseHalfKPE9 = std::is_same_v<
 
 } // namespace YaneuraOu::Eval::NNUE
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif // STOCKFISH
 

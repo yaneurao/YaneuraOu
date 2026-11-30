@@ -33,9 +33,9 @@ namespace Test { class UnitTester; }
 namespace Eval {
 struct DirtyPiece;
 struct EmptyDirties;
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 namespace NNUE { struct Dirties; }
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 }
 #endif
 
@@ -592,11 +592,11 @@ class Position {
 	template <typename T = void>
     void do_move(Move m, bool givesCheck, const T* tt = nullptr,
                  const SharedHistories* history = nullptr);
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     template <typename T = void>
     void do_move(Move m, bool givesCheck, Eval::NNUE::Dirties& dirties,
                  const T* tt = nullptr, const SharedHistories* history = nullptr);
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
     template <typename T = void>
     void do_move(Move m, bool givesCheck, Eval::DirtyPiece& dirty,

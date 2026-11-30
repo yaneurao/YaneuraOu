@@ -175,13 +175,13 @@ void YaneuraOuEngine::add_options() {
 
 	Engine::add_options();
 
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if defined(NNUE_EMBEDDING_OFF)
     const char* default_eval_dir = "eval";
 #else
     // メモリから読み込む。
     const char* default_eval_dir = "<internal>";
-#endif
+#endif // defined(NNUE_EMBEDDING_OFF)
     options.add("EvalDir", Option(default_eval_dir,
       [this, last = std::string(default_eval_dir)](const Option& o) mutable {
           const std::string dir = o;
@@ -200,28 +200,27 @@ void YaneuraOuEngine::add_options() {
         networkNeedsReload = true;
         return std::nullopt;
     }));
-#endif
+#endif // defined(__EMSCRIPTEN__)
     // NNUEのFV_SCALEの値。
     options.add("FV_SCALE", Option(16, 1, 128, [](const Option& o) {
         Eval::NNUE::FV_SCALE = int(o);
         return std::nullopt;
     }));
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 	// 📌 この探索部が用いるオプションの追加。
 
-#if STOCKFISH
+/* // STOCKFISH
     options.add(  //
         "Hash", Option(16, 1, MaxHashMB, [this](const Option& o) {
             set_tt_size(o);
             return std::nullopt;
         }));
-#else
+*/
 	// 🌈 やねうら王では、default値を1024に変更。
     // 設定時には確保しない。Threadsなどの指定順による一時的な大容量確保を避ける。
     options.add(  //
         "USI_Hash", Option(1024, 1, MaxHashMB));
-#endif
 
 	// その局面での上位N個の候補手を調べる機能
     // ⇨　これMAX_MOVESで十分。
@@ -260,8 +259,7 @@ void YaneuraOuEngine::add_options() {
     // 分かりづらいので変更した。
 
 
-    // 📌 Stockfishにはあるが、やねうら王ではサポートしないオプション
-#if STOCKFISH
+/* // STOCKFISH
 	// 弱くするために調整する。20なら手加減なし。0が最弱。
 	options.add("Skill Level", Option(20, 0, 20));
 
@@ -299,7 +297,7 @@ void YaneuraOuEngine::add_options() {
 
 	options.add("SyzygyProbeLimit", Option(7, 0, 7));
 
-#endif
+*/
 
 	// 🌈 tune.pyによってここ以下に自動的にエンジンオプションが追加される。
 	//                      %%TUNE_OPTIONS%%
@@ -325,7 +323,7 @@ void YaneuraOuEngine::isready() {
 #if defined(USE_CLASSIC_EVAL) || defined(EVAL_SFNN)
     // 📌 評価関数のパラメーターを読み込む。
     //     評価関数パラメーターの読み込み処理が必要。
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     if (networkNeedsReload)
     {
         Engine::run_heavy_job([this] { Eval::load_eval(network, options); });
@@ -333,7 +331,7 @@ void YaneuraOuEngine::isready() {
     }
 #else
     Engine::run_heavy_job([] { Eval::load_eval(); });
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
     // 初期化タイミングがなかったので、
     // このタイミングで平手の局面に初期化しておく。
@@ -380,11 +378,10 @@ void YaneuraOuEngine::clear()
 
     main_manager()->callsCnt          = 0;
     main_manager()->bestPreviousScore = VALUE_INFINITE;
-#if STOCKFISH
+/* // STOCKFISH
     main_manager()->originalTimeAdjust = -1;
-#else
+*/
     main_manager()->lastGamePly = 0;
-#endif
     main_manager()->tm.clear();
 }
 
@@ -681,34 +678,30 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
 // utility functions
 // 補助関数
 
-#if STOCKFISH
+/* // STOCKFISH
 void Engine::trace_eval() const {
     std::unique_ptr<Position> p = std::make_unique<Position>();
     p->set(pos.fen(), options["UCI_Chess960"]);
-#else
-void YaneuraOuEngine::trace_eval() const {
-    Position p;
-    p.set(pos.sfen());
-#endif
 
     verify_network();
 
-#if STOCKFISH
     sync_cout << "\n" << Eval::trace(*p, *network) << sync_endl;
-#else
+}
+*/
+void YaneuraOuEngine::trace_eval() const {
+    Position p;
+    p.set(pos.sfen());
+
+    verify_network();
+
     //sync_cout << "\n" << Eval::trace(p, *network) << sync_endl;
 	// TODO あとで
-#endif
 }
 
 // 現在の局面の評価値を出力する。
 Value YaneuraOuEngine::evaluate() const {
 	verify_network();
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
     return Eval::evaluate(*network, pos);
-#else
-    return Eval::evaluate(pos); // cpに変換するか？まあいいか…。
-#endif
 }
 
 } // namespace YaneuraOu
@@ -5513,13 +5506,13 @@ Value Search::YaneuraOuWorker::evaluate(const Position& pos) {
 #if STOCKFISH
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
 #else
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
 #elif defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
     return Eval::evaluate(pos, accumulatorStack);
 #else
 	return Eval::evaluate(pos);
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #endif
 }
 

@@ -4,7 +4,7 @@
 
 #include "../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include <algorithm>
 #if STOCKFISH
@@ -1320,4 +1320,4 @@ void print_eval_stat(Position& /*pos*/) {
 } // namespace YaneuraOu::Eval
 #endif
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

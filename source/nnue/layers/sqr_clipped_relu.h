@@ -27,6 +27,7 @@ namespace YaneuraOu::Eval::NNUE::Layers {
 // StockfishはWeightScaleBitsLocalをテンプレート引数で指定できるが、
 // やねうら王では共通のWeightScaleBitsを使う。
 #if STOCKFISH
+// Clipped ReLU
 template<IndexType InDims, int WeightScaleBitsLocal = WeightScaleBits>
 #else
 template<IndexType InDims>

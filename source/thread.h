@@ -292,7 +292,7 @@ public:
 #else
 #if defined(YANEURAOU_ENGINE)
     Thread* get_best_thread() const;
-#endif
+#endif // defined(YANEURAOU_ENGINE)
 #endif
 
 	// メイン以外のすべてのスレッドのstart_searching()を呼び出す。(並列探索の開始)

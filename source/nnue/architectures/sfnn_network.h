@@ -8,7 +8,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
 #if defined(ENABLE_SFNN_16BIT_WEIGHT)
@@ -194,6 +194,6 @@ struct SfnnNetwork {
 
 } // namespace YaneuraOu::Eval::NNUE
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif // NNUE_SFNN_NETWORK_H_INCLUDED

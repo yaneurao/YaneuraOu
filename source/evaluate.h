@@ -53,7 +53,7 @@ Value evaluate(const NNUE::Network&           network,
                Eval::NNUE::AccumulatorStack&  accumulators,
                Eval::NNUE::AccumulatorCaches& caches);
 #else
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 // Shogi models use fixed filenames instead of Stockfish's hash-based default name.
 // Stockfishのハッシュ付きファイル名とは異なり、将棋用評価関数は固定名を使う。
 // The embedding macro requires a string literal; share the name with loading and options.
@@ -73,7 +73,7 @@ class AccumulatorCaches;
 class AccumulatorStack;
 struct Dirties;
 }
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if !defined(EVAL_SFNN) && !defined(EVAL_NNUE) && !defined(EVAL_KPPT) && !defined(EVAL_KPP_KKPT)
     // 差分評価を使わない構成でも、探索から同じ形でpush()/do_move()を呼べるようにする。
@@ -87,12 +87,12 @@ struct Dirties;
     void evaluate_with_no_return(const Position& pos, Classic::AccumulatorStack& stack);
 #endif
 
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     using NetworkStorage = LazyNumaReplicatedSystemWide<NNUE::Network>;
 #else
     // 実体は探索・Engine側の共通入口nnue/network.hで定義する。
     class NetworkStorage;
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if defined(USE_CLASSIC_EVAL) || defined(EVAL_SFNN)
 	// 評価関数の初期化。これは起動直後に1度だけ呼び出される。
@@ -119,7 +119,7 @@ struct Dirties;
 	// 時間のかかる評価関数の初期化処理はここに書くこと。
 	// これは、"isready"コマンドの応答時に(毎回)呼び出される。
 	// ⚠ EvalDir(評価関数フォルダ)が変更になったあと、isreadyが再度送られてきたら読みなおす処理は自分で書くこと。
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     void load_eval(LazyNumaReplicatedSystemWide<NNUE::Network>& network,
                    const OptionsMap& options);
     Value evaluate(const NNUE::Network& network, const Position& pos);
@@ -133,7 +133,9 @@ struct Dirties;
     void load_eval();
     // 評価関数本体
     Value evaluate(const Position& pos);
-#endif
+    namespace NNUE { struct Network; }
+    inline Value evaluate(const NNUE::Network&, const Position& pos) { return evaluate(pos); }
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
 	// 評価関数パラメーターのチェックサムを返す。

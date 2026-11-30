@@ -5,7 +5,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../../evaluate.h"
 #include "features_common.h"
@@ -65,6 +65,6 @@ class K {
 
 } // namespace YaneuraOu::Eval::NNUE::Features
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif

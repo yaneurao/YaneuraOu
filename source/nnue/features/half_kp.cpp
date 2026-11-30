@@ -2,7 +2,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "half_kp.h"
 #include "../../position.h"
@@ -56,4 +56,4 @@ template class HalfKP<Side::kEnemy>;
 } // namespace YaneuraOu::Eval::NNUE::Features
 
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

@@ -27,7 +27,7 @@
 
 // 探索・Engine・評価実装で共用するネットワーク定義。
 // 旧NNUE/SFNN以外では、重みを持たないダミーの参照口を提供する。
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "../misc.h"
 #include "../types.h"
 #include "nnue_architecture.h"
@@ -205,7 +205,7 @@ struct std::hash<YaneuraOu::Eval::NNUE::Network> {
         return network.get_content_hash();
     }
 };
-#else
+#else // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if !STOCKFISH
 namespace YaneuraOu {
 class NumaReplicationContext;
@@ -215,14 +215,20 @@ class NumaReplicatedAccessToken;
 namespace YaneuraOu::Eval {
 
 // NNUEの重みを持たないエンジンでも、同じ形でネットワークを参照できるようにする。
+namespace NNUE { struct Network {}; }
+
 class NetworkStorage {
    public:
     explicit NetworkStorage(NumaReplicationContext&) {}
     const NetworkStorage& operator[](const NumaReplicatedAccessToken&) const { return *this; }
+    const NNUE::Network& operator*() const { return network; }
+
+   private:
+    NNUE::Network network;
 };
 
 } // namespace YaneuraOu::Eval
 #endif // !STOCKFISH
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif

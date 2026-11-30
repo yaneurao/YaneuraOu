@@ -175,9 +175,9 @@ class YaneuraOuEngine: public Engine {
 #endif
 
     YaneuraOuEngine();
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     ~YaneuraOuEngine() override { wait_for_search_finished(); }
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
     // 📝 局面・オプション・スレッド・TT・NUMA・network・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
@@ -244,9 +244,9 @@ class YaneuraOuEngine: public Engine {
 
     // NUMA/スレッド構成を変更した場合、同サイズのTTも再配置する。
     bool hashNeedsReallocation = false;
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     bool networkNeedsReload = true;
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 };
 

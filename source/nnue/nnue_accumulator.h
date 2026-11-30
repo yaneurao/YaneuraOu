@@ -13,7 +13,7 @@
 
 // 探索・評価実装の共通入口。NNUE/SFNNの実装と、他の評価関数用の型をここで選ぶ。
 // 旧評価関数のEvalSum・Accumulatorはこのヘッダーの旧評価分岐にまとめる。
-#if defined(EVAL_SFNN) || defined(EVAL_NNUE)
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include <array>
 #if STOCKFISH
 #include <cstddef>
@@ -323,7 +323,7 @@ class AccumulatorStack {
 
 
 } // namespace YaneuraOu::Eval::NNUE
-#else
+#else // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if !STOCKFISH
 #if defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
 #include <array>
@@ -626,6 +626,6 @@ class AccumulatorCaches {
 
 } // namespace YaneuraOu::Eval::NNUE
 #endif // !STOCKFISH
-#endif
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
-#endif
+#endif  // NNUE_ACCUMULATOR_H_INCLUDED

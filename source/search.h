@@ -57,10 +57,6 @@ class Network;
 // 探索関係
 namespace Search {
 
-#if STOCKFISH
-class SearchManager;
-#endif
-
 // -----------------------
 //  探索のときに使うPV
 // -----------------------
@@ -549,7 +545,7 @@ struct Skill {
     Move best = Move::none();
 };
 
-#endif
+#endif // defined(YANEURAOU_ENGINE)
 #endif
 
 #if STOCKFISH
@@ -598,6 +594,7 @@ class SearchManager {
 };
 #endif
 
+#if !STOCKFISH
 // 📌 読み筋を出力する時に呼び出すlistener
 // 🤔 StockfishではSearchManagerで定義されているが、
 //     やねうら王では各探索エンジンで共用するため、namespace Searchで定義しておく。
@@ -608,11 +605,9 @@ using UpdateFull     = std::function<void(const InfoFull&)>;
 using UpdateIter     = std::function<void(const InfoIteration&)>;
 using UpdateBestmove = std::function<void(std::string_view, std::string_view)>;
 using UpdateStart    = std::function<void()>;
-#if !STOCKFISH
 // 📝 UpdateInfoは、"info string ..."にそのまま出力する。
 //    やねうら王独自拡張。
 using UpdateInfo     = std::function<void(std::string_view)>;
-#endif
 
 // 読み筋を出力するための関数を呼び出すlistener
 struct UpdateContext {
@@ -621,10 +616,9 @@ struct UpdateContext {
     UpdateIter     onIter;           // 反復深化で現在探索中の指し手。
     UpdateBestmove onBestmove;       // bestmoveを出力する時に用いる。
     UpdateStart    onStart;         // メインワーカーが探索を開始する時に呼ぶ。
-#if !STOCKFISH
     UpdateInfo     onUpdateString;   // "info string "でそのまま出力する。
-#endif
 };
+#endif // !STOCKFISH
 
 // Search::Worker is the class that does the actual search.
 // It is instantiated once per thread, and it is responsible for keeping track
@@ -873,12 +867,12 @@ struct ConthistBonus {
     int index;
     int weight;
 };
-#endif
+#endif // defined(YANEURAOU_ENGINE)
 #endif
 
 } // namespace Search
 } // namespace YaneuraOu
 
 
-#endif // SEARCH_H_INCLUDED
+#endif  // #ifndef SEARCH_H_INCLUDED
 

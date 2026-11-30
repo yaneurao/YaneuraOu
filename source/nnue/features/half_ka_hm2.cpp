@@ -2,7 +2,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include <initializer_list>
 
@@ -80,4 +80,4 @@ namespace YaneuraOu::Eval::NNUE::Features {
 
 } // namespace YaneuraOu::Eval::NNUE::Features
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

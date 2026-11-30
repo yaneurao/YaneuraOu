@@ -9,7 +9,7 @@
 
 #include "../../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if !STOCKFISH
 #include <cstring>
@@ -1058,7 +1058,7 @@ class AffineTransform {
                 weights_clipped_relu_packed_[kClippedReLUPackedWeightDimensions];
 #endif
 };
-#else
+#else // defined(EVAL_SFNN)
 #if !STOCKFISH
 // 従来NNUEは前段レイヤーを所有するため、再帰型APIとバッファ配置を維持する。
 // Affine transformation layer
@@ -1315,10 +1315,10 @@ class AffineTransform {
 	alignas(CacheLineSize) WeightType weights[OutputDimensions * PaddedInputDimensions];
 };
 #endif // !STOCKFISH
-#endif
+#endif // defined(EVAL_SFNN)
 
 } // namespace YaneuraOu::Eval::NNUE::Layers
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif  // #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_H_INCLUDED

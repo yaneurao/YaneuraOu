@@ -172,19 +172,18 @@ Engine::Engine() :
 
 void Engine::usi()
 {
-#if STOCKFISH
+/* // STOCKFISH
     sync_cout << "id name " << engine_info(true) << "\n"
               << engine.get_options() << sync_endl;
 
     sync_cout << "uciok" << sync_endl;
-#else
+*/
     sync_cout << "id name "
               << engine_info(get_engine_name(), get_engine_author(), get_engine_version(),
                              get_eval_name())
               << get_options() << sync_endl;
 
     sync_cout << "usiok" << sync_endl;
-#endif
 }
 
 // どのエンジンでも共通で必要なエンジンオプションを生やす。
@@ -399,7 +398,7 @@ Engine::perft(const std::string& fen, Depth depth) {
 
 void Engine::go(Search::LimitsType& limits) {
 	ASSERT_LV3(limits.perft == 0);
-	//verify_network();
+	verify_network();
 
 	threads.start_thinking(options, pos, limits);
 }

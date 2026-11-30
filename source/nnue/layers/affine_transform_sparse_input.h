@@ -16,7 +16,7 @@
 #endif
 #include <iostream>
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if !STOCKFISH
 #include <string>
@@ -1015,7 +1015,7 @@ class AffineTransformSparseInput {
         alignas(CacheLineSize) WeightType weights[OutputDimensions * PaddedInputDimensions];
 };
 
-#else
+#else // defined(EVAL_SFNN)
 #if !STOCKFISH
 // 従来NNUEでは前段レイヤーを所有するため、現行Stockfishの明示次元型とはAPIが異なる。
 // SFNNの明示次元型とは分岐を分け、従来の再帰型APIとバッファ配置を維持する。
@@ -1274,10 +1274,10 @@ class AffineTransformSparseInput {
 	alignas(CacheLineSize) WeightType weights[OutputDimensions * PaddedInputDimensions];
 };
 #endif // !STOCKFISH
-#endif
+#endif // defined(EVAL_SFNN)
 
 } // namespace YaneuraOu::Eval::NNUE::Layers
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
-#endif  // ifndef NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
+#endif  // #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED

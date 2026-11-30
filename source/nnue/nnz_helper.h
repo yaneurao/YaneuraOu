@@ -257,6 +257,6 @@ inline void find_nnz(const i32* input, u16* out, IndexType& count_out) {
 #endif // STOCKFISH
 
 }  // namespace YaneuraOu::Eval::NNUE
-#endif  // defined(EVAL_NNUE) || defined(EVAL_SFNN)
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #endif  // NNZ_HELPER_H_INCLUDED

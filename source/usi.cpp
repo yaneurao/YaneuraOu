@@ -973,7 +973,7 @@ void USIEngine::benchmark(std::istream& args) {
 #else
 #if defined(YANEURAOU_ENGINE)
     Time::time_point elapsed;
-#endif
+#endif // defined(YANEURAOU_ENGINE)
 #endif
 
     Time::duration totalTime(0);
@@ -1004,7 +1004,7 @@ void USIEngine::benchmark(std::istream& args) {
           totalTime += Time::now() - elapsed;
           nodes += nodesSearched;
       });
-#endif
+#endif // defined(YANEURAOU_ENGINE)
 #endif
 
     for (const auto& cmd : setup.commands)

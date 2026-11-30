@@ -6,7 +6,7 @@
 
 #include "../config.h"
 
-#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include <algorithm>
 #if !STOCKFISH
@@ -122,7 +122,6 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 // Input feature converter
 // 入力特徴量変換器
 class FeatureTransformer {
-   private:
 #if STOCKFISH
     // Number of output dimensions for one side
     // 片側分の出力の次元数。
@@ -179,8 +178,8 @@ class FeatureTransformer {
     static constexpr IndexType OutputDimensions = HalfDimensions;
 #else
     static constexpr IndexType OutputDimensions = HalfDimensions * 2;
-#endif
-#endif
+#endif // defined(EVAL_SFNN)
+#endif // if STOCKFISH
 
     // Size of forward propagation buffer
     // 順伝播用バッファのサイズ
@@ -257,8 +256,8 @@ class FeatureTransformer {
 		return 0x5f134ab8u;
 #else
 		return RawFeatures::HashValue ^ OutputDimensions;
-#endif
-#endif
+#endif // defined(EVAL_SFNN)
+#endif // STOCKFISH
     }
 
 #if STOCKFISH
@@ -339,8 +338,8 @@ class FeatureTransformer {
 #else
 		read_little_endian(stream, biases, HalfDimensions);
 		read_little_endian(stream, weights, HalfDimensions * InputDimensions);
-#endif
-#endif
+#endif // defined(EVAL_SFNN)
+#endif // STOCKFISH
         return !stream.fail();
     }
 
@@ -762,7 +761,7 @@ class FeatureTransformer {
 		}
 		accumulator.computed_accumulation = true;
 	}
-#endif
+#endif // defined(ENABLE_TEST_CMD)
 
 #endif // !STOCKFISH
 
@@ -934,7 +933,7 @@ class FeatureTransformer {
 		}
 #endif
 
-#else
+#else // defined(EVAL_SFNN)
 
 		// 以下は旧NNUEのコード。
 		// ループ本体がx86とNEONで異なる（2入力→1出力 vs 1入力→1出力）ため、
@@ -1047,9 +1046,9 @@ class FeatureTransformer {
 			}
 #endif
 		}
-#endif
+#endif // defined(EVAL_SFNN)
 	}
-#endif
+#endif // STOCKFISH
 
    private:
 #if STOCKFISH
@@ -2308,10 +2307,12 @@ struct std::hash<YaneuraOu::Eval::NNUE::FeatureTransformer> {
 };
 #endif
 
-#endif  // (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
+#if !STOCKFISH
 #if defined(NNUE_FT_PACKED8)
 #undef NNUE_FT_PACKED8
+#endif
 #endif
 
 #endif  // #ifndef NNUE_FEATURE_TRANSFORMER_H_INCLUDED
