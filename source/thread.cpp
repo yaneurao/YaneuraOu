@@ -213,7 +213,11 @@ void Thread::idle_loop() {
 Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker->main_manager(); }
 #endif
 
+#if STOCKFISH
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
+#else
+u64 ThreadPool::nodes_searched() const { return accumulate(&Search::WorkerBase::nodes); }
+#endif
 
 #if STOCKFISH
 u64 ThreadPool::tb_hits() const { return accumulate(&Search::Worker::tbHits); }

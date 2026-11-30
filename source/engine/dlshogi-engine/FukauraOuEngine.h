@@ -15,7 +15,7 @@
 #include "dlshogi_searcher.h"
 #include "SearchOptions.h"
 
-using YaneuraOu::Search::Worker;
+using Worker = YaneuraOu::Search::WorkerBase;
 
 namespace dlshogi {
 

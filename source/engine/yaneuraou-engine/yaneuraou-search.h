@@ -19,7 +19,7 @@ namespace YaneuraOu {
 
 namespace Search {
 
-class YaneuraOuWorker;
+class Worker;
 
 // 🌈 やねうら王 探索部の設定
 //     エンジンオプションで設定した設定値
@@ -82,21 +82,21 @@ class SearchManager {
         updates(updateContext) {}
 
     // 指し手をGUIに返す時刻になったかをチェックする。
-    void check_time(YaneuraOuWorker& worker);
+    void check_time(Worker& worker);
 
     // 現在のPV(読み筋)をUpdateContext::onUpdateFull()で登録する。
     // tt      : このスレッドに属する置換表
     // depth   : 反復深化のiteration深さ。
-    void output_pv(Search::YaneuraOuWorker&   worker,
+    void output_pv(Search::Worker&   worker,
                    const ThreadPool&         threads,
                    const TranspositionTable& tt,
                    Depth                     depth);
 
     // 🌈 start_searching()より前にUI threadから
-    //		Worker::pre_start_searching()が呼び出され、virtualなので派生classの
-    //      YaneuraOuWorker::pre_start_searching()が呼び出され、そこから委譲される。
+    //		WorkerBase::pre_start_searching()が呼び出され、virtualなので派生classの
+    //      Worker::pre_start_searching()が呼び出され、そこから委譲される。
     //     ponderフラグなどの初期化はここで行う。
-    void pre_start_searching(YaneuraOuWorker& worker);
+    void pre_start_searching(Worker& worker);
 
     /*
 		📓 持ち時間管理
@@ -238,7 +238,7 @@ class YaneuraOuEngine: public Engine {
     Search::SearchManager* main_manager() { return &manager; }
 
    private:
-    friend class YaneuraOuWorker;
+    friend class Worker;
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
     std::array<int, MAX_MOVES> reductions{};
 
@@ -252,19 +252,19 @@ class YaneuraOuEngine: public Engine {
 
 // やねうら王の探索Worker
 // 📌 Stockfishから拡張して、やねうら王はエンジンを自由に差し替えられるようになっているので、
-//     自分のWorkerを定義するには、Search::Worker classから派生させる。
+//     自分のWorkerを定義するには、Search::WorkerBase classから派生させる。
 // 💡 このclassのコードは、Stockfishのsearch.hにあるWorker classを参考にすること。
 // Search::Worker is the class that does the actual search.
 // It is instantiated once per thread, and it is responsible for keeping track
 // of the search history, and storing data required for the search.
 // Search::Workerは実際の探索を担当するクラスで、スレッドごとに1つ生成される。
 // 探索履歴と探索に必要なデータを保持する。
-// やねうら王では、この役割を派生クラスYaneuraOuWorkerが担う。
-class YaneuraOuWorker: public Worker {
+// やねうら王では、この役割をWorkerが担う。
+class Worker: public WorkerBase {
    public:
-    // 💡 コンストラクタでWorkerのコンストラクタを初期化しないといけないので、
-    //     少なくともWorkerのコンストラクタと同じ引数が必要。
-    YaneuraOuWorker(SharedState&        sharedState,
+    // 💡 コンストラクタでWorkerBaseのコンストラクタを初期化しないといけないので、
+    //     少なくともWorkerBaseのコンストラクタと同じ引数が必要。
+    Worker(SharedState&        sharedState,
 					const ThreadIds&	ids,
                     // 追加でYaneuraOuEngineからもらいたいもの
                     YaneuraOuEngine&    engine);
@@ -467,13 +467,13 @@ class YaneuraOuWorker: public Worker {
 #else
     // 🌈 以下、やねうら王独自追加 🌈
 
-	// WorkerのポインタをYaneuraOuWorkerのポインタにダウンキャストする。
+	// WorkerBaseのポインタをWorkerのポインタにダウンキャストする。
     // 💡 このWorkerから派生させるようなclass設計だと必要になるので用意した。
-    YaneuraOuWorker* toYaneuraOuWorker(LargePagePtr<Worker>& worker) {
-        //return dynamic_cast<YaneuraOuWorker*>(worker.get());
+    Worker* toWorker(LargePagePtr<WorkerBase>& worker) {
+        //return dynamic_cast<Worker*>(worker.get());
 		// ⚠  RTTIが無効（-fno-rtti）なのでdynamic_castは使えない。
-		//     WorkerがYaneuraOuWorkerであることを前提にstatic_castを行う。
-        return static_cast<YaneuraOuWorker*>(worker.get());
+		//     WorkerBaseの実体がWorkerであることを前提にstatic_castを行う。
+        return static_cast<Worker*>(worker.get());
     }
 
     // Engine本体

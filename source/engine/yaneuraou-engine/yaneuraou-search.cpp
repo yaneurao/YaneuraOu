@@ -153,7 +153,7 @@ void SearchOptions::add_options(OptionsMap& options) {
 }
 
 
-void SearchManager::pre_start_searching(YaneuraOuWorker& worker) {
+void SearchManager::pre_start_searching(Worker& worker) {
     // 🤔 StockfishのThreadPool::start_thinking()にあった以下の初期化をこちらに移動させた。
 
     stopOnPonderhit /* = stop */ = false;
@@ -420,7 +420,7 @@ void YaneuraOuEngine::resize_threads() {
     auto worker_factory = [&](SharedState& sharedState, const ThreadIds& ids)
 	{
 
-		auto p = make_unique_large_page<Search::YaneuraOuWorker>(
+		auto p = make_unique_large_page<Search::Worker>(
 			// Workerのコンストラクタが渡して欲しいもの。
 			sharedState,
 			ids,
@@ -428,7 +428,7 @@ void YaneuraOuEngine::resize_threads() {
 			*this
 		);
 
-		return LargePagePtr<Worker>(p.release());  // Worker* に upcast
+		return LargePagePtr<WorkerBase>(p.release());  // WorkerBase* に upcast
     };
 
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
@@ -482,7 +482,7 @@ struct QSearchPsvStats {
 // PsvRecord 1件に対して qsearch<PV>() を実行し、
 // 得られたPVを実際に進めたleaf nodeの局面でrecord.sfenを置換する。
 // score/game_resultはPSVの規約に合わせて、leaf側の手番視点になるよう必要なら符号反転する。
-bool qsearch_psv_record(YaneuraOuWorker& worker, PsvRecord& record, QSearchPsvStats& stats) {
+bool qsearch_psv_record(Worker& worker, PsvRecord& record, QSearchPsvStats& stats) {
     ++stats.records;
 
     Position  pos;
@@ -624,7 +624,7 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
         {
             threads.run_on_thread(threadId, [&, threadId]() {
                 auto* worker =
-                  static_cast<YaneuraOuWorker*>(threads.at(threadId).worker.get());
+                  static_cast<Worker*>(threads.at(threadId).worker.get());
 
                 while (true)
                 {
@@ -778,11 +778,7 @@ const std::array<int, MAX_MOVES> reductions = [] {
 // （※スケーラー）最適化された持ち時間よりも短い時間設定で調整された
 // すべてのパラメータについては、より長い持ち時間での検証が必要です。
 
-#if STOCKFISH
 int correction_value(const Worker& w, const Position& pos, const Stack* const ss) {
-#else
-int correction_value(const YaneuraOuWorker& w, const Position& pos, const Stack* const ss) {
-#endif
     const auto  m      = (ss - 1)->currentMove;
     const auto& shared = w.sharedHistory;
 #if STOCKFISH
@@ -811,17 +807,10 @@ Value to_corrected_static_eval(const Value v, const int cv) {
     return std::clamp(v + cv / 131072, VALUE_TB_LOSS_IN_MAX_PLY + 1, VALUE_TB_WIN_IN_MAX_PLY - 1);
 }
 
-#if STOCKFISH
 void update_correction_history(const Position& pos,
                                Stack* const    ss,
                                Search::Worker& workerThread,
                                const int       bonus) {
-#else
-void update_correction_history(const Position&          pos,
-                               Stack* const             ss,
-                               Search::YaneuraOuWorker& workerThread,
-                               const int                bonus) {
-#endif
     const Move m = (ss - 1)->currentMove;
 
     constexpr int nonPawnWeight = 179;
@@ -867,13 +856,8 @@ Value value_from_tt(Value v, int ply, int r50c);
 Value value_from_tt(Value v, int ply);
 #endif
 void  update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus);
-#if STOCKFISH
 void  update_quiet_histories(
    const Position& pos, Stack* ss, Search::Worker& workerThread, Move move, int bonus);
-#else
-void  update_quiet_histories(
-   const Position& pos, Stack* ss, Search::YaneuraOuWorker& workerThread, Move move, int bonus);
-#endif
 
 // 📝 quietsSearchedとcapturesSearchedには、最初のSEARCHEDLIST_CAPACITY手のうち探索済みでbestMoveに選ばれなかった手を分類して保持する。
 //     bonusを加点するときにこれらの指し手に対して行う。
@@ -881,7 +865,6 @@ void  update_quiet_histories(
 //     将棋ではハズレのquietの指し手が大量にあるので、それがベストとは限らない。
 // 📊 比較したところ、64より32の方がわずかに良かったので、とりあえず32にしておく。(V7.73mとV7.73m2との比較)
 
-#if STOCKFISH
 void update_all_stats(const Position& pos,
                       Stack*          ss,
                       Search::Worker& workerThread,
@@ -891,17 +874,6 @@ void update_all_stats(const Position& pos,
                       SearchedList&   capturesSearched,
                       Depth           depth,
                       Move            ttMove);
-#else
-void update_all_stats(const Position&          pos,
-                      Stack*                   ss,
-                      Search::YaneuraOuWorker& workerThread,
-                      Move                     bestMove,
-                      Square                   prevSq,
-                      SearchedList&            quietsSearched,
-                      SearchedList&            capturesSearched,
-                      Depth                    depth,
-                      Move                     ttMove);
-#endif
 
 
 // Detect shuffling moves in order to limit search explosions. This code was
@@ -938,7 +910,7 @@ bool is_shuffling(Move move, Stack* const ss, const Position& pos) {
 
 }  // namespace
 
-// 💡 やねうら王では、Workerを派生させて書くことにしたので、このコードは、派生classであるYaneuraOuWorkerのコンストラクタで書く。
+// 💡 やねうら王では、WorkerBaseを派生させたWorkerのコンストラクタで初期化する。
 #if STOCKFISH
 Search::Worker::Worker(SharedState&                   sharedState,
                        std::unique_ptr<SearchManager> sm,
@@ -964,11 +936,11 @@ Search::Worker::Worker(SharedState&                   sharedState,
 }
 #else
 
-Search::YaneuraOuWorker::YaneuraOuWorker(SharedState& sharedState,
+Search::Worker::Worker(SharedState& sharedState,
                                          const ThreadIds& ids,
 										 YaneuraOuEngine&          engine) :
-	// 基底クラスのWorkerが共通の状態を展開する。
-	Search::Worker(sharedState, ids),
+	// 基底クラスのWorkerBaseが共通の状態を展開する。
+	Search::WorkerBase(sharedState, ids),
 	// Unpack the SharedState struct into member variables
 	// SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(ids.numaAccessToken.get_numa_index())),
@@ -984,18 +956,14 @@ Search::YaneuraOuWorker::YaneuraOuWorker(SharedState& sharedState,
 }
 #endif
 
-#if STOCKFISH
 void Search::Worker::ensure_network_replicated() {
-#else
-void Search::YaneuraOuWorker::ensure_network_replicated() {
-#endif
     // Access once to force lazy initialization, avoiding initialization during search
     // 遅延初期化を一度だけ実行し、探索中に初期化が起きるのを避ける。
     (void) (network[numaAccessToken]);
 }
 
 #if !STOCKFISH
-void Search::YaneuraOuWorker::pre_start_searching() {
+void Search::Worker::pre_start_searching() {
 
     if (is_mainthread())
     {
@@ -1042,11 +1010,7 @@ void Search::YaneuraOuWorker::pre_start_searching() {
 }
 #endif
 
-#if STOCKFISH
 void Search::Worker::start_searching() {
-#else
-void Search::YaneuraOuWorker::start_searching() {
-#endif
 
     accumulatorStack.reset();
 
@@ -1357,7 +1321,7 @@ SKIP_SEARCH:
       Skill(options["Skill Level"], options["UCI_LimitStrength"] ? int(options["UCI_Elo"]) : 0);
 
 #else
-    YaneuraOuWorker* bestThread = this;
+    Worker* bestThread = this;
 
     Skill skill = Skill(20, 0);
 #endif
@@ -1367,7 +1331,7 @@ SKIP_SEARCH:
         bestThread = threads.get_best_thread()->worker.get();
 #else
     if (!search_skipped && !limits.depth && !limits.mate && !skill.enabled())
-        bestThread = toYaneuraOuWorker(threads.get_best_thread()->worker);
+        bestThread = toWorker(threads.get_best_thread()->worker);
 #endif
 
     // 次回の探索のときに何らか使えるのでベストな指し手の評価値を保存しておく。
@@ -1547,11 +1511,7 @@ SKIP_SEARCH:
 // 📝 探索本体。並列化している場合、ここが各threadの探索のentry point。
 //     Lazy SMPなので、置換表を共有しながらそれぞれのスレッドが勝手に探索しているだけ。
 
-#if STOCKFISH
 bool Search::Worker::iterative_deepening() {
-#else
-bool Search::YaneuraOuWorker::iterative_deepening() {
-#endif
 
     // もし自分がメインスレッドであるならmainThreadにmain_managerのポインタを代入。
     // 自分がサブスレッドのときは、これはnullptrになる。
@@ -2214,7 +2174,7 @@ bool Search::YaneuraOuWorker::iterative_deepening() {
                 totBestMoveChanges += th->worker->bestMoveChanges;
                 th->worker->bestMoveChanges = 0;
 #else
-                auto yw = toYaneuraOuWorker(th->worker);
+                auto yw = toWorker(th->worker);
                 totBestMoveChanges += yw->bestMoveChanges;
                 yw->bestMoveChanges = 0;
 #endif
@@ -2357,11 +2317,7 @@ bool Search::YaneuraOuWorker::iterative_deepening() {
     return uciPvSent;
 }
 
-#if STOCKFISH
 void Search::Worker::do_move(
-#else
-void Search::YaneuraOuWorker::do_move(
-#endif
   Position& pos, const Move move, const bool givesCheck, const bool capture, Stack& ss) {
 #if STOCKFISH
     // prefetch_key() does not model castling, en passant or promotion exactly.
@@ -2413,11 +2369,7 @@ void Search::YaneuraOuWorker::do_move(
     ss.continuationCorrectionHistory = &continuationCorrectionHistory[pc][to];
 }
 
-#if STOCKFISH
 void Search::Worker::do_null_move(Position& pos, Stack* const ss) {
-#else
-void Search::YaneuraOuWorker::do_null_move(Position& pos, Stack* const ss) {
-#endif
 #if STOCKFISH
     pos.do_null_move();
 #else
@@ -2429,29 +2381,17 @@ void Search::YaneuraOuWorker::do_null_move(Position& pos, Stack* const ss) {
     ss->continuationCorrectionHistory = &continuationCorrectionHistory[NO_PIECE][0];
 }
 
-#if STOCKFISH
 void Search::Worker::undo_move(Position& pos, const Move move) {
-#else
-void Search::YaneuraOuWorker::undo_move(Position& pos, const Move move) {
-#endif
     pos.undo_move(move);
     accumulatorStack.pop();
 }
 
-#if STOCKFISH
 void Search::Worker::undo_null_move(Position& pos) { pos.undo_null_move(); }
-#else
-void Search::YaneuraOuWorker::undo_null_move(Position& pos) { pos.undo_null_move(); }
-#endif
 
 
 // Reset histories, usually before a new game
 // 履歴をリセットする。通常は新しいゲームの前に実行される。
-#if STOCKFISH
 void Search::Worker::clear() {
-#else
-void Search::YaneuraOuWorker::clear() {
-#endif
 
     mainHistory.fill(-5);
     captureHistory.fill(-731);
@@ -2494,7 +2434,7 @@ void Search::YaneuraOuWorker::clear() {
 // qsearch<PV>()をTT hitなし扱いで単独呼び出しするためのヘルパー。
 // qsearch内でStack::pvに構築されたPVをpvへ返すので、呼び出し側はこのPVをdo_move()して
 // qsearchのleaf node局面を得られる。通常探索のinfo pv表示のようにTTを辿ってPVを延長しない。
-Value YaneuraOuWorker::qsearch_pv(Position& pos, PVMoves& pv) {
+Value Worker::qsearch_pv(Position& pos, PVMoves& pv) {
 
     // 探索開始時と同様、初回evaluate()で差分更新を使わない状態に戻す。
     accumulatorStack.reset();
@@ -2545,11 +2485,7 @@ Value YaneuraOuWorker::qsearch_pv(Position& pos, PVMoves& pv) {
 // cutNode : LMRで悪そうな指し手に対してreduction量を増やすnode
 
 template<NodeType nodeType>
-#if STOCKFISH
 SYSV_ABI Value Search::Worker::search(
-#else
-SYSV_ABI Value Search::YaneuraOuWorker::search(
-#endif
   Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode) {
     // -----------------------
     //     nodeの種類
@@ -4729,7 +4665,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 #else
 // PSV変換ではTTの読取無効化を再帰先にも引き継ぐ（f898bc64）。
 template<NodeType nodeType, bool ReadTT>
-Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
+Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
 #endif
 
     // 将棋では持ち駒による連続王手が長く続くことがある。
@@ -5464,17 +5400,10 @@ Value Search::YaneuraOuWorker::qsearch(Position& pos, Stack* ss, Value alpha, Va
 }
 
 // LMRのreductionの値を計算する。
-#if STOCKFISH
 int Search::Worker::reduction(bool i, Depth d, int mn) const {
     int reductionScale = reductions[d] * reductions[mn];
     return reductionScale + !i * reductionScale * 193 / 512 + 961;
 }
-#else
-int Search::YaneuraOuWorker::reduction(bool i, Depth d, int mn) const {
-    int reductionScale = reductions[d] * reductions[mn];
-    return reductionScale + !i * reductionScale * 193 / 512 + 961;
-}
-#endif
 
 // 📝 やねうら王では、下記のelapsed()は用いない。
 //     やねうら王はTimer classを持っているので、そちらを用いる。
@@ -5497,11 +5426,7 @@ TimePoint Search::Worker::elapsed() const {
 // Evaluate the current position of the game tree, from the point of view of
 // the side to move.
 // 手番側から見た、現在の探索木上の局面を評価する。
-#if STOCKFISH
 Value Search::Worker::evaluate(const Position& pos) {
-#else
-Value Search::YaneuraOuWorker::evaluate(const Position& pos) {
-#endif
 
 #if STOCKFISH
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
@@ -5624,7 +5549,6 @@ Value value_from_tt(Value v, int ply) {
 	capturesSearched : 同じ条件のcaptureの手、探索順
 */
 
-#if STOCKFISH
 void update_all_stats(const Position& pos,
                       Stack*          ss,
                       Search::Worker& workerThread,
@@ -5634,17 +5558,6 @@ void update_all_stats(const Position& pos,
                       SearchedList&   capturesSearched,
                       Depth           depth,
                       Move            ttMove) {
-#else
-void update_all_stats(const Position&          pos,
-                      Stack*                   ss,
-                      Search::YaneuraOuWorker& workerThread,
-                      Move                     bestMove,
-                      Square                   prevSq,
-                      SearchedList&            quietsSearched,
-                      SearchedList&            capturesSearched,
-                      Depth                    depth,
-                      Move                     ttMove) {
-#endif
 
 
     CapturePieceToHistory& captureHistory = workerThread.captureHistory;
@@ -5763,13 +5676,8 @@ void update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus) {
 
 // 📝  move      : これが良かった指し手
 
-#if STOCKFISH
 void update_quiet_histories(
   const Position& pos, Stack* ss, Search::Worker& workerThread, Move move, int bonus) {
-#else
-void update_quiet_histories(
-  const Position& pos, Stack* ss, Search::YaneuraOuWorker& workerThread, Move move, int bonus) {
-#endif
 
     Color us = pos.side_to_move();
     workerThread.mainHistory[us][move.raw()] << bonus;  // Untuned to prevent duplicate effort
@@ -5846,11 +5754,7 @@ Move Skill::pick_best(const RootMoves& rootMoves, usize multiPV) {
 // and to print debug info.
 // 使用可能な時間を使い切ったかを検出して探索を停止し、デバッグ情報も出力する。
 
-#if STOCKFISH
 void SearchManager::check_time(Search::Worker& worker) {
-#else
-void SearchManager::check_time(Search::YaneuraOuWorker& worker) {
-#endif
     if (--callsCnt > 0)
         return;
 
@@ -6101,11 +6005,7 @@ void syzygy_extend_pv(const OptionsMap&         options,
 #endif
 
 
-#if STOCKFISH
 void SearchManager::output_pv(Search::Worker&           worker,
-#else
-void SearchManager::output_pv(Search::YaneuraOuWorker&   worker,
-#endif
                               const ThreadPool&         threads,
                               const TranspositionTable& tt,
                               Depth                     depth) {

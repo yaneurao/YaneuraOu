@@ -529,7 +529,7 @@ void Engine::resize_threads() {
         return;
 
 	auto worker_factory = [&](Search::SharedState& sharedState, const Search::ThreadIds& ids)
-		{ return make_unique_large_page<Search::Worker>(sharedState, ids); };
+		{ return make_unique_large_page<Search::WorkerBase>(sharedState, ids); };
 
     threads.set(numaContext.get_numa_config(),
                 {options, threads, tt, sharedHists, network}, /* これはSharedState 相当 */

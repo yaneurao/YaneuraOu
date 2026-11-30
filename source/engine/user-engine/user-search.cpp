@@ -14,19 +14,19 @@
 #include "../../types.h"
 #include "../../extra/all.h"
 
-using YaneuraOu::Search::Worker;
+using Worker = YaneuraOu::Search::WorkerBase;
 
 namespace YaneuraOu {
 
 namespace Search {
 
-	class UserWorker : public Worker
+	class UserWorker : public WorkerBase
 	{
 	public:
 
 		UserWorker(SharedState& sharedState, const Search::ThreadIds& ids):
 			// 基底classのconstructorの呼び出し
-			Worker(sharedState, ids){ }
+			WorkerBase(sharedState, ids){ }
 
 		// このworker(探索用の1つのスレッド)の初期化
 		// 📝 スレッドプールの生成・再作成後などに、ThreadPool::clear()から各スレッド上で呼ばれる。

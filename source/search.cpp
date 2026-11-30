@@ -16,7 +16,7 @@ Search::Worker::Worker(SharedState&                   sharedState,
                        usize                          numaTotalThreads,
                        NumaReplicatedAccessToken      token) :
 #else
-Search::Worker::Worker(SharedState& sharedState, const ThreadIds& ids) :
+Search::WorkerBase::WorkerBase(SharedState& sharedState, const ThreadIds& ids) :
 #endif
     // Unpack the SharedState struct into member variables
     // SharedState構造体の内容を各メンバー変数へ展開する。
@@ -36,7 +36,7 @@ Search::Worker::Worker(SharedState& sharedState, const ThreadIds& ids) :
     threads(sharedState.threads),
     tt(sharedState.tt) {
 #if !STOCKFISH
-    // sharedHistory・network・refreshTableは、派生クラスYaneuraOuWorkerが保持する。
+    // sharedHistory・network・refreshTableは、通常探索のWorkerが保持する。
     // Worker生成後、ThreadPool::set()からThreadPool::clear()を経てclear()を呼ぶ。
     // 派生Workerの初期化も必要なため、この基底コンストラクターではclear()を呼ばない。
 #endif

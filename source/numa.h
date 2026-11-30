@@ -2097,10 +2097,11 @@ namespace Search {
 	};
 
 	class Worker;
+    class WorkerBase;
     struct SharedState;
 
 	// Worker派生classのfactory
-	typedef std::function<LargePagePtr<Worker>(SharedState& sharedState, const ThreadIds& ids)> WorkerFactory;
+	typedef std::function<LargePagePtr<WorkerBase>(SharedState& sharedState, const ThreadIds& ids)> WorkerFactory;
 }
 #endif
 

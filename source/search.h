@@ -631,17 +631,21 @@ struct UpdateContext {
 /*
 	📌  すべてのWorkerの基底classに相当する最小限のWorker 📌
 
-	💡  やねうら王では、Search::Workerは最小限にして、このclassを派生して
-	     それぞれの思考エンジンを実装するように変更している。
+	💡  やねうら王では、WorkerBaseから派生して、それぞれの思考エンジンの
+	     Workerを実装する。通常探索の実体はSearch::Worker。
 
 		 それぞれの変数・メソッドの意味については、
-         やねうら王探索部のWorker(YaneuraOuWorker)のコメントも確認すること。
+         やねうら王探索部のWorkerのコメントも確認すること。
 
 	📝  エンジンを自作する時は、このclassを派生させて、このclassのfactoryをThreadPoolに渡す。
 		例として、USER_ENGINEの実装である engine/user-engine/user-search.cpp を参照。
 */
 
+#if STOCKFISH
 class Worker {
+#else
+class WorkerBase {
+#endif
    public:
 
 #if STOCKFISH
@@ -649,11 +653,11 @@ class Worker {
       SharedState&, std::unique_ptr<SearchManager>, usize, usize, usize, NumaReplicatedAccessToken);
 #else
     // スレッド識別情報はThreadIdsで受け取り、探索マネージャーは派生クラスが保持する。
-    Worker(SharedState& sharedState, const ThreadIds& ids);
+    WorkerBase(SharedState& sharedState, const ThreadIds& ids);
 #endif
 
 #if !STOCKFISH
-	virtual ~Worker() { }
+	virtual ~WorkerBase() { }
 #endif
 
     // Reset histories, usually before a new game.
@@ -673,12 +677,12 @@ class Worker {
     // プログラムが UCI の 'go' コマンドを受け取ったときに呼び出される。
     // ルート局面から探索を行い、"bestmove" を出力する。
 
-	// 📌 やねうら王では、探索の処理を(派生classで)ここに書く。
+	// 📌 やねうら王では、探索の処理を派生classで実装する。
 	// 📝 このメソッドはmain threadから呼び出される。
 	//    そのあと、sub threadの探索を開始するには、このメソッドのなかから
 	//    threads.start_searching()を呼び出す。
 	//    そうすると、sub threadから、このstart_searching()が呼び出される。
-	//    並列探索の具体例としては、YaneuraOuWorker::start_searching()を見ること。
+	//    並列探索の具体例としては、Worker::start_searching()を見ること。
 #if STOCKFISH
     void start_searching();
 #else
@@ -702,7 +706,7 @@ class Worker {
 	virtual void ensure_network_replicated() {}
 #endif
 
-	// 📝 やねうら王では、以下は、派生class(YaneuraOuWorker)側で実装する。
+	// 📝 やねうら王では、以下は、派生class(Worker)側で実装する。
 #if STOCKFISH
     // Public because they need to be updatable by the stats
     // 統計更新処理から更新できるように、publicにする。
@@ -723,7 +727,7 @@ class Worker {
 protected:
 #endif
 
-	// 📝 やねうら王では、派生class(YaneuraOuWorker)側で実装する。
+	// 📝 やねうら王では、派生class(Worker)側で実装する。
 	// ⚠ do_move～undo_null_moveは、派生class側でのみ定義する。
 	//     これを仮想関数にしてしまうと、呼び出しのoverheadが気になる。
 
@@ -837,7 +841,7 @@ protected:
 	// 置換表
     TranspositionTable& tt;
 
-    // network参照・accumulatorStack・refreshTableは派生クラスYaneuraOuWorkerが保持する。
+    // network参照・accumulatorStack・refreshTableは派生クラスWorkerが保持する。
     // 評価関数ごとの実装はnnue/network.h・nnue/nnue_accumulator.hで選択する。
 #if STOCKFISH
 	const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;

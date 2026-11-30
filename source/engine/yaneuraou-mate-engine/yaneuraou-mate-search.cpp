@@ -26,12 +26,12 @@ vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver"};
 
 namespace Search {
 
-class YaneuraOuMateWorker: public Worker {
+class YaneuraOuMateWorker: public WorkerBase {
    public:
     YaneuraOuMateWorker(Search::SharedState& sharedState,
 					 const Search::ThreadIds& ids) :
         // 基底classのconstructorの呼び出し
-        Worker(sharedState, ids) {}
+        WorkerBase(sharedState, ids) {}
 
     // このworker(探索用の1つのスレッド)の初期化
     // 📝 スレッドプールの生成・再作成後などに、ThreadPool::clear()から各スレッド上で呼ばれる。
@@ -206,7 +206,7 @@ class YaneuraOuMateEngine: public Engine {
                 sharedState, ids
 			);
 
-			return LargePagePtr<Worker>(p.release());  // Worker* に upcast
+			return LargePagePtr<WorkerBase>(p.release());  // Worker* に upcast
 		};
 
         threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},

@@ -57,7 +57,7 @@
 //
 
 using namespace YaneuraOu;
-using YaneuraOu::Search::Worker;
+using Worker = YaneuraOu::Search::WorkerBase;
 
 namespace {
 	// 正確なPVを返すときのUsiOptionで使うnameの文字列。
@@ -995,7 +995,7 @@ public:
 	TanukiMate::TranspositionTable transposition_table;
 };
 
-class TanukiMateWorker : public YaneuraOu::Search::Worker
+class TanukiMateWorker : public YaneuraOu::Search::WorkerBase
 {
 public:
 

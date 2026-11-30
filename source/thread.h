@@ -55,7 +55,7 @@ class OptionalThreadToNumaNodeBinder {
 
          そのあと (void) (network[numaAccessToken]); とやると、
          必要に応じてそのNUMAノード用のnetworkが初期化される。
-         (やねうら王探索では、Search::YaneuraOuWorker::ensure_network_replicated()で行う)
+         (やねうら王探索では、Search::Worker::ensure_network_replicated()で行う)
 
          LazyNumaReplicatedSystemWideのoperator[]でensure_present()が呼び出され、
          未作成ならNumaConfig::execute_on_numa_node()でノード上の共有領域を用意する。
@@ -160,7 +160,11 @@ public:
 	usize id() const { return idx; }
 
 	// 実行しているworker
-	LargePagePtr<Search::Worker> worker;
+#if STOCKFISH
+    LargePagePtr<Search::Worker> worker;
+#else
+    LargePagePtr<Search::WorkerBase> worker;
+#endif
 
 	// 実行しているjob
 	std::function<void()>           jobFunc;
@@ -275,7 +279,7 @@ public:
     Thread* main_thread() const { return threads.front().get(); }
 
 	// 今回、goコマンド以降に各Workerが数えた探索ノード数の合計。
-    // 通常探索ではYaneuraOuWorker::do_move()で加算する。
+    // 通常探索ではSearch::Worker::do_move()で加算する。
     // Position::do_move()の全呼び出しを数えるわけではない。
     // ※　dlshogiエンジンで、探索ノード数が知りたい場合は、
     // 　dlshogi::nodes_visited()を呼び出すこと。
@@ -347,7 +351,11 @@ public:
 
 	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
+#if STOCKFISH
     u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+#else
+    u64 accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const {
+#endif
 
         u64 sum = 0;
         for (auto&& th : threads)
