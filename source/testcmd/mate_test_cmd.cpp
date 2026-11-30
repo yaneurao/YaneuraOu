@@ -10,6 +10,7 @@
 // "test genmate ..."のように"test"コマンドの後続コマンドとして書く。
 
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include "../mate/mate.h"
@@ -388,12 +389,20 @@ namespace {
 		cout << "Error! : define TANUKI_MATE_ENGINE or YANEURAOU_MATE_ENGINE" << endl;
 #else
 		auto& options = engine.get_options();
-		auto& threads = engine.get_threads();
+		auto* genericThreads = engine.get_generic_threads();
+		Position savedPosition;
+		if (genericThreads) savedPosition.copy_from(engine.get_position());
 
 		string token;
 
 		// →　デフォルト1024にしておかないと置換表あふれるな。
 		string ttSize = (is >> token) ? token : "1024";
+		size_t positionLimit = std::size(TestMateEngineSfen);
+		TimePoint mateTime = 100000;
+		while (is >> token) {
+			if (token == "num") is >> positionLimit;
+			else if (token == "mate_ms") is >> mateTime;
+		}
 
 		//options["USI_Hash"] = ttSize;
 		options.set_option_if_exists("USI_Hash", ttSize);
@@ -401,7 +410,7 @@ namespace {
 		// 探索制限
 		Search::LimitsType limits;
 		limits.nodes = 0;
-		limits.mate = 100000; // 100秒
+		limits.mate = mateTime;
 
 		// 評価関数の読み込み等
 		engine.isready();
@@ -415,7 +424,9 @@ namespace {
 		// ベンチの計測用タイマー
 		ElapsedTimer time;
 
+		size_t positionCount = 0;
 		for (const char* sfen : TestMateEngineSfen) {
+			if (positionCount++ >= positionLimit) break;
 			Position pos;
 
 			pos.set(sfen);
@@ -427,16 +438,30 @@ namespace {
 
 
             limits.startTime = now();
-			threads.start_thinking(options, pos, limits);
-			threads.wait_for_search_finished(); // 探索の終了を待つ。
+			if (genericThreads) {
+				auto error = engine.set_position(sfen, {});
+				if (error) {
+					sync_cout << "info string Invalid mate benchmark position: " << error->what() << sync_endl;
+					continue;
+				}
+				engine.go(limits);
+				engine.wait_for_search_finished();
+			} else {
+				auto& threads = engine.get_threads();
+				threads.start_thinking(options, pos, limits);
+				threads.main_thread()->wait_for_search_finished();
+			}
 
 			// TODO : あとで
 			//   Position::do_move()でノード数をインクリメントしなくなったので
 			//   この方法で取得できない。
 
-			nodes += threads.nodes_searched();
-			nodes_main += threads.nodes_searched();
+			const auto searched = genericThreads ? genericThreads->nodes_searched()
+			                                     : engine.get_threads().nodes_searched();
+			nodes += searched;
+			nodes_main += searched;
 		}
+		if (genericThreads) engine.get_position().copy_from(savedPosition);
 
 		auto elapsed = time.elapsed() + 1; // 0除算の回避のため
 
