@@ -13,6 +13,7 @@
 #include "../misc.h"
 #include "../book/book.h"
 #include "../tt.h"
+#include "../extra/generic_thread.h"
 
 using namespace std;
 namespace YaneuraOu {
@@ -121,6 +122,28 @@ namespace Test
 static void test_tt(UnitTester& unittest, IEngine& engine)
 {
 	auto section1 = unittest.section("TT");
+#if !defined(TANUKI_MATE_ENGINE) && !defined(YANEURAOU_MATE_ENGINE)
+	{
+		auto section = unittest.section("generic thread pool");
+		Generic::ThreadPool pool;
+		pool.resize(2);
+		TranspositionTable tt;
+		tt.resize(1, pool);
+		tt.clear(pool);
+		Position pos;
+		pos.set_hirate();
+		const auto key = pos.key();
+		auto [hit, data, writer] = tt.probe(key, pos);
+		unittest.test("empty after clear", !hit);
+		writer.write(key, Value(100), false, BOUND_LOWER, 8,
+		             make_move(SQ_77, SQ_76, BLACK, PAWN), Value(20), 0);
+		unittest.test("entry written", std::get<0>(tt.probe(key, pos)));
+		tt.resize(1, pool);
+		unittest.test("same size preserves entry", std::get<0>(tt.probe(key, pos)));
+		tt.clear(pool);
+		unittest.test("entry cleared", !std::get<0>(tt.probe(key, pos)));
+	}
+#endif
 	{
 		TranspositionTable tt;
 

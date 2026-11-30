@@ -23,6 +23,7 @@
 // やねうら王独自拡張
 
 #include "extra/tools.h"
+#include "extra/generic_thread.h"
 #endif
 
 namespace YaneuraOu {
@@ -281,6 +282,14 @@ void TTWriter::penalize(int penalty) {
 void TranspositionTable::resize(usize mbSize, ThreadPool& threads) {
 #else
 void TranspositionTable::resize(usize mbSize, ThreadPool&, bool force) {
+    resize_impl(mbSize, force);
+}
+
+void TranspositionTable::resize(usize mbSize, Generic::ThreadPool&, bool force) {
+    resize_impl(mbSize, force);
+}
+
+void TranspositionTable::resize_impl(usize mbSize, bool force) {
 #endif
 #if STOCKFISH
     aligned_large_pages_free(table);
@@ -399,6 +408,17 @@ void TranspositionTable::clear(ThreadPool& threads) {
 	Tools::memclear(threads, "USI_Hash", table, size);
 #endif
 }
+
+#if !STOCKFISH
+void TranspositionTable::clear(Generic::ThreadPool& threads) {
+#if defined(TANUKI_MATE_ENGINE) || defined(YANEURAOU_MATE_ENGINE)
+    (void) threads;
+    return;
+#endif
+    generation8 = 0;
+    Tools::memclear(threads, "USI_Hash", table, clusterCount * sizeof(Cluster));
+}
+#endif // !STOCKFISH
 
 // Returns an approximation of the hashtable occupation during a search.
 // The hash is x permill full, as per UCI protocol. Only counts entries

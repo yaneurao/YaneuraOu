@@ -11,6 +11,7 @@ namespace YaneuraOu {
 
 class ThreadPool;
 #if !STOCKFISH
+namespace Generic { class ThreadPool; }
 class Position;
 #endif
 
@@ -116,6 +117,7 @@ class TranspositionTable {
     void resize(usize mbSize, ThreadPool& threads);
 #else
     void resize(usize mbSize, ThreadPool& threads, bool force = false);  // Set TT size in MiB
+    void resize(usize mbSize, Generic::ThreadPool& threads, bool force = false);
 #endif
 
 	// Re-initialize memory, multithreaded
@@ -125,6 +127,9 @@ class TranspositionTable {
 	// 並列化してクリアするので高速。
 
     void clear(ThreadPool& threads);
+#if !STOCKFISH
+    void clear(Generic::ThreadPool& threads);
+#endif // !STOCKFISH
 
     // Must be called at the beginning of each root search to track entry aging
     // エントリのエイジングを追跡するために、各ルート検索の開始時にこれを呼び出す必要があります。
@@ -206,6 +211,9 @@ private:
 
 	// 確保されているClusterの先頭(alignされている)
 	// Stockfishと同じくnullptrで初期化し、未確保であることを示す。
+#if !STOCKFISH
+    void resize_impl(usize mbSize, bool force);
+#endif // !STOCKFISH
     Cluster* table = nullptr;
 
 	// 世代カウンター。new_search()で進め、TTWriter::write()で保存する。
