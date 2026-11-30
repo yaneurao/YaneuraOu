@@ -477,6 +477,12 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #define YANEURAOU_GENERIC_DEEP
 #endif
 
+// やねうら王詰将棋エンジンもネイティブでは汎用プールを使用する。
+// 従来版との比較にはYANEURAOU_LEGACY_MATEを指定する。
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_MATE) && !defined(YANEURAOU_GENERIC_MATE)
+#define YANEURAOU_GENERIC_MATE
+#endif
+
 // --------------------
 //      configure
 // --------------------
