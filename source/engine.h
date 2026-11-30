@@ -633,16 +633,8 @@ class EngineWrapper: public IEngine {
 };
 
 
-// 🌈 エンジンを登録するヘルパー
-// 📝 static EngineFuncRegister reg_a(engine_main_a, "EngineA", 0); のように登録する。
-//     引数はエントリーポイント、エンジン名、優先度の順。engine/user-engine/user-search.cppも参照。
-//     priorityが一番高いものが実行される。
-struct EngineFuncRegister {
-	EngineFuncRegister(std::function<void()> f, const std::string& engine_name, int priority);
-};
-
-// 登録されたエンジンのうち、priorityが最も高いものを起動する。
-void run_engine_entry();
+// ビルド対象のエンジンを生成する。複数エンジンを利用する場合は各実装を直接生成できる。
+std::unique_ptr<IEngine> make_engine();
 
 } // namespace YaneuraOu
 

@@ -6251,33 +6251,14 @@ bool RootMove::extract_ponder_from_tt(const TranspositionTable& tt,
 }  // namespace YaneuraOu
 
 #if !STOCKFISH
-using namespace YaneuraOu;
-namespace {
+namespace YaneuraOu {
 
-// 自作のエンジンのentry point
-void engine_main() {
-
-	// ここで作ったエンジン
-    auto engine = std::make_unique<YaneuraOuEngine>();
-
-    // USIコマンドの応答部
-    auto usi = std::make_unique<USIEngine>();
-    usi->set_engine(*engine);  // エンジン実装を差し替える。
-    usi->enqueue_startup_commands(CommandLine::g);
-
-#if defined(__EMSCRIPTEN__)
-    // 🌈 wasmではloop()が即座にreturnするので、インスタンスを保持したうえでJS側に制御を返す。
-    //     以後のコマンドはusi_command()経由で実行される。
-    wasm_keep_alive(std::move(engine), std::move(usi));
-#else
-    // USIコマンドの応答のためのループ
-    usi->loop();
-#endif
+std::unique_ptr<IEngine> make_engine() {
+    return std::make_unique<Search::YaneuraOuEngine>();
 }
 
-// このentry pointを登録しておく。
-static EngineFuncRegister r(engine_main, "YaneuraOuEngine", 0);
-}
+} // namespace YaneuraOu
+
 #endif
 
 #endif // defined(YANEURAOU_ENGINE)

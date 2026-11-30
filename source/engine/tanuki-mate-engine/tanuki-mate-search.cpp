@@ -1145,33 +1145,12 @@ void add_options(OptionsMap&, ThreadPool&) {}
 
 } // namespace YaneuraOu::Eval {
 
-namespace {
+namespace YaneuraOu {
 
-	// 自作のエンジンのentry point
-	void engine_main()
-	{
-		// ここで作ったエンジン
-		auto engine = std::make_unique<TanukiMate::TanukiMateEngine>();
+std::unique_ptr<IEngine> make_engine() {
+    return std::make_unique<TanukiMate::TanukiMateEngine>();
+}
 
-		// USIコマンドの応答部
-		auto usi = std::make_unique<USIEngine>();
-		usi->set_engine(*engine);  // エンジン実装を差し替える。
-		usi->enqueue_startup_commands(CommandLine::g);
+} // namespace YaneuraOu
 
-#if defined(__EMSCRIPTEN__)
-		// 🌈 wasmではloop()が即座にreturnするので、インスタンスを保持したうえでJS側に制御を返す。
-		//     以後のコマンドはusi_command()経由で実行される。
-		wasm_keep_alive(std::move(engine), std::move(usi));
-#else
-		// USIコマンドの応答のためのループ
-		usi->loop();
-#endif
-	}
-
-	// このentry pointを登録しておく。
-	static EngineFuncRegister r(engine_main, "UserEngine", 0);
-
-} // namespace
-
-
-#endif
+#endif // defined(TANUKI_MATE_ENGINE)

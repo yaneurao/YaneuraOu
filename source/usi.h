@@ -269,13 +269,12 @@ class USIEngine {
 // --------------------
 
 /*
-	📝 wasmではUSIEngine::loop()が即座にreturnするので、各エンジンのentry pointである
-	    engine_main()もすぐに抜ける。engine_main()はEngineとUSIEngineを
+	📝 wasmではUSIEngine::loop()が即座にreturnするので、起動処理もすぐに抜ける。起動処理はEngineとUSIEngineを
 	    std::unique_ptrのlocal変数として持っているため、そのまま抜けると両者が解体され、
 	    以後JS側からusi_command()を呼んでも実体が無い。
 	    (解体時にThread::~Thread()がjoinするため、メインスレッドが停止する危険もある。)
 
-	    そこでengine_main()の末尾でこの関数にmoveし、プロセス終了までインスタンスを保持する。
+	    そこでmain()からこの関数にmoveし、プロセス終了までインスタンスを保持する。
 */
 void wasm_keep_alive(std::unique_ptr<IEngine> engine, std::unique_ptr<USIEngine> usi);
 

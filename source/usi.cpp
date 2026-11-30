@@ -212,7 +212,7 @@ void USIEngine::loop()
     } while (!usi_cmdexec(cmd) && cli.argc <= 1); // diff:ignore
 #else
     // 起動時コマンドは、マルチインスタンス時に注入先を選べるよう、
-    // 選択されたEngineのentry point側からコマンドキューへ積む。
+    // 起動処理から対象のUSIEngineのコマンドキューへ積む。
 
 #if !defined(__EMSCRIPTEN__)
 
@@ -1773,7 +1773,7 @@ int USIEngine::exec_command_from_js(const std::string& cmd) {
 EMSCRIPTEN_KEEPALIVE extern "C" int usi_command(const char* c_cmd) {
     USIEngine* usi = wasm_usi_instance();
 
-    // engine_main()が未実行。JS側に再送してもらう。
+    // 起動処理が未完了。JS側に再送してもらう。
     if (usi == nullptr)
         return 1;
 
