@@ -4077,17 +4077,9 @@ moves_loop:  // When in check, search starts here
         // Decrease reduction for PvNodes (*Scaler)
         // Pv Nodesに対してreductionを減らす(*Scaler)
 
-#if STOCKFISH
         if (ss->ttPv)
             r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
                + (ttData.depth >= depth) * (834 + cutNode * 933);
-#else
-
-		if (ss->ttPv)
-            r -= 3188 + PvNode * 986 + (ttData.value > alpha) * 889
-               + (ttData.depth >= depth) * (834 + cutNode * 933);
-
-#endif
 
         // These reduction adjustments have no proven non-linear scaling
         // これらの減少量調整には、非線形スケーリングの有効性が証明されていません
