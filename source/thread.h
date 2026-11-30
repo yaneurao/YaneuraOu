@@ -287,14 +287,10 @@ public:
             const Search::SearchManager::UpdateContext&
          を渡しているが、やねうら王ではこれらを分離する。
 
-		 また、Stockfishでは、options["Threads"]から生成するスレッド数を決めているが、
-         やねうら王では、DL系でこのエンジンオプションからスレッド数を決めたくないので
-         ここに柔軟性を持たせる。
-    
+         通常探索はoptions["Threads"]に従ってWorkerを直接生成する。
+         従来経路ではスレッド数とWorkerFactoryを指定できる。
+
        📝 set()は既存のスレッドを破棄してから、要求された数のスレッドを生成する。
-           各ThreadはWorker派生classを保持するため、その生成にWorkerFactoryを使う。
-    
-       Engineやその派生classのresize_threads()のほか、ふかうら王からも直接呼び出される。
     */
 
 #if STOCKFISH

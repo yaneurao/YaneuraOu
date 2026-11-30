@@ -92,9 +92,7 @@ class SearchManager {
                    const TranspositionTable& tt,
                    Depth                     depth);
 
-    // 🌈 start_searching()より前にUI threadから
-    //		WorkerBase::pre_start_searching()が呼び出され、virtualなので派生classの
-    //      Worker::pre_start_searching()が呼び出され、そこから委譲される。
+    // 🌈 start_searching()より前にUI threadからWorkerを経由して呼ばれる。
     //     ponderフラグなどの初期化はここで行う。
     void pre_start_searching(Worker& worker);
 

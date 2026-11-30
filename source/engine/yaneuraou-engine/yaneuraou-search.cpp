@@ -915,7 +915,7 @@ bool is_shuffling(Move move, Stack* const ss, const Position& pos) {
 
 }  // namespace
 
-// 💡 やねうら王では、WorkerBaseを派生させたWorkerのコンストラクタで初期化する。
+// 💡 やねうら王では、Workerのコンストラクタで共有状態を初期化する。
 #if STOCKFISH
 Search::Worker::Worker(SharedState&                   sharedState,
                        std::unique_ptr<SearchManager> sm,

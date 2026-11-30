@@ -79,9 +79,8 @@ public:
 		resize_threads()
 			ThreadsやNumaPolicyの設定を反映し、スレッドを必要な数だけ再生成するhandler。
 			呼び出すタイミングはエンジンによる。やねうら王探索では通常isready()まで遅延する。
-			ここでスレッド生成のためにThreadPool::set()を呼び出しており、その時に
-			Worker派生classのfactoryを渡す必要がある。
-			この部分を変更することによって、生成するWorker派生classを変更することができる。
+			通常探索は専用ThreadPoolでWorkerを生成する。
+			自作エンジンではextra/generic_thread.hの汎用ThreadPoolも利用できる。
 
 		set_tt_size()
 			options["USI_Hash"]などの置換表サイズを反映するためのhandler。
@@ -161,9 +160,7 @@ public:
 	// ThreadsやNumaPolicyの設定を反映し、スレッドを必要な数だけ再生成するhandler。
     // 呼び出すタイミングはエンジンによる。やねうら王探索では通常isready()まで遅延する。
     //
-    // ここでスレッド生成のためにThreadPool::set()を呼び出しており、その時に
-    // Worker派生classのfactoryを渡す必要がある。この部分を変更することによって、
-    // 生成するWorker派生classを変更することができる。
+    // 通常探索は専用ThreadPoolを使い、自作エンジンは汎用ThreadPoolも利用できる。
     //
     // 💡 Engine::resize_threads()とEngine派生クラスの実装を参考にすること。
     //     USER_ENGINEの実装はengine/user-engine/user-search.cppにある。

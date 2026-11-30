@@ -387,7 +387,7 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
                 auto manager =
                   threadId == 0 ? std::make_unique<Search::SearchManager>(updateContext) : nullptr;
 #else
-                // やねうら王ではSearchManagerをEngine派生classが持ち、WorkerFactory経由でWorkerを生成する。
+                // やねうら王ではSearchManagerを通常探索エンジンが持つ。
 #endif
 
                 // When not binding threads we want to force all access to happen
