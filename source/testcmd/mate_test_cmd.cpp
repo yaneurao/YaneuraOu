@@ -33,7 +33,6 @@ namespace {
 	void mate_bench(IEngine& engine, std::istringstream& is)
 	{
 		(void) engine.get_options();
-		auto& threads = engine.get_threads();
 
 		Position pos;
 
@@ -179,7 +178,7 @@ namespace {
 				cout << " number of times = " << times << " , elapsed = " << elapsed
 					<< " , called per second = " << (double)times * 1000 / (elapsed + 0.00000001)
 					<< " , solved per second = " << (double)solved * 1000 / (elapsed + 0.00000001)
-					<< " , nps = " << nodes_searched * 1000 / elapsed
+					<< " , nps = " << (elapsed ? nodes_searched * 1000 / elapsed : 0)
 					<< " , solved = " << solved << " , accuracy = " << (100.0 * solved / times) << "%" << endl;
 			};
 
@@ -243,14 +242,14 @@ namespace {
 		if (test_mode & 16)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-			else mate_hash.clear(threads);
+			else mate_hash.clear(engine.get_threads());
 			bench([&]() { auto m = dfpn4.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn4.get_nodes_searched(); return m; }, "mate_dfpn4 : Node32bitWithHash");
 		}
 
 		if (test_mode & 32)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-			else mate_hash.clear(threads);
+			else mate_hash.clear(engine.get_threads());
 			bench([&]() { auto m = dfpn5.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn5.get_nodes_searched(); return m; }, "mate_dfpn5 : Node48bitOrderingWithHash");
 		}
 
