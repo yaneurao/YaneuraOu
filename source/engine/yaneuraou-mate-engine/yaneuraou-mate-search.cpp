@@ -10,10 +10,8 @@
 #include "../../thread.h"
 #include "../../misc.h"
 #include "../../mate/mate.h"
-#if defined(YANEURAOU_GENERIC_MATE)
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
-#endif // defined(YANEURAOU_GENERIC_MATE)
 
 using namespace std;
 namespace YaneuraOu {
@@ -30,7 +28,6 @@ vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver"};
 
 namespace Search {
 
-#if defined(YANEURAOU_GENERIC_MATE)
 class YaneuraOuMateWorker: public Generic::Worker {
    public:
     YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, std::size_t index) :
@@ -50,14 +47,6 @@ class YaneuraOuMateWorker: public Generic::Worker {
     std::atomic_bool hasSearched{false};
 
    public:
-#else
-class YaneuraOuMateWorker: public WorkerBase {
-   public:
-    YaneuraOuMateWorker(Search::SharedState& sharedState,
-					 const Search::ThreadIds& ids) :
-        // 基底classのconstructorの呼び出し
-        WorkerBase(sharedState, ids) {}
-#endif // defined(YANEURAOU_GENERIC_MATE)
 
     // このworker(探索用の1つのスレッド)の初期化
     // 📝 スレッドプールの生成・再作成後などに、ThreadPool::clear()から各スレッド上で呼ばれる。
@@ -67,9 +56,7 @@ class YaneuraOuMateWorker: public WorkerBase {
     // 📝　メインスレッドに対して呼び出される。
     //     そのあと非メインスレッドに対してstart_searching()を呼び出すのは、threads.start_searching()を呼び出すと良い。
     virtual void start_searching() override {
-#if defined(YANEURAOU_GENERIC_MATE)
         hasSearched = true;
-#endif // defined(YANEURAOU_GENERIC_MATE)
         // 思考エンジンからの返し値
         // 詰将棋ルーチンからMove::resign()が返ってくることはないので、この値が変化していたら返し値があったことを意味する。
         atomic<Move> move = Move::resign();
@@ -157,7 +144,6 @@ class YaneuraOuMateWorker: public WorkerBase {
 };
 
 class YaneuraOuMateEngine: public Engine {
-#if defined(YANEURAOU_GENERIC_MATE)
    public:
     ~YaneuraOuMateEngine() override { stop(); wait_for_search_finished(); }
 
@@ -190,7 +176,6 @@ class YaneuraOuMateEngine: public Engine {
    private:
     Generic::ThreadPool mateThreads;
     std::vector<NumaIndex> boundNodes;
-#endif // defined(YANEURAOU_GENERIC_MATE)
 
     // エンジン名
     virtual std::string get_engine_name() const override { return "YaneuraOuMateEngine"; }
@@ -252,43 +237,12 @@ class YaneuraOuMateEngine: public Engine {
 
     // スレッド数を反映させる関数
     virtual void resize_threads() override {
-#if defined(YANEURAOU_GENERIC_MATE)
         const auto count = std::size_t(options["Threads"]);
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
             return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, i);
         });
-#else
-        // 💡 Engine::resize_threads()を参考に書くと良いでしょう。
-
-        // 📌 探索の終了を待つ
-        threads.wait_for_search_finished();
-
-        // 📌 スレッド数のリサイズ
-
-        // 💡　難しいことは考えずにコピペして使ってください。"Search::UserWorker"と書いてあるところに、
-        //      あなたの作成したWorker派生classの名前を書きます。
-		auto worker_factory = [&](Search::SharedState& sharedState,
-								  const Search::ThreadIds& ids)
-		{
-
-			auto p = make_unique_large_page<Search::YaneuraOuMateWorker>(
-				// Worker基底classが渡して欲しいもの。
-                sharedState, ids
-			);
-
-			return LargePagePtr<WorkerBase>(p.release());  // Worker* に upcast
-		};
-
-        threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
-					updateContext, options["Threads"], worker_factory);
-
-        // 📌 NUMAの設定
-
-        // スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
-        threads.ensure_network_replicated();
-#endif // defined(YANEURAOU_GENERIC_MATE)
     }
 };
 } // namespace Search

@@ -7,10 +7,8 @@
 #include <sstream>
 
 #include "../../extra/all.h"
-#if defined(YANEURAOU_GENERIC_TANUKI)
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 
 // --- 詰み将棋探索
 
@@ -61,12 +59,7 @@
 //
 
 using namespace YaneuraOu;
-using Worker = YaneuraOu::Search::WorkerBase;
-#if defined(YANEURAOU_GENERIC_TANUKI)
 using EngineThreadPool = YaneuraOu::Generic::ThreadPool;
-#else
-using EngineThreadPool = YaneuraOu::ThreadPool;
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 
 namespace {
 	// 正確なPVを返すときのUsiOptionで使うnameの文字列。
@@ -337,11 +330,7 @@ public:
 	void dfpn(Position& r) {
 		auto& limits = *limits_ptr;
 
-#if defined(YANEURAOU_GENERIC_TANUKI)
 		threads.wait_for_helpers();
-#else
-		threads.wait_for_search_finished();
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 			
 		//		transposition_table.Resize();
 				// "isready"に対して処理しないといけないのでsearch::clear()で行う。
@@ -1008,7 +997,6 @@ public:
 	TanukiMate::TranspositionTable transposition_table;
 };
 
-#if defined(YANEURAOU_GENERIC_TANUKI)
 class TanukiMateWorker : public YaneuraOu::Generic::Worker
 {
 public:
@@ -1026,19 +1014,6 @@ private:
     std::size_t index;
 
 public:
-#else
-class TanukiMateWorker : public YaneuraOu::Search::WorkerBase
-{
-public:
-
-	TanukiMateWorker(Search::SharedState& sharedState,
-					 const Search::ThreadIds& ids,
-					 TanukiMate::TanukiMateClass& mateClass) :
-		// 基底classのconstructorの呼び出し
-		Worker(sharedState, ids), mateClass(mateClass) {
-			
-	}
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 
 	// このworker(探索用の1つのスレッド)の初期化
 	// 📝 スレッドプールの生成・再作成後などに、ThreadPool::clear()から各スレッド上で呼ばれる。
@@ -1083,7 +1058,6 @@ public:
 class TanukiMateEngine : public Engine
 {
 public:
-#if defined(YANEURAOU_GENERIC_TANUKI)
     TanukiMateEngine() : mateClass(tanukiThreads, options) {}
     ~TanukiMateEngine() override { stop(); wait_for_search_finished(); }
 
@@ -1113,9 +1087,6 @@ public:
         return Generic::thread_allocation_information(tanukiThreads.num_threads(),
                                                       thread_binding_information_as_string());
     }
-#else
-	TanukiMateEngine() : mateClass(threads, options) {}
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 
 	// エンジン名と作者
     virtual std::string get_engine_name() const override { return "tanuki- mate solver"; }
@@ -1124,17 +1095,10 @@ public:
 	// "isready"のタイミングのcallback。時間のかかる初期化処理はここで行う。
 	virtual void isready() override
 	{
-#if defined(YANEURAOU_GENERIC_TANUKI)
         // 置換表の初期化に使うWorkerを先に用意する。
         resize_threads();
 		mateClass.isready();
         sync_cout << "readyok" << sync_endl;
-#else
-		mateClass.isready();
-
-		// Engine classのisready()でスレッド数の反映処理などがあるので、そちらに委譲してやる。
-		Engine::isready();
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 	}
 
 	// エンジンに追加オプションを設定したいときは、この関数を定義する。
@@ -1163,53 +1127,16 @@ public:
 	// スレッド数を反映させる関数
 	virtual void resize_threads() override
 	{
-#if defined(YANEURAOU_GENERIC_TANUKI)
         const auto count = std::size_t(options["Threads"]);
         Generic::resize_with_numa(tanukiThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         tanukiThreads.set_workers([&](std::size_t i) {
             return std::make_unique<TanukiMateWorker>(mateClass, i);
         });
-#else
-		// 💡 Engine::resize_threads()を参考に書くと良いでしょう。
-
-		// 📌 探索の終了を待つ
-		threads.wait_for_search_finished();
-
-		// 📌 スレッド数のリサイズ
-
-		// 💡　難しいことは考えずにコピペして使ってください。"Search::UserWorker"と書いてあるところに、
-		//      あなたの作成したWorker派生classの名前を書きます。
-		auto worker_factory = [&](Search::SharedState& sharedState,
-								  const Search::ThreadIds& ids)
-		{
-
-			auto p = make_unique_large_page<TanukiMateWorker>(
-				// Worker基底classが渡して欲しいもの。
-                sharedState, ids,
-
-				// 📌 WorkerからEngine側の何かにアクセスしたい時は、コンストラクタで渡してしまうのが簡単だと思う。
-				//     TODO : あとで他の方法を考える。
-				mateClass
-			);
-
-			return LargePagePtr<Worker>(p.release());  // Worker* に upcast
-		};
-
-        threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
-					updateContext, options["Threads"], worker_factory);
-
-		// 📌 NUMAの設定
-
-		// スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
-		threads.ensure_network_replicated();
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 	}
 
-#if defined(YANEURAOU_GENERIC_TANUKI)
     Generic::ThreadPool tanukiThreads;
     std::vector<NumaIndex> boundNodes;
-#endif // defined(YANEURAOU_GENERIC_TANUKI)
 	TanukiMate::TanukiMateClass mateClass;
 };
 
