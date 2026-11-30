@@ -520,6 +520,10 @@ void Engine::resize_threads() {
                 updateContext);
 #else
 
+#if defined(YANEURAOU_DIRECT_WORKER)
+    // 通常探索では派生エンジンが専用Workerを生成する。
+    return;
+#else
 	// 🌈  やねうら王ではここでWorkerFactoryを渡すように変更。
 	//    これにより、生成Worker(Worker派生class)をEngine派生classで選択できる。
 
@@ -536,6 +540,7 @@ void Engine::resize_threads() {
 				updateContext,
                 options["Threads"],
 				worker_factory);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
 	// 📌 置換表の再割り当て。

@@ -25,6 +25,9 @@
 #include "types.h"
 #include "usi.h"
 #include "usioption.h"
+#if defined(YANEURAOU_DIRECT_WORKER)
+#include "engine/yaneuraou-engine/yaneuraou-search.h"
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 namespace YaneuraOu {
 
@@ -44,12 +47,21 @@ Thread::Thread(Search::SharedState&                   sharedState,
                usize                                  totalNumaCount,
                OptionalThreadToNumaNodeBinder         binder) :
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+Thread::Thread(Search::SharedState& sharedState,
+               Search::YaneuraOuEngine& engine,
+               usize n,
+               usize numaN,
+               usize totalNumaCount,
+               OptionalThreadToNumaNodeBinder binder) :
+#else
 Thread::Thread(Search::SharedState&         sharedState,
                Search::WorkerFactory          worker_factory,
                usize                         n,               // threadIdx
                usize                         numaN,           // numaThreadIdx
                usize                         totalNumaCount,  // numaTotal
                OptionalThreadToNumaNodeBinder binder) :
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
     idx(n),
     idxInNuma(numaN),
@@ -77,6 +89,15 @@ Thread::Thread(Search::SharedState&         sharedState,
           sharedState, std::move(sm), n, idxInNuma, totalNuma, this->numaAccessToken);
     });
 
+    wait_for_search_finished();
+#else
+#if defined(YANEURAOU_DIRECT_WORKER)
+    wait_for_search_finished();
+    run_custom_job([this, &binder, &sharedState, &engine, n]() {
+        this->numaAccessToken = binder();
+        this->worker = make_unique_large_page<Search::Worker>(
+          sharedState, Search::ThreadIds{n, idxInNuma, totalNuma, this->numaAccessToken}, engine);
+    });
     wait_for_search_finished();
 #else
 #if !defined(__EMSCRIPTEN__)
@@ -118,6 +139,7 @@ Thread::Thread(Search::SharedState&         sharedState,
     this->worker          =
       worker_factory(sharedState, {n, idxInNuma, totalNuma, this->numaAccessToken});
 #endif // !defined(__EMSCRIPTEN__)
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 }
 
@@ -214,6 +236,17 @@ Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker
 #endif
 
 #if STOCKFISH
+u64 ThreadPool::accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+#else
+u64 ThreadPool::accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const {
+#endif
+    u64 sum = 0;
+    for (auto&& th : threads)
+        sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
+    return sum;
+}
+
+#if STOCKFISH
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
 #else
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::WorkerBase::nodes); }
@@ -238,11 +271,18 @@ void ThreadPool::set(const NumaConfig&                           numaConfig,
                      Search::SharedState                         sharedState,
                      const Search::SearchManager::UpdateContext& updateContext) {
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+void ThreadPool::set(const NumaConfig& numaConfig,
+                     Search::SharedState sharedState,
+                     const Search::UpdateContext&,
+                     Search::YaneuraOuEngine& engine) {
+#else
 void ThreadPool::set(const NumaConfig&             numaConfig,
                      Search::SharedState          sharedState,
                      const Search::UpdateContext&,
                      usize                       requested_threads,
                      const Search::WorkerFactory& worker_factory) {
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
     /*  📓
@@ -267,8 +307,12 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
 #if STOCKFISH
     const usize requested = sharedState.options["Threads"];
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+    const usize requested = sharedState.options["Threads"];
+#else
     const usize requested = requested_threads;
     // 🤔 やねうら王では、ここ、"Threads"の値を反映させたくない。(DL系などで、ここに柔軟性が必要)
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
     if (requested > 0)  // create new thread(s)
@@ -369,9 +413,15 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
                                                                          threadId, counts[numaId]++,
                                                                          threadsPerNode[numaId], binder));
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+                threads.emplace_back(std::make_unique<Thread>(sharedState, engine, threadId,
+                                                              counts[numaId]++,
+                                                              threadsPerNode[numaId], binder));
+#else
                 threads.emplace_back(std::make_unique<Thread>(sharedState, worker_factory, threadId,
                                                               counts[numaId]++,
                                                               threadsPerNode[numaId], binder));
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
             };
 

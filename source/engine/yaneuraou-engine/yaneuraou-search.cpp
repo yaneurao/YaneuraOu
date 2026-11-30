@@ -417,6 +417,10 @@ void YaneuraOuEngine::resize_threads() {
 
     // 📌 スレッド数のリサイズ
 
+#if defined(YANEURAOU_DIRECT_WORKER)
+    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
+                updateContext, *this);
+#else
     auto worker_factory = [&](SharedState& sharedState, const ThreadIds& ids)
 	{
 
@@ -433,6 +437,7 @@ void YaneuraOuEngine::resize_threads() {
 
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
                 updateContext , options["Threads"], worker_factory);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// 置換表の割り当て
 	set_tt_size(options["USI_Hash"]);

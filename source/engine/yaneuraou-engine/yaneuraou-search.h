@@ -467,6 +467,9 @@ class Worker: public WorkerBase {
 #else
     // 🌈 以下、やねうら王独自追加 🌈
 
+#if defined(YANEURAOU_DIRECT_WORKER)
+    Worker* toWorker(LargePagePtr<Worker>& worker) { return worker.get(); }
+#else
 	// WorkerBaseのポインタをWorkerのポインタにダウンキャストする。
     // 💡 このWorkerから派生させるようなclass設計だと必要になるので用意した。
     Worker* toWorker(LargePagePtr<WorkerBase>& worker) {
@@ -475,6 +478,7 @@ class Worker: public WorkerBase {
 		//     WorkerBaseの実体がWorkerであることを前提にstatic_castを行う。
         return static_cast<Worker*>(worker.get());
     }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
     // Engine本体
 	// 📝 コンストラクタで受け取ったもの。
@@ -482,6 +486,9 @@ class Worker: public WorkerBase {
 #endif
 
 	friend class SearchManager;
+#if !STOCKFISH
+    friend class YaneuraOu::ThreadPool;
+#endif // !STOCKFISH
 };
 
 } // namespace Search

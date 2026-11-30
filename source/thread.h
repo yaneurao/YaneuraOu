@@ -21,6 +21,9 @@ namespace YaneuraOu {
 
 class OptionsMap;
 class Position;
+#if defined(YANEURAOU_DIRECT_WORKER)
+namespace Search { class Worker; class YaneuraOuEngine; }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 using Value = int;
 // Stockfish参照用の宣言。将棋版ではtypes.hのValueを使う。
@@ -108,6 +111,14 @@ public:
            usize,
            OptionalThreadToNumaNodeBinder);
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+    Thread(Search::SharedState&,
+           Search::YaneuraOuEngine& engine,
+           usize,
+           usize,
+           usize,
+           OptionalThreadToNumaNodeBinder);
+#else
     // やねうら王では、SearchManagerの代わりにfactoryでWorker派生クラスを生成する。
     Thread(Search::SharedState&,
            Search::WorkerFactory factory,
@@ -115,6 +126,7 @@ public:
            usize,
            usize,
            OptionalThreadToNumaNodeBinder);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 	virtual ~Thread();
 
@@ -166,7 +178,11 @@ public:
 #if STOCKFISH
     LargePagePtr<Search::Worker> worker;
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+    LargePagePtr<Search::Worker> worker;
+#else
     LargePagePtr<Search::WorkerBase> worker;
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
 	// 実行しているjob
@@ -250,11 +266,18 @@ public:
               Search::SharedState,
               const Search::SearchManager::UpdateContext&);
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
+    void set(const NumaConfig& numaConfig,
+             Search::SharedState,
+             const Search::UpdateContext&,
+             Search::YaneuraOuEngine& engine);
+#else
     void set(const NumaConfig& numaConfig,
              Search::SharedState,
              const Search::UpdateContext&,
              usize                       requested_threads,
              const Search::WorkerFactory& worker_factory);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
     /*
 	   💡 Stockfishでは、
@@ -355,16 +378,10 @@ public:
 	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
 #if STOCKFISH
-    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
+    u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const;
 #else
-    u64 accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const {
+    u64 accumulate(RelaxedAtomic<u64> Search::WorkerBase::* member) const;
 #endif
-
-        u64 sum = 0;
-        for (auto&& th : threads)
-            sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
-        return sum;
-    }
 };
 
 } // namespace YaneuraOu
