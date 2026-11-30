@@ -61,43 +61,33 @@ enum Stages : i8 {
 namespace {
 
 #ifdef USE_AVX512
-// Load the Move, and the ExtMove value, into all lanes of 512-bit registers
-// 指し手とExtMoveのスコアを、それぞれ512bitレジスターの全レーンへ複製する。
-static void splat_extmove(const ExtMove& m, __m512i& move, __m512i& value) {
-#if STOCKFISH
-    move  = _mm512_set1_epi32(m.raw());
-#else
-    // やねうら王のraw()は下位16bitのみなので、駒情報を含む32bit全体を保持する。
-    move  = _mm512_set1_epi32(m.to_u32());
-#endif
-    value = _mm512_set1_epi32(m.value);
-}
-
 // Sorts up to 16 moves.
 // 最大16手をソートする。
 struct MoveSorter {
     static constexpr int MAX_ELEMENTS = 16;
-    __m512i              sortedValues, sortedMoves;
 
-    explicit MoveSorter(const ExtMove& first) {
-        splat_extmove(first, sortedMoves, sortedValues);
-
-        // Set the uninitialized move values to INT_MIN, so that they sort less than any other move
-        // 未使用レーンのスコアをINT_MINにして、実際の指し手より後ろに並ぶようにする。
-        sortedValues = _mm512_mask_set1_epi32(sortedValues, ~1, std::numeric_limits<int>::min());
-    }
+    // Set the uninitialized move values to INT_MIN, so that they sort less than any other move
+    // 未使用レーンのスコアをINT_MINにして、実際の指し手より後ろに並ぶようにする。
+    __m512i sortedValues = _mm512_set1_epi32(std::numeric_limits<int>::min());
+    __m512i sortedMoves  = _mm512_setzero_si512();
 
     void insert(const ExtMove& m) {
-        __m512i move, value;
-        splat_extmove(m, move, value);
+#if STOCKFISH
+        const __m512i move  = _mm512_set1_epi32(m.raw());
+#else
+        // 指し手の上位16bitにある駒情報も保持する。
+        const __m512i move  = _mm512_set1_epi32(m.to_u32());
+#endif
+        const __m512i value = _mm512_set1_epi32(m.value);
 
-        // Mask of all elements except the insertion point
-        // 挿入位置以外の全要素を示すマスク。
-        assert(m.value != std::numeric_limits<int>::min());
-        const u16 expand = _kadd_mask16(_mm512_cmplt_epi32_mask(sortedValues, value), -1);
+        assert(m.value > std::numeric_limits<int>::min());
+        const u16 below = _mm512_cmplt_epi32_mask(sortedValues, value);
 
-        sortedValues = _mm512_mask_expand_epi32(value, expand, sortedValues);
-        sortedMoves  = _mm512_mask_expand_epi32(move, expand, sortedMoves);
+        // min picks the new score at the insertion point and the previous lane's score after it.
+        // 挿入位置には新しいスコア、それ以降には直前のレーンのスコアを置く。
+        const __m512i predecessors = _mm512_alignr_epi32(sortedValues, value, 15);
+        sortedValues = _mm512_mask_min_epi32(sortedValues, below, value, predecessors);
+        sortedMoves  = _mm512_mask_expand_epi32(move, _kadd_mask16(below, -1), sortedMoves);
     }
 
     void write_sorted(ExtMove* moves, isize count) const {
@@ -149,23 +139,21 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
     }
 #endif
 
-    ExtMove *sortedEnd = begin, *p = begin + 1;
+    ExtMove *sortedEnd = begin, *p = begin;
 
 #ifdef USE_AVX512
-    MoveSorter sorter(*begin);
+    MoveSorter sorter;
     for (; p < end; ++p)
-    {
         if (p->value >= limit)
         {
-            if (sortedEnd - begin + 1 >= MoveSorter::MAX_ELEMENTS)  // sorter full
+            if (sortedEnd - begin >= MoveSorter::MAX_ELEMENTS)  // sorter full
                 // ソーターが満杯なら、残りはスカラー処理へ回す。
                 break;
 
             sorter.insert(*p);
-            *p = *++sortedEnd;
+            *p = *sortedEnd++;
         }
-    }
-    sorter.write_sorted(begin, sortedEnd - begin + 1);
+    sorter.write_sorted(begin, sortedEnd - begin);
     // Use scalar implementation for any remaining elements
     // 残りの要素にはスカラー版の処理を使う。
 #endif
@@ -174,9 +162,9 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
         if (p->value >= limit)
         {
             ExtMove tmp = *p, *q;
-            *p          = *++sortedEnd;
+            *p          = *sortedEnd;
             // ExtMoveのoperator<()はvalueを比較する。
-            for (q = sortedEnd; q != begin && *(q - 1) < tmp; --q)
+            for (q = sortedEnd++; q != begin && *(q - 1) < tmp; --q)
                 *q = *(q - 1);
             *q = tmp;
         }
