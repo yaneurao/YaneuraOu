@@ -6,20 +6,26 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 
 #include <cstddef>
+#include <string>
+#include <vector>
 
 #include "../../extra/generic_worker.h"
 #include "../../position.h"
 #include "../../search.h"
 
+namespace YaneuraOu::Generic { class ThreadPool; }
+
 namespace dlshogi {
 
 class DlshogiSearcher;
-class FukauraOuEngine;
 
 // ふかうら王の各探索スレッドが所有するWorker。
 class FukauraOuWorker : public YaneuraOu::Generic::Worker {
    public:
-    FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher, FukauraOuEngine& engine);
+    // 旧コンストラクタのEngine参照に代えて、Workerが使う共有状態を渡す。
+    FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher,
+                    YaneuraOu::Generic::ThreadPool& threads, YaneuraOu::Search::UpdateContext& updates,
+                    std::string& gameRootSfen, std::vector<YaneuraOu::Move>& movesFromGameRoot);
     bool is_mainthread() const { return threadIdx == 0; }
     YaneuraOu::Position rootPos;
     YaneuraOu::Search::LimitsType limits;
@@ -31,7 +37,10 @@ class FukauraOuWorker : public YaneuraOu::Generic::Worker {
     ~FukauraOuWorker() override;
 
     DlshogiSearcher& searcher;
-    FukauraOuEngine& engine;
+    YaneuraOu::Generic::ThreadPool& threads;
+    YaneuraOu::Search::UpdateContext& updates;
+    std::string& gameRootSfen;
+    std::vector<YaneuraOu::Move>& movesFromGameRoot;
 };
 
 } // namespace dlshogi

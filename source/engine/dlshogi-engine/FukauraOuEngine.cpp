@@ -52,7 +52,8 @@ void FukauraOuEngine::resize_search_threads(std::size_t count, DlshogiSearcher& 
     Generic::resize_with_numa(threads, numaContext.get_numa_config(),
                               std::string(options["NumaPolicy"]), count, boundNodes);
     threads.set_workers([this, &workerSearcher](std::size_t i) {
-        return std::make_unique<FukauraOuWorker>(i, workerSearcher, *this);
+        return std::make_unique<FukauraOuWorker>(i, workerSearcher, threads, updateContext,
+                                                game_root_sfen, moves_from_game_root);
     });
 }
 

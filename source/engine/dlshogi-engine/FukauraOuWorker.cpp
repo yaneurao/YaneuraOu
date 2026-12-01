@@ -4,8 +4,8 @@
 
 #include "FukauraOuWorker.h"
 
-#include "FukauraOuEngine.h"
 #include "dlshogi_searcher.h"
+#include "../../extra/generic_thread.h"
 #include "../../extra/tools.h"
 
 using namespace YaneuraOu;
@@ -16,8 +16,12 @@ namespace dlshogi {
 
 FukauraOuWorker::FukauraOuWorker(std::size_t threadIdx,
                                 DlshogiSearcher& searcher,
-                                FukauraOuEngine& engine) :
-    threadIdx(threadIdx), searcher(searcher), engine(engine) {}
+                                Generic::ThreadPool& threads,
+                                Search::UpdateContext& updates,
+                                std::string& gameRootSfen,
+                                std::vector<Move>& movesFromGameRoot) :
+    threadIdx(threadIdx), searcher(searcher), threads(threads), updates(updates),
+    gameRootSfen(gameRootSfen), movesFromGameRoot(movesFromGameRoot) {}
 
 void FukauraOuWorker::pre_start_searching() {
 
@@ -45,18 +49,17 @@ void FukauraOuWorker::start_searching()
         return;
     }
 
-    engine.updateContext.onStart();
+    updates.onStart();
 
     // 開始局面の手番をglobalに格納しておいたほうが便利。
     searcher.search_limits.root_color = rootPos.side_to_move();
 
     // "position"コマンドが送られずに"go"がきた。
-    if (engine.game_root_sfen.empty())
-        engine.game_root_sfen = StartSFEN;
+    if (gameRootSfen.empty())
+        gameRootSfen = StartSFEN;
 
     Move ponderMove;
-    Move move = searcher.UctSearchGenmove(rootPos, engine.game_root_sfen,
-                                          engine.moves_from_game_root, ponderMove);
+    Move move = searcher.UctSearchGenmove(rootPos, gameRootSfen, movesFromGameRoot, ponderMove);
 
     // ponder中であれば、呼び出し元で待機しなければならない。
 
@@ -69,7 +72,7 @@ void FukauraOuWorker::start_searching()
     // "go infinite"に対してはstopが送られてくるまで待つ。
     // ちなみにStockfishのほう、ここのコードに長らく同期上のバグがあった。
     // やねうら王のほうは、かなり早くからこの構造で書いていた。最近のStockfishではこの書き方に追随した。
-    while (!engine.threads.stop && (searcher.search_limits.ponder || limits.infinite))
+    while (!threads.stop && (searcher.search_limits.ponder || limits.infinite))
     {
         //	こちらの思考は終わっているわけだから、ある程度細かく待っても問題ない。
         // (思考のためには計算資源を使っていないので。)
@@ -84,7 +87,7 @@ void FukauraOuWorker::start_searching()
     if (ponderMove)
         ponder = to_usi_string(ponderMove);
 
-    engine.updateContext.onBestmove(bestmove, ponder);
+    updates.onBestmove(bestmove, ponder);
 }
 
 void FukauraOuWorker::parallel_search()
