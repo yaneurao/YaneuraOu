@@ -26,6 +26,7 @@
 #include "../mate/gps_dfpn/grandparent_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/engine_search.h"
+#include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1449,6 +1450,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     experimentalNoMate.status == ExperimentalStatus::Complete
                     && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver noMateInterface;
+        noMateInterface.alloc_by_nodes_limit(1024);
+        const auto interfaceNoMate = noMateInterface.mate_dfpn(pos, 10000);
+        tester.test("GPS experimental engine solver returns proven no-mate",
+                    interfaceNoMate == Move::null() && noMateInterface.get_pv().empty()
+                    && !noMateInterface.is_out_of_memory() && noMateInterface.get_nodes_searched() > 0
+                    && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+#endif // defined(USE_MATE_DFPN)
         const auto noMateEngineResult = make_engine_result(pos, experimentalNoMate);
         auto loopResult = experimentalNoMate;
         loopResult.record.proof_disproof = ProofDisproof::loop_detection();
@@ -1680,6 +1690,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && engineInvalid.result.status == EngineResultStatus::Unknown
                     && engineProgress.load(std::memory_order_relaxed) == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver engineSolver;
+        const auto engineNoAllocation = engineSolver.mate_dfpn(pos, 10000);
+        const bool engineNoMemory = engineSolver.is_out_of_memory();
+        engineSolver.alloc(1);
+        const auto interfaceMate = engineSolver.mate_dfpn(pos, 0);
+        const auto interfacePv = engineSolver.get_pv();
+        const auto interfaceMateNodes = engineSolver.get_nodes_searched();
+        const auto interfaceMatePly = engineSolver.get_mate_ply();
+        const auto interfaceLimited = engineSolver.mate_dfpn(pos, 1);
+        const auto interfaceLimitedNodes = engineSolver.get_nodes_searched();
+        engineSolver.dfpn_stop(true);
+        const auto interfaceStopped = engineSolver.mate_dfpn(pos, 10000);
+        engineSolver.dfpn_stop(false);
+        tester.test("GPS experimental engine solver adapts mate, limits and stop",
+                    engineNoAllocation == Move::none() && engineNoMemory
+                    && interfaceMate.is_ok() && !interfacePv.empty() && interfacePv.front() == interfaceMate
+                    && interfaceMateNodes > 0 && interfaceMatePly == int(interfacePv.size())
+                    && interfaceLimited == Move::none() && interfaceLimitedNodes == 1
+                    && interfaceStopped == Move::none() && engineSolver.get_nodes_searched() == 0
+                    && engineSolver.get_pv().empty() && engineSolver.get_current_pv().empty()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+#endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
         std::atomic<bool> resultStop{true};
         const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
@@ -1749,6 +1782,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && multiMate.record.proof_disproof.is_checkmate_success()
                     && multiMate.record.best_move.is_ok()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+#if defined(USE_MATE_DFPN)
+        engineSolver.set_max_game_ply(pos.game_ply());
+        const auto interfaceShallow = engineSolver.mate_dfpn(pos, 10000);
+        tester.test("GPS experimental engine solver treats depth limit as unknown",
+                    interfaceShallow == Move::none() && !engineSolver.is_out_of_memory()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        engineSolver.set_max_game_ply(0);
+#endif // defined(USE_MATE_DFPN)
         const auto shallowEngine = run_engine_search(pos, experimental, {10000, 1});
         tester.test("GPS engine search treats depth limit as unknown",
                     shallowEngine.search.status == ExperimentalStatus::DepthLimit

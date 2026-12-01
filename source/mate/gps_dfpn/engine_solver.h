@@ -1,0 +1,104 @@
+// Experimental adapter to the existing mate solver interface.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_ENGINE_SOLVER_H_INCLUDED
+#define GPS_DFPN_ENGINE_SOLVER_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <new>
+#include <vector>
+
+#include "../mate.h"
+#include "engine_search.h"
+
+#if defined(USE_MATE_DFPN)
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 試験用。MateDfpnSolverやUSIにはまだ登録しない。
+// 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
+class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
+   public:
+    // 表用のバイト数を設定し、実際の領域は各探索で確保する。
+    void alloc(std::size_t size_mb) override {
+        constexpr std::size_t MB = 1024 * 1024;
+        table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
+                     ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+    }
+    void alloc_by_nodes_limit(std::size_t nodes_limit) override {
+        // 実験用の概算。ノード数から表領域を決めるが、保存できる記録数の保証ではない。
+        constexpr std::size_t BytesPerNode = 512;
+        table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
+                     ? std::numeric_limits<std::size_t>::max() : nodes_limit * BytesPerNode;
+    }
+    void set_hash_table(MateHashTable*) override {} // 共通ハッシュには未対応。
+    void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
+
+    Move mate_dfpn(const Position& root, u64 nodes_limit) override {
+        progress_.store(0, std::memory_order_relaxed);
+        out_of_memory_.store(false, std::memory_order_relaxed);
+        pv_.clear();
+        if (stop.load(std::memory_order_relaxed))
+            return Move::none();
+        // 0は無制限に変換されるため、全領域に正のサイズが必要。
+        const std::size_t unit = table_bytes_ / 8;
+        if (!unit)
+        {
+            out_of_memory_.store(true, std::memory_order_relaxed);
+            return Move::none();
+        }
+        auto pos = std::unique_ptr<Position>(new (std::nothrow) Position());
+        if (!pos)
+        {
+            out_of_memory_.store(true, std::memory_order_relaxed);
+            return Move::none();
+        }
+        pos->copy_from(root);
+        EngineSearchConfig config;
+        config.nodes_limit = nodes_limit;
+        if (max_game_ply_ > 0)
+        {
+            const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
+            if (remaining <= 0)
+                return Move::none();
+            config.depth_limit = static_cast<int>(std::min<std::int64_t>(remaining, MAX_PLY - 1));
+        }
+        // 表用領域は合計で設定バイト数を超えない。探索作業領域や共有の固定表は別。
+        config.table_limits.position_record_bytes = unit * 4;
+        config.table_limits.path_record_bytes = unit * 3;
+        config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
+        config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
+        config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
+        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_);
+        if (result.search.status == ExperimentalStatus::TableLimit)
+            out_of_memory_.store(true, std::memory_order_relaxed);
+        if (result.result.status == EngineResultStatus::NoMate)
+            return Move::null();
+        if (result.result.status != EngineResultStatus::Mate || result.result.line.empty())
+            return Move::none();
+        pv_ = std::move(result.result.line);
+        return pv_.front();
+    }
+
+    std::vector<Move> get_pv() const override { return pv_; }
+    std::vector<Move> get_current_pv() const override { return {}; }
+    u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
+    int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
+    bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
+    int hashfull() const override { return 0; } // 未計測。
+
+   private:
+    ExperimentalSolver solver_;
+    std::atomic<std::uint64_t> progress_{0};
+    std::atomic<bool> out_of_memory_{false};
+    std::size_t table_bytes_ = 0;
+    int max_game_ply_ = 0;
+    std::vector<Move> pv_;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // defined(USE_MATE_DFPN)
+#endif // GPS_DFPN_ENGINE_SOLVER_H_INCLUDED
