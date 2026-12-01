@@ -38,4 +38,36 @@ int main() {
     assert(list.collect(10) == 0); // twins and node_count > threshold - 10
     first.node_count = 0;
     assert(list.collect(10) == 1 && list.size() == 0 && !list.probe(one));
+
+    // 直前の手駒と現在の手駒の優越方向を攻方ごとに確認する。
+    // 金のみと銀のみは互いに優劣をつけられない。
+    Hand gold = HAND_ZERO, silver = HAND_ZERO, both = HAND_ZERO;
+    add_hand(gold, GOLD);
+    add_hand(silver, SILVER);
+    add_hand(both, GOLD);
+    add_hand(both, SILVER);
+    const Hand hands[] = {HAND_ZERO, gold, silver, both};
+    const bool black_bad[4][4] = {
+        {false, false, false, false},
+        {true,  false, false, false},
+        {true,  false, false, false},
+        {true,  true,  true,  false},
+    };
+    for (Color attack : {BLACK, WHITE})
+        for (int previous = 0; previous < 4; ++previous)
+            for (int current = 0; current < 4; ++current)
+            {
+                PathList paths;
+                auto& ancestor = paths.allocate(attack, hands[previous], 2, loop);
+                assert(loop == LoopToDominance::None);
+                {
+                    VisitLock lock(ancestor);
+                    const bool expected = attack == BLACK ? black_bad[previous][current]
+                                                          : black_bad[current][previous];
+                    assert(paths.may_repeat(attack, hands[current]) == (expected || previous == current));
+                    auto& found = paths.allocate(attack, hands[current], 4, loop);
+                    assert((loop == LoopToDominance::BadAttackLoop) == expected);
+                    assert((&found == &ancestor) == (previous == current));
+                }
+            }
 }
