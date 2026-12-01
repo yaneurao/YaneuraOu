@@ -154,8 +154,7 @@ void SearchOptions::add_options(OptionsMap& options) {
 
 
 YaneuraOuEngine::YaneuraOuEngine() :
-    network(numaContext),
-    manager(updateContext) {}
+    network(numaContext) {}
 
 void YaneuraOuEngine::go(LimitsType& limits) {
     ASSERT_LV3(limits.perft == 0);
@@ -237,7 +236,7 @@ void YaneuraOuEngine::add_options() {
 
 	// 📌 TimeManagementが用いるオプションの追加
 
-    manager.tm.add_options(options);
+    TimeManagement::add_options(options);
 
 	// 📌 定跡が用いるオプションの追加
 
@@ -366,9 +365,12 @@ void YaneuraOuEngine::set_ponderhit(bool b) {
     //     現在時刻をtimer classに保存しておく必要がある。
 	// 💡 ponderフラグを変更する前にこちらを先に実行しないと
 	//     ponderフラグを見てponderhitTimeを参照して間違った計算をしてしまう。
-    manager.tm.ponderhitTime = now();
-
-	manager.ponder           = b;
+    if (!threads.empty())
+    {
+        auto* manager = threads.main_manager();
+        manager->tm.ponderhitTime = now();
+        manager->ponder = b;
+    }
 }
 
 // スレッド数を反映させる関数
@@ -391,7 +393,7 @@ void YaneuraOuEngine::resize_threads() {
     // 📌 スレッド数のリサイズ
 
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network,
-                                                 reductions, manager, book, searchOptions},
+                                                 reductions, book, searchOptions},
                 updateContext);
 
 	// 置換表の割り当て
@@ -896,6 +898,7 @@ Search::Worker::Worker(SharedState&                   sharedState,
 #else
 
 Search::Worker::Worker(SharedState& sharedState,
+                       std::unique_ptr<SearchManager> sm,
                        usize threadId,
                        usize numaThreadId,
                        usize numaTotalThreads,
@@ -912,7 +915,7 @@ Search::Worker::Worker(SharedState& sharedState,
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
     continuationHistory(sharedHistory.continuationHistory()),
     reductions(sharedState.reductions),
-	manager(sharedState.manager),
+	manager(std::move(sm)),
     network(sharedState.network),
 	book(sharedState.book),
     searchOptions(sharedState.searchOptions)

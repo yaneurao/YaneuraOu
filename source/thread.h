@@ -102,20 +102,12 @@ public:
 	// threadIdx     : ThreadPoolで何番目のthreadであるか。この値は、idx(スレッドID)となる。
 	// numaThreadIdx : NUMA内で何番目のthreadであるか。
 	// numaTotal     : NUMA内は何個のthreadがあるか。
-#if STOCKFISH
     Thread(Search::SharedState&,
            std::unique_ptr<Search::SearchManager>,
            usize,
            usize,
            usize,
            OptionalThreadToNumaNodeBinder);
-#else
-    Thread(Search::SharedState&,
-           usize,
-           usize,
-           usize,
-           OptionalThreadToNumaNodeBinder);
-#endif
 	virtual ~Thread();
 
 	// スレッド起動後、この関数が呼び出される。

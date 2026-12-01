@@ -73,8 +73,7 @@ struct SearchOptions
 #if !STOCKFISH
 // 残り時間チェックなどを行う探索manager。
 // 💡 Stockfishの同名のclassとほぼ同じ内容。Stockfishのsearch.hにあるSearchManagerを参考にすること。
-// 🤔 YaneuraOuEngineの1インスタンスに対して、SearchManagerが1インスタンスあれば良いので、
-//     やねうら王では、YaneuraOuEngineのメンバーとして持たせることにする。
+// メインWorkerが所有し、補助Workerは保持しない。
 // SearchManager manages the search from the main thread. It is responsible for
 // keeping track of the time, and storing data strictly related to the main thread.
 // SearchManagerはメインスレッドの探索を管理する。
@@ -257,10 +256,6 @@ class YaneuraOuEngine: public Engine {
     // Worker間で共有する探索オプション。
     SearchOptions searchOptions;
 
-    // 探索manager
-    // 📝 やねうら王では、Engine派生classがSearchMangerを持っている。
-    Search::SearchManager manager;
-
    private:
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
     std::array<int, MAX_MOVES> reductions{};
@@ -306,7 +301,8 @@ class Worker {
     bool is_mainthread() const { return threadIdx == 0; }
    public:
     // 共有状態とスレッド識別情報を受け取る。
-    Worker(SharedState& sharedState, usize threadId, usize numaThreadId, usize numaTotalThreads,
+    Worker(SharedState& sharedState, std::unique_ptr<SearchManager> sm,
+           usize threadId, usize numaThreadId, usize numaTotalThreads,
            NumaReplicatedAccessToken token);
 
     // Reset histories, usually before a new game.
@@ -395,19 +391,11 @@ class Worker {
 	// Pointer to the search manager, only allowed to be called by the main thread
     // 検索マネージャへのポインタ。メインスレッドからのみ呼び出すことが許可されています。
 
-#if STOCKFISH
     SearchManager* main_manager() const {
         assert(threadIdx == 0);
         assert(manager.get() != nullptr);
         return manager.get();
     }
-#else
-    // 探索オプションは別に共有し、マネージャーはメインWorkerから参照する。
-    SearchManager* main_manager() const {
-        assert(threadIdx == 0);
-        return &manager;
-    }
-#endif
 
 	// 時間経過。
 	// 💡 やねうら王では、SearchManagerがTimeManagement tmを持っていて、
@@ -463,10 +451,6 @@ class Worker {
 #if STOCKFISH
 	// やねうら王では、これらはWorker自身が上で保持している。
 
-    // The main thread has a SearchManager, the others have a nullptr
-    // メインスレッドはSearchManagerを持ち、他のスレッドはnullptrを持つ。
-    std::unique_ptr<SearchManager> manager;
-
     // 📝 tablebaseは将棋では使わない。
     Tablebases::Config tbConfig;
 
@@ -476,9 +460,9 @@ class Worker {
 
 #endif
 
-	// 💡 やねうら王では、SearchManagerは、NullObject patternをやめて、単に参照で持つ。
-    // 🤔 Stockfishも、main threadからしか呼び出さないのだから、これでいいと思うのだが…。
-    SearchManager& manager;
+    // The main thread has a SearchManager, the others have a nullptr
+    // メインスレッドはSearchManagerを持ち、他のスレッドはnullptrを持つ。
+    std::unique_ptr<SearchManager> manager;
 
 	// start_searching()より前にUI threadから呼び出される。
     // 📝 より詳しい説明は、Worker::pre_start_searching()のコメントを読むこと。

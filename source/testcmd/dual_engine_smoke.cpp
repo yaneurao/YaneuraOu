@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
     manager->lastGamePly = 42;
     manager->callsCnt = 7;
     alphaBeta.resize_threads();
+    manager = alphaBeta.threads.main_manager();
     if (manager->bestPreviousScore != VALUE_INFINITE
         || manager->bestPreviousAverageScore != VALUE_INFINITE
         || manager->previousTimeReduction != 0.85 || manager->lastGamePly != 0

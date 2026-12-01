@@ -25,8 +25,8 @@ class TimeManagement {
 
 #if !STOCKFISH
     // 起動時に呼び出す。
-    // このclassが使用するengine optionを追加する。
-    void add_options(OptionsMap& options);
+    // このclassが使用するengine optionを追加する。インスタンスは不要。
+    static void add_options(OptionsMap& options);
 #endif
 
     // 今回の思考時間を決定する。

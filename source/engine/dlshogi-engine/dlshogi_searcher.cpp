@@ -31,7 +31,7 @@ DlshogiSearcher::DlshogiSearcher(FukauraOuEngine& engine) :
 
 void DlshogiSearcher::add_options(OptionsMap& options) {
 	search_options.add_options(options);
-    search_limits.time_manager.add_options(options);
+    YaneuraOu::TimeManagement::add_options(options);
 }
 
 

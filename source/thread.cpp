@@ -39,20 +39,12 @@ namespace YaneuraOu {
 // 'searching' および 'exit' は、すでに設定されている必要がある点に注意してください。
 // 将棋版のWasm経路では、ブラウザのメインスレッドをブロックしないよう待機しない。
 
-#if STOCKFISH
 Thread::Thread(Search::SharedState&                   sharedState,
                std::unique_ptr<Search::SearchManager> sm,
                usize                                  n,
                usize                                  numaN,
                usize                                  totalNumaCount,
                OptionalThreadToNumaNodeBinder         binder) :
-#else
-Thread::Thread(Search::SharedState& sharedState,
-               usize n,
-               usize numaN,
-               usize totalNumaCount,
-               OptionalThreadToNumaNodeBinder binder) :
-#endif
     idx(n),
     idxInNuma(numaN),
     totalNuma(totalNumaCount),
@@ -81,10 +73,10 @@ Thread::Thread(Search::SharedState& sharedState,
 
     wait_for_search_finished();
 #else
-    auto create_worker = [this, &binder, &sharedState, n]() {
+    auto create_worker = [this, &binder, &sharedState, &sm, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
-          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken);
+          sharedState, std::move(sm), n, idxInNuma, totalNuma, this->numaAccessToken);
     };
 #if defined(__EMSCRIPTEN__)
     // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
@@ -213,7 +205,7 @@ void ThreadPool::set(const NumaConfig&                           numaConfig,
 #else
 void ThreadPool::set(const NumaConfig& numaConfig,
                      Search::SharedState sharedState,
-                     const Search::UpdateContext&) {
+                     const Search::UpdateContext& updateContext) {
 #endif
 
     /*  📓
@@ -311,12 +303,8 @@ void ThreadPool::set(const NumaConfig& numaConfig,
             const usize     threadId      = threads.size();
             const NumaIndex numaId        = doBindThreads ? boundThreadToNumaNode[threadId] : 0;
             auto            create_thread = [&]() {
-#if STOCKFISH
                 auto manager =
                   threadId == 0 ? std::make_unique<Search::SearchManager>(updateContext) : nullptr;
-#else
-                // やねうら王ではSearchManagerを通常探索エンジンが持つ。
-#endif
 
                 // When not binding threads we want to force all access to happen
                 // from the same NUMA node, because in case of NUMA replicated memory
@@ -329,15 +317,9 @@ void ThreadPool::set(const NumaConfig& numaConfig,
 
                 auto binder = doBindThreads ? OptionalThreadToNumaNodeBinder(numaConfig, numaId)
                                                        : OptionalThreadToNumaNodeBinder(numaId);
-#if STOCKFISH
                 threads.emplace_back(std::make_unique<Thread>(sharedState, std::move(manager),
                                                                          threadId, counts[numaId]++,
                                                                          threadsPerNode[numaId], binder));
-#else
-                threads.emplace_back(std::make_unique<Thread>(sharedState, threadId,
-                                                              counts[numaId]++,
-                                                              threadsPerNode[numaId], binder));
-#endif
             };
 
             // Ensure the worker thread inherits the intended NUMA affinity at creation.
