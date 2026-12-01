@@ -864,6 +864,10 @@ class Worker {
 	// 評価関数
     Value evaluate(const Position& pos);
 
+#if STOCKFISH
+    LimitsType limits;
+#endif // STOCKFISH
+
     // MultiPVの時の現在探索中のPVのindexと、PVの末尾
     usize pvIdx, pvLast;
 
