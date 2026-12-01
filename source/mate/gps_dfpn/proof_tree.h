@@ -85,6 +85,12 @@ class ProofTreeTraversal {
             move = proof_line_mate_in_one(pos);
             if (!move.is_ok())
             {
+                // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
+                const auto [one_status, one_move] = mate_in_one(pos, false);
+                if (one_status != ProofLineStatus::Complete)
+                    return {one_status, {}};
+                if (one_move.is_ok())
+                    return {ProofLineStatus::Complete, {one_move}};
                 auto short_line = mate_in_three(pos, ply);
                 if (short_line.status != ProofLineStatus::MissingProof)
                     return short_line;
@@ -100,15 +106,10 @@ class ProofTreeTraversal {
         return line;
     }
 
-    // 全王手と全応手を確認するが、最後の王手は既存の1手詰め検出に限る。
-    // 見つからない場合は不詰を意味せず、証明不足として通常の呼び出し側へ返す。
+    // 全合法王手と全合法応手を確認する。打歩詰めは合法王手に含まない。
+    // 見つからない場合は3手以内の候補についてだけの結果であり、一般の不詰を意味しない。
     ProofLine mate_in_three(Position& pos, int ply) {
-        if (max_plies_ - ply < 3)
-            return {ProofLineStatus::MissingProof, {}};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-        if (pos.remaining_state_capacity() < 3)
-            return {ProofLineStatus::PlyLimit, {}};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        bool insufficient_depth = false;
         for (Move check : generate_check_moves(pos).moves)
         {
             const auto status = take_short_node();
@@ -121,6 +122,20 @@ class ProofTreeTraversal {
                 pos.undo_move(check);
                 return {ProofLineStatus::Complete, {check}};
             }
+            if (max_plies_ - ply < 3)
+            {
+                insufficient_depth = true;
+                pos.undo_move(check);
+                continue;
+            }
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+            if (pos.remaining_state_capacity() < 2)
+            {
+                insufficient_depth = true;
+                pos.undo_move(check);
+                continue;
+            }
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
             bool all_mated = true;
             Move selected_escape = Move::none(), selected_reply = Move::none();
             for (Move escape : escapes)
@@ -132,8 +147,13 @@ class ProofTreeTraversal {
                     return {next_status, {}};
                 }
                 pos.do_move(escape);
-                const Move reply = proof_line_mate_in_one(pos);
+                const auto [reply_status, reply] = mate_in_one(pos);
                 pos.undo_move(escape);
+                if (reply_status != ProofLineStatus::Complete)
+                {
+                    pos.undo_move(check);
+                    return {reply_status, {}};
+                }
                 if (!reply.is_ok())
                 {
                     all_mated = false;
@@ -149,7 +169,33 @@ class ProofTreeTraversal {
             if (all_mated)
                 return {ProofLineStatus::Complete, {check, selected_escape, selected_reply}};
         }
-        return {ProofLineStatus::MissingProof, {}};
+        return {insufficient_depth ? ProofLineStatus::PlyLimit : ProofLineStatus::MissingProof, {}};
+    }
+
+    std::pair<ProofLineStatus, Move> mate_in_one(Position& pos, bool try_quick = true) {
+        if (try_quick)
+        {
+            const auto initial_status = take_short_node();
+            if (initial_status != ProofLineStatus::Complete)
+                return {initial_status, Move::none()};
+            const Move quick = proof_line_mate_in_one(pos);
+            if (stop_ && stop_->load(std::memory_order_relaxed))
+                return {ProofLineStatus::Stopped, Move::none()};
+            if (quick.is_ok())
+                return {ProofLineStatus::Complete, quick};
+        }
+        for (Move check : generate_check_moves(pos).moves)
+        {
+            const auto status = take_short_node();
+            if (status != ProofLineStatus::Complete)
+                return {status, Move::none()};
+            pos.do_move(check);
+            const bool mate = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+            pos.undo_move(check);
+            if (mate)
+                return {ProofLineStatus::Complete, check};
+        }
+        return {ProofLineStatus::Complete, Move::none()};
     }
 
     ProofLineStatus take_short_node() {

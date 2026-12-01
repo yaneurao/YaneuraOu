@@ -1143,6 +1143,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     noEscapeNode.status == DefenseNodeStatus::Final
                     && noEscapeNode.record.proof_disproof == ProofDisproof::no_escape());
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        Record noShortMate(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        noShortMate.proof_disproof = ProofDisproof::checkmate(); // 手順が欠けた証明を模擬。
+        RecordTable noShortTable(BLACK);
+        ProofTreeTraversal noShortTree;
+        const auto noShortSfen = pos.sfen();
+        const auto noShortKey = pos.key();
+        const auto noShortLine = noShortTree.run(pos, noShortTable, noShortMate, 3, 5000);
+        tester.test("GPS short proof recovery does not invent mate",
+                    noShortLine.status == ProofLineStatus::MissingProof && noShortLine.moves.empty()
+                    && pos.key() == noShortKey && pos.sfen() == noShortSfen);
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
         ExperimentalSolver experimental;
@@ -1522,6 +1533,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(fallback.moves[--fallbackApplied]);
         tester.test("GPS proof line recovers one-move mate without child records",
                     fallbackValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
+        const auto exhaustiveSfen = pos.sfen();
+        const auto exhaustiveKey = pos.key();
+        const auto exhaustiveRoot = experimental.search(pos, 5000, 50);
+        Record noRecordedMove = exhaustiveRoot.record;
+        noRecordedMove.best_move = Move::none();
+        RecordTable exhaustiveEmpty(pos.side_to_move());
+        ProofTreeTraversal exhaustiveTree;
+        const auto exhaustiveLine = exhaustiveTree.run(pos, exhaustiveEmpty, noRecordedMove, 3, 5000);
+        tester.test("GPS three-ply proof recovery enumerates final checking moves",
+                    exhaustiveRoot.status == ExperimentalStatus::Complete
+                    && exhaustiveRoot.record.proof_disproof.is_checkmate_success()
+                    && exhaustiveLine.status == ProofLineStatus::Complete && exhaustiveLine.moves.size() == 3
+                    && pos.key() == exhaustiveKey && pos.sfen() == exhaustiveSfen);
+        pos_init("9/9/9/9/9/4K4/6p2/4k1G1R/R8 b - 1");
+        const auto shortestSfen = pos.sfen();
+        const auto shortestKey = pos.key();
+        const auto shortestRoot = experimental.search(pos, 5000, 50);
+        Record shortestMissingMove = shortestRoot.record;
+        shortestMissingMove.best_move = Move::none();
+        RecordTable shortestEmpty(pos.side_to_move());
+        const auto shortestLine = exhaustiveTree.run(pos, shortestEmpty, shortestMissingMove, 3, 5000);
+        tester.test("GPS proof recovery prefers exhaustive one-ply mate",
+                    shortestRoot.status == ExperimentalStatus::Complete
+                    && shortestRoot.record.proof_disproof.is_checkmate_success()
+                    && shortestLine.status == ProofLineStatus::Complete && shortestLine.moves.size() == 1
+                    && pos.key() == shortestKey && pos.sfen() == shortestSfen);
         pos_init("lr5nl/3k2g2/4ps1p1/p1pg1pp1p/3s3P1/P1P2PP1P/1PN1P1N2/1KG2G3/L2Rs3L b BNPbs2p 75");
         const auto recoveredSfen = pos.sfen();
         const auto recoveredKey = pos.key();
