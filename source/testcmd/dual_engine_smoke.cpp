@@ -144,6 +144,18 @@ bool has_split_binding(const Search::YaneuraOuEngine& engine) {
     const auto counts = engine.get_bound_thread_count_by_numa_node();
     return counts.size() == 2 && counts[0].first == 1 && counts[1].first == 1;
 }
+
+bool split_network_matches(const Search::YaneuraOuEngine& engine, usize expectedHash) {
+    const auto statuses = engine.network.get_status_and_errors();
+    if (statuses.size() != 2)
+        return false;
+    for (NumaIndex index = 0; index < statuses.size(); ++index) {
+        if (statuses[index].first == SystemWideSharedConstantAllocationStatus::NoAllocation
+            || engine.network[NumaReplicatedAccessToken(index)].get_content_hash() != expectedHash)
+            return false;
+    }
+    return true;
+}
 }
 
 int main(int argc, char** argv) {
@@ -207,7 +219,9 @@ int main(int argc, char** argv) {
             set_option(alphaBeta, "NumaPolicy", splitNuma);
         alphaBeta.isready();
         replacementHash = alphaBeta.get_network()->get_content_hash();
-        if (replacementHash == originalHash || (splitNuma && !has_split_binding(alphaBeta))
+        if (replacementHash == originalHash
+            || (splitNuma && (!has_split_binding(alphaBeta)
+                              || !split_network_matches(alphaBeta, replacementHash)))
             || alphaBeta.set_position(StartSFEN, {})) {
             std::cerr << "replacement network was not loaded\n";
             return 1;
@@ -358,7 +372,9 @@ int main(int argc, char** argv) {
 
         if (!bothSearched || !otherContinued || !otherContinuedAfterReady
             || alphaResults != round + 1 || fukauraResults != round + 1
-            || (round == 0 && splitNuma && !has_split_binding(alphaBeta))
+            || (round == 0 && splitNuma
+                && (!has_split_binding(alphaBeta)
+                    || !split_network_matches(alphaBeta, replacementHash)))
             || (round == 0 && reloadEval
                 && alphaBeta.get_network()->get_content_hash() != replacementHash)) {
             std::cerr << "dual engine smoke failed: round=" << round << " both=" << bothSearched
