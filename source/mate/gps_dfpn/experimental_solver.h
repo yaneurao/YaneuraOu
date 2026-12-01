@@ -18,6 +18,7 @@
 #include "grandparent_oracle.h"
 #include "node_visit.h"
 #include "osl_check_raw_order.h"
+#include "osl_escape_phase.h"
 #include "proof_line.h"
 #include "pv_progress.h"
 #include "proof_tree.h"
@@ -383,6 +384,17 @@ class ExperimentalSolver {
         return true;
     }
 
+    bool save_defense_node(const Position& pos, RecordTable& records, NodeVisit& visit,
+                           DefenseNode& node, std::uint64_t start) {
+        if (!node.move_order)
+            return save_record(pos, records, visit, node.record, start);
+        auto stored = node.record_for_table();
+        if (!stored || !save_record(pos, records, visit, *stored, start))
+            return false;
+        node.record.node_count = stored->node_count;
+        return true;
+    }
+
     // 証明済みの合駒から同じ升の未確定応手を検証する。
     // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
     ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
@@ -719,7 +731,16 @@ class ExperimentalSolver {
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
-        auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order);
+        std::optional<std::vector<Move>> history_order;
+        if (piece_numbers_)
+        {
+            const auto escapes = generate_escape_moves(pos);
+            if (escapes.in_check)
+                history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves,
+                                                       incoming_check.is_ok() ? incoming_check.to_sq() : SQ_NB);
+        }
+        auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
+                                         history_order ? &*history_order : nullptr);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)
@@ -728,7 +749,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == DefenseNodeStatus::Final)
         {
-            if (!save_record(pos, records, visit, node.record, start))
+            if (!save_defense_node(pos, records, visit, node, start))
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
@@ -870,7 +891,7 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
-                if (!save_record(pos, records, visit, node.record, start))
+                if (!save_defense_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
@@ -915,7 +936,7 @@ class ExperimentalSolver {
                 return loop_result(visit, paths, path, node.record);
             if (update == ChildUpdateStatus::Final)
             {
-                if (!save_record(pos, records, visit, node.record, start))
+                if (!save_defense_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }

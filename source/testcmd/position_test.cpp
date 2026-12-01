@@ -1394,6 +1394,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const Move interpose = make_move_drop(GOLD, SQ_58, BLACK);
         const auto defenseSfen = pos.sfen();
         const auto defenseKey = pos.key();
+        auto fixedEscapes = generate_escape_moves(pos).moves;
+        auto reversedEscapes = fixedEscapes;
+        std::reverse(reversedEscapes.begin(), reversedEscapes.end());
+        RecordTable reorderedDefenseRecords(WHITE);
+        PathTable reorderedDefensePaths(WHITE);
+        Record fixedDefenseRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        fixedDefenseRecord.solved.set(0);
+        fixedDefenseRecord.dag_moves.set(1);
+        reorderedDefenseRecords.store(pos.board_key(), fixedDefenseRecord);
+        const auto reorderedDefense = prepare_defense_node(pos, reorderedDefenseRecords, reorderedDefensePaths,
+                                                            rootPath, false, &reversedEscapes);
+        const auto storedDefense = reorderedDefense.record_for_table();
+        const auto lastEscapeIndex = reversedEscapes.size() - 1;
+        tester.test("GPS defense node maps stored flags to reordered moves",
+                    fixedEscapes.size() > 1 && reorderedDefense.status == DefenseNodeStatus::Ready
+                    && reorderedDefense.children[lastEscapeIndex].move == fixedEscapes[0]
+                    && reorderedDefense.children[lastEscapeIndex].skipped
+                    && reorderedDefense.record.dag_moves.test(lastEscapeIndex - 1)
+                    && storedDefense && storedDefense->solved.test(0) && storedDefense->solved.count() == 1
+                    && storedDefense->dag_moves.test(1) && storedDefense->dag_moves.count() == 1
+                    && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         tester.test("GPS defense child probe preserves unknown and restores position",
                     unknownDefense.record.proof_disproof == ProofDisproof::unknown()

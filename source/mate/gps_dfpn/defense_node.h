@@ -6,11 +6,13 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "defense_child.h"
 #include "escape_moves.h"
 #include "node_result.h"
+#include "record_move_order.h"
 #include "terminal.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -25,14 +27,23 @@ struct DefenseNode {
     };
     Record record;
     std::vector<Child> children;
+    std::optional<RecordMoveOrder> move_order;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
+
+    std::optional<Record> record_for_table() const {
+        Record result = record;
+        if (move_order && !move_order->to_canonical(result))
+            return std::nullopt;
+        return result;
+    }
 };
 
 // 受方の全合法応手を展開する。表の保存、訪問ロックとLoop時の
 // 親手順の記録は呼び出し側が担う。固定深さ探索等はまだ未接続。
 // 生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
-                                        const PathTable& paths, const PathEncoding& path, bool osl_order = false) {
+                                        const PathTable& paths, const PathEncoding& path, bool osl_order = false,
+                                        const std::vector<Move>* ordered_moves = nullptr) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -41,11 +52,21 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.status = DefenseNodeStatus::Final;
         return node;
     }
-    const auto escapes = generate_escape_moves(pos, osl_order);
+    auto escapes = generate_escape_moves(pos, osl_order);
     if (!escapes.in_check)
     {
         node.status = DefenseNodeStatus::NotInCheck;
         return node;
+    }
+    if (ordered_moves)
+    {
+        node.move_order = RecordMoveOrder::make(escapes.moves, *ordered_moves);
+        if (!node.move_order || !node.move_order->to_ordered(node.record))
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+        escapes.moves = *ordered_moves;
     }
     if (node.record.need_full_width == 0)
         node.record.need_full_width = 1;
