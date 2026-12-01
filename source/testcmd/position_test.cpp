@@ -22,6 +22,7 @@
 #include "../mate/gps_dfpn/liberty_pattern.h"
 #include "../mate/gps_dfpn/king_liberty.h"
 #include "../mate/gps_dfpn/liberty_estimate.h"
+#include "../mate/gps_dfpn/attack_child.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -825,6 +826,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
         }
+        pos_init("9/9/9/9/4k4/9/9/9/K8 b R 1");
+        RecordTable gpsRecords(BLACK);
+        PathTable gpsPaths(BLACK);
+        const Move checkingDrop = make_move_drop(ROOK, SQ_57, BLACK);
+        const auto rootSfen = pos.sfen();
+        const auto rootKey = pos.key();
+        const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        tester.test("GPS child probe initializes frontier and restores position",
+                    firstChild && firstChild->record.proof_disproof == ProofDisproof(7, 2)
+                    && !firstChild->path && pos.key() == rootKey && pos.sfen() == rootSfen);
+        pos.do_move(checkingDrop);
+        Record savedChild(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        savedChild.proof_disproof = ProofDisproof::no_checkmate();
+        savedChild.set_disproof_pieces(HAND_ZERO);
+        gpsRecords.store(pos.board_key(), savedChild);
+        LoopToDominance gpsLoop;
+        auto& savedPath = gpsPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
+        pos.undo_move(checkingDrop);
+        const auto knownChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        tester.test("GPS child probe preserves table result and path",
+                    knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
+                    && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
 #endif
     }
 

@@ -1,0 +1,60 @@
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, Dfpn::attack child probing.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_ATTACK_CHILD_H_INCLUDED
+#define GPS_DFPN_ATTACK_CHILD_H_INCLUDED
+
+#include <cassert>
+#include <cstdint>
+#include <optional>
+
+#include "frontier_estimate.h"
+#include "king_liberty.h"
+#include "liberty_estimate.h"
+#include "node_result.h"
+#include "path_table.h"
+#include "proof_cost.h"
+#include "record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+struct AttackChild {
+    Record record;
+    // PathTableの回収・クリアにより参照は無効になり得る。
+    const PathRecord* path = nullptr;
+    std::uint32_t proof_cost = 0;
+};
+
+// 合法な王手を一時的に進め、子の局面・手順表を参照して元に戻す。
+// 両表の攻方は現在の手番に一致し、駒の総数は同じ探索であること。
+// 未探索の値(1,1)だけ自由度から初期化する。打歩詰めの変換は子の
+// ローカルな結果に適用し、局面表に保存されたNoEscapeを変更しない。
+inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
+                                                      const RecordTable& records,
+                                                      const PathTable& paths) {
+    assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
+    assert(pos.legal(move) && pos.gives_check(move));
+    const Color attack = pos.side_to_move();
+    if (pos.square<KING>(~attack) == SQ_NB)
+        return std::nullopt;
+    const auto mask = king_liberty_mask(pos, attack, true);
+    const auto cost = attack_proof_cost(pos, move);
+
+    pos.do_move(move);
+    AttackChild child{records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)),
+                      paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost};
+    pos.undo_move(move);
+
+    if (child.record.proof_disproof == ProofDisproof::unknown())
+    {
+        const auto liberty = liberty_proof_estimate(pos, move, mask);
+        if (!liberty)
+            return std::nullopt;
+        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty);
+    }
+    child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
+    return child;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_ATTACK_CHILD_H_INCLUDED
