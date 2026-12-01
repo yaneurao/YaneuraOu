@@ -6,12 +6,15 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <string>
 
 #include "attack_iteration.h"
 #include "blocking_oracle.h"
 #include "child_update.h"
 #include "defense_iteration.h"
+#include "grandparent_oracle.h"
 #include "node_visit.h"
 #include "proof_line.h"
 #include "proof_tree.h"
@@ -49,6 +52,7 @@ struct ShortSearchConfig {
     bool defense_quick_only = false;
     bool shorten_proof_tree = false;
     std::uint64_t blocking_oracle_node_limit = 0; // 0は無効。
+    std::uint64_t grandparent_oracle_node_limit = 0; // 0は無効。
 };
 
 struct ExperimentalResult {
@@ -65,6 +69,9 @@ struct ExperimentalResult {
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
+    std::uint64_t grandparent_oracle_attempts = 0;
+    std::uint64_t grandparent_oracle_proven = 0;
+    std::uint64_t grandparent_oracle_nodes = 0;
 };
 
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
@@ -86,6 +93,7 @@ class ExperimentalSolver {
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
+        grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -123,6 +131,9 @@ class ExperimentalSolver {
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
+        output.grandparent_oracle_attempts = grandparent_oracle_attempts_;
+        output.grandparent_oracle_proven = grandparent_oracle_proven_;
+        output.grandparent_oracle_nodes = grandparent_oracle_nodes_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -139,6 +150,13 @@ class ExperimentalSolver {
 
    private:
     struct Result { ExperimentalStatus status; Record record; };
+    struct GrandparentFrame {
+        const DefenseNode* node = nullptr;
+        std::string sfen;
+        Move previous_check = Move::none();
+        Move defense = Move::none();
+        int depth = 0;
+    };
 
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
 
@@ -255,8 +273,79 @@ class ExperimentalSolver {
         return ExperimentalStatus::Complete;
     }
 
+    ExperimentalStatus simulate_grandparent(Position& pos, DefenseNode& node, Move incoming_check,
+                                             const GrandparentFrame* frame, RecordTable& records,
+                                             const PathTable& paths, int depth) {
+        if (!frame || frame->sfen.empty() || !frame->node || depth != frame->depth + 2
+            || depth >= depth_limit_
+            || !well_formed_oracle_move(incoming_check) || incoming_check.is_drop()
+            || frame->previous_check.to_sq() != incoming_check.from_sq()
+            || frame->defense.to_sq() != incoming_check.to_sq())
+            return ExperimentalStatus::Complete;
+        std::unique_ptr<Position> grandparent;
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+        {
+            auto& child = node.children[i];
+            if (child.skipped || node.record.solved.test(i)
+                || child.state.record.proof_disproof != ProofDisproof::unknown())
+                continue;
+            bool source_proven = false;
+            for (std::size_t j = 0; j < frame->node->children.size(); ++j)
+            {
+                const auto& ancestor_child = frame->node->children[j];
+                if (ancestor_child.move == child.move
+                    && (frame->node->record.solved.test(j)
+                        || ancestor_child.state.record.proof_disproof.is_checkmate_success()))
+                {
+                    source_proven = true;
+                    break;
+                }
+            }
+            if (!source_proven)
+                continue;
+            if (stopped())
+                return ExperimentalStatus::Stopped;
+            if (nodes_ >= limit_)
+                return ExperimentalStatus::NodeLimit;
+            if (!grandparent)
+            {
+                grandparent = std::make_unique<Position>();
+                if (grandparent->set(frame->sfen).has_value())
+                    return ExperimentalStatus::Unsupported;
+            }
+            const auto allowance = std::min(short_search_.grandparent_oracle_node_limit, limit_ - nodes_);
+            ++grandparent_oracle_attempts_;
+            auto proof = verify_grandparent_oracle(pos, *grandparent, frame->previous_check,
+                                                    frame->defense, incoming_check, child.move, records,
+                                                    allowance, depth_limit_ - depth - 1, stop_, {true, &paths});
+            nodes_ += proof.nodes;
+            grandparent_oracle_nodes_ += proof.nodes;
+            if (proof.status == OracleVerifyStatus::Stopped)
+                return ExperimentalStatus::Stopped;
+            if (proof.status == OracleVerifyStatus::Proven)
+            {
+                proof.record.node_count = static_cast<std::uint32_t>(
+                  std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
+                                          std::numeric_limits<std::uint32_t>::max()));
+                pos.do_move(child.move);
+                const bool stored = can_store_record(pos, records, proof.record)
+                                 && records.store(pos.board_key(), proof.record);
+                pos.undo_move(child.move);
+                if (!stored)
+                    return ExperimentalStatus::TableLimit;
+                if (update_defense_child(pos, node, i, proof.record, child.state.path)
+                    != ChildUpdateStatus::Continue)
+                    return ExperimentalStatus::Unsupported;
+                ++grandparent_oracle_proven_;
+            }
+            if (nodes_ >= limit_)
+                return ExperimentalStatus::NodeLimit;
+        }
+        return ExperimentalStatus::Complete;
+    }
+
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
-                  ProofDisproof threshold, int depth) {
+                  ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -392,7 +481,8 @@ class ExperimentalSolver {
             next_path.push(move);
             const auto path_generation = paths.generation();
             pos.do_move(move);
-            const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
+                                      move, grandparent);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
@@ -411,7 +501,8 @@ class ExperimentalSolver {
     }
 
     Result defense(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
-                   ProofDisproof threshold, int depth) {
+                   ProofDisproof threshold, int depth, Move incoming_check,
+                   const GrandparentFrame* grandparent) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -447,6 +538,10 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
+        const auto grandparent_result = simulate_grandparent(pos, node, incoming_check, grandparent,
+                                                              records, paths, depth);
+        if (grandparent_result != ExperimentalStatus::Complete)
+            return {grandparent_result, node.record};
         // OSLのCHECKMATE_D2に対応する試験。応手の先で全合法王手の1手詰めを調べる。
         if (short_search_.defense_children && depth + 2 <= depth_limit_)
         {
@@ -553,8 +648,19 @@ class ExperimentalSolver {
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
+            GrandparentFrame frame;
+            if (short_search_.grandparent_oracle_node_limit && well_formed_oracle_move(incoming_check)
+                && pos.piece_on(move.to_sq()) == NO_PIECE)
+            {
+                frame.node = &node;
+                frame.sfen = pos.sfen();
+                frame.previous_check = incoming_check;
+                frame.defense = move;
+                frame.depth = depth;
+            }
             pos.do_move(move);
-            const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
+                                     frame.sfen.empty() ? nullptr : &frame);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
@@ -585,6 +691,7 @@ class ExperimentalSolver {
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
+    std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;

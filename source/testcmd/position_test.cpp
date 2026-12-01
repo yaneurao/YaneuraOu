@@ -1946,6 +1946,52 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && collectedBlocking.blocking_oracle_proven > 0
                     && collectedBlocking.path_records_collected > 0 && collectedBlocking.records_collected > 0
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
+        const ShortSearchConfig grandparentConfig{false, false, true, true, true, false, 0, 64};
+        const auto grandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, grandparentConfig);
+        ShortSearchConfig oneNodeGrandparent = grandparentConfig;
+        oneNodeGrandparent.grandparent_oracle_node_limit = 1;
+        const auto boundedGrandparent = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                             oneNodeGrandparent);
+        const auto collectedGrandparent = experimental.search(pos, 5000, 50, 0, nullptr,
+                                                               {8, 8}, {8, 8, 10}, {128, 128}, grandparentConfig);
+        const auto grandparentSearchLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {},
+                                                                   grandparentConfig);
+        bool grandparentLine = grandparentSearch.status == ExperimentalStatus::Complete
+                            && grandparentSearch.line.status == ProofLineStatus::Complete;
+        const Color grandparentAttacker = pos.side_to_move();
+        std::size_t grandparentApplied = 0;
+        for (Move move : grandparentSearch.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == grandparentAttacker && !pos.gives_check(move)))
+            {
+                grandparentLine = false;
+                break;
+            }
+            pos.do_move(move);
+            ++grandparentApplied;
+        }
+        grandparentLine &= pos.side_to_move() != grandparentAttacker && pos.checkers()
+                        && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (grandparentApplied)
+            pos.undo_move(grandparentSearch.line.moves[--grandparentApplied]);
+        tester.test("GPS search integrates bounded grandparent oracle proofs",
+                    blockingBaseline.grandparent_oracle_attempts == 0
+                    && grandparentSearch.status == ExperimentalStatus::Complete
+                    && grandparentSearch.record.proof_disproof.is_checkmate_success()
+                    && grandparentSearch.grandparent_oracle_attempts > 0
+                    && grandparentSearch.grandparent_oracle_proven > 0
+                    && grandparentSearch.grandparent_oracle_nodes <= grandparentSearch.nodes
+                    && grandparentLine && grandparentSearchLimited.status == ExperimentalStatus::NodeLimit
+                    && boundedGrandparent.status == ExperimentalStatus::Complete
+                    && boundedGrandparent.grandparent_oracle_attempts > 0
+                    && boundedGrandparent.grandparent_oracle_proven == 0
+                    && boundedGrandparent.grandparent_oracle_nodes <= boundedGrandparent.grandparent_oracle_attempts
+                    && collectedGrandparent.status == ExperimentalStatus::TableLimit
+                    && collectedGrandparent.grandparent_oracle_proven > 0
+                    && collectedGrandparent.path_records_collected > 0
+                    && collectedGrandparent.records_collected > 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         bool blockingSearchLine = blockingSearch.status == ExperimentalStatus::Complete
                                && blockingSearch.line.status == ProofLineStatus::Complete;
         const Color blockingAttacker = pos.side_to_move();
