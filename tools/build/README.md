@@ -30,7 +30,7 @@ make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
 
 Linux の ONNX Runtime CPU 用 CI では、この同時利用テストをビルドします。さらに一時コピーにダミー SFNN 評価関数とテスト用の定数推論を組み込み、同時探索と停止・破棄を実行します。実際の ONNX モデルを使った推論はこの CI テストの対象外です。
 
-MinGW-w64 による Windows x64 向けクロスビルドも、ONNX Runtime 1.12.1 の Windows 用インポートライブラリとヘッダーで確認しています。上記の `COMPILER` を `x86_64-w64-mingw32-g++-posix` に変え、`OS=Windows_NT` と Windows 用 `ORT_DIR` を指定します。実行時には対応する `onnxruntime.dll` も必要です。Windows 上での同時利用テストの実行は未確認です。
+MinGW-w64 による Windows x64 向けクロスビルドも、ONNX Runtime 1.12.1 の Windows 用インポートライブラリとヘッダーを使って CI で確認します。上記の `COMPILER` を `x86_64-w64-mingw32-g++-posix` に変え、`OS=Windows_NT` と Windows 用 `ORT_DIR` を指定します。実行時には対応する `onnxruntime.dll` も必要です。Windows 上での同時利用テストの実行は未確認です。
 
 ふかうら王は汎用スレッドプールを使用します。Wasmでのスレッド動作はテスト専用のダミー推論で確認しますが、実際のWasm向け推論バックエンドは用意していません。汎用プールを使用するエンジンからそのプールを取得するには `IEngine::get_generic_threads()` を使います。通常探索のプールは `get_threads()` で取得し、そのプールを持たないエンジンでは `nullptr` です。
 

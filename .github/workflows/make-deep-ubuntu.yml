@@ -107,6 +107,22 @@ jobs:
         if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_ORT_CPU' }}
         run: python3 main/tools/build/tests/dual_engine_mock_smoke.py "${ONNXRUNTIME_ROOT}" "${{ matrix.compiler }}"
 
+      - name: Cross-build dual-engine test for Windows x64
+        if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_ORT_CPU' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix
+          mkdir -p "${RUNNER_TEMP}/onnxruntime-win-x64/lib"
+          unzip -jo "${RUNNER_TEMP}/microsoft.ml.onnxruntime.1.12.1.nupkg" \
+            'runtimes/win-x64/native/onnxruntime.lib' -d "${RUNNER_TEMP}/onnxruntime-win-x64/lib"
+          make -C main/source -j2 normal OS=Windows_NT \
+            COMPILER=x86_64-w64-mingw32-g++-posix TARGET_CPU=AVX2 \
+            YANEURAOU_EDITION=YANEURAOU_ENGINE_SFNN_halfka2_1024_7_64_k3k3z \
+            DUAL_ENGINE=1 DUAL_ENGINE_SMOKE=1 \
+            OBJDIR="${RUNNER_TEMP}/dual-engine-win-obj" TARGET="${RUNNER_TEMP}/dual-engine-smoke.exe" \
+            EXTRA_CPPFLAGS="-I${ONNXRUNTIME_ROOT}/include" \
+            EXTRA_LDFLAGS="-L${RUNNER_TEMP}/onnxruntime-win-x64/lib"
+
       - name: make YANEURAOU_ENGINE_DEEP_TENSOR_RT
         run: ./main/tools/build/build.sh -e ${{ matrix.edition }} -c ${{ matrix.compiler }} -t ${{ matrix.target }} -a ${{ matrix.archcpu }} -x "EXTRA_CPPFLAGS=-I/usr/local/cuda-11.7/include EXTRA_LDFLAGS=-L/usr/local/cuda-11.7/lib64 EXTRA_LDFLAGS+=-L/usr/local/cuda-11.7/lib64/stubs"
         if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_TENSOR_RT' }}
