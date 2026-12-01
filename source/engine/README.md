@@ -34,6 +34,8 @@ Stockfish では `Engine` が局面・オプションと通常探索のリソー
 
 初期化のタイミングにも違いがあります。やねうら王の通常探索では、`isready()` が評価関数の読み込み、スレッドの再生成、置換表の初期化、定跡の読み込みを行います。共通 `Engine` の `search_clear()` は探索終了を待ってから `isready()` を呼びます。Stockfish の `search_clear()` と同じ処理ではないため、上流から移植するときは呼び出し元も含めて確認してください。また、将棋版の `verify_network()` は空実装であり、評価関数の読み込みは通常探索の `isready()` で行います。
 
+通常探索では、SFNN とクラシック評価関数の `isready()` は局面を平手に戻します。一方、USI 側は前回の `position` コマンドを保持するため、`position` の後に `isready` を再送し、次の `position` を送らずに確率的 ponder を始めると、以前の局面へ巻き戻る場合があります。ponder の挙動に関わるため、修正は通常探索の構造整理と分けて検討します。
+
 USI の `isready` は、Engine の初期化前に実行ファイルのディレクトリの `engine_options.txt` と `EvalDir` 内の `eval_options.txt` を順に読みます。`IEngine::isready()` を直接呼ぶ場合は、必要に応じて探索の終了を待ち、先に `read_option_files()` を呼んでください。`test eval_accuracy` と `makebook` も同じ順序で設定を反映します。
 
 `test eval_accuracy` は検証後に実行前の局面と千日手判定に必要な履歴を戻します。初期化前に実行した場合は、初期化時の平手局面に戻します。

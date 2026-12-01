@@ -455,8 +455,18 @@ int main(int argc, char** argv) {
             fukauraStartOrder = false;
         ++fukauraResults;
     });
+    if (alphaBeta.set_position(StartSFEN, {"7g7f"})) {
+        std::cerr << "could not prepare standard engine position before initialization\n";
+        return 1;
+    }
     alphaBeta.isready();
     fukaura.isready();
+
+    if (alphaBeta.sfen() != StartSFEN || alphaBeta.game_root_sfen != StartSFEN
+        || !alphaBeta.moves_from_game_root.empty()) {
+        std::cerr << "standard engine retained old history after initialization\n";
+        return 1;
+    }
 
     if (alphaBeta.get_hashfull(0) != 0) {
         std::cerr << "standard engine hash was not empty after initialization\n";

@@ -191,7 +191,8 @@ void YaneuraOuEngine::isready() {
     // このタイミングで平手の局面に初期化しておく。
     // 💡 これをしておかないとデバッグの時に、"isready"のあと
     //     "position"コマンドを送信しないと局面が不正で落ちて面倒。
-    pos.set(StartSFEN);
+    // 局面と、共通Engineが保持する開始局面・手順を一緒に初期化する。
+    Engine::set_position(StartSFEN, {});
 #endif
 
 	// 基底Engineのisready()もresize_threads()とreadyokを行う。
