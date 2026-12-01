@@ -123,16 +123,24 @@ Thread::~Thread() {
 // 探索を開始するスレッドを起こします
 
 void Thread::start_searching() {
+#if defined(YANEURAOU_DIRECT_WORKER)
     assert(worker != nullptr);
     run_custom_job([this]() { worker->start_searching(); });
+#else
+    std::abort(); // 通常探索用Threadはこの構成では生成されない。
+#endif
 }
 
 // Clears the histories for the thread worker (usually before a new game)
 // スレッドワーカーの履歴をクリアします（通常は新しい対局の前に実行されます）
 
 void Thread::clear_worker() {
+#if defined(YANEURAOU_DIRECT_WORKER)
     assert(worker != nullptr);
     run_custom_job([this]() { worker->clear(); });
+#else
+    std::abort();
+#endif
 }
 
 // Blocks on the condition variable until the thread has finished searching
@@ -157,7 +165,13 @@ void Thread::run_custom_job(std::function<void()> f) {
     cv.notify_one();
 }
 
-void Thread::ensure_network_replicated() { worker->ensure_network_replicated(); }
+void Thread::ensure_network_replicated() {
+#if defined(YANEURAOU_DIRECT_WORKER)
+    worker->ensure_network_replicated();
+#else
+    std::abort();
+#endif
+}
 
 // Thread gets parked here, blocked on the condition variable
 // when the thread has no work to do.
@@ -193,15 +207,11 @@ void Thread::idle_loop() {
 Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker->main_manager(); }
 #endif
 
-#if STOCKFISH
-u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
-#else
 #if defined(YANEURAOU_DIRECT_WORKER)
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
 #else
-u64 ThreadPool::nodes_searched() const { return accumulate(&Search::WorkerBase::nodes); }
+u64 ThreadPool::nodes_searched() const { return 0; }
 #endif // defined(YANEURAOU_DIRECT_WORKER)
-#endif
 
 #if STOCKFISH
 u64 ThreadPool::tb_hits() const { return accumulate(&Search::Worker::tbHits); }
@@ -427,6 +437,7 @@ usize ThreadPool::num_threads() const { return threads.size(); }
 // その後メインスレッドを起こしてリターンし、探索自体の終了は待たない。
 // メインスレッドは他のスレッドを起こして探索を開始する。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 void ThreadPool::start_thinking(const OptionsMap&  options,
                                 Position&          pos,
                                 Search::LimitsType limits) {
@@ -525,6 +536,11 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     main_thread()->start_searching();
 }
+#else
+void ThreadPool::start_thinking(const OptionsMap&, Position&, Search::LimitsType) {
+    std::abort(); // 汎用エンジンはGeneric::ThreadPoolを使う。
+}
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if defined(YANEURAOU_ENGINE)
 // 並列探索において一番良い思考をしたthreadの選出。

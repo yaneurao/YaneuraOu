@@ -544,7 +544,6 @@
     <ClInclude Include="extra\all.h" />
     <ClInclude Include="extra\bitop.h" />
     <ClInclude Include="extra\generic_worker.h" />
-    <ClInclude Include="extra\legacy_worker.h" />
     <ClInclude Include="extra\generic_thread.h" />
     <ClInclude Include="extra\tools.h" />
     <ClInclude Include="extra\system_io.h" />

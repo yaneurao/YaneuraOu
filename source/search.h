@@ -628,18 +628,8 @@ struct UpdateContext {
 // このクラスはスレッドごとに1つインスタンス化され、探索履歴を管理し、
 // 探索に必要なデータを保持する役割を担います。
 
-/*
-	📌  すべてのWorkerの基底classに相当する最小限のWorker 📌
-
-	💡  やねうら王では、WorkerBaseから派生して、それぞれの思考エンジンの
-	     Workerを実装する。通常探索の実体はSearch::Worker。
-
-		 それぞれの変数・メソッドの意味については、
-         やねうら王探索部のWorkerのコメントも確認すること。
-
-	📝  エンジンを自作する時は、このclassを派生させて、このclassのfactoryをThreadPoolに渡す。
-		例として、USER_ENGINEの実装である engine/user-engine/user-search.cpp を参照。
-*/
+// 自作エンジンのWorkerにはextra/generic_worker.hを使用できる。
+// 例はengine/user-engine/user-search.cppを参照。
 
 #if STOCKFISH
 class Worker {
