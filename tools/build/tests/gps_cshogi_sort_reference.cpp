@@ -31,6 +31,7 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "generators"
                                 && std::string(argv[1]) != "raw-keys"
                                 && std::string(argv[1]) != "escape-phases"
+                                && std::string(argv[1]) != "escape-generated"
                                 && std::string(argv[1]) != "raw-sort"))
         return 1;
     initTable();
@@ -40,6 +41,21 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "escape-generated")
+            {
+                Position pos(line);
+                if (!pos.inCheck())
+                {
+                    std::cout << "unsupported\n";
+                    continue;
+                }
+                std::array<ExtMove, kMoveBufferSize> buffer;
+                ExtMove* last = generateOslmateEscapeMoves(buffer.data(), pos, false, false);
+                for (const ExtMove* it = buffer.data(); it != last; ++it)
+                    std::cout << ' ' << it->move.toUSI();
+                std::cout << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "escape-phases")
             {
                 const auto tab = line.find('\t');

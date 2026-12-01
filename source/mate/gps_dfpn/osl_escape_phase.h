@@ -5,10 +5,13 @@
 #include <algorithm>
 #include <cstdlib>
 #include <optional>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "../../attacks.h"
 #include "../../position.h"
+#include "osl_check_raw_order.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -35,6 +38,64 @@ inline std::optional<std::pair<OslEscapePhase, int>> osl_escape_phase(const Posi
     const int distance = std::max(std::abs(int(file_of(king)) - int(file_of(move.to_sq()))),
                                   std::abs(int(rank_of(king)) - int(rank_of(move.to_sq()))));
     return std::make_pair(move.is_drop() ? OslEscapePhase::BlockDrop : OslEscapePhase::BlockMove, distance);
+}
+
+// cshogi版の全幅応手生成器の初期順。後から追加する不成手は結果に含まない。
+// 入力は合法応手で、入力自体は変更しない。並べ替え不能ならnulloptを返す。
+inline std::optional<std::vector<Move>> osl_escape_generated_order(const Position& pos,
+                                                                    const std::vector<Move>& moves) {
+    if (!pos.checkers())
+        return std::nullopt;
+    using Key = std::tuple<int, int, int, int, int, int>;
+    std::vector<std::pair<Key, Move>> keyed;
+    for (Move move : moves)
+    {
+        const auto phase = osl_escape_phase(pos, move);
+        if (!phase)
+            return std::nullopt;
+        if (osl_ignored_unpromotion(move, pos.side_to_move()))
+            continue;
+        if (phase->first == OslEscapePhase::King)
+        {
+            const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+            const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+            const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+            constexpr int dirs[8][2] = {{1,-1}, {-1,1}, {0,-1}, {0,1}, {-1,-1}, {1,1}, {1,0}, {-1,0}};
+            int direction = 0;
+            while (direction < 8 && (dirs[direction][0] != df || dirs[direction][1] != dr))
+                ++direction;
+            if (direction == 8) return std::nullopt;
+            keyed.emplace_back(Key{1, 0, 0, direction, 0, 0}, move);
+            continue;
+        }
+        int group = 0, origin = 0;
+        const PieceType type = move.is_drop() ? move.move_dropped_piece() : raw_type_of(pos.piece_on(move.from_sq()));
+        if (move.is_drop())
+        {
+            switch (type) {
+            case PAWN: group = 0; break; case LANCE: group = 1; break; case KNIGHT: group = 2; break;
+            case SILVER: group = 3; break; case GOLD: group = 4; break; case BISHOP: group = 5; break;
+            case ROOK: group = 6; break; default: return std::nullopt;
+            }
+        }
+        else
+        {
+            switch (type) {
+            case PAWN: group = 0; break; case KNIGHT: group = 18; break; case SILVER: group = 22; break;
+            case GOLD: group = 26; break; case LANCE: group = 32; break; case BISHOP: group = 36; break;
+            case ROOK: group = 38; break; default: return std::nullopt;
+            }
+            origin = (int(file_of(move.from_sq())) + 1) * 16 + int(rank_of(move.from_sq())) + 2;
+        }
+        const bool block = phase->first == OslEscapePhase::BlockMove || phase->first == OslEscapePhase::BlockDrop;
+        keyed.emplace_back(Key{block ? 2 : 0, phase->second, int(move.is_drop()), group, origin,
+                               move.is_promote() ? 0 : 1}, move);
+    }
+    std::sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Move> result;
+    result.reserve(keyed.size());
+    for (const auto& item : keyed) result.push_back(item.second);
+    return result;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

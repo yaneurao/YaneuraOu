@@ -808,6 +808,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && osl_escape_phase(pos, USIEngine::to_move(pos, "8h8g")) == std::make_pair(OslEscapePhase::BlockMove, 2)
                     && osl_escape_phase(pos, USIEngine::to_move(pos, "R*7h")) == std::make_pair(OslEscapePhase::BlockDrop, 1)
                     && !osl_escape_phase(pos, Move::none()));
+        const auto escapeInput = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+        const auto escapeOrderSfen = pos.sfen();
+        const auto escapeOrderKey = pos.key();
+        const auto escapeGenerated = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput);
+        tester.test("GPS OSL full-width initial escape generation order",
+                    escapeGenerated && USIEngine::move(*escapeGenerated)
+                        == " 9g9f 6i5h 6i7i 8h7h L*7h R*7h 8h8g L*8g R*8g"
+                    && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        pos_init("l1gs1s2B/r2k1g3/p2ppp2n/1pL4p1/6p1p/nPP1PPPPP/P1+nPS4/2GK2G1L/L1SR3N1 b Bp 51");
+        const auto unpromotedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+        const auto initialEscapes = Mate::GpsDfpn::osl_escape_generated_order(pos, unpromotedEscapes);
+        tester.test("GPS OSL initial escape generation defers unpromoted bishop",
+                    initialEscapes && USIEngine::move(*initialEscapes)
+                        == " 7h7g 1a7g+ 6h7g 6h5i 6h5h"
+                    && std::find(unpromotedEscapes.begin(), unpromotedEscapes.end(), USIEngine::to_move(pos, "1a7g"))
+                         != unpromotedEscapes.end());
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
