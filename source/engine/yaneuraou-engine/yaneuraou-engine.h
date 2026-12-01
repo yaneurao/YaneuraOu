@@ -80,7 +80,7 @@ class YaneuraOuEngine: public Engine {
     virtual void set_tt_size(size_t mb) override;
 
 	// 置換表の使用率を返す。
-    virtual int get_hashfull(int maxAge) const override;
+    virtual int get_hashfull(int maxAge = 0) const override;
 
     // USI拡張コマンド "qsearch_psv" の実体。
     // .psv(PsvRecord列)の各局面をqsearch PVのleaf nodeで置換して書き出す。
