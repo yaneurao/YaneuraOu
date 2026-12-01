@@ -2405,6 +2405,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && cappedDefense.nodes <= 5000
                     && cappedGlobal.status == ExperimentalStatus::NodeLimit && cappedGlobal.nodes <= 2
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        auto totalDefenseConfig = defenseThreeConfig;
+        totalDefenseConfig.defense_three_ply_total_limit = 1;
+        const auto totalDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, totalDefenseConfig);
+        const auto totalGlobal = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, totalDefenseConfig);
+        tester.test("GPS defense total short-search limit continues search",
+                    totalDefense.defense_three_ply_total_capped > 0
+                    && totalDefense.status == ExperimentalStatus::Complete
+                    && totalDefense.record.proof_disproof.is_checkmate_success()
+                    && totalDefense.line.status == ProofLineStatus::Complete && totalDefense.nodes <= 5000
+                    && totalGlobal.status == ExperimentalStatus::NodeLimit && totalGlobal.nodes <= 2
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         auto treeDefenseConfig = defenseThreeConfig;
         treeDefenseConfig.defense_three_ply_node_limit = 64;
         const auto treeDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, treeDefenseConfig);

@@ -76,6 +76,7 @@ struct ShortSearchConfig {
     std::uint64_t grandparent_oracle_node_limit = 0; // 0は無効。
     bool defense_three_ply = false; // defense_childrenと併用。深さが足りない場合は1手探索。
     std::uint64_t defense_three_ply_node_limit = 0; // 応手ごとの上限。0は全体の残りを使う。
+    std::uint64_t defense_three_ply_total_limit = 0; // 一つの受方局面での短手数探索の合計。0は無制限。
 };
 
 struct ExperimentalResult {
@@ -96,6 +97,7 @@ struct ExperimentalResult {
     std::uint64_t defense_three_ply_calls = 0;
     std::uint64_t defense_three_ply_proven = 0;
     std::uint64_t defense_three_ply_capped = 0;
+    std::uint64_t defense_three_ply_total_capped = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -139,6 +141,7 @@ class ExperimentalSolver {
         defense_three_ply_calls_ = 0;
         defense_three_ply_proven_ = 0;
         defense_three_ply_capped_ = 0;
+        defense_three_ply_total_capped_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -214,6 +217,7 @@ class ExperimentalSolver {
         output.defense_three_ply_calls = defense_three_ply_calls_;
         output.defense_three_ply_proven = defense_three_ply_proven_;
         output.defense_three_ply_capped = defense_three_ply_capped_;
+        output.defense_three_ply_total_capped = defense_three_ply_total_capped_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -701,6 +705,8 @@ class ExperimentalSolver {
         // OSLのCHECKMATE_D2を参考に、応手の先で短手数の詰みを調べる。
         if (short_search_.defense_children && depth + 2 <= depth_limit_)
         {
+            const bool three_ply = short_search_.defense_three_ply && depth_limit_ - depth >= 4;
+            std::uint64_t short_nodes_here = 0;
             for (std::size_t i = 0; i < node.children.size(); ++i)
             {
                 auto& child = node.children[i];
@@ -711,10 +717,15 @@ class ExperimentalSolver {
                     return {ExperimentalStatus::Stopped, node.record};
                 if (nodes_ >= limit_)
                     return {ExperimentalStatus::NodeLimit, node.record};
+                if (three_ply && short_search_.defense_three_ply_total_limit
+                    && short_nodes_here >= short_search_.defense_three_ply_total_limit)
+                {
+                    ++defense_three_ply_total_capped_;
+                    break; // 残る応手は通常のdf-pnで処理する。
+                }
                 add_nodes(1); // 応手を進めた攻方局面。
                 ++short_search_nodes_;
                 pos.do_move(child.move);
-                const bool three_ply = short_search_.defense_three_ply && depth_limit_ - depth >= 4;
                 if (three_ply && paths.may_repeat(pos.board_key(), pos.hand_of(BLACK)))
                 {
                     pos.undo_move(child.move);
@@ -722,9 +733,11 @@ class ExperimentalSolver {
                 }
                 if (three_ply)
                     ++defense_three_ply_calls_;
-                const auto allowance = three_ply && short_search_.defense_three_ply_node_limit
-                                     ? std::min(limit_ - nodes_, short_search_.defense_three_ply_node_limit)
-                                     : limit_ - nodes_;
+                auto allowance = limit_ - nodes_;
+                if (three_ply && short_search_.defense_three_ply_node_limit)
+                    allowance = std::min(allowance, short_search_.defense_three_ply_node_limit);
+                if (three_ply && short_search_.defense_three_ply_total_limit)
+                    allowance = std::min(allowance, short_search_.defense_three_ply_total_limit - short_nodes_here);
                 auto short_result = three_ply
                                   ? find_three_ply_mate(pos, allowance, stop_, {progress_nodes_, nodes_}, &paths)
                                   : short_search_.defense_quick_only
@@ -732,6 +745,8 @@ class ExperimentalSolver {
                                     : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
                 add_nodes(short_result.nodes);
                 short_search_nodes_ += short_result.nodes;
+                if (three_ply)
+                    short_nodes_here += short_result.nodes;
                 bool stored = true;
                 if (short_result.status == ShortMateStatus::Found)
                 {
@@ -867,6 +882,7 @@ class ExperimentalSolver {
     std::uint64_t defense_three_ply_calls_ = 0;
     std::uint64_t defense_three_ply_proven_ = 0;
     std::uint64_t defense_three_ply_capped_ = 0;
+    std::uint64_t defense_three_ply_total_capped_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
     std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
     PathCollectionConfig collection_;
