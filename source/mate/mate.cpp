@@ -321,7 +321,7 @@ MateHashEntry* MateHashTable::first_entry(const HASH_KEY board_key, Color side_t
 
 // 置換表のサイズを変更する。mbSize == 確保するメモリサイズ。MB単位。
 void MateHashTable::resize(size_t mbSize) {
-    size_t size = mbSize * 1024 * 1024 / 16;
+    size_t size = mbSize * 1024 * 1024 / sizeof(MateHashEntry);
 
     if (entryCount != size)
     {

@@ -116,10 +116,10 @@ namespace Mate {
 		// →　直接entry操作するので要らないや。
 
 	private:
-		u16 move16;
-		u8  move8;
 		// その時の手番側の手駒(手駒の優越判定に用いる)
 		u32 hand;
+		u16 move16;
+		u8  move8;
 
 		// このentryのlock用
 		// cluster->entries[0].mutexがlockされてたら、entries[1]側もlockされていると解釈する。
@@ -127,6 +127,7 @@ namespace Mate {
 
 		// 以上、16byte
 	};
+	static_assert(sizeof(MateHashEntry) == 16, "MateHashEntry must fit in 16 bytes");
 
 	// 詰み探索で用いる置換表本体
 	//
