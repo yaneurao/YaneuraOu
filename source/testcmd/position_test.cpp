@@ -15,6 +15,7 @@
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/escape_moves.h"
+#include "../mate/gps_dfpn/terminal.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -595,11 +596,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                  make_move_drop(GOLD, SQ_58, BLACK)) != gpsEscape.moves.end());
         pos_init("4k4/9/9/9/4r4/9/6b2/9/4K4 b G 1");
         gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS double check is unblockable", Mate::GpsDfpn::unblockable_check(pos));
         tester.test("GPS double check permits only king moves", gpsEscape.in_check
                     && !gpsEscape.moves.empty()
                     && std::all_of(gpsEscape.moves.begin(), gpsEscape.moves.end(), [&](Move move) {
                            return !move.is_drop() && type_of(pos.moved_piece(move)) == KING;
                        }));
+        pos_init("4k4/9/9/9/9/9/5n3/9/4K4 b - 1");
+        tester.test("GPS knight check is unblockable", Mate::GpsDfpn::unblockable_check(pos));
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         gpsEscape = generate_escape_moves(pos);
         tester.test("GPS non-check position is distinct from no escape",
@@ -607,6 +611,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/4P4/3LGL3/9/9/9/9/9/4K4 w - 1");
         gpsEscape = generate_escape_moves(pos);
         tester.test("GPS no escape retains in-check status", gpsEscape.in_check && gpsEscape.moves.empty());
+        using namespace Mate::GpsDfpn;
+        Record adjacent(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        tester.test("GPS adjacent mate needs no monopolized proof pieces",
+                    unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, adjacent)
+                    && adjacent.proof_disproof == ProofDisproof::no_escape()
+                    && adjacent.proof_pieces() == HAND_ZERO);
+        pos_init("3lkl3/3p1p3/9/9/4R4/9/9/9/4K4 w G 1");
+        gpsEscape = generate_escape_moves(pos);
+        Record distant(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        tester.test("GPS distant mate records monopolized proof pieces",
+                    !unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, distant)
+                    && distant.proof_pieces() == pos.hand_of(BLACK));
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b g 1");
+        Record noCheck(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        auto gpsChecks = generate_check_moves(pos);
+        tester.test("GPS no-check leaf records defender pieces",
+                    set_attack_leaf(pos, gpsChecks, noCheck)
+                    && noCheck.proof_disproof == ProofDisproof::no_checkmate()
+                    && noCheck.disproof_pieces() == pos.hand_of(WHITE));
+        Record notMated(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        tester.test("GPS non-check position is not a defense leaf",
+                    !set_defense_leaf(pos, generate_escape_moves(pos), notMated));
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
+        Record attackHasMoves(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        tester.test("GPS attack with checks is not a leaf",
+                    !set_attack_leaf(pos, generate_check_moves(pos), attackHasMoves));
 #endif
     }
 
