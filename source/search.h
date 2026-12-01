@@ -664,162 +664,250 @@ struct UpdateContext {
 // 自作エンジンのWorkerにはextra/generic_worker.hを使用できる。
 // 例はengine/user-engine/user-search.cppを参照。
 
-#if STOCKFISH
+#if defined(YANEURAOU_ENGINE)
+// やねうら王の探索Worker
+// 💡 Stockfishと同じく通常探索用のWorkerをここに定義する。
+// Search::Worker is the class that does the actual search.
+// It is instantiated once per thread, and it is responsible for keeping track
+// of the search history, and storing data required for the search.
+// Search::Workerは実際の探索を担当するクラスで、スレッドごとに1つ生成される。
+// 探索履歴と探索に必要なデータを保持する。
+// やねうら王では、この役割をWorkerが担う。
 class Worker {
+#if !STOCKFISH
+   private:
+    LimitsType limits;
+    RelaxedAtomic<u64> nodes;
+
    public:
+    Position rootPos;
+    RootMoves rootMoves;
 
-    Worker(
-      SharedState&, std::unique_ptr<SearchManager>, usize, usize, usize, NumaReplicatedAccessToken);
+   private:
+    usize threadIdx, numaThreadIdx, numaTotal;
+    NumaReplicatedAccessToken numaAccessToken;
+    const OptionsMap& options;
+    ThreadPool& threads;
+    TranspositionTable& tt;
+#endif // !STOCKFISH
 
+   public:
+    bool is_mainthread() const { return threadIdx == 0; }
+   public:
+    // 共有状態とスレッド識別情報を受け取る。
+    Worker(SharedState& sharedState, std::unique_ptr<SearchManager> sm,
+           usize threadId, usize numaThreadId, usize numaTotalThreads,
+           NumaReplicatedAccessToken token);
 
     // Reset histories, usually before a new game.
-    // 通常、新しい対局の前に履歴をリセットする。
-
-	// 📌 やねうら王では、このWorkerの初期化は通常探索側のWorkerに書く。
-	// スレッドプールの生成・再作成後などに、ThreadPool::clear()から各Workerのスレッド上で呼ぶ。
-	// isready等からの呼び出しはEngine側の初期化経路による。reductionsの初期化とは別の処理。
+    // 通常は新しい対局の前に、履歴をリセットする。
     void clear();
 
-	// Called when the program receives the UCI 'go' command.
+    // Called when the program receives the UCI 'go' command.
     // It searches from the root position and outputs the "bestmove".
-    // プログラムが UCI の 'go' コマンドを受け取ったときに呼び出される。
-    // ルート局面から探索を行い、"bestmove" を出力する。
-
-	// 📌 やねうら王では、探索の処理を通常探索側のWorkerで実装する。
-	// 📝 このメソッドはmain threadから呼び出される。
-	//    そのあと、sub threadの探索を開始するには、このメソッドのなかから
-	//    threads.start_searching()を呼び出す。
-	//    そうすると、sub threadから、このstart_searching()が呼び出される。
-	//    並列探索の具体例としては、Worker::start_searching()を見ること。
+    // goコマンドを受信したときに呼び出され、ルート局面から探索してbestmoveを出力する。
+    // やねうら王ではUSIのgoを扱う。補助スレッドでは探索のみを行う。
     void start_searching();
 
-	// ThreadPool::start_thinking()が、各Workerのスレッド上で探索開始前に呼び出す。
-	// 全Workerの準備完了を待ってから探索を開始し、USIコマンドの受付へ戻る。
-	// ponderや時間管理の初期化をここで済ませることで、先に受信したponderhitの状態を上書きしない。
-
-	// メインスレッドであるならtrueを返す。
-	bool is_mainthread() const { return threadIdx == 0; }
-
-	// 評価関数パラメーターが各Numaにコピーされるようにする。
+    // 評価関数のパラメーターが各NUMAにコピーされているようにする。
     void ensure_network_replicated();
 
-	// 📝 やねうら王では、以下は通常探索側のWorkerで実装する。
-    // Public because they need to be updatable by the stats
-    // 統計更新処理から更新できるように、publicにする。
+#if !STOCKFISH
+    // qsearch<PV>()をTT hitなし扱いで行い、この呼び出し中に得られたPVを返す。
+    // 返されたPVを進めた局面が、qsearchで到達したleaf nodeになる。
+    Value qsearch_pv(Position& pos, PVMoves& pv);
+#endif // !STOCKFISH
+
+    // 📌 Stockfishのsearch.hで定義されているWorkerが持っているメンバ変数 📌
+
+	// Public because they need to be updatable by the stats
+    // stats によって更新可能である必要があるため、public
+
+    // 指し手の並べ替えに使うWorkerごとの履歴。continuation historyは下記の共有テーブルを参照する。
     ButterflyHistory mainHistory;
     LowPlyHistory    lowPlyHistory;
 
-    CapturePieceToHistory           captureHistory;
+    CapturePieceToHistory captureHistory;
+
     CorrectionHistory<Continuation> continuationCorrectionHistory;
 
     TTMoveHistory    ttMoveHistory;
     SharedHistories& sharedHistory;
+    // 添字は[inCheck][capture_stage]。実体はNUMAノード内で共有する。
     ContinuationHistory (&continuationHistory)[2][2];
+#if !STOCKFISH
+    const std::array<int, MAX_MOVES>& reductions;
+#endif // !STOCKFISH
 
    private:
-
-	// 📝 やねうら王では、通常探索側のWorkerで実装する。
-	// ⚠ do_move～undo_null_moveは、通常探索側のWorkerで定義する。
-	//     これを仮想関数にしてしまうと、呼び出しのoverheadが気になる。
-
+    // 反復深化
+    // 💡 並列探索のentry point。
+    //     start_searching()から呼び出される。
     bool iterative_deepening();
+
+    // 📌 do_move～undo_move
+    // 📝 do_move()は、Worker::nodesをインクリメントする。
+    //     do_null_move()は、nodesはインクリメントしない。
+    // 💡 givesCheckはこの指し手moveで王手になるか。
+    //     givesCheckとcapture_stage()の結果を呼び出し元から渡し、再計算を避ける。
 
     void
     do_move(Position& pos, const Move move, const bool givesCheck, const bool capture, Stack& ss);
     void do_null_move(Position& pos, Stack* const ss);
-    void undo_move(Position& pos, const Move move);
+
+	void undo_move(Position& pos, const Move move);
     void undo_null_move(Position& pos);
 
+	// 探索本体
     // This is the main search function, for both PV and non-PV nodes
-    // PVノードと非PVノードの両方で使うメインの探索関数。
+    // これは PV ノードおよび非 PV ノードの両方に対応するメインの探索関数
+    // 💡 最初、iterative_deepening()のなかから呼び出される。
     template<NodeType nodeType>
-    Value
-    search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode);
+#if STOCKFISH
+    Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode);
+#else
+    SYSV_ABI Value search(Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode);
+#endif
 
+    // 静止探索
     // Quiescence search function, which is called by the main search
-    // メイン探索から呼び出される静止探索関数。
+    // メイン探索から呼ばれる静止探索関数
+    // 💡 search()から、残りdepthが小さくなった時に呼び出される。
+#if STOCKFISH
     template<NodeType nodeType>
+#else
+    // PSV変換用のTT読取無効化。通常探索は既定のtrueを使う。
+    template<NodeType nodeType, bool ReadTT = true>
+#endif
     Value qsearch(Position& pos, Stack* ss, Value alpha, Value beta);
 
+	// LMRのreductionの値を計算する。
+    // ⚠ この関数は、Stockfish 17(2024.11)で、1024倍して返すことになった。
+    //   i     : improving , 評価値が2手前から上がっているかのフラグ。
+    //                       上がっていないなら悪化していく局面なので深く読んでも仕方ないからreduction量を心もち増やす。
+    //   d     : depth
+    //   mn    : move_count
+    //   dは探索深さ、mnは指し手番号。
     int reduction(bool i, Depth d, int mn) const;
 
-    // Pointer to the search manager, only allowed to be called by the main thread
-    // 探索マネージャーへのポインターを返す。メインスレッドからのみ呼び出せる。
+	// Pointer to the search manager, only allowed to be called by the main thread
+    // 検索マネージャへのポインタ。メインスレッドからのみ呼び出すことが許可されています。
+
     SearchManager* main_manager() const {
         assert(threadIdx == 0);
         assert(manager.get() != nullptr);
         return manager.get();
     }
 
+	// 時間経過。
+	// 💡 やねうら王では、SearchManagerがTimeManagement tmを持っていて、
+	//     このclassがelapsed()を持っているのでそちらを用いる。
+#if STOCKFISH
     TimePoint elapsed() const;
+#endif
 
-    // Evaluate the current position of the game tree, from the point of view of
-    // the side to move.
-    // 手番側から見た、現在の探索木上の局面を評価する。
-    Value evaluate(const Position&);
+	// 評価関数
+    Value evaluate(const Position& pos);
 
-    // 今回の"go"コマンドで渡された思考条件
-	LimitsType limits;
+    // MultiPVの時の現在探索中のPVのindexと、PVの末尾
+    usize pvIdx, pvLast;
 
-    usize              pvIdx, pvLast;
+    // nodes           : やねうら王ではクラス冒頭のWorkerごとのカウンター。
+    // tbHits          : tablebaseにhitした回数。将棋では使わない。
+    // bestMoveChanges : bestMoveが反復深化のなかで変化した回数
+#if STOCKFISH
     RelaxedAtomic<u64> nodes, tbHits, bestMoveChanges;
+#else
+    RelaxedAtomic<u64> bestMoveChanges;
+#endif
 
-	// 📝 やねうら王では通常探索側のWorkerで保持する。
+    // selDepth : 選択探索の深さ。
+    // 💡depthとPV lineに対するUSI infoで出力するselDepth。
     int selDepth, nmpMinPly;
 
-	// 🤔 外部からrootMovesにアクセスしたいことがあるので、やねうら王では
-    //     このへんはpublicにしておく。
-
+#if STOCKFISH
 	// 探索開始局面
-    Position rootPos;
+	// 📝 やねうら王でも、これらはWorker自身が上で保持している。
+    Position  rootPos;
 
-    // Rootの指し手
     RootMoves rootMoves;
+#endif
 
+    // 現在探索中、または最後に開始した反復深化の深さ。
+    Depth rootDepth;
+    // 詰みを探すために一部の枝刈りを緩めるモード。
+    bool seekMate = false;
 
-    Depth     rootDepth;
-    bool      seekMate = false;
-
+    // 現在のMultiPV候補について、前回の反復深化で得たPV。
+    // 次の反復深化でこのPV lineを辿っている間は、IIRとquiet shallow pruningを抑制する。
     PVMoves lastIterationIdxPV;
 
-	// スレッドとNUMAノードの識別情報。
-	// threadIdx       : threadのindex。0からの連番。0がmain thread
-	// numaThreadIdx   : 同じNUMAノード内でのthreadのindex。
-	// numaTotal       : NUMA内のThreadの合計個数。
-	// numaAccessToken : このWorker threadに対応するNumaのtoken
-    usize                    threadIdx, numaThreadIdx, numaTotal;
+#if STOCKFISH
+	// 📓 やねうら王でも、これらはWorker自身が上で保持している。
+	// threadIdx     : threadのindex(0からの連番), 0がmain thread
+	// numaThreadIdx : NUMA内のthread index。
+	// numaTotal     : NUMA内のtotal thread数。numaTotalThreads。
+	// 📑この3つはコンストラクタで渡されたもの
+
+	usize                     threadIdx, numaThreadIdx, numaTotal;
     NumaReplicatedAccessToken numaAccessToken;
+#endif
 
-    // The main thread has a SearchManager, the others have a nullptr
-    // メインスレッドだけがSearchManagerを持ち、他はnullptr。
-    std::unique_ptr<SearchManager> manager;
 
+#if STOCKFISH
+	// やねうら王では、これらはWorker自身が上で保持している。
+
+    // 📝 tablebaseは将棋では使わない。
     Tablebases::Config tbConfig;
 
-	// エンジンOption管理
-    // 💡 コンストラクタで渡されたもの
-    const OptionsMap& options;
+    const OptionsMap&                                        options;
+    ThreadPool&                                              threads;
+    TranspositionTable&                                      tt;
 
-    // thread管理
-    // 💡 コンストラクタで渡されたもの
-	ThreadPool& threads;
+#endif
 
-	// 置換表
-    TranspositionTable& tt;
+    // The main thread has a SearchManager, the others have a nullptr
+    // メインスレッドはSearchManagerを持ち、他のスレッドはnullptrを持つ。
+    std::unique_ptr<SearchManager> manager;
 
-    // network参照・accumulatorStack・refreshTableは通常探索側のWorkerが保持する。
-    // 評価関数ごとの実装はnnue/network.h・nnue/nnue_accumulator.hで選択する。
-	const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
+#if !STOCKFISH
+	// start_searching()より前にUI threadから呼び出される。
+    // 📝 より詳しい説明は、Worker::pre_start_searching()のコメントを読むこと。
+    void pre_start_searching();
+#endif // !STOCKFISH
+
+#if STOCKFISH
+    // NNUE評価関数のパラメーターをNUMAノードごとに複製する。
+    const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
+#else
+    const Eval::NetworkStorage& network;
+    using Dirties = Eval::NNUE::Dirties;
+#endif
 
     // Used by NNUE
-    // NNUEで使用する。
+    // NNUEで使用する。旧評価関数では共通ヘッダーが対応する実装を選ぶ。
+    // accumulatorStackは評価用の累積値、refreshTableはFinnyキャッシュを保持する。
     Eval::NNUE::AccumulatorStack  accumulatorStack;
     Eval::NNUE::AccumulatorCaches refreshTable;
 
-	friend class YaneuraOu::ThreadPool;
-    friend class SearchManager;
+#if STOCKFISH
+    friend class Stockfish::ThreadPool;
+#else
+    // 🌈 以下、やねうら王独自追加 🌈
+
+    // このエンジンのWorkerが共有する定跡。
+    Book::BookMoveSelector& book;
+    // 追加の探索オプションはマネージャーを経由せず共有する。
+    SearchOptions& searchOptions;
+#endif
+
+	friend class SearchManager;
+#if !STOCKFISH
+    friend class YaneuraOu::ThreadPool;
+#endif // !STOCKFISH
 };
-#endif // STOCKFISH
+
+#endif // defined(YANEURAOU_ENGINE)
 
 #if STOCKFISH
 // ContinuationHistoryに対するbonusの係数
