@@ -15,6 +15,7 @@
 #include "../../search.h"
 #include "../../mate/mate.h"
 #include "../../engine.h"
+#include "../../extra/generic_numa.h"
 
 namespace dlshogi {
 

@@ -9,6 +9,7 @@
 #include "../../position.h"
 #include "../../usi.h"
 #include "../../misc.h"
+#include "../../extra/generic_numa.h"
 #include "../../extra/tools.h"
 
 #include "dlshogi_searcher.h"

@@ -10,7 +10,7 @@
 #include "../../book/book.h"
 #include "../../usioption.h"
 #include "../../numa.h"
-#include "../../extra/generic_numa.h"
+#include "../../extra/generic_thread.h"
 #include "../../extra/generic_worker.h"
 
 #include "dlshogi_types.h"
