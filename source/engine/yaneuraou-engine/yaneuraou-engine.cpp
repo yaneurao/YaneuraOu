@@ -322,13 +322,34 @@ void Engine::trace_eval() const {
 }
 */
 void YaneuraOuEngine::trace_eval() const {
+    if (threads.empty())
+    {
+        sync_cout << "info string eval requires isready" << sync_endl;
+        return;
+    }
+
+    // NNUE/SFNNには両玉の位置を前提とする特徴量がある。
+    if (pos.square<KING>(BLACK) == SQ_NB || pos.square<KING>(WHITE) == SQ_NB)
+    {
+        sync_cout << "Final evaluation: none (both kings required)" << sync_endl;
+        return;
+    }
+
     Position p;
     p.set(pos.sfen());
 
     verify_network();
 
-    //sync_cout << "\n" << Eval::trace(p, *network) << sync_endl;
-	// TODO あとで
+    // 王手されている局面の静的評価は探索では使わない。
+    if (p.checkers())
+    {
+        sync_cout << "Final evaluation: none (in check)" << sync_endl;
+        return;
+    }
+
+    const Value value = Eval::evaluate(*network, p);
+    sync_cout << "Final evaluation: " << USIEngine::to_cp(value)
+              << " cp (side to move), " << value << " (internal units)" << sync_endl;
 }
 
 // 現在の局面の評価値を出力する。
