@@ -2296,6 +2296,10 @@ void Search::Worker::do_move(
 #endif
 #endif
 
+#if STOCKFISH
+    ss.captureToAttacked = capture && bool(pos.threats_by(ALL_PIECES) & to);
+#endif
+
     // RelaxedAtomic increments use a relaxed load/store pair, avoiding locking instructions.
     // RelaxedAtomicの加算はrelaxedなload/storeで行い、ロック命令を避ける。
     ++nodes;
@@ -2320,6 +2324,9 @@ void Search::Worker::do_null_move(Position& pos, Stack* const ss) {
     pos.do_null_move();
 #else
     pos.do_null_move(tt);
+#endif
+#if STOCKFISH
+    ss->captureToAttacked             = false;
 #endif
     ss->currentMove                   = Move::null();
     // null moveなので、王手中でも駒取りでもない履歴の番兵を使う。
@@ -3727,8 +3734,15 @@ moves_loop:  // When in check, search starts here
 
             if (capture || givesCheck)
             {
+#if STOCKFISH
+                const bool  toAttacked    = bool(pos.threats_by(ALL_PIECES) & move.to_sq());
+                const Piece capturedPiece = pos.piece_on(move.to_sq());
+                const int   captHist =
+                  captureHistory[movedPiece][move.to_sq()][toAttacked][type_of(capturedPiece)];
+#else
                 Piece capturedPiece = pos.piece_on(move.to_sq());
                 int   captHist = captureHistory[movedPiece][move.to_sq()][type_of(capturedPiece)];
+#endif
 
                 // Futility pruning for captures
                 // 駒を取る指し手に対するfutility枝刈り
@@ -4043,11 +4057,20 @@ moves_loop:  // When in check, search starts here
         else if (move == ttData.move)
             r -= 1909;
 
+#if STOCKFISH
+        if (capture)
+            ss->statScore = (973 * int(PieceValue[pos.captured_piece()])
+                             + 124
+                                 * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked]
+                                                 [type_of(pos.captured_piece())])
+                          / 128;
+#else
         if (capture)
             ss->statScore =
               (973 * int(PieceValue[pos.captured_piece()])
                + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
               / 128;
+#endif
         else
             ss->statScore =
               (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
@@ -4511,7 +4534,13 @@ moves_loop:  // When in check, search starts here
         assert(priorCapture);
         Piece capturedPiece = pos.captured_piece();
         assert(capturedPiece != NO_PIECE);
+#if STOCKFISH
+        captureHistory[pos.piece_on(prevSq)][prevSq][(ss - 1)->captureToAttacked]
+                      [type_of(capturedPiece)]
+          << 847;
+#else
         captureHistory[pos.piece_on(prevSq)][prevSq][type_of(capturedPiece)] << 847;
+#endif
     }
 
     // ⚠ 将棋ではtable probeを使っていないので、maxValueは使わない。
@@ -5497,6 +5526,9 @@ void update_all_stats(const Position& pos,
 
     CapturePieceToHistory& captureHistory = workerThread.captureHistory;
     Piece                  movedPiece     = pos.moved_piece(bestMove);
+#if STOCKFISH
+    const Bitboard         threats        = pos.threats_by(ALL_PIECES);
+#endif
     PieceType              capturedPiece;
 
     int bonus =
@@ -5534,7 +5566,13 @@ void update_all_stats(const Position& pos,
         // 最善手が捕獲する指し手だった場合、その統計を増加させる
 
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
+#if STOCKFISH
+        captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())]
+                      [capturedPiece]
+          << bonus * 1423 / 1024;
+#else
         captureHistory[movedPiece][bestMove.to_sq()][capturedPiece] << bonus * 1423 / 1024;
+#endif
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
@@ -5558,7 +5596,12 @@ void update_all_stats(const Position& pos,
 
         movedPiece    = pos.moved_piece(move);
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
+#if STOCKFISH
+        captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece]
+          << -malus * 1380 / 1024;
+#else
         captureHistory[movedPiece][move.to_sq()][capturedPiece] << -malus * 1380 / 1024;
+#endif
     }
 }
 

@@ -177,6 +177,10 @@ struct Stack {
     // Stockfishと同様、このPV line上では一部の浅い枝刈りを抑制する。
     bool followPV;
 
+#if STOCKFISH
+    bool captureToAttacked;
+#endif
+
     // beta以上でカットオフした回数。ただし、非PVノードで2手以上延長した場合は加算しない。
     int cutoffCnt;
 

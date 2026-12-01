@@ -324,8 +324,15 @@ ExtMove* MovePicker::generate_and_score() {
     // 将棋版では歩の脅威だけを使う案を試したが、強くならなかった（2022/04/26）。
 #endif
 
+#if STOCKFISH
+    const MoveList<Type> ml(pos);  // move generation
+
+    [[maybe_unused]] const Bitboard threats =
+      Type == CAPTURES && ml.size() ? pos.threats_by(ALL_PIECES) : 0;
+#else
     MoveList<Type> ml(pos);  // move generation
                             // 指し手を生成する。
+#endif
 
 #if STOCKFISH
     const auto* mainHist = Type != CAPTURES ? &(*mainHistory)[us] : nullptr;
@@ -377,8 +384,8 @@ ExtMove* MovePicker::generate_and_score() {
 #endif
 
 #if STOCKFISH
-            m.value =
-              (*captureHistory)[pc][to][type_of(capturedPiece)] + 7 * PieceValue[capturedPiece];
+            m.value = (*captureHistory)[pc][to][bool(threats & to)][type_of(capturedPiece)]
+                    + 7 * PieceValue[capturedPiece];
 #else
         {
             // やねうら王ではQ8化する。係数は256倍し、合算後に整数へ戻す。

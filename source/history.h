@@ -195,10 +195,13 @@ using ButterflyHistory = Stats<i16, 7183, COLOR_NB, UINT_16_HISTORY_SIZE>;
 
 using LowPlyHistory = Stats<i16, 7183, LOW_PLY_HISTORY_SIZE, UINT_16_HISTORY_SIZE>;
 
-// CapturePieceToHistory is addressed by a move's [piece][to][captured piece type]
+#if STOCKFISH
+// CapturePieceToHistory is addressed by a move's [piece][to][attacked to][captured piece type]
+using CapturePieceToHistory = Stats<i16, 10692, PIECE_NB, SQUARE_NB, 2, PIECE_TYPE_NB>;
+#else
 // CapturePieceToHistoryは、指し手の [piece][to][captured piece type]で示される。
-
 using CapturePieceToHistory = Stats<i16, 10692, PIECE_NB, SQUARE_NB, PIECE_TYPE_NB>;
+#endif
 
 // PieceToHistory is like ButterflyHistory but is addressed by a move's [piece][to]
 // PieceToHistoryは、ButterflyHistoryに似たものだが、指し手の[piece][to]で示される。
