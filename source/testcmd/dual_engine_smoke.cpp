@@ -8,6 +8,7 @@
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
 #include "../engine/dlshogi-engine/UctSearch.h"
 #include "../engine/yaneuraou-engine/yaneuraou-search.h"
+#include "../engine/yaneuraou-engine/yaneuraou-engine.h"
 #include "../extra/sfen_packer.h"
 #include "../misc.h"
 #include "../position.h"
@@ -24,8 +25,12 @@
 #include <memory>
 #include <sstream>
 #include <thread>
+#include <type_traits>
 
 using namespace YaneuraOu;
+
+static_assert(std::is_same_v<Search::YaneuraOuEngine, YaneuraOuEngine>,
+              "The old engine name must remain compatible.");
 
 namespace {
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
@@ -54,7 +59,7 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 }
 
-bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
+bool test_qsearch_psv(YaneuraOuEngine& engine) {
     const auto prefix = std::filesystem::temp_directory_path()
                       / ("yane-qsearch-smoke-" + std::to_string(
                            std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -102,7 +107,7 @@ bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
 bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& model,
                               bool pvMate) {
     std::atomic<int> alphaResults{0}, fukauraResults{0};
-    auto alpha = std::make_unique<Search::YaneuraOuEngine>();
+    auto alpha = std::make_unique<YaneuraOuEngine>();
     auto fukaura = std::make_unique<dlshogi::FukauraOuEngine>();
     USIEngine alphaUsi, fukauraUsi;
     alphaUsi.set_engine(*alpha);
@@ -140,7 +145,7 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     return continued && alphaResults == 1 && fukauraResults == 1;
 }
 
-bool has_split_binding(const Search::YaneuraOuEngine& engine) {
+bool has_split_binding(const YaneuraOuEngine& engine) {
     const auto counts = engine.get_bound_thread_count_by_numa_node();
     if (counts.size() == 2 && counts[0].first == 1 && counts[1].first == 1)
         return true;
@@ -151,7 +156,7 @@ bool has_split_binding(const Search::YaneuraOuEngine& engine) {
     return false;
 }
 
-bool split_network_matches(const Search::YaneuraOuEngine& engine, usize expectedHash) {
+bool split_network_matches(const YaneuraOuEngine& engine, usize expectedHash) {
     const auto statuses = engine.network.get_status_and_errors();
     if (statuses.size() != 2) {
         std::cerr << "expected two network replicas, got " << statuses.size() << '\n';
@@ -206,7 +211,7 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
-    auto alphaOwner = std::make_unique<Search::YaneuraOuEngine>();
+    auto alphaOwner = std::make_unique<YaneuraOuEngine>();
     auto& alphaBeta = *alphaOwner;
     auto fukauraOwner = std::make_unique<dlshogi::FukauraOuEngine>();
     auto& fukaura = *fukauraOwner;
