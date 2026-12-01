@@ -81,6 +81,11 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
             }
             for (Move candidate : MoveList<LEGAL_ALL>(pos))
             {
+                if (stop && stop->load(std::memory_order_relaxed))
+                {
+                    line.status = ProofLineStatus::Stopped;
+                    break;
+                }
                 pos.do_move(candidate);
                 const auto child = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
                 pos.undo_move(candidate);

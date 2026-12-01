@@ -137,6 +137,8 @@ class ExperimentalSolver {
                     const auto escapes = generate_escape_moves(pos);
                     const bool verified = set_defense_leaf(pos, escapes, child);
                     pos.undo_move(mate);
+                    if (stopped())
+                        return {ExperimentalStatus::Stopped, parent};
                     if (verified && result_after_move(child.proof_disproof, mate).is_checkmate_success())
                     {
                         ++nodes_;
@@ -149,6 +151,8 @@ class ExperimentalSolver {
         }
 #endif // defined(USE_MATE_1PLY)
         auto node = prepare_attack_node(pos, records, paths, path);
+        if (stopped())
+            return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == AttackNodeStatus::Final)
@@ -227,6 +231,8 @@ class ExperimentalSolver {
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
         auto node = prepare_defense_node(pos, records, paths, path);
+        if (stopped())
+            return {ExperimentalStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)
             return loop_result(visit, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
