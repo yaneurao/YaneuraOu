@@ -4,6 +4,7 @@
 #if !STOCKFISH
 
 #include "yaneuraou-engine.h"
+#include "search_tuning.h"
 
 #include <vector>
 
@@ -11,13 +12,6 @@
 #include "../../usi.h"
 
 namespace YaneuraOu {
-
-// 探索パラメーターの生成コードはyaneuraou-search.cppに置く。
-namespace Search {
-void register_tuning_options();
-void apply_tuning_values();
-void initialize_reductions(std::array<int, MAX_MOVES>& reductions);
-}
 
 using namespace Search;
 
