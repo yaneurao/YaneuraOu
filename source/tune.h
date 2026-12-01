@@ -151,8 +151,7 @@ class Tune {
         Entry(const std::string& n, T& v, const SetRange& r) :
             name(n),
             value(v),
-            range(r),
-            initialValue(initial_value(v)) {}
+            range(r) {}
 
 		void operator=(const Entry&) = delete;  // Because 'value' is a reference
 
@@ -172,16 +171,6 @@ class Tune {
 		// パラメーターの範囲
         SetRange    range;
 
-        // 再生成したEngineは、前のEngineが変更した値ではなく登録時の値から始める。
-        const int initialValue;
-
-       private:
-        static int initial_value(T& v) {
-            if constexpr (std::is_same_v<T, int>)
-                return v;
-            else
-                return 0;  // PostUpdateには初期値がない。
-        }
     };
 
     // Our facility to fill the container, each Entry corresponds to a parameter

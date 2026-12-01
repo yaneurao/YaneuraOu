@@ -38,12 +38,9 @@ def main(onnx_root, compiler, policy_book=False):
         declaration_line = next(line for line in text.splitlines() if declaration in line)
         options_line = next(line for line in text.splitlines() if options in line)
         text = text.replace(declaration_line, declaration_line +
-                            "\nint dual_engine_test_tune = 42;"
                             "\nint dual_engine_test_reduction_scale = 2872;"
                             "\nstd::atomic<int> dual_engine_test_reductions{0};", 1)
-        text = text.replace(options_line, options_line + "\n        TUNE(SetRange(1, 100), "
-                            "dual_engine_test_tune, SetDefaultRange);"
-                            "\n        TUNE(SetRange(0, 5526), "
+        text = text.replace(options_line, options_line + "\n        TUNE(SetRange(0, 5526), "
                             "dual_engine_test_reduction_scale, SetDefaultRange);", 1)
         reductions = "void initialize_reductions(std::array<int, MAX_MOVES>& reductions) {"
         if text.count(reductions) != 1:
@@ -66,15 +63,11 @@ def main(onnx_root, compiler, policy_book=False):
         if text.count(namespace) != 1:
             raise RuntimeError("could not locate smoke test namespace")
         text = text.replace(namespace, namespace +
-                            "\nnamespace YaneuraOu { extern int dual_engine_test_tune;"
-                            " extern std::atomic<int> dual_engine_test_reductions; }", 1)
-        text = text.replace(first, first + '\n    set_option(alphaBeta, "dual_engine_test_tune", "73");'
-                            '\n    set_option(alphaBeta, "FV_SCALE", "24");'
-                            '\n    if (dual_engine_test_tune != 73 || Eval::NNUE::FV_SCALE != 24)'
+                            "\nnamespace YaneuraOu { extern std::atomic<int> dual_engine_test_reductions; }", 1)
+        text = text.replace(first, first + '\n    set_option(alphaBeta, "FV_SCALE", "24");'
+                            '\n    if (Eval::NNUE::FV_SCALE != 24)'
                             '\n        return 1;', 1)
-        text = text.replace(second, second + '\n    if (int(alpha->get_options()["dual_engine_test_tune"]) != 42'
-                            '\n        || dual_engine_test_tune != 42'
-                            '\n        || int(alpha->get_options()["FV_SCALE"]) != Eval::NNUE::FV_SCALE)'
+        text = text.replace(second, second + '\n    if (int(alpha->get_options()["FV_SCALE"]) != Eval::NNUE::FV_SCALE)'
                             '\n        return false;', 1)
         resize_marker = "    // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。"
         if text.count(resize_marker) != 1:

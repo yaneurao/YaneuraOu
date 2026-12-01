@@ -95,7 +95,7 @@ string Tune::next(string& names, bool pop) {
 template<>
 void Tune::Entry<int>::init_option() {
 	// OptionMapsにname,value,rangeのオプション項目を追加する。
-    make_option(options, name, initialValue, range);
+    make_option(options, name, value, range);
 }
 
 template<>

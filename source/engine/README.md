@@ -38,7 +38,7 @@ Stockfish の `Engine` に相当する通常探索の宣言は [yaneuraou-engine
 
 通常探索が Worker 間で共有する `SearchOptions` は `../search.h` に定義し、その初期化とオプション登録は `yaneuraou-search.cpp` にあります。Engine が実体を所有し、探索処理は通常探索 Engine のヘッダーに依存せず、Worker に渡された共有状態を使います。
 
-SPSA 生成版の `TUNE` 値と NNUE/SFNN の `FV_SCALE` はプロセス共通です。通常探索 Engine を同時に複数動かして、それぞれ異なる値を設定することはできません。Engine を破棄して作り直した場合は、新しいオプションの初期値を反映します。
+SPSA 生成版の `TUNE` 値と NNUE/SFNN の `FV_SCALE` はプロセス共通です。複数エンジンでの SPSA は行いません。`TUNE` 値は Engine を作り直しても登録時の値には戻らず、新しいオプションには現在の値が使われます。`FV_SCALE` は新しい Engine のオプション初期値に揃えます。
 SPSA の reductions 係数を変更した場合、共有 reductions 表には次の `isready()` または `resize_threads()` で反映されます。`setoption` だけでは表を再構築しません。
 
 Stockfish では `Engine` が局面・オプションと通常探索のリソースをまとめて所有します。やねうら王では、局面・オプション・更新通知・NUMA 設定を共通の `Engine` が所有し、ネットワーク・置換表・通常探索のスレッドプール・共有履歴・定跡を `YaneuraOuEngine` が所有します。これにより、ふかうら王などは共通基盤を使いながら独自の探索リソースを持てます。
