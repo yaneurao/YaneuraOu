@@ -5,6 +5,7 @@
 #include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
+#include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -55,9 +56,9 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
-                     && mode != "board-phases" && mode != "subphases" && mode != "generators"))
+                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases|generators] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases|generators|raw-keys] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -134,7 +135,8 @@ int main(int argc, char* argv[]) {
     }
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
-             && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators")
+             && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
+             && mode != "raw-keys")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -165,6 +167,24 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "raw-keys")
+        {
+            const auto numbers = OslPieceNumbers::from_position(*pos);
+            for (Move move : generate_check_moves(*pos).moves)
+            {
+                const auto raw = numbers ? osl_check_raw_key(*pos, move, *numbers) : std::nullopt;
+                std::cout << USIEngine::move(move) << ':';
+                if (raw)
+                    std::cout << std::get<0>(*raw) << ',' << std::get<1>(*raw) << ',' << std::get<2>(*raw)
+                              << ',' << std::get<3>(*raw) << ',' << std::get<4>(*raw) << ',' << std::get<5>(*raw);
+                else
+                    std::cout << -1;
+                std::cout << ' ';
+            }
+            std::cout << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "generators")
         {
             for (Move move : generate_check_moves(*pos).moves)

@@ -34,7 +34,8 @@ def main(corpus_path, gps, reference, mode="drop-phases"):
             expected_unavailable += sum(phase == "-1" and b[move] != "-1" for move, phase in a.items())
         if any(phase != "-1" and b[move] != phase for move, phase in a.items()):
             failures.append(i + 1)
-        counts.update(move[0] if mode == "drop-phases" else phase for move, phase in a.items() if phase != "-1")
+        counts.update(move[0] if mode == "drop-phases" else phase.split(",", 1)[0]
+                      for move, phase in a.items() if phase != "-1")
     if failures:
         print("mismatching lines:", *failures)
     print(f"positions={len(positions)} classified={sum(counts.values())} excluded={excluded} "
@@ -46,7 +47,7 @@ def main(corpus_path, gps, reference, mode="drop-phases"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--board", "--subphases", "--generators")):
-        raise SystemExit("usage: python gps_osl_drop_phase_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--board|--subphases|--generators]")
-    mode = {"--board": "board-phases", "--subphases": "subphases", "--generators": "generators"}.get(sys.argv[4], "drop-phases") if len(sys.argv) == 5 else "drop-phases"
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--board", "--subphases", "--generators", "--raw-keys")):
+        raise SystemExit("usage: python gps_osl_drop_phase_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--board|--subphases|--generators|--raw-keys]")
+    mode = {"--board": "board-phases", "--subphases": "subphases", "--generators": "generators", "--raw-keys": "raw-keys"}.get(sys.argv[4], "drop-phases") if len(sys.argv) == 5 else "drop-phases"
     main(*sys.argv[1:4], mode=mode)

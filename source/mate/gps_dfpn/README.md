@@ -58,6 +58,14 @@ python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --generators
 ```
 
+`osl_check_raw_key` は生成段階・細分・移動先・駒番号・成りなどから、cshogiのOSL版が生成順の調整に用いる比較キーを作ります。局面と同じ状態に同期した `OslPieceNumbers` と合法な王手を前提とし、判定できない手は未分類とします。根局面での照合では前記942局面の王手7519手中7499手、人工5000局面の15987手すべてについてcshogi版と一致しました。残る20手は攻方が王手中か、根局面の駒番号を割り当てられない場合です。人工局面ではメモリ検査も実行しています。
+
+```sh
+python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --raw-keys
+```
+
+この関数はキーを作るだけで、指し手を並べ替えません。省略された不成手の扱いや、探索履歴に基づくキーの検証も必要なため、探索には接続していません。
+
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 
 比較ツールに `--numbered` を指定すると、cshogi側で各根局面から駒番号を割り当て、探索本体と同様にその番号を使って王手の生成順を調整します。比較不能な局面は `unsupported` の件数に分けます。探索中の着手による番号の変化は再現しません。

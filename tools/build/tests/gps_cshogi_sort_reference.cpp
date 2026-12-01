@@ -28,7 +28,8 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "drop-phases"
                                 && std::string(argv[1]) != "board-phases"
                                 && std::string(argv[1]) != "subphases"
-                                && std::string(argv[1]) != "generators"))
+                                && std::string(argv[1]) != "generators"
+                                && std::string(argv[1]) != "raw-keys"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -83,6 +84,37 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             Position pos(line);
+            if (std::string(argv[1]) == "raw-keys")
+            {
+                const auto numbers = OslPieceNumberState::from_position(pos);
+                for (Move move : generate_check_moves(pos, nullptr))
+                {
+                    std::cout << move.toUSI() << ':';
+                    if (!numbers)
+                    {
+                        std::cout << "-1 ";
+                        continue;
+                    }
+                    const int phase = dfpn_check_move_phase(pos, pos.turn(), move);
+                    const int subphase = dfpn_check_move_subphase(pos, pos.turn(), move, phase);
+                    int origin = move.isDrop() ? 0 : numbers->number_of_move_piece(move);
+                    const bool long_phase = phase == int(DfpnCheckGenerationPhase::RookLong)
+                                         || phase == int(DfpnCheckGenerationPhase::BishopLong);
+                    if (long_phase)
+                        if (const auto square = dfpn_check_long_generator_square(pos, pos.turn(), move, phase))
+                        {
+                            const int number = numbers->number_of_square(*square);
+                            if (number >= 0)
+                                origin = number;
+                        }
+                    const int to = osl_square_index(move.to());
+                    std::cout << phase << ',' << subphase << ',' << (long_phase ? origin : to) << ','
+                              << int(move.isDrop()) << ',' << (long_phase ? to : origin) << ','
+                              << (move.isPromotion() ? 0 : 1) << ' ';
+                }
+                std::cout << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "generators")
             {
                 for (Move move : generate_check_moves(pos, nullptr))

@@ -21,6 +21,7 @@
 #include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
+#include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -696,6 +697,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
         }
         tester.test("GPS OSL checking-drop subphases handle both colors", subphasesOk);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+        const auto rootNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        const auto goldKey = rootNumbers ? Mate::GpsDfpn::osl_check_raw_key(
+          pos, USIEngine::to_move(pos, "5c4b"), *rootNumbers) : std::nullopt;
+        const auto dropKey = rootNumbers ? Mate::GpsDfpn::osl_check_raw_key(
+          pos, USIEngine::to_move(pos, "G*5b"), *rootNumbers) : std::nullopt;
+        pos_init("4k4/9/9/9/9/4G4/4R4/9/4K4 b - 1");
+        const auto openedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        const auto openedKey = openedNumbers ? Mate::GpsDfpn::osl_check_raw_key(
+          pos, USIEngine::to_move(pos, "5f4e"), *openedNumbers) : std::nullopt;
+        tester.test("GPS OSL check raw keys match cshogi reference",
+                    goldKey == Mate::GpsDfpn::OslCheckRawKey{2, 0, 67, 0, 26, 1}
+                    && dropKey == Mate::GpsDfpn::OslCheckRawKey{11, 0, 83, 1, 0, 1}
+                    && openedKey == Mate::GpsDfpn::OslCheckRawKey{9, 0, 38, 0, 70, 1});
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
