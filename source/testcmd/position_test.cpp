@@ -1162,6 +1162,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && experimentalMate.record.proof_disproof.is_checkmate_success()
                     && experimentalMate.record.best_move.is_ok()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        std::atomic<bool> stopRequested{true};
+        const auto stoppedSearch = experimental.search(pos, 10000, 20, 0, &stopRequested);
+        tester.test("GPS experimental solver honors external stop",
+                    stoppedSearch.status == ExperimentalStatus::Stopped && stoppedSearch.nodes == 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        stopRequested.store(false);
+        const auto resumedSearch = experimental.search(pos, 10000, 20, 0, &stopRequested);
+        tester.test("GPS experimental solver can search after stop is cleared",
+                    resumedSearch.status == ExperimentalStatus::Complete
+                    && resumedSearch.record.proof_disproof.is_checkmate_success()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto immediateSearch = experimental.search(pos, 2, 20);
         tester.test("GPS experimental solver verifies immediate mate within two nodes",
                     immediateSearch.status == ExperimentalStatus::Complete
@@ -1238,6 +1249,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedTree.line.moves.empty()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         RecordTable noProofRecords(BLACK);
+        stopRequested.store(true);
+        const auto stoppedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20, &stopRequested);
+        ProofTreeTraversal stoppedTraversal;
+        const auto stoppedTree = stoppedTraversal.run(pos, noProofRecords, multiMate.record, 20, 10000, &stopRequested);
+        tester.test("GPS proof reconstruction honors external stop",
+                    stoppedLine.status == ProofLineStatus::Stopped && stoppedLine.moves.empty()
+                    && stoppedTree.status == ProofLineStatus::Stopped && stoppedTree.moves.empty()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 0);
         const auto missingLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20);
         tester.test("GPS proof line reports incomplete evidence and restores position",

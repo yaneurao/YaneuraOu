@@ -21,7 +21,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported };
+enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped };
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
@@ -35,11 +35,15 @@ struct ExperimentalResult {
 class ExperimentalSolver {
    public:
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
-                              std::uint64_t proof_tree_node_limit = 0) {
+                              std::uint64_t proof_tree_node_limit = 0,
+                              const std::atomic<bool>* stop = nullptr) {
+        stop_ = stop;
         nodes_ = 0;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (stopped())
+            return {ExperimentalStatus::Stopped, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -60,16 +64,18 @@ class ExperimentalSolver {
             if (proof_tree_node_limit)
             {
                 ProofTreeTraversal traversal;
-                output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit);
+                output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop);
             }
             else
-                output.line = reconstruct_proof_line(pos, records, result.record, depth_limit);
+                output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);
         }
         return output;
     }
 
    private:
     struct Result { ExperimentalStatus status; Record record; };
+
+    bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
 
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
         if (proof >= ProofDisproof::PROOF_MAX || disproof >= ProofDisproof::DISPROOF_MAX
@@ -101,6 +107,8 @@ class ExperimentalSolver {
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (stopped())
+            return {ExperimentalStatus::Stopped, empty};
         if (nodes_ >= limit_)
             return {ExperimentalStatus::NodeLimit, empty};
         if (depth > depth_limit_)
@@ -160,6 +168,8 @@ class ExperimentalSolver {
         bool first = true;
         while (true)
         {
+            if (stopped())
+                return {ExperimentalStatus::Stopped, node.record};
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first);
             first = false;
             node.record.dag_moves = it.dag_moves;
@@ -205,6 +215,8 @@ class ExperimentalSolver {
     Result defense(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (stopped())
+            return {ExperimentalStatus::Stopped, empty};
         if (nodes_ >= limit_)
             return {ExperimentalStatus::NodeLimit, empty};
         if (depth > depth_limit_)
@@ -236,6 +248,8 @@ class ExperimentalSolver {
         bool first = true;
         while (true)
         {
+            if (stopped())
+                return {ExperimentalStatus::Stopped, node.record};
             const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
                                                      threshold, average, nodes_, limit_, first);
             first = false;
@@ -281,6 +295,7 @@ class ExperimentalSolver {
         }
     }
 
+    const std::atomic<bool>* stop_ = nullptr;
     std::uint64_t nodes_ = 0, limit_ = 0;
     int depth_limit_ = 0;
 };

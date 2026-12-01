@@ -4,6 +4,7 @@
 #ifndef GPS_DFPN_PROOF_LINE_H_INCLUDED
 #define GPS_DFPN_PROOF_LINE_H_INCLUDED
 
+#include <atomic>
 #include <cstddef>
 #include <vector>
 
@@ -13,7 +14,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit, NodeLimit, Cycle };
+enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit, NodeLimit, Cycle, Stopped };
 struct ProofLine {
     ProofLineStatus status = ProofLineStatus::NotMate;
     std::vector<Move> moves;
@@ -24,7 +25,8 @@ struct ProofLine {
 // 不完全な読み筋として返し、詰みまで到達した場合だけCompleteにする。
 // 呼び出し前後で局面は同じ状態になる。
 inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& records,
-                                        const Record& root, int max_plies) {
+                                        const Record& root, int max_plies,
+                                        const std::atomic<bool>* stop = nullptr) {
     ProofLine line;
     if (!root.proof_disproof.is_checkmate_success())
         return line;
@@ -38,6 +40,11 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
     line.status = ProofLineStatus::MissingProof;
     while (true)
     {
+        if (stop && stop->load(std::memory_order_relaxed))
+        {
+            line.status = ProofLineStatus::Stopped;
+            break;
+        }
         if (pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0)
         {
             line.status = ProofLineStatus::Complete;

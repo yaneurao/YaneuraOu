@@ -22,10 +22,12 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class ProofTreeTraversal {
    public:
     ProofLine run(Position& pos, const RecordTable& records, const Record& root,
-                  int max_plies, std::uint64_t node_limit) {
+                  int max_plies, std::uint64_t node_limit,
+                  const std::atomic<bool>* stop = nullptr) {
         if (!root.proof_disproof.is_checkmate_success())
             return {};
         records_ = &records;
+        stop_ = stop;
         attack_ = pos.side_to_move();
         max_plies_ = max_plies;
         limit_ = node_limit;
@@ -40,6 +42,8 @@ class ProofTreeTraversal {
     struct Visit { HASH_KEY board; Hand black; };
 
     ProofLine walk(Position& pos, const Record& record, int ply) {
+        if (stop_ && stop_->load(std::memory_order_relaxed))
+            return {ProofLineStatus::Stopped, {}};
         if (nodes_ >= limit_)
             return {ProofLineStatus::NodeLimit, {}};
         ++nodes_;
@@ -116,6 +120,7 @@ class ProofTreeTraversal {
     }
 
     const RecordTable* records_ = nullptr;
+    const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;
