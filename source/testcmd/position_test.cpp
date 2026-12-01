@@ -19,6 +19,7 @@
 #include "../mate/gps_dfpn/short_mate.h"
 #include "../mate/gps_dfpn/oracle_verifier.h"
 #include "../mate/gps_dfpn/oracle_adjust.h"
+#include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1252,6 +1253,64 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !extraEscape.record.proof_disproof.is_final()
                     && pos.key() == extraEscapeKey && pos.sfen() == extraEscapeSfen
                     && oracleSource->key() == sourceKey && oracleSource->sfen() == sourceSfen);
+        pos_init("4k4/9/9/9/4r4/9/5g3/3P1P3/3LKL3 b GS 1");
+        const auto blockingSfen = pos.sfen();
+        const auto blockingKey = pos.key();
+        const Move goldBlock = make_move_drop(GOLD, SQ_58, BLACK);
+        const Move silverBlock = make_move_drop(SILVER, SQ_58, BLACK);
+        bool blocksLegal = pos.checkers() && pos.pseudo_legal(goldBlock, true) && pos.legal(goldBlock)
+                        && pos.pseudo_legal(silverBlock, true) && pos.legal(silverBlock);
+        RecordTable blockingTable(WHITE);
+        if (blocksLegal)
+        {
+            pos.do_move(goldBlock);
+            const auto sourceMate = find_one_ply_mate(pos, 10000);
+            blocksLegal &= sourceMate.status == ShortMateStatus::Found;
+            if (sourceMate.status == ShortMateStatus::Found)
+                blocksLegal &= blockingTable.store(pos.board_key(), sourceMate.record);
+            pos.undo_move(goldBlock);
+        }
+        const auto blockProof = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3);
+        const auto blockNodes = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 0, 3,
+                                                        nullptr, {true});
+        const auto blockDepth = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 0,
+                                                        nullptr, {true});
+        const auto blockSame = verify_blocking_oracle(pos, goldBlock, goldBlock, blockingTable, 1000, 3);
+        std::atomic<bool> blockStop{true};
+        const auto blockStopped = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
+                                                          &blockStop, {true});
+        RecordTable missingBlockingTable(WHITE);
+        const auto blockMissing = verify_blocking_oracle(pos, goldBlock, silverBlock, missingBlockingTable, 1000, 3);
+        const auto blockOtherSquare = verify_blocking_oracle(pos, goldBlock,
+                                                              make_move_drop(SILVER, SQ_57, BLACK),
+                                                              blockingTable, 1000, 3);
+        bool blockLineValid = blockProof.status == OracleVerifyStatus::Proven && blockProof.line.size() == 1;
+        if (blocksLegal && blockLineValid)
+        {
+            pos.do_move(silverBlock);
+            const Move reply = blockProof.line[0];
+            blockLineValid = reply.is_ok() && pos.pseudo_legal(reply, true) && pos.legal(reply)
+                          && pos.gives_check(reply);
+            if (blockLineValid)
+            {
+                pos.do_move(reply);
+                blockLineValid = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+                pos.undo_move(reply);
+            }
+            pos.undo_move(silverBlock);
+        }
+        tester.test("GPS blocking oracle verifies another interposition",
+                    blocksLegal && blockProof.status == OracleVerifyStatus::Proven
+                    && blockProof.record.proof_disproof.is_checkmate_success()
+                    && blockProof.record.pieces_type == RecordBase::PiecesType::Proof
+                    && blockLineValid && blockProof.line.size() == 1
+                    && blockMissing.status == OracleVerifyStatus::Incomplete
+                    && blockOtherSquare.status == OracleVerifyStatus::Incomplete
+                    && blockNodes.status == OracleVerifyStatus::NodeLimit
+                    && blockDepth.status == OracleVerifyStatus::DepthLimit
+                    && blockSame.status == OracleVerifyStatus::Incomplete
+                    && blockStopped.status == OracleVerifyStatus::Stopped
+                    && pos.key() == blockingKey && pos.sfen() == blockingSfen);
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
