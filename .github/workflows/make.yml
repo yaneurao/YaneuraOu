@@ -10,11 +10,12 @@ on:
       - "**"
 
 jobs:
-  check-stockfish-conditionals:
+  check-source-invariants:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v3
       - run: python3 tools/build/tests/test_stockfish_conditionals.py
+      - run: python3 tools/build/tests/test_mate_hash_lifecycle.py
 
   build-ubuntu:
     # ubuntu-latest = ubuntu-22.04

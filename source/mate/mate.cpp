@@ -325,7 +325,7 @@ void MateHashTable::resize(size_t mbSize) {
 
     if (entryCount != size)
     {
-        table      = new MateHashEntry[size];
+        table.reset(new MateHashEntry[size]);
         entryCount = size;
 
         //clear();

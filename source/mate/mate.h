@@ -153,12 +153,12 @@ namespace Mate {
 		// 連続対局の時はクリアしなくともいいような気はするが…。
 		template<typename ThreadPoolType>
 		void clear(ThreadPoolType& threads) {
-			Tools::memclear(threads, "MateHash", table, entryCount * sizeof(MateHashEntry));
+			Tools::memclear(threads, "MateHash", table.get(), entryCount * sizeof(MateHashEntry));
 		}
 
 	private:
 		// 置換表の先頭アドレス
-		MateHashEntry* table = nullptr;
+		std::unique_ptr<MateHashEntry[]> table;
 
 		// エントリーの数
 		size_t entryCount = 0;
