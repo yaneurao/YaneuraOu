@@ -114,11 +114,6 @@ namespace dlshogi {
 		//TimePoint GetTimeLimit() const;
 		// →　search_limits.time_limitから取得すればいいか…。
 
-		// 旧setterの宣言。現在は定義・呼び出しともなく、Eval_Coefの設定ハンドラーが
-		// search_options.eval_coefを直接更新する。既定値は285。
-		// value_to_cp()では、この係数を対数オッズへそのまま掛ける。
-		void SetEvalCoef(const int eval_coef);
-
 		// PV lineの詰み探索の設定
 		// threads : スレッド数
 		// nodes   : 1局面で詰探索する最大ノード数。
@@ -231,10 +226,8 @@ namespace dlshogi {
 		//    返し値 : 探索を延長したほうが良さそうならtrue
 		//bool ExtendTime();
 
-		// 全スレッドでの探索開始
-		void StartThreads();
-		// 探索スレッドの終了(main thread以外)
-		void TeminateThreads();
+		// 補助スレッドに探索の停止を通知し、終了を待つ。
+		void stop_and_wait_helpers();
 
 		// UCT探索を行う、GPUに対応するスレッドグループの集合
 		std::unique_ptr<UctSearcherGroup[]> search_groups;

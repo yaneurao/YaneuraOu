@@ -105,7 +105,7 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 }
 
 // 探索スレッドの終了(main thread以外)
-void DlshogiSearcher::TeminateThreads()
+void DlshogiSearcher::stop_and_wait_helpers()
 {
 	// 全スレッドに停止命令を送る。
 	search_limits.interruption = true;
@@ -408,9 +408,6 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
     for (auto& searcher : pv_mate_searchers)
         searcher.Run();
 
-    // 探索スレッドの開始
-    //StartThreads();
-
 	// main以外のthreadを開始する
 	threads.start_searching();
 	// 💡 FukauraOuWorker::start_searching()が呼び出され、FukauraOuWorker::parallel_search()から、
@@ -431,7 +428,7 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
         searcher.Stop();
 
     // 探索スレッドの終了(とすべてのスレッドの終了の待機)
-    TeminateThreads();
+    stop_and_wait_helpers();
 
     // PVの詰み探索スレッド終了待機
     for (auto& searcher : pv_mate_searchers)
