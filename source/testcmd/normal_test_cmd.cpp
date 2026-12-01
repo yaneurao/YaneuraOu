@@ -8,6 +8,7 @@
 
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include "../attacks.h"
 #include "../position.h"
@@ -129,11 +130,20 @@ namespace {
 		std::cout << "test eval_accuracy: " << psv_path << std::endl
 				  << "  records = " << total_records << std::endl;
 
+		// 初期化済みなら、isreadyが局面を初期化する前に履歴ごと保存する。
+		auto savedPosition = std::make_unique<Position>();
+		const auto* threads = engine.get_threads();
+		const bool wasReady = threads && !threads->empty();
+		if (wasReady)
+			savedPosition->copy_from(engine.get_position());
+
 		// USIのisreadyと同じ順序で設定ファイルと評価関数を読み込む。
 		engine.read_option_files();
 		engine.isready();
 
 		auto& pos = engine.get_position();
+		if (!wasReady)
+			savedPosition->copy_from(pos);
 
 
 		uint64_t compared = 0;
@@ -188,6 +198,8 @@ namespace {
 						  << "%)" << std::endl;
 			}
 		}
+		// 検証した最後の局面をEngineに残さない。
+		pos.copy_from(*savedPosition);
 
 		auto elapsed_ms = now() - start_time;
 		double accuracy = (compared > 0)
@@ -197,7 +209,7 @@ namespace {
 		std::cout << "----" << std::endl;
 		std::cout << "test eval_accuracy result:" << std::endl;
 		std::cout << "  decisive   = " << compared
-				  << " (skipped " << skipped << " malformed records)" << std::endl;
+				  << " (skipped " << skipped << " invalid or unevaluable records)" << std::endl;
 		std::cout << "  accuracy   = " << std::fixed << std::setprecision(4)
 				  << (accuracy * 100.0) << "% (" << sign_match << "/" << compared
 				  << " matches; W vs L sign agreement)" << std::endl;
