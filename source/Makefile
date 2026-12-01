@@ -382,6 +382,7 @@ ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_KPPT)
 	SOURCES  +=                                                                \
 		eval/kppt/evaluate_kppt.cpp                                            \
 		engine/yaneuraou-engine/yaneuraou-engine.cpp \
+		engine/yaneuraou-engine/qsearch_psv.cpp \
 		engine/yaneuraou-engine/yaneuraou-search.cpp
 endif
 
@@ -390,12 +391,14 @@ ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_KPP_KKPT)
 		eval/kppt/evaluate_kppt.cpp                                            \
 		eval/kpp_kkpt/evaluate_kpp_kkpt.cpp                                    \
 		engine/yaneuraou-engine/yaneuraou-engine.cpp \
+		engine/yaneuraou-engine/qsearch_psv.cpp \
 		engine/yaneuraou-engine/yaneuraou-search.cpp
 endif
 
 ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_MATERIAL)
 	SOURCES  +=                                                                \
 		engine/yaneuraou-engine/yaneuraou-engine.cpp \
+		engine/yaneuraou-engine/qsearch_psv.cpp \
 		engine/yaneuraou-engine/yaneuraou-search.cpp
 
 	CPPFLAGS += -DMATERIAL_LEVEL=$(MATERIAL_LEVEL)
@@ -527,6 +530,7 @@ ifneq (,$(IS_NNUE_EDITION))
 		nnue/features/half_kpe9.cpp                                \
 		nnue/features/pe9.cpp                                      \
 		engine/yaneuraou-engine/yaneuraou-engine.cpp \
+		engine/yaneuraou-engine/qsearch_psv.cpp \
 		engine/yaneuraou-engine/yaneuraou-search.cpp
 
 	ifneq (,$(findstring em++,$(COMPILER)))

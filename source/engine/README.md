@@ -12,7 +12,7 @@
 
 Stockfish の `Engine` に相当する通常探索の宣言は [yaneuraou-engine/yaneuraou-engine.h](yaneuraou-engine/yaneuraou-engine.h)、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。旧ヘッダー名 `yaneuraou-search.h` でも同じ宣言を使えます。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
 
-通常探索 Engine の生成・オプション登録・`isready()`・探索開始・ponder・スレッド再生成・置換表操作・評価・`qsearch_psv` の実装は `yaneuraou-engine/yaneuraou-engine.cpp` にあります。SPSA が生成する探索パラメーターの宣言・登録と reductions 表の初期化は、調整対象と同じ `yaneuraou-search.cpp` にあります。
+通常探索 Engine の生成・オプション登録・`isready()`・探索開始・ponder・スレッド再生成・置換表操作・評価の実装は `yaneuraou-engine/yaneuraou-engine.cpp` にあります。教師データ処理の `qsearch_psv` は `yaneuraou-engine/qsearch_psv.cpp` に分けています。SPSA が生成する探索パラメーターの宣言・登録と reductions 表の初期化は、調整対象と同じ `yaneuraou-search.cpp` にあります。
 
 通常探索が Worker 間で共有する `SearchOptions` は `../search.h` に定義し、Engine がその実体を所有します。探索処理は通常探索 Engine のヘッダーに依存せず、Worker に渡された共有状態を使います。
 
