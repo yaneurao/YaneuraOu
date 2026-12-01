@@ -1,5 +1,6 @@
 #include "mate/gps_dfpn/proof_disproof.h"
 #include "mate/gps_dfpn/proof_pieces.h"
+#include "mate/gps_dfpn/record.h"
 
 #include <cassert>
 #include <cstdint>
@@ -9,6 +10,8 @@ using YaneuraOu::Mate::GpsDfpn::ProofDisproof;
 using YaneuraOu::Mate::GpsDfpn::backward_pieces;
 using YaneuraOu::Mate::GpsDfpn::max_pieces;
 using YaneuraOu::Mate::GpsDfpn::add_monopolized_pieces;
+using YaneuraOu::Mate::GpsDfpn::Record;
+using YaneuraOu::Mate::GpsDfpn::RecordBase;
 
 int main() {
     const auto unknown = ProofDisproof::unknown();
@@ -73,4 +76,28 @@ int main() {
     assert(add_monopolized_pieces(HAND_ZERO, pieces, other) == max);
     assert(add_monopolized_pieces(HAND_ZERO, pieces, HAND_ZERO) == pieces);
     assert(add_monopolized_pieces(pieces, pieces, HAND_ZERO) == pieces);
+
+    // 局面固有情報を初期化しつつ、証明済みの結果を別の手駒構成に移す。
+    Record source(pieces, HAND_ZERO);
+    assert(source.proof_disproof == unknown && source.min_pdp == ProofDisproof::PROOF_MAX);
+    source.proof_disproof = mate;
+    source.set_proof_pieces(max);
+    source.solved = 7;
+    source.dag_moves = 4;
+    source.node_count = 99;
+    source.last_move = gold;
+    source.last_to = SQ_52;
+    source.need_full_width = source.false_branch = source.dag_terminal = true;
+    Record target(HAND_ZERO, pieces);
+    target.set_from(source);
+    assert(target.stands[WHITE] == pieces && target.stands[BLACK] == HAND_ZERO);
+    assert(target.proof_disproof == mate && target.proof_pieces() == max);
+    assert(target.pieces_type == RecordBase::PiecesType::Proof && target.node_count == 1);
+    assert(target.solved == 0 && target.dag_moves == 0 && target.last_move == Move::none());
+    assert(target.last_to == SQ_NB && !target.need_full_width && !target.false_branch
+           && !target.dag_terminal);
+    Record noMate(HAND_ZERO, pieces);
+    noMate.proof_disproof = nomate;
+    noMate.set_disproof_pieces(max);
+    assert(noMate.disproof_pieces() == max);
 }

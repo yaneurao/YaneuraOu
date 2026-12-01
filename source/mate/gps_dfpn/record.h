@@ -1,0 +1,77 @@
+// Based on OpenShogiLib std/osl/checkmate/dfpnRecord.h.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_RECORD_H_INCLUDED
+#define GPS_DFPN_RECORD_H_INCLUDED
+
+#include <array>
+#include <cassert>
+#include <cstdint>
+
+#include "proof_disproof.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 手駒の優越関係で結果を再利用するため、証明・反証に必要な駒を区別する。
+struct RecordBase {
+    enum class PiecesType : std::uint8_t { Unset, Proof, Disproof };
+
+    ProofDisproof proof_disproof;
+    std::uint64_t solved = 0;
+    std::uint64_t dag_moves = 0;
+    Move best_move = Move::none();
+    Hand pieces = HAND_ZERO;
+    mutable std::uint32_t node_count = 0;
+    std::uint32_t tried_oracle = 0;
+    Move last_move = Move::none();
+    Hand pieces_candidate = HAND_ZERO;
+    std::uint32_t min_pdp = ProofDisproof::PROOF_MAX;
+    std::uint32_t working_threads = 0;
+    Square last_to = SQ_NB;
+    PiecesType pieces_type = PiecesType::Unset;
+    bool need_full_width = false;
+    bool false_branch = false;
+    bool dag_terminal = false;
+};
+
+struct Record : RecordBase {
+    std::array<Hand, COLOR_NB> stands{HAND_ZERO, HAND_ZERO};
+
+    Record() = default;
+    Record(Hand black, Hand white) : stands{black, white} {}
+
+    // 別の手駒構成から結果を引き継ぐ際、局面固有の子・直前手情報は消す。
+    void set_from(const RecordBase& source) {
+        static_cast<RecordBase&>(*this) = source;
+        node_count = 1;
+        solved = 0;
+        dag_moves = 0;
+        last_to = SQ_NB;
+        last_move = Move::none();
+        need_full_width = false_branch = dag_terminal = false;
+    }
+
+    void set_proof_pieces(Hand hand) { set_pieces(hand, PiecesType::Proof); }
+    void set_disproof_pieces(Hand hand) { set_pieces(hand, PiecesType::Disproof); }
+    Hand proof_pieces() const {
+        assert(pieces_type == PiecesType::Proof);
+        return pieces;
+    }
+    Hand disproof_pieces() const {
+        assert(pieces_type == PiecesType::Disproof);
+        return pieces;
+    }
+
+   private:
+    void set_pieces(Hand hand, PiecesType type) {
+        assert(pieces_type == PiecesType::Unset);
+        assert((stands[BLACK] == HAND_ZERO && stands[WHITE] == HAND_ZERO)
+               || hand_is_equal_or_superior(stands[BLACK], hand)
+               || hand_is_equal_or_superior(stands[WHITE], hand));
+        pieces = hand;
+        pieces_type = type;
+    }
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_RECORD_H_INCLUDED
