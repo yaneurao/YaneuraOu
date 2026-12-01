@@ -1,0 +1,66 @@
+// Search boundary for a future GPS df-pn engine integration.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_ENGINE_SEARCH_H_INCLUDED
+#define GPS_DFPN_ENGINE_SEARCH_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+#include "engine_result.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+struct EngineSearchConfig {
+    // エンジンの設定と同じく、0は上限なし。深さは初期局面からの手数。
+    std::uint64_t nodes_limit = 0;
+    int depth_limit = 0;
+    std::uint64_t proof_tree_node_limit = 0;
+    PathCollectionConfig path_collection{};
+    RecordCollectionConfig record_collection{};
+    TableLimits table_limits{};
+    ShortSearchConfig short_search{};
+};
+
+struct EngineSearchResult {
+    ExperimentalResult search;
+    EngineResult result;
+};
+
+// 試験用の接続境界。エンジン・USIにはまだ登録しない。
+// posとsolverは呼び出し終了まで他スレッドから操作しない。
+// stopとprogress_nodesは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
+inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
+                                             EngineSearchConfig config = {},
+                                             const std::atomic<bool>* stop = nullptr,
+                                             std::atomic<std::uint64_t>* progress_nodes = nullptr) {
+    if (progress_nodes)
+        progress_nodes->store(0, std::memory_order_relaxed);
+    if (stop && stop->load(std::memory_order_relaxed))
+        return {{ExperimentalStatus::Stopped, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0},
+                {EngineResultStatus::Stopped, {}}};
+    if (config.depth_limit < 0)
+        return {{ExperimentalStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+
+    int max_depth = MAX_PLY - 1;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    // 試験用探索器は子の下見などのために3手分の余裕を要求する。
+    const auto capacity = pos.remaining_state_capacity();
+    if (capacity < 3)
+        return {{ExperimentalStatus::DepthLimit, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+    max_depth = std::min(max_depth, static_cast<int>(capacity - 3));
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    const int depth = config.depth_limit ? std::min(config.depth_limit, max_depth) : max_depth;
+    const auto nodes = config.nodes_limit ? config.nodes_limit : std::numeric_limits<std::uint64_t>::max();
+    auto search = solver.search(pos, nodes, depth, config.proof_tree_node_limit, stop,
+                                config.path_collection, config.record_collection,
+                                config.table_limits, config.short_search, progress_nodes);
+    auto result = make_engine_result(pos, search, stop);
+    return {std::move(search), std::move(result)};
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_ENGINE_SEARCH_H_INCLUDED

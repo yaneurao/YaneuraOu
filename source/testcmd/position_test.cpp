@@ -25,6 +25,7 @@
 #include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/grandparent_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
+#include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1660,6 +1661,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && experimentalMate.record.proof_disproof.is_checkmate_success()
                     && experimentalMate.record.best_move.is_ok()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        std::atomic<std::uint64_t> engineProgress{99};
+        const auto engineUnlimited = run_engine_search(pos, experimental, {}, nullptr, &engineProgress);
+        const auto engineLimited = run_engine_search(pos, experimental, {1, 20}, nullptr, &engineProgress);
+        const auto engineLimitedProgress = engineProgress.load(std::memory_order_relaxed);
+        std::atomic<bool> engineStop{true};
+        const auto engineStopped = run_engine_search(pos, experimental, {}, &engineStop, &engineProgress);
+        const auto engineInvalid = run_engine_search(pos, experimental, {0, -1}, nullptr, &engineProgress);
+        tester.test("GPS engine search adapts limits, stop and progress",
+                    engineUnlimited.result.status == EngineResultStatus::Mate
+                    && engineUnlimited.search.nodes == experimentalMate.nodes
+                    && engineLimited.search.status == ExperimentalStatus::NodeLimit
+                    && engineLimited.result.status == EngineResultStatus::Unknown
+                    && engineLimited.search.nodes == 1 && engineLimitedProgress == 1
+                    && engineStopped.search.status == ExperimentalStatus::Stopped
+                    && engineStopped.result.status == EngineResultStatus::Stopped
+                    && engineInvalid.search.status == ExperimentalStatus::Unsupported
+                    && engineInvalid.result.status == EngineResultStatus::Unknown
+                    && engineProgress.load(std::memory_order_relaxed) == 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
         std::atomic<bool> resultStop{true};
         const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
@@ -1728,6 +1748,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     multiMate.status == ExperimentalStatus::Complete
                     && multiMate.record.proof_disproof.is_checkmate_success()
                     && multiMate.record.best_move.is_ok()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto shallowEngine = run_engine_search(pos, experimental, {10000, 1});
+        tester.test("GPS engine search treats depth limit as unknown",
+                    shallowEngine.search.status == ExperimentalStatus::DepthLimit
+                    && shallowEngine.result.status == EngineResultStatus::Unknown
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedPaths = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {1, 0});
         tester.test("GPS solver reports path table limit and restores position",
