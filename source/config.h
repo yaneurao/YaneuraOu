@@ -471,9 +471,9 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	#define ENABLE_QUICK_DRAW
 #endif
 
-// ふかうら王のネイティブビルドは汎用プールを使用する。
+// ふかうら王は汎用プールを使用する。
 // 旧実装との比較にはYANEURAOU_LEGACY_DEEPを指定する。
-#if defined(YANEURAOU_ENGINE_DEEP) && !defined(__EMSCRIPTEN__) && !defined(YANEURAOU_LEGACY_DEEP) && !defined(YANEURAOU_GENERIC_DEEP)
+#if defined(YANEURAOU_ENGINE_DEEP) && !defined(YANEURAOU_LEGACY_DEEP) && !defined(YANEURAOU_GENERIC_DEEP)
 #define YANEURAOU_GENERIC_DEEP
 #endif
 

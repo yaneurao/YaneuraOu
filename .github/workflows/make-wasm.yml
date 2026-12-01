@@ -30,6 +30,7 @@ jobs:
           - user
           - yaneuraou-mate
           - tanuki-mate
+          - deep-mock
 
     steps:
       - name: Checkout own repository
@@ -45,6 +46,8 @@ jobs:
         run: |
           if [ '${{ matrix.edition }}' = 'user' ]; then
             docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 bash -c 'mkdir -p build/wasm/user/lib && cd source && make -j2 tournament COMPILER=em++ TARGET_CPU=WASM YANEURAOU_EDITION=USER_ENGINE TARGET=../build/wasm/user/lib/yaneuraou.user.js EM_EXPORT_NAME=YaneuraOu_User EM_INITIAL_MEMORY_SIZE=134217728'
+          elif [ '${{ matrix.edition }}' = 'deep-mock' ]; then
+            docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 python3 tools/build/tests/build_wasm_deep_mock.py build/wasm/deep-mock/lib/yaneuraou.deep-mock.js
           else
             docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/wasm_build.js ${{ matrix.edition }}
           fi
@@ -63,6 +66,11 @@ jobs:
         if: matrix.edition == 'yaneuraou-mate' || matrix.edition == 'tanuki-mate'
         run: |
           docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_generic_mate_smoke.js build/wasm/${{ matrix.edition }}/lib/yaneuraou.${{ matrix.edition }}.js
+
+      - name: test wasm generic deep engine with mock inference
+        if: matrix.edition == 'deep-mock'
+        run: |
+          docker run --rm -v ${PWD}/main:/src emscripten/emsdk:3.1.43 node tools/build/tests/wasm_generic_deep_smoke.js build/wasm/deep-mock/lib/yaneuraou.deep-mock.js
 
       # - uses: actions/upload-artifact@v4
       #   with:

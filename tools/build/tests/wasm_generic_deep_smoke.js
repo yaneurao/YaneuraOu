@@ -1,0 +1,53 @@
+// Usage: node wasm_generic_deep_smoke.js path/to/deep-mock.js
+// The test-only model returns constant values; this checks thread lifecycle only.
+const fs = require('fs');
+const path = require('path');
+const modulePath = path.resolve(process.argv[2]);
+const createEngine = require(modulePath);
+
+(async () => {
+  const engine = await createEngine({ wasmBinary: fs.readFileSync(modulePath.replace(/\.js$/, '.wasm')) });
+  engine.FS.writeFile('/model.onnx', new Uint8Array([0]));
+  let phase = 0;
+  let ticks = 0;
+  const ticker = setInterval(() => ++ticks, 5);
+  const timeout = setTimeout(() => {
+    console.error('Wasm generic deep engine test timed out, phase ' + phase);
+    process.exit(1);
+  }, 45000);
+  engine.addMessageListener(line => {
+    if (line.startsWith('Error!') || line.startsWith('Error :'))
+      throw new Error(line);
+    if (line === 'usiok' && phase === 0) {
+      phase = 1;
+      for (const option of [
+        'NumaPolicy value none', 'EvalDir value /', 'DNN_Model value model.onnx',
+        'BookFile value no_book', 'UCT_Threads value 2', 'DNN_Batch_Size value 1',
+        'UCT_NodeLimit value 10000', 'PV_Mate_Search_Threads value 0',
+        'LeafDfpnNodesLimit value 0',
+      ]) engine.postMessage('setoption name ' + option);
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 1) {
+      phase = 2;
+      engine.postMessage('position startpos');
+      engine.postMessage('go infinite');
+      setTimeout(() => engine.postMessage('stop'), 100);
+    } else if (line.startsWith('bestmove ') && phase === 2) {
+      phase = 3;
+      engine.postMessage('position startpos moves 7g7f');
+      engine.postMessage('go infinite');
+      setTimeout(() => engine.postMessage('stop'), 100);
+    } else if (line.startsWith('bestmove ') && phase === 3) {
+      if (ticks < 2) throw new Error('event loop did not run');
+      clearTimeout(timeout);
+      clearInterval(ticker);
+      engine.terminate();
+      console.log('Wasm generic deep mock search and stop passed');
+      process.exit(0);
+    }
+  });
+  engine.postMessage('usi');
+})().catch(error => {
+  console.error(error);
+  process.exit(1);
+});
