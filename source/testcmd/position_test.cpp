@@ -1847,6 +1847,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         OracleProofVerifier threeOracleVerifier;
         const auto verifiedThreeOracle = threeOracleVerifier.verify(pos, oracleTree, 1000, 3);
         const auto missingThreeOracle = threeOracleVerifier.verify(pos, incompleteOracleTree, 1000, 3);
+        const auto oracleFallback = threeOracleVerifier.verify(pos, incompleteOracleTree, 1000, 3, nullptr, {true});
+        const auto oracleFallbackExact = threeOracleVerifier.verify(pos, incompleteOracleTree, oracleFallback.nodes,
+                                                                    3, nullptr, {true});
+        const auto oracleFallbackLimited = threeOracleVerifier.verify(pos, incompleteOracleTree,
+                                                                      oracleFallback.nodes ? oracleFallback.nodes - 1 : 0,
+                                                                      3, nullptr, {true});
+        tester.test("GPS oracle verifier proves missing leaves with one-ply fallback",
+                    oracleFallback.status == OracleVerifyStatus::Proven
+                    && oracleFallback.record.proof_disproof.is_checkmate_success()
+                    && oracleFallback.line.size() == 3
+                    && oracleFallbackExact.status == OracleVerifyStatus::Proven
+                    && oracleFallbackExact.nodes == oracleFallback.nodes
+                    && oracleFallbackLimited.status == OracleVerifyStatus::NodeLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         tester.test("GPS oracle verifier checks every defense of a three-ply proof",
                     oracleChildrenStored && verifiedThreeOracle.status == OracleVerifyStatus::Proven
                     && verifiedThreeOracle.record.proof_disproof.is_checkmate_success()
@@ -1883,6 +1897,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto guidedThreeSfen = pos.sfen();
         const auto guidedThreeKey = pos.key();
         const auto guidedThree = threeOracleVerifier.verify_guided(pos, *threeOracleSource, oracleTree, 1000, 3);
+        const auto guidedFallback = threeOracleVerifier.verify_guided(pos, *threeOracleSource,
+                                                                        incompleteOracleTree, 1000, 3,
+                                                                        nullptr, {true});
+        tester.test("GPS guided oracle verifies missing leaves independently",
+                    guidedFallback.status == OracleVerifyStatus::Proven && guidedFallback.line.size() == 3
+                    && pos.key() == guidedThreeKey && pos.sfen() == guidedThreeSfen
+                    && threeOracleSource->key() == threeSourceKey && threeOracleSource->sfen() == fallbackSfen);
         bool guidedThreeValid = guidedThree.status == OracleVerifyStatus::Proven && guidedThree.line.size() == 3;
         const Color guidedAttack = pos.side_to_move();
         std::size_t guidedApplied = 0;

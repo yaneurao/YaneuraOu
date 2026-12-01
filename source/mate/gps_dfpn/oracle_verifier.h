@@ -13,11 +13,15 @@
 #include "node_result.h"
 #include "oracle_adjust.h"
 #include "record_table.h"
+#include "short_mate.h"
 #include "terminal.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class OracleVerifyStatus { Proven, Incomplete, NodeLimit, DepthLimit, Stopped, Unsupported };
+struct OracleVerifierConfig {
+    bool one_ply_fallback = false;
+};
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
     Record record;
@@ -31,24 +35,28 @@ struct OracleVerifyResult {
 class OracleProofVerifier {
    public:
     OracleVerifyResult verify(Position& pos, const RecordTable& records, std::uint64_t node_limit,
-                              int depth_limit, const std::atomic<bool>* stop = nullptr) {
-        return run(pos, nullptr, records, node_limit, depth_limit, stop);
+                              int depth_limit, const std::atomic<bool>* stop = nullptr,
+                              OracleVerifierConfig config = {}) {
+        return run(pos, nullptr, records, node_limit, depth_limit, stop, config);
     }
 
     // oracle_posは証明元、posは検証対象。双方の局面は呼び出し前後で変わらない。
     OracleVerifyResult verify_guided(Position& pos, Position& oracle_pos, const RecordTable& records,
                                      std::uint64_t node_limit, int depth_limit,
-                                     const std::atomic<bool>* stop = nullptr) {
+                                     const std::atomic<bool>* stop = nullptr,
+                                     OracleVerifierConfig config = {}) {
         if (&pos == &oracle_pos)
             return {OracleVerifyStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0};
-        return run(pos, &oracle_pos, records, node_limit, depth_limit, stop);
+        return run(pos, &oracle_pos, records, node_limit, depth_limit, stop, config);
     }
 
    private:
     OracleVerifyResult run(Position& pos, Position* oracle_pos, const RecordTable& records,
-                           std::uint64_t node_limit, int depth_limit, const std::atomic<bool>* stop) {
+                           std::uint64_t node_limit, int depth_limit, const std::atomic<bool>* stop,
+                           OracleVerifierConfig config) {
         records_ = &records;
         oracle_pos_ = oracle_pos;
+        config_ = config;
         attack_ = pos.side_to_move();
         limit_ = node_limit;
         depth_limit_ = depth_limit;
@@ -115,13 +123,13 @@ class OracleProofVerifier {
         const Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
         if (!oracle.proof_disproof.is_checkmate_success() || !check.is_ok()
             || !pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))
-            return {OracleVerifyStatus::Incomplete, result};
+            return try_one_ply(pos, depth);
         if (oracle_pos_)
         {
             const auto source_checks = generate_check_moves(*oracle_pos_);
             if (std::find(source_checks.moves.begin(), source_checks.moves.end(), source_check)
                 == source_checks.moves.end())
-                return {OracleVerifyStatus::Incomplete, result};
+                return try_one_ply(pos, depth);
         }
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
@@ -140,6 +148,27 @@ class OracleProofVerifier {
         set_checkmate_attack(result, attack_, child.record, check, captured);
         child.line.insert(child.line.begin(), check);
         return {OracleVerifyStatus::Proven, result, std::move(child.line)};
+    }
+
+    Result try_one_ply(Position& pos, int depth) {
+        Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (!config_.one_ply_fallback)
+            return {OracleVerifyStatus::Incomplete, empty};
+        if (!can_move(pos, depth))
+            return {OracleVerifyStatus::DepthLimit, empty};
+        const auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+        nodes_ += proof.nodes;
+        if (proof.status == ShortMateStatus::Found)
+            return {OracleVerifyStatus::Proven, proof.record, {proof.record.best_move}};
+        if (proof.status == ShortMateStatus::NodeLimit)
+            return {OracleVerifyStatus::NodeLimit, empty};
+        if (proof.status == ShortMateStatus::PlyLimit)
+            return {OracleVerifyStatus::DepthLimit, empty};
+        if (proof.status == ShortMateStatus::Stopped)
+            return {OracleVerifyStatus::Stopped, empty};
+        if (proof.status == ShortMateStatus::Unsupported)
+            return {OracleVerifyStatus::Unsupported, empty};
+        return {OracleVerifyStatus::Incomplete, empty};
     }
 
     Result defense(Position& pos, int depth) {
@@ -202,6 +231,7 @@ class OracleProofVerifier {
 
     const RecordTable* records_ = nullptr;
     Position* oracle_pos_ = nullptr;
+    OracleVerifierConfig config_;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0, nodes_ = 0;
