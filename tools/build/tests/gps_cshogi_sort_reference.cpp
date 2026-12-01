@@ -31,7 +31,7 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "generators"
                                 && std::string(argv[1]) != "raw-keys"
                                 && std::string(argv[1]) != "escape-phases"
-                                && std::string(argv[1]) != "escape-generated"
+                                && std::string(argv[1]) != "escape-generated" && std::string(argv[1]) != "escape-cheap"
                                 && std::string(argv[1]) != "raw-sort"))
         return 1;
     initTable();
@@ -41,7 +41,7 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
-            if (std::string(argv[1]) == "escape-generated")
+            if (std::string(argv[1]) == "escape-generated" || std::string(argv[1]) == "escape-cheap")
             {
                 Position pos(line);
                 if (!pos.inCheck())
@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 std::array<ExtMove, kMoveBufferSize> buffer;
-                ExtMove* last = generateOslmateEscapeMoves(buffer.data(), pos, false, false);
+                ExtMove* last = generateOslmateEscapeMoves(buffer.data(), pos, std::string(argv[1]) == "escape-cheap", false);
                 for (const ExtMove* it = buffer.data(); it != last; ++it)
                     std::cout << ' ' << it->move.toUSI();
                 std::cout << '\n';

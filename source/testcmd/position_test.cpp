@@ -816,6 +816,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     escapeGenerated && USIEngine::move(*escapeGenerated)
                         == " 9g9f 6i5h 6i7i 8h7h L*7h R*7h 8h8g L*8g R*8g"
                     && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        const auto cheapEscapes = Mate::GpsDfpn::osl_escape_cheap_order(pos, escapeInput);
+        tester.test("GPS OSL cheap escapes retain one drop per blocking square",
+                    cheapEscapes && USIEngine::move(*cheapEscapes)
+                        == " 9g9f 6i5h 6i7i 8h7h L*7h 8h8g L*8g"
+                    && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
         pos_init("l1gs1s2B/r2k1g3/p2ppp2n/1pL4p1/6p1p/nPP1PPPPP/P1+nPS4/2GK2G1L/L1SR3N1 b Bp 51");
         const auto unpromotedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
         const auto initialEscapes = Mate::GpsDfpn::osl_escape_generated_order(pos, unpromotedEscapes);

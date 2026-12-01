@@ -6,14 +6,14 @@ import subprocess
 import sys
 
 
-def main(path, gps, reference):
+def main(path, gps, reference, cheap=False):
     positions = Path(path).read_text(encoding="utf-8").splitlines()
     if not positions or any(not line.strip() for line in positions):
         raise ValueError("expected nonempty SFEN lines")
     data = "\n".join(positions) + "\n"
     outputs = []
     for executable in (gps, reference):
-        result = subprocess.run([executable, "escape-generated"], input=data, text=True,
+        result = subprocess.run([executable, "escape-cheap" if cheap else "escape-generated"], input=data, text=True,
                                 capture_output=True, check=True, timeout=120)
         rows = result.stdout.splitlines()
         if len(rows) != len(positions):
@@ -44,6 +44,6 @@ def main(path, gps, reference):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: python gps_osl_escape_generated_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE")
-    main(*sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--cheap"):
+        raise SystemExit("usage: python gps_osl_escape_generated_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--cheap]")
+    main(*sys.argv[1:4], cheap=len(sys.argv) == 5)

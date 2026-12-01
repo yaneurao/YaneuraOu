@@ -3,6 +3,7 @@
 #define GPS_DFPN_OSL_ESCAPE_PHASE_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <optional>
 #include <tuple>
@@ -95,6 +96,22 @@ inline std::optional<std::vector<Move>> osl_escape_generated_order(const Positio
     std::vector<Move> result;
     result.reserve(keyed.size());
     for (const auto& item : keyed) result.push_back(item.second);
+    return result;
+}
+
+// 安い応手は盤上の応手をすべて残し、各合駒升への駒打ちは先頭の一種類だけ残す。
+inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& pos,
+                                                                const std::vector<Move>& moves) {
+    auto result = osl_escape_generated_order(pos, moves);
+    if (!result)
+        return std::nullopt;
+    std::array<bool, SQ_NB> drop_seen{};
+    result->erase(std::remove_if(result->begin(), result->end(), [&](Move move) {
+        if (!move.is_drop()) return false;
+        if (drop_seen[move.to_sq()]) return true;
+        drop_seen[move.to_sq()] = true;
+        return false;
+    }), result->end());
     return result;
 }
 

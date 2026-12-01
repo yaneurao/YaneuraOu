@@ -16,7 +16,7 @@ OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し�
 
 `order_osl_segments` は、OSLの `Dfpn::sort` の区間分割と、移動先の利き・位置・移動元・成りによる区間内の並べ替えを移植したものです。区間の境界は元の指し手生成順に依存するため、この関数だけでGPS将棋全体の指し手順と一致するわけではありません。
 
-受方の生成順に向けた土台として `osl_escape_phase` は、合法応手を王手駒の捕獲・玉の移動・盤上の駒による合駒・駒打ちの合駒に分類します。合駒は玉からの距離も返します。これはcshogi版の全幅応手生成にある段階の分類です。安い合駒の先行生成・省略された不成手の追加はまだ実装していません。探索には接続していません。
+受方の生成順に向けた土台として `osl_escape_phase` は、合法応手を王手駒の捕獲・玉の移動・盤上の駒による合駒・駒打ちの合駒に分類します。合駒は玉からの距離も返します。これはcshogi版の全幅応手生成にある段階の分類です。安い応手と全幅応手の合成・省略された不成手の追加はまだ実装していません。探索には接続していません。
 
 ```sh
 python3 tools/build/tests/gps_osl_escape_phase_compare.py CHECKED_POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort
@@ -31,6 +31,15 @@ python3 tools/build/tests/gps_osl_escape_generated_compare.py CHECKED_POSITIONS.
 ```
 
 独立に生成したcshogi版の全幅応手と比較し、人工15987局面の58363手、着手履歴から得た166局面の705手で集合・順序が一致しました。駒打ちの合駒と、初期生成に含まれない不成手の扱いも局面を指定して確認しています。
+
+`osl_escape_cheap_order` はこの全幅の初期列から、各合駒升について最初の駒打ちだけを残します。盤上駒による応手はすべて残します。これは安い応手を生成する段階であり、後続の区間ソートや全幅応手との合成は含みません。
+
+```sh
+python3 tools/build/tests/gps_escape_drops_corpus.py CHECKED_POSITIONS.sfen > DROPS.sfen
+python3 tools/build/tests/gps_osl_escape_generated_compare.py DROPS.sfen build/gps-corpus-reference build/gps-cshogi-sort --cheap
+```
+
+王手中の人工局面に持ち駒を追加し、合法な駒打ちの合駒がある2988局面を作って比較したところ、安い応手14703手はcshogi版と集合・順序が一致しました。同じ局面の全幅応手36891手、および着手履歴から得た166局面の安い応手703手も一致しました。
 
 同一の指し手列を、cshogiのOSL版（コミット `5e9e03d81fe2717cd8e2e3bfdbc849a75f2e495f`）の区間ソートと比較しました。人工5000局面の王手15987手、cshogiテスト由来942局面の王手7519手、およびその王手後7519局面の応手40666手について、すべて並べ替え結果が一致しました。元のGPS将棋の指し手生成順や局面履歴による駒番号は、この比較の対象ではありません。
 
