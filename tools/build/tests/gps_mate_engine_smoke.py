@@ -85,6 +85,25 @@ def main(engine_path):
         infos = [line.split() for line in stopped if line.startswith("info time ") and "hashfull" in line]
         if not infos or int(infos[-1][infos[-1].index("hashfull") + 1]) != 0:
             raise RuntimeError("hashfull did not reset after the search")
+        # 時間切れと、その直後の再探索を確認する。
+        send("position sfen " + hard)
+        send("go mate 1")
+        timed = read_until("checkmate ")
+        if timed[-1] != "checkmate timeout":
+            raise RuntimeError(f"expected a timeout, got {timed[-1]!r}")
+        infos = [line.split() for line in timed if line.startswith("info time ") and "hashfull" in line]
+        if not infos or int(infos[-1][infos[-1].index("hashfull") + 1]) != 0:
+            raise RuntimeError("hashfull did not reset after the timeout")
+        result = search(mate)
+        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"search after timeout failed: {result!r}")
+        # 小さい表を設定し直しても、同じSolverを再利用できる。
+        send("setoption name USI_Hash value 1")
+        send("isready")
+        read_until("readyok")
+        result = search(mate)
+        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"search after resizing hash failed: {result!r}")
         # 別のSolverへ戻し、isreadyで再構築できることも確認する。
         send("setoption name SolverType value 32bitNodeSolver")
         send("isready")
@@ -99,7 +118,7 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("Experimental GPS solver USI mate, limits, stop and switching passed")
+    print("Experimental GPS solver USI mate, limits, timeout, stop and switching passed")
 
 
 if __name__ == "__main__":
