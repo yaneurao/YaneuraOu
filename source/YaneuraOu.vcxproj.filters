@@ -444,6 +444,9 @@
     <ClCompile Include="engine\yaneuraou-engine\yaneuraou-search.cpp">
       <Filter>リソース ファイル\engine\yaneuraou-engine</Filter>
     </ClCompile>
+    <ClCompile Include="engine\yaneuraou-engine\yaneuraou-engine.cpp">
+      <Filter>リソース ファイル\engine\yaneuraou-engine</Filter>
+    </ClCompile>
     <ClCompile Include="nnue\features\half_kpe9.cpp">
       <Filter>リソース ファイル\nnue\features</Filter>
     </ClCompile>

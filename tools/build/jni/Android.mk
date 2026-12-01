@@ -204,6 +204,7 @@ LOCAL_SRC_FILES := \
 ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_KPPT)
 LOCAL_SRC_FILES += \
   ../../../source/eval/kppt/evaluate_kppt.cpp                                \
+  ../../../source/engine/yaneuraou-engine/yaneuraou-engine.cpp \
   ../../../source/engine/yaneuraou-engine/yaneuraou-search.cpp
 endif
 
@@ -211,11 +212,13 @@ ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_KPP_KKPT)
 LOCAL_SRC_FILES += \
   ../../../source/eval/kppt/evaluate_kppt.cpp                                \
   ../../../source/eval/kpp_kkpt/evaluate_kpp_kkpt.cpp                        \
+  ../../../source/engine/yaneuraou-engine/yaneuraou-engine.cpp \
   ../../../source/engine/yaneuraou-engine/yaneuraou-search.cpp
 endif
 
 ifeq ($(YANEURAOU_EDITION),YANEURAOU_ENGINE_MATERIAL)
 LOCAL_SRC_FILES += \
+  ../../../source/engine/yaneuraou-engine/yaneuraou-engine.cpp \
   ../../../source/engine/yaneuraou-engine/yaneuraou-search.cpp
 
 CPPFLAGS += -DMATERIAL_LEVEL=$(MATERIAL_LEVEL)
@@ -232,6 +235,7 @@ LOCAL_SRC_FILES += \
   ../../../source/nnue/features/half_relative_kp.cpp                    \
   ../../../source/nnue/features/half_kpe9.cpp                           \
   ../../../source/nnue/features/pe9.cpp                                 \
+  ../../../source/engine/yaneuraou-engine/yaneuraou-engine.cpp \
   ../../../source/engine/yaneuraou-engine/yaneuraou-search.cpp
 	ifeq ($(EVAL_EMBEDDING),ON)
 		LOCAL_SRC_FILES += \

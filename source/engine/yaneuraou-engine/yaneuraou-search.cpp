@@ -153,15 +153,6 @@ void SearchOptions::add_options(OptionsMap& options) {
 }
 
 
-YaneuraOuEngine::YaneuraOuEngine() :
-    network(numaContext) {}
-
-void YaneuraOuEngine::go(LimitsType& limits) {
-    ASSERT_LV3(limits.perft == 0);
-    verify_network();
-    threads.start_thinking(options, pos, limits);
-}
-
 // 思考エンジンの追加オプションを設定する。
 // 💡 Stockfishでは、Engine::Engine()で行っている。
 void YaneuraOuEngine::add_options() {
@@ -361,21 +352,6 @@ void YaneuraOuEngine::isready() {
     sync_cout << "readyok" << sync_endl;
 }
 
-// 🌈 "ponderhit"に対する処理。
-void YaneuraOuEngine::set_ponderhit(bool b) {
-
-	// 📝 ponderhitしたので、やねうら王では、
-    //     現在時刻をtimer classに保存しておく必要がある。
-	// 💡 ponderフラグを変更する前にこちらを先に実行しないと
-	//     ponderフラグを見てponderhitTimeを参照して間違った計算をしてしまう。
-    if (!threads.empty())
-    {
-        auto* manager = threads.main_manager();
-        manager->tm.ponderhitTime = now();
-        manager->ponder = b;
-    }
-}
-
 // スレッド数を反映させる関数
 void YaneuraOuEngine::resize_threads() {
     // 通常探索用のWorkerと置換表を設定し直す。
@@ -406,20 +382,6 @@ void YaneuraOuEngine::resize_threads() {
 
     // スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
     threads.ensure_network_replicated();
-}
-
-// 置換表の割り当て
-void YaneuraOuEngine::set_tt_size(usize mb){
-	wait_for_search_finished();
-	tt.resize(mb, threads, hashNeedsReallocation);
-    hashNeedsReallocation = false;
-}
-
-// 置換表の使用率を返す。
-// 🌈 やねうら王では派生class側でget_hashfull()を実装する。
-int YaneuraOuEngine::get_hashfull(int maxAge) const
-{
-	return tt.hashfull(maxAge);
 }
 
 // 🌈 qsearch_csvコマンド用。(教師データをqsearchのpv leafに置換するコマンド)
@@ -637,35 +599,6 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
        << " workers=" << workerCount;
     message = ss.str();
     return total.decodeErrors == 0 && total.illegalPv == 0;
-}
-
-// utility functions
-// 補助関数
-
-/* // STOCKFISH
-void Engine::trace_eval() const {
-    std::unique_ptr<Position> p = std::make_unique<Position>();
-    p->set(pos.fen(), options["UCI_Chess960"]);
-
-    verify_network();
-
-    sync_cout << "\n" << Eval::trace(*p, *network) << sync_endl;
-}
-*/
-void YaneuraOuEngine::trace_eval() const {
-    Position p;
-    p.set(pos.sfen());
-
-    verify_network();
-
-    //sync_cout << "\n" << Eval::trace(p, *network) << sync_endl;
-	// TODO あとで
-}
-
-// 現在の局面の評価値を出力する。
-Value YaneuraOuEngine::evaluate() const {
-	verify_network();
-    return Eval::evaluate(*network, pos);
 }
 
 } // namespace YaneuraOu
@@ -6231,16 +6164,5 @@ bool RootMove::extract_ponder_from_tt(const TranspositionTable& tt,
 }
 
 }  // namespace YaneuraOu
-
-#if !STOCKFISH
-namespace YaneuraOu {
-
-std::unique_ptr<IEngine> make_engine() {
-    return std::make_unique<YaneuraOuEngine>();
-}
-
-} // namespace YaneuraOu
-
-#endif
 
 #endif // defined(YANEURAOU_ENGINE)
