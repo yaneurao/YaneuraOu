@@ -43,8 +43,14 @@ int main(int argc, char** argv) {
     alphaUsi.set_engine(alphaBeta);
     fukauraUsi.set_engine(fukaura);
 
+    if (alphaBeta.thread_allocation_information_as_string() != "Using 0 thread") {
+        std::cerr << "standard engine reported threads before initialization\n";
+        return 1;
+    }
+
     const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
     set_option(alphaBeta, "EvalDir", argv[1]);
+    set_option(alphaBeta, "NumaPolicy", "system");
     set_option(alphaBeta, "Threads", "2");
     set_option(alphaBeta, "USI_Hash", "16");
     set_option(alphaBeta, "BookFile", "no_book");
@@ -62,6 +68,19 @@ int main(int argc, char** argv) {
     fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
     alphaBeta.isready();
     fukaura.isready();
+
+    if (alphaBeta.thread_allocation_information_as_string().find("Using 2 threads") != 0) {
+        std::cerr << "standard engine reported the wrong thread count\n";
+        return 1;
+    }
+    const auto boundCounts = alphaBeta.get_bound_thread_count_by_numa_node();
+    usize boundTotal = 0;
+    for (const auto& count : boundCounts)
+        boundTotal += count.first;
+    if (boundTotal != 2 || alphaBeta.thread_binding_information_as_string().empty()) {
+        std::cerr << "standard engine reported incorrect NUMA binding\n";
+        return 1;
+    }
 
     EngineWrapper fukauraWrapper;
     fukauraWrapper.set_engine(fukaura);

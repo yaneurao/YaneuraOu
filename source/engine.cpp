@@ -28,9 +28,6 @@
 #include "perft.h"
 #include "position.h"
 #include "search.h"
-#if defined(YANEURAOU_DIRECT_WORKER)
-#include "thread.h"
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 #include "shm.h"
 #include "syzygy/tbprobe.h"
@@ -654,12 +651,6 @@ int Engine::get_hashfull(int) const { return 0; }
 std::vector<std::pair<usize, usize>> Engine::get_bound_thread_count_by_numa_node() const {
 #if STOCKFISH
     auto                                 counts = threads.get_bound_thread_count_by_numa_node();
-#elif defined(YANEURAOU_DIRECT_WORKER)
-    const auto* pool = get_threads();
-    auto counts = pool ? pool->get_bound_thread_count_by_numa_node() : std::vector<usize>{};
-#else
-    std::vector<usize> counts;
-#endif
     const NumaConfig&                    cfg    = numaContext.get_numa_config();
     std::vector<std::pair<usize, usize>> ratios;
     NumaIndex                            n = 0;
@@ -669,6 +660,9 @@ std::vector<std::pair<usize, usize>> Engine::get_bound_thread_count_by_numa_node
         for (; n < cfg.num_numa_nodes(); ++n)
             ratios.emplace_back(0, cfg.num_cpus_in_numa_node(n));
     return ratios;
+#else
+    return {};
+#endif
 }
 
 std::string Engine::get_numa_config_as_string() const {
@@ -704,9 +698,6 @@ std::string Engine::thread_allocation_information_as_string() const {
 
 #if STOCKFISH
     usize threadsSize = threads.size();
-#elif defined(YANEURAOU_DIRECT_WORKER)
-    const auto* pool = get_threads();
-    usize threadsSize = pool ? pool->size() : 0;
 #else
     usize threadsSize = 0;
 #endif

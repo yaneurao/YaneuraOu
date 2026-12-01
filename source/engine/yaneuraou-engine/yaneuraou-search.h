@@ -185,6 +185,26 @@ class YaneuraOuEngine: public Engine {
         if (!threads.empty())
             threads.main_thread()->wait_for_search_finished();
     }
+
+    std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override {
+        const auto counts = threads.get_bound_thread_count_by_numa_node();
+        const auto& cfg = numaContext.get_numa_config();
+        std::vector<std::pair<usize, usize>> ratios;
+        NumaIndex n = 0;
+        for (; n < counts.size(); ++n)
+            ratios.emplace_back(counts[n], cfg.num_cpus_in_numa_node(n));
+        if (!counts.empty())
+            for (; n < cfg.num_numa_nodes(); ++n)
+                ratios.emplace_back(0, cfg.num_cpus_in_numa_node(n));
+        return ratios;
+    }
+
+    std::string thread_allocation_information_as_string() const override {
+        const auto count = threads.size();
+        auto result = "Using " + std::to_string(count) + (count > 1 ? " threads" : " thread");
+        const auto binding = thread_binding_information_as_string();
+        return binding.empty() ? result : result + " with NUMA node thread binding: " + binding;
+    }
 #endif // !STOCKFISH
 
     // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
