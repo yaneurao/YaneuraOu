@@ -2393,6 +2393,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threeChild.defense_three_ply_proven > 0
                     && threeChild.line.status == ProofLineStatus::Complete
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        auto cappedDefenseConfig = defenseThreeConfig;
+        cappedDefenseConfig.defense_three_ply_node_limit = 1;
+        const auto cappedDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, cappedDefenseConfig);
+        const auto cappedGlobal = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, cappedDefenseConfig);
+        tester.test("GPS capped defense search continues and honors global limit",
+                    cappedDefense.defense_three_ply_capped > 0
+                    && cappedDefense.status == ExperimentalStatus::Complete
+                    && cappedDefense.record.proof_disproof.is_checkmate_success()
+                    && cappedDefense.line.status == ProofLineStatus::Complete
+                    && cappedDefense.nodes <= 5000
+                    && cappedGlobal.status == ExperimentalStatus::NodeLimit && cappedGlobal.nodes <= 2
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         pos_init(fallbackSfen);
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
