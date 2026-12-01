@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_MOVE_ORDER_H_INCLUDED
 #define GPS_DFPN_MOVE_ORDER_H_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -14,34 +15,24 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // この並びを前提とする。その他の指し手は元の順序を可能な限り保つ。
 // OSLの利き・駒番号を用いた並べ替え自体は移植していない。
 inline void order_promotion_pairs(std::vector<Move>& moves) {
-    std::vector<Move> ordered;
-    ordered.reserve(moves.size());
-    std::vector<bool> used(moves.size(), false);
     for (std::size_t i = 0; i < moves.size(); ++i)
     {
-        if (used[i])
+        if (moves[i].is_drop())
             continue;
-        const Move move = moves[i];
-        std::size_t pair = moves.size();
-        if (!move.is_drop())
-            for (std::size_t j = i + 1; j < moves.size(); ++j)
-                if (!used[j] && !moves[j].is_drop() && move.from_sq() == moves[j].from_sq()
-                    && move.to_sq() == moves[j].to_sq() && move.is_promote() != moves[j].is_promote())
-                {
-                    pair = j;
-                    break;
-                }
+        std::size_t pair = i + 1;
+        for (; pair < moves.size(); ++pair)
+            if (!moves[pair].is_drop() && moves[i].from_sq() == moves[pair].from_sq()
+                && moves[i].to_sq() == moves[pair].to_sq()
+                && moves[i].is_promote() != moves[pair].is_promote())
+                break;
         if (pair == moves.size())
-            ordered.push_back(move);
-        else
-        {
-            const Move other = moves[pair];
-            ordered.push_back(move.is_promote() ? move : other);
-            ordered.push_back(move.is_promote() ? other : move);
-            used[pair] = true;
-        }
+            continue;
+        // 間の手の順序を変えず、対応する手を直後に移す。
+        std::rotate(moves.begin() + i + 1, moves.begin() + pair, moves.begin() + pair + 1);
+        if (!moves[i].is_promote())
+            std::swap(moves[i], moves[i + 1]);
+        ++i;
     }
-    moves.swap(ordered);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
