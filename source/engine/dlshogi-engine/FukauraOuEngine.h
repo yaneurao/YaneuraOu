@@ -17,8 +17,6 @@
 #include "dlshogi_searcher.h"
 #include "SearchOptions.h"
 
-using Worker = YaneuraOu::Generic::Worker;
-
 namespace dlshogi {
 
 /*
@@ -28,7 +26,7 @@ namespace dlshogi {
 
 class FukauraOuEngine;
 
-class FukauraOuWorker : public Worker {
+class FukauraOuWorker : public YaneuraOu::Generic::Worker {
    public:
 
     FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher, FukauraOuEngine& engine);

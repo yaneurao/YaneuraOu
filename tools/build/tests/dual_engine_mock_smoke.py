@@ -17,6 +17,12 @@ def main(onnx_root, compiler):
         root = Path(directory)
         shutil.copytree(repo / "source", root / "source")
         os.symlink(repo / "tools", root / "tools", target_is_directory=True)
+        # The public header must stand alone and leave the global Worker name free.
+        subprocess.run([
+            compiler, "-std=c++17", "-DYANEURAOU_ENGINE_DEEP", "-DONNXRUNTIME",
+            "-DORT_CPU", "-I", str(root / "source"), "-x", "c++", "-fsyntax-only", "-",
+        ], input='#include "engine/dlshogi-engine/FukauraOuEngine.h"\nclass Worker {};\n',
+            text=True, check=True)
         # The replacement is confined to the temporary tree; production uses ONNX Runtime.
         shutil.copyfile(repo / "tools/build/tests/wasm_deep_mock_nn.cpp",
                         root / "source/eval/deep/nn.cpp")

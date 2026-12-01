@@ -139,7 +139,7 @@ namespace dlshogi {
 	{
 	public:
         DlshogiSearcher(FukauraOuEngine& engine);
-		~DlshogiSearcher(){ FinalizeUctSearch(); }
+		~DlshogiSearcher();
 
 		// 探索で使うエンジンオプションを生やす。
 		void add_options(OptionsMap& options);

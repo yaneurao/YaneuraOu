@@ -29,6 +29,8 @@ DlshogiSearcher::DlshogiSearcher(FukauraOuEngine& engine) :
     interruption_checker = std::make_unique<SearchInterruptionChecker>(this);
 }
 
+DlshogiSearcher::~DlshogiSearcher() { FinalizeUctSearch(); }
+
 void DlshogiSearcher::add_options(OptionsMap& options) {
 	search_options.add_options(options);
     YaneuraOu::TimeManagement::add_options(options);
