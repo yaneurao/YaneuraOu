@@ -469,12 +469,9 @@ class Engine: public IEngine {
 #if STOCKFISH
     // スレッドプール(探索用スレッド)
     ThreadPool threads;
-#endif
-
-	// 置換表
-	// 💡 ここに持たせないとSharedStateに渡せなくてStockfishとの差分が大きくなってしまう。
-	//     置換表を実際に確保しないなら、使用メモリは無視できると思うのでこうしておく。
+    // 置換表
     TranspositionTable tt;
+#endif
 
 #if STOCKFISH
     Eval::NNUE::EvalFile                              networkFile;
@@ -495,7 +492,9 @@ class Engine: public IEngine {
     std::function<void(std::string_view)> onVerifyNetwork;
 #endif
 
+#if STOCKFISH
     std::map<NumaIndex, SharedHistories>  sharedHists;
+#endif
 
     // 📌 エンジンで用いるヘルパー関数
 
