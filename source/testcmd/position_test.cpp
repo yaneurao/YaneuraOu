@@ -12,6 +12,9 @@
 #include "../extra/sfen_packer.h"
 #include "../misc.h"
 #include "../movegen.h"
+#if defined(YANEURAOU_MATE_ENGINE)
+#include "../mate/gps_dfpn/pawn_drop_check.h"
+#endif
 #include "../usi.h"
 #include "unit_test.h"
 
@@ -537,6 +540,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     !MoveList<QUIETS_ALL>(pos).contains(pawnMate)
                       && !MoveList<CHECKS_ALL>(pos).contains(pawnMate)
                       && MoveList<QUIETS_ALL>(pos).contains(make_move_drop(PAWN, SQ_42, BLACK)));
+#if defined(YANEURAOU_MATE_ENGINE)
+        using Mate::GpsDfpn::has_pawn_drop_mate_candidate;
+        tester.test("GPS pawn-drop mate candidate", has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b - 1");
+        tester.test("GPS pawn-drop requires a pawn in hand", !has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/9/3LGL3/9/4P4/9/9/9/4K4 b P 1");
+        tester.test("GPS pawn-drop rejects nifu", !has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/4G4/3LGL3/9/9/9/9/9/4K4 b P 1");
+        tester.test("GPS pawn-drop requires an empty square", !has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/9/9/9/9/9/3lgl3/9/4K4 w p 1");
+        tester.test("GPS white pawn-drop mate candidate", has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b P 1");
+        tester.test("GPS legal pawn-drop check is not mate", !has_pawn_drop_mate_candidate(pos));
+        pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
+        tester.test("GPS in-check attacker has no pawn-drop candidate", pos.checkers()
+                    && !has_pawn_drop_mate_candidate(pos));
+        pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
+        tester.test("GPS pawn-drop needs a defender king", !has_pawn_drop_mate_candidate(pos));
+#endif
     }
 
     {
