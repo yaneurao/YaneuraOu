@@ -37,9 +37,15 @@ def main(onnx_root, compiler, policy_book=False):
             raise RuntimeError("could not locate search tuning markers")
         declaration_line = next(line for line in text.splitlines() if declaration in line)
         options_line = next(line for line in text.splitlines() if options in line)
-        text = text.replace(declaration_line, declaration_line + "\nint dual_engine_test_tune = 42;", 1)
+        text = text.replace(declaration_line, declaration_line +
+                            "\nint dual_engine_test_tune = 42;"
+                            "\nstd::atomic<int> dual_engine_test_reductions{0};", 1)
         text = text.replace(options_line, options_line + "\n        TUNE(SetRange(1, 100), "
                             "dual_engine_test_tune, SetDefaultRange);", 1)
+        reductions = "void initialize_reductions(std::array<int, MAX_MOVES>& reductions) {"
+        if text.count(reductions) != 1:
+            raise RuntimeError("could not locate reductions initialization")
+        text = text.replace(reductions, reductions + "\n    ++dual_engine_test_reductions;", 1)
         search.write_text(text, encoding="utf-8-sig")
         smoke = root / "source/testcmd/dual_engine_smoke.cpp"
         text = smoke.read_text(encoding="utf-8-sig")
@@ -51,7 +57,8 @@ def main(onnx_root, compiler, policy_book=False):
         if text.count(namespace) != 1:
             raise RuntimeError("could not locate smoke test namespace")
         text = text.replace(namespace, namespace +
-                            "\nnamespace YaneuraOu { extern int dual_engine_test_tune; }", 1)
+                            "\nnamespace YaneuraOu { extern int dual_engine_test_tune;"
+                            " extern std::atomic<int> dual_engine_test_reductions; }", 1)
         text = text.replace(first, first + '\n    set_option(alphaBeta, "dual_engine_test_tune", "73");'
                             '\n    set_option(alphaBeta, "FV_SCALE", "24");'
                             '\n    if (dual_engine_test_tune != 73 || Eval::NNUE::FV_SCALE != 24)'
@@ -60,6 +67,50 @@ def main(onnx_root, compiler, policy_book=False):
                             '\n        || dual_engine_test_tune != 42'
                             '\n        || int(alpha->get_options()["FV_SCALE"]) != Eval::NNUE::FV_SCALE)'
                             '\n        return false;', 1)
+        resize_marker = "    // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。"
+        if text.count(resize_marker) != 1:
+            raise RuntimeError("could not locate thread resize test")
+        resize_test = '''    // 1スレッド探索中は、共有reductions表を再構築せずにメインWorkerを待つ。
+    set_option(alphaBeta, "Threads", "1");
+    alphaBeta.isready();
+    const int reductionsBefore = dual_engine_test_reductions.load();
+    Search::LimitsType resizeLimits;
+    resizeLimits.infinite = 1;
+    resizeLimits.startTime = now();
+    alphaBeta.go(resizeLimits);
+    const auto searchDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!alphaBeta.get_threads()->nodes_searched()
+           && std::chrono::steady_clock::now() < searchDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (!alphaBeta.get_threads()->nodes_searched()) {
+        alphaBeta.stop();
+        alphaBeta.wait_for_search_finished();
+        return 1;
+    }
+    std::atomic_bool resizeStarted{false};
+    std::thread resizeThread([&] {
+        resizeStarted = true;
+        alphaBeta.resize_threads();
+    });
+    while (!resizeStarted)
+        std::this_thread::yield();
+    const auto resizeDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (dual_engine_test_reductions == reductionsBefore
+           && std::chrono::steady_clock::now() < resizeDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool rebuiltDuringSearch = dual_engine_test_reductions != reductionsBefore;
+    alphaBeta.stop();
+    resizeThread.join();
+    if (rebuiltDuringSearch || alphaResults != 1) {
+        std::cerr << "reductions rebuilt before main search finished\\n";
+        return 1;
+    }
+    alphaResults = 0;
+    set_option(alphaBeta, "Threads", "2");
+    alphaBeta.isready();
+
+'''
+        text = text.replace(resize_marker, resize_test + resize_marker, 1)
         smoke.write_text(text, encoding="utf-8-sig")
         model = root / "model.onnx"
         model.touch()

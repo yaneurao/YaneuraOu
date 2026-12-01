@@ -216,8 +216,9 @@ void YaneuraOuEngine::isready() {
 void YaneuraOuEngine::resize_threads() {
     // 通常探索用のWorkerと置換表を設定し直す。
 
-    // 📌 探索の終了を待つ
-    threads.wait_for_search_finished();
+    // ThreadPool::wait_for_search_finished()は補助Workerだけを待つため、
+    // 共有表の再構築より前にメインWorkerを待つ。
+    wait_for_search_finished();
 
     hashNeedsReallocation |= threads.size() != usize(options["Threads"]);
 
