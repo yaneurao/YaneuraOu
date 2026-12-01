@@ -24,6 +24,9 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
+#if !defined(YANEURAOU_GENERIC_DEEP)
+    network(numaContext),
+#endif // !defined(YANEURAOU_GENERIC_DEEP)
     searcher(*this){}
 
 FukauraOuEngine::~FukauraOuEngine() {

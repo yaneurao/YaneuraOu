@@ -224,7 +224,8 @@ public:
     // 🌈 "e"コマンド。現在の局面に対して評価関数を呼び出して評価値を返す。
     virtual Value evaluate() const = 0;
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
-    virtual const Eval::NNUE::Network& get_network() const = 0;
+    // NNUE/SFNNを所有しないエンジンはnullptrを返す。
+    virtual const Eval::NNUE::Network* get_network() const { return nullptr; }
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 	// OptionsMap(エンジンオプション)を取得
@@ -388,9 +389,6 @@ class Engine: public IEngine {
 
     virtual void              trace_eval() const override;
     virtual Value             evaluate() const override;
-#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
-    const Eval::NNUE::Network& get_network() const override { return *network; }
-#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
     virtual const OptionsMap& get_options() const override;
     virtual OptionsMap&       get_options() override;
 
@@ -476,8 +474,6 @@ class Engine: public IEngine {
 #if STOCKFISH
     Eval::NNUE::EvalFile                              networkFile;
     LazyNumaReplicatedSystemWide<Eval::NNUE::Network> network;
-#else
-    Eval::NetworkStorage network;
 #endif
 
     // 読み筋を出力するためのlistener
@@ -584,7 +580,7 @@ class EngineWrapper: public IEngine {
     virtual void trace_eval() const override { engine->trace_eval(); }
     virtual Value evaluate() const override { return engine->evaluate(); }
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
-    const Eval::NNUE::Network& get_network() const override { return engine->get_network(); }
+    const Eval::NNUE::Network* get_network() const override { return engine->get_network(); }
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
     virtual const OptionsMap& get_options() const override { return engine->get_options(); }

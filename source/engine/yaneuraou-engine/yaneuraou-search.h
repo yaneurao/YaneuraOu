@@ -175,7 +175,7 @@ class YaneuraOuEngine: public Engine {
     YaneuraOuEngine();
     ~YaneuraOuEngine() override { wait_for_search_finished(); }
 
-    // 局面・オプション・NUMA・network・更新通知は基底Engineが保持する。
+    // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
 #if STOCKFISH
     Position     pos;
@@ -183,12 +183,16 @@ class YaneuraOuEngine: public Engine {
     OptionsMap options;
     ThreadPool threads;
 #else
-    // 置換表とスレッドプールは通常探索エンジンが所有する。
+    // 評価関数、置換表とスレッドプールは通常探索エンジンが所有する。
+    Eval::NetworkStorage network;
     TranspositionTable tt;
     ThreadPool threads;
     ThreadPool* get_threads() override { return &threads; }
     const ThreadPool* get_threads() const override { return &threads; }
 #endif
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
+    const Eval::NNUE::Network* get_network() const override { return &*network; }
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 	// historyの集めたやつ。
     std::map<NumaIndex, SharedHistories>  sharedHists;

@@ -72,6 +72,10 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine pool is not exposed correctly\n";
         return 1;
     }
+    if (alphaWrapper.get_network() != &*alphaBeta.network || fukauraWrapper.get_network()) {
+        std::cerr << "engine network ownership is not exposed correctly\n";
+        return 1;
+    }
     if (alphaBeta.get_generic_threads() != nullptr) {
         std::cerr << "standard engine unexpectedly exposes a generic pool\n";
         return 1;

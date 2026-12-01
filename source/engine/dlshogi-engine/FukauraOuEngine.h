@@ -88,6 +88,7 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     YaneuraOu::Generic::ThreadPool threads;
     std::vector<NumaIndex> boundNodes;
 #else
+    YaneuraOu::Eval::NetworkStorage network;
     YaneuraOu::TranspositionTable tt;
     std::map<NumaIndex, YaneuraOu::SharedHistories> sharedHists;
     YaneuraOu::ThreadPool threads;

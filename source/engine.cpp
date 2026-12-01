@@ -151,8 +151,7 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
 
 #else
 Engine::Engine() :
-	numaContext(NumaConfig::from_system(DefaultNumaPolicy)),
-    network(numaContext)
+	numaContext(NumaConfig::from_system(DefaultNumaPolicy))
 {
 
 #if !defined(USE_CLASSIC_EVAL)

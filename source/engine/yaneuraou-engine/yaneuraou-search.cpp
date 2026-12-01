@@ -162,6 +162,7 @@ void SearchManager::pre_start_searching(Worker& worker) {
 }
 
 YaneuraOuEngine::YaneuraOuEngine() :
+    network(numaContext),
     manager(updateContext) {}
 
 // 思考エンジンの追加オプションを設定する。
