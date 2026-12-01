@@ -305,6 +305,10 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine exposed a network before initialization\n";
         return 1;
     }
+    if (alphaBeta.evaluate() != VALUE_NONE) {
+        std::cerr << "standard engine evaluated a position before initialization\n";
+        return 1;
+    }
 
     if (alphaBeta.thread_allocation_information_as_string() != "Using 0 thread") {
         std::cerr << "standard engine reported threads before initialization\n";
@@ -320,6 +324,13 @@ int main(int argc, char** argv) {
     fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
     alphaBeta.isready();
     fukaura.isready();
+
+    if (alphaBeta.set_position("4k4/9/9/9/9/9/9/9/9 b - 1", {})
+        || alphaBeta.evaluate() != VALUE_NONE
+        || alphaBeta.set_position(StartSFEN, {})) {
+        std::cerr << "standard engine did not handle a position with one king\n";
+        return 1;
+    }
 
     usize originalHash = 0, replacementHash = 0;
     if (reloadEval) {

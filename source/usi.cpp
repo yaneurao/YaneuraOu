@@ -455,8 +455,13 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
         enqueue_command_from_file(is);
 
 	// evaluate()を呼び出して生の評価値の出力。(デバッグ用)
-	else if (token == "e")
-        sync_cout << "eval = " << engine.evaluate() << sync_endl;
+	else if (token == "e") {
+        const Value value = engine.evaluate();
+        if (value == VALUE_NONE)
+            sync_cout << "eval = none" << sync_endl;
+        else
+            sync_cout << "eval = " << value << sync_endl;
+    }
 
     // この局面での指し手をすべて出力
     else if (token == "moves")

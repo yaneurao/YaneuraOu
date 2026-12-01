@@ -163,6 +163,11 @@ namespace {
 			// NNUE/SFNNは独立したAccumulatorStateを作り、盤面から累積値を再構築する。
 			// KPPT/KPP_KKPTも局面から全計算する。評価関数は上のisready()で読み込み済み。
 			Value v = engine.evaluate();
+			if (v == VALUE_NONE)
+			{
+				skipped++;
+				continue;
+			}
 
 			bool pred  = v >= VALUE_ZERO;
 			bool truth = rec.game_result > 0;

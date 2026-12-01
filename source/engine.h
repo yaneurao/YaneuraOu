@@ -221,7 +221,7 @@ public:
     // "trace"コマンド。現在の局面に対して評価関数を呼び出して評価値の詳細を出力する。
     virtual void trace_eval() const = 0;
 
-    // 🌈 "e"コマンド。現在の局面に対して評価関数を呼び出して評価値を返す。
+	// 🌈 "e"コマンド。現在の局面の評価値を返す。評価できない場合はVALUE_NONE。
     virtual Value evaluate() const = 0;
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     // NNUE/SFNNを所有しないエンジンと、ネットワーク読み込み前はnullptrを返す。

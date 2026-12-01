@@ -357,6 +357,9 @@ void YaneuraOuEngine::trace_eval() const {
 
 // 現在の局面の評価値を出力する。
 Value YaneuraOuEngine::evaluate() const {
+	// 読み込み前や片玉局面では、評価関数を呼び出せない。
+    if (threads.empty() || pos.square<KING>(BLACK) == SQ_NB || pos.square<KING>(WHITE) == SQ_NB)
+        return VALUE_NONE;
 	verify_network();
     return Eval::evaluate(*network, pos);
 }
