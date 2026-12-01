@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "node_result.h"
@@ -20,6 +21,7 @@ struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
     Record record;
     std::uint64_t nodes = 0;
+    std::vector<Move> line{};
 };
 
 // 同じ盤面の証明オラクルを攻方の候補手として使い、対象局面の全応手を再検証する。
@@ -40,11 +42,15 @@ class OracleProofVerifier {
         if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB)
             return {OracleVerifyStatus::Unsupported, initial, 0};
         auto result = walk(pos, Move::none(), 0);
-        return {result.status, result.record, nodes_};
+        return {result.status, result.record, nodes_, std::move(result.line)};
     }
 
    private:
-    struct Result { OracleVerifyStatus status; Record record; };
+    struct Result {
+        OracleVerifyStatus status;
+        Record record;
+        std::vector<Move> line{};
+    };
     struct Visit { HASH_KEY board; Hand black; };
 
     Result walk(Position& pos, Move last_move, int depth) {
@@ -93,14 +99,15 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::DepthLimit, result};
         const Piece captured = pos.piece_on(check.to_sq());
         pos.do_move(check);
-        const auto child = walk(pos, check, depth + 1);
+        auto child = walk(pos, check, depth + 1);
         pos.undo_move(check);
         if (child.status != OracleVerifyStatus::Proven)
             return {child.status, result};
         if (!result_after_move(child.record.proof_disproof, check).is_checkmate_success())
             return {OracleVerifyStatus::Incomplete, result};
         set_checkmate_attack(result, attack_, child.record, check, captured);
-        return {OracleVerifyStatus::Proven, result};
+        child.line.insert(child.line.begin(), check);
+        return {OracleVerifyStatus::Proven, result, std::move(child.line)};
     }
 
     Result defense(Position& pos, int depth) {
@@ -120,20 +127,24 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::Unsupported, result};
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
+        std::vector<Move> longest;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
             pos.do_move(escape);
-            const auto child = walk(pos, escape, depth + 1);
+            auto child = walk(pos, escape, depth + 1);
             pos.undo_move(escape);
             if (child.status != OracleVerifyStatus::Proven)
                 return {child.status, result};
             if (!add_checkmate_child_in_defense(result, child.record, i))
                 return {OracleVerifyStatus::Incomplete, result};
+            child.line.insert(child.line.begin(), escape);
+            if (child.line.size() > longest.size())
+                longest = std::move(child.line);
         }
         result.proof_disproof = ProofDisproof::checkmate();
         set_checkmate_defense(result, attack_, unblockable_check(pos));
-        return {OracleVerifyStatus::Proven, result};
+        return {OracleVerifyStatus::Proven, result, std::move(longest)};
     }
 
     const RecordTable* records_ = nullptr;

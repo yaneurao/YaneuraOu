@@ -1269,6 +1269,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     verifiedOracle.status == OracleVerifyStatus::Proven && verifiedOracle.nodes == 2
                     && verifiedOracle.record.proof_disproof.is_checkmate_success()
                     && verifiedOracle.record.pieces_type == RecordBase::PiecesType::Proof
+                    && verifiedOracle.line.size() == 1
+                    && verifiedOracle.line[0] == verifiedOracle.record.best_move
                     && oracleNodes.status == OracleVerifyStatus::NodeLimit
                     && oracleDepth.status == OracleVerifyStatus::DepthLimit
                     && oracleStopped.status == OracleVerifyStatus::Stopped
@@ -1756,6 +1758,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && missingThreeOracle.status == OracleVerifyStatus::Incomplete
                     && !missingThreeOracle.record.proof_disproof.is_final()
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        bool oracleLineValid = verifiedThreeOracle.status == OracleVerifyStatus::Proven
+                            && verifiedThreeOracle.line.size() == 3;
+        const Color oracleAttack = pos.side_to_move();
+        std::size_t oracleApplied = 0;
+        for (Move move : verifiedThreeOracle.line)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == oracleAttack && !pos.gives_check(move)))
+            {
+                oracleLineValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++oracleApplied;
+        }
+        oracleLineValid &= pos.side_to_move() != oracleAttack && pos.checkers()
+                        && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (oracleApplied)
+            pos.undo_move(verifiedThreeOracle.line[--oracleApplied]);
+        tester.test("GPS oracle verifier returns a legal proof line",
+                    oracleLineValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         RecordTable reusableThreeProof(WHITE);
         const auto threeProofBoard = pos.board_key();
         const bool threeStored = reusableThreeProof.store(threeProofBoard, threeProof.record);
