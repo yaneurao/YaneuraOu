@@ -30,6 +30,23 @@ void set_option(IEngine& engine, const std::string& name, const std::string& val
     engine.get_options().setoption(args);
 }
 
+void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
+                       const std::filesystem::path& model, bool pvMate) {
+    set_option(alpha, "EvalDir", evalDir);
+    set_option(alpha, "Threads", "2");
+    set_option(alpha, "USI_Hash", "16");
+    set_option(alpha, "BookFile", "no_book");
+    set_option(fukaura, "EvalDir", model.parent_path().u8string());
+    set_option(fukaura, "DNN_Model", model.filename().u8string());
+    set_option(fukaura, "BookFile", "no_book");
+    set_option(fukaura, "UCT_Threads", "2");
+    set_option(fukaura, "DNN_Batch_Size", "1");
+    set_option(fukaura, "UCT_NodeLimit", "100000");
+    set_option(fukaura, "PV_Mate_Search_Threads", pvMate ? "1" : "0");
+    set_option(fukaura, "PV_Mate_Search_Nodes", "10000");
+    set_option(fukaura, "LeafDfpnNodesLimit", "0");
+}
+
 bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
     const auto prefix = std::filesystem::temp_directory_path()
                       / ("yane-qsearch-smoke-" + std::to_string(
@@ -83,19 +100,7 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     USIEngine alphaUsi, fukauraUsi;
     alphaUsi.set_engine(*alpha);
     fukauraUsi.set_engine(*fukaura);
-    set_option(*alpha, "EvalDir", evalDir);
-    set_option(*alpha, "Threads", "2");
-    set_option(*alpha, "USI_Hash", "16");
-    set_option(*alpha, "BookFile", "no_book");
-    set_option(*fukaura, "EvalDir", model.parent_path().u8string());
-    set_option(*fukaura, "DNN_Model", model.filename().u8string());
-    set_option(*fukaura, "BookFile", "no_book");
-    set_option(*fukaura, "UCT_Threads", "2");
-    set_option(*fukaura, "DNN_Batch_Size", "1");
-    set_option(*fukaura, "UCT_NodeLimit", "100000");
-    set_option(*fukaura, "PV_Mate_Search_Threads", pvMate ? "1" : "0");
-    set_option(*fukaura, "PV_Mate_Search_Nodes", "10000");
-    set_option(*fukaura, "LeafDfpnNodesLimit", "0");
+    configure_engines(*alpha, *fukaura, evalDir, model, pvMate);
     alpha->set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
     fukaura->set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
     alpha->isready();
@@ -153,20 +158,8 @@ int main(int argc, char** argv) {
     }
 
     const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
-    set_option(alphaBeta, "EvalDir", argv[1]);
     set_option(alphaBeta, "NumaPolicy", "system");
-    set_option(alphaBeta, "Threads", "2");
-    set_option(alphaBeta, "USI_Hash", "16");
-    set_option(alphaBeta, "BookFile", "no_book");
-    set_option(fukaura, "EvalDir", model.parent_path().u8string());
-    set_option(fukaura, "DNN_Model", model.filename().u8string());
-    set_option(fukaura, "BookFile", "no_book");
-    set_option(fukaura, "UCT_Threads", "2");
-    set_option(fukaura, "DNN_Batch_Size", "1");
-    set_option(fukaura, "UCT_NodeLimit", "100000");
-    set_option(fukaura, "PV_Mate_Search_Threads", argc == 4 ? "1" : "0");
-    set_option(fukaura, "PV_Mate_Search_Nodes", "10000");
-    set_option(fukaura, "LeafDfpnNodesLimit", "0");
+    configure_engines(alphaBeta, fukaura, argv[1], model, argc == 4);
 
     std::atomic<int> alphaResults{0}, fukauraResults{0};
     alphaBeta.set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
