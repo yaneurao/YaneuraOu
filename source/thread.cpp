@@ -27,7 +27,6 @@
 #include "types.h"
 #include "usi.h"
 #include "usioption.h"
-#include "engine/yaneuraou-engine/yaneuraou-search.h"
 
 namespace YaneuraOu {
 
