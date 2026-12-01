@@ -43,6 +43,7 @@ struct TableLimits {
     std::size_t path_records = 0;
     std::size_t position_records = 0;
     std::size_t path_twins_per_record = 0; // 各手順記録が保持できる循環手順数。
+    std::size_t path_twins = 0; // 手順表全体の循環手順数。
 };
 
 struct ShortSearchConfig {
@@ -212,7 +213,7 @@ class ExperimentalSolver {
     Result loop_result(NodeVisit& visit, const PathEncoding& path, Record record) {
         if (visit.status() != NodeVisitStatus::AlreadyVisiting)
         {
-            if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record))
+            if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record, table_limits_.path_twins))
                 return {ExperimentalStatus::TableLimit, record};
             if (!visit.remember_loop(path, record))
                 return {ExperimentalStatus::Unsupported, record};

@@ -44,6 +44,13 @@ class PathTable {
     }
 
     std::size_t size() const { return size_; }
+    std::size_t twin_count() const { return twin_count_; }
+
+    // recordはこの表の訪問中の記録。循環手順の追加をここに集約する。
+    void add_twin(PathRecord& record, const PathEncoding& path) {
+        record.twins.push_front(path);
+        ++twin_count_;
+    }
     std::size_t gc_threshold() const { return gc_threshold_; }
     std::uint64_t generation() const { return generation_; }
     void reserve(std::size_t count) { table_.reserve(count); }
@@ -51,10 +58,10 @@ class PathTable {
     // 回収は探索中の記録を保持するが、それ以外への参照は無効になり得る。
     // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
     std::size_t collect() {
-        std::size_t removed = 0;
+        std::size_t removed = 0, removed_twins = 0;
         for (auto it = table_.begin(); it != table_.end();)
         {
-            removed += it->second.collect(gc_threshold_);
+            removed += it->second.collect(gc_threshold_, &removed_twins);
             if (it->second.size() == 0)
                 it = table_.erase(it);
             else
@@ -62,6 +69,8 @@ class PathTable {
         }
         assert(removed <= size_);
         size_ -= removed;
+        assert(removed_twins <= twin_count_);
+        twin_count_ -= removed_twins;
         if (removed)
             ++generation_;
         if (gc_threshold_ <= std::numeric_limits<std::size_t>::max() - 15)
@@ -73,6 +82,7 @@ class PathTable {
         table_.clear();
         ++generation_;
         size_ = 0;
+        twin_count_ = 0;
         gc_threshold_ = 10;
     }
 
@@ -80,6 +90,7 @@ class PathTable {
     Color attack_;
     std::unordered_map<HASH_KEY, PathList> table_;
     std::size_t size_ = 0;
+    std::size_t twin_count_ = 0;
     std::size_t gc_threshold_ = 10;
     std::uint64_t generation_ = 0;
 };

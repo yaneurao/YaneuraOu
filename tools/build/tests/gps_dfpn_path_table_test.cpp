@@ -44,7 +44,7 @@ int main() {
         assert(children[0].state.path == &root);
     }
     assert(!table.may_repeat(board1, one));
-    root.twins.push_front(PathEncoding(BLACK));
+    table.add_twin(root, PathEncoding(BLACK));
     assert(table.may_repeat(board1, one) && !table.may_repeat(board1, two));
     PathTable whiteTable(WHITE);
     auto& whiteRoot = whiteTable.allocate(board1, one, 3, loop);

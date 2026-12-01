@@ -19,7 +19,7 @@ enum class NodeVisitStatus { Ready, DominanceLoop, AlreadyVisiting };
 // 既に同じ局面を訪問中なら二重にロックせず、呼び出し側に循環を返す。
 class NodeVisit {
    public:
-    NodeVisit(PathTable& table, const HASH_KEY& board, Hand black, int distance) {
+    NodeVisit(PathTable& table, const HASH_KEY& board, Hand black, int distance) : table_(table) {
         LoopToDominance loop;
         record_ = &table.allocate(board, black, distance, loop);
         if (record_->visiting)
@@ -44,8 +44,8 @@ class NodeVisit {
     }
 
     // 同一手順は追加領域を要しない。上限0は無制限。
-    bool has_room_for_loop(const PathEncoding& path, std::size_t limit) const {
-        if (!limit)
+    bool has_room_for_loop(const PathEncoding& path, std::size_t limit, std::size_t total_limit = 0) const {
+        if (!limit && !total_limit)
             return true;
         std::size_t count = 0;
         for (const auto& twin : record_->twins)
@@ -54,7 +54,7 @@ class NodeVisit {
                 return true;
             ++count;
         }
-        return count < limit;
+        return (!limit || count < limit) && (!total_limit || table_.twin_count() < total_limit);
     }
 
     // OSLのsetLoopDetectionと同様、局面値は(1,1)に戻し、手順側に循環を保存。
@@ -64,11 +64,12 @@ class NodeVisit {
             return false;
         node.proof_disproof = ProofDisproof::unknown();
         if (std::find(record_->twins.begin(), record_->twins.end(), path) == record_->twins.end())
-            record_->twins.push_front(path);
+            table_.add_twin(*record_, path);
         return true;
     }
 
    private:
+    PathTable& table_;
     PathRecord* record_ = nullptr;
     std::optional<VisitLock> lock_;
     NodeVisitStatus status_ = NodeVisitStatus::Ready;

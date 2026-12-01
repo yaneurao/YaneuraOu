@@ -1881,12 +1881,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto unlimitedTwins = experimental.search(pos, 5000, 50);
         const auto limitedTwins = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 1});
         const auto limitedTwinsResult = make_engine_result(pos, limitedTwins);
+        const auto totalLimitedTwins = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 0, 1});
+        const auto totalLimitedResult = make_engine_result(pos, totalLimitedTwins);
         const auto collectedTwins = experimental.search(pos, 5000, 50, 0, nullptr,
                                                          {8, 8}, {8, 8, 10}, {128, 128, 1});
         tester.test("GPS solver stops safely at a real loop-path limit",
                     unlimitedTwins.status == ExperimentalStatus::Complete
                     && limitedTwins.status == ExperimentalStatus::TableLimit
                     && limitedTwinsResult.status == EngineResultStatus::Unknown
+                    && totalLimitedTwins.status == ExperimentalStatus::TableLimit
+                    && totalLimitedResult.status == EngineResultStatus::Unknown
                     && limitedTwins.nodes > 0 && limitedTwins.nodes < unlimitedTwins.nodes
                     && collectedTwins.status == ExperimentalStatus::TableLimit
                     && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128

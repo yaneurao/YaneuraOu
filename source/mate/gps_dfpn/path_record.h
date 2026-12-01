@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <forward_list>
+#include <iterator>
 #include <utility>
 
 #include "path_encoding.h"
@@ -118,7 +119,7 @@ class PathList {
     std::size_t size() const { return size_; }
 
     // OSLと同じ保持条件。探索中の記録の参照を無効にしない。
-    std::size_t collect(std::size_t threshold) {
+    std::size_t collect(std::size_t threshold, std::size_t* removed_twins = nullptr) {
         assert(threshold >= 10);
         const auto precious = [threshold](const auto& entry) {
             const auto& r = entry.second;
@@ -130,6 +131,8 @@ class PathList {
         for (auto it = records.begin(); it != records.end();)
             if (!precious(*it))
             {
+                if (removed_twins)
+                    *removed_twins += std::size_t(std::distance(it->second.twins.begin(), it->second.twins.end()));
                 it = records.erase_after(prev);
                 --size_;
             }
