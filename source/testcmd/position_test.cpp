@@ -1294,6 +1294,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1", true},
             {"5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1", true},
         };
+        std::size_t collectedRecords = 0;
         for (const auto& c : solverCases)
         {
             pos_init(c.sfen);
@@ -1306,6 +1307,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test(std::string("GPS experimental solver matches cshogi: ") + c.sfen,
                         result.status == ExperimentalStatus::Complete && matching
                         && pos.key() == key && pos.sfen() == original);
+            const auto collected = experimental.search(pos, 5000, 50, 0, nullptr, {8, 1});
+            collectedRecords += collected.path_records_collected;
+            const bool collectedMatching = c.mate ? collected.record.proof_disproof.is_checkmate_success()
+                                                   : collected.record.proof_disproof.is_checkmate_fail();
+            tester.test(std::string("GPS solver with path collection matches cshogi: ") + c.sfen,
+                        collected.status == ExperimentalStatus::Complete && collectedMatching
+                        && pos.key() == key && pos.sfen() == original);
+            if (c.mate)
+            {
+                const Color attacker = pos.side_to_move();
+                bool valid = collected.line.status == ProofLineStatus::Complete && !collected.line.moves.empty();
+                std::size_t applied = 0;
+                for (Move move : collected.line.moves)
+                {
+                    if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                        || (pos.side_to_move() == attacker && !pos.gives_check(move)))
+                    {
+                        valid = false;
+                        break;
+                    }
+                    pos.do_move(move);
+                    ++applied;
+                }
+                valid &= pos.side_to_move() != attacker && pos.checkers()
+                      && MoveList<LEGAL_ALL>(pos).size() == 0;
+                while (applied)
+                    pos.undo_move(collected.line.moves[--applied]);
+                tester.test(std::string("GPS collected proof line reaches mate: ") + c.sfen,
+                            valid && pos.key() == key && pos.sfen() == original);
+            }
             if (c.mate)
             {
                 const Color attacker = pos.side_to_move();
@@ -1330,6 +1361,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             valid && pos.key() == key && pos.sfen() == original);
             }
         }
+        tester.test("GPS path collection removes records during search", collectedRecords > 0);
         pos_init("ln6l/6k2/1P1p3pn/p4sp1p/4p3n/3P2PR1/P+pNS1ps1P/3B5/L2GK3L b R3G4Pbsp 97");
         const auto deeperSfen = pos.sfen();
         const auto deeperKey = pos.key();

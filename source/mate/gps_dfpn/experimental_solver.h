@@ -22,11 +22,18 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped };
+struct PathCollectionConfig {
+    std::size_t trigger = 0; // 0は回収しない。
+    std::uint64_t interval = 64;
+};
+
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
     std::uint64_t nodes = 0;
     ProofLine line;
+    std::uint64_t path_collections = 0;
+    std::size_t path_records_collected = 0;
 };
 
 // 検証用の単一スレッド探索。固定深さ探索、合流シミュレーション、
@@ -36,8 +43,13 @@ class ExperimentalSolver {
    public:
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
-                              const std::atomic<bool>* stop = nullptr) {
+                              const std::atomic<bool>* stop = nullptr,
+                              PathCollectionConfig collection = {}) {
         stop_ = stop;
+        collection_ = collection;
+        last_collection_check_ = 0;
+        path_collections_ = 0;
+        path_records_collected_ = 0;
         nodes_ = 0;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
@@ -59,6 +71,8 @@ class ExperimentalSolver {
                          && !result.record.proof_disproof.is_final()
                           ? ExperimentalStatus::Threshold : result.status;
         ExperimentalResult output{status, result.record, nodes_};
+        output.path_collections = path_collections_;
+        output.path_records_collected = path_records_collected_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -76,6 +90,15 @@ class ExperimentalSolver {
     struct Result { ExperimentalStatus status; Record record; };
 
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
+
+    void maybe_collect_paths(PathTable& paths) {
+        if (!collection_.trigger || paths.size() <= collection_.trigger
+            || nodes_ - last_collection_check_ < collection_.interval)
+            return;
+        last_collection_check_ = nodes_;
+        ++path_collections_;
+        path_records_collected_ += paths.collect();
+    }
 
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
         if (proof >= ProofDisproof::PROOF_MAX || disproof >= ProofDisproof::DISPROOF_MAX
@@ -119,6 +142,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::DepthLimit, empty};
         const auto start = nodes_;
         ++nodes_;
+        maybe_collect_paths(paths);
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -233,6 +257,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::DepthLimit, empty};
         const auto start = nodes_;
         ++nodes_;
+        maybe_collect_paths(paths);
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -309,6 +334,9 @@ class ExperimentalSolver {
         }
     }
 
+    PathCollectionConfig collection_;
+    std::uint64_t last_collection_check_ = 0, path_collections_ = 0;
+    std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     std::uint64_t nodes_ = 0, limit_ = 0;
     int depth_limit_ = 0;
