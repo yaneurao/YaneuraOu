@@ -20,60 +20,6 @@
 
 namespace YaneuraOu {
 
-namespace Search {
-
-class Worker;
-
-// 🌈 やねうら王 探索部の設定
-//     エンジンオプションで設定した設定値
-struct SearchOptions
-{
-    SearchOptions();
-
-    // この構造体メンバーに対応するエンジンオプションを生やす
-    void add_options(OptionsMap& options);
-
-    // この手数で引き分けとなる。256なら256手目を指したあとに引き分け。
-    // 📝 options["MaxMovesToDraw"]の設定値。
-    int max_moves_to_draw;
-
-    // PVの出力の抑制のために前回出力時間からの間隔を指定できる。単位は[ms]
-    // 📝 options["PvInterval"]の設定値。
-    // ⚠ 探索中は、こちらの値を使うのではなく、computed_pv_intervalを使う。
-    TimePoint pv_interval;
-
-    // 検討モード用のPVを出力するのか
-    // 📝 options["ConsiderationMode"]の設定値。
-    bool consideration_mode;
-
-    // fail low/highの時にPVを出力するか。
-    // 📝 options["OutputFailLHPV"]の設定値。
-    bool output_fail_lh_pv;
-
-    // 合法手を生成する時に全合法手を生成するのか(歩の不成など)
-    // エンジンオプションのGenerateAllLegalMovesの値がこのフラグに反映される。
-    // 📝 options["GenerateAllLegalMoves"]の設定値。
-    bool generate_all_legal_moves;
-
-    // 入玉ルール設定
-    // 📝 options["EnteringKingRule"]の値。
-    EnteringKingRule enteringKingRule;
-
-    // 📌 ここ以降は、SearchManagerで用いるメンバ変数 📌
-
-    // 前回のPV出力した時刻。PVが詰まるのを抑制するためのもの。
-    // lastPvInfoTime       : 出力した時のnow()の値。
-    // computed_pv_interval : 実際のPVの出力間隔[ms]。
-    //                      📝 options["PvInterval"]とoptions["ConsiderationMode"]から決定したもの。
-    //                      ⚠ "go infinite"された時や、ConsiderationMode == trueなら、0 が設定される。
-    TimePoint lastPvInfoTime;
-    TimePoint computed_pv_interval;
-};
-
-} // namespace Search
-
-
-
 /*
    やねうら王 Engine(やねうら王の通常探索部)
 
