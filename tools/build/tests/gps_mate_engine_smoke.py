@@ -50,6 +50,15 @@ def main(engine_path):
             raise RuntimeError(f"expected a mate line, got {result!r}")
         if search(nomate) != "checkmate nomate":
             raise RuntimeError("expected proven no-mate")
+        # 打歩詰め候補を持ち、他の合法王手も探索した上で不詰と確定する。
+        # 先手・後手のどちらもcshogiのOSL版と結果を照合済み。
+        pawn_fouls = (
+            "9/9/9/g8/S8/1G7/k8/3L5/bK1N5 b P 1",
+            "9/9/9/7n1/4k1l2/4l4/5K3/2S5l/6s2 w p 1",
+        )
+        for sfen in pawn_fouls:
+            if search(sfen) != "checkmate nomate":
+                raise RuntimeError(f"expected no-mate with a pawn-drop mate candidate: {sfen}")
         result = search(longer)
         if len(result.split()) != 4 or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"expected a three-ply mate line, got {result!r}")
