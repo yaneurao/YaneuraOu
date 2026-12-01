@@ -41,7 +41,6 @@
 
 #include <mutex>
 #include "../position.h"
-#include "../thread.h"
 #include "mate_move_picker.h"
 
 namespace YaneuraOu {

@@ -9,7 +9,6 @@
 
 #include "../../position.h"
 #include "../../usi.h"
-#include "../../thread.h"
 #include "../../movegen.h" // MAX_MOVES
 
 #include "../../eval/deep/nn.h"

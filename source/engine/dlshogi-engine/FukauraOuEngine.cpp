@@ -8,7 +8,6 @@
 
 #include "../../position.h"
 #include "../../usi.h"
-#include "../../thread.h"
 #include "../../misc.h"
 #include "../../extra/tools.h"
 

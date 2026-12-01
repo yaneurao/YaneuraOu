@@ -13,7 +13,6 @@
 #include "FukauraOuEngine.h"
 #include "misc/fastmath.h"  // FastLog()
 
-#include "../../thread.h"
 #include "../../usi.h"
 #include "../../mate/mate.h"
 

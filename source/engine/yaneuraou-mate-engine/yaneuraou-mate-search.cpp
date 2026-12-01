@@ -7,7 +7,6 @@
 
 #include "../../usi.h"
 #include "../../search.h"
-#include "../../thread.h"
 #include "../../misc.h"
 #include "../../mate/mate.h"
 #include "../../extra/generic_numa.h"

@@ -13,7 +13,6 @@
 #include "FukauraOuEngine.h"
 
 #include "../../search.h"
-#include "../../thread.h"
 #include "../../mate/mate.h"
 #include "../../engine.h"
 
