@@ -13,9 +13,6 @@ struct ThreadIds {
     NumaReplicatedAccessToken numaAccessToken;
 };
 
-class WorkerBase;
-using WorkerFactory = std::function<LargePagePtr<WorkerBase>(SharedState&, const ThreadIds&)>;
-
 // エンジンごとの探索処理を実装するための共通Worker。
 // 局面や探索条件はThreadPoolが探索開始前に設定する。
 class WorkerBase {

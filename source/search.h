@@ -759,7 +759,7 @@ class Worker {
 
     PVMoves lastIterationIdxPV;
 
-    // Stockfishでは個別の引数、やねうら王ではThreadIdsにまとめてコンストラクターへ渡す。
+	// スレッドとNUMAノードの識別情報。
 	// threadIdx       : threadのindex。0からの連番。0がmain thread
 	// numaThreadIdx   : 同じNUMAノード内でのthreadのindex。
 	// numaTotal       : NUMA内のThreadの合計個数。

@@ -112,23 +112,13 @@ public:
            usize,
            usize,
            OptionalThreadToNumaNodeBinder);
-#else
-#if defined(YANEURAOU_DIRECT_WORKER)
+#elif defined(YANEURAOU_DIRECT_WORKER)
     Thread(Search::SharedState&,
            Search::YaneuraOuEngine& engine,
            usize,
            usize,
            usize,
            OptionalThreadToNumaNodeBinder);
-#else
-    // やねうら王では、SearchManagerの代わりにfactoryでWorker派生クラスを生成する。
-    Thread(Search::SharedState&,
-           Search::WorkerFactory factory,
-           usize,
-           usize,
-           usize,
-           OptionalThreadToNumaNodeBinder);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 	virtual ~Thread();
 
@@ -267,19 +257,11 @@ public:
     void  set(const NumaConfig& numaConfig,
               Search::SharedState,
               const Search::SearchManager::UpdateContext&);
-#else
-#if defined(YANEURAOU_DIRECT_WORKER)
+#elif defined(YANEURAOU_DIRECT_WORKER)
     void set(const NumaConfig& numaConfig,
              Search::SharedState,
              const Search::UpdateContext&,
              Search::YaneuraOuEngine& engine);
-#else
-    void set(const NumaConfig& numaConfig,
-             Search::SharedState,
-             const Search::UpdateContext&,
-             usize                       requested_threads,
-             const Search::WorkerFactory& worker_factory);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
     /*
 	   💡 Stockfishでは、
@@ -288,7 +270,6 @@ public:
          を渡しているが、やねうら王ではこれらを分離する。
 
          通常探索はoptions["Threads"]に従ってWorkerを直接生成する。
-         従来経路ではスレッド数とWorkerFactoryを指定できる。
 
        📝 set()は既存のスレッドを破棄してから、要求された数のスレッドを生成する。
     */

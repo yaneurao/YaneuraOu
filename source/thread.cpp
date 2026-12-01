@@ -39,6 +39,7 @@ namespace YaneuraOu {
 // 'searching' および 'exit' は、すでに設定されている必要がある点に注意してください。
 // 将棋版のWasm経路では、ブラウザのメインスレッドをブロックしないよう待機しない。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 Thread::Thread(Search::SharedState&                   sharedState,
                std::unique_ptr<Search::SearchManager> sm,
@@ -47,21 +48,12 @@ Thread::Thread(Search::SharedState&                   sharedState,
                usize                                  totalNumaCount,
                OptionalThreadToNumaNodeBinder         binder) :
 #else
-#if defined(YANEURAOU_DIRECT_WORKER)
 Thread::Thread(Search::SharedState& sharedState,
                Search::YaneuraOuEngine& engine,
                usize n,
                usize numaN,
                usize totalNumaCount,
                OptionalThreadToNumaNodeBinder binder) :
-#else
-Thread::Thread(Search::SharedState&         sharedState,
-               Search::WorkerFactory          worker_factory,
-               usize                         n,               // threadIdx
-               usize                         numaN,           // numaThreadIdx
-               usize                         totalNumaCount,  // numaTotal
-               OptionalThreadToNumaNodeBinder binder) :
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
     idx(n),
     idxInNuma(numaN),
@@ -91,7 +83,6 @@ Thread::Thread(Search::SharedState&         sharedState,
 
     wait_for_search_finished();
 #else
-#if defined(YANEURAOU_DIRECT_WORKER)
     auto create_worker = [this, &binder, &sharedState, &engine, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
@@ -105,49 +96,10 @@ Thread::Thread(Search::SharedState&         sharedState,
     run_custom_job(create_worker);
     wait_for_search_finished();
 #endif // defined(__EMSCRIPTEN__)
-#else
-#if !defined(__EMSCRIPTEN__)
-
-    // スレッドはsearching == trueで開始するので、idle_loop()で待機状態になるまで待つ。
-    wait_for_search_finished();
-
-    run_custom_job([this, &binder, &sharedState, &worker_factory, n]() {
-        // Use the binder to [maybe] bind the threads to a NUMA node before doing
-        // the Worker allocation. Ideally we would also allocate the SearchManager
-        // here, but that's minor.
-        // Workerのメモリを確保する前に、必要ならbinderでスレッドをNUMAノードへ固定する。
-        // 理想的にはSearchManagerもここで確保したいが、その影響は小さい。
-
-        this->numaAccessToken = binder();
-		// 🌈 やねうら王では、ここでworker_factoryを使ってWorker派生classを生成する。
-        this->worker = worker_factory(sharedState,
-                                      {n, idxInNuma, totalNuma, this->numaAccessToken});
-    });
-
-    // Workerを生成するジョブが完了するまで待つ。
-    wait_for_search_finished();
-
-#else
-    // yaneuraou.wasm
-    // wait_for_search_finished すると、ブラウザのメインスレッドをブロックしデッドロックが発生するため、待機しない。
-    //
-    // 新しいスレッドが cv を設定するのを待ってから、ブラウザに処理をパスしたいが、
-    // 新しいスレッド用のworkerを作成するためには、いったんブラウザに処理をパスする必要がある。
-    //
-    // https://bugzilla.mozilla.org/show_bug.cgi?id=1049079
-    //
-    // 📝 同じ理由でrun_custom_job()の完了も待てないため、workerは生成スレッド上で直接生成する。
-    //     run_custom_job()に任せると、ジョブが実行される前にThread::clear_worker()が
-    //     worker == nullptrのまま呼ばれうる。
-    //     run_custom_job()を経由する目的はNUMAノードにbindしたスレッド上で
-    //     workerのメモリを確保することだが、wasmにNUMAは無い。
-    this->numaAccessToken = binder();
-    this->worker          =
-      worker_factory(sharedState, {n, idxInNuma, totalNuma, this->numaAccessToken});
-#endif // !defined(__EMSCRIPTEN__)
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 }
+
+#endif // 通常探索のThread生成
 
 // Destructor wakes up the thread in idle_loop() and waits
 // for its termination. Thread should be already waiting.
@@ -255,7 +207,9 @@ u64 ThreadPool::nodes_searched() const { return accumulate(&Search::WorkerBase::
 u64 ThreadPool::tb_hits() const { return accumulate(&Search::Worker::tbHits); }
 #endif
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 static usize next_power_of_two(u64 count) { return count > 1 ? (2ULL << msb(count - 1)) : 1; }
+#endif
 
 // Creates/destroys threads to match the requested number.
 // Created and launched threads will immediately go to sleep in idle_loop.
@@ -265,31 +219,23 @@ static usize next_power_of_two(u64 count) { return count > 1 ? (2ULL << msb(coun
 // 作成され起動されたスレッドは、すぐに idle_loop 内でスリープ状態に入ります。
 // リサイズ時には、必要に応じてスレッドのバインディングを可能にするために再作成されます。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 void ThreadPool::set(const NumaConfig&                           numaConfig,
                      Search::SharedState                         sharedState,
                      const Search::SearchManager::UpdateContext& updateContext) {
 #else
-#if defined(YANEURAOU_DIRECT_WORKER)
 void ThreadPool::set(const NumaConfig& numaConfig,
                      Search::SharedState sharedState,
                      const Search::UpdateContext&,
                      Search::YaneuraOuEngine& engine) {
-#else
-void ThreadPool::set(const NumaConfig&             numaConfig,
-                     Search::SharedState          sharedState,
-                     const Search::UpdateContext&,
-                     usize                       requested_threads,
-                     const Search::WorkerFactory& worker_factory) {
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
 
     /*  📓
 		このあと、スレッドをいったん全部解体しているのは、確保するスレッド数がいま確保しているスレッド数と
 		変わらないとしても、NumaPolicyに変更があると、割り当て方法が変わるからである。
 
-		NumaPolicyとoptions["Threads"]に変更がなければ、再確保せずに済むのだが、
-		worker_factoryが一致しない場合作り直す必要があり、その判定が難しいので毎回再確保することにする。
+		NUMAの設定とスレッド数を反映するため、毎回再確保する。
 	*/
 
     // いま生成済みのスレッドは全部解体してしまう。
@@ -303,16 +249,7 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
         boundThreadToNumaNode.clear();
     }
 
-#if STOCKFISH
     const usize requested = sharedState.options["Threads"];
-#else
-#if defined(YANEURAOU_DIRECT_WORKER)
-    const usize requested = sharedState.options["Threads"];
-#else
-    const usize requested = requested_threads;
-    // 🤔 やねうら王では、ここ、"Threads"の値を反映させたくない。(DL系などで、ここに柔軟性が必要)
-#endif // defined(YANEURAOU_DIRECT_WORKER)
-#endif
 
     if (requested > 0)  // create new thread(s)
     {
@@ -412,15 +349,9 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
                                                                          threadId, counts[numaId]++,
                                                                          threadsPerNode[numaId], binder));
 #else
-#if defined(YANEURAOU_DIRECT_WORKER)
                 threads.emplace_back(std::make_unique<Thread>(sharedState, engine, threadId,
                                                               counts[numaId]++,
                                                               threadsPerNode[numaId], binder));
-#else
-                threads.emplace_back(std::make_unique<Thread>(sharedState, worker_factory, threadId,
-                                                              counts[numaId]++,
-                                                              threadsPerNode[numaId], binder));
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #endif
             };
 
@@ -441,6 +372,8 @@ void ThreadPool::set(const NumaConfig&             numaConfig,
     }
 }
 
+
+#endif // 通常探索のThreadPool設定
 
 // Sets threadPool data to initial values
 // threadPool のデータを初期値に設定する
