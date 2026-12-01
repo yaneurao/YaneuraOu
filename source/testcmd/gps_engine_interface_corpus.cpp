@@ -35,9 +35,9 @@ int main(int argc, char* argv[]) {
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
-                     && mode != "small" && mode != "root3"))
+                     && mode != "small" && mode != "root3" && mode != "root3tree"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -75,6 +75,11 @@ int main(int argc, char* argv[]) {
         config.proof_tree_node_limit = 100000;
     else if (mode == "root3")
         config.short_search.three_ply_root = true;
+    else if (mode == "root3tree")
+    {
+        config.short_search.three_ply_root = true;
+        config.proof_tree_node_limit = 100000;
+    }
     else if (mode == "tiny" || mode == "small")
     {
         const std::size_t bytes = mode == "tiny" ? 4096 : 65536;
@@ -150,7 +155,7 @@ int main(int argc, char* argv[]) {
                     std::cerr << " short-nodes=" << outcome.search.short_search_nodes;
                 std::cerr << '\n';
             }
-            if (mode == "tree" && outcome.search.status == ExperimentalStatus::Complete
+            if ((mode == "tree" || mode == "root3tree") && outcome.search.status == ExperimentalStatus::Complete
                 && outcome.search.record.proof_disproof.is_checkmate_success())
             {
                 ++treeMates;
@@ -167,7 +172,7 @@ int main(int argc, char* argv[]) {
         std::cout << index++ << '\t' << nodes << '\t'
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';
     }
-    if (mode == "tree")
+    if (mode == "tree" || mode == "root3tree")
         std::cerr << "proof-tree mates=" << treeMates << " complete=" << treeComplete
                   << " nodes=" << treeNodes << " max-nodes=" << maxTreeNodes << '\n';
 }
