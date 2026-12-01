@@ -144,7 +144,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
 class YaneuraOuMateEngine: public Engine {
    public:
-    ~YaneuraOuMateEngine() override { stop(); wait_for_search_finished(); }
+    ~YaneuraOuMateEngine() override { mateThreads.shutdown(); }
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();

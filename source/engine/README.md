@@ -13,11 +13,11 @@
 1. エンジン自身が `Generic::ThreadPool` をメンバーに持ち、`resize_threads()` でスレッドを確保して `set_workers()` に Worker の生成関数を渡します。NUMA 配置を利用する場合は `extra/generic_numa.h` の `resize_with_numa()` を使えます。
 2. `go()` では前の探索を待ち、各 Worker のスレッド上で局面や探索条件を準備してから `start_thinking()` を呼びます。プールは全 Worker の `pre_start_searching()` の完了を待ち、メイン Worker の `start_searching()` を非同期に開始します。
 3. 補助 Worker を使う場合は、メイン Worker が `start_searching()` で補助 Worker を起動し、`wait_for_helpers()` で終了を待ちます。停止可能な探索では各 Worker がプールの `stop` を監視します。
-4. `stop()` は停止を通知し、`wait_for_search_finished()` は探索の終了を待ちます。Worker が参照するエンジンのメンバーより先に Worker を破棄してください。プールのメンバーを参照先より後に宣言するか、デストラクタで `resize(0)` を呼んで探索を停止し Worker を破棄できます。
+4. `stop()` は停止を通知し、`wait_for_search_finished()` は探索の終了を待ちます。Worker が参照するエンジンのメンバーより先に Worker を破棄してください。デストラクタで `shutdown()` を呼ぶと、停止・待機後に Worker とスレッドを破棄し、停止状態を保てます。
 
 ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に反映し、`set_ponderhit()` で探索中の状態を更新します。制御側と Worker の両方から参照する状態は同期が必要です。ユーザーエンジンの雛形では `std::atomic_bool` を使っています。
 
-`resize()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。プールに保持される Worker はスレッドごとに生成され、`resize()` やプールの破棄時に探索終了後に破棄されます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
+`resize()`、`shutdown()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。プールに保持される Worker はスレッドごとに生成され、`resize()`、`shutdown()`、プールの破棄時に探索終了後に破棄されます。`shutdown()` 後も `resize()` でプールを再生成できます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
 
 エンジンにプールへのアクセスを公開する場合は `get_generic_threads()` を override します。通常探索用の `get_threads()` ともに、使用しないプールの既定値は `nullptr` です。
 

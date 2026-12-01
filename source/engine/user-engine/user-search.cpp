@@ -54,7 +54,7 @@ class UserWorker final : public Generic::Worker {
 
 class UserEngine : public Engine {
    public:
-    ~UserEngine() override { stop(); wait_for_search_finished(); }
+    ~UserEngine() override { userThreads.shutdown(); }
 
     // Engine派生クラスでは必須。探索用の局面を準備して非同期に開始する。
     void go(Search::LimitsType& limits) override {

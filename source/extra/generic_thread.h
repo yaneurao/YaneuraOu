@@ -13,7 +13,7 @@ namespace YaneuraOu::Generic {
 class Worker;
 
 // 各エンジンのWorkerを所有し、その処理をスレッドごとに実行するためのプール。
-// resize、run_on_thread、wait_on_threadは制御側のスレッドから呼び出す。
+// resize、shutdown、run_on_thread、wait_on_threadは制御側のスレッドから呼び出す。
 // 現在の待機処理はWasmのブラウザメインスレッドには対応していない。
 class ThreadPool {
    public:
@@ -25,6 +25,10 @@ class ThreadPool {
     // 既存のジョブに停止を通知し、終了を待ってスレッドを作り直す。
     // initializeは各スレッド上で呼ばれ、resizeは全初期化の完了後に戻る。
     void resize(std::size_t count, const std::function<void(std::size_t)>& initialize = {});
+
+    // 停止を通知し、ジョブを待ってWorkerとスレッドを破棄する。再呼び出し可能。
+    // stopはtrueのまま残る。resize()で再生成するとfalseになる。
+    void shutdown();
     std::size_t num_threads() const;
     std::uint64_t nodes_searched() const;
     void run_on_thread(std::size_t index, std::function<void()> job);

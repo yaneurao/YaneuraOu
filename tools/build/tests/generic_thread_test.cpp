@@ -91,12 +91,30 @@ int main() {
         if (prepared != 2 || searches != (round + 1) * 2 || premature
             || pool.nodes_searched() != std::uint64_t((round + 1) * 2)) return 6;
     }
+    pool.shutdown();
+    if (pool.num_threads() != 0 || destroyed != 2 || !pool.is_idle() || !pool.stop) return 7;
+    pool.shutdown();
+    if (destroyed != 2 || !pool.stop) return 12;
     pool.resize(0);
-    if (pool.num_threads() != 0 || destroyed != 2 || !pool.is_idle()) return 7;
+    if (pool.stop || pool.num_threads() != 0) return 13;
     YaneuraOu::Tools::memclear(pool, nullptr, nullptr, 0);
     std::fill(bytes.begin(), bytes.end(), 0xA5);
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
     if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||
         !std::all_of(bytes.begin() + 1, bytes.end() - 1, [](unsigned char v) { return v == 0; })) return 10;
+    std::atomic<bool> shutdownStarted{false}, shutdownFinished{false};
+    other.run_on_thread(0, [&] {
+        shutdownStarted = true;
+        while (!other.stop) std::this_thread::yield();
+        shutdownFinished = true;
+    });
+    const auto shutdownDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!shutdownStarted && std::chrono::steady_clock::now() < shutdownDeadline)
+        std::this_thread::yield();
+    if (!shutdownStarted) { other.stop = true; return 14; }
+    other.shutdown();
+    if (!shutdownFinished || !other.stop || other.num_threads() != 0) return 15;
+    other.resize(1);
+    if (other.stop || other.num_threads() != 1) return 16;
     std::cout << "generic thread pool passed\n";
 }

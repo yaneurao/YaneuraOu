@@ -79,7 +79,9 @@ class ThreadPool::Thread {
 
 ThreadPool::ThreadPool() = default;
 
-ThreadPool::~ThreadPool() {
+ThreadPool::~ThreadPool() { shutdown(); }
+
+void ThreadPool::shutdown() {
     stop = true;
     wait_for_search_finished();
     workers.clear();
@@ -87,10 +89,7 @@ ThreadPool::~ThreadPool() {
 }
 
 void ThreadPool::resize(std::size_t count, const std::function<void(std::size_t)>& initialize) {
-    stop = true;
-    wait_for_search_finished();
-    workers.clear();
-    threads.clear();
+    shutdown();
     stop = false;
     threads.reserve(count);
     for (std::size_t i = 0; i < count; ++i)
