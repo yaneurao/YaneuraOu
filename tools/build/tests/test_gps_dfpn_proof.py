@@ -45,6 +45,9 @@ class GpsDfpnProofTest(unittest.TestCase):
             with self.subTest(bits=bits):
                 self.compile_and_run("gps_dfpn_record_table_test.cpp", [f"-DHASH_KEY_BITS={bits}"])
 
+    def test_threshold(self):
+        self.compile_and_run("gps_dfpn_threshold_test.cpp")
+
     def test_node_result(self):
         self.compile_and_run("gps_dfpn_node_result_test.cpp")
 
