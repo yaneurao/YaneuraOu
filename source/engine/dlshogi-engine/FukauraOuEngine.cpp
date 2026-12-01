@@ -5,6 +5,7 @@
 #include "FukauraOuEngine.h"
 
 #include <filesystem>
+#include <utility>
 
 #include "../../position.h"
 #include "../../usi.h"
@@ -98,6 +99,9 @@ void FukauraOuEngine::add_nn_options()
 
 // ふかうら王のエンジンオプションを生やす
 void FukauraOuEngine::add_options() {
+
+	// NUMA設定とUCTスレッドの配置はisreadyで一緒に反映する。
+    deferResourceOptions = true;
 
 	// 全エンジン共通optionを生やす(ただしThreadsは不要)
     Engine::add_base_options();
@@ -196,6 +200,13 @@ void FukauraOuEngine::init_gpu() {
 
 // "isready"コマンド応答。
 void FukauraOuEngine::isready() {
+
+    wait_for_search_finished();
+    if (pendingNumaConfig)
+    {
+        numaContext.set_numa_config(std::move(*pendingNumaConfig));
+        pendingNumaConfig.reset();
+    }
 
     // -----------------------
     // 評価関数テーブルの初期化(起動時でも良い)

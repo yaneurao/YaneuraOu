@@ -524,6 +524,29 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (splitNuma) {
+        // ふかうら王の既存スレッド配置とNUMA設定は、isreadyまで一緒に保持する。
+        set_option(fukaura, "NumaPolicy", splitNuma);
+        fukaura.isready();
+        const auto binding = fukaura.thread_binding_information_as_string();
+        const auto config = fukaura.get_numa_config_as_string();
+        if (fukaura.get_bound_thread_count_by_numa_node().size() != 2 || binding.empty()) {
+            std::cerr << "FukauraOu did not bind threads to two NUMA nodes\n";
+            return 1;
+        }
+        set_option(fukaura, "NumaPolicy", "none");
+        if (fukaura.get_numa_config_as_string() != config
+            || fukaura.thread_binding_information_as_string() != binding) {
+            std::cerr << "FukauraOu changed its NUMA configuration before isready\n";
+            return 1;
+        }
+        fukaura.isready();
+        if (!fukaura.thread_binding_information_as_string().empty()) {
+            std::cerr << "FukauraOu did not apply the unbound NUMA policy\n";
+            return 1;
+        }
+    }
+
     if (pvMate) {
         // 待機中だけでなく、稼働中のPV詰み探索も破棄時に停止できる。
         dlshogi::PvMateSearcher activeSearcher(10000, &fukaura.searcher);
