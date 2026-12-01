@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <forward_list>
+#include <limits>
 
 #include "record.h"
 
@@ -82,6 +83,28 @@ class RecordList {
             result.proof_disproof = ProofDisproof(std::min(proof_hint, 35u),
                                                   std::min(disproof_hint, 110u));
             ++result.node_count;
+        }
+        return result;
+    }
+
+    // 同じ盤面の詰み証明から、必要な攻方の手駒を満たす候補を探す。
+    // 元実装と同じく直前手が一致する候補を優先し、無ければ最後の候補を使う。
+    // 返した候補を異なる局面で使うには、別途手順の検証が必要。
+    Record find_proof_oracle(Color attack, Hand black, Hand white, Move last_move) const {
+        assert(attack == BLACK || attack == WHITE);
+        Record result(black, white);
+        const Hand attack_stand = attack == BLACK ? black : white;
+        for (const auto& record : records)
+        {
+            if (!record.proof_disproof.is_checkmate_success()
+                || record.pieces_type != RecordBase::PiecesType::Proof
+                || !hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
+                continue;
+            result.set_from(record);
+            if (record.node_count < std::numeric_limits<std::uint32_t>::max())
+                ++record.node_count;
+            if (record.last_move == last_move)
+                break;
         }
         return result;
     }

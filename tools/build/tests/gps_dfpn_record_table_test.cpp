@@ -26,6 +26,9 @@ int main() {
     assert(table.contains(board1, one) && !table.contains(board1, two));
     assert(!table.contains(board2, one));
     assert(!table.probe(board2, two, HAND_ZERO).proof_disproof.is_final());
+    const auto oracle = table.find_proof_oracle(board1, two, HAND_ZERO, Move::none());
+    assert(oracle.proof_disproof.is_checkmate_success() && oracle.proof_pieces() == one);
+    assert(!table.find_proof_oracle(board2, two, HAND_ZERO, Move::none()).proof_disproof.is_final());
     Record unknown(two, HAND_ZERO);
     unknown.node_count = 20;
     assert(table.store(board1, unknown) && table.size() == 2);

@@ -42,6 +42,12 @@ class RecordTable {
         return it != table_.end() && it->second.contains(black);
     }
 
+    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move) const {
+        const auto it = table_.find(board);
+        return it == table_.end() ? Record(black, white)
+                                  : it->second.find_proof_oracle(attack_, black, white, last_move);
+    }
+
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black,
                                     bool dominance_max = false) const {
         const auto it = table_.find(board);
