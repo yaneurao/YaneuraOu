@@ -1921,6 +1921,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128
                     && collectedTwins.path_records_collected > 0 && collectedTwins.records_collected > 0
                     && pos.key() == twinLimitKey && pos.sfen() == twinLimitSfen);
+        // 手順表の回収で循環手順の空きができる実局面。
+        pos_init("4k4/9/6+R2/9/8B/9/9/9/K8 b - 1");
+        const auto forcedTwinSfen = pos.sfen();
+        const auto forcedTwinKey = pos.key();
+        const auto unrestrictedTwin = experimental.search(pos, 5000, 50);
+        const auto noTwinCollection = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 0, 1});
+        const auto forcedTwinCollection = experimental.search(pos, 5000, 50, 0, nullptr,
+                                                               {1, 100000}, {}, {0, 0, 0, 1});
+        tester.test("GPS loop limit forces collection before stopping",
+                    noTwinCollection.status == ExperimentalStatus::TableLimit
+                    && noTwinCollection.path_collections == 0
+                    && forcedTwinCollection.status == ExperimentalStatus::Complete
+                    && forcedTwinCollection.record.proof_disproof == unrestrictedTwin.record.proof_disproof
+                    && forcedTwinCollection.nodes == unrestrictedTwin.nodes
+                    && forcedTwinCollection.path_collections > 0 && forcedTwinCollection.path_records_collected > 0
+                    && pos.key() == forcedTwinKey && pos.sfen() == forcedTwinSfen);
         // cshogiのGPS将棋移植版を各局面5000ノード・深さ50で実行した結果。
         struct SolverCase { const char* sfen; bool mate; };
         const SolverCase solverCases[] = {

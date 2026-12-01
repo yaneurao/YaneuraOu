@@ -210,10 +210,14 @@ class ExperimentalSolver {
         return ProofDisproof(static_cast<std::uint32_t>(proof), static_cast<std::uint32_t>(disproof));
     }
 
-    Result loop_result(NodeVisit& visit, const PathEncoding& path, Record record) {
+    Result loop_result(NodeVisit& visit, PathTable& paths, const PathEncoding& path, Record record) {
         if (visit.status() != NodeVisitStatus::AlreadyVisiting)
         {
-            if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record, table_limits_.path_twins))
+            if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record))
+                return {ExperimentalStatus::TableLimit, record};
+            if (!visit.has_room_for_loop(path, 0, table_limits_.path_twins))
+                maybe_collect_paths(paths, true);
+            if (!visit.has_room_for_loop(path, 0, table_limits_.path_twins))
                 return {ExperimentalStatus::TableLimit, record};
             if (!visit.remember_loop(path, record))
                 return {ExperimentalStatus::Unsupported, record};
@@ -397,7 +401,7 @@ class ExperimentalSolver {
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
-            return loop_result(visit, path, empty);
+            return loop_result(visit, paths, path, empty);
 #if defined(USE_MATE_1PLY)
         // 既存の1手詰め検出は近接王手のみ。見つからないときは通常のdf-pnを続ける。
         // 攻方の玉がない片玉では、既存の検出器の前提を満たさないため使わない。
@@ -495,7 +499,7 @@ class ExperimentalSolver {
                 if (!value)
                     return {ExperimentalStatus::Unsupported, node.record};
                 if (value->is_loop_detection())
-                    return loop_result(visit, path, node.record);
+                    return loop_result(visit, paths, path, node.record);
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
@@ -555,12 +559,12 @@ class ExperimentalSolver {
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
-            return loop_result(visit, path, empty);
+            return loop_result(visit, paths, path, empty);
         auto node = prepare_defense_node(pos, records, paths, path);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)
-            return loop_result(visit, path, node.record);
+            return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == DefenseNodeStatus::Final)
@@ -658,7 +662,7 @@ class ExperimentalSolver {
             node.record.false_branch = it.false_branch;
             threshold = it.threshold;
             if (it.status == DefenseIterationStatus::Loop)
-                return loop_result(visit, path, node.record);
+                return loop_result(visit, paths, path, node.record);
             if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::FinalChild)
                 return {ExperimentalStatus::Unsupported, node.record};
             if (it.status != DefenseIterationStatus::Descend)
@@ -702,7 +706,7 @@ class ExperimentalSolver {
             if (update == ChildUpdateStatus::Unsupported)
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Loop)
-                return loop_result(visit, path, node.record);
+                return loop_result(visit, paths, path, node.record);
             if (update == ChildUpdateStatus::Final)
             {
                 if (!save_record(pos, records, visit, node.record, start))
