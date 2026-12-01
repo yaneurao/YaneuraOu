@@ -309,6 +309,19 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine evaluated a position before initialization\n";
         return 1;
     }
+    for (const auto* terminal : {"resign", "win"}) {
+        if (!alphaBeta.set_position(StartSFEN, {terminal})) {
+            std::cerr << "terminal move was accepted in a position history\n";
+            return 1;
+        }
+    }
+    if (alphaBeta.set_position(StartSFEN, {"pass"})
+        || alphaBeta.get_position().side_to_move() != WHITE
+        || !alphaBeta.set_position("4k4/9/9/9/9/9/4R4/9/4K4 w - 1", {"pass"})
+        || alphaBeta.set_position(StartSFEN, {})) {
+        std::cerr << "null-move position handling failed\n";
+        return 1;
+    }
 
     if (alphaBeta.thread_allocation_information_as_string() != "Using 0 thread") {
         std::cerr << "standard engine reported threads before initialization\n";

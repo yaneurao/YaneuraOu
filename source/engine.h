@@ -150,6 +150,7 @@ public:
     // 新しい局面を設定する。やねうら王では指し手をUSI形式で指定する。
     // 💡 "position"コマンドの下請け。
     //      sfen文字列 + movesのあとに書かれていた(USIの)指し手文字列から、現在の局面を設定する。
+    //      投了・宣言勝ちは指し手列に含められない。null moveは王手中を除き指定できる。
     virtual std::optional<PositionSetError> set_position(const std::string& sfen, const std::vector<std::string>& moves) = 0;
 
     // modifiers

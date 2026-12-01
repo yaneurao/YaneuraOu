@@ -358,11 +358,16 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 	{
 		auto m = USIEngine::to_move(pos, move);
 
-		if (m == Move::none())
+		// 投了・宣言勝ちは局面を進める指し手ではない。null moveだけは許す。
+		if (!m.is_ok() && m != Move::null())
 			return PositionSetError("Illegal move: " + move);
 
 		if (m == Move::null())
+		{
+			if (pos.checkers())
+				return PositionSetError("Illegal move: " + move);
 			pos.do_null_move();
+		}
 		else
 			pos.do_move(m);
 
