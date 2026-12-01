@@ -350,14 +350,17 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 	{
 		auto m = USIEngine::to_move(pos, move);
 
-		// 投了・宣言勝ちは局面を進める指し手ではない。null moveだけは許す。
-		if (!m.is_ok() && m != Move::null())
+		// 投了・宣言勝ちは局面を進める指し手ではない。王手中のnull moveも許さない。
+		if ((!m.is_ok() && m != Move::null()) || (m == Move::null() && pos.checkers()))
+		{
+			// 盤面は有効だった手まで進んでいるので、手順もそこまでを保持する。
+			game_root_sfen = sfen;
+			moves_from_game_root = std::move(moves0);
 			return PositionSetError("Illegal move: " + move);
+		}
 
 		if (m == Move::null())
 		{
-			if (pos.checkers())
-				return PositionSetError("Illegal move: " + move);
 			pos.do_null_move();
 		}
 		else

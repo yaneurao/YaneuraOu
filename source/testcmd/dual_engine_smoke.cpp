@@ -463,6 +463,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (fukaura.set_position(StartSFEN, {"2g2f"})
+        || !fukaura.set_position(StartSFEN, {"7g7f", "invalid"})
+        || fukaura.game_root_sfen != StartSFEN || fukaura.moves_from_game_root.size() != 1
+        || fukaura.moves_from_game_root.front().to_u16() != USIEngine::to_move16("7g7f").to_u16()
+        || fukaura.get_position().side_to_move() != WHITE) {
+        std::cerr << "FukauraOu position and history disagree after an invalid move\n";
+        return 1;
+    }
+
     if (fukaura.set_position(StartSFEN, {"7g7f"}) || fukaura.flip()
         || fukaura.game_root_sfen != fukaura.sfen() || !fukaura.moves_from_game_root.empty()) {
         std::cerr << "FukauraOu retained the old position history after flip\n";
