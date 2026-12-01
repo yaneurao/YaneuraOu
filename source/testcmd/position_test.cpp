@@ -1211,6 +1211,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     deeperMate.status == ExperimentalStatus::Complete
                     && deeperMate.record.proof_disproof.is_checkmate_success()
                     && pos.key() == deeperKey && pos.sfen() == deeperSfen);
+        pos_init("ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1");
+        const auto deepNoMateSfen = pos.sfen();
+        const auto deepNoMateKey = pos.key();
+        const auto deepNoMate = experimental.search(pos, 1000000, 50);
+        tester.test("GPS experimental solver resolves deeper no-mate",
+                    deepNoMate.status == ExperimentalStatus::Complete
+                    && deepNoMate.record.proof_disproof.is_checkmate_fail()
+                    && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
         for (const auto& inCheckMate : {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
                                         "5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1"})
         {
