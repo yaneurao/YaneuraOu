@@ -10,9 +10,6 @@
 #include <vector>
 
 #include "proof_line.h"
-#if defined(USE_MATE_1PLY)
-#include "../mate.h"
-#endif // defined(USE_MATE_1PLY)
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -79,20 +76,15 @@ class ProofTreeTraversal {
     }
 
     ProofLine attack_line(Position& pos, const Record& record, int ply) {
-        Move move = record.best_move;
-        if (!record.proof_disproof.is_checkmate_success())
-        {
-            move = Move::none();
-#if defined(USE_MATE_1PLY)
-            // OSLのPV復元と同様、表に証明がなくても1手詰めを試す。
-            if (!pos.checkers() && pos.square<KING>(attack_) != SQ_NB)
-                move = Mate::mate_1ply(pos);
-#endif // defined(USE_MATE_1PLY)
-            if (!move.is_ok())
-                return {ProofLineStatus::MissingProof, {}};
-        }
+        Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
         if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
-            return {ProofLineStatus::InvalidMove, {}};
+        {
+            const bool had_move = move.is_ok();
+            // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
+            move = proof_line_mate_in_one(pos);
+            if (!move.is_ok())
+                return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
+        }
         pos.do_move(move);
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto line = walk(pos, child, ply + 1);

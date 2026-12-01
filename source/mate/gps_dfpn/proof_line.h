@@ -95,8 +95,13 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
             move = current.best_move;
             if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
             {
-                line.status = ProofLineStatus::InvalidMove;
-                break;
+                const bool had_move = move.is_ok();
+                move = proof_line_mate_in_one(pos);
+                if (!move.is_ok())
+                {
+                    line.status = had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof;
+                    break;
+                }
             }
         }
         else

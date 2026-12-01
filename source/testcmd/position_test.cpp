@@ -1161,6 +1161,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     verifiedImmediate.is_ok() && pos.pseudo_legal(verifiedImmediate, true)
                     && pos.legal(verifiedImmediate) && pos.gives_check(verifiedImmediate)
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        Record proofWithoutMove(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        proofWithoutMove.proof_disproof = ProofDisproof::checkmate();
+        RecordTable emptyMateTable(BLACK);
+        const auto directRecovered = reconstruct_proof_line(pos, emptyMateTable, proofWithoutMove, 1);
+        ProofTreeTraversal immediateTree;
+        const auto treeRecovered = immediateTree.run(pos, emptyMateTable, proofWithoutMove, 1, 10);
+        const auto treeLimited = immediateTree.run(pos, emptyMateTable, proofWithoutMove, 1, 1);
+        tester.test("GPS proof lines recover verified mate when stored move is missing",
+                    directRecovered.status == ProofLineStatus::Complete
+                    && directRecovered.moves.size() == 1 && directRecovered.moves[0] == verifiedImmediate
+                    && treeRecovered.status == ProofLineStatus::Complete
+                    && treeRecovered.moves.size() == 1 && treeRecovered.moves[0] == verifiedImmediate
+                    && treeLimited.status == ProofLineStatus::NodeLimit
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
                     experimentalMate.status == ExperimentalStatus::Complete
