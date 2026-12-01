@@ -1412,7 +1412,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
-        pos_init("4k4/9/4K4/9/9/9/9/9/4R4 b - 1");
+        pos_init("lr5nl/3k2g2/4ps1p1/p1pg1pp1p/3s3P1/P1P2PP1P/1PN1P1N2/1KG2G3/L2Rs3L b BNPbs2p 75");
         const auto recoveredSfen = pos.sfen();
         const auto recoveredKey = pos.key();
         const auto recovered = experimental.search(pos, 5000, 50, 0, nullptr,

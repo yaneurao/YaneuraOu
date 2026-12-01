@@ -88,6 +88,12 @@ class RecordList {
 
     std::size_t size() const { return size_; }
 
+    // 優越関係の判定を含めず、同じ先手の手駒の記録があるか確認する。
+    bool contains(Hand black) const {
+        return std::any_of(records.begin(), records.end(),
+                           [black](const Record& record) { return record.stands[BLACK] == black; });
+    }
+
     // OSLのestimateNodeCount: 指定手駒の件数、または同一盤面内の最大値。
     std::size_t estimate_node_count(Hand black, bool dominance_max) const {
         std::size_t exact = 0, maximum = 0;

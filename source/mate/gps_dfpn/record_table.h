@@ -37,6 +37,11 @@ class RecordTable {
                                   : it->second.probe(attack_, black, white);
     }
 
+    bool contains(const HASH_KEY& board, Hand black) const {
+        const auto it = table_.find(board);
+        return it != table_.end() && it->second.contains(black);
+    }
+
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black,
                                     bool dominance_max = false) const {
         const auto it = table_.find(board);

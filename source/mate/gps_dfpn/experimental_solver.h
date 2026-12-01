@@ -156,11 +156,15 @@ class ExperimentalSolver {
 
     bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false) {
-        // 上限に達したら、回収が有効なら通常の間隔を待たずに回収する。
-        if (table_limits_.position_records && records.size() >= table_limits_.position_records)
+        // 既存の記録なら上限に達していても更新できる。優越判定ではなく完全一致を使う。
+        const auto needs_space = [&] {
+            return table_limits_.position_records && records.size() >= table_limits_.position_records
+                && !record.proof_disproof.is_loop_detection()
+                && !records.contains(pos.board_key(), record.stands[BLACK]);
+        };
+        if (needs_space())
             maybe_collect_records(records, true);
-        // 回収後も上限に達していれば、更新も止める保守的な扱い。
-        if (table_limits_.position_records && records.size() >= table_limits_.position_records)
+        if (needs_space())
             return false;
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
@@ -185,9 +189,13 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
-        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+        const auto needs_path_space = [&] {
+            return table_limits_.path_records && paths.size() >= table_limits_.path_records
+                && !paths.probe(pos.board_key(), pos.hand_of(BLACK));
+        };
+        if (needs_path_space())
             maybe_collect_paths(paths, true);
-        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+        if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
@@ -309,9 +317,13 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
-        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+        const auto needs_path_space = [&] {
+            return table_limits_.path_records && paths.size() >= table_limits_.path_records
+                && !paths.probe(pos.board_key(), pos.hand_of(BLACK));
+        };
+        if (needs_path_space())
             maybe_collect_paths(paths, true);
-        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+        if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))

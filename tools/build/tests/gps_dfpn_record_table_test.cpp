@@ -22,10 +22,14 @@ int main() {
     proof.node_count = 12;
     assert(table.store(board1, proof) && table.size() == 1);
     assert(table.probe(board1, two, HAND_ZERO).proof_disproof.is_checkmate_success());
+    // 優越した詰みを取得できても、異なる手駒の記録は存在しない。
+    assert(table.contains(board1, one) && !table.contains(board1, two));
+    assert(!table.contains(board2, one));
     assert(!table.probe(board2, two, HAND_ZERO).proof_disproof.is_final());
     Record unknown(two, HAND_ZERO);
     unknown.node_count = 20;
     assert(table.store(board1, unknown) && table.size() == 2);
+    assert(table.contains(board1, two));
     assert(table.estimate_node_count(board1, two) == 20);
     assert(table.estimate_node_count(board1, HAND_ZERO) == 0);
     assert(table.estimate_node_count(board1, HAND_ZERO, true) == 20);
