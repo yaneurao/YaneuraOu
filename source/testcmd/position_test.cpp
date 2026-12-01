@@ -2095,6 +2095,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !partialNoMate.record.proof_disproof.is_loop_detection()
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
+        pos_init("ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101");
+        const auto partialOracleSfen = pos.sfen();
+        const auto partialOracleKey = pos.key();
+        ShortSearchConfig partialOracleConfig;
+        partialOracleConfig.osl_partial_defense = true;
+        partialOracleConfig.defense_children = true;
+        partialOracleConfig.cache_defense_children = true;
+        partialOracleConfig.defense_quick_only = true;
+        partialOracleConfig.blocking_oracle_node_limit = 64;
+        partialOracleConfig.grandparent_oracle_node_limit = 64;
+        const auto partialOracle = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialOracleConfig);
+        const auto partialOracleResult = make_engine_result(pos, partialOracle);
+        tester.test("GPS partial defense combines both oracle verifiers",
+                    partialOracle.status == ExperimentalStatus::Complete
+                    && partialOracle.record.proof_disproof.is_checkmate_success()
+                    && partialOracle.partial_defense_nodes > 0 && partialOracle.partial_defense_widened > 0
+                    && partialOracle.blocking_oracle_proven > 0 && partialOracle.grandparent_oracle_proven > 0
+                    && partialOracleResult.status == EngineResultStatus::Mate
+                    && pos.key() == partialOracleKey && pos.sfen() == partialOracleSfen);
         pos_init(noMateSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver noMateInterface;
