@@ -2076,6 +2076,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateIterated.record.proof_disproof.is_checkmate_success()
                     && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
+        const auto partialMateTree = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+        const auto partialTreeResult = make_engine_result(pos, partialMateTree);
+        tester.test("GPS partial defense proof tree checks all escapes",
+                    partialMateTree.status == ExperimentalStatus::Complete
+                    && partialMateTree.record.proof_disproof.is_checkmate_success()
+                    && partialMateTree.nodes == partialMate.nodes && partialMateTree.proof_tree_nodes > 0
+                    && partialMateTree.line.status == ProofLineStatus::Complete
+                    && partialTreeResult.status == EngineResultStatus::Mate
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver stagedInterface(true);
         stagedInterface.alloc(8);
