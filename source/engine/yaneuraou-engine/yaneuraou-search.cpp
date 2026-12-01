@@ -152,7 +152,12 @@ void SearchOptions::add_options(OptionsMap& options) {
 namespace Search {
 
 void register_tuning_options() {
-    // %%TUNE_OPTIONS%%
+    // Tuneの登録先はプロセス共通。Engineを作り直しても重複登録しない。
+    static const bool registered = [] {
+        // %%TUNE_OPTIONS%%
+        return true;
+    }();
+    (void) registered;
 }
 
 void apply_tuning_values() {

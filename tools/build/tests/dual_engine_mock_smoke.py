@@ -20,6 +20,41 @@ def main(onnx_root, compiler):
         # The replacement is confined to the temporary tree; production uses ONNX Runtime.
         shutil.copyfile(repo / "tools/build/tests/wasm_deep_mock_nn.cpp",
                         root / "source/eval/deep/nn.cpp")
+        # Exercise the same registration path as SPSA-generated TUNE entries.
+        # The smoke test destroys and recreates the standard engine, so a
+        # duplicate registration would make its second option setup fail.
+        search = root / "source/engine/yaneuraou-engine/yaneuraou-search.cpp"
+        text = search.read_text(encoding="utf-8-sig")
+        declaration = "%%TUNE_DECLARATION%%"
+        options = "%%TUNE_OPTIONS%%"
+        if text.count(declaration) != 1 or text.count(options) != 1:
+            raise RuntimeError("could not locate search tuning markers")
+        declaration_line = next(line for line in text.splitlines() if declaration in line)
+        options_line = next(line for line in text.splitlines() if options in line)
+        text = text.replace(declaration_line, declaration_line + "\nint dual_engine_test_tune = 42;", 1)
+        text = text.replace(options_line, options_line + "\n        TUNE(SetRange(1, 100), "
+                            "dual_engine_test_tune, SetDefaultRange);", 1)
+        search.write_text(text, encoding="utf-8-sig")
+        smoke = root / "source/testcmd/dual_engine_smoke.cpp"
+        text = smoke.read_text(encoding="utf-8-sig")
+        first = "    auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);"
+        second = "    USIEngine alphaUsi(*alpha);"
+        if text.count(first) != 1 or text.count(second) != 1:
+            raise RuntimeError("could not locate standard engine setup")
+        namespace = "using namespace YaneuraOu;"
+        if text.count(namespace) != 1:
+            raise RuntimeError("could not locate smoke test namespace")
+        text = text.replace(namespace, namespace +
+                            "\nnamespace YaneuraOu { extern int dual_engine_test_tune; }", 1)
+        text = text.replace(first, first + '\n    set_option(alphaBeta, "dual_engine_test_tune", "73");'
+                            '\n    set_option(alphaBeta, "FV_SCALE", "24");'
+                            '\n    if (dual_engine_test_tune != 73 || Eval::NNUE::FV_SCALE != 24)'
+                            '\n        return 1;', 1)
+        text = text.replace(second, second + '\n    if (int(alpha->get_options()["dual_engine_test_tune"]) != 42'
+                            '\n        || dual_engine_test_tune != 42'
+                            '\n        || int(alpha->get_options()["FV_SCALE"]) != Eval::NNUE::FV_SCALE)'
+                            '\n        return false;', 1)
+        smoke.write_text(text, encoding="utf-8-sig")
         model = root / "model.onnx"
         model.touch()
         eval_dir, reload_dir = root / "eval", root / "reload-eval"

@@ -58,6 +58,8 @@ void YaneuraOuEngine::add_options() {
         Eval::NNUE::FV_SCALE = int(o);
         return std::nullopt;
     }));
+    // プロセス共通の値を、このEngineのオプション初期値に揃える。
+    Eval::NNUE::FV_SCALE = int(options["FV_SCALE"]);
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 	// 📌 この探索部が用いるオプションの追加。
