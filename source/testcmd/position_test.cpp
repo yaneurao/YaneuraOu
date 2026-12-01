@@ -23,6 +23,7 @@
 #include "../mate/gps_dfpn/king_liberty.h"
 #include "../mate/gps_dfpn/liberty_estimate.h"
 #include "../mate/gps_dfpn/attack_child.h"
+#include "../mate/gps_dfpn/defense_child.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -848,6 +849,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS child probe preserves table result and path",
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
                     && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
+        pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
+        RecordTable defenseRecords(WHITE);
+        PathTable defensePaths(WHITE);
+        const Move interpose = make_move_drop(GOLD, SQ_58, BLACK);
+        const auto defenseSfen = pos.sfen();
+        const auto defenseKey = pos.key();
+        const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        tester.test("GPS defense child probe preserves unknown and restores position",
+                    unknownDefense.record.proof_disproof == ProofDisproof::unknown()
+                    && !unknownDefense.path && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        pos.do_move(interpose);
+        Record savedDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        savedDefense.proof_disproof = ProofDisproof::checkmate();
+        savedDefense.set_proof_pieces(HAND_ZERO);
+        defenseRecords.store(pos.board_key(), savedDefense);
+        auto& defensePath = defensePaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
+        pos.undo_move(interpose);
+        const auto knownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        tester.test("GPS defense child probe preserves mate and path",
+                    knownDefense.record.proof_disproof == ProofDisproof::checkmate()
+                    && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        pos.do_move(interpose);
+        Record escapeDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        escapeDefense.proof_disproof = ProofDisproof::no_checkmate();
+        escapeDefense.set_disproof_pieces(HAND_ZERO);
+        defenseRecords.store(pos.board_key(), escapeDefense);
+        pos.undo_move(interpose);
+        const auto escapeChild = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        tester.test("GPS defense child skips path after no-mate result",
+                    escapeChild.record.proof_disproof == ProofDisproof::no_checkmate() && !escapeChild.path
+                    && pos.key() == defenseKey && pos.sfen() == defenseSfen);
 #endif
     }
 

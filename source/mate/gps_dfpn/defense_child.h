@@ -1,0 +1,37 @@
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, Dfpn::defense child probing.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_DEFENSE_CHILD_H_INCLUDED
+#define GPS_DFPN_DEFENSE_CHILD_H_INCLUDED
+
+#include <cassert>
+
+#include "../../position.h"
+#include "path_table.h"
+#include "record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+struct DefenseChild {
+    Record record;
+    // PathTableの回収・クリアにより参照は無効になり得る。
+    const PathRecord* path = nullptr;
+};
+
+// 合法な応手を一時的に進め、子の局面・手順表を参照して元に戻す。
+// 両表の攻方は現在の手番の相手とし、駒の総数は同じ探索であること。
+// 元実装の固定深さの詰み探索・合流シミュレーションは未接続。
+inline DefenseChild probe_defense_child(Position& pos, Move move, const RecordTable& records,
+                                        const PathTable& paths) {
+    assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
+    assert(pos.legal(move));
+    pos.do_move(move);
+    DefenseChild child{records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)), nullptr};
+    if (!child.record.proof_disproof.is_checkmate_fail())
+        child.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+    pos.undo_move(move);
+    return child;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_DEFENSE_CHILD_H_INCLUDED
