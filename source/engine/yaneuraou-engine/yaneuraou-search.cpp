@@ -418,27 +418,8 @@ void YaneuraOuEngine::resize_threads() {
 
     // 📌 スレッド数のリサイズ
 
-#if defined(YANEURAOU_DIRECT_WORKER)
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
                 updateContext, *this);
-#else
-    auto worker_factory = [&](SharedState& sharedState, const ThreadIds& ids)
-	{
-
-		auto p = make_unique_large_page<Search::Worker>(
-			// Workerのコンストラクタが渡して欲しいもの。
-			sharedState,
-			ids,
-			// 追加でYaneuraOuEngineからもらいたいもの
-			*this
-		);
-
-		return LargePagePtr<WorkerBase>(p.release());  // WorkerBase* に upcast
-    };
-
-    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
-                updateContext , options["Threads"], worker_factory);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// 置換表の割り当て
 	set_tt_size(options["USI_Hash"]);
@@ -942,7 +923,6 @@ Search::Worker::Worker(SharedState&                   sharedState,
 }
 #else
 
-#if defined(YANEURAOU_DIRECT_WORKER)
 Search::Worker::Worker(SharedState& sharedState,
                        usize threadId,
                        usize numaThreadId,
@@ -956,20 +936,9 @@ Search::Worker::Worker(SharedState& sharedState,
     options(sharedState.options),
     threads(sharedState.threads),
     tt(sharedState.tt),
-#else
-Search::Worker::Worker(SharedState& sharedState,
-                       const ThreadIds& ids,
-                       YaneuraOuEngine& engine) :
-	// 基底クラスのWorkerBaseが共通の状態を展開する。
-	Search::WorkerBase(sharedState, ids),
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 	// Unpack the SharedState struct into member variables
 	// SharedState構造体の内容を各メンバー変数へ展開する。
-#if defined(YANEURAOU_DIRECT_WORKER)
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
-#else
-    sharedHistory(sharedState.sharedHistories.at(ids.numaAccessToken.get_numa_index())),
-#endif // defined(YANEURAOU_DIRECT_WORKER)
     continuationHistory(sharedHistory.continuationHistory()),
     reductions(engine.reductions),
 	manager(engine.manager),
@@ -1357,7 +1326,7 @@ SKIP_SEARCH:
         bestThread = threads.get_best_thread()->worker.get();
 #else
     if (!search_skipped && !limits.depth && !limits.mate && !skill.enabled())
-        bestThread = toWorker(threads.get_best_thread()->worker);
+        bestThread = threads.get_best_thread()->worker.get();
 #endif
 
     // 次回の探索のときに何らか使えるのでベストな指し手の評価値を保存しておく。
@@ -2196,14 +2165,8 @@ bool Search::Worker::iterative_deepening() {
             totBestMoveChanges /= 2;
             for (auto&& th : threads)
             {
-#if STOCKFISH
                 totBestMoveChanges += th->worker->bestMoveChanges;
                 th->worker->bestMoveChanges = 0;
-#else
-                auto yw = toWorker(th->worker);
-                totBestMoveChanges += yw->bestMoveChanges;
-                yw->bestMoveChanges = 0;
-#endif
             }
 
 #if STOCKFISH

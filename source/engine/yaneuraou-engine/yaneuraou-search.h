@@ -264,7 +264,6 @@ class YaneuraOuEngine: public Engine {
 // Search::Workerは実際の探索を担当するクラスで、スレッドごとに1つ生成される。
 // 探索履歴と探索に必要なデータを保持する。
 // やねうら王では、この役割をWorkerが担う。
-#if defined(YANEURAOU_DIRECT_WORKER)
 class Worker {
    public:
     virtual ~Worker() = default;
@@ -286,20 +285,10 @@ class Worker {
 
    public:
     bool is_mainthread() const { return threadIdx == 0; }
-#else
-class Worker: public WorkerBase {
-#endif // defined(YANEURAOU_DIRECT_WORKER)
    public:
     // 共有状態、スレッド識別情報、通常探索エンジンを受け取る。
-#if defined(YANEURAOU_DIRECT_WORKER)
     Worker(SharedState& sharedState, usize threadId, usize numaThreadId, usize numaTotalThreads,
            NumaReplicatedAccessToken token, YaneuraOuEngine& engine);
-#else
-    Worker(SharedState&        sharedState,
-					const ThreadIds&	ids,
-                    // 追加でYaneuraOuEngineからもらいたいもの
-                    YaneuraOuEngine&    engine);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
     // Reset histories, usually before a new game.
     // 通常は新しい対局の前に、履歴をリセットする。
@@ -491,19 +480,6 @@ class Worker: public WorkerBase {
     friend class Stockfish::ThreadPool;
 #else
     // 🌈 以下、やねうら王独自追加 🌈
-
-#if defined(YANEURAOU_DIRECT_WORKER)
-    Worker* toWorker(LargePagePtr<Worker>& worker) { return worker.get(); }
-#else
-	// WorkerBaseのポインタをWorkerのポインタにダウンキャストする。
-    // 💡 このWorkerから派生させるようなclass設計だと必要になるので用意した。
-    Worker* toWorker(LargePagePtr<WorkerBase>& worker) {
-        //return dynamic_cast<Worker*>(worker.get());
-		// ⚠  RTTIが無効（-fno-rtti）なのでdynamic_castは使えない。
-		//     WorkerBaseの実体がWorkerであることを前提にstatic_castを行う。
-        return static_cast<Worker*>(worker.get());
-    }
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
     // Engine本体
 	// 📝 コンストラクタで受け取ったもの。
