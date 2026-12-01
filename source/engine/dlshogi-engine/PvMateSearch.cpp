@@ -398,6 +398,8 @@ namespace dlshogi {
 	// スレッドを終了
 	void PvMateSearcher::Term()
 	{
+		// 探索中に呼ばれた場合も、待機前に詰み探索の停止を要求する。
+		Stop();
 		{
 			std::unique_lock<std::mutex> lk(mtx_th);
 			term_th = true;

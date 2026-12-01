@@ -504,6 +504,14 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (pvMate) {
+        // 待機中だけでなく、稼働中のPV詰み探索も破棄時に停止できる。
+        dlshogi::PvMateSearcher activeSearcher(10000, &fukaura.searcher);
+        activeSearcher.Stop(false);
+        activeSearcher.Run();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
     // ponderの探索が深さ上限に達しても、ponderhitまでは結果を返さない。
     const int beforePonder = alphaResults.load();
     Search::LimitsType ponderLimits;

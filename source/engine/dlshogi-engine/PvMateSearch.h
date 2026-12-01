@@ -4,6 +4,7 @@
 #include "../../config.h"
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <atomic>
 #include <mutex>
 
 #include <condition_variable>
@@ -72,7 +73,7 @@ namespace dlshogi {
 		int nodes_limit;
 
 		// 停止フラグ
-		std::atomic<bool> stop;
+		std::atomic<bool> stop{false};
 
 		// globalにアクセスすると行儀悪いので..
 		DlshogiSearcher* dl_searcher;
@@ -89,7 +90,7 @@ namespace dlshogi {
 
 		// --- スレッドプール用
 
-		// ⇓⇓の２つのboolフラグにアクセスする時のmutex。
+		// ready_thと待機中のスレッド通知を保護するmutex。
 		std::mutex mtx_th;
 		// poolしているthreadをwaitするために使う。
 		std::condition_variable cond_th;
@@ -98,7 +99,7 @@ namespace dlshogi {
 		bool ready_th;
 
 		// poolしていたthreadを本当に終了させるかのフラグ。
-		bool term_th;
+		std::atomic<bool> term_th{false};
 	};
 
 } // namespace dlshogi
