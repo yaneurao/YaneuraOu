@@ -1874,6 +1874,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && checksNoMate.record.proof_disproof.is_checkmate_fail()
                     && !checksNoMate.record.proof_disproof.is_loop_detection()
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
+        // 複数の異なる循環手順が同じ局面に到達する実局面。
+        pos_init("ln2g3l/2+Rskg3/p2sppL2/2pp1sP1p/2P2n3/B2P1N1p1/P1NKPP2P/1G1S1+p1P1/7+rL b B2Pg 98");
+        const auto twinLimitSfen = pos.sfen();
+        const auto twinLimitKey = pos.key();
+        const auto unlimitedTwins = experimental.search(pos, 5000, 50);
+        const auto limitedTwins = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 1});
+        const auto limitedTwinsResult = make_engine_result(pos, limitedTwins);
+        const auto collectedTwins = experimental.search(pos, 5000, 50, 0, nullptr,
+                                                         {8, 8}, {8, 8, 10}, {128, 128, 1});
+        tester.test("GPS solver stops safely at a real loop-path limit",
+                    unlimitedTwins.status == ExperimentalStatus::Complete
+                    && limitedTwins.status == ExperimentalStatus::TableLimit
+                    && limitedTwinsResult.status == EngineResultStatus::Unknown
+                    && limitedTwins.nodes > 0 && limitedTwins.nodes < unlimitedTwins.nodes
+                    && collectedTwins.status == ExperimentalStatus::TableLimit
+                    && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128
+                    && collectedTwins.path_records_collected > 0 && collectedTwins.records_collected > 0
+                    && pos.key() == twinLimitKey && pos.sfen() == twinLimitSfen);
         // cshogiのGPS将棋移植版を各局面5000ノード・深さ50で実行した結果。
         struct SolverCase { const char* sfen; bool mate; };
         const SolverCase solverCases[] = {
