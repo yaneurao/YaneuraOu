@@ -175,6 +175,8 @@ class YaneuraOuEngine: public Engine {
     YaneuraOuEngine();
     ~YaneuraOuEngine() override { wait_for_search_finished(); }
 
+    void go(LimitsType& limits) override;
+
     // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
 #if STOCKFISH

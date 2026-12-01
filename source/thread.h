@@ -126,18 +126,22 @@ public:
 
 	// workerに探索を開始させる。
 	// 📝 "go"コマンドに対して呼び出される。
+#if defined(YANEURAOU_DIRECT_WORKER)
 	void start_searching();
 
 	// このクラスが保持している探索で必要なテーブル(historyなど)をクリアする。
 	// ThreadPool::clear()から呼ばれ、Workerのスレッド上でclear()を実行する。
 	void clear_worker();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// jobを実行する。jobは引数fで渡す。
 	void run_custom_job(std::function<void()> f);
 
 	// 評価関数パラメーターが、このthreadが属するNUMAにも配置されているかを確かめて、
 	// 配置されていなければ、評価関数パラメーターをコピーする。
+#if defined(YANEURAOU_DIRECT_WORKER)
     void ensure_network_replicated();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// Thread has been slightly altered to allow running custom jobs, so
 	// this name is no longer correct. However, this class (and ThreadPool)
@@ -227,7 +231,9 @@ public:
 	ThreadPool& operator=(ThreadPool&&) = delete;
 
 	// mainスレッドに思考を開始させる。
+#if defined(YANEURAOU_DIRECT_WORKER)
 	void   start_thinking(const OptionsMap&, Position&, Search::LimitsType);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// 指定したthreadIdのthreadで、jobとしてfを実行する。
 	void   run_on_thread(usize threadId, std::function<void()> f);
@@ -240,7 +246,9 @@ public:
 
 	// set()で生成したスレッドの初期化
     // 💡 各ThreadのWorkerに対してclear()が呼び出される。
+#if defined(YANEURAOU_DIRECT_WORKER)
     void clear();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// requested_threadsの数になるように、スレッド数を変更する。
     // 💡 各ThreadのWorkerに対してclear()が1度以上呼び出されることは保証されている。
@@ -297,7 +305,9 @@ public:
 
 	// メイン以外のすべてのスレッドのstart_searching()を呼び出す。(並列探索の開始)
     // 💡 このmethodはmainスレッドで呼び出す。
+#if defined(YANEURAOU_DIRECT_WORKER)
     void start_searching();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// start_searching()で開始したメイン以外のスレッドの探索終了を待つ。
     // メインスレッドの終了待ちにはThread::wait_for_search_finished()を使う。

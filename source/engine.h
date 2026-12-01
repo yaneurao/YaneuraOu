@@ -130,7 +130,7 @@ public:
 	// 成功時はノード数、局面設定に失敗した場合はPositionSetErrorを返す。
     virtual std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth) = 0;
 
-	// "go"コマンド。ThreadPoolのmain threadに対して探索を開始(start_searching)する。
+	// "go"コマンド。自作エンジンでは必ずoverrideし、探索を開始する。
     // non blocking call to start searching
     // 探索を開始し、その終了を待たずに返る。
     // Engineの実装は、開始前に前回の探索終了と各Workerの準備完了を待つ。
@@ -346,7 +346,12 @@ class Engine: public IEngine {
     perft(const std::string& fen, Depth depth) override;
 #endif
 
+#if STOCKFISH
     virtual void go(Search::LimitsType& limits) override;
+#else
+    // 探索の開始方法はエンジンごとに実装する。
+    virtual void go(Search::LimitsType& limits) override = 0;
+#endif
     virtual void stop() override;
 
     virtual void wait_for_search_finished() override;

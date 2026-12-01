@@ -48,6 +48,7 @@ class UserEngine : public Engine {
    public:
     ~UserEngine() override { stop(); wait_for_search_finished(); }
 
+    // Engine派生クラスでは必須。探索用の局面を準備して非同期に開始する。
     void go(Search::LimitsType& limits) override {
         wait_for_search_finished();
         for (std::size_t i = 0; i < userThreads.num_threads(); ++i) {

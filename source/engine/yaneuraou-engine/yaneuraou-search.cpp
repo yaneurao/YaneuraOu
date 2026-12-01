@@ -165,6 +165,12 @@ YaneuraOuEngine::YaneuraOuEngine() :
     network(numaContext),
     manager(updateContext) {}
 
+void YaneuraOuEngine::go(LimitsType& limits) {
+    ASSERT_LV3(limits.perft == 0);
+    verify_network();
+    threads.start_thinking(options, pos, limits);
+}
+
 // 思考エンジンの追加オプションを設定する。
 // 💡 Stockfishでは、Engine::Engine()で行っている。
 void YaneuraOuEngine::add_options() {

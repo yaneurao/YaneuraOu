@@ -32,7 +32,7 @@ make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
 
 ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/build/tests/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
 
-`Engine` の派生クラスは `resize_threads()` を実装し、使用するプールを自分で初期化します。既定のダミー Worker は生成されません。汎用プールを使う例は `source/engine/user-engine/user-search.cpp` を参照してください。
+`Engine` の派生クラスは `resize_threads()` と `go()` を実装し、使用するプールの初期化と探索開始を行います。既定のダミー Worker は生成されません。汎用プールを使う例は `source/engine/user-engine/user-search.cpp` を参照してください。
 
 NNUE/SFNNを持つエンジンでは `get_network()` が評価関数へのポインタを返します。NNUE/SFNNを所有しないエンジンでは `nullptr` です。
 

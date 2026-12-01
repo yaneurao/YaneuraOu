@@ -396,18 +396,13 @@ Engine::perft(const std::string& fen, Depth depth) {
 }
 
 
+#if STOCKFISH
 void Engine::go(Search::LimitsType& limits) {
 	ASSERT_LV3(limits.perft == 0);
 	verify_network();
-
-#if STOCKFISH
 	threads.start_thinking(options, pos, limits);
-#else
-    auto* pool = get_threads();
-    assert(pool);
-    pool->start_thinking(options, pos, limits);
-#endif
 }
+#endif // STOCKFISH
 
 #if STOCKFISH
 void Engine::stop() { threads.stop = true; }

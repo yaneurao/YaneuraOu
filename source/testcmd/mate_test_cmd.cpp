@@ -400,8 +400,12 @@ namespace {
 #else
 		auto& options = engine.get_options();
 		auto* genericThreads = engine.get_generic_threads();
+		if (!genericThreads) {
+			cout << "Error! : mate engine requires a generic thread pool" << endl;
+			return;
+		}
 		Position savedPosition;
-		if (genericThreads) savedPosition.copy_from(engine.get_position());
+		savedPosition.copy_from(engine.get_position());
 
 		string token;
 
@@ -437,10 +441,6 @@ namespace {
 		size_t positionCount = 0;
 		for (const char* sfen : TestMateEngineSfen) {
 			if (positionCount++ >= positionLimit) break;
-			Position pos;
-
-			pos.set(sfen);
-
 			sync_cout << "\nPosition: " << sfen << sync_endl;
 
 			// 探索時にnpsが表示されるが、それはこのglobalなTimerに基づくので探索ごとにリセットを行なうようにする。
@@ -448,30 +448,23 @@ namespace {
 
 
             limits.startTime = now();
-			if (genericThreads) {
-				auto error = engine.set_position(sfen, {});
-				if (error) {
-					sync_cout << "info string Invalid mate benchmark position: " << error->what() << sync_endl;
-					continue;
-				}
-				engine.go(limits);
-				engine.wait_for_search_finished();
-			} else {
-				auto& threads = *engine.get_threads();
-				threads.start_thinking(options, pos, limits);
-				threads.main_thread()->wait_for_search_finished();
+			auto error = engine.set_position(sfen, {});
+			if (error) {
+				sync_cout << "info string Invalid mate benchmark position: " << error->what() << sync_endl;
+				continue;
 			}
+			engine.go(limits);
+			engine.wait_for_search_finished();
 
 			// TODO : あとで
 			//   Position::do_move()でノード数をインクリメントしなくなったので
 			//   この方法で取得できない。
 
-			const auto searched = genericThreads ? genericThreads->nodes_searched()
-			                                     : engine.get_threads()->nodes_searched();
+			const auto searched = genericThreads->nodes_searched();
 			nodes += searched;
 			nodes_main += searched;
 		}
-		if (genericThreads) engine.get_position().copy_from(savedPosition);
+		engine.get_position().copy_from(savedPosition);
 
 		auto elapsed = time.elapsed() + 1; // 0除算の回避のため
 

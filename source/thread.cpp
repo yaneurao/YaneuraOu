@@ -108,6 +108,7 @@ Thread::Thread(Search::SharedState& sharedState,
 // 終了するのを待ちます。
 // スレッドはすでに待機状態にある必要があります。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 Thread::~Thread() {
 
     // 探索またはカスタムジョブが未完了の間はスレッドオブジェクトを解体しない。
@@ -118,30 +119,27 @@ Thread::~Thread() {
     start_searching();
     stdThread.join();
 }
+#else
+Thread::~Thread() = default;
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 // Wakes up the thread that will start the search
 // 探索を開始するスレッドを起こします
 
-void Thread::start_searching() {
 #if defined(YANEURAOU_DIRECT_WORKER)
+void Thread::start_searching() {
     assert(worker != nullptr);
     run_custom_job([this]() { worker->start_searching(); });
-#else
-    std::abort(); // 通常探索用Threadはこの構成では生成されない。
-#endif
 }
 
 // Clears the histories for the thread worker (usually before a new game)
 // スレッドワーカーの履歴をクリアします（通常は新しい対局の前に実行されます）
 
 void Thread::clear_worker() {
-#if defined(YANEURAOU_DIRECT_WORKER)
     assert(worker != nullptr);
     run_custom_job([this]() { worker->clear(); });
-#else
-    std::abort();
-#endif
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 // Blocks on the condition variable until the thread has finished searching
 // 条件変数でブロックし、探索またはカスタムジョブの完了を待つ。
@@ -165,13 +163,11 @@ void Thread::run_custom_job(std::function<void()> f) {
     cv.notify_one();
 }
 
-void Thread::ensure_network_replicated() {
 #if defined(YANEURAOU_DIRECT_WORKER)
+void Thread::ensure_network_replicated() {
     worker->ensure_network_replicated();
-#else
-    std::abort();
-#endif
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 // Thread gets parked here, blocked on the condition variable
 // when the thread has no work to do.
@@ -392,6 +388,7 @@ void ThreadPool::set(const NumaConfig& numaConfig,
 // ThreadPool::set()でプールを生成・再作成したあとにも呼ばれる。
 // isready等に対して呼び出すかはEngine側の初期化経路による。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 void ThreadPool::clear() {
     if (threads.empty())
         return;
@@ -416,6 +413,7 @@ void ThreadPool::clear() {
     // やねうら王では、探索管理の初期化をYaneuraOuEngine::clear()で行う。
 #endif
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 void ThreadPool::run_on_thread(usize threadId, std::function<void()> f) {
     assert(threads.size() > threadId);
@@ -536,10 +534,6 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     main_thread()->start_searching();
 }
-#else
-void ThreadPool::start_thinking(const OptionsMap&, Position&, Search::LimitsType) {
-    std::abort(); // 汎用エンジンはGeneric::ThreadPoolを使う。
-}
 #endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if defined(YANEURAOU_ENGINE)
@@ -613,12 +607,14 @@ Thread* ThreadPool::get_best_thread() const {
 // メインスレッド以外のスレッドを開始する。
 // メインスレッドが探索を開始した後に呼び出される。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 void ThreadPool::start_searching() {
 
     for (auto&& th : threads)
         if (th != threads.front())
             th->start_searching();
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 
 // Wait for non-main threads
@@ -663,8 +659,10 @@ usize ThreadPool::numa_nodes() const {
 }
 
 void ThreadPool::ensure_network_replicated() {
+#if defined(YANEURAOU_DIRECT_WORKER)
     for (auto&& th : threads)
         th->ensure_network_replicated();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 }
 
 } // namespace YaneuraOu
