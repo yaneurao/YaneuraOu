@@ -202,9 +202,14 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
 bool test_standard_tt_reset(const char* evalDir) {
     struct TestEngine : YaneuraOuEngine {
         int resizeCalls = 0;
+        bool skipThreadResize = false;
         void set_tt_size(usize mb) override {
             ++resizeCalls;
             YaneuraOuEngine::set_tt_size(mb);
+        }
+        void resize_threads() override {
+            if (!skipThreadResize)
+                YaneuraOuEngine::resize_threads();
         }
     } engine;
     engine.add_options();
@@ -243,7 +248,12 @@ bool test_standard_tt_reset(const char* evalDir) {
     if (engine.resizeCalls != 4 || engine.get_hashfull() != 0 || !fillHash())
         return false;
     engine.set_tt_size(2);
-    return engine.get_hashfull() == 0 && fillHash();
+    if (engine.get_hashfull() != 0 || !fillHash())
+        return false;
+    // 派生クラスがresize_threads()を独自実装しても、isreadyは表を初期化する。
+    engine.skipThreadResize = true;
+    engine.isready();
+    return engine.get_hashfull() == 0;
 }
 
 // 一時的な受け渡し構造体を破棄した後も、各参照先はそのまま使える。

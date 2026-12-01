@@ -199,7 +199,13 @@ void YaneuraOuEngine::isready() {
 	// 通常探索はその間にTTの初期化などを行うため、ここで個別に実行する。
 
 	// エンジン設定のスレッド数を反映させる。
+    // 派生classのresize_threads()も呼び、TT初期化はこの後に一度だけ行う。
+    deferHashClear = true;
     resize_threads();
+    deferHashClear = false;
+
+	// 派生classがresize_threads()をoverrideした場合も初期化を保証する。
+    tt.clear(threads);
 
 	// 定跡の読み込み
     book.read_book();
@@ -235,9 +241,10 @@ void YaneuraOuEngine::resize_threads() {
 
 	// 仮想handlerを通して置換表を割り当てる。初期化はネットワーク複製後に行い、
     // isready()での従来のNUMA配置と初期化順序を保つ。
+    const bool wasHashClearDeferred = deferHashClear;
     deferHashClear = true;
 	set_tt_size(options["USI_Hash"]);
-    deferHashClear = false;
+    deferHashClear = wasHashClearDeferred;
 
     // 📌 NUMAの設定
 
@@ -245,7 +252,8 @@ void YaneuraOuEngine::resize_threads() {
     threads.ensure_network_replicated();
 
     // 外部からresize_threads()を直接呼んだ場合も、置換表を初期化する。
-    tt.clear(threads);
+    if (!deferHashClear)
+        tt.clear(threads);
 }
 
 YaneuraOuEngine::YaneuraOuEngine() :
