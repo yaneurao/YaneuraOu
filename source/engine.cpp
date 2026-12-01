@@ -38,7 +38,6 @@
 
 #if !STOCKFISH
 #include "extra/tools.h"
-#include "book/book.h"
 #endif
 
 namespace YaneuraOu {

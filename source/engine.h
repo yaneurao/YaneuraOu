@@ -60,10 +60,6 @@ constexpr int MaxHashMB = 2048;
 // 最大スレッド数。実体とCPU数の取得はengine.cppの1箇所にまとめる。
 extern int    MaxThreads;
 
-// 前方宣言
-namespace Book { struct BookMoveSelector; }
-
-
 // 思考エンジンのinterface
 class IEngine
 {
