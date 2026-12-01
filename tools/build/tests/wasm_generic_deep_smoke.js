@@ -12,6 +12,7 @@ const createEngine = require(modulePath);
   let ticks = 0;
   let missingModelReported = false;
   let deviceQueries = 0;
+  let queriesBeforeEnabled = 0;
   const ticker = setInterval(() => ++ticks, 5);
   const timeout = setTimeout(() => {
     console.error('Wasm generic deep engine test timed out, phase ' + phase);
@@ -40,11 +41,33 @@ const createEngine = require(modulePath);
       setTimeout(() => engine.postMessage('stop'), 100);
     } else if (line.startsWith('bestmove ') && phase === 2) {
       if (line !== 'bestmove resign') throw new Error('zero-thread search did not return resign');
-      phase = 3;
+      phase = 10;
       engine.postMessage('setoption name UCT_Threads value 2');
+      engine.postMessage('setoption name Max_GPU value 2');
+      engine.postMessage('setoption name Disabled_GPU value 2,1,1');
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 10) {
+      if (deviceQueries !== 0) throw new Error('all-disabled initialization queried devices');
+      phase = 11;
+      engine.postMessage('go nodes 4');
+    } else if (line.startsWith('bestmove ') && phase === 11) {
+      if (line !== 'bestmove resign') throw new Error('all-disabled search did not return resign');
+      phase = 12;
+      engine.postMessage('setoption name Disabled_GPU value 1');
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 12) {
+      if (deviceQueries === 0) throw new Error('partially disabled initialization did not query devices');
+      phase = 13;
+      engine.postMessage('go nodes 4');
+    } else if (line.startsWith('bestmove ') && phase === 13) {
+      if (line !== 'bestmove resign') throw new Error('disabled detected device did not return resign');
+      queriesBeforeEnabled = deviceQueries;
+      phase = 3;
+      engine.postMessage('setoption name Max_GPU value 1');
+      engine.postMessage('setoption name Disabled_GPU value');
       engine.postMessage('isready');
     } else if (line === 'readyok' && phase === 3) {
-      if (deviceQueries === 0) throw new Error('enabled initialization did not query devices');
+      if (deviceQueries <= queriesBeforeEnabled) throw new Error('enabled initialization did not query devices');
       phase = 4;
       engine.postMessage('position startpos');
       engine.postMessage('go infinite');

@@ -5,6 +5,7 @@
 #include "FukauraOuEngine.h"
 #include "FukauraOuWorker.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <numeric>
 
@@ -180,6 +181,19 @@ std::vector<int> FukauraOuEngine::get_thread_settings() {
 
     int option_max_gpu = int(options["Max_GPU"]);
 
+    // 設定された候補を先に無効化する。全候補が無効ならGPUの検出は不要。
+    std::vector<int> thread_settings(option_max_gpu, thread_num);
+    const std::string disabled_gpus = options["Disabled_GPU"];
+    for (auto disabled : split(disabled_gpus, ","))
+    {
+        int d = StringExtension::to_int(std::string(disabled), 0);
+        // 番号は1 originである。範囲外や変換できない値は従来どおり無視する。
+        if (1 <= d && d <= option_max_gpu)
+            thread_settings[d - 1] = 0;
+    }
+    if (std::none_of(thread_settings.begin(), thread_settings.end(), [](int n) { return n != 0; }))
+        return {};
+
     // GPUのデバイス数を取得する
     int device_count = Eval::dlshogi::NN::get_device_count();
 
@@ -190,24 +204,8 @@ std::vector<int> FukauraOuEngine::get_thread_settings() {
     // GPUの最大数
     int max_gpu = std::min(option_max_gpu, device_count);
 
-    // スレッド設定
-    std::vector<int> thread_settings;
-
-    // GPUの数だけスレッド数を設定
-    thread_settings.assign(max_gpu, thread_num);
-
-    for (auto&& disabled : split(std::string(options["Disabled_GPU"]), ","))
-    {
-        int d = StringExtension::to_int(std::string(disabled), 0);
-        if (d == 0)
-            // 🤔 これ、parse失敗した警告を出しておいたほうがいいか？
-            continue;
-
-        // 番号は1 originである。
-        if (1 <= d && d <= max_gpu)
-            // 無効化するGPU番号に対応するスレッド数を0に設定する。
-            thread_settings[d - 1] = 0;
-    }
+    // 実際に存在するGPUまでに絞る。
+    thread_settings.resize(max_gpu);
 
     return thread_settings;
 }
