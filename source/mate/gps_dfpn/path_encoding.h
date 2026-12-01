@@ -47,21 +47,36 @@ class PathEncoding {
 
    private:
     static constexpr std::size_t DepthCount = 256;
-    static constexpr std::size_t SquareCount = 256;
+    // OSLの添字は256升だが、将棋で使うのは駒打ち元0と盤上81升だけ。
+    static constexpr std::size_t OriginalSquareCount = 256;
+    static constexpr std::size_t StoredSquareCount = 1 + SQ_NB;
     static constexpr std::size_t PieceCount = 16;
-    using Values = std::array<std::uint64_t, DepthCount * SquareCount * PieceCount>;
+    using Values = std::array<std::uint64_t, DepthCount * StoredSquareCount * PieceCount>;
+
+    static constexpr bool stored_square(std::size_t square) {
+        return square == 0 || (square / 16 >= 1 && square / 16 <= 9
+                               && square % 16 >= 2 && square % 16 <= 10);
+    }
+    static constexpr std::size_t compact_square(std::size_t square) {
+        return square == 0 ? 0 : 1 + (square / 16 - 1) * 9 + (square % 16 - 2);
+    }
 
     // 一度だけ生成し、全インスタンスで読み取り専用に共有する。
     static const Values& values() {
         static const auto table = [] {
             auto result = std::make_unique<Values>();
             std::mt19937 rng;
-            for (auto& value : *result)
-            {
-                const std::uint64_t high = rng();
-                const std::uint32_t low = rng();
-                value = (high << 32) + (low & ~std::uint32_t(1));
-            }
+            // 全256升分の乱数を生成し、OSLと同じ順序の値を必要な升だけ保存する。
+            for (std::size_t depth = 0; depth < DepthCount; ++depth)
+                for (std::size_t square = 0; square < OriginalSquareCount; ++square)
+                    for (std::size_t piece = 0; piece < PieceCount; ++piece)
+                    {
+                        const std::uint64_t high = rng();
+                        const std::uint32_t low = rng();
+                        if (stored_square(square))
+                            (*result)[(depth * StoredSquareCount + compact_square(square)) * PieceCount + piece]
+                              = (high << 32) + (low & ~std::uint32_t(1));
+                    }
             return result;
         }();
         return *table;
@@ -81,9 +96,9 @@ class PathEncoding {
     }
 
     static std::uint64_t key(int depth, std::size_t square, std::size_t piece) {
-        assert(depth >= 0 && square < SquareCount && piece < PieceCount);
-        const auto index = (std::size_t(depth) % DepthCount * SquareCount + square) * PieceCount
-                         + piece;
+        assert(depth >= 0 && square < OriginalSquareCount && stored_square(square) && piece < PieceCount);
+        const auto index = (std::size_t(depth) % DepthCount * StoredSquareCount + compact_square(square))
+                         * PieceCount + piece;
         return values()[index];
     }
 

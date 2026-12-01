@@ -1,11 +1,42 @@
 #include "mate/gps_dfpn/path_encoding.h"
 
 #include <cassert>
+#include <random>
+#include <vector>
 
 using namespace YaneuraOu;
 using YaneuraOu::Mate::GpsDfpn::PathEncoding;
 
 int main() {
+    // 元の256升表を独立に生成し、全深さ・全盤上升・全駒種で値を照合する。
+    std::vector<std::uint64_t> original(256 * 256 * 16);
+    std::mt19937 rng;
+    for (auto& value : original)
+    {
+        const std::uint64_t high = rng();
+        const std::uint32_t low = rng();
+        value = (high << 32) + (low & ~std::uint32_t(1));
+    }
+    constexpr int pieceMap[] = {0, 10, 11, 12, 13, 14, 15, 9, 8, 2, 3, 4, 5, 6, 7};
+    const auto originalSquare = [](Square sq) { return (int(file_of(sq)) + 1) * 16 + int(rank_of(sq)) + 2; };
+    for (int depth = 0; depth < 256; ++depth)
+        for (int square = 0; square < SQ_NB; ++square)
+            for (int piece = PAWN; piece <= DRAGON; ++piece)
+            {
+                const auto to = Square(square);
+                const auto from = to == SQ_11 ? SQ_12 : SQ_11;
+                const auto pt = PieceType(piece);
+                const auto ref = [&](int index) { return original[(depth * 256 + index) * 16 + pieceMap[piece]]; };
+                PathEncoding movePath(BLACK, depth);
+                movePath.push(make_move(from, to, BLACK, pt));
+                assert(movePath.value() == ref(originalSquare(from)) + ref(originalSquare(to)) + 1);
+                if (piece < KING)
+                {
+                    PathEncoding dropPath(BLACK, depth);
+                    dropPath.push(make_move_drop(pt, to, BLACK));
+                    assert(dropPath.value() == ref(0) + ref(originalSquare(to)) + 1);
+                }
+            }
     const Move m76 = make_move(SQ_77, SQ_76, BLACK, PAWN);
     const Move m26 = make_move(SQ_27, SQ_26, BLACK, PAWN);
     const Move m34 = make_move(SQ_33, SQ_34, WHITE, PAWN);
