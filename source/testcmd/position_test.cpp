@@ -1122,6 +1122,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
                     && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
         const PathEncoding rootPath(BLACK);
+        auto fixedChecks = generate_check_moves(pos).moves;
+        auto reversedChecks = fixedChecks;
+        std::reverse(reversedChecks.begin(), reversedChecks.end());
+        RecordTable reorderedRecords(BLACK);
+        Record fixedRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        fixedRecord.solved.set(0);
+        fixedRecord.dag_moves.set(1);
+        reorderedRecords.store(pos.board_key(), fixedRecord);
+        const auto reorderedNode = prepare_attack_node(pos, reorderedRecords, gpsPaths, rootPath, false, &reversedChecks);
+        const auto tableRecord = reorderedNode.record_for_table();
+        const auto lastIndex = reversedChecks.size() - 1;
+        tester.test("GPS attack node maps stored child flags to reordered moves",
+                    fixedChecks.size() > 1 && reorderedNode.status == AttackNodeStatus::Ready
+                    && reorderedNode.children[lastIndex].move == fixedChecks[0]
+                    && reorderedNode.children[lastIndex].skipped && reorderedNode.record.solved.test(lastIndex)
+                    && reorderedNode.record.dag_moves.test(lastIndex - 1)
+                    && tableRecord && tableRecord->solved.test(0) && tableRecord->solved.count() == 1
+                    && tableRecord->dag_moves.test(1) && tableRecord->dag_moves.count() == 1
+                    && pos.key() == rootKey && pos.sfen() == rootSfen);
+        reversedChecks.pop_back();
+        const auto invalidOrder = prepare_attack_node(pos, reorderedRecords, gpsPaths, rootPath, false, &reversedChecks);
+        tester.test("GPS attack node rejects a changed move set", invalidOrder.status == AttackNodeStatus::Unsupported);
         const auto attackNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
         tester.test("GPS attack node collects known no-mate child",
                     attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0

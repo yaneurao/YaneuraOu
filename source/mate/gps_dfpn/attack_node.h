@@ -6,10 +6,12 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "attack_child.h"
 #include "check_moves.h"
+#include "record_move_order.h"
 #include "terminal.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -24,14 +26,25 @@ struct AttackNode {
     };
     Record record;
     std::vector<Child> children;
+    std::optional<RecordMoveOrder> move_order;
     AttackNodeStatus status = AttackNodeStatus::Ready;
+
+    // 局面表に保存する記録は固定順に戻す。探索中の記録は変更しない。
+    std::optional<Record> record_for_table() const {
+        Record result = record;
+        if (move_order && !move_order->to_canonical(result))
+            return std::nullopt;
+        return result;
+    }
 };
 
 // 攻方の局面を展開する。探索ループ、記録の保存、訪問ロックは呼び出し側が担う。
-// 局面表と手順表は攻方・駒総数を固定し、記録された子の順序を維持すること。
+// 局面表と手順表は攻方・駒総数を固定すること。ordered_movesを指定した場合は
+// 固定順で保存された子の印を探索順に変換する。保存時はrecord_for_tableを使う。
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
-                                      const PathTable& paths, const PathEncoding& path, bool osl_order = false) {
+                                      const PathTable& paths, const PathEncoding& path, bool osl_order = false,
+                                      const std::vector<Move>* ordered_moves = nullptr) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -45,7 +58,17 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         node.status = AttackNodeStatus::Unsupported;
         return node;
     }
-    const auto checks = generate_check_moves(pos, osl_order);
+    auto checks = generate_check_moves(pos, osl_order);
+    if (ordered_moves)
+    {
+        node.move_order = RecordMoveOrder::make(checks.moves, *ordered_moves);
+        if (!node.move_order || !node.move_order->to_ordered(node.record))
+        {
+            node.status = AttackNodeStatus::Unsupported;
+            return node;
+        }
+        checks.moves = *ordered_moves;
+    }
     if (checks.moves.empty())
     {
         if (!set_attack_leaf(pos, checks, node.record))
