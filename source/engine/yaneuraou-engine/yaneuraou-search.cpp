@@ -872,13 +872,13 @@ bool is_shuffling(Move move, Stack* const ss, const Position& pos) {
 }  // namespace
 
 // 💡 やねうら王では、Workerのコンストラクタで共有状態を初期化する。
-#if STOCKFISH
 Search::Worker::Worker(SharedState&                   sharedState,
                        std::unique_ptr<SearchManager> sm,
                        usize                          threadId,
                        usize                          numaThreadId,
                        usize                          numaTotalThreads,
                        NumaReplicatedAccessToken      token) :
+#if STOCKFISH
     // Unpack the SharedState struct into member variables
     // SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
@@ -897,12 +897,6 @@ Search::Worker::Worker(SharedState&                   sharedState,
 }
 #else
 
-Search::Worker::Worker(SharedState& sharedState,
-                       std::unique_ptr<SearchManager> sm,
-                       usize threadId,
-                       usize numaThreadId,
-                       usize numaTotalThreads,
-                       NumaReplicatedAccessToken token) :
     threadIdx(threadId),
     numaThreadIdx(numaThreadId),
     numaTotal(numaTotalThreads),
