@@ -2153,6 +2153,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialThree.defense_three_ply_calls > 0 && partialThree.defense_three_ply_proven > 0
                     && partialThreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialThreeKey && pos.sfen() == partialThreeSfen);
+        // 同じ局面でも短手数探索の併用により循環扱いになることがある。
+        // 循環を根の不詰証明として返さないことを確認する。
+        pos_init(partialNoMateSfen);
+        const auto partialThreeLoop = experimental.search(pos, 50000, 50, 0, nullptr, {}, {}, {}, partialThreeConfig);
+        const auto partialThreeLoopResult = make_engine_result(pos, partialThreeLoop);
+        tester.test("GPS partial defense with three-ply search handles a loop conservatively",
+                    partialThreeLoop.status == ExperimentalStatus::Complete
+                    && partialThreeLoop.record.proof_disproof.is_loop_detection()
+                    && partialThreeLoopResult.status == EngineResultStatus::Unknown
+                    && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         pos_init(noMateSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver noMateInterface;
