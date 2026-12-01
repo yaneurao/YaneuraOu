@@ -6,6 +6,7 @@
 #include "yaneuraou-engine.h"
 #include "search_tuning.h"
 
+#include <sstream>
 #include <vector>
 
 #include "../../evaluate.h"
@@ -263,10 +264,10 @@ void YaneuraOuEngine::wait_for_search_finished() {
 }
 
 std::vector<std::pair<usize, usize>> YaneuraOuEngine::get_bound_thread_count_by_numa_node() const {
-    const auto counts = threads.get_bound_thread_count_by_numa_node();
-    const auto& cfg = numaContext.get_numa_config();
+    auto                                 counts = threads.get_bound_thread_count_by_numa_node();
+    const NumaConfig&                    cfg    = numaContext.get_numa_config();
     std::vector<std::pair<usize, usize>> ratios;
-    NumaIndex n = 0;
+    NumaIndex                            n = 0;
     for (; n < counts.size(); ++n)
         ratios.emplace_back(counts[n], cfg.num_cpus_in_numa_node(n));
     if (!counts.empty())
@@ -276,10 +277,19 @@ std::vector<std::pair<usize, usize>> YaneuraOuEngine::get_bound_thread_count_by_
 }
 
 std::string YaneuraOuEngine::thread_allocation_information_as_string() const {
-    const auto count = threads.size();
-    auto result = "Using " + std::to_string(count) + (count > 1 ? " threads" : " thread");
-    const auto binding = thread_binding_information_as_string();
-    return binding.empty() ? result : result + " with NUMA node thread binding: " + binding;
+    std::stringstream ss;
+
+    usize threadsSize = threads.size();
+    ss << "Using " << threadsSize << (threadsSize > 1 ? " threads" : " thread");
+
+    auto boundThreadsByNodeStr = thread_binding_information_as_string();
+    if (boundThreadsByNodeStr.empty())
+        return ss.str();
+
+    ss << " with NUMA node thread binding: ";
+    ss << boundThreadsByNodeStr;
+
+    return ss.str();
 }
 
 // 🌈 "ponderhit"に対する処理。
