@@ -55,6 +55,10 @@ int main(int argc, char** argv) {
 
     // 実際に探索が進んでから別スレッドで停止する。
     solver.alloc(32);
+    if (!solver.get_current_pv().empty()) {
+        std::cerr << "reallocated solver retained its previous PV\n";
+        return 1;
+    }
     position.set("4k4/9/PPPPPPPPP/9/9/9/9/9/9 b B4L2rb4g4s4n9p 1");
     std::atomic_bool finished{false};
     Move stoppedMove = Move::resign();
@@ -62,12 +66,15 @@ int main(int argc, char** argv) {
         stoppedMove = solver.mate_dfpn(position, 0);
         finished = true;
     });
-    while (solver.get_nodes_searched() < 512 && !finished)
+    bool sawCurrentPv = false;
+    do {
+        sawCurrentPv |= !solver.get_current_pv().empty();
         std::this_thread::yield();
+    } while ((solver.get_nodes_searched() < 512 || !sawCurrentPv) && !finished);
     bool stoppedDuringSearch = !finished;
     solver.dfpn_stop(true);
     searchThread.join();
-    if (!stoppedDuringSearch || stoppedMove != Move::none()) {
+    if (!stoppedDuringSearch || stoppedMove != Move::none() || !sawCurrentPv) {
         std::cerr << "could not stop an active solver search\n";
         return 1;
     }

@@ -463,6 +463,10 @@ namespace Mate::Dfpn32
 		// alloc()で確保していたメモリを開放する。
 		void release()
 		{
+#if defined(YANEURAOU_MATE_ENGINE)
+			std::lock_guard<std::recursive_mutex> lock(pv_mutex);
+#endif
+			current_root = nullptr;
 			node_manager.release();
 		}
 
@@ -486,6 +490,11 @@ namespace Mate::Dfpn32
 			this->nodes_limit = (NodeCountType)nodes_limit;
 			bestmove = Move::none();
 
+			{
+#if defined(YANEURAOU_MATE_ENGINE)
+			// 探索木の作り直しと、別スレッドからのPV取得を同期する。
+			std::lock_guard<std::recursive_mutex> lock(pv_mutex);
+#endif
 			// カウンターのリセットをしておかないと新しいメモリが使えない。
 			node_manager.reset_counter();
 			out_of_memory = false;
@@ -495,6 +504,7 @@ namespace Mate::Dfpn32
 
 			// RootNodeを展開する。
 			ExpandRoot(pos);
+			}
 
 			// あとはrootから良さげなところを最良優先探索するのを繰り返すだけで解けるのでは…。
 			ParallelSearch(pos);
@@ -531,7 +541,12 @@ namespace Mate::Dfpn32
 		virtual std::vector<Move> get_pv() const { return get_pv<true,false>(); }
 
 		// 現在の探索中のPVを出力する。
-		virtual std::vector<Move> get_current_pv() const { return get_pv<true,true>(); }
+		virtual std::vector<Move> get_current_pv() const {
+#if defined(YANEURAOU_MATE_ENGINE)
+			std::lock_guard<std::recursive_mutex> lock(pv_mutex);
+#endif
+			return get_pv<true,true>();
+		}
 		
 		// 不詰の証明をするPVの取得。
 		// mate_dfpn()がMOVE_NULL(不詰)を返した時に、そのPVを取得する。
@@ -853,6 +868,9 @@ namespace Mate::Dfpn32
 		template <bool or_node>
 		void SummarizeNode(NodeType* node)
 		{
+#if defined(YANEURAOU_MATE_ENGINE)
+			std::lock_guard<std::recursive_mutex> lock(pv_mutex);
+#endif
 			NodeCountType pn = or_node ? NodeType::DNPN_INF : 0                 ;
 			NodeCountType dn = or_node ? 0                  : NodeType::DNPN_INF;
 
@@ -983,6 +1001,9 @@ namespace Mate::Dfpn32
 		template <bool or_node>
 		void ExpandNode(Position& pos, NodeType* node)
 		{
+#if defined(YANEURAOU_MATE_ENGINE)
+			std::lock_guard<std::recursive_mutex> lock(pv_mutex);
+#endif
 			pos.checkers() ? ExpandNode<or_node,true>(pos, node) : ExpandNode<or_node,false>(pos, node);
 
 			nodes_searched++;
@@ -1242,7 +1263,11 @@ namespace Mate::Dfpn32
 
 	private:
 		// 探索開始局面
-		NodeType* current_root;
+		NodeType* current_root = nullptr;
+#if defined(YANEURAOU_MATE_ENGINE)
+		// 展開中の部分的な探索木をPV出力から参照しないようにする。
+		mutable std::recursive_mutex pv_mutex;
+#endif
 		Position* root_pos;
 		int root_game_ply; // 探索開始局面のgame_ply。これは、千日手検出の時に必要となる。
 		Color root_color;  // 探索開始局面の手番
