@@ -1,4 +1,4 @@
-"""Check GPS mate lines and root defenses with cshogi and a separate df-pn executable."""
+"""Check GPS mate lines and selected defenses with cshogi and a separate df-pn executable."""
 
 import subprocess
 import sys
@@ -10,7 +10,7 @@ except ImportError as exc:
     raise SystemExit("This validation requires the cshogi Python package") from exc
 
 
-def main(corpus_path, result_path, reference_path):
+def main(corpus_path, result_path, reference_path, all_checks=False):
     positions = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     results = [line.split("\t") for line in Path(result_path).read_text(encoding="utf-8").splitlines()]
     if not positions or len(positions) != len(results):
@@ -47,34 +47,37 @@ def main(corpus_path, result_path, reference_path):
             valid = False
         if not valid:
             continue
-        # 先頭の王手に対する各合法応手の先を、独立した探索器へ渡す。
+        # 指定された王手に対する各合法応手の先を、独立した探索器へ渡す。
         board = cshogi.Board(sfen)
-        legal = {cshogi.move_to_usi(move): move for move in board.legal_moves}
-        board.push(legal[moves[0]])
-        replies = list(board.legal_moves)
-        if not replies:
-            immediate += 1
-        for reply in replies:
-            board.push(reply)
-            defenses.append((index + 1, cshogi.move_to_usi(reply), board.sfen()))
-            board.pop()
+        for ply, token in enumerate(moves):
+            legal = {cshogi.move_to_usi(move): move for move in board.legal_moves}
+            board.push(legal[token])
+            if ply % 2 or (ply and not all_checks):
+                continue
+            replies = list(board.legal_moves)
+            if ply == 0 and not replies:
+                immediate += 1
+            for reply in replies:
+                board.push(reply)
+                defenses.append((index + 1, ply + 1, cshogi.move_to_usi(reply), board.sfen()))
+                board.pop()
     confirmed = unknown = 0
     if defenses:
-        data = "".join(sfen + "\n" for _, _, sfen in defenses)
+        data = "".join(sfen + "\n" for _, _, _, sfen in defenses)
         reference = subprocess.run([reference_path], input=data, text=True, capture_output=True,
                                    timeout=120, check=True)
         rows = [line.split() for line in reference.stdout.splitlines()]
         if len(rows) != len(defenses):
             raise RuntimeError("reference returned an invalid number of results")
-        for (line, reply, _), row in zip(defenses, rows):
+        for (line, ply, reply, _), row in zip(defenses, rows):
             if len(row) != 2 or row[0] not in ("0", "1", "2") or int(row[1]) < 0:
-                raise ValueError(f"invalid reference result for line {line}, defense {reply}")
+                raise ValueError(f"invalid reference result for line {line}, ply {ply}, defense {reply}")
             if row[0] == "1":
                 confirmed += 1
             elif row[0] == "0":
                 unknown += 1
             else:
-                failures.append(f"line {line}: reference reports no-mate after {reply}")
+                failures.append(f"line {line}: reference reports no-mate after {reply} at check ply {ply}")
     for failure in failures:
         print(failure)
     print(f"mates={mate_count} immediate={immediate} defenses={len(defenses)} "
@@ -86,6 +89,6 @@ def main(corpus_path, result_path, reference_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: python gps_mate_validate.py CORPUS GPS_RESULTS REFERENCE")
-    main(*sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--all-checks"):
+        raise SystemExit("usage: python gps_mate_validate.py CORPUS GPS_RESULTS REFERENCE [--all-checks]")
+    main(*sys.argv[1:4], all_checks=len(sys.argv) == 5)
