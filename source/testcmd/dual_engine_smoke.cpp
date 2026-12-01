@@ -203,14 +203,28 @@ int main(int argc, char** argv) {
         while (currentNodes() <= before && std::chrono::steady_clock::now() < progressDeadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         const bool otherContinued = currentNodes() > before;
+
+        // 停止したエンジンを再初期化しても、もう一方の探索は継続する。
+        const auto beforeReady = currentNodes();
+        if (round == 0)
+            alphaBeta.isready();
+        else
+            fukaura.isready();
+        const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (currentNodes() <= beforeReady && std::chrono::steady_clock::now() < readyDeadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const bool otherContinuedAfterReady = currentNodes() > beforeReady;
+
         alphaBeta.stop();
         fukaura.stop();
         alphaBeta.wait_for_search_finished();
         fukaura.wait_for_search_finished();
 
-        if (!bothSearched || !otherContinued || alphaResults != round + 1 || fukauraResults != round + 1) {
+        if (!bothSearched || !otherContinued || !otherContinuedAfterReady
+            || alphaResults != round + 1 || fukauraResults != round + 1) {
             std::cerr << "dual engine smoke failed: round=" << round << " both=" << bothSearched
-                      << " independent=" << otherContinued << " results=" << alphaResults
+                      << " independent=" << otherContinued
+                      << " after ready=" << otherContinuedAfterReady << " results=" << alphaResults
                       << "," << fukauraResults << '\n';
             return 1;
         }
