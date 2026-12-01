@@ -4,11 +4,11 @@
 #define GPS_DFPN_RECORD_H_INCLUDED
 
 #include <array>
-#include <bitset>
 #include <cassert>
 #include <cstdint>
 
 #include "proof_disproof.h"
+#include "child_mask.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -18,8 +18,8 @@ struct RecordBase {
 
     ProofDisproof proof_disproof;
     // 全生成手を区別する。元実装の64bit記録では64手を超える子を独立して記録できない。
-    std::bitset<MAX_MOVES> solved;
-    std::bitset<MAX_MOVES> dag_moves;
+    ChildMask solved;
+    ChildMask dag_moves;
     Move best_move = Move::none();
     Hand pieces = HAND_ZERO;
     mutable std::uint32_t node_count = 0;

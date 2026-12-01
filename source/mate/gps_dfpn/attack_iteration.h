@@ -25,7 +25,7 @@ struct AttackIteration {
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t disproof_sum = 0;
-    std::bitset<MAX_MOVES> dag_moves;
+    ChildMask dag_moves;
     ProofDisproof threshold;
     std::optional<ProofDisproof> child_threshold;
 };
