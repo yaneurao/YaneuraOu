@@ -64,7 +64,13 @@ python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --raw-keys
 ```
 
-この関数はキーを作るだけで、指し手を並べ替えません。省略された不成手の扱いや、探索履歴に基づくキーの検証も必要なため、探索には接続していません。
+`order_osl_raw_checks` はこのキーを使って王手を並べ替え、OSLが後から追加する不成手は入力順で末尾に置きます。攻方が王手中の場合や、駒番号などを判定できない場合は入力を変更せず失敗を返します。局面と駒番号が同期していることと、入力が合法な王手であることが前提です。探索履歴を伴う順序の検証は未完了であり、探索には接続していません。
+
+同じ入力の王手列をcshogi版で並べ替えた結果と比較すると、前記942局面中923局面の7519手のうち対応可能な手と、人工5000局面の15987手はすべて一致しました。残る19局面は攻方が王手中か駒番号を割り当てられないため比較対象外です。末尾の不成手の順序は入力順に依存するため、この比較はそれぞれが独立に生成した王手の順序全体の一致を意味しません。
+
+```sh
+python3 tools/build/tests/gps_osl_sort_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --raw
+```
 
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 

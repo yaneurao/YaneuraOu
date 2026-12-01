@@ -29,7 +29,8 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "board-phases"
                                 && std::string(argv[1]) != "subphases"
                                 && std::string(argv[1]) != "generators"
-                                && std::string(argv[1]) != "raw-keys"))
+                                && std::string(argv[1]) != "raw-keys"
+                                && std::string(argv[1]) != "raw-sort"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -38,6 +39,35 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "raw-sort")
+            {
+                const auto tab = line.find('\t');
+                if (tab == std::string::npos)
+                    return 1;
+                Position pos(line.substr(0, tab));
+                const auto numbers = OslPieceNumberState::from_position(pos);
+                if (!numbers || pos.inCheck())
+                {
+                    std::cout << "unsupported\n";
+                    continue;
+                }
+                std::istringstream input(line.substr(tab + 1));
+                std::string token;
+                std::vector<Move> moves;
+                while (input >> token)
+                {
+                    const Move move = usiToMove(pos, token);
+                    if (move == Move::moveNone())
+                        return 2;
+                    moves.push_back(move);
+                }
+                const std::vector<Move> history;
+                reorder_osl_numbered_check_moves(pos, moves, &pos, &history, &*numbers);
+                for (Move move : moves)
+                    std::cout << ' ' << move.toUSI();
+                std::cout << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "numbertrace")
             {
                 const auto tab = line.find('\t');

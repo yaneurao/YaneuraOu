@@ -711,6 +711,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     goldKey == Mate::GpsDfpn::OslCheckRawKey{2, 0, 67, 0, 26, 1}
                     && dropKey == Mate::GpsDfpn::OslCheckRawKey{11, 0, 83, 1, 0, 1}
                     && openedKey == Mate::GpsDfpn::OslCheckRawKey{9, 0, 38, 0, 70, 1});
+        using Mate::GpsDfpn::osl_ignored_unpromotion;
+        tester.test("GPS OSL ignored unpromotion classification",
+                    osl_ignored_unpromotion(make_move(SQ_54, SQ_53, BLACK, PAWN), BLACK)
+                    && !osl_ignored_unpromotion(make_move(SQ_55, SQ_54, BLACK, PAWN), BLACK)
+                    && osl_ignored_unpromotion(make_move(SQ_53, SQ_52, BLACK, LANCE), BLACK)
+                    && !osl_ignored_unpromotion(make_move(SQ_54, SQ_53, BLACK, LANCE), BLACK)
+                    && osl_ignored_unpromotion(make_move(SQ_53, SQ_54, BLACK, ROOK), BLACK)
+                    && osl_ignored_unpromotion(make_move(SQ_57, SQ_58, WHITE, LANCE), WHITE)
+                    && !osl_ignored_unpromotion(make_move(SQ_56, SQ_57, WHITE, SILVER), WHITE));
+        pos_init("4k4/9/9/9/9/4R4/9/9/4K4 b - 1");
+        const auto rawOrderSfen = pos.sfen();
+        const auto rawOrderKey = pos.key();
+        const auto rawOrderNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto rawChecks = generate_check_moves(pos).moves;
+        const bool rawSorted = rawOrderNumbers && Mate::GpsDfpn::order_osl_raw_checks(pos, *rawOrderNumbers, rawChecks);
+        const auto rawSortedOnce = rawChecks;
+        const bool rawSortedAgain = rawOrderNumbers && Mate::GpsDfpn::order_osl_raw_checks(pos, *rawOrderNumbers, rawChecks);
+        tester.test("GPS OSL raw check ordering preserves deferred unpromoted moves",
+                    rawSorted && rawSortedAgain && rawChecks == rawSortedOnce
+                    && USIEngine::move(rawChecks) == " 5f5b+ 5f5c+ 5f5d 5f5e 5f5b 5f5c"
+                    && pos.key() == rawOrderKey && pos.sfen() == rawOrderSfen);
+        pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
+        const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto checkedMoves = generate_check_moves(pos).moves;
+        const auto beforeCheckedMoves = checkedMoves;
+        tester.test("GPS OSL raw check ordering leaves unsupported positions unchanged",
+                    checkedNumbers && !Mate::GpsDfpn::order_osl_raw_checks(pos, *checkedNumbers, checkedMoves)
+                    && checkedMoves == beforeCheckedMoves);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
