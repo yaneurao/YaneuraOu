@@ -954,6 +954,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     partialReady && mergedPartial && mergedPartial->solved.count() == 2
                     && omittedIt != delayInput.end()
                     && mergedPartial->solved.test(std::size_t(omittedIt - delayInput.begin())));
+        partialDefense.record.need_full_width = 1;
+        partialDefense.record.last_to = SQ_98;
+        partialDefense.record.node_count = 100;
+        const auto widenedRecord = partialDefense.record_for_table();
+        const bool widenedStored = widenedRecord && partialRecords.store(pos.board_key(), *widenedRecord);
+        bool disposableStored = false;
+        if (!delayInput.empty())
+        {
+            pos.do_move(delayInput.back());
+            const Mate::GpsDfpn::Record disposable(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            disposableStored = partialRecords.store(pos.board_key(), disposable);
+            pos.undo_move(delayInput.back());
+        }
+        const auto removedRecords = partialRecords.collect(10);
+        const auto loadedWidened = partialRecords.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const auto widenedNode = Mate::GpsDfpn::prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                                    withDelay ? &*withDelay : nullptr);
+        const auto omittedChild = std::find_if(widenedNode.children.begin(), widenedNode.children.end(),
+                                                [omittedEscape](const auto& child) { return child.move == omittedEscape; });
+        tester.test("GPS partial defense widening survives record storage and collection",
+                    widenedStored && disposableStored && removedRecords == 1
+                    && loadedWidened.need_full_width == 1 && loadedWidened.last_to == SQ_98
+                    && loadedWidened.solved.count() == 2 && widenedNode.status == Mate::GpsDfpn::DefenseNodeStatus::Ready
+                    && omittedChild != widenedNode.children.end() && omittedChild->skipped);
         Mate::GpsDfpn::RecordTable fullWidthRecords(BLACK);
         Mate::GpsDfpn::Record fullWidthRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
         fullWidthRecord.need_full_width = 1;
