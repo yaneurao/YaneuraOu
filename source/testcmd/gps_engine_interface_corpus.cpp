@@ -35,9 +35,9 @@ int main(int argc, char* argv[]) {
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
-                     && mode != "small"))
+                     && mode != "small" && mode != "root3"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -73,6 +73,8 @@ int main(int argc, char* argv[]) {
         config.root_iteration.initial_nodes = 256;
     else if (mode == "tree")
         config.proof_tree_node_limit = 100000;
+    else if (mode == "root3")
+        config.short_search.three_ply_root = true;
     else if (mode == "tiny" || mode == "small")
     {
         const std::size_t bytes = mode == "tiny" ? 4096 : 65536;
@@ -135,7 +137,7 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
-            if (mode == "diagnostic" || mode == "tiny" || mode == "small")
+            if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3")
             {
                 const auto value = outcome.search.record.proof_disproof;
                 std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
@@ -144,6 +146,8 @@ int main(int argc, char* argv[]) {
                 if (mode == "tiny" || mode == "small")
                     std::cerr << " path-collected=" << outcome.search.path_records_collected
                               << " position-collected=" << outcome.search.records_collected;
+                if (mode == "root3")
+                    std::cerr << " short-nodes=" << outcome.search.short_search_nodes;
                 std::cerr << '\n';
             }
             if (mode == "tree" && outcome.search.status == ExperimentalStatus::Complete
