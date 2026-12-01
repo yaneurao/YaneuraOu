@@ -28,6 +28,7 @@
 #include "../mate/gps_dfpn/defense_node.h"
 #include "../mate/gps_dfpn/attack_iteration.h"
 #include "../mate/gps_dfpn/defense_iteration.h"
+#include "../mate/gps_dfpn/child_update.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -880,6 +881,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack node collects known no-mate child",
                     attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0
                     && !attackNode.children.empty() && pos.key() == rootKey && pos.sfen() == rootSfen);
+        auto updateAttack = prepare_attack_node(pos, RecordTable(BLACK), gpsPaths, rootPath);
+        const auto attackIt = std::find_if(updateAttack.children.begin(), updateAttack.children.end(),
+                                           [&](const auto& c) { return c.move == checkingDrop; });
+        const auto attackIndex = std::size_t(std::distance(updateAttack.children.begin(), attackIt));
+        Record returnedMate = attackIt->state.record;
+        returnedMate.proof_disproof = ProofDisproof::no_escape();
+        returnedMate.set_proof_pieces(HAND_ZERO);
+        tester.test("GPS attack child update propagates mate",
+                    update_attack_child(pos, updateAttack, attackIndex, returnedMate, &savedPath)
+                        == ChildUpdateStatus::Final
+                    && updateAttack.record.best_move == checkingDrop
+                    && updateAttack.record.proof_disproof == ProofDisproof::no_escape());
+        auto loopAttack = prepare_attack_node(pos, RecordTable(BLACK), gpsPaths, rootPath);
+        Record returnedLoop = loopAttack.children[attackIndex].state.record;
+        returnedLoop.proof_disproof = ProofDisproof::loop_detection();
+        tester.test("GPS attack child update keeps loop local",
+                    update_attack_child(pos, loopAttack, attackIndex, returnedLoop, &savedPath)
+                        == ChildUpdateStatus::Continue
+                    && loopAttack.children[attackIndex].state.record.proof_disproof.is_loop_detection()
+                    && !(loopAttack.record.solved & (std::uint64_t(1) << attackIndex)));
+        AttackNode pawnFoulNode;
+        add_hand(pawnFoulNode.record.stands[BLACK], PAWN);
+        const Move pawnFoulMove = make_move_drop(PAWN, SQ_52, BLACK);
+        pawnFoulNode.children.push_back({pawnFoulMove, {}, false});
+        Record pawnFoulChild;
+        pawnFoulChild.proof_disproof = ProofDisproof::no_escape();
+        pawnFoulChild.set_proof_pieces(HAND_ZERO);
+        tester.test("GPS attack child update separates pawn-drop foul",
+                    update_attack_child(pos, pawnFoulNode, 0, pawnFoulChild, nullptr)
+                        == ChildUpdateStatus::Continue
+                    && pawnFoulNode.children[0].state.pawn_foul
+                    && pawnFoulNode.children[0].state.record.proof_disproof == ProofDisproof::pawn_checkmate()
+                    && pawnFoulNode.record.solved == 1 && pawnFoulNode.record.pieces_candidate == HAND_ZERO);
         const auto attackIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, true);
         tester.test("GPS attack iteration selects child and threshold",
@@ -971,6 +1005,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense node collects known mate child",
                     defenseNode.status == DefenseNodeStatus::Ready && defenseNode.record.solved != 0
                     && defenseNode.record.need_full_width == 2 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        auto updateDefense = prepare_defense_node(pos, RecordTable(WHITE), defensePaths, rootPath);
+        const auto defenseIt = std::find_if(updateDefense.children.begin(), updateDefense.children.end(),
+                                            [&](const auto& c) { return c.move == interpose; });
+        const auto defenseIndex = std::size_t(std::distance(updateDefense.children.begin(), defenseIt));
+        Record returnedEscape = defenseIt->state.record;
+        returnedEscape.proof_disproof = ProofDisproof::no_checkmate();
+        returnedEscape.set_disproof_pieces(HAND_ZERO);
+        tester.test("GPS defense child update propagates no-mate",
+                    update_defense_child(pos, updateDefense, defenseIndex, returnedEscape, &defensePath)
+                        == ChildUpdateStatus::Final
+                    && updateDefense.record.best_move == interpose
+                    && updateDefense.record.proof_disproof == ProofDisproof::no_checkmate());
+        auto loopDefenseUpdate = prepare_defense_node(pos, RecordTable(WHITE), defensePaths, rootPath);
+        Record returnedDefenseLoop = loopDefenseUpdate.children[defenseIndex].state.record;
+        returnedDefenseLoop.proof_disproof = ProofDisproof::loop_detection();
+        tester.test("GPS defense child update propagates loop separately",
+                    update_defense_child(pos, loopDefenseUpdate, defenseIndex, returnedDefenseLoop, &defensePath)
+                        == ChildUpdateStatus::Loop
+                    && loopDefenseUpdate.status == DefenseNodeStatus::Loop
+                    && loopDefenseUpdate.record.proof_disproof == ProofDisproof::unknown());
         const auto defenseIteration = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                                ProofDisproof(1000, 1000), 1, 0, 10000, true);
         tester.test("GPS defense iteration selects child and threshold",
