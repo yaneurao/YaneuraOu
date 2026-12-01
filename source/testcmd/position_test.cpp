@@ -1661,6 +1661,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && experimentalMate.record.best_move.is_ok()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
+        std::atomic<bool> resultStop{true};
+        const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
+        resultStop.store(false, std::memory_order_relaxed);
+        const auto resumedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
         auto missingEngineLine = experimentalMate;
         missingEngineLine.line.status = ProofLineStatus::NodeLimit;
         const auto missingEngineResult = make_engine_result(pos, missingEngineLine);
@@ -1678,6 +1682,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto unprovenEngineResult = make_engine_result(pos, unprovenEngineLine);
         tester.test("GPS engine result validates proof line and restores position",
                     mateEngineResult.status == EngineResultStatus::Mate && !mateEngineResult.line.empty()
+                    && interruptedEngineResult.status == EngineResultStatus::Stopped
+                    && resumedEngineResult.status == EngineResultStatus::Mate
                     && missingEngineResult.status == EngineResultStatus::Unknown
                     && invalidEngineResult.status == EngineResultStatus::Unknown
                     && nonterminalEngineResult.status == EngineResultStatus::Unknown

@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_ENGINE_RESULT_H_INCLUDED
 #define GPS_DFPN_ENGINE_RESULT_H_INCLUDED
 
+#include <atomic>
 #include <cstddef>
 #include <vector>
 
@@ -20,8 +21,10 @@ struct EngineResult {
 // USIへ渡す前の安全側の結果変換。詰み手順は対象局面で最後まで検査する。
 // 循環や詳細不明の特殊結果は不詰と断定せず、手順不足の詰みもUnknownにする。
 // 入力局面は元に戻す。オラクル証明や詰み探索自体の正しさを再検証するものではない。
-inline EngineResult make_engine_result(Position& pos, const ExperimentalResult& search) {
-    if (search.status == ExperimentalStatus::Stopped
+inline EngineResult make_engine_result(Position& pos, const ExperimentalResult& search,
+                                       const std::atomic<bool>* stop = nullptr) {
+    const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
+    if (stopped() || search.status == ExperimentalStatus::Stopped
         || (search.status == ExperimentalStatus::Complete && search.line.status == ProofLineStatus::Stopped))
         return {EngineResultStatus::Stopped, {}};
     if (search.status != ExperimentalStatus::Complete)
@@ -40,6 +43,11 @@ inline EngineResult make_engine_result(Position& pos, const ExperimentalResult& 
     bool valid = true;
     for (Move move : search.line.moves)
     {
+        if (stopped())
+        {
+            valid = false;
+            break;
+        }
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0)
         {
@@ -57,9 +65,12 @@ inline EngineResult make_engine_result(Position& pos, const ExperimentalResult& 
         pos.do_move(move);
         ++applied;
     }
-    valid &= pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+    if (valid && !stopped())
+        valid = pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
     while (applied)
         pos.undo_move(search.line.moves[--applied]);
+    if (stopped())
+        return {EngineResultStatus::Stopped, {}};
     return valid ? EngineResult{EngineResultStatus::Mate, search.line.moves} : EngineResult{};
 }
 
