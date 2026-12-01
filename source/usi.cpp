@@ -743,12 +743,17 @@ void USIEngine::go(std::istringstream& is) {
         engine.go(limits);
 #else
     {
+        const bool wasRewound = stochastic_ponder_rewound;
         stochastic_ponder_rewound = false;
         // Stochastic Ponderでは、moves節の最後の指し手だけを除いて1手戻す。
         // 履歴がなければ元の局面のまま通常のponderを行う。
         if (limits.ponderMode && engine.get_options().count("Stochastic_Ponder")
             && engine.get_options()["Stochastic_Ponder"])
         {
+            // isreadyやベンチ、埋め込み利用で局面が変更された場合も現在の手順を使う。
+            if (auto history = engine.position_history_as_usi())
+                if (!wasRewound || *history != stochastic_ponder_rewound_history)
+                    last_position_cmd_string = std::move(*history);
             std::istringstream command(last_position_cmd_string);
             std::string token, previousPosition;
             bool moves = false;
@@ -770,6 +775,7 @@ void USIEngine::go(std::istringstream& is) {
                                     // 先頭の"position"を読み飛ばす。
                 position(previous);
                 stochastic_ponder_rewound = true;
+                stochastic_ponder_rewound_history = engine.position_history_as_usi().value_or("");
                 // オプションのON/OFFではなく、実際に巻き戻したことを探索側へ伝える。
                 // 履歴がない通常のponderや、ponderhit後の再探索ではfalseのままにする。
                 limits.stochasticPonderRewound = true;
@@ -1580,10 +1586,9 @@ void USIEngine::isready() {
 
 	// Engineの派生classのisready()を呼び出す。
     engine.isready();
+    // エンジンが局面を再初期化することがあるため、以前の巻き戻し状態を破棄する。
+    stochastic_ponder_rewound = false;
 
-    // エンジンがisready中に局面や手順を初期化した場合も、ponderの復元先を揃える。
-    if (auto history = engine.position_history_as_usi())
-        last_position_cmd_string = std::move(*history);
 }
 
 // "moves"コマンドのhandler

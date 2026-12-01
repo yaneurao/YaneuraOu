@@ -261,6 +261,8 @@ class USIEngine {
 
     // 今回のponderで実際に1手戻した場合だけ、ponderhit時に元の局面へ戻す。
     bool stochastic_ponder_rewound = false;
+    // stop後に同じponderを再開する場合、巻き戻し済みの手順を区別する。
+    std::string stochastic_ponder_rewound_history;
 #endif
 };
 

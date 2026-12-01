@@ -108,6 +108,35 @@ def main(engine_path):
                 raise RuntimeError(f"ponder lost position history after isready: {lines}")
         send("stop")
         read_until("bestmove ")
+        # 同じponderをstop後に再開しても、さらに1手巻き戻さない。
+        send("go ponder depth 1")
+        for _ in range(3):
+            lines = read_until("UserWorker::start_searching")
+            if " w - 2" not in lines[-1]:
+                raise RuntimeError(f"repeated ponder rewound twice: {lines}")
+        send("stop")
+        read_until("bestmove ")
+        # isready後は以前の巻き戻しを終了し、現在の手順から判定する。
+        send("isready")
+        read_until("readyok")
+        send("go ponder depth 1")
+        for _ in range(3):
+            lines = read_until("UserWorker::start_searching")
+            if " b - 1" not in lines[-1]:
+                raise RuntimeError(f"ponder retained rewind state after isready: {lines}")
+        send("stop")
+        read_until("bestmove ")
+        # benchの内部でpositionが設定され、開始局面に手順がなくなる。
+        send("position startpos moves 7g7f 3c3d")
+        send("bench 16 1 1 current depth")
+        read_until("Nodes/second")
+        send("go ponder depth 1")
+        lines = read_until("UserWorker::start_searching")
+        if " b - 3" not in lines[-1]:
+            raise RuntimeError(f"ponder used old history after bench: {lines}")
+        send("stop")
+        read_until("bestmove ")
+        send("setoption name Threads value 3")
         send("position startpos moves 7g7f")
         send("go ponder depth 1")
         for _ in range(3):
