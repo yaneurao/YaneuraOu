@@ -1,6 +1,7 @@
 // Experimental integration test. This file replaces main.cpp only when
 // DUAL_ENGINE_SMOKE=1 and receives the SFNN directory and ONNX model path.
-// Pass --pv-mate to also exercise FukauraOu's PV mate search.
+// Pass --pv-mate to also exercise FukauraOu's PV mate search, and optionally
+// --reload-eval DIR to check switching between two SFNN parameter sets.
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
@@ -140,9 +141,21 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3 && (argc != 4 || std::string(argv[3]) != "--pv-mate")) {
-        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate]\n";
+    bool pvMate = false;
+    const char* reloadEval = nullptr;
+    if (argc < 3) {
+        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate] [--reload-eval DIR]\n";
         return 2;
+    }
+    for (int i = 3; i < argc; ++i) {
+        if (std::string(argv[i]) == "--pv-mate" && !pvMate)
+            pvMate = true;
+        else if (std::string(argv[i]) == "--reload-eval" && !reloadEval && i + 1 < argc)
+            reloadEval = argv[++i];
+        else {
+            std::cerr << "invalid dual-engine-smoke argument: " << argv[i] << '\n';
+            return 2;
+        }
     }
     CommandLine::g.set_arg(argc, argv);
     Bitboards::init();
@@ -164,13 +177,40 @@ int main(int argc, char** argv) {
 
     const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
     set_option(alphaBeta, "NumaPolicy", "system");
-    configure_engines(alphaBeta, fukaura, argv[1], model, argc == 4);
+    configure_engines(alphaBeta, fukaura, argv[1], model, pvMate);
 
     std::atomic<int> alphaResults{0}, fukauraResults{0};
     alphaBeta.set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
     fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
     alphaBeta.isready();
     fukaura.isready();
+
+    if (reloadEval) {
+        const auto originalHash = alphaBeta.get_network()->get_content_hash();
+        set_option(alphaBeta, "EvalDir", reloadEval);
+        alphaBeta.isready();
+        const auto replacementHash = alphaBeta.get_network()->get_content_hash();
+        if (replacementHash == originalHash || alphaBeta.set_position(StartSFEN, {})) {
+            std::cerr << "replacement network was not loaded\n";
+            return 1;
+        }
+        Search::LimitsType reloadLimits;
+        reloadLimits.depth = 1;
+        reloadLimits.startTime = now();
+        alphaBeta.go(reloadLimits);
+        alphaBeta.wait_for_search_finished();
+        if (alphaResults != 1) {
+            std::cerr << "search with replacement network did not finish\n";
+            return 1;
+        }
+        set_option(alphaBeta, "EvalDir", argv[1]);
+        alphaBeta.isready();
+        if (alphaBeta.get_network()->get_content_hash() != originalHash) {
+            std::cerr << "original network was not restored\n";
+            return 1;
+        }
+        alphaResults = 0;
+    }
 
     // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。
     auto* manager = alphaBeta.threads.main_manager();
@@ -375,7 +415,7 @@ int main(int argc, char** argv) {
         std::cerr << "destruction did not finish one search independently of the other\n";
         return 1;
     }
-    if (!test_reverse_destruction(argv[1], model, argc == 4)) {
+    if (!test_reverse_destruction(argv[1], model, pvMate)) {
         std::cerr << "standard search did not continue after FukauraOu destruction\n";
         return 1;
     }

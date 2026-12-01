@@ -22,12 +22,13 @@ def main(onnx_root, compiler):
                         root / "source/eval/deep/nn.cpp")
         model = root / "model.onnx"
         model.touch()
-        eval_dir = root / "eval"
-        eval_dir.mkdir()
-        subprocess.run([
-            sys.executable, str(repo / "tools/build/nnue_dummy_gen.py"),
-            architecture, str(eval_dir / "nn.bin"), "--dummy-mode", "zero",
-        ], check=True)
+        eval_dir, reload_dir = root / "eval", root / "reload-eval"
+        for target, mode in ((eval_dir, "zero"), (reload_dir, "random-small")):
+            target.mkdir()
+            subprocess.run([
+                sys.executable, str(repo / "tools/build/nnue_dummy_gen.py"),
+                architecture, str(target / "nn.bin"), "--dummy-mode", mode,
+            ], check=True)
 
         binary = root / "dual-engine-smoke"
         subprocess.run([
@@ -40,7 +41,7 @@ def main(onnx_root, compiler):
 
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = str(onnx_root / "lib") + os.pathsep + env.get("LD_LIBRARY_PATH", "")
-        for extra in ([], ["--pv-mate"]):
+        for extra in ([], ["--pv-mate", "--reload-eval", str(reload_dir)]):
             subprocess.run([str(binary), str(eval_dir), str(model), *extra],
                            env=env, check=True, timeout=120)
 
