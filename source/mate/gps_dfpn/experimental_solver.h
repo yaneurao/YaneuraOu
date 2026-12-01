@@ -447,6 +447,7 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Stopped;
             if (proof.status == OracleVerifyStatus::Proven)
             {
+                proof.record.last_move = child.move;
                 proof.record.node_count = static_cast<std::uint32_t>(
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
@@ -517,6 +518,7 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Stopped;
             if (proof.status == OracleVerifyStatus::Proven)
             {
+                proof.record.last_move = child.move;
                 proof.record.node_count = static_cast<std::uint32_t>(
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
@@ -537,7 +539,8 @@ class ExperimentalSolver {
     }
 
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
-                  ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr) {
+                  ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
+                  Move incoming_move = Move::none()) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -596,6 +599,7 @@ class ExperimentalSolver {
                     {
                         add_nodes(1);
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
+                        parent.last_move = incoming_move;
                         if (!save_record(pos, records, visit, parent, start, true))
                             return {ExperimentalStatus::TableLimit, parent};
                         return {ExperimentalStatus::Complete, parent};
@@ -624,6 +628,7 @@ class ExperimentalSolver {
             if (short_result.status == ShortMateStatus::Found)
             {
                 Record parent = short_result.record;
+                parent.last_move = incoming_move;
                 if (!save_record(pos, records, visit, parent, start, true))
                     return {ExperimentalStatus::TableLimit, parent};
                 return {ExperimentalStatus::Complete, parent};
@@ -650,6 +655,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
+        node.record.last_move = incoming_move;
         if (node.status == AttackNodeStatus::Final)
         {
             if (!save_attack_node(pos, records, visit, node, start, true))
@@ -810,6 +816,7 @@ class ExperimentalSolver {
             return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
             return {ExperimentalStatus::Unsupported, node.record};
+        node.record.last_move = incoming_check;
         if (node.status == DefenseNodeStatus::Final)
         {
             if (!save_defense_node(pos, records, visit, node, start))
@@ -880,6 +887,7 @@ class ExperimentalSolver {
                 bool stored = true;
                 if (short_result.status == ShortMateStatus::Found)
                 {
+                    short_result.record.last_move = child.move;
                     if (three_ply && short_result.proof_plies == 3)
                         ++defense_three_ply_proven_;
                     short_result.record.node_count = static_cast<std::uint32_t>(
@@ -1008,7 +1016,7 @@ class ExperimentalSolver {
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                     frame.sfen.empty() ? nullptr : &frame);
+                                     frame.sfen.empty() ? nullptr : &frame, move);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);

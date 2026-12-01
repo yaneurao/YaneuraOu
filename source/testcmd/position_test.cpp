@@ -1331,6 +1331,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b R 1");
         {
+            // 同じ盤面・駒総数で手駒構成の異なる二つの証明から、直前手が一致するものを優先する。
+            RecordTable oracleRecords(BLACK);
+            const Hand rookHand = pos.hand_of(BLACK);
+            Record first(HAND_ZERO, rookHand), second(rookHand, HAND_ZERO);
+            first.proof_disproof = second.proof_disproof = ProofDisproof::checkmate();
+            first.set_proof_pieces(HAND_ZERO);
+            second.set_proof_pieces(HAND_ZERO);
+            first.last_move = make_move(SQ_55, SQ_54, W_KING);
+            second.last_move = make_move(SQ_55, SQ_56, W_KING);
+            first.best_move = make_move_drop(ROOK, SQ_57, BLACK);
+            second.best_move = make_move_drop(ROOK, SQ_58, BLACK);
+            const bool stored = oracleRecords.store(pos.board_key(), first)
+                             && oracleRecords.store(pos.board_key(), second);
+            const auto preferred = oracleRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
+                                                                    second.last_move);
+            const auto fallback = oracleRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
+                                                                   Move::none());
+            tester.test("GPS proof oracle prefers matching previous move",
+                        stored && preferred.best_move == second.best_move && fallback.best_move == first.best_move);
+        }
+        {
             RecordTable saturatedRecords(BLACK);
             Record saturated(pos.hand_of(BLACK), pos.hand_of(WHITE));
             constexpr auto maxCount = std::numeric_limits<std::uint32_t>::max();
