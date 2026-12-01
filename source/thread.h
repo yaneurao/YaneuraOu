@@ -111,7 +111,6 @@ public:
            OptionalThreadToNumaNodeBinder);
 #else
     Thread(Search::SharedState&,
-           Search::YaneuraOuEngine& engine,
            usize,
            usize,
            usize,
@@ -249,8 +248,7 @@ public:
 #else
     void set(const NumaConfig& numaConfig,
              Search::SharedState,
-             const Search::UpdateContext&,
-             Search::YaneuraOuEngine& engine);
+             const Search::UpdateContext&);
 #endif
     /*
 	   💡 Stockfishでは、

@@ -446,7 +446,7 @@ class Worker {
 
 #if STOCKFISH
 	// 探索開始局面
-	// 📝 やねうら王では、Engine classが持っている。
+	// 📝 やねうら王でも、これらはWorker自身が上で保持している。
     Position  rootPos;
 
     RootMoves rootMoves;
@@ -462,7 +462,7 @@ class Worker {
     PVMoves lastIterationIdxPV;
 
 #if STOCKFISH
-	// 📓 やねうら王では、Engine classが持っている。
+	// 📓 やねうら王でも、これらはWorker自身が上で保持している。
 	// threadIdx     : threadのindex(0からの連番), 0がmain thread
 	// numaThreadIdx : NUMA内のthread index。
 	// numaTotal     : NUMA内のtotal thread数。numaTotalThreads。

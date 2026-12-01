@@ -57,6 +57,10 @@ class Network;
 // 探索関係
 namespace Search {
 
+#if !STOCKFISH
+class YaneuraOuEngine;
+#endif // !STOCKFISH
+
 // -----------------------
 //  探索のときに使うPV
 // -----------------------
@@ -381,13 +385,18 @@ struct SharedState {
                 ThreadPool&                           threadPool,
                 TranspositionTable&                   transpositionTable,
                 std::map<NumaIndex, SharedHistories>& sharedHists,
-                const Eval::NetworkStorage&           net) :
+                const Eval::NetworkStorage&           net,
+                YaneuraOuEngine&                      searchEngine) :
 #endif
         options(optionsMap),
         threads(threadPool),
         tt(transpositionTable),
         sharedHistories(sharedHists),
-        network(net) {}
+        network(net)
+#if !STOCKFISH
+        , engine(searchEngine)
+#endif // !STOCKFISH
+    {}
 
     const OptionsMap&                                        options;
     ThreadPool&                                              threads;
@@ -399,6 +408,8 @@ struct SharedState {
 #else
     // NNUE以外ではダミー型へ切り替えるため、共通のNetworkStorageを使う。
     const Eval::NetworkStorage& network;
+    // 定跡や探索マネージャーなど、通常探索エンジンの共有状態。
+    YaneuraOuEngine& engine;
 #endif
 };
 

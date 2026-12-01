@@ -424,8 +424,8 @@ void YaneuraOuEngine::resize_threads() {
 
     // 📌 スレッド数のリサイズ
 
-    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network},
-                updateContext, *this);
+    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network, *this},
+                updateContext);
 
 	// 置換表の割り当て
 	set_tt_size(options["USI_Hash"]);

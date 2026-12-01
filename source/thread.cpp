@@ -48,7 +48,6 @@ Thread::Thread(Search::SharedState&                   sharedState,
                OptionalThreadToNumaNodeBinder         binder) :
 #else
 Thread::Thread(Search::SharedState& sharedState,
-               Search::YaneuraOuEngine& engine,
                usize n,
                usize numaN,
                usize totalNumaCount,
@@ -82,10 +81,10 @@ Thread::Thread(Search::SharedState& sharedState,
 
     wait_for_search_finished();
 #else
-    auto create_worker = [this, &binder, &sharedState, &engine, n]() {
+    auto create_worker = [this, &binder, &sharedState, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
-          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, engine);
+          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, sharedState.engine);
     };
 #if defined(__EMSCRIPTEN__)
     // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
@@ -216,8 +215,7 @@ void ThreadPool::set(const NumaConfig&                           numaConfig,
 #else
 void ThreadPool::set(const NumaConfig& numaConfig,
                      Search::SharedState sharedState,
-                     const Search::UpdateContext&,
-                     Search::YaneuraOuEngine& engine) {
+                     const Search::UpdateContext&) {
 #endif
 
     /*  📓
@@ -338,7 +336,7 @@ void ThreadPool::set(const NumaConfig& numaConfig,
                                                                          threadId, counts[numaId]++,
                                                                          threadsPerNode[numaId], binder));
 #else
-                threads.emplace_back(std::make_unique<Thread>(sharedState, engine, threadId,
+                threads.emplace_back(std::make_unique<Thread>(sharedState, threadId,
                                                               counts[numaId]++,
                                                               threadsPerNode[numaId], binder));
 #endif
