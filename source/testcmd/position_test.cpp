@@ -2428,6 +2428,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && cappedTree.line.status == ProofLineStatus::Complete
                     && cappedTree.proof_tree_nodes > 0 && cappedTree.nodes == treeDefense.nodes
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        // cshogiのOSL版が不詰と判定した、表回収と3手証明の両方を伴う局面。
+        pos_init("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1");
+        const auto gcThreeSfen = pos.sfen();
+        const auto gcThreeKey = pos.key();
+        auto gcThreeConfig = defenseThreeConfig;
+        gcThreeConfig.defense_three_ply_node_limit = 64;
+        gcThreeConfig.defense_three_ply_total_limit = 256;
+        TableLimits gcThreeLimits;
+        gcThreeLimits.position_record_bytes = gcThreeLimits.path_record_bytes = gcThreeLimits.path_twin_bytes = 65536;
+        const auto gcThree = experimental.search(pos, 5000, 50, 0, nullptr, {128, 64}, {128, 64, 10},
+                                                  gcThreeLimits, gcThreeConfig);
+        tester.test("GPS defense three-ply search survives table collection",
+                    gcThree.defense_three_ply_proven > 0
+                    && gcThree.path_records_collected > 0 && gcThree.records_collected > 0
+                    && make_engine_result(pos, gcThree).status != EngineResultStatus::Mate
+                    && pos.key() == gcThreeKey && pos.sfen() == gcThreeSfen);
         pos_init(fallbackSfen);
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
