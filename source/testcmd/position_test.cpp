@@ -25,6 +25,7 @@
 #include "../mate/gps_dfpn/attack_child.h"
 #include "../mate/gps_dfpn/defense_child.h"
 #include "../mate/gps_dfpn/attack_node.h"
+#include "../mate/gps_dfpn/defense_node.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -907,6 +908,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child probe preserves mate and path",
                     knownDefense.record.proof_disproof == ProofDisproof::checkmate()
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        const auto defenseNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+        tester.test("GPS defense node collects known mate child",
+                    defenseNode.status == DefenseNodeStatus::Ready && defenseNode.record.solved != 0
+                    && defenseNode.record.need_full_width && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         pos.do_move(interpose);
         Record escapeDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         escapeDefense.proof_disproof = ProofDisproof::no_checkmate();
@@ -917,6 +922,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child skips path after no-mate result",
                     escapeChild.record.proof_disproof == ProofDisproof::no_checkmate() && !escapeChild.path
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        const auto escapeNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+        tester.test("GPS defense node adopts known escape",
+                    escapeNode.status == DefenseNodeStatus::Final
+                    && escapeNode.record.proof_disproof == ProofDisproof::no_checkmate()
+                    && escapeNode.record.best_move == interpose
+                    && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        defenseRecords.clear();
+        {
+            VisitLock visiting(defensePath);
+            const auto loopDefense = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+            tester.test("GPS defense node reports path-dependent loop",
+                        loopDefense.status == DefenseNodeStatus::Loop
+                        && loopDefense.record.proof_disproof == ProofDisproof::unknown()
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
+        pos_init("4k4/4P4/3LGL3/9/9/9/9/9/4K4 w - 1");
+        RecordTable mateRecords(BLACK);
+        PathTable matePaths(BLACK);
+        const auto noEscapeNode = prepare_defense_node(pos, mateRecords, matePaths, PathEncoding(WHITE));
+        tester.test("GPS defense node recognizes no escape",
+                    noEscapeNode.status == DefenseNodeStatus::Final
+                    && noEscapeNode.record.proof_disproof == ProofDisproof::no_escape());
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+        tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
 #endif
     }
 
