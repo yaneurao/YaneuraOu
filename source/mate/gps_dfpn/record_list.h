@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <forward_list>
 
 #include "record.h"
@@ -30,6 +31,7 @@ class RecordList {
                 return true;
             }
         records.push_front(value);
+        ++size_;
         return true;
     }
 
@@ -84,8 +86,42 @@ class RecordList {
         return result;
     }
 
+    std::size_t size() const { return size_; }
+
+    // OSLのestimateNodeCount: 指定手駒の件数、または同一盤面内の最大値。
+    std::size_t estimate_node_count(Hand black, bool dominance_max) const {
+        std::size_t exact = 0, maximum = 0;
+        for (const auto& record : records)
+        {
+            maximum = std::max(maximum, std::size_t(record.node_count));
+            if (record.stands[BLACK] == black)
+                exact = record.node_count;
+        }
+        return dominance_max ? maximum : exact;
+    }
+
+    // 確定済み、または他スレッドが探索中の記録は残す。
+    std::size_t collect(std::size_t threshold) {
+        const auto before = size_;
+        auto prev = records.before_begin();
+        for (auto it = records.begin(); it != records.end();)
+            if (!it->proof_disproof.is_final() && it->working_threads == 0
+                && it->node_count < threshold)
+            {
+                it = records.erase_after(prev);
+                --size_;
+            }
+            else
+            {
+                prev = it;
+                ++it;
+            }
+        return before - size_;
+    }
+
    private:
     std::forward_list<Record> records;
+    std::size_t size_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

@@ -1,0 +1,52 @@
+#include "mate/gps_dfpn/record_table.h"
+#include <cassert>
+
+using namespace YaneuraOu;
+using namespace YaneuraOu::Mate::GpsDfpn;
+
+int main() {
+    RecordTable table(BLACK);
+    const HASH_KEY board1(20), board2(21);
+    Hand one = HAND_ZERO;
+    add_hand(one, GOLD);
+    Hand two = one;
+    add_hand(two, GOLD);
+    auto empty = table.probe(board1, one, one);
+    assert(empty.node_count == 0 && empty.proof_disproof == ProofDisproof::unknown());
+    Record loop(one, one);
+    loop.proof_disproof = ProofDisproof::loop_detection();
+    assert(!table.store(board1, loop) && table.size() == 0);
+    Record proof(one, one);
+    proof.proof_disproof = ProofDisproof::checkmate();
+    proof.set_proof_pieces(one);
+    proof.node_count = 12;
+    assert(table.store(board1, proof) && table.size() == 1);
+    assert(table.probe(board1, two, HAND_ZERO).proof_disproof.is_checkmate_success());
+    assert(!table.probe(board2, two, HAND_ZERO).proof_disproof.is_final());
+    Record unknown(two, HAND_ZERO);
+    unknown.node_count = 20;
+    assert(table.store(board1, unknown) && table.size() == 2);
+    assert(table.estimate_node_count(board1, two) == 20);
+    assert(table.estimate_node_count(board1, HAND_ZERO) == 0);
+    assert(table.estimate_node_count(board1, HAND_ZERO, true) == 20);
+    unknown.node_count = 3;
+    assert(table.store(board1, unknown) && table.size() == 2);
+    unknown.working_threads = 1;
+    assert(table.store(board2, unknown) && table.size() == 3);
+    assert(table.collect(10) == 1 && table.size() == 2);
+    assert(table.probe(board1, one, one).proof_disproof.is_final());
+    assert(table.probe(board2, two, HAND_ZERO).working_threads == 1);
+#if HASH_KEY_BITS > 64
+    HASH_KEY high1, high2;
+#if HASH_KEY_BITS <= 128
+    high1.set(123, 1); high2.set(123, 2);
+#else
+    high1.set(123, 1, 0, 0); high2.set(123, 2, 0, 0);
+#endif
+    assert(table.store(high1, proof));
+    assert(table.probe(high1, one, one).proof_disproof.is_final());
+    assert(!table.probe(high2, one, one).proof_disproof.is_final());
+#endif
+    table.clear();
+    assert(table.size() == 0 && table.probe(board1, one, one).node_count == 0);
+}
