@@ -1,4 +1,4 @@
-"""Exercise FukauraOu's stop and restart: python fukaura_engine_smoke.py ENGINE MODEL.onnx."""
+"""Exercise FukauraOu's stop and restart: python fukaura_engine_smoke.py ENGINE MODEL.onnx [--pv-mate]."""
 
 from pathlib import Path
 import subprocess
@@ -8,7 +8,7 @@ import threading
 import time
 
 
-def main(engine_path, model_path):
+def main(engine_path, model_path, pv_mate=False):
     model = Path(model_path).resolve()
     process = subprocess.Popen(
         [engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -63,7 +63,8 @@ def main(engine_path, model_path):
             "NumaPolicy value none", f"EvalDir value {model.parent}",
             f"DNN_Model value {model.name}", "BookFile value no_book",
             "UCT_Threads value 1", "DNN_Batch_Size value 1", "UCT_NodeLimit value 100000",
-            "PV_Mate_Search_Threads value 0", "LeafDfpnNodesLimit value 0",
+            f"PV_Mate_Search_Threads value {int(pv_mate)}",
+            "PV_Mate_Search_Nodes value 10000", "LeafDfpnNodesLimit value 0",
         ):
             send("setoption name " + option)
         send("isready")
@@ -106,6 +107,6 @@ def main(engine_path, model_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: python fukaura_engine_smoke.py ENGINE MODEL.onnx")
-    main(sys.argv[1], sys.argv[2])
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != "--pv-mate"):
+        raise SystemExit("usage: python fukaura_engine_smoke.py ENGINE MODEL.onnx [--pv-mate]")
+    main(sys.argv[1], sys.argv[2], len(sys.argv) == 4)
