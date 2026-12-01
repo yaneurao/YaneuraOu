@@ -1133,6 +1133,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && experimentalMate.record.proof_disproof.is_checkmate_success()
                     && experimentalMate.record.best_move.is_ok()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto immediateSearch = experimental.search(pos, 2, 20);
+        tester.test("GPS experimental solver verifies immediate mate within two nodes",
+                    immediateSearch.status == ExperimentalStatus::Complete
+                    && immediateSearch.record.proof_disproof.is_checkmate_success() && immediateSearch.nodes == 2
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto limitedSearch = experimental.search(pos, 0, 20);
         tester.test("GPS experimental solver honors node limit",
                     limitedSearch.status == ExperimentalStatus::NodeLimit && limitedSearch.nodes == 0
@@ -1179,6 +1184,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {"ln1g3+Rl/2sk1s+P2/2ppppb1p/p1b3p2/8P/P4P3/2PPP1P2/1+r2GS3/LN+p2KGNL w GN2Ps 36", true},
             {"ln6l/4g1G2/2s1pk3/3p1s2p/p1P4b1/2pPPbp1P/PP1S3K1/3g2RP1/4+r2NL w N2Pgsnl3p 98", true},
             {"ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101", true},
+            {"l2+R4l/2S2sk2/n1p1p1gp1/p1s5b/1p1P1NP1p/2P1S4/PP2P3P/2GK1G3/LN5RL b GN5Pb 79", true},
             {"3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", true},
             {"4k4/9/3P1P3/9/9/9/9/9/9 b GS 1", true},
             {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1", true},
@@ -1197,6 +1203,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         result.status == ExperimentalStatus::Complete && matching
                         && pos.key() == key && pos.sfen() == original);
         }
+        pos_init("ln6l/6k2/1P1p3pn/p4sp1p/4p3n/3P2PR1/P+pNS1ps1P/3B5/L2GK3L b R3G4Pbsp 97");
+        const auto deeperSfen = pos.sfen();
+        const auto deeperKey = pos.key();
+        const auto deeperMate = experimental.search(pos, 100000, 50);
+        tester.test("GPS experimental solver resolves deeper mate with larger limit",
+                    deeperMate.status == ExperimentalStatus::Complete
+                    && deeperMate.record.proof_disproof.is_checkmate_success()
+                    && pos.key() == deeperKey && pos.sfen() == deeperSfen);
         for (const auto& inCheckMate : {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
                                         "5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1"})
         {

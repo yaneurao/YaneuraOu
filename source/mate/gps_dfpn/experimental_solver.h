@@ -13,6 +13,10 @@
 #include "defense_iteration.h"
 #include "node_visit.h"
 
+#if defined(USE_MATE_1PLY)
+#include "../mate.h"
+#endif
+
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported };
@@ -91,6 +95,36 @@ class ExperimentalSolver {
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
+#if defined(USE_MATE_1PLY)
+        // 既存の1手詰め検出は近接王手のみ。見つからないときは通常のdf-pnを続ける。
+        // 攻方の玉がない片玉では、既存の検出器の前提を満たさないため使わない。
+        if (!pos.checkers() && pos.square<KING>(pos.side_to_move()) != SQ_NB
+            && depth < depth_limit_ && nodes_ < limit_)
+        {
+            const Move mate = Mate::mate_1ply(pos);
+            if (mate.is_ok() && pos.pseudo_legal(mate, true) && pos.legal(mate) && pos.gives_check(mate))
+            {
+                const Color attack_color = pos.side_to_move();
+                const Piece captured = pos.piece_on(mate.to_sq());
+                Record parent = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                if (!parent.proof_disproof.is_final())
+                {
+                    pos.do_move(mate);
+                    Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    const auto escapes = generate_escape_moves(pos);
+                    const bool verified = set_defense_leaf(pos, escapes, child);
+                    pos.undo_move(mate);
+                    if (verified && result_after_move(child.proof_disproof, mate).is_checkmate_success())
+                    {
+                        ++nodes_;
+                        set_checkmate_attack(parent, attack_color, child, mate, captured);
+                        save_record(pos, records, parent, start);
+                        return {ExperimentalStatus::Complete, parent};
+                    }
+                }
+            }
+        }
+#endif // defined(USE_MATE_1PLY)
         auto node = prepare_attack_node(pos, records, paths, path);
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
