@@ -522,9 +522,6 @@
     <ClCompile Include="benchmark.cpp">
       <Filter>リソース ファイル</Filter>
     </ClCompile>
-    <ClCompile Include="search.cpp">
-      <Filter>リソース ファイル</Filter>
-    </ClCompile>
     <ClCompile Include="score.cpp">
       <Filter>リソース ファイル</Filter>
     </ClCompile>

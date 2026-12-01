@@ -175,7 +175,6 @@ LOCAL_SRC_FILES := \
   ../../../source/timeman.cpp                                                \
   ../../../source/memory.cpp                                                 \
   ../../../source/engine.cpp                                                 \
-  ../../../source/search.cpp                                                 \
   ../../../source/score.cpp                                                  \
   ../../../source/benchmark.cpp                                              \
   ../../../source/tune.cpp                                                   \

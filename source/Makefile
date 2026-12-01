@@ -344,7 +344,6 @@ SOURCES  = \
 	timeman.cpp                                                                \
 	memory.cpp                                                                 \
 	engine.cpp                                                                 \
-	search.cpp                                                                 \
 	score.cpp                                                                  \
 	benchmark.cpp                                                              \
 	tune.cpp                                                                   \
