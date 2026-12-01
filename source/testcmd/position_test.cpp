@@ -18,6 +18,7 @@
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
 #include "../mate/gps_dfpn/oracle_verifier.h"
+#include "../mate/gps_dfpn/oracle_adjust.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1155,6 +1156,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS short proof recovery does not invent mate",
                     noShortLine.status == ProofLineStatus::MissingProof && noShortLine.moves.empty()
                     && pos.key() == noShortKey && pos.sfen() == noShortSfen);
+        // 元局面とは飛車の位置が異なる場合、同じ方向からの合法王手に調整する。
+        const Move oracleRook = make_move(SQ_55, SQ_52, B_ROOK);
+        const Move oraclePromote = make_move_promote(SQ_55, SQ_52, B_ROOK);
+        pos_init("4k4/4p4/9/9/9/9/4R4/9/4K4 b - 1");
+        const auto adjustSfen = pos.sfen();
+        const auto adjustKey = pos.key();
+        const Move adjustedRook = adjust_oracle_check(pos, oracleRook);
+        const Move adjustedPromote = adjust_oracle_check(pos, oraclePromote);
+        tester.test("GPS oracle adjusts rook along the original ray",
+                    adjustedRook == make_move(SQ_57, SQ_52, B_ROOK)
+                    && adjustedPromote == make_move_promote(SQ_57, SQ_52, B_ROOK)
+                    && pos.key() == adjustKey && pos.sfen() == adjustSfen);
+        pos_init("4k4/9/2p6/9/B8/9/9/9/4K4 b - 1");
+        tester.test("GPS oracle adjusts bishop along the original ray",
+                    adjust_oracle_check(pos, make_move(SQ_84, SQ_73, B_BISHOP))
+                      == make_move(SQ_95, SQ_73, B_BISHOP));
+        pos_init("4k4/9/4p4/9/9/9/4L4/9/4K4 b - 1");
+        tester.test("GPS oracle adjusts lance along the original ray",
+                    adjust_oracle_check(pos, make_move(SQ_55, SQ_53, B_LANCE))
+                      == make_move(SQ_57, SQ_53, B_LANCE));
+        pos_init("4k4/4p4/9/9/9/9/K3R3r/9/9 b - 1");
+        tester.test("GPS oracle rejects an illegal pinned rook substitution",
+                    !adjust_oracle_check(pos, oracleRook).is_ok());
+        pos_init("4k4/4p4/9/9/9/9/4+R4/9/4K4 b - 1");
+        tester.test("GPS oracle can substitute an already promoted rook",
+                    adjust_oracle_check(pos, oraclePromote) == make_move(SQ_57, SQ_52, B_DRAGON));
+        pos_init("4k4/9/9/9/4p4/4R4/9/9/4K4 b - 1");
+        const Move oppositeRay = make_move(SQ_54, SQ_55, B_ROOK);
+        tester.test("GPS oracle rejects a rook from the opposite ray",
+                    !adjust_oracle_check(pos, oppositeRay).is_ok());
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+        const Move oracleDrop = make_move_drop(GOLD, SQ_52, BLACK);
+        tester.test("GPS oracle preserves a legal drop", adjust_oracle_check(pos, oracleDrop) == oracleDrop);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b - 1");
+        tester.test("GPS oracle rejects a missing drop and wrong color",
+                    !adjust_oracle_check(pos, oracleDrop).is_ok()
+                    && !adjust_oracle_check(pos, make_move(SQ_55, SQ_52, W_ROOK)).is_ok());
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
