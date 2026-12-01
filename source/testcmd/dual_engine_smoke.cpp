@@ -383,6 +383,10 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine exposed a network before initialization\n";
         return 1;
     }
+    if (alphaBeta.get_hashfull(0) != 0 || alphaBeta.get_hashfull(999) != 0) {
+        std::cerr << "standard engine reported a nonempty hash before initialization\n";
+        return 1;
+    }
     if (alphaBeta.evaluate() != VALUE_NONE) {
         std::cerr << "standard engine evaluated a position before initialization\n";
         return 1;
@@ -433,6 +437,11 @@ int main(int argc, char** argv) {
     });
     alphaBeta.isready();
     fukaura.isready();
+
+    if (alphaBeta.get_hashfull(0) != 0) {
+        std::cerr << "standard engine hash was not empty after initialization\n";
+        return 1;
+    }
 
     if (fukaura.set_position(StartSFEN, {"7g7f"}) || fukaura.flip()
         || fukaura.game_root_sfen != fukaura.sfen() || !fukaura.moves_from_game_root.empty()) {

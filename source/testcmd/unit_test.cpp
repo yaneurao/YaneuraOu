@@ -127,6 +127,7 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		Generic::ThreadPool pool;
 		pool.resize(2);
 		TranspositionTable empty;
+		unittest.test("unallocated table hashfull", empty.hashfull() == 0);
 		empty.new_search();
 		empty.clear(pool);
 		unittest.test("unallocated table generation cleared", empty.generation() == 0);

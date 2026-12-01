@@ -425,6 +425,11 @@ void TranspositionTable::clear(Generic::ThreadPool& threads) {
 // ageがmaxAge以下のエントリのみをカウントする。
 
 int TranspositionTable::hashfull(int maxAge) const {
+#if !STOCKFISH
+    // isready前は置換表がまだ確保されていない。
+    if (!table)
+        return 0;
+#endif // !STOCKFISH
     int cnt = 0;
     for (int i = 0; i < 1000; ++i)
         for (int j = 0; j < ClusterSize; ++j)
