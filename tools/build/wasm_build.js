@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { exec, execSync } = require("child_process");
+const { execSync, spawn } = require("child_process");
 const fpath = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -88,7 +88,8 @@ if(!fs.existsSync("source/Makefile")) {
 }
 
 const cwd = process.cwd();
-const cpus = os.cpus().length;
+// 大きなコンパイルを多数同時に動かすとCIでメモリが足りなくなる。
+const cpus = Math.min(2, os.availableParallelism ? os.availableParallelism() : os.cpus().length);
 
 (async () => {
 for(const pkgobj of pkglist) {
@@ -266,14 +267,20 @@ export = ${pkgobj.exportname};
     fs.copyFileSync(bpath_dts, fpath.join(cwd, copy_dir, `yaneuraou.${pkgobj.name}.d.ts`));
   }
   // make
-  await new Promise((resolve) => {
-    let child = exec(
-      `make -j${cpus} clean tournament COMPILER=em++ TARGET_CPU=WASM YANEURAOU_EDITION=${pkgobj.edition} TARGET=../${builddirlib}yaneuraou.${pkgobj.name}.js EM_EXPORT_NAME=${pkgobj.exportname} ${pkgobj.extra}`,
-      { cwd: fpath.join(cwd, "source"), stdio: "inherit" },
-      (_error, _stdout, _stderr) => { resolve(); },
+  const sourceDir = fpath.join(cwd, "source");
+  const makeArgs = `COMPILER=em++ TARGET_CPU=WASM YANEURAOU_EDITION=${pkgobj.edition} TARGET=../${builddirlib}yaneuraou.${pkgobj.name}.js EM_EXPORT_NAME=${pkgobj.exportname} ${pkgobj.extra}`;
+  // cleanとビルドを同時に実行すると、生成中のファイルが削除され得る。
+  execSync(`make clean ${makeArgs}`, { cwd: sourceDir, stdio: "inherit" });
+  await new Promise((resolve, reject) => {
+    const child = spawn(
+      `make -j${cpus} tournament ${makeArgs}`,
+      { cwd: sourceDir, stdio: "inherit", shell: true },
     );
-    child.stdout.on('data', (data) => { console.log(String(data).trimEnd()); });
-    child.stderr.on('data', (data) => { console.error(String(data).trimEnd()); });
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`make failed: ${signal ? `signal ${signal}` : `exit code ${code}`}`));
+    });
   });
   // compress, public copy
   for (const fext of ["js", "worker.js", "wasm"]) {
@@ -324,4 +331,7 @@ export = ${pkgobj.exportname};
       .pipe(ws_gz);
   }
 }
-})();
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

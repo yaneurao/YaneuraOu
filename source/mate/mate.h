@@ -336,50 +336,50 @@ namespace Mate::Dfpn
 
 		// このクラスを用いるには、この関数を呼び出して事前にdf-pn用のメモリを確保する必要がある。
 		// size_mb [MB] だけ探索用のメモリを確保する。
-		virtual void alloc(size_t size_mb) { impl->alloc(size_mb); }
+		void alloc(size_t size_mb) override { impl->alloc(size_mb); }
 
 		// 探索ノード数の上限を指定してメモリを確保する。
 		// alloc()かalloc_by_nodes_limit()か、どちらかを呼び出してメモリを確保すること！
-		virtual void alloc_by_nodes_limit(size_t nodes_limit) { impl->alloc_by_nodes_limit(nodes_limit); }
+		void alloc_by_nodes_limit(size_t nodes_limit) override { impl->alloc_by_nodes_limit(nodes_limit); }
 
 		// Hash Tableの設定。
 		// 全スレッドで共用しているようなhash table
 		// ※　詰み/不詰を証明済みの局面についてcacheしておくためのテーブル
 		//    Node32bitWithHashのような"WithHash"とついているインスタンスに対して有効。
-		virtual void set_hash_table(Mate::MateHashTable* table) { impl->set_hash_table(table); }
+		void set_hash_table(Mate::MateHashTable* table) override { impl->set_hash_table(table); }
 
 		// 探索して初手を返す。
 		// nodes_limit内に解ければその初手が返る。
 		// 不詰が証明できれば、MOVE_NULL、解がわからなかった場合は、MOVE_NONEが返る。
 		// nodes_limit : ノード制限。0を指定するとノード制限なし。(ただしメモリの制限から解けないことはある)
-		virtual Move mate_dfpn(const Position& pos, u64 nodes_limit) { return impl->mate_dfpn(pos, nodes_limit); }
+		Move mate_dfpn(const Position& pos, u64 nodes_limit) override { return impl->mate_dfpn(pos, nodes_limit); }
 
 		// 最大探索深さ。これを超えた局面は不詰扱いとする。
 		// Position::game_ply()がこれを超えた時点で不詰扱い。
 		// 0を指定すると制限なし。デフォルトは0。
-		virtual void set_max_game_ply(int max_game_ply) { impl->set_max_game_ply(max_game_ply); }
+		void set_max_game_ply(int max_game_ply) override { impl->set_max_game_ply(max_game_ply); }
 
 		// mate_dfpn()がMOVE_NULL,MOVE_NONE以外を返した場合にその手順を取得する。
 		// ※　最短手順である保証はない。
-		virtual std::vector<Move> get_pv() const { return impl->get_pv(); }
+		std::vector<Move> get_pv() const override { return impl->get_pv(); }
 
 		// 現在の探索中のPVを出力する。
-		virtual std::vector<Move> get_current_pv() const { return impl->get_current_pv(); }
+		std::vector<Move> get_current_pv() const override { return impl->get_current_pv(); }
 
 		// 解けた時に今回の探索ノード数を取得する。
-		virtual u64 get_nodes_searched() const { return impl->get_nodes_searched(); }
+		u64 get_nodes_searched() const override { return impl->get_nodes_searched(); }
 
 		// 解けた時に今回の詰み手数を取得する。
-		virtual int get_mate_ply() const { return impl->get_mate_ply(); }
+		int get_mate_ply() const override { return impl->get_mate_ply(); }
 
 		// 停止指示は実際に探索しているソルバーへ転送する。
 		void dfpn_stop(const bool stop) override { impl->dfpn_stop(stop); }
 
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
-		virtual bool is_out_of_memory() const { return impl->is_out_of_memory(); }
+		bool is_out_of_memory() const override { return impl->is_out_of_memory(); }
 
 		// hash使用率を1000分率で返す。
-		virtual int hashfull() const { return impl->hashfull(); }
+		int hashfull() const override { return impl->hashfull(); }
 
 	private:
 		std::unique_ptr<MateDfpnSolverInterface> impl;
