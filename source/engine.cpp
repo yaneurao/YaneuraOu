@@ -369,11 +369,10 @@ void Engine::isready()
 
 #endif // !STOCKFISH
 
-#if STOCKFISH
 std::variant<u64, PositionSetError>
+#if STOCKFISH
 Engine::perft(const std::string& fen, Depth depth, bool isChess960) {
 #else
-std::variant<u64, PositionSetError>
 Engine::perft(const std::string& fen, Depth depth) {
 #endif
 	verify_network();
@@ -401,9 +400,9 @@ void Engine::stop() {}
 #endif
 
 void Engine::search_clear() {
-#if STOCKFISH
     wait_for_search_finished();
 
+#if STOCKFISH
     tt.clear(threads);
     threads.clear();
 
@@ -412,7 +411,6 @@ void Engine::search_clear() {
     Tablebases::init(options["SyzygyPath"]);  // Free mapped files
 #else
 	// benchコマンドから内部的に呼び出す。
-    wait_for_search_finished();
     isready();
 #endif
 }
