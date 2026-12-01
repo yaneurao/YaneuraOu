@@ -363,13 +363,6 @@ void TranspositionTable::resize_impl(usize mbSize, bool force) {
 #if defined(YANEURAOU_ENGINE)
 void TranspositionTable::clear(ThreadPool& threads) {
 
-#if !STOCKFISH
-#if defined(TANUKI_MATE_ENGINE) || defined(YANEURAOU_MATE_ENGINE)
-	// MateEngineではこの置換表は用いないのでクリアもしない。
-	return;
-#endif
-#endif
-
     generation8 = 0;
 
 #if STOCKFISH
@@ -418,10 +411,6 @@ void TranspositionTable::clear(ThreadPool& threads) {
 
 #if !STOCKFISH
 void TranspositionTable::clear(Generic::ThreadPool& threads) {
-#if defined(TANUKI_MATE_ENGINE) || defined(YANEURAOU_MATE_ENGINE)
-    (void) threads;
-    return;
-#endif
     generation8 = 0;
     Tools::memclear(threads, "USI_Hash", table, clusterCount * sizeof(Cluster));
 }

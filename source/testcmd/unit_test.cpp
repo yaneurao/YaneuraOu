@@ -122,7 +122,6 @@ namespace Test
 static void test_tt(UnitTester& unittest, IEngine& engine)
 {
 	auto section1 = unittest.section("TT");
-#if !defined(TANUKI_MATE_ENGINE) && !defined(YANEURAOU_MATE_ENGINE)
 	{
 		auto section = unittest.section("generic thread pool");
 		Generic::ThreadPool pool;
@@ -140,27 +139,29 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		unittest.test("entry written", std::get<0>(tt.probe(key, pos)));
 		tt.resize(1, pool);
 		unittest.test("same size preserves entry", std::get<0>(tt.probe(key, pos)));
+		tt.new_search();
+		unittest.test("generation advances", tt.generation() != 0);
 		tt.clear(pool);
 		unittest.test("entry cleared", !std::get<0>(tt.probe(key, pos)));
+		unittest.test("generation cleared", tt.generation() == 0);
 	}
-#endif
 	{
 		TranspositionTable tt;
 
-		// 1024[MB]確保
+		// 単体テストでは10件の書き込みを確認するため、1MBで十分。
 		if (auto* pool = engine.get_generic_threads()) {
-			tt.resize(1024, *pool);
+			tt.resize(1, *pool);
 			tt.clear(*pool);
 #if defined(YANEURAOU_ENGINE)
 		} else if (auto* pool = engine.get_threads()) {
-			tt.resize(1024, *pool);
+			tt.resize(1, *pool);
 			tt.clear(*pool);
 #endif // defined(YANEURAOU_ENGINE)
 		} else {
 			// プールを持たない自作エンジンでもTTのテストを実行できる。
 			Generic::ThreadPool fallbackPool;
 			fallbackPool.resize(1);
-			tt.resize(1024, fallbackPool);
+			tt.resize(1, fallbackPool);
 			tt.clear(fallbackPool);
 		}
 
