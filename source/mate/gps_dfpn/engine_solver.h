@@ -63,15 +63,10 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         pos->copy_from(root);
         EngineSearchConfig config;
         config.nodes_limit = nodes_limit;
-        config.short_search.osl_partial_defense = staged_defense_;
         if (defense_three_ply_)
-        {
-            config.short_search.defense_children = true;
-            config.short_search.cache_defense_children = true;
-            config.short_search.defense_three_ply = true;
-            config.short_search.defense_three_ply_node_limit = 64;
-            config.short_search.defense_three_ply_total_limit = 256;
-        }
+            config.short_search = staged_three_ply_config();
+        else
+            config.short_search.osl_partial_defense = staged_defense_;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;

@@ -85,6 +85,18 @@ struct ShortSearchConfig {
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
 };
 
+// 試験用Solverと局面集比較で同じ設定を使う。
+inline ShortSearchConfig staged_three_ply_config() {
+    ShortSearchConfig config;
+    config.osl_partial_defense = true;
+    config.defense_children = true;
+    config.cache_defense_children = true;
+    config.defense_three_ply = true;
+    config.defense_three_ply_node_limit = 64;
+    config.defense_three_ply_total_limit = 256;
+    return config;
+}
+
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;

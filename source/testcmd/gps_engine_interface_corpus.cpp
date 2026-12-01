@@ -114,13 +114,7 @@ int main(int argc, char* argv[]) {
         config.short_search.osl_partial_defense = true;
         if (mode == "partialtree" || mode == "partial3tree") config.proof_tree_node_limit = 100000;
         if (mode == "partial3" || mode == "partial3tree")
-        {
-            config.short_search.defense_children = true;
-            config.short_search.cache_defense_children = true;
-            config.short_search.defense_three_ply = true;
-            config.short_search.defense_three_ply_node_limit = 64;
-            config.short_search.defense_three_ply_total_limit = 256;
-        }
+            config.short_search = staged_three_ply_config();
         if (mode == "partialboth")
         {
             config.short_search.defense_children = true;
