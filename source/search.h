@@ -692,12 +692,9 @@ class Worker {
 #endif // !STOCKFISH
 
    public:
-    bool is_mainthread() const { return threadIdx == 0; }
-   public:
     // 共有状態とスレッド識別情報を受け取る。
-    Worker(SharedState& sharedState, std::unique_ptr<SearchManager> sm,
-           usize threadId, usize numaThreadId, usize numaTotalThreads,
-           NumaReplicatedAccessToken token);
+    Worker(
+      SharedState&, std::unique_ptr<SearchManager>, usize, usize, usize, NumaReplicatedAccessToken);
 
     // Reset histories, usually before a new game.
     // 通常は新しい対局の前に、履歴をリセットする。
@@ -708,6 +705,8 @@ class Worker {
     // goコマンドを受信したときに呼び出され、ルート局面から探索してbestmoveを出力する。
     // やねうら王ではUSIのgoを扱う。補助スレッドでは探索のみを行う。
     void start_searching();
+
+    bool is_mainthread() const { return threadIdx == 0; }
 
     // 評価関数のパラメーターが各NUMAにコピーされているようにする。
     void ensure_network_replicated();
