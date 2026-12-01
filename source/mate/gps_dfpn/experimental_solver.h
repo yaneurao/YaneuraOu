@@ -203,8 +203,10 @@ class ExperimentalSolver {
             node.record.best_move = move;
             PathEncoding next_path = path;
             next_path.push(move);
+            const auto path_generation = paths.generation();
             pos.do_move(move);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (next.status != ExperimentalStatus::Complete)
@@ -286,8 +288,10 @@ class ExperimentalSolver {
             node.record.best_move = move;
             PathEncoding next_path = path;
             next_path.push(move);
+            const auto path_generation = paths.generation();
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (next.status != ExperimentalStatus::Complete)

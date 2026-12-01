@@ -1,5 +1,6 @@
 #include "mate/gps_dfpn/path_table.h"
 #include <cassert>
+#include <vector>
 
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
@@ -13,6 +14,11 @@ int main() {
     auto& root = table.allocate(board1, one, 3, loop);
     assert(table.size() == 1 && table.probe(board1, one) == &root);
     assert(!table.probe(board1, HAND_ZERO) && !table.probe(board2, one));
+    struct Child { struct { const PathRecord* path; } state; };
+    std::vector<Child> children{{{&root}}};
+    const auto before_collection = table.generation();
+    invalidate_collected_paths(children, before_collection, table);
+    assert(children[0].state.path == &root);
     {
         VisitLock lock(root);
         table.allocate(board1, HAND_ZERO, 4, loop);
@@ -23,6 +29,14 @@ int main() {
         assert(table.probe(board1, one) == &root);
         assert(table.size() == 3 && table.collect() == 2);
         assert(table.size() == 1 && table.gc_threshold() == 25 && root.visiting);
+        assert(table.generation() != before_collection);
+        invalidate_collected_paths(children, before_collection, table);
+        assert(!children[0].state.path);
+        children[0].state.path = &root;
+        const auto after_collection = table.generation();
+        assert(table.collect() == 0 && table.generation() == after_collection);
+        invalidate_collected_paths(children, after_collection, table);
+        assert(children[0].state.path == &root);
     }
 #if HASH_KEY_BITS > 64
     HASH_KEY high1, high2;
@@ -35,7 +49,9 @@ int main() {
     auto& b = table.allocate(high2, one, 2, loop);
     assert(&a != &b && table.probe(high1, one) == &a && table.probe(high2, one) == &b);
 #endif
+    const auto before_clear = table.generation();
     table.clear();
+    assert(table.generation() != before_clear);
     assert(table.size() == 0 && table.gc_threshold() == 10 && !table.probe(board1, one));
     table.allocate(board1, one, 1, loop);
     assert(table.size() == 1 && table.collect() == 1 && table.size() == 0);

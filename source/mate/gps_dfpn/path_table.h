@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <unordered_map>
 
@@ -38,6 +39,7 @@ class PathTable {
 
     std::size_t size() const { return size_; }
     std::size_t gc_threshold() const { return gc_threshold_; }
+    std::uint64_t generation() const { return generation_; }
     void reserve(std::size_t count) { table_.reserve(count); }
 
     // 回収は探索中の記録を保持するが、それ以外への参照は無効になり得る。
@@ -54,6 +56,8 @@ class PathTable {
         }
         assert(removed <= size_);
         size_ -= removed;
+        if (removed)
+            ++generation_;
         if (gc_threshold_ <= std::numeric_limits<std::size_t>::max() - 15)
             gc_threshold_ += 15;
         return removed;
@@ -61,6 +65,7 @@ class PathTable {
 
     void clear() {
         table_.clear();
+        ++generation_;
         size_ = 0;
         gc_threshold_ = 10;
     }
@@ -70,7 +75,17 @@ class PathTable {
     std::unordered_map<HASH_KEY, PathList> table_;
     std::size_t size_ = 0;
     std::size_t gc_threshold_ = 10;
+    std::uint64_t generation_ = 0;
 };
+
+// 再帰中の回収後、親が保持する子の参照を使わないようにする。
+// OSLも回収後、探索中の各局面の子参照を消去する。
+template<typename Children>
+inline void invalidate_collected_paths(Children& children, std::uint64_t before, const PathTable& paths) {
+    if (before != paths.generation())
+        for (auto& child : children)
+            child.state.path = nullptr;
+}
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 
