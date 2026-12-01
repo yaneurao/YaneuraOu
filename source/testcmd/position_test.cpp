@@ -2216,6 +2216,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !partialNoMate.record.proof_disproof.is_loop_detection()
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
+        // 部分展開、循環時の保存と両表の回収が同時に起きる局面。
+        pos_init("9/9/k8/9/K8/2b6/9/b8/9 w p 1");
+        const auto loopGcSfen = pos.sfen();
+        const auto loopGcKey = pos.key();
+        TableLimits loopGcLimits;
+        loopGcLimits.position_record_bytes = loopGcLimits.path_record_bytes = loopGcLimits.path_twin_bytes = 65536;
+        const auto loopGc = experimental.search(pos, 5000, 50, 0, nullptr, {128, 64}, {128, 64, 10},
+                                                 loopGcLimits, partialConfig);
+        const auto loopGcResult = make_engine_result(pos, loopGc);
+        tester.test("GPS partial defense loop survives collection of both tables",
+                    loopGc.status == ExperimentalStatus::Complete
+                    && loopGc.record.proof_disproof.is_loop_detection()
+                    && loopGcResult.status == EngineResultStatus::Unknown
+                    && loopGc.defense_loop_saves > 0 && loopGc.partial_defense_nodes > 0
+                    && loopGc.path_records_collected > 0 && loopGc.records_collected > 0
+                    && pos.key() == loopGcKey && pos.sfen() == loopGcSfen);
         pos_init("ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101");
         const auto partialOracleSfen = pos.sfen();
         const auto partialOracleKey = pos.key();
