@@ -277,7 +277,6 @@ class YaneuraOuEngine: public Engine {
     Search::SearchManager* main_manager() { return &manager; }
 
    private:
-    friend class Worker;
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
     std::array<int, MAX_MOVES> reductions{};
 
@@ -516,9 +515,8 @@ class Worker {
 #else
     // 🌈 以下、やねうら王独自追加 🌈
 
-    // Engine本体
-	// 📝 コンストラクタで受け取ったもの。
-    YaneuraOuEngine& engine;
+    // このエンジンのWorkerが共有する定跡。
+    Book::BookMoveSelector& book;
 #endif
 
 	friend class SearchManager;

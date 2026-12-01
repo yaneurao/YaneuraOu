@@ -424,7 +424,8 @@ void YaneuraOuEngine::resize_threads() {
 
     // 📌 スレッド数のリサイズ
 
-    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network, *this},
+    threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network,
+                                                 reductions, manager, book},
                 updateContext);
 
 	// 置換表の割り当て
@@ -944,10 +945,10 @@ Search::Worker::Worker(SharedState& sharedState,
 	// SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
     continuationHistory(sharedHistory.continuationHistory()),
-    reductions(sharedState.engine.reductions),
-	manager(sharedState.engine.manager),
+    reductions(sharedState.reductions),
+	manager(sharedState.manager),
     network(sharedState.network),
-	engine(sharedState.engine)
+	book(sharedState.book)
 {
 
     // Worker生成後、ThreadPool::set()からThreadPool::clear()、Thread::clear_worker()を経て
@@ -1193,7 +1194,7 @@ void Search::Worker::start_searching() {
     //     定跡の選択部
     // ---------------------
 
-    probeResult = engine.book.probe(rootPos, main_manager()->updates);
+    probeResult = book.probe(rootPos, main_manager()->updates);
     if (probeResult.bestmove)
         goto SKIP_SEARCH;
 #endif

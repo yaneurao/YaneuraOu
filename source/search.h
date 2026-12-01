@@ -47,6 +47,9 @@ enum NodeType {
 class TranspositionTable;
 class ThreadPool;
 class OptionsMap;
+#if !STOCKFISH
+namespace Book { struct BookMoveSelector; }
+#endif // !STOCKFISH
 
 #if STOCKFISH
 namespace Eval::NNUE {
@@ -58,7 +61,7 @@ class Network;
 namespace Search {
 
 #if !STOCKFISH
-class YaneuraOuEngine;
+class SearchManager;
 #endif // !STOCKFISH
 
 // -----------------------
@@ -386,7 +389,9 @@ struct SharedState {
                 TranspositionTable&                   transpositionTable,
                 std::map<NumaIndex, SharedHistories>& sharedHists,
                 const Eval::NetworkStorage&           net,
-                YaneuraOuEngine&                      searchEngine) :
+                const std::array<int, MAX_MOVES>&      reductionsTable,
+                SearchManager&                        searchManager,
+                Book::BookMoveSelector&               bookSelector) :
 #endif
         options(optionsMap),
         threads(threadPool),
@@ -394,7 +399,7 @@ struct SharedState {
         sharedHistories(sharedHists),
         network(net)
 #if !STOCKFISH
-        , engine(searchEngine)
+        , reductions(reductionsTable), manager(searchManager), book(bookSelector)
 #endif // !STOCKFISH
     {}
 
@@ -408,8 +413,10 @@ struct SharedState {
 #else
     // NNUE以外ではダミー型へ切り替えるため、共通のNetworkStorageを使う。
     const Eval::NetworkStorage& network;
-    // 定跡や探索マネージャーなど、通常探索エンジンの共有状態。
-    YaneuraOuEngine& engine;
+    // やねうら王のWorkerが共有する探索設定と定跡。
+    const std::array<int, MAX_MOVES>& reductions;
+    SearchManager& manager;
+    Book::BookMoveSelector& book;
 #endif
 };
 

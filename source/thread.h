@@ -22,7 +22,7 @@ namespace YaneuraOu { class ThreadPool; }
 namespace YaneuraOu {
 class OptionsMap;
 class Position;
-namespace Search { class Worker; class YaneuraOuEngine; }
+namespace Search { class Worker; }
 #if STOCKFISH
 using Value = int;
 // Stockfish参照用の宣言。将棋版ではtypes.hのValueを使う。
