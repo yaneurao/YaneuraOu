@@ -55,9 +55,9 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
-                     && mode != "board-phases" && mode != "subphases"))
+                     && mode != "board-phases" && mode != "subphases" && mode != "generators"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases|generators] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -134,7 +134,7 @@ int main(int argc, char* argv[]) {
     }
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
-             && mode != "drop-phases" && mode != "board-phases" && mode != "subphases")
+             && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -165,6 +165,19 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "generators")
+        {
+            for (Move move : generate_check_moves(*pos).moves)
+                if (!move.is_drop())
+                {
+                    const auto phase = osl_check_board_phase(*pos, move);
+                    const auto square = phase ? osl_check_long_generator(*pos, move, *phase) : std::nullopt;
+                    std::cout << USIEngine::move(move) << ':' << (square ? int(*square) : -1) << ' ';
+                }
+            std::cout << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "subphases")
         {
             for (Move move : generate_check_moves(*pos).moves)

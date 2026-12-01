@@ -185,6 +185,37 @@ inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, M
     return std::nullopt;
 }
 
+// 飛車・角の遠方段階を生成した駒の位置。直接移動なら移動元、開きなら背後の駒。
+// moveは合法な王手で、phaseは同じ手に対するosl_check_board_phaseの結果。
+inline std::optional<Square> osl_check_long_generator(const Position& pos, Move move, OslCheckPhase phase) {
+    if (!move.is_ok() || move.is_drop() || pos.checkers()
+        || (phase != OslCheckPhase::RookLong && phase != OslCheckPhase::BishopLong))
+        return std::nullopt;
+    const Square from = move.from_sq();
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (from < SQ_ZERO || from >= SQ_NB || king == SQ_NB)
+        return std::nullopt;
+    const PieceType moving = type_of(pos.piece_on(from));
+    if ((phase == OslCheckPhase::RookLong && (moving == ROOK || moving == DRAGON))
+        || (phase == OslCheckPhase::BishopLong && (moving == BISHOP || moving == HORSE)))
+        return from;
+    if (Attacks::between_exclusive_bb(king, from) & pos.pieces())
+        return std::nullopt;
+    Bitboard occupied = pos.pieces();
+    occupied ^= from;
+    Bitboard candidates = phase == OslCheckPhase::RookLong
+                        ? pos.pieces(attack, ROOK, DRAGON) & Attacks::rookEffect(king, occupied)
+                        : pos.pieces(attack, BISHOP, HORSE) & Attacks::bishopEffect(king, occupied);
+    while (candidates)
+    {
+        const Square square = candidates.pop_lsb();
+        if ((Attacks::between_exclusive_bb(king, square) & pos.pieces()) == square_bb(from))
+            return square;
+    }
+    return std::nullopt;
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_OSL_CHECK_PHASE_H_INCLUDED

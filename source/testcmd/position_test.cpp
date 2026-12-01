@@ -644,15 +644,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto blackNear = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5b+"));
         const auto blackFar = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5c+"));
         const auto blackPlain = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5c"));
+        const auto directGenerator = blackFar ? Mate::GpsDfpn::osl_check_long_generator(
+          pos, USIEngine::to_move(pos, "5f5c+"), *blackFar) : std::nullopt;
         pos_init("4k4/9/9/4r4/9/9/9/9/4K4 w - 1");
         const auto whiteNear = osl_check_board_phase(pos, USIEngine::to_move(pos, "5d5h+"));
         const auto whiteFar = osl_check_board_phase(pos, USIEngine::to_move(pos, "5d5g"));
         pos_init("4k4/9/9/9/9/4G4/4R4/9/4K4 b - 1");
         const auto discovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f4e"));
+        const auto rookGenerator = discovered ? Mate::GpsDfpn::osl_check_long_generator(
+          pos, USIEngine::to_move(pos, "5f4e"), *discovered) : std::nullopt;
         pos_init("4k4/4r4/4g4/9/9/9/9/9/4K4 w - 1");
         const auto whiteDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5c4d"));
         pos_init("4k4/9/6G2/9/8B/9/9/9/4K4 b - 1");
         const auto bishopDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "3c2c"));
+        const auto bishopGenerator = bishopDiscovered ? Mate::GpsDfpn::osl_check_long_generator(
+          pos, USIEngine::to_move(pos, "3c2c"), *bishopDiscovered) : std::nullopt;
         pos_init("4k4/9/9/9/9/4G4/4L4/9/4K4 b - 1");
         const auto blackLanceDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f4e"));
         pos_init("4k4/4l4/4g4/9/9/9/9/9/4K4 w - 1");
@@ -663,6 +669,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && whiteFar == OslCheckPhase::RookLong && discovered == OslCheckPhase::RookLong
                     && whiteDiscovered == OslCheckPhase::RookLong && bishopDiscovered == OslCheckPhase::BishopLong
                     && blackLanceDiscovered == OslCheckPhase::Up && whiteLanceDiscovered == OslCheckPhase::Up);
+        tester.test("GPS OSL check generators identify direct and discovered pieces",
+                    directGenerator == SQ_56 && rookGenerator == SQ_57 && bishopGenerator == SQ_15);
         struct OslSubphaseCase { const char* move; int expected; };
         const OslSubphaseCase blackSubphases[] = {
             {"P*5b", 1}, {"L*5c", 2}, {"N*4c", 1}, {"N*6c", 3},

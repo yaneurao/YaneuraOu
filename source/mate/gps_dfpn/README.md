@@ -52,6 +52,12 @@ python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --subphases
 ```
 
+`osl_check_long_generator` は飛車・角の遠方段階について、その手を生成した駒の位置を返します。遠方駒自身が動く場合は移動元、他の駒の移動による開き王手の場合は背後の飛車・角です。攻方が王手中の場合などは未対応とし、探索には接続していません。前記942局面では位置を特定した287手がcshogi版と一致し、cshogi側で特定できた5手は攻方が王手中のため対象外でした。人工5000局面では特定した2943手すべてが一致し、cshogi側で特定できた手の取りこぼしはありませんでした。人工局面はメモリ検査も実行しました。
+
+```sh
+python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --generators
+```
+
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 
 比較ツールに `--numbered` を指定すると、cshogi側で各根局面から駒番号を割り当て、探索本体と同様にその番号を使って王手の生成順を調整します。比較不能な局面は `unsupported` の件数に分けます。探索中の着手による番号の変化は再現しません。

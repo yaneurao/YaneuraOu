@@ -21,6 +21,7 @@ def main(corpus_path, gps, reference, mode="drop-phases"):
         outputs.append(rows)
     failures = []
     excluded = 0
+    expected_unavailable = 0
     counts = Counter()
     for i, (actual, expected) in enumerate(zip(*outputs)):
         a = dict(token.rsplit(":", 1) for token in actual)
@@ -29,6 +30,8 @@ def main(corpus_path, gps, reference, mode="drop-phases"):
             failures.append(i + 1)
             continue
         excluded += sum(phase == "-1" for phase in a.values())
+        if mode == "generators":
+            expected_unavailable += sum(phase == "-1" and b[move] != "-1" for move, phase in a.items())
         if any(phase != "-1" and b[move] != phase for move, phase in a.items()):
             failures.append(i + 1)
         counts.update(move[0] if mode == "drop-phases" else phase for move, phase in a.items() if phase != "-1")
@@ -36,12 +39,14 @@ def main(corpus_path, gps, reference, mode="drop-phases"):
         print("mismatching lines:", *failures)
     print(f"positions={len(positions)} classified={sum(counts.values())} excluded={excluded} "
           f"counts={dict(sorted(counts.items()))} conflicts={len(failures)}")
+    if mode == "generators":
+        print(f"reference_generator_unavailable={expected_unavailable}")
     if failures:
         raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--board", "--subphases")):
-        raise SystemExit("usage: python gps_osl_drop_phase_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--board|--subphases]")
-    mode = {"--board": "board-phases", "--subphases": "subphases"}.get(sys.argv[4], "drop-phases") if len(sys.argv) == 5 else "drop-phases"
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--board", "--subphases", "--generators")):
+        raise SystemExit("usage: python gps_osl_drop_phase_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--board|--subphases|--generators]")
+    mode = {"--board": "board-phases", "--subphases": "subphases", "--generators": "generators"}.get(sys.argv[4], "drop-phases") if len(sys.argv) == 5 else "drop-phases"
     main(*sys.argv[1:4], mode=mode)
