@@ -2,6 +2,7 @@
 #include "../position.h"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -1329,6 +1330,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b R 1");
+        {
+            RecordTable saturatedRecords(BLACK);
+            Record saturated(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            constexpr auto maxCount = std::numeric_limits<std::uint32_t>::max();
+            saturated.node_count = maxCount - 1;
+            const bool initialStored = saturatedRecords.store(pos.board_key(), saturated);
+            const auto atMaximum = saturatedRecords.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const bool maximumStored = saturatedRecords.store(pos.board_key(), atMaximum);
+            const auto stillMaximum = saturatedRecords.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const bool retained = saturatedRecords.store(pos.board_key(), stillMaximum)
+                               && saturatedRecords.collect(10) == 0;
+            tester.test("GPS unknown record node count saturates and survives collection",
+                        initialStored && maximumStored && atMaximum.node_count == maxCount
+                        && stillMaximum.proof_disproof == ProofDisproof::unknown()
+                        && stillMaximum.node_count == maxCount && retained);
+        }
         RecordTable gpsRecords(BLACK);
         PathTable gpsPaths(BLACK);
         const Move checkingDrop = make_move_drop(ROOK, SQ_57, BLACK);

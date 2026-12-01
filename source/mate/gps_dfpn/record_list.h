@@ -155,7 +155,8 @@ class RecordList {
             // OSLのINITIAL_DOMINANCEと同じ上限。
             result.proof_disproof = ProofDisproof(std::min(proof_hint, 35u),
                                                   std::min(disproof_hint, 110u));
-            ++result.node_count;
+            if (result.node_count < std::numeric_limits<std::uint32_t>::max())
+                ++result.node_count;
         }
         return result;
     }
