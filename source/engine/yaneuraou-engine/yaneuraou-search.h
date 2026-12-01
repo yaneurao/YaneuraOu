@@ -176,7 +176,7 @@ class YaneuraOuEngine: public Engine {
 #endif
 
     YaneuraOuEngine();
-    ~YaneuraOuEngine() override { wait_for_search_finished(); }
+    ~YaneuraOuEngine() override { stop(); wait_for_search_finished(); }
 
     void go(LimitsType& limits) override;
 

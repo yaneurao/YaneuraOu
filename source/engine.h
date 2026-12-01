@@ -137,7 +137,7 @@ public:
 	// "go"コマンド。自作エンジンでは必ずoverrideし、探索を開始する。
     // non blocking call to start searching
     // 探索を開始し、その終了を待たずに返る。
-    // Engineの実装は、開始前に前回の探索終了と各Workerの準備完了を待つ。
+    // 探索の開始方法と前回の探索終了待ちは、各エンジンで実装する。
     virtual void go(Search::LimitsType& limits) = 0;
 
     // "stop"コマンド。ThreadPoolに対してstop信号を送信する。
@@ -147,7 +147,7 @@ public:
 
 	// blocking call to wait for search to finish
     // 探索の完了を待機する。IEngineの既定実装は空なので、必要なエンジンで実装する。
-    // Engineの実装は、スレッドが存在するときmain_threadの完了を待機する。
+    // Engineの既定実装も空。探索スレッドを持つエンジンではoverrideする。
     virtual void wait_for_search_finished() {};
 
 	// set a new position, moves are in UCI format
@@ -282,7 +282,7 @@ public:
 
 	// 📌 Properties
 
-	// 通常探索または従来方式のプール。使用しないエンジンではnullptr。
+	// 通常探索用のプール。使用しないエンジンではnullptr。
 	virtual ThreadPool* get_threads() { return nullptr; }
 	virtual const ThreadPool* get_threads() const { return nullptr; }
 

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <thread>
 
@@ -37,7 +38,8 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
-    Search::YaneuraOuEngine alphaBeta;
+    auto alphaOwner = std::make_unique<Search::YaneuraOuEngine>();
+    auto& alphaBeta = *alphaOwner;
     dlshogi::FukauraOuEngine fukaura;
     USIEngine alphaUsi, fukauraUsi;
     alphaUsi.set_engine(alphaBeta);
@@ -160,6 +162,39 @@ int main(int argc, char** argv) {
                       << "," << fukauraResults << '\n';
             return 1;
         }
+    }
+
+    Search::LimitsType limits;
+    limits.infinite = 1;
+    limits.startTime = now();
+    fukaura.searcher.search_limits.nodes_searched = 0;
+    alphaBeta.go(limits);
+    fukaura.go(limits);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while ((!alphaBeta.threads.nodes_searched() || !fukaura.searcher.search_limits.nodes_searched)
+           && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!alphaBeta.threads.nodes_searched() || !fukaura.searcher.search_limits.nodes_searched) {
+        std::cerr << "engines did not begin the destruction test search\n";
+        alphaBeta.stop();
+        alphaBeta.wait_for_search_finished();
+        fukaura.stop();
+        fukaura.wait_for_search_finished();
+        return 1;
+    }
+    // 探索中の破棄は停止を通知して待機し、Workerより先にEngineの状態を破棄しない。
+    alphaOwner.reset();
+    const auto before = fukaura.searcher.search_limits.nodes_searched.load();
+    const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (fukaura.searcher.search_limits.nodes_searched.load() <= before
+           && std::chrono::steady_clock::now() < progressDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
+    fukaura.stop();
+    fukaura.wait_for_search_finished();
+    if (alphaResults != 3 || fukauraResults != 3 || !continued) {
+        std::cerr << "destruction did not finish one search independently of the other\n";
+        return 1;
     }
     std::cout << "dual engine smoke passed\n";
     return 0;
