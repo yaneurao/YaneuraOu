@@ -6,6 +6,7 @@
 #include "../usi.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -15,7 +16,25 @@
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
 
-int main() {
+int main(int argc, char* argv[]) {
+    const std::string mode = argc >= 2 ? argv[1] : "default";
+    if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
+                     && mode != "grandparent" && mode != "both"))
+    {
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both] [nodes]\n";
+        return 1;
+    }
+    std::uint64_t nodeLimit = 5000;
+    if (argc == 3)
+    {
+        const std::string input = argv[2];
+        const auto parsed = std::from_chars(input.data(), input.data() + input.size(), nodeLimit);
+        if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !nodeLimit)
+        {
+            std::cerr << "nodes must be a positive integer\n";
+            return 1;
+        }
+    }
     Bitboards::init();
     Attacks::init();
     Position::init();
@@ -23,6 +42,27 @@ int main() {
     auto pos = std::make_unique<Position>();
     ExperimentalEngineSolver solver;
     solver.alloc(8);
+    ExperimentalSolver experiment;
+    EngineSearchConfig config;
+    config.nodes_limit = nodeLimit;
+    config.depth_limit = 50;
+    // GPSExperimentalの8 MiB設定と同じ表上限・回収条件。
+    constexpr std::size_t Unit = 1024 * 1024;
+    config.table_limits.position_record_bytes = Unit * 4;
+    config.table_limits.path_record_bytes = Unit * 3;
+    config.table_limits.path_twin_bytes = Unit;
+    config.path_collection = {config.table_limits.path_record_bytes / 512, 64};
+    config.record_collection = {config.table_limits.position_record_bytes / 512, 64, 10};
+    if (mode != "default")
+    {
+        config.short_search.defense_children = true;
+        config.short_search.cache_defense_children = true;
+        config.short_search.defense_quick_only = true;
+        if (mode == "blocking" || mode == "both")
+            config.short_search.blocking_oracle_node_limit = 64;
+        if (mode == "grandparent" || mode == "both")
+            config.short_search.grandparent_oracle_node_limit = 64;
+    }
     std::string sfen;
     std::size_t index = 0;
     while (std::getline(std::cin, sfen))
@@ -37,11 +77,23 @@ int main() {
         const auto maxPly = std::min<std::int64_t>(std::int64_t(pos->game_ply()) + 49,
                                                     std::numeric_limits<int>::max());
         solver.set_max_game_ply(static_cast<int>(maxPly));
-        const Move move = solver.mate_dfpn(*pos, 5000);
-        const std::string result = move == Move::none() ? "none"
-                                 : move == Move::null() ? "nomate"
-                                                       : USIEngine::move(solver.get_pv());
-        std::cout << index++ << '\t' << solver.get_nodes_searched() << '\t'
+        std::string result;
+        std::uint64_t nodes;
+        if (mode == "default")
+        {
+            const Move move = solver.mate_dfpn(*pos, nodeLimit);
+            result = move == Move::none() ? "none"
+                   : move == Move::null() ? "nomate" : USIEngine::move(solver.get_pv());
+            nodes = solver.get_nodes_searched();
+        }
+        else
+        {
+            const auto outcome = run_engine_search(*pos, experiment, config);
+            result = outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
+                   : outcome.result.status == EngineResultStatus::NoMate ? "nomate" : "none";
+            nodes = outcome.search.nodes;
+        }
+        std::cout << index++ << '\t' << nodes << '\t'
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';
     }
 }

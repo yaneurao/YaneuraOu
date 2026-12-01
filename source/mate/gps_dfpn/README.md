@@ -213,3 +213,12 @@ python3 tools/build/tests/gps_mate_reference_compare.py POSITIONS.sfen gps-resul
 ```
 
 2026-12-02、cshogiテストから抽出し `cshogi.Board.is_ok()` を通過した942局面で、cshogiのOSL版（深さ50・各反復5000ノード・ハッシュ16 MiB）と、GPSExperimental（深さ50・総数5000ノード・表8 MiB）を比較しました。双方が確定した598局面（詰み42・不詰556）は全て一致し、双方未確定は178局面でした。cshogiのみ確定した166局面は、詰み2・不詰164でした。不詰164のうちこちらの157局面は循環を未確定とし、7局面はノード数上限でした。詰み2局面はいずれもこちらの上限を10万ノードにすると詰みを返しました。cshogi側の反復探索では累計ノード数が5000を超える場合があります。この局面集には通常の詰将棋としての妥当性を確認していない盤面も含み、広範な正しさの証明ではありません。
+
+比較用バイナリの引数に `quick`、`blocking`、`grandparent`、`both` を指定すると、応手の高速1手詰め探索と子の保存、および合駒・二手前のオラクル検証を試せます。2番目の引数でノード数上限を変更できます。引数なしの `default` はUSIの既定設定と同じです。
+
+```sh
+build/gps-corpus-reference quick 5000 < POSITIONS.sfen > quick-results.tsv
+python3 tools/build/tests/gps_mate_reference_compare.py POSITIONS.sfen quick-results.tsv reference-results.txt
+```
+
+前記942局面で応手の高速探索を有効にした設定、および合駒・二手前のオラクルを個別・同時に有効にした計4設定を各5000ノード・深さ50で比較しました。cshogiと双方が確定した結果に食い違いはありませんでしたが、高速探索を使う4設定はいずれも既定設定で解けた詰み1局面・不詰1局面が未確定になりました。この2局面は上限10万ノードでは既定設定と同じ結果になりました。ノード数の数え方も異なるため、これだけで実時間の優劣は判断できません。現時点では既定設定を変更していません。

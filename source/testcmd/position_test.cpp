@@ -2697,6 +2697,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     deeperMate.status == ExperimentalStatus::Complete
                     && deeperMate.record.proof_disproof.is_checkmate_success()
                     && pos.key() == deeperKey && pos.sfen() == deeperSfen);
+        // 短手数探索によって探索量が増える局面でも、上限到達は未確定とする。
+        struct QuickLimitCase { const char* sfen; EngineResultStatus result; };
+        const QuickLimitCase quickLimitCases[] = {
+            {"l2+R4l/2S2sk2/n1p1p1gp1/p1s5b/1p1P1NP1p/2P1S4/PP2P3P/2GK1G3/LN5RL b GN5Pb 79",
+             EngineResultStatus::Mate},
+            {"9/9/9/9/4k4/9/9/9/K8 b SLP 1", EngineResultStatus::NoMate},
+        };
+        for (const auto& c : quickLimitCases)
+        {
+            pos_init(c.sfen);
+            const auto original = pos.sfen();
+            const auto key = pos.key();
+            EngineSearchConfig config;
+            config.nodes_limit = 5000;
+            config.depth_limit = 50;
+            config.table_limits = {0, 0, 0, 0, 1024 * 1024, 3 * 1024 * 1024, 4 * 1024 * 1024};
+            config.path_collection = {3 * 1024 * 1024 / 512, 64};
+            config.record_collection = {4 * 1024 * 1024 / 512, 64, 10};
+            config.short_search = {false, false, true, true, true};
+            const auto limited = run_engine_search(pos, experimental, config);
+            config.nodes_limit = 100000;
+            const auto resolved = run_engine_search(pos, experimental, config);
+            tester.test(std::string("GPS quick defense keeps limited result unknown: ") + c.sfen,
+                        limited.search.status == ExperimentalStatus::NodeLimit
+                        && limited.result.status == EngineResultStatus::Unknown
+                        && resolved.result.status == c.result
+                        && pos.key() == key && pos.sfen() == original);
+        }
         pos_init("ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1");
         const auto deepNoMateSfen = pos.sfen();
         const auto deepNoMateKey = pos.key();
