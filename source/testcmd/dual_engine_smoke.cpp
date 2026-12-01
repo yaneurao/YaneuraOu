@@ -29,7 +29,6 @@
 #include <sstream>
 #include <thread>
 #include <type_traits>
-#include <type_traits>
 
 using namespace YaneuraOu;
 
@@ -233,7 +232,8 @@ bool has_split_binding(const YaneuraOuEngine& engine) {
 }
 
 bool split_network_matches(const YaneuraOuEngine& engine, usize expectedHash) {
-    const auto statuses = engine.network.get_status_and_errors();
+    const auto& network = engine.get_network_storage();
+    const auto statuses = network.get_status_and_errors();
     if (statuses.size() != 2) {
         std::cerr << "expected two network replicas, got " << statuses.size() << '\n';
         return false;
@@ -246,7 +246,7 @@ bool split_network_matches(const YaneuraOuEngine& engine, usize expectedHash) {
             std::cerr << '\n';
             return false;
         }
-        const auto actualHash = engine.network[NumaReplicatedAccessToken(index)].get_content_hash();
+        const auto actualHash = network[NumaReplicatedAccessToken(index)].get_content_hash();
         if (actualHash != expectedHash) {
             std::cerr << "network replica " << index << " has hash " << actualHash
                       << ", expected " << expectedHash << '\n';
@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine pool is not exposed correctly\n";
         return 1;
     }
-    if (alphaEngine.get_network() != &*alphaBeta.network || fukauraEngine.get_network()) {
+    if (alphaEngine.get_network() != &*alphaBeta.get_network_storage() || fukauraEngine.get_network()) {
         std::cerr << "engine network ownership is not exposed correctly\n";
         return 1;
     }

@@ -58,6 +58,8 @@ class YaneuraOuEngine: public Engine {
 #endif // !STOCKFISH
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     const Eval::NNUE::Network* get_network() const override { return &*network; }
+    // NUMA複製の状態を確認するための参照専用アクセス。
+    const Eval::NetworkStorage& get_network_storage() const { return network; }
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
     // 🌈 やねうら王独自 🌈
@@ -102,10 +104,8 @@ class YaneuraOuEngine: public Engine {
     OptionsMap options;
     ThreadPool threads;
 #else
-   public:
-    // NUMA複製の状態を確認するテストから参照する。
+    // 評価関数は通常探索エンジンが所有する。
     Eval::NetworkStorage network;
-   private:
     // 置換表とスレッドプールは通常探索エンジンが所有する。
     TranspositionTable tt;
 #endif
