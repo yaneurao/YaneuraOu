@@ -43,6 +43,7 @@ struct TableLimits {
 struct ShortSearchConfig {
     bool exhaustive_root = false;
     bool three_ply_root = false;
+    bool defense_children = false;
 };
 
 struct ExperimentalResult {
@@ -378,6 +379,46 @@ class ExperimentalSolver {
             if (!save_record(pos, records, visit, node.record, start))
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
+        }
+        // OSLのCHECKMATE_D2に対応する試験。応手の先で全合法王手の1手詰めを調べる。
+        if (short_search_.defense_children && depth + 2 <= depth_limit_)
+        {
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+            {
+                auto& child = node.children[i];
+                if (child.skipped || node.record.solved.test(i)
+                    || child.state.record.proof_disproof != ProofDisproof::unknown())
+                    continue;
+                if (stopped())
+                    return {ExperimentalStatus::Stopped, node.record};
+                if (nodes_ >= limit_)
+                    return {ExperimentalStatus::NodeLimit, node.record};
+                ++nodes_; // 応手を進めた攻方局面。
+                ++short_search_nodes_;
+                pos.do_move(child.move);
+                auto short_result = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+                nodes_ += short_result.nodes;
+                short_search_nodes_ += short_result.nodes;
+                pos.undo_move(child.move);
+                if (short_result.status == ShortMateStatus::Stopped)
+                    return {ExperimentalStatus::Stopped, node.record};
+                if (short_result.status == ShortMateStatus::NodeLimit)
+                    return {ExperimentalStatus::NodeLimit, node.record};
+                if (short_result.status == ShortMateStatus::PlyLimit)
+                    return {ExperimentalStatus::DepthLimit, node.record};
+                if (short_result.status == ShortMateStatus::Unsupported)
+                    return {ExperimentalStatus::Unsupported, node.record};
+                if (short_result.status == ShortMateStatus::Found)
+                {
+                    short_result.record.node_count = static_cast<std::uint32_t>(
+                      std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
+                    if (update_defense_child(pos, node, i, short_result.record, child.state.path)
+                        != ChildUpdateStatus::Continue)
+                        return {ExperimentalStatus::Unsupported, node.record};
+                }
+                if (nodes_ >= limit_)
+                    return {ExperimentalStatus::NodeLimit, node.record};
+            }
         }
         std::uint64_t average_sum = 0, average_count = 0;
         for (const auto& child : node.children)

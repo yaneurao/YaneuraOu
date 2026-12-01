@@ -1544,6 +1544,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto fallbackKey = pos.key();
         const auto fallbackRoot = experimental.search(pos, 5000, 50);
         RecordTable emptyProofTable(pos.side_to_move());
+        const auto defenseShort = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, {false, false, true});
+        const auto defenseShortLimited = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, {false, false, true});
+        const auto defenseShortShallow = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, {false, false, true});
+        tester.test("GPS defense child one-ply search honors proof and limits",
+                    defenseShort.status == ExperimentalStatus::Complete
+                    && defenseShort.record.proof_disproof.is_checkmate_success()
+                    && defenseShort.short_search_nodes > 0
+                    && defenseShort.line.status == ProofLineStatus::Complete
+                    && defenseShortLimited.status == ExperimentalStatus::NodeLimit
+                    && defenseShortShallow.short_search_nodes == 0
+                    && defenseShortShallow.status != ExperimentalStatus::Complete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        bool defenseShortLegal = defenseShort.line.status == ProofLineStatus::Complete;
+        const Color defenseShortAttack = pos.side_to_move();
+        std::size_t defenseShortApplied = 0;
+        for (Move move : defenseShort.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == defenseShortAttack && !pos.gives_check(move)))
+            {
+                defenseShortLegal = false;
+                break;
+            }
+            pos.do_move(move);
+            ++defenseShortApplied;
+        }
+        defenseShortLegal &= pos.side_to_move() != defenseShortAttack && pos.checkers()
+                          && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (defenseShortApplied)
+            pos.undo_move(defenseShort.line.moves[--defenseShortApplied]);
+        tester.test("GPS defense child search returns a legal proof line",
+                    defenseShortLegal && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto threeProof = find_three_ply_mate(pos, 100000);
         const auto threeProofExact = find_three_ply_mate(pos, threeProof.nodes);
         const auto threeProofLimited = find_three_ply_mate(pos, threeProof.nodes ? threeProof.nodes - 1 : 0);
