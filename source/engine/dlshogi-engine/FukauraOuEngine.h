@@ -11,7 +11,6 @@
 #include "../../usioption.h"
 #include "../../numa.h"
 #include "../../extra/generic_thread.h"
-#include "../../extra/generic_worker.h"
 
 #include "dlshogi_types.h"
 #include "dlshogi_searcher.h"
@@ -24,35 +23,8 @@ namespace dlshogi {
 	DeepLearningShogi GitHub : https://github.com/TadaoYamaoka/DeepLearningShogi
 */
 
-class FukauraOuEngine;
-
-class FukauraOuWorker : public YaneuraOu::Generic::Worker {
-   public:
-
-    FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher, FukauraOuEngine& engine);
-    bool is_mainthread() const { return threadIdx == 0; }
-    Position rootPos;
-    Search::LimitsType limits;
-    std::size_t threadIdx;
-
-
-	// "go"コマンドの初期化時に呼び出される。
-	virtual void pre_start_searching() override;
-
-	// "go"コマンドで呼び出される。
-    virtual void start_searching() override;
-
-	// 並列探索
-	void parallel_search();
-
-	virtual ~FukauraOuWorker();
-
-	// dlshogiの探索部本体
-    DlshogiSearcher& searcher;
-
-	// ふかうら王のEngine本体
-	FukauraOuEngine& engine;
-};
+// Workerを直接扱うコードはFukauraOuWorker.hをincludeする。
+class FukauraOuWorker;
 
 class FukauraOuEngine: public YaneuraOu::Engine {
    public:

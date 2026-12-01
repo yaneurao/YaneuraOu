@@ -11,6 +11,7 @@
 #include "UctSearch.h"
 #include "PrintInfo.h"
 #include "FukauraOuEngine.h"
+#include "FukauraOuWorker.h"
 
 #include "../../search.h"
 #include "../../mate/mate.h"

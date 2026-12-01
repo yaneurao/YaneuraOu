@@ -313,6 +313,9 @@
     <ClInclude Include="engine\dlshogi-engine\FukauraOuEngine.h">
       <Filter>リソース ファイル\engine\dlshogi-engine</Filter>
     </ClInclude>
+    <ClInclude Include="engine\dlshogi-engine\FukauraOuWorker.h">
+      <Filter>リソース ファイル\engine\dlshogi-engine</Filter>
+    </ClInclude>
     <ClInclude Include="engine\dlshogi-engine\dlshogi_searcher.h">
       <Filter>リソース ファイル\engine\dlshogi-engine</Filter>
     </ClInclude>

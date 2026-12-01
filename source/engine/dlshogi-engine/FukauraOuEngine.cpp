@@ -3,6 +3,7 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 
 #include "FukauraOuEngine.h"
+#include "FukauraOuWorker.h"
 
 #include <filesystem>
 

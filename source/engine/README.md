@@ -5,6 +5,7 @@
 通常探索の `ThreadPool` と `Search::Worker` は `thread.h` と `search.h` にあり、Stockfish の通常探索に対応します。ふかうら王、詰将棋エンジン、ユーザーエンジンは `extra/generic_thread.h` の `Generic::ThreadPool` と `extra/generic_worker.h` の `Generic::Worker` を使います。両プールは別の型です。
 
 汎用プールの NUMA 配置補助関数を使うコードは `extra/generic_numa.h` を直接 include してください。ふかうら王の公開ヘッダーは、この補助関数を間接的には読み込みません。
+ふかうら王の Worker を直接扱うコードは `dlshogi-engine/FukauraOuWorker.h` を include してください。Engine 本体だけを使う場合は不要です。
 
 通常探索の評価関数、置換表、共有履歴、定跡、探索オプション、スレッドプールは `YaneuraOuEngine` 内部で管理します。従来 `threads` を直接参照していたコードは `get_threads()` を使ってください。NNUE/SFNN の NUMA 複製は `get_network_storage()` から参照できます。
 
