@@ -484,21 +484,21 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
     for (auto&& th : threads)
     {
         th->run_custom_job([&]() {
-#if STOCKFISH
             th->worker->limits = limits;
+#if STOCKFISH
             th->worker->nodes = th->worker->tbHits = th->worker->bestMoveChanges = 0;
             th->worker->nmpMinPly                                                = 0;
             th->worker->rootDepth                                                = 0;
+#else
+            // 📝 tbHits、tbConfigは将棋では使わない。
+            th->worker->nodes = 0;
+#endif
             th->worker->rootMoves                                                = rootMoves;
+#if STOCKFISH
             th->worker->rootPos.set(pos.fen(), pos.is_chess960());
             th->worker->rootPos.copy_state_infos(pos);
             th->worker->tbConfig = tbConfig;
 #else
-            th->worker->limits = limits;
-            th->worker->nodes  = 0;
-
-            // 📝 tbHits、tbConfigは将棋では使わない。
-            th->worker->rootMoves = rootMoves;
             th->worker->rootPos.copy_from(pos);
 
             // rootPosの設定後に、通常探索側で探索開始時の初期化を行う。
