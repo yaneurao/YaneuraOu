@@ -8,6 +8,7 @@
 	ユーザーエンジンを製作するサンプル
 
 	これを参考に、あなただけのユーザーエンジンを作ってみてください。
+	エンジンと汎用スレッドプールの構成は source/engine/README.md に説明があります。
 
 */
 
@@ -30,6 +31,7 @@ class UserWorker final : public Generic::Worker {
                   << ", threadIdx = " << index << sync_endl;
         if (index == 0) {
             pool.start_searching();
+            // サンプルでは固定時間待つ。実際の探索ではpool.stopを監視する。
             Tools::sleep(1000);
             pool.wait_for_helpers();
             sync_cout << "bestmove resign" << sync_endl;

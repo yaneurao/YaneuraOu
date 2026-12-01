@@ -1,0 +1,28 @@
+# エンジンとスレッドの構成
+
+`IEngine` は USI 側から使うインターフェース、`Engine` は局面・オプションなどの共通実装です。通常探索は `Search::YaneuraOuEngine`、ふかうら王は `dlshogi::FukauraOuEngine` が実装します。各エンジンが自分の探索に必要な状態とスレッドプールを所有します。
+
+通常探索の `ThreadPool` と `Search::Worker` は `thread.h` と `engine/yaneuraou-engine/yaneuraou-search.h` にあり、Stockfish の通常探索に対応します。ふかうら王、詰将棋エンジン、ユーザーエンジンは `extra/generic_thread.h` の `Generic::ThreadPool` と `extra/generic_worker.h` の `Generic::Worker` を使います。両プールは別の型です。
+
+## 自作エンジン
+
+動作する雛形は [user-engine/user-search.cpp](user-engine/user-search.cpp) にあります。`Engine` を継承する場合、少なくとも `resize_threads()` と `go()` の実装が必要です。探索を非同期で行う場合は、`stop()` と `wait_for_search_finished()` も実装します。共通 `Engine` の既定実装はどちらも何もしません。
+
+汎用プールを使う場合の流れは次のとおりです。
+
+1. エンジン自身が `Generic::ThreadPool` をメンバーに持ち、`resize_threads()` でスレッドを確保して `set_workers()` に Worker の生成関数を渡します。NUMA 配置を利用する場合は `extra/generic_numa.h` の `resize_with_numa()` を使えます。
+2. `go()` では前の探索を待ち、各 Worker のスレッド上で局面や探索条件を準備してから `start_thinking()` を呼びます。プールは全 Worker の `pre_start_searching()` の完了を待ち、メイン Worker の `start_searching()` を非同期に開始します。
+3. 補助 Worker を使う場合は、メイン Worker が `start_searching()` で補助 Worker を起動し、`wait_for_helpers()` で終了を待ちます。停止可能な探索では各 Worker がプールの `stop` を監視します。
+4. `stop()` は停止を通知し、`wait_for_search_finished()` は探索の終了を待ちます。エンジンのデストラクタでは、Worker が参照するエンジンのメンバーを破棄する前に停止・待機します。
+
+`resize()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。プールに保持される Worker はスレッドごとに生成され、`resize()` やプールの破棄時に探索終了後に破棄されます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
+
+エンジンにプールへのアクセスを公開する場合は `get_generic_threads()` を override します。通常探索用の `get_threads()` ともに、使用しないプールの既定値は `nullptr` です。
+
+## 生成と同時利用
+
+通常の起動では、ビルド対象のエンジンが実装する `make_engine()` でインスタンスを生成し、`USIEngine::set_engine()` に渡します。独自エンジンではユーザーエンジンの例と同様に `make_engine()` を定義します。
+
+Linux の `DUAL_ENGINE=1` ビルドでは、固定した SFNN の通常探索と CPU 版ふかうら王を同じプロセスに組み込めます。両方を実際に生成して操作する例は [../testcmd/dual_engine_smoke.cpp](../testcmd/dual_engine_smoke.cpp)、ビルド方法は [../../tools/build/README.md](../../tools/build/README.md#実験用の両エンジン同時ビルド) を参照してください。通常の USI エントリーポイントは一つのエンジンを操作します。
+
+Wasm の汎用プール利用エンジンは、ブラウザのメインスレッドで待機しないよう USI コマンドを専用スレッドで処理します。ふかうら王の Wasm テストはダミー推論を使用しており、実際の Wasm 向け推論バックエンドは含まれていません。
