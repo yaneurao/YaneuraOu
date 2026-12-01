@@ -883,34 +883,31 @@ Search::Worker::Worker(SharedState&                   sharedState,
     // SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
     continuationHistory(sharedHistory.continuationHistory()),
+#endif
     threadIdx(threadId),
     numaThreadIdx(numaThreadId),
     numaTotal(numaTotalThreads),
     numaAccessToken(token),
+#if STOCKFISH
     manager(std::move(sm)),
+#endif
     options(sharedState.options),
     threads(sharedState.threads),
     tt(sharedState.tt),
-    network(sharedState.network),
-    refreshTable(network[token]) {
-    clear();
-}
-#else
-
-    threadIdx(threadId),
-    numaThreadIdx(numaThreadId),
-    numaTotal(numaTotalThreads),
-    numaAccessToken(token),
-    options(sharedState.options),
-    threads(sharedState.threads),
-    tt(sharedState.tt),
+#if !STOCKFISH
 	// Unpack the SharedState struct into member variables
 	// SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
     continuationHistory(sharedHistory.continuationHistory()),
     reductions(sharedState.reductions),
 	manager(std::move(sm)),
+#endif // !STOCKFISH
     network(sharedState.network),
+#if STOCKFISH
+    refreshTable(network[token]) {
+    clear();
+}
+#else
 	book(sharedState.book),
     searchOptions(sharedState.searchOptions)
 {
