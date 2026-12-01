@@ -579,6 +579,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         // null moveして、局面情報がおかしくならないかのテスト。
         pos.do_null_move();
         tester.test("pos_is_ok()", pos.pos_is_ok());
+
+        // 駒取り後のnull moveは直前の捕獲駒を引き継がず、取り消すと元の状態に戻す。
+        pos.set_hirate();
+        for (const char* usi : {"7g7f", "3c3d", "8h2b+"})
+            pos.do_move(USIEngine::to_move(pos, usi));
+        const auto capturedSfen = pos.sfen();
+        const auto capturedKey = pos.key();
+        tester.test("capture before null move", pos.captured_piece() == W_BISHOP && !pos.checkers());
+        pos.do_null_move();
+        tester.test("null move clears captured piece", pos.captured_piece() == NO_PIECE);
+        pos.undo_null_move();
+        tester.test("undo null move restores captured piece",
+                    pos.captured_piece() == W_BISHOP && pos.key() == capturedKey
+                      && pos.sfen() == capturedSfen);
     }
 
     {
