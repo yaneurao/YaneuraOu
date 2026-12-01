@@ -65,6 +65,8 @@ struct ExperimentalResult {
     std::size_t path_records_collected = 0;
     std::uint64_t record_collections = 0;
     std::size_t records_collected = 0;
+    std::size_t peak_path_records = 0;
+    std::size_t peak_position_records = 0;
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
     std::uint64_t blocking_oracle_attempts = 0;
@@ -103,6 +105,7 @@ class ExperimentalSolver {
         last_record_collection_check_ = 0;
         record_collections_ = 0;
         records_collected_ = 0;
+        peak_path_records_ = peak_position_records_ = 0;
         last_collection_check_ = 0;
         path_collections_ = 0;
         path_records_collected_ = 0;
@@ -131,6 +134,8 @@ class ExperimentalSolver {
         output.path_records_collected = path_records_collected_;
         output.record_collections = record_collections_;
         output.records_collected = records_collected_;
+        output.peak_path_records = peak_path_records_;
+        output.peak_position_records = peak_position_records_;
         output.short_search_nodes = short_search_nodes_;
         output.defense_children_cached = defense_children_cached_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
@@ -191,6 +196,10 @@ class ExperimentalSolver {
         records_collected_ += records.collect(record_collection_.node_threshold);
     }
 
+    void note_position_records(const RecordTable& records) {
+        peak_position_records_ = std::max(peak_position_records_, records.size());
+    }
+
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
         if (proof >= ProofDisproof::PROOF_MAX || disproof >= ProofDisproof::DISPROOF_MAX
             || !(proof || disproof)
@@ -236,6 +245,7 @@ class ExperimentalSolver {
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
         records.store(pos.board_key(), record);
+        note_position_records(records);
         // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
                                ? 0 : record.node_count);
@@ -275,6 +285,7 @@ class ExperimentalSolver {
                 pos.do_move(child.move);
                 const bool stored = can_store_record(pos, records, proof.record)
                                  && records.store(pos.board_key(), proof.record);
+                note_position_records(records);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -346,6 +357,7 @@ class ExperimentalSolver {
                 pos.do_move(child.move);
                 const bool stored = can_store_record(pos, records, proof.record)
                                  && records.store(pos.board_key(), proof.record);
+                note_position_records(records);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -382,6 +394,7 @@ class ExperimentalSolver {
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
 #if defined(USE_MATE_1PLY)
@@ -539,6 +552,7 @@ class ExperimentalSolver {
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
         auto node = prepare_defense_node(pos, records, paths, path);
@@ -590,6 +604,7 @@ class ExperimentalSolver {
                         if (stored)
                         {
                             stored = records.store(pos.board_key(), short_result.record);
+                            note_position_records(records);
                             if (stored)
                                 ++defense_children_cached_;
                         }
@@ -712,6 +727,7 @@ class ExperimentalSolver {
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;
     std::size_t records_collected_ = 0;
+    std::size_t peak_path_records_ = 0, peak_position_records_ = 0;
     std::uint64_t last_collection_check_ = 0, path_collections_ = 0;
     std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;

@@ -1732,14 +1732,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto limitedPaths = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {1, 0});
         tester.test("GPS solver reports path table limit and restores position",
                     limitedPaths.status == ExperimentalStatus::TableLimit && limitedPaths.nodes > 0
+                    && limitedPaths.peak_path_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedRecords = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {0, 1});
         tester.test("GPS solver reports position table limit and restores position",
                     limitedRecords.status == ExperimentalStatus::TableLimit && limitedRecords.nodes > 0
+                    && limitedRecords.peak_position_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto generousLimits = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {10000, 10000});
         tester.test("GPS solver retains result and nodes below table limits",
                     generousLimits.status == multiMate.status && generousLimits.nodes == multiMate.nodes
+                    && generousLimits.peak_path_records == multiMate.peak_path_records
+                    && generousLimits.peak_position_records == multiMate.peak_position_records
+                    && generousLimits.peak_path_records > 1 && generousLimits.peak_position_records > 1
                     && generousLimits.record.proof_disproof == multiMate.record.proof_disproof
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto afterTableLimit = experimental.search(pos, 10000, 20);
@@ -2017,6 +2022,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && collectedBlocking.status == ExperimentalStatus::TableLimit
                     && collectedBlocking.blocking_oracle_proven > 0
                     && collectedBlocking.path_records_collected > 0 && collectedBlocking.records_collected > 0
+                    && collectedBlocking.peak_path_records <= 128 && collectedBlocking.peak_position_records <= 128
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         const ShortSearchConfig grandparentConfig{false, false, true, true, true, false, 0, 64};
         const auto grandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, grandparentConfig);
