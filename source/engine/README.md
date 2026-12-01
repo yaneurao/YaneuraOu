@@ -22,6 +22,8 @@ Stockfish の `Engine` に相当する通常探索の宣言は [yaneuraou-engine
 
 通常探索 Engine の生成・オプション登録・`isready()`・探索開始・ponder・スレッド再生成・置換表操作・評価の実装は `yaneuraou-engine/yaneuraou-engine.cpp` にあります。教師データ処理の `qsearch_psv` は `yaneuraou-engine/qsearch_psv.cpp` に分けています。SPSA が生成する探索パラメーターの宣言・登録と reductions 表の初期化は、調整対象と同じ `yaneuraou-search.cpp` にあります。
 
+`qsearch_psv` は初期化済みの Worker と評価関数を使います。実行前に `isready` が必要で、未初期化の場合は処理せず案内を返します。
+
 通常探索が Worker 間で共有する `SearchOptions` は `../search.h` に定義し、その初期化とオプション登録は `yaneuraou-search.cpp` にあります。Engine が実体を所有し、探索処理は通常探索 Engine のヘッダーに依存せず、Worker に渡された共有状態を使います。
 
 SPSA 生成版の `TUNE` 値と NNUE/SFNN の `FV_SCALE` はプロセス共通です。通常探索 Engine を同時に複数動かして、それぞれ異なる値を設定することはできません。Engine を破棄して作り直した場合は、新しいオプションの初期値を反映します。

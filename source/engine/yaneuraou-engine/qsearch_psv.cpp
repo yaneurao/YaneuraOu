@@ -125,11 +125,8 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
     wait_for_search_finished();
 
     if (threads.empty())
-        resize_threads();
-
-    if (threads.empty())
     {
-        message = "no search worker is available.";
+        message = "qsearch_psv requires isready.";
         return false;
     }
 

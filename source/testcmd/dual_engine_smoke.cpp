@@ -387,6 +387,12 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine evaluated a position before initialization\n";
         return 1;
     }
+    std::string earlyQsearchMessage;
+    if (alphaBeta.qsearch_psv("input.psv", "output.psv", 0, earlyQsearchMessage)
+        || earlyQsearchMessage != "qsearch_psv requires isready.") {
+        std::cerr << "qsearch_psv did not reject an uninitialized engine\n";
+        return 1;
+    }
     for (const auto* terminal : {"resign", "win"}) {
         if (!alphaBeta.set_position(StartSFEN, {terminal})) {
             std::cerr << "terminal move was accepted in a position history\n";
