@@ -1156,6 +1156,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
         const auto mateSfen = pos.sfen();
         const auto mateKey = pos.key();
+        const auto verifiedImmediate = proof_line_mate_in_one(pos);
+        tester.test("GPS proof-line mate probe restores position",
+                    verifiedImmediate.is_ok() && pos.pseudo_legal(verifiedImmediate, true)
+                    && pos.legal(verifiedImmediate) && pos.gives_check(verifiedImmediate)
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
                     experimentalMate.status == ExperimentalStatus::Complete
@@ -1191,6 +1196,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     shallowNodeSearch.status == ExperimentalStatus::NodeLimit && shallowNodeSearch.nodes == 1
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         pos_init("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+        tester.test("GPS proof-line mate probe skips absent attacker king",
+                    !proof_line_mate_in_one(pos).is_ok());
         const auto multiMateSfen = pos.sfen();
         const auto multiMateKey = pos.key();
         const auto multiMate = experimental.search(pos, 10000, 20);
@@ -1418,6 +1425,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto fallbackRoot = experimental.search(pos, 5000, 50);
         RecordTable emptyProofTable(pos.side_to_move());
         const auto fallback = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 50);
+        const auto fallbackPly1 = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 1);
+        const auto fallbackPly2 = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 2);
+        const auto fallbackPly3 = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 3);
+        std::atomic<bool> fallbackStop{true};
+        const auto fallbackStopped = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 50,
+                                                            &fallbackStop);
+        tester.test("GPS recovered proof line respects ply limits and stop",
+                    fallbackPly1.status == ProofLineStatus::PlyLimit && fallbackPly1.moves.size() == 1
+                    && fallbackPly2.status == ProofLineStatus::PlyLimit && fallbackPly2.moves.size() == 2
+                    && fallbackPly3.status == ProofLineStatus::Complete && fallbackPly3.moves.size() == 3
+                    && fallbackStopped.status == ProofLineStatus::Stopped && fallbackStopped.moves.empty()
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const Color fallbackAttacker = pos.side_to_move();
         bool fallbackValid = fallbackRoot.status == ExperimentalStatus::Complete
                           && fallbackRoot.record.proof_disproof.is_checkmate_success()
