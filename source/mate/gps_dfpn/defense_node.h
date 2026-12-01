@@ -32,7 +32,7 @@ struct DefenseNode {
 // 親手順の記録は呼び出し側が担う。固定深さ探索等はまだ未接続。
 // 生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
-                                        const PathTable& paths, const PathEncoding& path) {
+                                        const PathTable& paths, const PathEncoding& path, bool osl_order = false) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -41,7 +41,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.status = DefenseNodeStatus::Final;
         return node;
     }
-    const auto escapes = generate_escape_moves(pos);
+    const auto escapes = generate_escape_moves(pos, osl_order);
     if (!escapes.in_check)
     {
         node.status = DefenseNodeStatus::NotInCheck;

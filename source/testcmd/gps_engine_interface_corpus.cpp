@@ -38,9 +38,10 @@ int main(int argc, char* argv[]) {
                      && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
-                     && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"))
+                     && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
+                     && mode != "oslsearch"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -78,6 +79,8 @@ int main(int argc, char* argv[]) {
         config.proof_tree_node_limit = 100000;
     else if (mode == "root3")
         config.short_search.three_ply_root = true;
+    else if (mode == "oslsearch")
+        config.short_search.osl_move_order = true;
     else if (mode == "root3tree")
     {
         config.short_search.three_ply_root = true;

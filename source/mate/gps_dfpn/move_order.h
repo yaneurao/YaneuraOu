@@ -13,7 +13,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 同じ移動の成り・不成を隣接させ、成りを先に置く。OSLの指し手選択は
 // この並びを前提とする。その他の指し手は元の順序を可能な限り保つ。
-// OSLの区間内の並べ替えはosl_move_order.hにあるが、探索には未接続。
+// OSLの区間内の並べ替えはosl_move_order.hにあり、探索での利用は試験設定のみ。
 inline void order_promotion_pairs(std::vector<Move>& moves) {
     for (std::size_t i = 0; i < moves.size(); ++i)
     {

@@ -7,6 +7,7 @@
 
 #include "../../movegen.h"
 #include "move_order.h"
+#include "osl_move_order.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -17,13 +18,15 @@ struct EscapeMoves {
 
 // 初期の応手省略は使わず、OSLのneed_full_widthに相当する全合法応手を生成する。
 // 指し手の順序はOSLと異なる。王手されていない局面は詰みと判定してはならない。
-inline EscapeMoves generate_escape_moves(const Position& pos) {
+inline EscapeMoves generate_escape_moves(const Position& pos, bool osl_order = false) {
     EscapeMoves result{bool(pos.checkers()), {}};
     if (!result.in_check)
         return result;
     for (Move move : MoveList<LEGAL_ALL>(pos))
         result.moves.push_back(move);
     order_promotion_pairs(result.moves);
+    if (osl_order)
+        order_osl_segments(pos, result.moves);
     return result;
 }
 

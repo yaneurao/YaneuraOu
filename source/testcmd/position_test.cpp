@@ -2419,6 +2419,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threeChild.defense_three_ply_proven > 0
                     && threeChild.line.status == ProofLineStatus::Complete
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        ShortSearchConfig oslOrderConfig;
+        oslOrderConfig.osl_move_order = true;
+        const auto orderedChecks = generate_check_moves(pos, true).moves;
+        const auto orderedChecksAgain = generate_check_moves(pos, true).moves;
+        const auto orderedSearch = experimental.search(pos, 5000, 50, 100000, nullptr, {}, {}, {}, oslOrderConfig);
+        tester.test("GPS OSL segment order is stable during search",
+                    orderedChecks == orderedChecksAgain
+                    && orderedSearch.status == ExperimentalStatus::Complete
+                    && orderedSearch.record.proof_disproof.is_checkmate_success()
+                    && orderedSearch.line.status == ProofLineStatus::Complete
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         auto cappedDefenseConfig = defenseThreeConfig;
         cappedDefenseConfig.defense_three_ply_node_limit = 1;
         const auto cappedDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, cappedDefenseConfig);

@@ -77,6 +77,7 @@ struct ShortSearchConfig {
     bool defense_three_ply = false; // defense_childrenと併用。深さが足りない場合は1手探索。
     std::uint64_t defense_three_ply_node_limit = 0; // 応手ごとの上限。0は全体の残りを使う。
     std::uint64_t defense_three_ply_total_limit = 0; // 一つの受方局面での短手数探索の合計。0は無制限。
+    bool osl_move_order = false; // 試験用。各searchで固定する。
 };
 
 struct ExperimentalResult {
@@ -575,7 +576,7 @@ class ExperimentalSolver {
             if (nodes_ >= limit_)
                 return {ExperimentalStatus::NodeLimit, empty};
         }
-        auto node = prepare_attack_node(pos, records, paths, path);
+        auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -685,7 +686,7 @@ class ExperimentalSolver {
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
-        auto node = prepare_defense_node(pos, records, paths, path);
+        auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)

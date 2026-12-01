@@ -31,7 +31,7 @@ struct AttackNode {
 // 局面表と手順表は攻方・駒総数を固定し、記録された子の順序を維持すること。
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
-                                      const PathTable& paths, const PathEncoding& path) {
+                                      const PathTable& paths, const PathEncoding& path, bool osl_order = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -45,7 +45,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         node.status = AttackNodeStatus::Unsupported;
         return node;
     }
-    const auto checks = generate_check_moves(pos);
+    const auto checks = generate_check_moves(pos, osl_order);
     if (checks.moves.empty())
     {
         if (!set_attack_leaf(pos, checks, node.record))
