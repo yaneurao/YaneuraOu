@@ -12,12 +12,13 @@
 
 #include "../../position.h"
 #include "liberty_pattern.h"
+#include "additional_effect.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // OSLのcountLiberty。玉周辺のマスクと追加の遠方利きは呼び出し側が渡す。
 // additional_effectは着手先を直接守る駒の背後から同じ升へ利く攻方の駒の有無。
-// その判定は未移植のため、実探索への接続にはまだ使えない。
+// この明示的な引数を受け取る版は、個別の判定やテストに使う。
 inline std::optional<std::uint32_t> liberty_proof_estimate(
   const Position& pos, Move move, std::uint8_t liberty_mask, bool additional_effect) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
@@ -73,6 +74,17 @@ inline std::optional<std::uint32_t> liberty_proof_estimate(
     }
     assert(result > 0);
     return std::uint32_t(result);
+}
+
+// 王手の駒が移動の場合に限り、必要な背後の利きを局面から調べる。
+inline std::optional<std::uint32_t> liberty_proof_estimate(
+  const Position& pos, Move move, std::uint8_t liberty_mask) {
+    assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
+    bool additional_effect = false;
+    const Square king = pos.square<KING>(~pos.side_to_move());
+    if (!move.is_drop() && king != SQ_NB && dist(move.to_sq(), king) == 1)
+        additional_effect = has_additional_attack(pos, move.to_sq(), pos.side_to_move());
+    return liberty_proof_estimate(pos, move, liberty_mask, additional_effect);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

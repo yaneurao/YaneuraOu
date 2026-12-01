@@ -747,6 +747,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("9/9/9/9/9/9/9/9/K8 b R 1");
         tester.test("GPS liberty estimate requires defending king",
                     !liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_56, BLACK), 0, false));
+        pos_init("4k4/9/9/9/9/9/4G4/9/K3R4 b - 1");
+        tester.test("GPS additional effect finds rook behind direct attacker",
+                    has_additional_attack(pos, SQ_56, BLACK));
+        pos_init("4k4/9/9/9/9/9/4G4/9/K8 b - 1");
+        tester.test("GPS additional effect needs a second piece",
+                    !has_additional_attack(pos, SQ_56, BLACK));
+        pos_init("4k4/9/9/9/9/9/4G4/9/K3r4 b - 1");
+        tester.test("GPS additional effect requires friendly piece",
+                    !has_additional_attack(pos, SQ_56, BLACK));
+        pos_init("k3r4/9/4g4/9/9/9/9/9/4K4 w - 1");
+        tester.test("GPS additional effect works for white",
+                    has_additional_attack(pos, SQ_54, WHITE));
+        pos_init("9/9/9/9/4k4/9/4G4/9/K3R4 b - 1");
+        const Move goldAdvance = make_move(SQ_57, SQ_56, B_GOLD);
+        const auto withShadow = liberty_proof_estimate(pos, goldAdvance, 0);
+        const auto withoutShadow = liberty_proof_estimate(pos, goldAdvance, 0, false);
+        tester.test("GPS liberty estimate uses additional effect",
+                    withShadow && withoutShadow && *withShadow == 1 && *withoutShadow == 2);
 #endif
     }
 
