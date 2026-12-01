@@ -281,9 +281,11 @@ void TTWriter::penalize(int penalty) {
 #if STOCKFISH
 void TranspositionTable::resize(usize mbSize, ThreadPool& threads) {
 #else
+#if defined(YANEURAOU_DIRECT_WORKER)
 void TranspositionTable::resize(usize mbSize, ThreadPool&, bool force) {
     resize_impl(mbSize, force);
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 void TranspositionTable::resize(usize mbSize, Generic::ThreadPool&, bool force) {
     resize_impl(mbSize, force);
@@ -355,6 +357,7 @@ void TranspositionTable::resize_impl(usize mbSize, bool force) {
 // Initializes the entire transposition table to zero, in a multi-threaded way
 // トランスポジションテーブル全体をマルチスレッドでゼロに初期化します。
 
+#if defined(YANEURAOU_DIRECT_WORKER)
 void TranspositionTable::clear(ThreadPool& threads) {
 
 #if !STOCKFISH
@@ -408,6 +411,7 @@ void TranspositionTable::clear(ThreadPool& threads) {
 	Tools::memclear(threads, "USI_Hash", table, size);
 #endif
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if !STOCKFISH
 void TranspositionTable::clear(Generic::ThreadPool& threads) {

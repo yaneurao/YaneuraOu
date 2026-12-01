@@ -151,9 +151,11 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		if (auto* pool = engine.get_generic_threads()) {
 			tt.resize(1024, *pool);
 			tt.clear(*pool);
+#if defined(YANEURAOU_DIRECT_WORKER)
 		} else if (auto* pool = engine.get_threads()) {
 			tt.resize(1024, *pool);
 			tt.clear(*pool);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 		} else {
 			// プールを持たない自作エンジンでもTTのテストを実行できる。
 			Generic::ThreadPool fallbackPool;

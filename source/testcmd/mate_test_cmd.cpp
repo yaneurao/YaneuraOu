@@ -243,7 +243,9 @@ namespace {
 		if (test_mode & 16)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
+#if defined(YANEURAOU_DIRECT_WORKER)
 			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 			else {
 				Generic::ThreadPool fallbackPool;
 				fallbackPool.resize(1);
@@ -255,7 +257,9 @@ namespace {
 		if (test_mode & 32)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
+#if defined(YANEURAOU_DIRECT_WORKER)
 			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 			else {
 				Generic::ThreadPool fallbackPool;
 				fallbackPool.resize(1);
