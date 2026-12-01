@@ -115,6 +115,14 @@ python3 tools/build/tests/gps_numbers_trace_corpus.py 100 100 20261202 > traces.
 python3 tools/build/tests/gps_osl_numbers_compare.py traces.tsv build/gps-corpus-reference build/gps-cshogi-sort --trace
 ```
 
+同じ着手履歴を双方に適用し、各局面で履歴により更新された駒番号を用いた王手の順序も比較できます。攻方が王手中など、順序の試験用処理が未対応の局面は除外します。全着手を戻した後に初期局面へ復元されたことも確認します。
+
+```sh
+python3 tools/build/tests/gps_osl_check_trace_compare.py traces.tsv build/gps-corpus-reference build/gps-cshogi-sort
+```
+
+上記100棋譜・9967手では、比較可能な9901局面の王手8440手が順序まで一致しました。うち2179局面には2手以上の王手があります。166局面は攻方が王手中のため比較対象外です。この比較も探索本体への接続や探索結果の一致を意味するものではありません。
+
 人工5000局面・総数5000ノード・深さ50では、cshogiと双方が確定した3432局面（詰み485・不詰2947）に食い違いはなく、GPSが詰みと返した486局面の表示手順と、その王手への応手1127手も確認しました。通常設定と比べ、詰み1・不詰102局面が新たに確定し、詰み2・不詰212局面が未確定になりました。既存942局面でも双方が確定した538局面は一致しました。指し手生成順はOSLと異なり、ノード数固定の比較だけでは実時間の優劣は判断できないため、USIの既定設定は変更していません。
 
 再現には上記cshogi版のソースを別途用意し、比較用アダプターをその `src` ディレクトリとともにビルドします。例の `CSHOGI_SRC` はそのディレクトリです。

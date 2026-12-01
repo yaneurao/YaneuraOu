@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
                                 && std::string(argv[1]) != "checks-numbered"
                                 && std::string(argv[1]) != "numbers"
-                                && std::string(argv[1]) != "numbertrace"
+                                && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace"
                                 && std::string(argv[1]) != "drop-phases"
                                 && std::string(argv[1]) != "board-phases"
                                 && std::string(argv[1]) != "subphases"
@@ -68,7 +68,7 @@ int main(int argc, char* argv[]) {
                 std::cout << '\n';
                 continue;
             }
-            if (std::string(argv[1]) == "numbertrace")
+            if (std::string(argv[1]) == "numbertrace" || std::string(argv[1]) == "checktrace")
             {
                 const auto tab = line.find('\t');
                 if (tab == std::string::npos)
@@ -86,7 +86,23 @@ int main(int argc, char* argv[]) {
                 std::deque<StateInfo> states;
                 std::istringstream input(line.substr(tab + 1));
                 std::string token;
-                print_piece_numbers(*numbers);
+                const bool checktrace = std::string(argv[1]) == "checktrace";
+                const auto print_checks = [&]() {
+                    if (pos.inCheck())
+                    {
+                        std::cout << "unsupported";
+                        return;
+                    }
+                    bool pawn_mate = false;
+                    std::vector<Move> checks;
+                    const std::vector<Move> history;
+                    generate_check_moves(pos, checks, &pawn_mate, nullptr, &history, &*numbers);
+                    std::cout << pawn_mate << ':';
+                    for (Move move : checks)
+                        std::cout << ' ' << move.toUSI();
+                };
+                if (checktrace) print_checks();
+                else print_piece_numbers(*numbers);
                 while (input >> token)
                 {
                     const Move move = usiToMove(pos, token);
@@ -98,7 +114,8 @@ int main(int argc, char* argv[]) {
                     moves.push_back(move);
                     undos.push_back(undo);
                     std::cout << '|';
-                    print_piece_numbers(*numbers);
+                    if (checktrace) print_checks();
+                    else print_piece_numbers(*numbers);
                 }
                 while (!moves.empty())
                 {
@@ -107,8 +124,11 @@ int main(int argc, char* argv[]) {
                     moves.pop_back();
                     undos.pop_back();
                     states.pop_back();
-                    std::cout << '|';
-                    print_piece_numbers(*numbers);
+                    if (!checktrace)
+                    {
+                        std::cout << '|';
+                        print_piece_numbers(*numbers);
+                    }
                 }
                 std::cout << '|' << (pos.getKey() == key) << '\n';
                 continue;
