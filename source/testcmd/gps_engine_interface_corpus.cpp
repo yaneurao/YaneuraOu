@@ -57,9 +57,9 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
-                     && mode != "raw-sort"))
+                     && mode != "raw-sort" && mode != "raw-segment"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -137,7 +137,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "raw-sort")
+             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -168,11 +168,13 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
-        if (mode == "raw-sort")
+        if (mode == "raw-sort" || mode == "raw-segment")
         {
             auto checks = generate_check_moves(*pos);
             const auto numbers = OslPieceNumbers::from_position(*pos);
             const bool supported = numbers && order_osl_raw_checks(*pos, *numbers, checks.moves);
+            if (supported && mode == "raw-segment")
+                order_osl_segments(*pos, checks.moves);
             std::cout << index++ << '\t' << supported << '\t'
                       << (pos->key() == key && pos->sfen() == before) << '\t'
                       << USIEngine::move(checks.moves) << '\n';

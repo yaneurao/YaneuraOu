@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def main(corpus_path, gps, reference, numbered=False):
+def main(corpus_path, gps, reference, numbered=False, raw_segment=False):
     positions = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not positions or any(not s.strip() for s in positions):
         raise ValueError("corpus must contain nonempty SFEN lines")
@@ -20,21 +20,26 @@ def main(corpus_path, gps, reference, numbered=False):
         return [row.split("\t") for row in rows]
 
     raw = run([gps, "checks"])
-    ordered = run([gps, "oslsort"])
-    expected = run([reference, "checks-numbered" if numbered else "checks"])
+    ordered = run([gps, "raw-segment" if raw_segment else "oslsort"])
+    expected = run([reference, "checks-numbered" if numbered or raw_segment else "checks"])
     counts = Counter()
     mismatches = []
     for index, (before, actual, ref) in enumerate(zip(raw, ordered, expected)):
-        if numbered and ref == ["unsupported", ""]:
+        if (numbered or raw_segment) and ref == ["unsupported", ""]:
             counts["unsupported"] += 1
             continue
         if (len(before) != 4 or len(actual) != 4 or len(ref) != 2
                 or before[0] != str(index) or actual[0] != str(index)
                 or before[2] != "1" or actual[2] != "1"
-                or before[1] not in ("0", "1") or ref[0] not in ("0", "1")):
+                or before[1] not in ("0", "1") or actual[1] not in ("0", "1") or ref[0] not in ("0", "1")):
             raise ValueError(f"invalid result on line {index + 1}")
         before_moves, actual_moves, ref_moves = before[3].split(), actual[3].split(), ref[1].split()
-        if (before[1] != actual[1] or before[1] != ref[0]
+        if raw_segment and actual[1] == "0":
+            if before_moves != actual_moves:
+                raise ValueError(f"unsupported position changed on line {index + 1}")
+            counts["unsupported"] += 1
+            continue
+        if ((not raw_segment and before[1] != actual[1]) or before[1] != ref[0]
                 or sorted(before_moves) != sorted(ref_moves) or sorted(actual_moves) != sorted(ref_moves)):
             mismatches.append(index + 1)
             continue
@@ -60,6 +65,6 @@ def main(corpus_path, gps, reference, numbered=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--numbered"):
-        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--numbered]")
-    main(*sys.argv[1:4], numbered=len(sys.argv) == 5)
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--numbered", "--raw-segment")):
+        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--numbered|--raw-segment]")
+    main(*sys.argv[1:4], numbered=sys.argv[4:] == ["--numbered"], raw_segment=sys.argv[4:] == ["--raw-segment"])
