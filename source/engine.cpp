@@ -229,18 +229,10 @@ void Engine::add_base_options() {
     // ponderの有無
     // 📝 TimeManagementがこのoptionを持っていることを仮定している。
     // 🤔 思考Engineである以上はUSI_Ponderをサポートすべきだと思う。
-    options.add(  //
-      "USI_Ponder", Option(false, [this](const Option& o) {
-          usi_ponder = o;
-          return std::nullopt;
-      }));
+    options.add("USI_Ponder", Option(false));
 
 	// 確率的Ponder
-	options.add(  //
-      "Stochastic_Ponder", Option(false, [this](const Option& o) {
-          stochastic_ponder = o;
-		return std::nullopt;
-	}));
+	options.add("Stochastic_Ponder", Option(false));
 
     // 🤔 思考エンジンである以上、limits.depth, nodesには従うはずで、
     //     これを固定で制限する思考エンジンオプションはdefaultで生えてていいと思うんだよなー。

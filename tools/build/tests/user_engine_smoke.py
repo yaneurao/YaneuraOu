@@ -57,6 +57,10 @@ def main(engine_path):
         lines = read_until("info string qsearch_psv failed")
         if "info string qsearch_psv is not supported by this engine." not in lines:
             raise RuntimeError(f"missing unsupported qsearch_psv message: {lines}")
+        send("setoption name USI_Ponder value true")
+        send("getoption USI_Ponder")
+        if not read_until("Options[USI_Ponder]")[-1].endswith("= true"):
+            raise RuntimeError("USI_Ponder option was not updated")
         send("setoption name NumaPolicy value none")
         send("setoption name Threads value 2")
         send("isready")
@@ -90,6 +94,9 @@ def main(engine_path):
         send("stop")
         read_until("bestmove ")
         send("setoption name Stochastic_Ponder value true")
+        send("getoption Stochastic_Ponder")
+        if not read_until("Options[Stochastic_Ponder]")[-1].endswith("= true"):
+            raise RuntimeError("Stochastic_Ponder option was not updated")
         send("position startpos moves 7g7f")
         send("go ponder depth 1")
         for _ in range(3):

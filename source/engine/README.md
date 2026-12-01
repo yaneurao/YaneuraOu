@@ -56,6 +56,8 @@ NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次
 
 自作エンジンで評価関数の型や定数を直接使う場合は `evaluate.h`、通常探索の履歴テーブルを使う場合は `history.h` を明示的に include してください。共通の `search.h` は、通常探索を含まないビルドではこれらを間接的に include しません。
 
+従来の `Engine::usi_ponder` と `Engine::stochastic_ponder` は廃止しました。自作エンジンで設定値が必要な場合は、それぞれ `get_options()["USI_Ponder"]` と `get_options()["Stochastic_Ponder"]` を参照してください。
+
 汎用プールを使う場合の流れは次のとおりです。
 
 1. エンジン自身が `Generic::ThreadPool` をメンバーに持ち、`resize_threads()` でスレッドを確保して `set_workers()` に Worker の生成関数を渡します。NUMA 配置を利用する場合は `extra/generic_numa.h` の `resize_with_numa()` を使えます。

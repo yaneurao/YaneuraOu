@@ -432,12 +432,6 @@ class Engine: public IEngine {
 	// "USI_Ponder", "StochasticPonder", "NumaPolicy","DebugLogFile","DepthLimit", "NodesLimit", "DebugLogFile"
 	void add_base_options();
 
-	// 🌈 エンジンオプション"USI_Ponder"の値
-    bool usi_ponder        = false;
-
-	// 🌈 エンジンオプション"StochasticPonder"の値
-	bool stochastic_ponder = false;
-
 #if STOCKFISH    
    protected:
 #endif   
