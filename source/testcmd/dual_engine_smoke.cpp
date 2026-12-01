@@ -1,5 +1,6 @@
 // Experimental integration test. This file replaces main.cpp only when
 // DUAL_ENGINE_SMOKE=1 and receives the SFNN directory and ONNX model path.
+// Pass --pv-mate to also exercise FukauraOu's PV mate search.
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
@@ -75,8 +76,8 @@ bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX\n";
+    if (argc != 3 && (argc != 4 || std::string(argv[3]) != "--pv-mate")) {
+        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate]\n";
         return 2;
     }
     CommandLine::g.set_arg(argc, argv);
@@ -109,7 +110,8 @@ int main(int argc, char** argv) {
     set_option(fukaura, "UCT_Threads", "2");
     set_option(fukaura, "DNN_Batch_Size", "1");
     set_option(fukaura, "UCT_NodeLimit", "100000");
-    set_option(fukaura, "PV_Mate_Search_Threads", "0");
+    set_option(fukaura, "PV_Mate_Search_Threads", argc == 4 ? "1" : "0");
+    set_option(fukaura, "PV_Mate_Search_Nodes", "10000");
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 
     std::atomic<int> alphaResults{0}, fukauraResults{0};
