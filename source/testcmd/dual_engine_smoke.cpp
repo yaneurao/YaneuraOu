@@ -206,6 +206,8 @@ bool test_direct_engines(const char* evalDir, const std::filesystem::path& model
     configure_engines(alpha, fukaura, evalDir, model, false);
     alpha.isready();
     fukaura.isready();
+    if (fukaura.get_generic_threads()->nodes_searched() != 0)
+        return false;
     if (alpha.set_position(StartSFEN, {}) || fukaura.set_position(StartSFEN, {}))
         return false;
 
@@ -217,6 +219,9 @@ bool test_direct_engines(const char* evalDir, const std::filesystem::path& model
     limits.startTime = now();
     fukaura.go(limits);
     fukaura.wait_for_search_finished();
+    if (!fukaura.get_generic_threads()->nodes_searched()
+        || fukaura.get_generic_threads()->nodes_searched() != fukaura.searcher.search_limits.nodes_searched.load())
+        return false;
 
     std::atomic<int> results{0};
     alpha.set_on_bestmove([&](std::string_view, std::string_view) { ++results; });
@@ -824,11 +829,11 @@ int main(int argc, char** argv) {
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         while ((alphaBeta.get_threads()->nodes_searched() == 0
-                || fukaura.searcher.search_limits.nodes_searched.load() == 0)
+                || fukaura.get_generic_threads()->nodes_searched() == 0)
                && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         const bool bothSearched = alphaBeta.get_threads()->nodes_searched() != 0
-                               && fukaura.searcher.search_limits.nodes_searched.load() != 0;
+                               && fukaura.get_generic_threads()->nodes_searched() != 0;
 
         if (round == 0) {
             alphaBeta.stop();
@@ -838,7 +843,7 @@ int main(int argc, char** argv) {
             fukaura.wait_for_search_finished();
         }
         const auto currentNodes = [&]() -> u64 {
-            return round == 0 ? fukaura.searcher.search_limits.nodes_searched.load()
+            return round == 0 ? fukaura.get_generic_threads()->nodes_searched()
                               : alphaBeta.get_threads()->nodes_searched();
         };
         const auto before = currentNodes();

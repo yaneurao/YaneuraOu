@@ -250,8 +250,7 @@ public:
 	// 今回、goコマンド以降に各Workerが数えた探索ノード数の合計。
     // 通常探索ではSearch::Worker::do_move()で加算する。
     // Position::do_move()の全呼び出しを数えるわけではない。
-    // ※　dlshogiエンジンで、探索ノード数が知りたい場合は、
-    // 　dlshogi::nodes_visited()を呼び出すこと。
+    // ふかうら王は別の汎用プールを使い、そのnodes_searched()がプレイアウト数を返す。
     u64 nodes_searched() const;
 
 #if STOCKFISH

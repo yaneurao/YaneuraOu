@@ -33,6 +33,7 @@ class FukauraOuWorker : public YaneuraOu::Generic::Worker {
 
     void pre_start_searching() override;
     void start_searching() override;
+    std::uint64_t nodes_searched() const override;
     void parallel_search();
     ~FukauraOuWorker() override;
 

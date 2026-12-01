@@ -81,7 +81,7 @@ namespace dlshogi {
 		// 現在の探索ノード数
 		// これは"go","go ponder"に対してゼロに初期化される。
 		// 前回、rootの局面に対して訪問していた回数は考慮されない。
-		std::atomic<NodeCountType> nodes_searched;
+		std::atomic<NodeCountType> nodes_searched{0};
 
 		// 探索停止フラグ。これがtrueになれば探索は強制打ち切り。
 		// →　やねうら王では使わない。Threads.stopかsearch_limits.interruptionを使う。

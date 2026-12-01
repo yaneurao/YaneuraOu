@@ -100,6 +100,11 @@ void FukauraOuWorker::parallel_search()
 	searcher.parallel_search(rootPos, threadIdx);
 }
 
+std::uint64_t FukauraOuWorker::nodes_searched() const {
+    // 全Workerで共有するカウンターなので、メインWorkerから一度だけ返す。
+    return is_mainthread() ? searcher.search_limits.nodes_searched.load(std::memory_order_relaxed) : 0;
+}
+
 FukauraOuWorker::~FukauraOuWorker()
 {
 	// searcherでの探索は終了しているはずなのでここでは何もしない。
