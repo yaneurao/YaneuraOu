@@ -24,20 +24,56 @@ struct DefenseIteration {
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t proof_sum = 0;
+    bool false_branch = false;
     ProofDisproof threshold;
     std::optional<ProofDisproof> child_threshold;
 };
 
+// 対象の応手とその子のbest_moveを進め、全て同一局面に合流するかを調べる。
+// 手の適用ができない場合は判定不能。いずれの場合も局面は元に戻す。
+inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode& node,
+                                                const std::vector<std::size_t>& targets) {
+    std::optional<HASH_KEY> goal_board;
+    Hand goal_black = HAND_ZERO;
+    for (const auto index : targets)
+    {
+        const auto& child = node.children[index];
+        const Move response = child.move;
+        const Move continuation = child.state.record.best_move;
+        if (!response.is_ok() || !pos.pseudo_legal(response, true) || !pos.legal(response))
+            return std::nullopt;
+        pos.do_move(response);
+        if (!continuation.is_ok() || !pos.pseudo_legal(continuation, true) || !pos.legal(continuation))
+        {
+            pos.undo_move(response);
+            return std::nullopt;
+        }
+        pos.do_move(continuation);
+        const auto board = pos.board_key();
+        const Hand black = pos.hand_of(BLACK);
+        pos.undo_move(continuation);
+        pos.undo_move(response);
+        if (!goal_board)
+        {
+            goal_board = board;
+            goal_black = black;
+        }
+        else if (*goal_board != board || goal_black != black)
+            return false;
+    }
+    return true;
+}
+
 // 受方の1巡を集計する。再帰探索・表への保存と距離の更新は呼び出し側が担う。
-// false branchの新規判定が必要な場合はUnsupportedを返す。既知のfalse branch
-// については元実装どおり合計を最大値に置き換える。
-inline DefenseIteration select_defense_iteration(const Position& pos, const DefenseNode& node,
+// false_branchの結果は呼び出し側がnode.recordに反映する。
+inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNode& node,
                                                   const PathEncoding& path, int parent_distance,
                                                   ProofDisproof threshold, std::uint32_t disproof_average,
                                                   std::uint64_t nodes, std::uint64_t node_limit,
                                                   bool first_iteration) {
     DefenseIteration out;
     out.threshold = threshold;
+    out.false_branch = node.record.false_branch;
     if (node.status != DefenseNodeStatus::Ready || node.children.size() > 64
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || disproof_average == 0
@@ -47,6 +83,7 @@ inline DefenseIteration select_defense_iteration(const Position& pos, const Defe
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !node.record.false_branch;
+    std::vector<std::size_t> targets;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
@@ -101,6 +138,7 @@ inline DefenseIteration select_defense_iteration(const Position& pos, const Defe
                     proof = blocks.add(proof);
             }
         }
+        targets.push_back(i);
         selection.add(i, value.disproof(), proof, value.proof());
         if (!value.is_final() && (child.state.record.node_count == 0
             || !child.state.record.best_move.is_ok() || child.move.is_drop()
@@ -117,8 +155,13 @@ inline DefenseIteration select_defense_iteration(const Position& pos, const Defe
         return out;
     }
     if (possible_false_branch)
-        return out;
-    auto sum = (node.record.false_branch ? max_proof : selection.sum()) + blocks.adjustment() + dag_max;
+    {
+        const auto converges = detect_false_branch(pos, node, targets);
+        if (!converges)
+            return out;
+        out.false_branch = *converges;
+    }
+    auto sum = (out.false_branch ? max_proof : selection.sum()) + blocks.adjustment() + dag_max;
     if (first_iteration && sum >= threshold.proof() && sum > 100)
     {
         if (sum + 1 >= ProofDisproof::PROOF_LIMIT)

@@ -1008,8 +1008,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_49, B_KING), kingEscape, false});
         const auto pendingFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                 ProofDisproof(1000, 1000), 1, 0, 10000, false);
-        tester.test("GPS defense iteration reports unresolved false branch",
-                    pendingFalseBranch.status == DefenseIterationStatus::Unsupported);
+        tester.test("GPS defense iteration detects false branch and restores position",
+                    pendingFalseBranch.status == DefenseIterationStatus::Descend
+                    && pendingFalseBranch.false_branch && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_69, B_KING), kingEscape, false});
+        const auto differentDestinations = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
+                                                                     ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS false branch rejects distinct destinations",
+                    differentDestinations.status == DefenseIterationStatus::Descend
+                    && !differentDestinations.false_branch && differentDestinations.proof_sum == 4
+                    && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        potentialFalseBranch.children[0].state.record.best_move = Move::none();
+        const auto invalidContinuation = detect_false_branch(pos, potentialFalseBranch, {0});
+        tester.test("GPS false branch rejects missing continuation and restores position",
+                    !invalidContinuation && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         potentialFalseBranch.record.false_branch = true;
         const auto knownFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                ProofDisproof(1000, 1000), 1, 0, 10000, false);
