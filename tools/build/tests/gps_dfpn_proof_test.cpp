@@ -1,0 +1,63 @@
+#include "mate/gps_dfpn/proof_disproof.h"
+#include "mate/gps_dfpn/proof_pieces.h"
+
+#include <cassert>
+#include <cstdint>
+
+using namespace YaneuraOu;
+using YaneuraOu::Mate::GpsDfpn::ProofDisproof;
+using YaneuraOu::Mate::GpsDfpn::backward_pieces;
+
+int main() {
+    const auto unknown = ProofDisproof::unknown();
+    const auto mate = ProofDisproof::checkmate();
+    const auto escape = ProofDisproof::no_escape();
+    const auto nomate = ProofDisproof::no_checkmate();
+    const auto foul = ProofDisproof::pawn_checkmate();
+    const auto loop = ProofDisproof::loop_detection();
+    const auto bottom = ProofDisproof::bottom();
+
+    assert(unknown.is_unknown() && !unknown.is_final());
+    assert(mate.is_final() && mate.is_checkmate_success());
+    assert(nomate.is_final() && nomate.is_checkmate_fail());
+    assert(foul.proof() > 0 && foul.disproof() == 0);
+    assert(loop.is_loop_detection() && !nomate.is_loop_detection());
+    assert(ProofDisproof::from_raw(loop.raw()) == loop);
+    assert(ProofDisproof(3, 4).raw() == ((std::uint64_t(3) << 32) | 4));
+
+    // OpenShogiLibのproofDisproof.t.ccと同じ攻方・受方の順序。
+    assert(foul.better_for_attack(nomate));
+    assert(loop.better_for_attack(foul));
+    assert(unknown.better_for_attack(loop));
+    assert(escape.better_for_attack(unknown));
+    assert(nomate.better_for_defense(foul));
+    assert(foul.better_for_defense(loop));
+    assert(loop.better_for_defense(unknown));
+    assert(unknown.better_for_defense(mate));
+    assert(mate.better_for_defense(escape));
+    assert(nomate.better_for_attack(bottom) && mate.better_for_attack(bottom));
+    assert(nomate.better_for_defense(bottom) && mate.better_for_defense(bottom));
+
+    const Move pawn = make_move_drop(PAWN, SQ_52, BLACK);
+    const Move gold = make_move_drop(GOLD, SQ_52, BLACK);
+    assert(escape.is_pawn_drop_foul(pawn));
+    assert(!escape.is_pawn_drop_foul(gold));
+    assert(!escape.is_pawn_drop_foul(Move::none()));
+    assert(!mate.is_pawn_drop_foul(pawn));
+
+    // 打った駒は必要手駒に戻す。ただし、その局面の手駒の枚数を超えない。
+    Hand max = HAND_ZERO;
+    add_hand(max, GOLD);
+    assert(backward_pieces(HAND_ZERO, gold, NO_PIECE, max) == max);
+    assert(backward_pieces(max, gold, NO_PIECE, max) == max);
+    assert(backward_pieces(HAND_ZERO, pawn, NO_PIECE, max) == HAND_ZERO);
+
+    // 捕獲駒が必要手駒にあれば1枚減らす。成駒は元の駒種に戻す。
+    Hand pieces = HAND_ZERO;
+    add_hand(pieces, PAWN);
+    add_hand(pieces, GOLD);
+    const Move capture = make_move(SQ_53, SQ_52, BLACK, GOLD);
+    assert(backward_pieces(pieces, capture, W_PRO_PAWN, max) == max);
+    assert(backward_pieces(max, capture, W_PRO_PAWN, max) == max);
+    assert(backward_pieces(pieces, capture, NO_PIECE, max) == pieces);
+}

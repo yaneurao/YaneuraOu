@@ -1,0 +1,31 @@
+"""Check the GPS/OpenShogiLib proof/disproof representation and ordering."""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+COMPILER = os.environ.get("CXX", "c++")
+
+
+@unittest.skipUnless(shutil.which(COMPILER), "requires a C++ compiler")
+class GpsDfpnProofTest(unittest.TestCase):
+    def test_proof_disproof(self):
+        with tempfile.TemporaryDirectory(prefix="gps-dfpn-proof-") as directory:
+            executable = Path(directory) / "proof_test"
+            subprocess.run([
+                COMPILER, "-std=c++17", "-ffunction-sections", "-fdata-sections",
+                "-Wl,--gc-sections", "-DUSE_MAKEFILE", "-DYANEURAOU_MATE_ENGINE",
+                "-I", str(ROOT / "source"),
+                str(ROOT / "tools/build/tests/gps_dfpn_proof_test.cpp"),
+                "-o", str(executable),
+            ], check=True, timeout=30)
+            subprocess.run([str(executable)], check=True, timeout=30)
+
+
+if __name__ == "__main__":
+    unittest.main()
