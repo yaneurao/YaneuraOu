@@ -31,8 +31,10 @@ class UserWorker final : public Generic::Worker {
                   << ", threadIdx = " << index << sync_endl;
         if (index == 0) {
             pool.start_searching();
-            // サンプルでは固定時間待つ。実際の探索ではpool.stopを監視する。
-            Tools::sleep(1000);
+            // 探索の代わりに待機するサンプル。無限探索では停止を受けるまで続ける。
+            int remaining = 100;
+            while (!pool.stop && (limits.infinite || remaining-- > 0))
+                Tools::sleep(10);
             pool.wait_for_helpers();
             sync_cout << "bestmove resign" << sync_endl;
         }

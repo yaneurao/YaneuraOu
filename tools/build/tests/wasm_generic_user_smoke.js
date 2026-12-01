@@ -15,6 +15,7 @@ const createEngine = require(modulePath);
   }, 30000);
   let phase = 0;
   let workerLines = [];
+  let stopSent = false;
   engine.addMessageListener(line => {
     if (line.startsWith('UserWorker::start_searching'))
       workerLines.push(line);
@@ -27,9 +28,12 @@ const createEngine = require(modulePath);
       phase = 2;
       engine.postMessage('position startpos moves 7g7f');
       engine.postMessage('go infinite');
-      engine.postMessage('stop');
+      setTimeout(() => {
+        stopSent = true;
+        engine.postMessage('stop');
+      }, 1200);
     } else if (line.startsWith('bestmove ') && phase === 2) {
-      if (workerLines.length !== 2 || workerLines.some(s => s.includes(' b - 1')))
+      if (!stopSent || workerLines.length !== 2 || workerLines.some(s => s.includes(' b - 1')))
         throw new Error('wrong workers or position: ' + workerLines.join(' | '));
       workerLines = [];
       phase = 3;

@@ -1,8 +1,10 @@
 """Exercise USER_ENGINE's USI lifecycle: python user_engine_smoke.py ENGINE."""
 
 import subprocess
+import queue
 import sys
 import threading
+import time
 
 
 def main(engine_path):
@@ -12,6 +14,14 @@ def main(engine_path):
     )
     watchdog = threading.Timer(30, process.kill)
     watchdog.start()
+    output = queue.Queue()
+
+    def collect_output():
+        for line in process.stdout:
+            output.put(line)
+        output.put(None)
+
+    threading.Thread(target=collect_output, daemon=True).start()
 
     def send(command):
         process.stdin.write(command + "\n")
@@ -20,8 +30,8 @@ def main(engine_path):
     def read_until(prefix):
         lines = []
         while True:
-            line = process.stdout.readline()
-            if not line:
+            line = output.get(timeout=25)
+            if line is None:
                 raise RuntimeError(f"engine exited while waiting for {prefix}: {lines}")
             lines.append(line.rstrip())
             if line.startswith(prefix):
@@ -41,12 +51,28 @@ def main(engine_path):
                 read_until("readyok")
             send("position startpos moves 7g7f")
             send("go infinite")
+            lines = []
+            if count == 2:
+                deadline = time.monotonic() + 1.2
+                while (remaining := deadline - time.monotonic()) > 0:
+                    try:
+                        line = output.get(timeout=remaining)
+                    except queue.Empty:
+                        break
+                    if line is None or line.startswith("bestmove "):
+                        raise RuntimeError("infinite search ended before stop")
+                    lines.append(line.rstrip())
             send("stop")
-            lines = read_until("bestmove ")
+            lines += read_until("bestmove ")
             workers = [line for line in lines if line.startswith("UserWorker::start_searching")]
             if len(workers) != count or any(" w - 2" not in line for line in workers):
                 raise RuntimeError(f"wrong worker count or position: {workers}")
+        send("position startpos")
+        send("go depth 1")
+        read_until("bestmove ")
+        send("go infinite")
         send("quit")
+        read_until("bestmove ")
         if process.wait(timeout=5) != 0:
             raise RuntimeError(f"engine exited with {process.returncode}")
     finally:
@@ -54,7 +80,7 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("USER_ENGINE USI resize, position, stop and repeat passed")
+    print("USER_ENGINE finite search, infinite stop, resize and active-search quit passed")
 
 
 if __name__ == "__main__":
