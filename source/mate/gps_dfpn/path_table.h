@@ -37,6 +37,12 @@ class PathTable {
         return it == table_.end() ? nullptr : it->second.probe(black);
     }
 
+    Color attack() const { return attack_; }
+    bool may_repeat(const HASH_KEY& board, Hand black) const {
+        const auto it = table_.find(board);
+        return it != table_.end() && it->second.may_repeat(attack_, black);
+    }
+
     std::size_t size() const { return size_; }
     std::size_t gc_threshold() const { return gc_threshold_; }
     std::uint64_t generation() const { return generation_; }

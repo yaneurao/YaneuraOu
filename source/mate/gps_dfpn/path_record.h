@@ -97,6 +97,24 @@ class PathList {
         return nullptr;
     }
 
+    // 既存の探索経路を変更せず、訪問中・優越循環または手順依存の記録を調べる。
+    // 手順符号がない呼び出し元では、同じ手駒の循環記録を保守的に全て扱う。
+    bool may_repeat(Color attack, Hand black) const {
+        assert(attack == BLACK || attack == WHITE);
+        for (const auto& entry : records)
+        {
+            if (entry.first == black && (entry.second.visiting || !entry.second.twins.empty()))
+                return true;
+            if (!entry.second.visiting)
+                continue;
+            if (attack == BLACK && hand_is_equal_or_superior(entry.first, black))
+                return true;
+            if (attack == WHITE && hand_is_equal_or_superior(black, entry.first))
+                return true;
+        }
+        return false;
+    }
+
     std::size_t size() const { return size_; }
 
     // OSLと同じ保持条件。探索中の記録の参照を無効にしない。

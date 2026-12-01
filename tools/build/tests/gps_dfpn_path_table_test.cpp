@@ -10,10 +10,13 @@ int main() {
     LoopToDominance loop;
     Hand one = HAND_ZERO;
     add_hand(one, GOLD);
+    Hand two = one;
+    add_hand(two, GOLD);
     const HASH_KEY board1(20), board2(21);
     auto& root = table.allocate(board1, one, 3, loop);
     assert(table.size() == 1 && table.probe(board1, one) == &root);
     assert(!table.probe(board1, HAND_ZERO) && !table.probe(board2, one));
+    assert(table.attack() == BLACK && !table.may_repeat(board1, one));
     struct Child { struct { const PathRecord* path; } state; };
     std::vector<Child> children{{{&root}}};
     const auto before_collection = table.generation();
@@ -21,6 +24,8 @@ int main() {
     assert(children[0].state.path == &root);
     {
         VisitLock lock(root);
+        assert(table.may_repeat(board1, one) && table.may_repeat(board1, HAND_ZERO));
+        assert(!table.may_repeat(board1, two) && !table.may_repeat(board2, one));
         table.allocate(board1, HAND_ZERO, 4, loop);
         assert(loop == LoopToDominance::BadAttackLoop);
         table.allocate(board2, HAND_ZERO, 4, loop);
@@ -37,6 +42,16 @@ int main() {
         assert(table.collect() == 0 && table.generation() == after_collection);
         invalidate_collected_paths(children, after_collection, table);
         assert(children[0].state.path == &root);
+    }
+    assert(!table.may_repeat(board1, one));
+    root.twins.push_front(PathEncoding(BLACK));
+    assert(table.may_repeat(board1, one) && !table.may_repeat(board1, two));
+    PathTable whiteTable(WHITE);
+    auto& whiteRoot = whiteTable.allocate(board1, one, 3, loop);
+    {
+        VisitLock lock(whiteRoot);
+        assert(whiteTable.attack() == WHITE && whiteTable.may_repeat(board1, one));
+        assert(whiteTable.may_repeat(board1, two) && !whiteTable.may_repeat(board1, HAND_ZERO));
     }
 #if HASH_KEY_BITS > 64
     HASH_KEY high1, high2;

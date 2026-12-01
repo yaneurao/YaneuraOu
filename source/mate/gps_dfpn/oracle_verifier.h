@@ -12,6 +12,7 @@
 
 #include "node_result.h"
 #include "oracle_adjust.h"
+#include "path_table.h"
 #include "record_table.h"
 #include "short_mate.h"
 #include "terminal.h"
@@ -21,6 +22,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 enum class OracleVerifyStatus { Proven, Incomplete, NodeLimit, DepthLimit, Stopped, Unsupported };
 struct OracleVerifierConfig {
     bool one_ply_fallback = false;
+    const PathTable* ancestor_paths = nullptr;
 };
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
@@ -65,6 +67,7 @@ class OracleProofVerifier {
         visited_.clear();
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB
+            || (config.ancestor_paths && config.ancestor_paths->attack() != attack_)
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
@@ -90,6 +93,8 @@ class OracleProofVerifier {
         ++nodes_;
         const HASH_KEY board = pos.board_key();
         const Hand black = pos.hand_of(BLACK);
+        if (config_.ancestor_paths && config_.ancestor_paths->may_repeat(board, black))
+            return {OracleVerifyStatus::Incomplete, empty};
         if (std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
                 return v.board == board && v.black == black;
             }))
@@ -159,7 +164,18 @@ class OracleProofVerifier {
         const auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_);
         nodes_ += proof.nodes;
         if (proof.status == ShortMateStatus::Found)
+        {
+            if (config_.ancestor_paths)
+            {
+                const Move mate = proof.record.best_move;
+                pos.do_move(mate);
+                const bool repeats = config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK));
+                pos.undo_move(mate);
+                if (repeats)
+                    return {OracleVerifyStatus::Incomplete, empty};
+            }
             return {OracleVerifyStatus::Proven, proof.record, {proof.record.best_move}};
+        }
         if (proof.status == ShortMateStatus::NodeLimit)
             return {OracleVerifyStatus::NodeLimit, empty};
         if (proof.status == ShortMateStatus::PlyLimit)

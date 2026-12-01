@@ -1431,6 +1431,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && oracleDepth.status == OracleVerifyStatus::DepthLimit
                     && oracleStopped.status == OracleVerifyStatus::Stopped
                     && pos.key() == transferredKey && pos.sfen() == transferredSfen);
+        PathTable ancestorPaths(BLACK);
+        OracleVerifyResult rootAncestor;
+        {
+            NodeVisit visiting(ancestorPaths, pos.board_key(), pos.hand_of(BLACK), 0);
+            rootAncestor = oracleVerifier.verify(pos, transferableProof, 100, 1, nullptr, {false, &ancestorPaths});
+        }
+        const auto noAncestor = oracleVerifier.verify(pos, transferableProof, 100, 1, nullptr, {false, &ancestorPaths});
+        OracleVerifyResult leafAncestor, fallbackAncestor;
+        {
+            const Move mate = verifiedOracle.record.best_move;
+            pos.do_move(mate);
+            NodeVisit visiting(ancestorPaths, pos.board_key(), pos.hand_of(BLACK), 1);
+            pos.undo_move(mate);
+            leafAncestor = oracleVerifier.verify(pos, transferableProof, 100, 1, nullptr, {false, &ancestorPaths});
+            RecordTable emptyOracle(BLACK);
+            fallbackAncestor = oracleVerifier.verify(pos, emptyOracle, 100, 1, nullptr, {true, &ancestorPaths});
+        }
+        PathTable wrongAttackPaths(WHITE);
+        const auto wrongAncestor = oracleVerifier.verify(pos, transferableProof, 100, 1, nullptr,
+                                                          {false, &wrongAttackPaths});
+        tester.test("GPS oracle verifier respects external search-path loops",
+                    rootAncestor.status == OracleVerifyStatus::Incomplete
+                    && noAncestor.status == OracleVerifyStatus::Proven
+                    && leafAncestor.status == OracleVerifyStatus::Incomplete
+                    && fallbackAncestor.status == OracleVerifyStatus::Incomplete
+                    && wrongAncestor.status == OracleVerifyStatus::Unsupported
+                    && pos.key() == transferredKey && pos.sfen() == transferredSfen);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto pawnOracleSfen = pos.sfen();
         const auto pawnOracleKey = pos.key();
