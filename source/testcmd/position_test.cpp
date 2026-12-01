@@ -20,6 +20,7 @@
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
 #include "../mate/gps_dfpn/liberty_pattern.h"
+#include "../mate/gps_dfpn/king_liberty.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -717,6 +718,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
         tester.test("GPS liberty patterns match OSL for all masks and directions",
                     libertyHash == 15539989664734491427ull);
+        pos_init("9/9/9/9/4k4/9/9/9/K8 b - 1");
+        tester.test("GPS central king has eight liberty squares",
+                    king_liberty_mask(pos, BLACK, false) == 0xff);
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        const auto edgeKing = king_liberty_mask(pos, BLACK, false);
+        const auto interiorKing = king_liberty_mask(pos, BLACK, true);
+        tester.test("GPS edge liberty filters outer ranks",
+                    edgeKing == 0x1f && interiorKing == 0x07);
+        pos_init("9/9/4k4/9/4R4/9/9/9/K8 b - 1");
+        const auto xray = king_liberty_mask(pos, BLACK, false);
+        tester.test("GPS king move exposes slider ray", !(xray & (1u << 6)));
+        pos_init("4K4/9/9/9/9/9/9/9/4k4 w - 1");
+        tester.test("GPS liberty directions rotate with attacking color",
+                    king_liberty_mask(pos, WHITE, false) == 0xf8
+                    && king_liberty_mask(pos, WHITE, true) == 0xe0);
 #endif
     }
 

@@ -1,0 +1,48 @@
+// Based on OpenShogiLib core/osl/bits/king8Info.cc and proofNumberTable.cc.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_KING_LIBERTY_H_INCLUDED
+#define GPS_DFPN_KING_LIBERTY_H_INCLUDED
+
+#include <array>
+#include <cassert>
+#include <cstdint>
+
+#include "../../position.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
+// 王の移動に伴う遠方駒の利きの伸びも考慮する。
+// exclude_edgeはOSLのEdgeTable::resetEdgeFromLibertyに対応する。
+inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool exclude_edge) {
+    assert(attack == BLACK || attack == WHITE);
+    const Color defense = ~attack;
+    const Square king = pos.square<KING>(defense);
+    if (king == SQ_NB)
+        return 0;
+    constexpr std::array<int, 8> dx = {1, 0, -1, 1, -1, 1, 0, -1};
+    constexpr std::array<int, 8> dy = {-1, -1, -1, 0, 0, 1, 1, 1};
+    const int sign = attack == BLACK ? -1 : 1;
+    const Bitboard occupied = pos.pieces() ^ king;
+    std::uint8_t result = 0;
+    for (unsigned i = 0; i < dx.size(); ++i)
+    {
+        const int file = int(file_of(king)) + sign * dx[i];
+        const int rank = int(rank_of(king)) + sign * dy[i];
+        if (file < 0 || file >= 9 || rank < 0 || rank >= 9)
+            continue;
+        if (exclude_edge && (file == 0 || file == 8 || rank == 0 || rank == 8))
+            continue;
+        const Square to = File(file) | Rank(rank);
+        const Piece piece = pos.piece_on(to);
+        if (piece != NO_PIECE && color_of(piece) == defense)
+            continue;
+        if (!pos.attackers_to(attack, to, occupied))
+            result |= std::uint8_t(1u << i);
+    }
+    return result;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_KING_LIBERTY_H_INCLUDED
