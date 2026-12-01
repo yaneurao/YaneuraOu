@@ -26,7 +26,7 @@ void FukauraOuWorker::pre_start_searching() {
 
     if (is_mainthread())
     {
-        // 🌈 Stockfishでthread.cppにあった初期化の一部はSearchManager::pre_start_searching()に移動させた。
+        // goの開始準備はメインWorkerのスレッド上で行う。
         searcher.search_limits.ponder = limits.ponderMode;
 
         // goの準備中に時間管理も初期化し、後からponderhitの時刻を上書きしない。

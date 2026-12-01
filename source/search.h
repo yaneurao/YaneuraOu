@@ -926,8 +926,8 @@ class Worker {
     std::unique_ptr<SearchManager> manager;
 
 #if !STOCKFISH
-	// start_searching()より前にUI threadから呼び出される。
-    // 📝 より詳しい説明は、Worker::pre_start_searching()のコメントを読むこと。
+	// ThreadPoolが各Workerのスレッド上で実行する探索開始前の準備。
+    // 全Workerの準備が終わってから、メインWorkerの探索が開始される。
     void pre_start_searching();
 #endif // !STOCKFISH
 

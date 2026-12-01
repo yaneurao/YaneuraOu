@@ -69,6 +69,8 @@ NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次
 
 通常探索の `thread.cpp` では、`Thread::idle_loop()` のジョブ待機、`ThreadPool::set()` の NUMA 配置・Worker 生成、補助スレッドの開始・待機は Stockfish に対応します。`start_thinking()` は将棋の合法手生成と `GenerateAllLegalMoves` を使い、各 Worker に千日手の判定に必要な履歴も含めて局面をコピーします。また `get_best_thread()` は、確定スコアの勝敗がスレッド間で食い違った場合、現在の候補を維持します。`clear()` は Stockfish の `originalTimeAdjust` に代えて、確率的 ponder 用の `lastGamePly` を初期化します。これらは将棋版の動作を保つための差分です。
 
+通常探索の `pre_start_searching()` は、各 Worker のスレッド上でルート局面のコピー後に実行します。メイン Worker は時間管理と入玉宣言の準備もここで行い、全 Worker の準備完了を待ってから探索を開始します。時間管理を先に初期化することで、直後の `ponderhit` 時刻が探索開始時に上書きされないようにしています。
+
 `Search::Worker` のメンバー宣言順は Stockfish と完全には一致していません。順序を揃える試作ではノード数は一致しましたが、測定の変動が大きく、性能差を判断できなかったため採用していません。順序を変える際は、現役の SFNN 構成で性能を確認してください。
 
 ## 自作エンジン

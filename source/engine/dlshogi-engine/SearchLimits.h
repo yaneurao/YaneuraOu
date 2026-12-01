@@ -60,7 +60,7 @@ using YaneuraOu::TimePoint;
 		// hashfullの計測用にここに持っておく必要がある。
 		Node* current_root;
 
-		// --- ↓これだけ探索中に書き換える。(増えていく) 
+		// --- ↓探索中に更新される状態
 		
 		// 現在の探索ノード数
 		// これは"go","go ponder"に対してゼロに初期化される。
@@ -73,11 +73,6 @@ using YaneuraOu::TimePoint;
 
 		// 最後にPVを出力した時刻(begin_time相対)
 		TimePoint last_pv_print;
-
-		// ponder mode("go ponder"コマンド)でsearch()が呼び出されているかのフラグ。
-		// これがtrueのときは探索は"bestmove"を返すのを"stop"が来るまで待機しなければならない。
-		// →　やねうら王では、Threads.main()->ponderを用いるのでこのフラグは使わない。
-		//bool pondering;
 
 		// 中断用フラグ
 		// これがtrueになると全スレッドは探索を終了する。
