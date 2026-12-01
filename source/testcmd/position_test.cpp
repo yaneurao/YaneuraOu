@@ -1640,6 +1640,54 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         == ChildUpdateStatus::Loop
                     && loopDefenseUpdate.status == DefenseNodeStatus::Loop
                     && loopDefenseUpdate.record.proof_disproof == ProofDisproof::unknown());
+        // 部分展開の一手を解決してから別の手が循環した場合、記録を全幅順に戻す。
+        // 異なる手順で再訪しても、解決済みの手だけを省き、循環した手は調べ直す。
+        bool loopRevisitValid = fixedEscapes.size() >= 2;
+        if (loopRevisitValid)
+        {
+            RecordTable revisitRecords(WHITE);
+            PathTable revisitPaths(WHITE);
+            const std::vector<Move> selectedEscapes{fixedEscapes.back(), fixedEscapes.front()};
+            auto partial = prepare_defense_node(pos, revisitRecords, revisitPaths, rootPath, false,
+                                                &selectedEscapes, true);
+            loopRevisitValid = partial.status == DefenseNodeStatus::Ready && partial.children.size() == 2;
+            if (loopRevisitValid)
+            {
+                Record solved = partial.children[0].state.record;
+                solved.proof_disproof = ProofDisproof::checkmate();
+                solved.set_proof_pieces(HAND_ZERO);
+                Record loop = partial.children[1].state.record;
+                loop.proof_disproof = ProofDisproof::loop_detection();
+                loopRevisitValid = update_defense_child(pos, partial, 0, solved, nullptr) == ChildUpdateStatus::Continue
+                                && update_defense_child(pos, partial, 1, loop, nullptr) == ChildUpdateStatus::Loop;
+                auto stored = partial.record_for_table();
+                loopRevisitValid = loopRevisitValid && stored && revisitRecords.store(pos.board_key(), *stored);
+                {
+                    NodeVisit visit(revisitPaths, pos.board_key(), pos.hand_of(BLACK), 0);
+                    loopRevisitValid = loopRevisitValid && visit.status() == NodeVisitStatus::Ready
+                                    && visit.remember_loop(rootPath, partial.record);
+                }
+                PathEncoding otherPath(BLACK);
+                otherPath.push(make_move(SQ_59, SQ_49, B_KING));
+                otherPath.push(make_move(SQ_55, SQ_54, W_ROOK));
+                const auto* pathRecord = revisitPaths.probe(pos.board_key(), pos.hand_of(BLACK));
+                const auto loaded = revisitRecords.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const auto revisit = prepare_defense_node(pos, revisitRecords, revisitPaths, otherPath, false,
+                                                           &reversedEscapes);
+                const auto solvedChild = std::find_if(revisit.children.begin(), revisit.children.end(),
+                  [&](const auto& c) { return c.move == selectedEscapes[0]; });
+                const auto loopChild = std::find_if(revisit.children.begin(), revisit.children.end(),
+                  [&](const auto& c) { return c.move == selectedEscapes[1]; });
+                loopRevisitValid = loopRevisitValid && pathRecord && pathRecord->is_loop(rootPath, false)
+                                && !pathRecord->is_loop(otherPath, false)
+                                && loaded.proof_disproof == ProofDisproof::unknown() && loaded.solved.count() == 1
+                                && revisit.status == DefenseNodeStatus::Ready
+                                && solvedChild != revisit.children.end() && solvedChild->skipped
+                                && loopChild != revisit.children.end() && !loopChild->skipped;
+            }
+        }
+        tester.test("GPS defense loop preserves solved moves across different paths and order",
+                    loopRevisitValid && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         const auto defenseIteration = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                                ProofDisproof(1000, 1000), 1, 0, 10000, true);
         tester.test("GPS defense iteration selects child and threshold",
