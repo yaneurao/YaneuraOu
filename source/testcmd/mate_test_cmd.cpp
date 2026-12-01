@@ -25,6 +25,24 @@ using namespace std;
 namespace YaneuraOu {
 namespace {
 
+#if defined(USE_MATE_DFPN)
+	// エンジンが所有するプールを使い、ない場合はテスト用のプールで初期化する。
+	void clear_mate_hash(IEngine& engine, Mate::MateHashTable& hash)
+	{
+		if (auto* pool = engine.get_generic_threads())
+			hash.clear(*pool);
+#if defined(YANEURAOU_ENGINE)
+		else if (auto* pool = engine.get_threads())
+			hash.clear(*pool);
+#endif // defined(YANEURAOU_ENGINE)
+		else {
+			Generic::ThreadPool fallbackPool;
+			fallbackPool.resize(1);
+			hash.clear(fallbackPool);
+		}
+	}
+#endif // defined(USE_MATE_DFPN)
+
 	// ----------------------------------
 	//      "test matebench" command
 	// ----------------------------------
@@ -242,29 +260,13 @@ namespace {
 
 		if (test_mode & 16)
 		{
-			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-#if defined(YANEURAOU_ENGINE)
-			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
-#endif // defined(YANEURAOU_ENGINE)
-			else {
-				Generic::ThreadPool fallbackPool;
-				fallbackPool.resize(1);
-				mate_hash.clear(fallbackPool);
-			}
+			clear_mate_hash(engine, mate_hash);
 			bench([&]() { auto m = dfpn4.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn4.get_nodes_searched(); return m; }, "mate_dfpn4 : Node32bitWithHash");
 		}
 
 		if (test_mode & 32)
 		{
-			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-#if defined(YANEURAOU_ENGINE)
-			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
-#endif // defined(YANEURAOU_ENGINE)
-			else {
-				Generic::ThreadPool fallbackPool;
-				fallbackPool.resize(1);
-				mate_hash.clear(fallbackPool);
-			}
+			clear_mate_hash(engine, mate_hash);
 			bench([&]() { auto m = dfpn5.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn5.get_nodes_searched(); return m; }, "mate_dfpn5 : Node48bitOrderingWithHash");
 		}
 
