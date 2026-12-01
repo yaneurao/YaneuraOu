@@ -848,11 +848,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto delayInput = Mate::GpsDfpn::generate_escape_moves(pos).moves;
         const auto noDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput) : std::nullopt;
         const auto withDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98) : std::nullopt;
+        const auto delayedCheap = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98, false) : std::nullopt;
         const auto invalidDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, Square(SQ_NB + 1)) : std::nullopt;
         tester.test("GPS OSL dfpn delayed escape uses last move destination",
                     noDelay && withDelay && !invalidDelay
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
-                    && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g");
+                    && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g"
+                    && delayedCheap && USIEngine::move(*delayedCheap) == " 9g9h");
         Mate::GpsDfpn::RecordTable delayRecords(BLACK);
         Mate::GpsDfpn::PathTable delayPaths(BLACK);
         const Mate::GpsDfpn::PathEncoding delayPath(WHITE);
@@ -878,6 +880,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                           && remembered->skipped
                           && secondDelayNode.record.dag_moves.test(std::size_t(remembered - secondDelayNode.children.begin()));
         tester.test("GPS defense record follows moves when last destination changes", delayedRecordValid);
+        pos_init("9/9/9/K5G1R/8B/9/5s2k/9/9 b Prbgsnlp 1");
+        const auto cheapEmptySfen = pos.sfen();
+        const Move cheapEmptyCheck = USIEngine::to_move(pos, "1e4h");
+        const bool cheapEmptyLegal = cheapEmptyCheck.is_ok() && pos.pseudo_legal(cheapEmptyCheck, true)
+                                  && pos.legal(cheapEmptyCheck) && pos.gives_check(cheapEmptyCheck);
+        bool cheapNeedsFull = false;
+        if (cheapEmptyLegal)
+        {
+            pos.do_move(cheapEmptyCheck);
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+            const auto escapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+            const auto cheap = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *numbers, escapes, SQ_48, false) : std::nullopt;
+            const auto full = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *numbers, escapes, SQ_48, true) : std::nullopt;
+            cheapNeedsFull = cheap && cheap->empty() && full && !full->empty() && full->size() == escapes.size();
+            pos.undo_move(cheapEmptyCheck);
+        }
+        tester.test("GPS empty cheap escapes still require full width", cheapNeedsFull && pos.sfen() == cheapEmptySfen);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

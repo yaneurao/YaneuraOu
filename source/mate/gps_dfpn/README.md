@@ -41,7 +41,7 @@ python3 tools/build/tests/gps_osl_escape_generated_compare.py DROPS.sfen build/g
 
 王手中の人工局面に持ち駒を追加し、合法な駒打ちの合駒がある2988局面を作って比較したところ、安い応手14703手はcshogi版と集合・順序が一致しました。同じ局面の全幅応手36891手、および着手履歴から得た166局面の安い応手703手も一致しました。
 
-`osl_escape_dfpn_order` は、駒番号順の調整と区間ソートを安い応手・全幅応手それぞれに適用し、重複を除いて合成した後、後回しにした不成手を追加します。全幅の合法応手を入力とし、直前手の升を指定すると、その升への応手を先に扱う遅延生成も再現します。試験用df-pnの `osl_history_order` 設定で使い、既定では無効です。
+`osl_escape_dfpn_order` は、駒番号順の調整と区間ソートを安い応手・全幅応手それぞれに適用し、重複を除いて合成した後、後回しにした不成手を追加します。全幅の合法応手を入力とし、直前手の升を指定すると、その升への応手を先に扱う遅延生成も再現します。試験用df-pnの `osl_history_order` 設定で使い、既定では無効です。`full_width=false` では全幅との合成と不成手の追加を行わず、安い応手だけを返します。こちらは探索にはまだ接続していません。
 
 ```sh
 python3 tools/build/tests/gps_osl_escape_generated_compare.py CHECKED_POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --dfpn
@@ -64,6 +64,8 @@ python3 tools/build/tests/gps_osl_check_trace_compare.py CHECK_TRACES.tsv build/
 python3 tools/build/tests/gps_check_trace_corpus.py POSITIONS.sfen --defender-hands > CHECK_TRACES_WITH_HANDS.tsv
 python3 tools/build/tests/gps_osl_check_trace_compare.py CHECK_TRACES_WITH_HANDS.tsv build/gps-corpus-reference build/gps-cshogi-sort --delay
 ```
+
+同じ手順で `--cheap` を使うと、直前手の升も考慮した初期の安い応手だけを照合します。持ち駒を追加した15987手順の34246手、棋譜由来の王手中166局面の352手は、cshogi版と集合・順序が一致しました。人工手順には、安い応手が空でも全幅応手が存在する局面が54あります。安い応手が空のときに詰みとせず全幅へ移る必要があり、その一例を単体テストしています。
 
 同一の指し手列を、cshogiのOSL版（コミット `5e9e03d81fe2717cd8e2e3bfdbc849a75f2e495f`）の区間ソートと比較しました。人工5000局面の王手15987手、cshogiテスト由来942局面の王手7519手、およびその王手後7519局面の応手40666手について、すべて並べ替え結果が一致しました。元のGPS将棋の指し手生成順や局面履歴による駒番号は、この比較の対象ではありません。
 

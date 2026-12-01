@@ -118,15 +118,16 @@ inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& p
 
 // 駒番号順、区間ソート、安い応手と全幅応手の合成を行う。
 // last_toは直前手の移動先。SQ_NBは未指定。入力は完全な合法応手列。
+// full_width=falseでは初期の安い応手のみを返し、不成手の追加は行わない。
 inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& pos, const OslPieceNumbers& numbers,
-                                                               const std::vector<Move>& moves, Square last_to = SQ_NB) {
+                                                               const std::vector<Move>& moves, Square last_to = SQ_NB,
+                                                               bool full_width = true) {
     if (numbers.turn() != pos.side_to_move())
         return std::nullopt;
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
     auto cheap = osl_escape_cheap_order(pos, moves);
-    auto full = osl_escape_generated_order(pos, moves);
-    if (!cheap || !full)
+    if (!cheap)
         return std::nullopt;
     const Square king = pos.square<KING>(pos.side_to_move());
     if (king == SQ_NB)
@@ -165,7 +166,14 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         order_osl_segments(pos, list);
         return true;
     };
-    if (!number_and_sort(*cheap) || !number_and_sort(*full))
+    if (!number_and_sort(*cheap))
+        return std::nullopt;
+    if (!full_width)
+        return cheap;
+    auto full = osl_escape_generated_order(pos, moves);
+    if (!full)
+        return std::nullopt;
+    if (!number_and_sort(*full))
         return std::nullopt;
     for (Move move : *full)
         if (std::find(cheap->begin(), cheap->end(), move) == cheap->end())
