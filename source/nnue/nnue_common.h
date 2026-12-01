@@ -14,7 +14,7 @@
 #include "../config.h"
 
 #if !STOCKFISH
-#include <array>
+#include <array>  // 将棋用LEB128の読み込みバッファに使う。
 #endif // !STOCKFISH
 
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)

@@ -24,7 +24,7 @@
 #if !STOCKFISH
 // やねうら王独自拡張
 
-#include "position.h"
+#include "position.h"  // 将棋版の置換表で局面の手番を確認する。
 #include "extra/tools.h"
 #include "extra/generic_thread.h"
 #endif
