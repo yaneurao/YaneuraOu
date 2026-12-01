@@ -692,6 +692,12 @@ int main(int argc, char** argv) {
     auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);
     auto fukauraUsi = std::make_unique<USIEngine>(fukaura);
 
+    if (alphaBeta.get_eval_name() != "SFNN" || fukaura.get_eval_name() != "ORT_CPU-DL"
+        || config_info().find("SFNN + DEEP") == std::string::npos) {
+        std::cerr << "dual engine evaluation names are incorrect\n";
+        return 1;
+    }
+
     if (checkOptionFiles && !test_engine_option_files(alphaBeta, fukaura)) {
         std::cerr << "engine option files were not applied independently\n";
         return 1;

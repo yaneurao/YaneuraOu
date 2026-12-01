@@ -338,6 +338,11 @@ std::string FukauraOuEngine::get_engine_name() const { return "FukauraOu"; }
 // エンジン作者名の変更
 std::string FukauraOuEngine::get_engine_author() const { return "Tadao Yamaoka , yaneurao"; }
 
+#if defined(YANEURAOU_DUAL_ENGINE)
+// DUAL_ENGINEは現在、ONNX RuntimeのCPU版ふかうら王を組み込む。
+std::string FukauraOuEngine::get_eval_name() const { return "ORT_CPU-" EVAL_DEEP; }
+#endif // defined(YANEURAOU_DUAL_ENGINE)
+
 
 } // namespace dlshogi
 

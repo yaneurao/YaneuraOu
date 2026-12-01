@@ -69,6 +69,11 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     // エンジン作者名の変更。
     virtual std::string get_engine_author() const override;
 
+#if defined(YANEURAOU_DUAL_ENGINE)
+    // 同時ビルドでは共通Engineの既定値が通常探索のSFNNを表す。
+    std::string get_eval_name() const override;
+#endif // defined(YANEURAOU_DUAL_ENGINE)
+
 	// dlshogiの探索部本体
     DlshogiSearcher searcher;
 

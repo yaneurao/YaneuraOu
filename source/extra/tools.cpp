@@ -25,7 +25,9 @@ std::string config_info()
 
 	// 評価関数タイプ
 	std::string eval_type =
-#if defined(YANEURAOU_ENGINE_DEEP)
+#if defined(YANEURAOU_DUAL_ENGINE)
+	"SFNN + DEEP";
+#elif defined(YANEURAOU_ENGINE_DEEP)
 	"DEEP";
 #elif defined(YANEURAOU_ENGINE_NNUE) || defined(YANEURAOU_ENGINE_SFNN)
 
