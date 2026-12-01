@@ -1294,7 +1294,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1", true},
             {"5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1", true},
         };
-        std::size_t collectedRecords = 0;
+        std::size_t collectedRecords = 0, collectedPositionRecords = 0;
         for (const auto& c : solverCases)
         {
             pos_init(c.sfen);
@@ -1313,6 +1313,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                    : collected.record.proof_disproof.is_checkmate_fail();
             tester.test(std::string("GPS solver with path collection matches cshogi: ") + c.sfen,
                         collected.status == ExperimentalStatus::Complete && collectedMatching
+                        && pos.key() == key && pos.sfen() == original);
+            const auto combined = experimental.search(pos, 20000, 50, 0, nullptr, {8, 1}, {8, 1, 10});
+            collectedPositionRecords += combined.records_collected;
+            const bool combinedMatching = c.mate ? combined.record.proof_disproof.is_checkmate_success()
+                                                : combined.record.proof_disproof.is_checkmate_fail();
+            tester.test(std::string("GPS solver with both collections matches cshogi: ") + c.sfen,
+                        combined.status == ExperimentalStatus::Complete && combinedMatching
+                        && (!c.mate || combined.line.status == ProofLineStatus::Complete)
                         && pos.key() == key && pos.sfen() == original);
             if (c.mate)
             {
@@ -1340,6 +1348,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (c.mate)
             {
                 const Color attacker = pos.side_to_move();
+                bool valid = combined.line.status == ProofLineStatus::Complete && !combined.line.moves.empty();
+                std::size_t applied = 0;
+                for (Move move : combined.line.moves)
+                {
+                    if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                        || (pos.side_to_move() == attacker && !pos.gives_check(move)))
+                    {
+                        valid = false;
+                        break;
+                    }
+                    pos.do_move(move);
+                    ++applied;
+                }
+                valid &= pos.side_to_move() != attacker && pos.checkers()
+                      && MoveList<LEGAL_ALL>(pos).size() == 0;
+                while (applied)
+                    pos.undo_move(combined.line.moves[--applied]);
+                tester.test(std::string("GPS both collections proof line reaches mate: ") + c.sfen,
+                            valid && pos.key() == key && pos.sfen() == original);
+            }
+            if (c.mate)
+            {
+                const Color attacker = pos.side_to_move();
                 bool valid = result.line.status == ProofLineStatus::Complete && !result.line.moves.empty();
                 std::size_t applied = 0;
                 for (Move move : result.line.moves)
@@ -1362,6 +1393,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
         }
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
+        tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
         pos_init("ln6l/6k2/1P1p3pn/p4sp1p/4p3n/3P2PR1/P+pNS1ps1P/3B5/L2GK3L b R3G4Pbsp 97");
         const auto deeperSfen = pos.sfen();
         const auto deeperKey = pos.key();

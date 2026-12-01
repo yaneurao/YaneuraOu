@@ -27,6 +27,12 @@ struct PathCollectionConfig {
     std::uint64_t interval = 64;
 };
 
+struct RecordCollectionConfig {
+    std::size_t trigger = 0; // 0は回収しない。
+    std::uint64_t interval = 64;
+    std::size_t node_threshold = 10;
+};
+
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
@@ -34,6 +40,8 @@ struct ExperimentalResult {
     ProofLine line;
     std::uint64_t path_collections = 0;
     std::size_t path_records_collected = 0;
+    std::uint64_t record_collections = 0;
+    std::size_t records_collected = 0;
 };
 
 // 検証用の単一スレッド探索。固定深さ探索、合流シミュレーション、
@@ -44,9 +52,14 @@ class ExperimentalSolver {
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
-                              PathCollectionConfig collection = {}) {
+                              PathCollectionConfig collection = {},
+                              RecordCollectionConfig record_collection = {}) {
         stop_ = stop;
         collection_ = collection;
+        record_collection_ = record_collection;
+        last_record_collection_check_ = 0;
+        record_collections_ = 0;
+        records_collected_ = 0;
         last_collection_check_ = 0;
         path_collections_ = 0;
         path_records_collected_ = 0;
@@ -73,6 +86,8 @@ class ExperimentalSolver {
         ExperimentalResult output{status, result.record, nodes_};
         output.path_collections = path_collections_;
         output.path_records_collected = path_records_collected_;
+        output.record_collections = record_collections_;
+        output.records_collected = records_collected_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -98,6 +113,15 @@ class ExperimentalSolver {
         last_collection_check_ = nodes_;
         ++path_collections_;
         path_records_collected_ += paths.collect();
+    }
+
+    void maybe_collect_records(RecordTable& records) {
+        if (!record_collection_.trigger || records.size() <= record_collection_.trigger
+            || nodes_ - last_record_collection_check_ < record_collection_.interval)
+            return;
+        last_record_collection_check_ = nodes_;
+        ++record_collections_;
+        records_collected_ += records.collect(record_collection_.node_threshold);
     }
 
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
@@ -143,6 +167,7 @@ class ExperimentalSolver {
         const auto start = nodes_;
         ++nodes_;
         maybe_collect_paths(paths);
+        maybe_collect_records(records);
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -258,6 +283,7 @@ class ExperimentalSolver {
         const auto start = nodes_;
         ++nodes_;
         maybe_collect_paths(paths);
+        maybe_collect_records(records);
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -335,6 +361,9 @@ class ExperimentalSolver {
     }
 
     PathCollectionConfig collection_;
+    RecordCollectionConfig record_collection_;
+    std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;
+    std::size_t records_collected_ = 0;
     std::uint64_t last_collection_check_ = 0, path_collections_ = 0;
     std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
