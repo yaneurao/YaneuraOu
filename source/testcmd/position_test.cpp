@@ -20,6 +20,7 @@
 #include "../mate/gps_dfpn/oracle_verifier.h"
 #include "../mate/gps_dfpn/oracle_adjust.h"
 #include "../mate/gps_dfpn/blocking_oracle.h"
+#include "../mate/gps_dfpn/grandparent_oracle.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1311,6 +1312,127 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && blockSame.status == OracleVerifyStatus::Incomplete
                     && blockStopped.status == OracleVerifyStatus::Stopped
                     && pos.key() == blockingKey && pos.sfen() == blockingSfen);
+        auto gp = std::make_unique<Position>();
+        gp->set("4k4/9/9/9/4r4/9/5g3/3P1P3/3LKL3 b GS 1");
+        const auto gpSfen = gp->sfen();
+        const auto gpKey = gp->key();
+        const Move gpPreviousCheck = make_move(SQ_54, SQ_55, W_ROOK);
+        const Move gpDefense = make_move_drop(GOLD, SQ_57, BLACK);
+        const Move gpRecapture = make_move(SQ_55, SQ_57, W_ROOK);
+        const Move gpSharedEscape = make_move_drop(SILVER, SQ_58, BLACK);
+        RecordTable gpTable(WHITE);
+        bool gpSourceValid = gp->checkers() && gp->pseudo_legal(gpSharedEscape, true) && gp->legal(gpSharedEscape)
+                          && gp->pseudo_legal(gpDefense, true) && gp->legal(gpDefense);
+        if (gpSourceValid)
+        {
+            gp->do_move(gpSharedEscape);
+            const Move oracleRookCheck = make_move(SQ_55, SQ_58, W_ROOK);
+            Record source(gp->hand_of(BLACK), gp->hand_of(WHITE));
+            gpSourceValid &= gp->pseudo_legal(oracleRookCheck, true) && gp->legal(oracleRookCheck)
+                          && gp->gives_check(oracleRookCheck);
+            if (gpSourceValid)
+            {
+                const Piece captured = gp->piece_on(oracleRookCheck.to_sq());
+                gp->do_move(oracleRookCheck);
+                Record leaf(gp->hand_of(BLACK), gp->hand_of(WHITE));
+                gpSourceValid &= set_defense_leaf(*gp, generate_escape_moves(*gp), leaf);
+                gp->undo_move(oracleRookCheck);
+                if (gpSourceValid)
+                {
+                    set_checkmate_attack(source, WHITE, leaf, oracleRookCheck, captured);
+                    gpSourceValid &= gpTable.store(gp->board_key(), source);
+                }
+            }
+            gp->undo_move(gpSharedEscape);
+        }
+        auto gpCurrent = std::make_unique<Position>();
+        gpCurrent->copy_from(*gp);
+        if (gpSourceValid)
+        {
+            gpCurrent->do_move(gpDefense);
+            gpSourceValid &= gpCurrent->pseudo_legal(gpRecapture, true) && gpCurrent->legal(gpRecapture)
+                          && gpCurrent->gives_check(gpRecapture);
+            if (gpSourceValid)
+                gpCurrent->do_move(gpRecapture);
+        }
+        const auto gpCurrentSfen = gpCurrent->sfen();
+        const auto gpCurrentKey = gpCurrent->key();
+        const auto gpProof = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                       gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        const auto gpNodes = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                       gpRecapture, gpSharedEscape, gpTable, 0, 3);
+        const auto gpWrong = verify_grandparent_oracle(*gpCurrent, *gp, make_move(SQ_53, SQ_54, W_ROOK),
+                                                       gpDefense, gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        std::atomic<bool> gpStop{true};
+        const auto gpStopped = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                         gpRecapture, gpSharedEscape, gpTable, 1000, 3, &gpStop);
+        const auto gpDepth = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                       gpRecapture, gpSharedEscape, gpTable, 1000, 0);
+        RecordTable gpEmpty(WHITE);
+        const auto gpMissing = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                         gpRecapture, gpSharedEscape, gpEmpty, 1000, 3);
+        const auto gpUnavailable = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                             gpRecapture, make_move_drop(GOLD, SQ_58, BLACK),
+                                                             gpTable, 1000, 3);
+        auto gpDifferent = std::make_unique<Position>();
+        gpDifferent->set("4k4/9/P8/9/9/9/4rg3/3P1P3/3LKL3 b Sg 3");
+        const auto gpDifferentSfen = gpDifferent->sfen();
+        const auto gpDifferentKey = gpDifferent->key();
+        const auto gpMismatch = verify_grandparent_oracle(*gpDifferent, *gp, gpPreviousCheck, gpDefense,
+                                                          gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        const Move badDestination(u32(127) + (u32(SQ_55) << 7) + (u32(W_ROOK) << 16));
+        const Move badOrigin(u32(SQ_57) + (u32(127) << 7) + (u32(W_ROOK) << 16));
+        const Move badDrop(u32(SQ_58) + (u32(KING) << 7) + MOVE_DROP + (u32(B_KING) << 16));
+        const auto gpBadCheck = verify_grandparent_oracle(*gpCurrent, *gp, badDestination, gpDefense,
+                                                          gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        const auto gpBadDefense = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, badOrigin,
+                                                            gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        const auto gpBadDrop = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                         gpRecapture, badDrop, gpTable, 1000, 3);
+        PathTable gpAncestors(WHITE);
+        OracleVerifyResult gpAncestorResult;
+        {
+            gpCurrent->do_move(gpSharedEscape);
+            NodeVisit visiting(gpAncestors, gpCurrent->board_key(), gpCurrent->hand_of(BLACK), 0);
+            gpCurrent->undo_move(gpSharedEscape);
+            gpAncestorResult = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                        gpRecapture, gpSharedEscape, gpTable, 1000, 3,
+                                                        nullptr, {true, &gpAncestors});
+        }
+        bool gpLineValid = gpProof.status == OracleVerifyStatus::Proven && gpProof.line.size() == 1;
+        if (gpLineValid)
+        {
+            gpCurrent->do_move(gpSharedEscape);
+            const Move move = gpProof.line[0];
+            gpLineValid = move.is_ok() && gpCurrent->pseudo_legal(move, true) && gpCurrent->legal(move)
+                       && gpCurrent->gives_check(move);
+            if (gpLineValid)
+            {
+                gpCurrent->do_move(move);
+                gpLineValid = gpCurrent->checkers() && MoveList<LEGAL_ALL>(*gpCurrent).size() == 0;
+                gpCurrent->undo_move(move);
+            }
+            gpCurrent->undo_move(gpSharedEscape);
+        }
+        tester.test("GPS grandparent oracle verifies the shared defense",
+                    gpSourceValid && gpProof.status == OracleVerifyStatus::Proven
+                    && gpProof.record.proof_disproof.is_checkmate_success()
+                    && gpLineValid && gpProof.line.size() == 1
+                    && gpProof.line[0] == make_move(SQ_57, SQ_58, W_ROOK)
+                    && gpNodes.status == OracleVerifyStatus::NodeLimit
+                    && gpDepth.status == OracleVerifyStatus::DepthLimit
+                    && gpMissing.status == OracleVerifyStatus::Incomplete
+                    && gpUnavailable.status == OracleVerifyStatus::Incomplete
+                    && gpMismatch.status == OracleVerifyStatus::Incomplete
+                    && gpBadCheck.status == OracleVerifyStatus::Incomplete
+                    && gpBadDefense.status == OracleVerifyStatus::Incomplete
+                    && gpBadDrop.status == OracleVerifyStatus::Incomplete
+                    && gpAncestorResult.status == OracleVerifyStatus::Incomplete
+                    && gpDifferent->key() == gpDifferentKey && gpDifferent->sfen() == gpDifferentSfen
+                    && gpWrong.status == OracleVerifyStatus::Incomplete
+                    && gpStopped.status == OracleVerifyStatus::Stopped
+                    && gp->key() == gpKey && gp->sfen() == gpSfen
+                    && gpCurrent->key() == gpCurrentKey && gpCurrent->sfen() == gpCurrentSfen);
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);

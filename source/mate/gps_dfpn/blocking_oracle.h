@@ -22,7 +22,7 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
     Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (stop && stop->load(std::memory_order_relaxed))
         return {OracleVerifyStatus::Stopped, initial, 0};
-    if (!pos.checkers() || !source_move.is_ok() || !target_move.is_ok()
+    if (!pos.checkers() || !well_formed_oracle_move(source_move) || !well_formed_oracle_move(target_move)
         || source_move == target_move || source_move.to_sq() != target_move.to_sq()
         || !pos.pseudo_legal(source_move, true) || !pos.legal(source_move)
         || !pos.pseudo_legal(target_move, true) || !pos.legal(target_move))

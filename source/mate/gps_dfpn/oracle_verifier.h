@@ -126,7 +126,7 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;
         const Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
-        if (!oracle.proof_disproof.is_checkmate_success() || !check.is_ok()
+        if (!oracle.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(check)
             || !pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))
             return try_one_ply(pos, depth);
         if (oracle_pos_)

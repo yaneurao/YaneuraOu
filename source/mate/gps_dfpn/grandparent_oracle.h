@@ -1,0 +1,77 @@
+// Experimental grandparent proof simulation for the GPS df-pn port.
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, grandParentSimulation.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_GRANDPARENT_ORACLE_H_INCLUDED
+#define GPS_DFPN_GRANDPARENT_ORACLE_H_INCLUDED
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+
+#include "oracle_verifier.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 二手前の受方局面で証明した応手を、現在の受方局面で再検証する。
+// 現在の局面がその二手を進めた結果であること、両局面で同じ応手が合法で
+// あることを確認する。成功時のRecordと手順は、その応手の後の攻方局面のもの。
+// 元の局面表には結果を保存しない。両局面は呼び出し前後で変化しない。
+inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Position& grandparent,
+                                                    Move previous_check, Move defense, Move recapture,
+                                                    Move shared_escape, const RecordTable& records,
+                                                    std::uint64_t node_limit, int depth_limit,
+                                                    const std::atomic<bool>* stop = nullptr,
+                                                    OracleVerifierConfig config = {}) {
+    Record initial(current.hand_of(BLACK), current.hand_of(WHITE));
+    if (stop && stop->load(std::memory_order_relaxed))
+        return {OracleVerifyStatus::Stopped, initial, 0};
+    if (&current == &grandparent || !current.checkers() || !grandparent.checkers()
+        || current.side_to_move() != grandparent.side_to_move()
+        || !well_formed_oracle_move(previous_check) || !well_formed_oracle_move(defense)
+        || !well_formed_oracle_move(recapture) || !well_formed_oracle_move(shared_escape)
+        || recapture.is_drop()
+        || previous_check.to_sq() != recapture.from_sq() || defense.to_sq() != recapture.to_sq()
+        || grandparent.piece_on(defense.to_sq()) != NO_PIECE
+        || !grandparent.pseudo_legal(defense, true) || !grandparent.legal(defense)
+        || !grandparent.pseudo_legal(shared_escape, true) || !grandparent.legal(shared_escape)
+        || !current.pseudo_legal(shared_escape, true) || !current.legal(shared_escape))
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (current.remaining_state_capacity() == 0)
+        return {OracleVerifyStatus::DepthLimit, initial, 0};
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    auto oracle_pos = std::make_unique<Position>();
+    oracle_pos->copy_from(grandparent);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (oracle_pos->remaining_state_capacity() < 2)
+        return {OracleVerifyStatus::DepthLimit, initial, 0};
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    oracle_pos->do_move(defense);
+    if (!oracle_pos->pseudo_legal(recapture, true) || !oracle_pos->legal(recapture)
+        || !oracle_pos->gives_check(recapture))
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+    oracle_pos->do_move(recapture);
+    bool same = oracle_pos->side_to_move() == current.side_to_move()
+             && oracle_pos->hand_of(BLACK) == current.hand_of(BLACK)
+             && oracle_pos->hand_of(WHITE) == current.hand_of(WHITE);
+    for (Square sq : SQ)
+        same &= oracle_pos->piece_on(sq) == current.piece_on(sq);
+    oracle_pos->undo_move(recapture);
+    oracle_pos->undo_move(defense);
+    if (!same)
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+    oracle_pos->do_move(shared_escape);
+    const auto source = records.probe(oracle_pos->board_key(), oracle_pos->hand_of(BLACK),
+                                      oracle_pos->hand_of(WHITE));
+    if (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+    current.do_move(shared_escape);
+    OracleProofVerifier verifier;
+    auto result = verifier.verify_guided(current, *oracle_pos, records, node_limit, depth_limit, stop, config);
+    current.undo_move(shared_escape);
+    return result;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_GRANDPARENT_ORACLE_H_INCLUDED
