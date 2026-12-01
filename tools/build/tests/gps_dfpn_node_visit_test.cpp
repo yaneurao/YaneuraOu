@@ -35,6 +35,8 @@ int main() {
         record.proof_disproof = ProofDisproof::checkmate();
         assert(!parent.remember_loop(other, record));
         assert(record.proof_disproof == ProofDisproof::checkmate());
+        parent.set_node_count(40);
+        assert(parent.path_record().node_count == 40);
         table.collect(); // 訪問中の記録は保持される。
         assert(parent.path_record().visiting);
     }
@@ -42,4 +44,6 @@ int main() {
     assert(table.probe(board, gold)->is_loop(path, false));
     assert(!table.probe(board, gold)->is_loop(other, false));
     assert(!table.probe(board, gold)->is_loop(path, true));
+    table.collect(); // 訪問終了後も探索量が多い記録は保持される。
+    assert(table.probe(board, gold) && table.probe(board, gold)->node_count == 40);
 }

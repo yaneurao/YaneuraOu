@@ -35,6 +35,12 @@ class NodeVisit {
     NodeVisitStatus status() const { return status_; }
     const PathRecord& path_record() const { return *record_; }
 
+    // 回収の優先度に使う探索量。二重訪問側は元の記録を変更しない。
+    void set_node_count(std::size_t count) {
+        assert(lock_);
+        record_->node_count = count;
+    }
+
     // OSLのsetLoopDetectionと同様、局面値は(1,1)に戻し、手順側に循環を保存。
     // すでに確定した詰み・不詰は変更せず、二重訪問側からも記録しない。
     bool remember_loop(const PathEncoding& path, Record& node) {

@@ -97,11 +97,15 @@ class ExperimentalSolver {
         return std::find(record.twins.begin(), record.twins.end(), path) != record.twins.end();
     }
 
-    void save_record(const Position& pos, RecordTable& records, Record& record, std::uint64_t start) {
+    void save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
+                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
         records.store(pos.board_key(), record);
+        // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
+        visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
+                               ? 0 : record.node_count);
     }
 
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
@@ -143,7 +147,7 @@ class ExperimentalSolver {
                     {
                         ++nodes_;
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
-                        save_record(pos, records, parent, start);
+                        save_record(pos, records, visit, parent, start, true);
                         return {ExperimentalStatus::Complete, parent};
                     }
                 }
@@ -157,7 +161,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
-            save_record(pos, records, node.record, start);
+            save_record(pos, records, visit, node.record, start, true);
             return {ExperimentalStatus::Complete, node.record};
         }
         std::uint64_t average_sum = 0, average_count = 0;
@@ -190,7 +194,7 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
-                save_record(pos, records, node.record, start);
+                save_record(pos, records, visit, node.record, start);
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
             }
@@ -210,7 +214,7 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)
             {
-                save_record(pos, records, node.record, start);
+                save_record(pos, records, visit, node.record, start, true);
                 return {ExperimentalStatus::Complete, node.record};
             }
         }
@@ -239,7 +243,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == DefenseNodeStatus::Final)
         {
-            save_record(pos, records, node.record, start);
+            save_record(pos, records, visit, node.record, start);
             return {ExperimentalStatus::Complete, node.record};
         }
         std::uint64_t average_sum = 0, average_count = 0;
@@ -273,7 +277,7 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
-                save_record(pos, records, node.record, start);
+                save_record(pos, records, visit, node.record, start);
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
             }
@@ -295,7 +299,7 @@ class ExperimentalSolver {
                 return loop_result(visit, path, node.record);
             if (update == ChildUpdateStatus::Final)
             {
-                save_record(pos, records, node.record, start);
+                save_record(pos, records, visit, node.record, start);
                 return {ExperimentalStatus::Complete, node.record};
             }
         }
