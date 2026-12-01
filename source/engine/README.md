@@ -8,6 +8,14 @@
 
 やねうら王固有の探索オプションはエンジンが所有し、各 Worker が直接参照します。探索マネージャーは Stockfish と同様にメイン Worker が所有し、スレッド再生成時に作り直します。`ThreadPool::main_manager()` の戻り値を再生成後まで保持してはいけません。
 
+## Stockfish との対応
+
+Stockfish の `Engine` に相当する通常探索の実装は `Search::YaneuraOuEngine`、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
+
+通常探索のスレッドは、Stockfish と同様に `Search::Worker` を直接生成します。汎用プールは別のエンジンのための基盤であり、通常探索の Worker の基底クラスや生成用ファクトリーは介しません。Wasm ではブラウザのメインスレッドが待機できないため、Worker の生成に専用の経路があります。
+
+`Search::Worker` のメンバー宣言順は Stockfish と完全には一致していません。順序を揃える試作ではノード数は一致しましたが、測定の変動が大きく、性能差を判断できなかったため採用していません。順序を変える際は、現役の SFNN 構成で性能を確認してください。
+
 ## 自作エンジン
 
 動作する雛形は [user-engine/user-search.cpp](user-engine/user-search.cpp) にあります。`Engine` を継承する場合、少なくとも `resize_threads()` と `go()` の実装が必要です。探索を非同期で行う場合は、`stop()` と `wait_for_search_finished()` も実装します。共通 `Engine` の既定実装はどちらも何もしません。
