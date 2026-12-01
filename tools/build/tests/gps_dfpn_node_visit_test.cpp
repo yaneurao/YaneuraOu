@@ -1,5 +1,6 @@
 #include "mate/gps_dfpn/node_visit.h"
 #include <cassert>
+#include <iterator>
 
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
@@ -32,6 +33,13 @@ int main() {
         assert(!table.probe(board, HAND_ZERO)->visiting);
         assert(parent.remember_loop(path, record));
         assert(record.proof_disproof == ProofDisproof::unknown());
+        assert(parent.has_room_for_loop(path, 1));
+        assert(!parent.has_room_for_loop(other, 1));
+        assert(parent.has_room_for_loop(other, 0));
+        assert(parent.has_room_for_loop(other, 2));
+        assert(parent.remember_loop(path, record));
+        assert(std::distance(parent.path_record().twins.begin(), parent.path_record().twins.end()) == 1);
+        assert(!parent.has_room_for_loop(other, 1));
         record.proof_disproof = ProofDisproof::checkmate();
         assert(!parent.remember_loop(other, record));
         assert(record.proof_disproof == ProofDisproof::checkmate());

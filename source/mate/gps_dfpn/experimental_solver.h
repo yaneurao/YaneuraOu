@@ -42,6 +42,7 @@ struct RecordCollectionConfig {
 struct TableLimits {
     std::size_t path_records = 0;
     std::size_t position_records = 0;
+    std::size_t path_twins_per_record = 0; // 各手順記録が保持できる循環手順数。
 };
 
 struct ShortSearchConfig {
@@ -200,8 +201,13 @@ class ExperimentalSolver {
     }
 
     Result loop_result(NodeVisit& visit, const PathEncoding& path, Record record) {
-        if (visit.status() != NodeVisitStatus::AlreadyVisiting && !visit.remember_loop(path, record))
-            return {ExperimentalStatus::Unsupported, record};
+        if (visit.status() != NodeVisitStatus::AlreadyVisiting)
+        {
+            if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record))
+                return {ExperimentalStatus::TableLimit, record};
+            if (!visit.remember_loop(path, record))
+                return {ExperimentalStatus::Unsupported, record};
+        }
         record.proof_disproof = ProofDisproof::loop_detection();
         return {ExperimentalStatus::Complete, record};
     }

@@ -3,7 +3,9 @@
 #ifndef GPS_DFPN_NODE_VISIT_H_INCLUDED
 #define GPS_DFPN_NODE_VISIT_H_INCLUDED
 
+#include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <optional>
 
 #include "path_table.h"
@@ -41,13 +43,28 @@ class NodeVisit {
         record_->node_count = count;
     }
 
+    // 同一手順は追加領域を要しない。上限0は無制限。
+    bool has_room_for_loop(const PathEncoding& path, std::size_t limit) const {
+        if (!limit)
+            return true;
+        std::size_t count = 0;
+        for (const auto& twin : record_->twins)
+        {
+            if (twin == path)
+                return true;
+            ++count;
+        }
+        return count < limit;
+    }
+
     // OSLのsetLoopDetectionと同様、局面値は(1,1)に戻し、手順側に循環を保存。
     // すでに確定した詰み・不詰は変更せず、二重訪問側からも記録しない。
     bool remember_loop(const PathEncoding& path, Record& node) {
         if (!lock_ || (node.proof_disproof.is_final() && !node.proof_disproof.is_loop_detection()))
             return false;
         node.proof_disproof = ProofDisproof::unknown();
-        record_->twins.push_front(path);
+        if (std::find(record_->twins.begin(), record_->twins.end(), path) == record_->twins.end())
+            record_->twins.push_front(path);
         return true;
     }
 
