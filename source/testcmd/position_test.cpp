@@ -1199,6 +1199,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && multiMate.record.proof_disproof.is_checkmate_success()
                     && multiMate.record.best_move.is_ok()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto limitedPaths = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {1, 0});
+        tester.test("GPS solver reports path table limit and restores position",
+                    limitedPaths.status == ExperimentalStatus::TableLimit && limitedPaths.nodes > 0
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto limitedRecords = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {0, 1});
+        tester.test("GPS solver reports position table limit and restores position",
+                    limitedRecords.status == ExperimentalStatus::TableLimit && limitedRecords.nodes > 0
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto generousLimits = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {10000, 10000});
+        tester.test("GPS solver retains result and nodes below table limits",
+                    generousLimits.status == multiMate.status && generousLimits.nodes == multiMate.nodes
+                    && generousLimits.record.proof_disproof == multiMate.record.proof_disproof
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto afterTableLimit = experimental.search(pos, 10000, 20);
+        tester.test("GPS solver resets table limits between searches",
+                    afterTableLimit.status == ExperimentalStatus::Complete
+                    && afterTableLimit.record.proof_disproof.is_checkmate_success()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         bool validLine = multiMate.line.status == ProofLineStatus::Complete && !multiMate.line.moves.empty();
         std::size_t appliedLineMoves = 0;
         for (Move move : multiMate.line.moves)

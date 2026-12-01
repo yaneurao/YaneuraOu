@@ -21,7 +21,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped };
+enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit };
 struct PathCollectionConfig {
     std::size_t trigger = 0; // 0は回収しない。
     std::uint64_t interval = 64;
@@ -31,6 +31,12 @@ struct RecordCollectionConfig {
     std::size_t trigger = 0; // 0は回収しない。
     std::uint64_t interval = 64;
     std::size_t node_threshold = 10;
+};
+
+// 表ごとの記録数の上限。0は無制限。メモリのバイト数ではない。
+struct TableLimits {
+    std::size_t path_records = 0;
+    std::size_t position_records = 0;
 };
 
 struct ExperimentalResult {
@@ -53,9 +59,11 @@ class ExperimentalSolver {
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
                               PathCollectionConfig collection = {},
-                              RecordCollectionConfig record_collection = {}) {
+                              RecordCollectionConfig record_collection = {},
+                              TableLimits table_limits = {}) {
         stop_ = stop;
         collection_ = collection;
+        table_limits_ = table_limits;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -144,8 +152,11 @@ class ExperimentalSolver {
         return std::find(record.twins.begin(), record.twins.end(), path) != record.twins.end();
     }
 
-    void save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
+    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false) {
+        // 上限到達時は更新も止める保守的な扱い。保存により上限を超えない。
+        if (table_limits_.position_records && records.size() >= table_limits_.position_records)
+            return false;
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
@@ -153,6 +164,7 @@ class ExperimentalSolver {
         // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
                                ? 0 : record.node_count);
+        return true;
     }
 
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
@@ -168,6 +180,8 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
+        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+            return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -196,7 +210,8 @@ class ExperimentalSolver {
                     {
                         ++nodes_;
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
-                        save_record(pos, records, visit, parent, start, true);
+                        if (!save_record(pos, records, visit, parent, start, true))
+                            return {ExperimentalStatus::TableLimit, parent};
                         return {ExperimentalStatus::Complete, parent};
                     }
                 }
@@ -210,7 +225,8 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
-            save_record(pos, records, visit, node.record, start, true);
+            if (!save_record(pos, records, visit, node.record, start, true))
+                return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
         std::uint64_t average_sum = 0, average_count = 0;
@@ -243,7 +259,8 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
-                save_record(pos, records, visit, node.record, start);
+                if (!save_record(pos, records, visit, node.record, start))
+                    return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
             }
@@ -265,7 +282,8 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)
             {
-                save_record(pos, records, visit, node.record, start, true);
+                if (!save_record(pos, records, visit, node.record, start, true))
+                    return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
         }
@@ -284,6 +302,8 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
+        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+            return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, path, empty);
@@ -296,7 +316,8 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == DefenseNodeStatus::Final)
         {
-            save_record(pos, records, visit, node.record, start);
+            if (!save_record(pos, records, visit, node.record, start))
+                return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
         std::uint64_t average_sum = 0, average_count = 0;
@@ -330,7 +351,8 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
-                save_record(pos, records, visit, node.record, start);
+                if (!save_record(pos, records, visit, node.record, start))
+                    return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
             }
@@ -354,12 +376,14 @@ class ExperimentalSolver {
                 return loop_result(visit, path, node.record);
             if (update == ChildUpdateStatus::Final)
             {
-                save_record(pos, records, visit, node.record, start);
+                if (!save_record(pos, records, visit, node.record, start))
+                    return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
         }
     }
 
+    TableLimits table_limits_;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;
