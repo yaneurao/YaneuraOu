@@ -1,0 +1,45 @@
+"""Check classification of move-order and move-set comparisons."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("gps_osl_generation_compare.py")
+
+
+@unittest.skipIf(os.name == "nt", "mock executables use POSIX shebangs")
+class GpsOslGenerationCompareTest(unittest.TestCase):
+    def compare(self, reference_moves):
+        with tempfile.TemporaryDirectory(prefix="gps-osl-order-") as directory:
+            root = Path(directory)
+            (root / "positions").write_text("first\nsecond\n", encoding="utf-8")
+            gps = root / "gps"
+            gps.write_text(f"#!{sys.executable}\nimport sys\n"
+                           "print('0\\t0\\t1\\t' + ('b a' if sys.argv[1] == 'oslsort' else 'a b'))\n"
+                           "print('1\\t0\\t1\\tc')\n", encoding="utf-8")
+            reference = root / "reference"
+            first_row = "0\t" + reference_moves
+            reference.write_text(f"#!{sys.executable}\nprint({first_row!r})\nprint('0\\tc')\n",
+                                 encoding="utf-8")
+            gps.chmod(0o755)
+            reference.chmod(0o755)
+            return subprocess.run([sys.executable, str(SCRIPT), str(root / "positions"), str(gps), str(reference)],
+                                  text=True, capture_output=True, timeout=10)
+
+    def test_order_change_is_counted(self):
+        result = self.compare("b a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("raw_equal=1 sorted_equal=2 still_different=0", result.stdout)
+        self.assertIn("multiple_moves_equal=1 multiple_moves_different=0", result.stdout)
+
+    def test_different_move_set_fails(self):
+        result = self.compare("a c")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("set_conflicts=1", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

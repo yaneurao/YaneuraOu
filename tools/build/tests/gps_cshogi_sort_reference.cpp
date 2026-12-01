@@ -8,12 +8,25 @@
 #include <string>
 #include <vector>
 
-int main() {
+int main(int argc, char* argv[]) {
+    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"))
+        return 1;
     initTable();
     Position::initZobrist();
     std::string line;
     while (std::getline(std::cin, line))
     {
+        if (argc == 2)
+        {
+            Position pos(line);
+            bool pawn_mate = false;
+            const auto moves = generate_check_moves(pos, &pawn_mate);
+            std::cout << pawn_mate << '\t';
+            for (Move move : moves)
+                std::cout << ' ' << move.toUSI();
+            std::cout << '\n';
+            continue;
+        }
         const auto tab = line.find('\t');
         if (tab == std::string::npos)
             return 1;
