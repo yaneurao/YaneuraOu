@@ -2134,6 +2134,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialOracle.blocking_oracle_proven > 0 && partialOracle.grandparent_oracle_proven > 0
                     && partialOracleResult.status == EngineResultStatus::Mate
                     && pos.key() == partialOracleKey && pos.sfen() == partialOracleSfen);
+        pos_init("9/9/9/9/9/4K4/6p2/4k1G1R/R8 b p 1");
+        const auto partialThreeSfen = pos.sfen();
+        const auto partialThreeKey = pos.key();
+        ShortSearchConfig partialThreeConfig;
+        partialThreeConfig.osl_partial_defense = true;
+        partialThreeConfig.defense_children = true;
+        partialThreeConfig.cache_defense_children = true;
+        partialThreeConfig.defense_three_ply = true;
+        partialThreeConfig.defense_three_ply_node_limit = 64;
+        partialThreeConfig.defense_three_ply_total_limit = 256;
+        const auto partialThree = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialThreeConfig);
+        const auto partialThreeResult = make_engine_result(pos, partialThree);
+        tester.test("GPS partial defense combines three-ply proofs and widening",
+                    partialThree.status == ExperimentalStatus::Complete
+                    && partialThree.record.proof_disproof.is_checkmate_success()
+                    && partialThree.partial_defense_nodes > 0 && partialThree.partial_defense_widened > 0
+                    && partialThree.defense_three_ply_calls > 0 && partialThree.defense_three_ply_proven > 0
+                    && partialThreeResult.status == EngineResultStatus::Mate
+                    && pos.key() == partialThreeKey && pos.sfen() == partialThreeSfen);
         pos_init(noMateSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver noMateInterface;

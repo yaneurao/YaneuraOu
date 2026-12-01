@@ -57,12 +57,12 @@ int main(int argc, char* argv[]) {
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
-                     && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
+                     && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialiterate|partialsmall|partialboth|partialtree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -109,10 +109,18 @@ int main(int argc, char* argv[]) {
         config.short_search.osl_history_order = true;
         config.root_iteration.initial_nodes = 256;
     }
-    else if (mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree")
+    else if (mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
     {
         config.short_search.osl_partial_defense = true;
-        if (mode == "partialtree") config.proof_tree_node_limit = 100000;
+        if (mode == "partialtree" || mode == "partial3tree") config.proof_tree_node_limit = 100000;
+        if (mode == "partial3" || mode == "partial3tree")
+        {
+            config.short_search.defense_children = true;
+            config.short_search.cache_defense_children = true;
+            config.short_search.defense_three_ply = true;
+            config.short_search.defense_three_ply_node_limit = 64;
+            config.short_search.defense_three_ply_total_limit = 256;
+        }
         if (mode == "partialboth")
         {
             config.short_search.defense_children = true;
@@ -435,7 +443,7 @@ int main(int argc, char* argv[]) {
             const auto outcome = run_engine_search(*pos, experiment, config);
             if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3"
                 || mode == "defense3" || mode == "defense3cap" || mode == "defense3budget" || mode == "defense3small"
-                || mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree")
+                || mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
             {
                 const auto value = outcome.search.record.proof_disproof;
                 std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
@@ -452,10 +460,15 @@ int main(int argc, char* argv[]) {
                               << " three-proven=" << outcome.search.defense_three_ply_proven
                               << " three-capped=" << outcome.search.defense_three_ply_capped
                               << " three-total-capped=" << outcome.search.defense_three_ply_total_capped;
-                if (mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree")
+                if (mode == "partialsearch" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
                     std::cerr << " partial=" << outcome.search.partial_defense_nodes
                               << " widened=" << outcome.search.partial_defense_widened
                               << " empty=" << outcome.search.partial_defense_empty;
+                if (mode == "partial3" || mode == "partial3tree")
+                    std::cerr << " three-calls=" << outcome.search.defense_three_ply_calls
+                              << " three-proven=" << outcome.search.defense_three_ply_proven
+                              << " three-capped=" << outcome.search.defense_three_ply_capped
+                              << " three-total-capped=" << outcome.search.defense_three_ply_total_capped;
                 if (mode == "partialboth")
                     std::cerr << " blocking-attempts=" << outcome.search.blocking_oracle_attempts
                               << " blocking-proven=" << outcome.search.blocking_oracle_proven
@@ -463,7 +476,7 @@ int main(int argc, char* argv[]) {
                               << " grandparent-proven=" << outcome.search.grandparent_oracle_proven;
                 std::cerr << '\n';
             }
-            if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree")
+            if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partial3tree")
                 && outcome.search.status == ExperimentalStatus::Complete
                 && outcome.search.record.proof_disproof.is_checkmate_success())
             {
@@ -481,7 +494,7 @@ int main(int argc, char* argv[]) {
         std::cout << index++ << '\t' << nodes << '\t'
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';
     }
-    if (mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree")
+    if (mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partial3tree")
         std::cerr << "proof-tree mates=" << treeMates << " complete=" << treeComplete
                   << " nodes=" << treeNodes << " max-nodes=" << maxTreeNodes << '\n';
 }
