@@ -190,9 +190,6 @@ namespace {
 // 局面の手数や時間制御に応じて補正し、さらに2で割って自分の残り手番を見積もる。
 const int MoveHorizon = 160;
 
-// 思考時間のrtimeが指定されたときに用いる乱数
-PRNG prng;
-
 } // namespace
 
 

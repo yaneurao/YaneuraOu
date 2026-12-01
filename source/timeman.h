@@ -157,6 +157,9 @@ class TimeManagement {
 #else
     // 📌 以下、やねうら王独自追加。
 
+    // rtime用の乱数はエンジンごとの時間管理で保持する。
+    PRNG prng;
+
     // optionsのそれぞれの値
     TimePoint minimum_thinking_time;
     TimePoint network_delay;

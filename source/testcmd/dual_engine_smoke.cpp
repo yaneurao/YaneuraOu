@@ -19,6 +19,7 @@
 #include "../misc.h"
 #include "../position.h"
 #include "../thread.h"
+#include "../timeman.h"
 #include "../usi.h"
 #include "../usioption.h"
 
@@ -196,6 +197,26 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "PV_Mate_Search_Threads", pvMate ? "1" : "0");
     set_option(fukaura, "PV_Mate_Search_Nodes", "10000");
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
+}
+
+// 一方の時間管理でrtimeの乱数を進めても、もう一方には影響しない。
+bool test_independent_rtime(const OptionsMap& options) {
+    Search::LimitsType limits;
+    limits.rtime = 1000;
+    limits.startTime = now();
+    TimeManagement first;
+    first.init(limits, BLACK, 1, options, 512);
+    TimeManagement second = first;
+    TimeManagement reference = first;
+    for (int i = 0; i < 16; ++i) {
+        first.init(limits, BLACK, 1, options, 512);
+        second.init(limits, BLACK, 1, options, 512);
+        reference.init(limits, BLACK, 1, options, 512);
+        if (second.optimum() != reference.optimum()
+            || second.optimum() < 1000 || second.optimum() >= 1500)
+            return false;
+    }
+    return true;
 }
 
 // Engineの公開メソッドで置換表やスレッドを再設定した場合も、使用前に表を初期化する。
@@ -722,6 +743,11 @@ int main(int argc, char** argv) {
     const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
     set_option(alphaBeta, "NumaPolicy", "system");
     configure_engines(alphaBeta, fukaura, argv[1], model, pvMate);
+
+    if (!test_independent_rtime(alphaBeta.get_options())) {
+        std::cerr << "rtime random state is not independent\n";
+        return 1;
+    }
 
     std::atomic<int> alphaResults{0}, fukauraResults{0}, fukauraStarts{0};
     std::atomic<bool> fukauraStartOrder{true};
