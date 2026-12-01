@@ -587,7 +587,7 @@ void TestCommand(IEngine& engine, std::istream& stream) {
     if (const auto* network = engine.get_network())
       test_accumulator(*network, stream);
     else
-      std::cout << "test_accumulator: this engine has no NNUE/SFNN network" << std::endl;
+      std::cout << "test_accumulator: NNUE/SFNN network unavailable (run isready first)" << std::endl;
   } else if (sub_command == "info") {
     print_info(stream);
   } else {

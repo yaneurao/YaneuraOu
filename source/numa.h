@@ -1893,6 +1893,11 @@ class LazyNumaReplicatedSystemWide: public NumaReplicatedBase {
 
     const T* operator->() const { return &*instances[0]; }
 
+#if !STOCKFISH
+    // 遅延読み込み前には複製元が存在しない。
+    const T* get_if_initialized() const { return instances.empty() ? nullptr : &*instances[0]; }
+#endif // !STOCKFISH
+
     std::vector<std::pair<SystemWideSharedConstantAllocationStatus, std::optional<std::string>>>
     get_status_and_errors() const {
         std::vector<std::pair<SystemWideSharedConstantAllocationStatus, std::optional<std::string>>>

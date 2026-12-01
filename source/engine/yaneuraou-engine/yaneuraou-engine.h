@@ -57,7 +57,7 @@ class YaneuraOuEngine: public Engine {
     const ThreadPool* get_threads() const override { return &threads; }
 #endif // !STOCKFISH
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
-    const Eval::NNUE::Network* get_network() const override { return &*network; }
+    const Eval::NNUE::Network* get_network() const override { return network.get_if_initialized(); }
     // NUMA複製の状態を確認するための参照専用アクセス。
     const Eval::NetworkStorage& get_network_storage() const { return network; }
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

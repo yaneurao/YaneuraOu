@@ -301,6 +301,11 @@ int main(int argc, char** argv) {
     auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);
     auto fukauraUsi = std::make_unique<USIEngine>(fukaura);
 
+    if (alphaBeta.get_network() != nullptr) {
+        std::cerr << "standard engine exposed a network before initialization\n";
+        return 1;
+    }
+
     if (alphaBeta.thread_allocation_information_as_string() != "Using 0 thread") {
         std::cerr << "standard engine reported threads before initialization\n";
         return 1;
@@ -320,6 +325,10 @@ int main(int argc, char** argv) {
     if (reloadEval) {
         originalHash = alphaBeta.get_network()->get_content_hash();
         set_option(alphaBeta, "EvalDir", reloadEval);
+        if (!alphaBeta.get_network() || alphaBeta.get_network()->get_content_hash() != originalHash) {
+            std::cerr << "setting EvalDir unexpectedly replaced the loaded network\n";
+            return 1;
+        }
         if (splitNuma)
             set_option(alphaBeta, "NumaPolicy", splitNuma);
         alphaBeta.isready();
