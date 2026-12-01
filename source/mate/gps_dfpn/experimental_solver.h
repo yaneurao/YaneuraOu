@@ -13,6 +13,7 @@
 #include "defense_iteration.h"
 #include "node_visit.h"
 #include "proof_line.h"
+#include "proof_tree.h"
 
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
@@ -33,7 +34,8 @@ struct ExperimentalResult {
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 class ExperimentalSolver {
    public:
-    ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit) {
+    ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
+                              std::uint64_t proof_tree_node_limit = 0) {
         nodes_ = 0;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
@@ -54,7 +56,15 @@ class ExperimentalSolver {
                           ? ExperimentalStatus::Threshold : result.status;
         ExperimentalResult output{status, result.record, nodes_};
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
-            output.line = reconstruct_proof_line(pos, records, result.record, depth_limit);
+        {
+            if (proof_tree_node_limit)
+            {
+                ProofTreeTraversal traversal;
+                output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit);
+            }
+            else
+                output.line = reconstruct_proof_line(pos, records, result.record, depth_limit);
+        }
         return output;
     }
 

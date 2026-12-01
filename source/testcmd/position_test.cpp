@@ -1178,6 +1178,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(multiMate.line.moves[--appliedLineMoves]);
         tester.test("GPS experimental proof line is legal and ends in mate",
                     validLine && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto longestMate = experimental.search(pos, 10000, 20, 10000);
+        tester.test("GPS proof tree checks all defenses",
+                    longestMate.status == ExperimentalStatus::Complete
+                    && longestMate.line.status == ProofLineStatus::Complete
+                    && longestMate.line.moves.size() >= multiMate.line.moves.size()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        bool longestLegal = longestMate.line.status == ProofLineStatus::Complete;
+        std::size_t longestApplied = 0;
+        for (Move move : longestMate.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == BLACK && !pos.gives_check(move)))
+            {
+                longestLegal = false;
+                break;
+            }
+            pos.do_move(move);
+            ++longestApplied;
+        }
+        longestLegal &= pos.side_to_move() == WHITE && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (longestApplied)
+            pos.undo_move(longestMate.line.moves[--longestApplied]);
+        tester.test("GPS longest proof line is legal and ends in mate",
+                    longestLegal && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto limitedTree = experimental.search(pos, 10000, 20, 1);
+        tester.test("GPS proof tree reports node limit separately",
+                    limitedTree.status == ExperimentalStatus::Complete
+                    && limitedTree.line.status == ProofLineStatus::NodeLimit
+                    && limitedTree.line.moves.empty()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         RecordTable noProofRecords(BLACK);
         const auto limitedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 0);
         const auto missingLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20);

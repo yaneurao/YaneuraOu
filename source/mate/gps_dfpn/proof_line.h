@@ -8,11 +8,12 @@
 #include <vector>
 
 #include "../../movegen.h"
+#include "../../position.h"
 #include "record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit };
+enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit, NodeLimit, Cycle };
 struct ProofLine {
     ProofLineStatus status = ProofLineStatus::NotMate;
     std::vector<Move> moves;
