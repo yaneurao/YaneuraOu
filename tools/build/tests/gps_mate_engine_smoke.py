@@ -73,11 +73,12 @@ def main(engine_path):
         while True:
             line = process.stdout.readline()
             if not line:
-                raise RuntimeError("engine exited before reporting hashfull")
+                raise RuntimeError("engine exited before reporting hashfull and a search path")
             if line.startswith("checkmate "):
-                raise RuntimeError("search completed before reporting hashfull")
+                raise RuntimeError("search completed before reporting hashfull and a search path")
             words = line.split()
-            if "hashfull" in words and int(words[words.index("hashfull") + 1]) > 0:
+            if ("hashfull" in words and int(words[words.index("hashfull") + 1]) > 0
+                    and "pv" in words and words.index("pv") + 1 < len(words)):
                 break
         send("stop")
         stopped = read_until("checkmate ")

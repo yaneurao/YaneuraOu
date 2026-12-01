@@ -36,7 +36,10 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
                                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
-                                             TableMemoryProgress* memory_progress = nullptr) {
+                                             TableMemoryProgress* memory_progress = nullptr,
+                                             PvProgress* pv_progress = nullptr) {
+    if (pv_progress)
+        pv_progress->clear();
     if (memory_progress)
         memory_progress->reset();
     if (progress_nodes)
@@ -59,7 +62,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
     const auto nodes = config.nodes_limit ? config.nodes_limit : std::numeric_limits<std::uint64_t>::max();
     auto search = solver.search(pos, nodes, depth, config.proof_tree_node_limit, stop,
                                 config.path_collection, config.record_collection,
-                                config.table_limits, config.short_search, progress_nodes, memory_progress);
+                                config.table_limits, config.short_search, progress_nodes, memory_progress, pv_progress);
     auto result = make_engine_result(pos, search, stop);
     return {std::move(search), std::move(result)};
 }

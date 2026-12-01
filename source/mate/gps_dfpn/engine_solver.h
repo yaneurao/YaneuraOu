@@ -40,6 +40,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         progress_.store(0, std::memory_order_relaxed);
         memory_progress_.reset();
+        pv_progress_.clear();
         out_of_memory_.store(false, std::memory_order_relaxed);
         pv_.clear();
         if (stop.load(std::memory_order_relaxed))
@@ -73,7 +74,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
         config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
         config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
-        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_);
+        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_, &pv_progress_);
+        pv_progress_.clear();
         if (result.search.status == ExperimentalStatus::TableLimit)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.result.status == EngineResultStatus::NoMate)
@@ -81,11 +83,12 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         if (result.result.status != EngineResultStatus::Mate || result.result.line.empty())
             return Move::none();
         pv_ = std::move(result.result.line);
+        pv_progress_.publish(pv_);
         return pv_.front();
     }
 
     std::vector<Move> get_pv() const override { return pv_; }
-    std::vector<Move> get_current_pv() const override { return {}; }
+    std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
@@ -104,6 +107,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
     TableMemoryProgress memory_progress_;
+    PvProgress pv_progress_;
     std::size_t table_bytes_ = 0;
     int max_game_ply_ = 0;
     std::vector<Move> pv_;

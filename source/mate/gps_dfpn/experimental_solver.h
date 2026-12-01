@@ -18,6 +18,7 @@
 #include "grandparent_oracle.h"
 #include "node_visit.h"
 #include "proof_line.h"
+#include "pv_progress.h"
 #include "proof_tree.h"
 #include "short_mate.h"
 
@@ -105,7 +106,13 @@ class ExperimentalSolver {
                               TableLimits table_limits = {},
                               ShortSearchConfig short_search = {},
                               std::atomic<std::uint64_t>* progress_nodes = nullptr,
-                              TableMemoryProgress* memory_progress = nullptr) {
+                              TableMemoryProgress* memory_progress = nullptr,
+                              PvProgress* pv_progress = nullptr) {
+        pv_progress_ = pv_progress;
+        active_line_.clear();
+        last_pv_nodes_ = 0;
+        if (pv_progress_)
+            pv_progress_->clear();
         if (memory_progress)
             memory_progress->reset();
         progress_nodes_ = progress_nodes;
@@ -186,6 +193,11 @@ class ExperimentalSolver {
         nodes_ += count;
         if (progress_nodes_)
             progress_nodes_->store(nodes_, std::memory_order_relaxed);
+        if (pv_progress_ && nodes_ - last_pv_nodes_ >= pv_progress_->interval())
+        {
+            pv_progress_->publish(active_line_);
+            last_pv_nodes_ = nodes_;
+        }
     }
 
     struct Result { ExperimentalStatus status; Record record; };
@@ -564,12 +576,14 @@ class ExperimentalSolver {
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
+            if (pv_progress_) active_line_.push_back(move);
             pos.do_move(move);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
                                       move, grandparent);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
+            if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_attack_child(pos, node, index, next.record, child_path);
@@ -749,12 +763,14 @@ class ExperimentalSolver {
                 frame.defense = move;
                 frame.depth = depth;
             }
+            if (pv_progress_) active_line_.push_back(move);
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
                                      frame.sfen.empty() ? nullptr : &frame);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
+            if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_defense_child(pos, node, index, next.record, child_path);
@@ -792,6 +808,9 @@ class ExperimentalSolver {
     std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     std::atomic<std::uint64_t>* progress_nodes_ = nullptr;
+    PvProgress* pv_progress_ = nullptr;
+    std::vector<Move> active_line_;
+    std::uint64_t last_pv_nodes_ = 0;
     std::uint64_t nodes_ = 0, limit_ = 0;
     int depth_limit_ = 0;
 };

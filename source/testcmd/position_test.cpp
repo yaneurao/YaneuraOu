@@ -1699,6 +1699,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto interfacePv = engineSolver.get_pv();
         const auto interfaceMateNodes = engineSolver.get_nodes_searched();
         const auto interfaceMatePly = engineSolver.get_mate_ply();
+        const auto interfaceCurrentPv = engineSolver.get_current_pv();
         const auto interfaceLimited = engineSolver.mate_dfpn(pos, 1);
         const auto interfaceLimitedNodes = engineSolver.get_nodes_searched();
         engineSolver.dfpn_stop(true);
@@ -1708,6 +1709,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     engineNoAllocation == Move::none() && engineNoMemory
                     && interfaceMate.is_ok() && !interfacePv.empty() && interfacePv.front() == interfaceMate
                     && interfaceMateNodes > 0 && interfaceMatePly == int(interfacePv.size())
+                    && interfaceCurrentPv == interfacePv
                     && interfaceLimited == Move::none() && interfaceLimitedNodes == 1
                     && interfaceStopped == Move::none() && engineSolver.get_nodes_searched() == 0
                     && engineSolver.get_pv().empty() && engineSolver.get_current_pv().empty()
@@ -1794,6 +1796,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS engine search treats depth limit as unknown",
                     shallowEngine.search.status == ExperimentalStatus::DepthLimit
                     && shallowEngine.result.status == EngineResultStatus::Unknown
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        PvProgress sampledPv(1);
+        const auto sampledSearch = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, {},
+                                                       nullptr, nullptr, &sampledPv);
+        const auto sampledLine = sampledPv.snapshot();
+        const Color sampledAttacker = pos.side_to_move();
+        bool sampledLegal = !sampledLine.empty();
+        std::size_t sampledApplied = 0;
+        for (Move move : sampledLine)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == sampledAttacker && !pos.gives_check(move)))
+            {
+                sampledLegal = false;
+                break;
+            }
+            pos.do_move(move);
+            ++sampledApplied;
+        }
+        while (sampledApplied)
+            pos.undo_move(sampledLine[--sampledApplied]);
+        tester.test("GPS sampled search path is legal and preserves search",
+                    sampledLegal && sampledSearch.status == multiMate.status && sampledSearch.nodes == multiMate.nodes
+                    && sampledSearch.record.proof_disproof == multiMate.record.proof_disproof
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedPaths = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {1, 0});
         tester.test("GPS solver reports path table limit and restores position",
