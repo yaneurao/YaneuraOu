@@ -35,9 +35,9 @@ int main(int argc, char* argv[]) {
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
-                     && mode != "small" && mode != "root3" && mode != "root3tree"))
+                     && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -79,6 +79,12 @@ int main(int argc, char* argv[]) {
     {
         config.short_search.three_ply_root = true;
         config.proof_tree_node_limit = 100000;
+    }
+    else if (mode == "defense3")
+    {
+        config.short_search.defense_children = true;
+        config.short_search.cache_defense_children = true;
+        config.short_search.defense_three_ply = true;
     }
     else if (mode == "tiny" || mode == "small")
     {
@@ -142,7 +148,7 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
-            if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3")
+            if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3" || mode == "defense3")
             {
                 const auto value = outcome.search.record.proof_disproof;
                 std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
@@ -151,8 +157,11 @@ int main(int argc, char* argv[]) {
                 if (mode == "tiny" || mode == "small")
                     std::cerr << " path-collected=" << outcome.search.path_records_collected
                               << " position-collected=" << outcome.search.records_collected;
-                if (mode == "root3")
+                if (mode == "root3" || mode == "defense3")
                     std::cerr << " short-nodes=" << outcome.search.short_search_nodes;
+                if (mode == "defense3")
+                    std::cerr << " cached=" << outcome.search.defense_children_cached
+                              << " three-calls=" << outcome.search.defense_three_ply_calls;
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree") && outcome.search.status == ExperimentalStatus::Complete

@@ -74,6 +74,7 @@ struct ShortSearchConfig {
     bool shorten_proof_tree = false;
     std::uint64_t blocking_oracle_node_limit = 0; // 0は無効。
     std::uint64_t grandparent_oracle_node_limit = 0; // 0は無効。
+    bool defense_three_ply = false; // defense_childrenと併用。深さが足りない場合は1手探索。
 };
 
 struct ExperimentalResult {
@@ -91,6 +92,7 @@ struct ExperimentalResult {
     std::uint64_t proof_tree_nodes = 0; // 探索本体のnodesには含まない。
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
+    std::uint64_t defense_three_ply_calls = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -131,6 +133,7 @@ class ExperimentalSolver {
         short_search_ = short_search;
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
+        defense_three_ply_calls_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -203,6 +206,7 @@ class ExperimentalSolver {
         output.root_iterations = root_iterations;
         output.short_search_nodes = short_search_nodes_;
         output.defense_children_cached = defense_children_cached_;
+        output.defense_three_ply_calls = defense_three_ply_calls_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -687,7 +691,7 @@ class ExperimentalSolver {
                                                               records, paths, depth);
         if (grandparent_result != ExperimentalStatus::Complete)
             return {grandparent_result, node.record};
-        // OSLのCHECKMATE_D2に対応する試験。応手の先で全合法王手の1手詰めを調べる。
+        // OSLのCHECKMATE_D2を参考に、応手の先で短手数の詰みを調べる。
         if (short_search_.defense_children && depth + 2 <= depth_limit_)
         {
             for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -703,9 +707,19 @@ class ExperimentalSolver {
                 add_nodes(1); // 応手を進めた攻方局面。
                 ++short_search_nodes_;
                 pos.do_move(child.move);
-                auto short_result = short_search_.defense_quick_only
-                                  ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
-                                  : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
+                const bool three_ply = short_search_.defense_three_ply && depth_limit_ - depth >= 4;
+                if (three_ply && paths.may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+                {
+                    pos.undo_move(child.move);
+                    continue; // 循環候補は通常のdf-pnで処理する。
+                }
+                if (three_ply)
+                    ++defense_three_ply_calls_;
+                auto short_result = three_ply
+                                  ? find_three_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_}, &paths)
+                                  : short_search_.defense_quick_only
+                                    ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
+                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
                 add_nodes(short_result.nodes);
                 short_search_nodes_ += short_result.nodes;
                 bool stored = true;
@@ -833,6 +847,7 @@ class ExperimentalSolver {
     ShortSearchConfig short_search_;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
+    std::uint64_t defense_three_ply_calls_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
     std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
     PathCollectionConfig collection_;

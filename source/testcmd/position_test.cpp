@@ -2367,6 +2367,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && defenseShortShallow.short_search_nodes == 0
                     && defenseShortShallow.status != ExperimentalStatus::Complete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        ShortSearchConfig defenseThreeConfig;
+        defenseThreeConfig.defense_children = true;
+        defenseThreeConfig.cache_defense_children = true;
+        defenseThreeConfig.defense_three_ply = true;
+        const auto defenseThree = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, defenseThreeConfig);
+        const auto defenseThreeShallow = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, defenseThreeConfig);
+        const auto defenseThreeLimited = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, defenseThreeConfig);
+        tester.test("GPS defense child three-ply search honors proof and limits",
+                    defenseThree.status == ExperimentalStatus::Complete
+                    && defenseThree.record.proof_disproof.is_checkmate_success()
+                    && defenseThree.defense_three_ply_calls > 0
+                    && defenseThree.line.status == ProofLineStatus::Complete
+                    && defenseThreeShallow.defense_three_ply_calls == 0
+                    && defenseThreeShallow.status != ExperimentalStatus::Complete
+                    && defenseThreeLimited.status == ExperimentalStatus::NodeLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
         tester.test("GPS quick defense-child search produces mate proof",
