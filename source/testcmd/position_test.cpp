@@ -2405,6 +2405,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && cappedDefense.nodes <= 5000
                     && cappedGlobal.status == ExperimentalStatus::NodeLimit && cappedGlobal.nodes <= 2
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        auto treeDefenseConfig = defenseThreeConfig;
+        treeDefenseConfig.defense_three_ply_node_limit = 64;
+        const auto treeDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, treeDefenseConfig);
+        const auto cappedTree = experimental.search(pos, 5000, 50, 100000, nullptr, {}, {}, {}, treeDefenseConfig);
+        tester.test("GPS defense three-ply proof supports all-defense traversal",
+                    cappedTree.status == ExperimentalStatus::Complete
+                    && cappedTree.record.proof_disproof.is_checkmate_success()
+                    && cappedTree.defense_three_ply_proven > 0
+                    && cappedTree.line.status == ProofLineStatus::Complete
+                    && cappedTree.proof_tree_nodes > 0 && cappedTree.nodes == treeDefense.nodes
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         pos_init(fallbackSfen);
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
