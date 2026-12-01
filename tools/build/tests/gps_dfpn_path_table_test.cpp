@@ -70,4 +70,23 @@ int main() {
     assert(table.size() == 0 && table.gc_threshold() == 10 && !table.probe(board1, one));
     table.allocate(board1, one, 1, loop);
     assert(table.size() == 1 && table.collect() == 1 && table.size() == 0);
+
+    BoundedArena tooSmall(1);
+    PathTable exhausted(BLACK, nullptr, &tooSmall);
+    assert(!exhausted.try_allocate(board1, one, 1, loop));
+    assert(exhausted.size() == 0 && !exhausted.probe(board1, one));
+    BoundedArena recordArena(1024);
+    PathTable bounded(BLACK, nullptr, &recordArena);
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < 100; ++i)
+    {
+        if (!bounded.try_allocate(HASH_KEY(100 + i), one, 1, loop))
+            break;
+        ++count;
+    }
+    assert(count > 0 && count < 100 && bounded.size() == count);
+    assert(bounded.collect() == count && bounded.size() == 0);
+    assert(bounded.try_allocate(board1, one, 1, loop));
+    bounded.clear();
+    assert(bounded.size() == 0);
 }

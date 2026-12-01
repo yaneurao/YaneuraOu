@@ -19,17 +19,26 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 探索スレッドごとに所有し、共有する場合の同期は呼び出し側が行う。
 class PathTable {
    public:
-    explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr) : attack_(attack), twin_arena_(twin_arena) {
+    explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr) :
+        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena) {
         assert(attack == BLACK || attack == WHITE);
     }
 
-    PathRecord& allocate(const HASH_KEY& board, Hand black, int depth,
-                         LoopToDominance& loop) {
+    PathRecord* try_allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop) {
         auto& list = table_[board];
         const auto before = list.size();
-        auto& record = list.allocate(attack_, black, depth, loop, twin_arena_);
+        auto* record = list.try_allocate(attack_, black, depth, loop, twin_arena_, record_arena_);
         size_ += list.size() - before;
+        // 領域不足で空のリストを作った場合は盤面記録を残さない。
+        if (!record && !list.size())
+            table_.erase(board);
         return record;
+    }
+
+    PathRecord& allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop) {
+        auto* record = try_allocate(board, black, depth, loop);
+        assert(record);
+        return *record;
     }
 
     const PathRecord* probe(const HASH_KEY& board, Hand black) const {
@@ -91,6 +100,7 @@ class PathTable {
    private:
     Color attack_;
     BoundedArena* twin_arena_;
+    BoundedArena* record_arena_;
     std::unordered_map<HASH_KEY, PathList> table_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;

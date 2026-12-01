@@ -63,6 +63,12 @@ int main() {
     table.clear();
     assert(table.twin_count() == 0);
 
+    BoundedArena noRecordMemory(1);
+    PathTable noRecords(BLACK, nullptr, &noRecordMemory);
+    {
+        NodeVisit visit(noRecords, board, gold, 0);
+        assert(visit.status() == NodeVisitStatus::AllocationFailed && noRecords.size() == 0);
+    }
     BoundedArena unavailable(1);
     PathTable noMemory(BLACK, &unavailable);
     {

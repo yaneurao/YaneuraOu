@@ -13,7 +13,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class NodeVisitStatus { Ready, DominanceLoop, AlreadyVisiting };
+enum class NodeVisitStatus { Ready, DominanceLoop, AlreadyVisiting, AllocationFailed };
 
 // 現在の局面の手順記録を探索中として保持する。表のclearは生存中に行わない。
 // 既に同じ局面を訪問中なら二重にロックせず、呼び出し側に循環を返す。
@@ -21,7 +21,12 @@ class NodeVisit {
    public:
     NodeVisit(PathTable& table, const HASH_KEY& board, Hand black, int distance) : table_(table) {
         LoopToDominance loop;
-        record_ = &table.allocate(board, black, distance, loop);
+        record_ = table.try_allocate(board, black, distance, loop);
+        if (!record_)
+        {
+            status_ = NodeVisitStatus::AllocationFailed;
+            return;
+        }
         if (record_->visiting)
         {
             status_ = NodeVisitStatus::AlreadyVisiting;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cstdlib>
 #include <forward_list>
 #include <new>
 #include <utility>
@@ -109,67 +110,93 @@ enum class LoopToDominance { None, BadAttackLoop };
 // 同じ盤面・手番に対応する手駒ごとの記録。駒の総数と攻方が同じ
 // 探索に限って共有する。並列利用時の同期は所有者が行う。
 class PathList {
+    struct Node {
+        Node(Hand hand, BoundedArena* twin_arena, Node* following) :
+            black(hand), record(twin_arena), next(following) {}
+        Hand black;
+        PathRecord record;
+        Node* next;
+    };
    public:
-    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
-                         BoundedArena* arena = nullptr) {
+    PathList() = default;
+    ~PathList() { clear(); }
+    PathList(const PathList&) = delete;
+    PathList& operator=(const PathList&) = delete;
+    PathList(PathList&& other) noexcept : records_(std::exchange(other.records_, nullptr)),
+                                          size_(std::exchange(other.size_, 0)), arena_(other.arena_) {}
+    PathList& operator=(PathList&&) = delete;
+
+    PathRecord* try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
+                             BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr) {
         assert((attack == BLACK || attack == WHITE) && depth >= 0);
+        assert(!records_ || arena_ == record_arena);
         loop = LoopToDominance::None;
-        auto found = records.end();
-        for (auto it = records.begin(); it != records.end(); ++it)
+        Node* found = nullptr;
+        for (Node* it = records_; it; it = it->next)
         {
-            if (it->first == black)
+            if (it->black == black)
             {
-                assert(it->second.distance != PathRecord::MaxDistance);
+                assert(it->record.distance != PathRecord::MaxDistance);
                 found = it;
-                if (loop != LoopToDominance::None || it->second.visiting)
+                if (loop != LoopToDominance::None || it->record.visiting)
                     break;
             }
-            if (!it->second.visiting)
+            if (!it->record.visiting)
                 continue;
-            if (hand_is_equal_or_superior(it->first, black))
+            if (hand_is_equal_or_superior(it->black, black))
             {
                 if (attack == BLACK)
                     loop = LoopToDominance::BadAttackLoop;
             }
-            else if (hand_is_equal_or_superior(black, it->first))
+            else if (hand_is_equal_or_superior(black, it->black))
             {
                 if (attack == WHITE)
                     loop = LoopToDominance::BadAttackLoop;
             }
-            if (loop != LoopToDominance::None && found != records.end())
+            if (loop != LoopToDominance::None && found)
                 break;
         }
-        if (found != records.end())
+        if (found)
         {
-            found->second.distance = std::min(depth, found->second.distance);
-            return found->second;
+            found->record.distance = std::min(depth, found->record.distance);
+            return &found->record;
         }
-        records.emplace_front(black, PathRecord{arena});
+        void* memory = record_arena ? record_arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
+        if (!memory)
+            return nullptr;
+        arena_ = record_arena;
+        records_ = ::new (memory) Node(black, twin_arena, records_);
         ++size_;
-        records.front().second.distance = depth;
-        return records.front().second;
+        records_->record.distance = depth;
+        return &records_->record;
+    }
+
+    // 無制限の呼び出し元向け。上限を指定する場合はtry_allocateを用いる。
+    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
+                         BoundedArena* twin_arena = nullptr) {
+        PathRecord* record = try_allocate(attack, black, depth, loop, twin_arena);
+        assert(record);
+        return *record;
     }
 
     const PathRecord* probe(Hand black) const {
-        for (const auto& entry : records)
-            if (entry.first == black)
-                return &entry.second;
+        for (const Node* entry = records_; entry; entry = entry->next)
+            if (entry->black == black)
+                return &entry->record;
         return nullptr;
     }
 
-    // 既存の探索経路を変更せず、訪問中・優越循環または手順依存の記録を調べる。
-    // 手順符号がない呼び出し元では、同じ手駒の循環記録を保守的に全て扱う。
     bool may_repeat(Color attack, Hand black) const {
         assert(attack == BLACK || attack == WHITE);
-        for (const auto& entry : records)
+        for (const Node* entry = records_; entry; entry = entry->next)
         {
-            if (entry.first == black && (entry.second.visiting || !entry.second.twins.empty()))
+            if (entry->black == black && (entry->record.visiting || !entry->record.twins.empty()))
                 return true;
-            if (!entry.second.visiting)
+            if (!entry->record.visiting)
                 continue;
-            if (attack == BLACK && hand_is_equal_or_superior(entry.first, black))
+            if (attack == BLACK && hand_is_equal_or_superior(entry->black, black))
                 return true;
-            if (attack == WHITE && hand_is_equal_or_superior(black, entry.first))
+            if (attack == WHITE && hand_is_equal_or_superior(black, entry->black))
                 return true;
         }
         return false;
@@ -180,32 +207,47 @@ class PathList {
     // OSLと同じ保持条件。探索中の記録の参照を無効にしない。
     std::size_t collect(std::size_t threshold, std::size_t* removed_twins = nullptr) {
         assert(threshold >= 10);
-        const auto precious = [threshold](const auto& entry) {
-            const auto& r = entry.second;
-            return r.visiting || r.node_count > threshold
-                || (!r.twins.empty() && r.node_count > threshold - 10);
-        };
         const auto before = size_;
-        auto prev = records.before_begin();
-        for (auto it = records.begin(); it != records.end();)
-            if (!precious(*it))
-            {
-                if (removed_twins)
-                    *removed_twins += it->second.twins.size();
-                it = records.erase_after(prev);
-                --size_;
-            }
+        Node** link = &records_;
+        while (*link)
+        {
+            Node* node = *link;
+            const auto& r = node->record;
+            if (r.visiting || r.node_count > threshold
+                || (!r.twins.empty() && r.node_count > threshold - 10))
+                link = &node->next;
             else
             {
-                prev = it;
-                ++it;
+                if (removed_twins)
+                    *removed_twins += r.twins.size();
+                *link = node->next;
+                destroy(node);
+                --size_;
             }
+        }
         return before - size_;
     }
 
    private:
-    std::forward_list<std::pair<Hand, PathRecord>> records;
+    void destroy(Node* node) {
+        node->~Node();
+        if (arena_)
+            arena_->release(node);
+        else
+            std::free(node);
+    }
+    void clear() {
+        while (records_)
+        {
+            Node* node = records_;
+            records_ = node->next;
+            destroy(node);
+        }
+        size_ = 0;
+    }
+    Node* records_ = nullptr;
     std::size_t size_ = 0;
+    BoundedArena* arena_ = nullptr;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

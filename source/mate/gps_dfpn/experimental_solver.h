@@ -45,6 +45,7 @@ struct TableLimits {
     std::size_t path_twins_per_record = 0; // 各手順記録が保持できる循環手順数。
     std::size_t path_twins = 0; // 手順表全体の循環手順数。
     std::size_t path_twin_bytes = 0; // 循環手順用領域。0は通常の確保。
+    std::size_t path_record_bytes = 0; // 手順記録用領域。0は通常の確保。
 };
 
 struct ShortSearchConfig {
@@ -126,7 +127,9 @@ class ExperimentalSolver {
 #endif
         RecordTable records(pos.side_to_move());
         BoundedArena twin_arena(table_limits_.path_twin_bytes);
-        PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr);
+        BoundedArena path_arena(table_limits_.path_record_bytes);
+        PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
+                        table_limits_.path_record_bytes ? &path_arena : nullptr);
         const auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
                                    ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
         const auto status = result.status == ExperimentalStatus::Complete
@@ -408,7 +411,17 @@ class ExperimentalSolver {
             maybe_collect_paths(paths, true);
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
-        NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        std::optional<NodeVisit> visit_holder;
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+        {
+            visit_holder.reset();
+            maybe_collect_paths(paths, true);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+            if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+                return {ExperimentalStatus::TableLimit, empty};
+        }
+        NodeVisit& visit = *visit_holder;
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
@@ -566,7 +579,17 @@ class ExperimentalSolver {
             maybe_collect_paths(paths, true);
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
-        NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        std::optional<NodeVisit> visit_holder;
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+        {
+            visit_holder.reset();
+            maybe_collect_paths(paths, true);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+            if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+                return {ExperimentalStatus::TableLimit, empty};
+        }
+        NodeVisit& visit = *visit_holder;
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
