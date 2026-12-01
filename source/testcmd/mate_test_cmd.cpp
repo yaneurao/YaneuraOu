@@ -243,14 +243,24 @@ namespace {
 		if (test_mode & 16)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-			else mate_hash.clear(engine.get_threads());
+			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
+			else {
+				Generic::ThreadPool fallbackPool;
+				fallbackPool.resize(1);
+				mate_hash.clear(fallbackPool);
+			}
 			bench([&]() { auto m = dfpn4.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn4.get_nodes_searched(); return m; }, "mate_dfpn4 : Node32bitWithHash");
 		}
 
 		if (test_mode & 32)
 		{
 			if (auto* pool = engine.get_generic_threads()) mate_hash.clear(*pool);
-			else mate_hash.clear(engine.get_threads());
+			else if (auto* pool = engine.get_threads()) mate_hash.clear(*pool);
+			else {
+				Generic::ThreadPool fallbackPool;
+				fallbackPool.resize(1);
+				mate_hash.clear(fallbackPool);
+			}
 			bench([&]() { auto m = dfpn5.mate_dfpn(pos, nodes_limit); nodes_searched += dfpn5.get_nodes_searched(); return m; }, "mate_dfpn5 : Node48bitOrderingWithHash");
 		}
 
@@ -447,7 +457,7 @@ namespace {
 				engine.go(limits);
 				engine.wait_for_search_finished();
 			} else {
-				auto& threads = engine.get_threads();
+				auto& threads = *engine.get_threads();
 				threads.start_thinking(options, pos, limits);
 				threads.main_thread()->wait_for_search_finished();
 			}
@@ -457,7 +467,7 @@ namespace {
 			//   この方法で取得できない。
 
 			const auto searched = genericThreads ? genericThreads->nodes_searched()
-			                                     : engine.get_threads().nodes_searched();
+			                                     : engine.get_threads()->nodes_searched();
 			nodes += searched;
 			nodes_main += searched;
 		}

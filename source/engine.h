@@ -277,9 +277,9 @@ public:
 
 	// 📌 Properties
 
-	// 従来のスレッドプール。汎用プールを使うエンジンでは探索に使われない。
-	virtual ThreadPool& get_threads() = 0;
-	virtual const ThreadPool& get_threads() const = 0;
+	// 通常探索または従来方式のプール。使用しないエンジンではnullptr。
+	virtual ThreadPool* get_threads() { return nullptr; }
+	virtual const ThreadPool* get_threads() const { return nullptr; }
 
 	// 汎用プールを使わないエンジンではnullptrを返す。
 	virtual Generic::ThreadPool* get_generic_threads() { return nullptr; }
@@ -418,8 +418,6 @@ class Engine: public IEngine {
 #endif
 
     virtual void              add_options() override;
-    virtual ThreadPool&       get_threads() override { return threads; }
-    virtual const ThreadPool& get_threads() const override { return threads; }
     virtual Position&         get_position() override { return pos; }
 
     virtual void usi() override;
@@ -468,8 +466,10 @@ class Engine: public IEngine {
     // 思考エンジンオプション
     OptionsMap options;
 
+#if STOCKFISH
     // スレッドプール(探索用スレッド)
     ThreadPool threads;
+#endif
 
 	// 置換表
 	// 💡 ここに持たせないとSharedStateに渡せなくてStockfishとの差分が大きくなってしまう。
@@ -624,8 +624,8 @@ class EngineWrapper: public IEngine {
 #endif
 
     virtual void              add_options() override { return engine->add_options(); }
-    virtual ThreadPool&       get_threads() override { return engine->get_threads(); }
-    virtual const ThreadPool& get_threads() const override { return engine->get_threads(); }
+    virtual ThreadPool*       get_threads() override { return engine->get_threads(); }
+    virtual const ThreadPool* get_threads() const override { return std::as_const(*engine).get_threads(); }
     virtual Generic::ThreadPool* get_generic_threads() override { return engine->get_generic_threads(); }
     virtual const Generic::ThreadPool* get_generic_threads() const override { return std::as_const(*engine).get_generic_threads(); }
     virtual Position&         get_position() override { return engine->get_position(); }

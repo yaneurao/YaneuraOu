@@ -151,9 +151,15 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		if (auto* pool = engine.get_generic_threads()) {
 			tt.resize(1024, *pool);
 			tt.clear(*pool);
+		} else if (auto* pool = engine.get_threads()) {
+			tt.resize(1024, *pool);
+			tt.clear(*pool);
 		} else {
-			tt.resize(1024, engine.get_threads());
-			tt.clear(engine.get_threads());
+			// プールを持たない自作エンジンでもTTのテストを実行できる。
+			Generic::ThreadPool fallbackPool;
+			fallbackPool.resize(1);
+			tt.resize(1024, fallbackPool);
+			tt.clear(fallbackPool);
 		}
 
 		auto section2 = unittest.section("probe()");

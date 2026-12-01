@@ -173,17 +173,20 @@ class YaneuraOuEngine: public Engine {
 #endif
 
     YaneuraOuEngine();
-#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     ~YaneuraOuEngine() override { wait_for_search_finished(); }
-#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
-    // 📝 局面・オプション・スレッド・TT・NUMA・network・更新通知は基底Engineが保持する。
+    // 局面・オプション・TT・NUMA・network・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
 #if STOCKFISH
     Position     pos;
 
     OptionsMap options;
     ThreadPool threads;
+#else
+    // 通常探索のプールは、このエンジンが所有する。
+    ThreadPool threads;
+    ThreadPool* get_threads() override { return &threads; }
+    const ThreadPool* get_threads() const override { return &threads; }
 #endif
 
 	// historyの集めたやつ。

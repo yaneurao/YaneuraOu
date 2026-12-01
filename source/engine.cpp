@@ -152,7 +152,6 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
 #else
 Engine::Engine() :
 	numaContext(NumaConfig::from_system(DefaultNumaPolicy)),
-	threads(),
     network(numaContext)
 {
 
@@ -315,7 +314,8 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
     // Force reallocation of threads in case affinities need to change.
     // アフィニティーの変更に備え、スレッドを再生成する。
     resize_threads();
-    threads.ensure_network_replicated();
+    if (auto* pool = get_threads())
+        pool->ensure_network_replicated();
     return true;
 }
 
@@ -325,10 +325,11 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 void Engine::wait_for_search_finished() {
 	// やねうら王では、まだスレッド初期化が終わっていない可能性がある。
 	// スレッドが生成されていないとmain_thread()がないので、この場合、無視する。
-    if (!threads.size())
+    auto* pool = get_threads();
+    if (!pool || !pool->size())
         return;
 
-	threads.main_thread()->wait_for_search_finished();
+	pool->main_thread()->wait_for_search_finished();
 }
 
 // "position"コマンドの下請け。
@@ -400,10 +401,23 @@ void Engine::go(Search::LimitsType& limits) {
 	ASSERT_LV3(limits.perft == 0);
 	verify_network();
 
+#if STOCKFISH
 	threads.start_thinking(options, pos, limits);
+#else
+    auto* pool = get_threads();
+    assert(pool);
+    pool->start_thinking(options, pos, limits);
+#endif
 }
 
+#if STOCKFISH
 void Engine::stop() { threads.stop = true; }
+#else
+void Engine::stop() {
+    if (auto* pool = get_threads())
+        pool->stop = true;
+}
+#endif
 
 void Engine::search_clear() {
 #if STOCKFISH
@@ -650,7 +664,12 @@ int Engine::get_hashfull(int) const { return 0; }
 #endif
 
 std::vector<std::pair<usize, usize>> Engine::get_bound_thread_count_by_numa_node() const {
+#if STOCKFISH
     auto                                 counts = threads.get_bound_thread_count_by_numa_node();
+#else
+    const auto* pool = get_threads();
+    auto counts = pool ? pool->get_bound_thread_count_by_numa_node() : std::vector<usize>{};
+#endif
     const NumaConfig&                    cfg    = numaContext.get_numa_config();
     std::vector<std::pair<usize, usize>> ratios;
     NumaIndex                            n = 0;
@@ -693,7 +712,12 @@ std::string Engine::thread_binding_information_as_string() const {
 std::string Engine::thread_allocation_information_as_string() const {
     std::stringstream ss;
 
+#if STOCKFISH
     usize threadsSize = threads.size();
+#else
+    const auto* pool = get_threads();
+    usize threadsSize = pool ? pool->size() : 0;
+#endif
     ss << "Using " << threadsSize << (threadsSize > 1 ? " threads" : " thread");
 
     auto boundThreadsByNodeStr = thread_binding_information_as_string();

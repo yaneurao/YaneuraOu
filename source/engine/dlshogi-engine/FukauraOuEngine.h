@@ -87,6 +87,10 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     std::string thread_allocation_information_as_string() const override;
     YaneuraOu::Generic::ThreadPool threads;
     std::vector<NumaIndex> boundNodes;
+#else
+    YaneuraOu::ThreadPool threads;
+    YaneuraOu::ThreadPool* get_threads() override { return &threads; }
+    const YaneuraOu::ThreadPool* get_threads() const override { return &threads; }
 #endif // defined(YANEURAOU_GENERIC_DEEP)
 
     // エンジンoptionを生やす。

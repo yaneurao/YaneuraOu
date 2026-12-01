@@ -65,20 +65,31 @@ int main(int argc, char** argv) {
 
     EngineWrapper fukauraWrapper;
     fukauraWrapper.set_engine(fukaura);
+    EngineWrapper alphaWrapper;
+    alphaWrapper.set_engine(alphaBeta);
+    if (alphaWrapper.get_threads() != &alphaBeta.threads
+        || std::as_const(alphaWrapper).get_threads() != &alphaBeta.threads) {
+        std::cerr << "standard engine pool is not exposed correctly\n";
+        return 1;
+    }
     if (alphaBeta.get_generic_threads() != nullptr) {
         std::cerr << "standard engine unexpectedly exposes a generic pool\n";
         return 1;
     }
 #if defined(YANEURAOU_GENERIC_DEEP)
-    if (fukauraWrapper.get_generic_threads() != &fukaura.threads
+    if (fukauraWrapper.get_threads() != nullptr
+        || std::as_const(fukauraWrapper).get_threads() != nullptr
+        || fukauraWrapper.get_generic_threads() != &fukaura.threads
         || fukauraWrapper.get_generic_threads()->num_threads() != 3
         || std::as_const(fukauraWrapper).get_generic_threads() != &fukaura.threads) {
         std::cerr << "generic FukauraOu pool is not exposed correctly\n";
         return 1;
     }
 #else
-    if (fukauraWrapper.get_generic_threads() != nullptr) {
-        std::cerr << "legacy FukauraOu unexpectedly exposes a generic pool\n";
+    if (fukauraWrapper.get_generic_threads() != nullptr
+        || fukauraWrapper.get_threads() != &fukaura.threads
+        || std::as_const(fukauraWrapper).get_threads() != &fukaura.threads) {
+        std::cerr << "legacy FukauraOu pool is not exposed correctly\n";
         return 1;
     }
 #endif // defined(YANEURAOU_GENERIC_DEEP)
@@ -101,11 +112,11 @@ int main(int argc, char** argv) {
         fukaura.go(fukauraLimits);
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        while ((alphaBeta.get_threads().nodes_searched() == 0
+        while ((alphaBeta.get_threads()->nodes_searched() == 0
                 || fukaura.searcher.search_limits.nodes_searched.load() == 0)
                && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        const bool bothSearched = alphaBeta.get_threads().nodes_searched() != 0
+        const bool bothSearched = alphaBeta.get_threads()->nodes_searched() != 0
                                && fukaura.searcher.search_limits.nodes_searched.load() != 0;
 
         if (round == 0) {
@@ -117,7 +128,7 @@ int main(int argc, char** argv) {
         }
         const auto currentNodes = [&]() -> u64 {
             return round == 0 ? fukaura.searcher.search_limits.nodes_searched.load()
-                              : alphaBeta.get_threads().nodes_searched();
+                              : alphaBeta.get_threads()->nodes_searched();
         };
         const auto before = currentNodes();
         const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
