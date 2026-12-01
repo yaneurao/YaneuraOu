@@ -195,7 +195,6 @@ void DlshogiSearcher::SetPvMateSearch(const int threads, /*const int depth,*/ co
 	// スレッド数またはノード数の上限が変わったので作り直す。
 
 	pv_mate_searchers.clear(); // いったんすべて開放
-	pv_mate_searchers.reserve(threads);
 
 	for (int i = 0; i < threads; i++)
 		pv_mate_searchers.emplace_back(nodes, this);

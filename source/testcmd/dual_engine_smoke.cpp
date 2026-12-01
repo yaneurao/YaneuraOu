@@ -29,8 +29,11 @@
 #include <sstream>
 #include <thread>
 #include <type_traits>
+#include <type_traits>
 
 using namespace YaneuraOu;
+
+static_assert(!std::is_move_constructible_v<dlshogi::PvMateSearcher>);
 
 static_assert(std::is_same_v<Search::YaneuraOuEngine, YaneuraOuEngine>,
               "The old engine name must remain compatible.");
@@ -458,8 +461,14 @@ int main(int argc, char** argv) {
             if (splitNuma)
                 set_option(alphaBeta, "NumaPolicy", splitNuma);
             alphaBeta.isready();
-        } else
+        } else {
+            if (pvMate) {
+                // 実行済みのPV詰み探索を破棄し、異なる数で再生成する。
+                set_option(fukaura, "PV_Mate_Search_Threads", "2");
+                set_option(fukaura, "PV_Mate_Search_Nodes", "12000");
+            }
             fukaura.isready();
+        }
         const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (currentNodes() <= beforeReady && std::chrono::steady_clock::now() < readyDeadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));

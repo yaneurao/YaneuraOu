@@ -4,6 +4,7 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -331,7 +332,8 @@ namespace dlshogi {
 		MutexPool node_mutexes;
 
 		// PV lineの詰探索用
-		std::vector<PvMateSearcher> pv_mate_searchers;
+		// 稼働中のスレッドが所有元を参照するため、要素のアドレスを維持する。
+		std::deque<PvMateSearcher> pv_mate_searchers;
 	};
 
 	// 探索の終了条件を満たしたかを調べるスレッド

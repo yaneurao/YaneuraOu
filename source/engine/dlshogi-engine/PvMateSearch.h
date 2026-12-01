@@ -24,11 +24,11 @@ namespace dlshogi {
 		// nodes : 最大探索ノード数
 		PvMateSearcher(const int nodes, DlshogiSearcher* dl_searcher);
 
-		PvMateSearcher(PvMateSearcher&& o) noexcept :
-			th(o.th), dfpn(std::move(o.dfpn)), dl_searcher(o.dl_searcher), nodes_limit(o.nodes_limit),
-			ready_th(o.ready_th), term_th(o.term_th)
-		{} // 未使用
-		// ⇨　エンジンオプションの PV_Mate_Search_Threads を途中で変更しない限りは…。
+		// スレッドがこのオブジェクトを参照するため、移動できない。
+		PvMateSearcher(const PvMateSearcher&) = delete;
+		PvMateSearcher& operator=(const PvMateSearcher&) = delete;
+		PvMateSearcher(PvMateSearcher&&) = delete;
+		PvMateSearcher& operator=(PvMateSearcher&&) = delete;
 
 		// コンストラクタで渡されたnodesを返す。
 		int get_nodes_limit() const { return nodes_limit;  }
