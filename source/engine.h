@@ -408,18 +408,6 @@ class Engine: public IEngine {
     virtual std::string thread_allocation_information_as_string() const override;
     virtual std::string thread_binding_information_as_string() const override;
 
-#if !STOCKFISH
-    // USI拡張コマンド "qsearch_psv" 用のhook。
-    // 標準Engine基底classは未対応扱いとし、標準探索部(YaneuraOuEngine)でoverrideする。
-    virtual bool qsearch_psv(const std::string&,
-                             const std::string&,
-                             usize,
-                             std::string&       message) override {
-        message = "qsearch_psv is not supported by this engine.";
-        return false;
-    }
-#endif
-
     virtual void              add_options() override;
     virtual Position&         get_position() override { return pos; }
 

@@ -53,6 +53,10 @@ def main(engine_path):
     try:
         send("usi")
         read_until("usiok")
+        send("qsearch_psv input.psv output.psv")
+        lines = read_until("info string qsearch_psv failed")
+        if "info string qsearch_psv is not supported by this engine." not in lines:
+            raise RuntimeError(f"missing unsupported qsearch_psv message: {lines}")
         send("setoption name NumaPolicy value none")
         send("setoption name Threads value 2")
         send("isready")
