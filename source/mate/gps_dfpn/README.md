@@ -204,3 +204,12 @@ python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-ref
 ```
 
 前記cshogiテスト由来の100局面では、USIと直接呼び出しの詰み31・不詰37・未確定32、詰手順とノード数が全て一致しました。この比較は接続部分の検証であり、詰み・不詰の証明自体を独立に検証するものではありません。
+
+外部の独立したdf-pnの結果と比較する場合、上記の比較用バイナリの標準出力を結果ファイルに保存し、参照側は各行に `結果 ノード数` を出力します。参照結果は `0=未確定`、`1=詰み`、`2=不詰` です。次のツールは未確定を区別し、双方が確定した結果の食い違いを検出します。探索方法が異なるためノード数は比較しません。
+
+```sh
+build/gps-corpus-reference < POSITIONS.sfen > gps-results.tsv
+python3 tools/build/tests/gps_mate_reference_compare.py POSITIONS.sfen gps-results.tsv reference-results.txt
+```
+
+2026-12-02、cshogiテストから抽出し `cshogi.Board.is_ok()` を通過した942局面で、cshogiのOSL版（深さ50・各反復5000ノード・ハッシュ16 MiB）と、GPSExperimental（深さ50・総数5000ノード・表8 MiB）を比較しました。双方が確定した598局面（詰み42・不詰556）は全て一致し、双方未確定は178局面でした。cshogiのみ確定した166局面は、詰み2・不詰164でした。不詰164のうちこちらの157局面は循環を未確定とし、7局面はノード数上限でした。詰み2局面はいずれもこちらの上限を10万ノードにすると詰みを返しました。cshogi側の反復探索では累計ノード数が5000を超える場合があります。この局面集には通常の詰将棋としての妥当性を確認していない盤面も含み、広範な正しさの証明ではありません。
