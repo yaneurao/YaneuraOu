@@ -50,6 +50,27 @@ def main(onnx_root, compiler):
             subprocess.run([str(binary), str(eval_dir), str(model), *extra],
                            env=env, check=True, timeout=120)
 
+        # A failed load must report the file and stop before signaling readiness.
+        for mode, expected in (("missing", "FileNotFound"), ("truncated", "FileReadError"),
+                               ("invalid-header", "FileMismatch")):
+            broken_dir = root / mode
+            broken_dir.mkdir()
+            if mode == "truncated":
+                with (eval_dir / "nn.bin").open("rb") as source:
+                    (broken_dir / "nn.bin").write_bytes(source.read(32))
+            elif mode == "invalid-header":
+                (broken_dir / "nn.bin").write_bytes(bytes(32))
+            result = subprocess.run([str(binary), str(broken_dir), str(model)], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, timeout=120)
+            if (result.returncode == 0 or "Error! : failed to read" not in result.stdout
+                    or str(broken_dir / "nn.bin") not in result.stdout
+                    or expected not in result.stdout or "readyok" in result.stdout
+                    or "bestmove" in result.stdout):
+                raise RuntimeError(f"{mode} network failure was not reported correctly "
+                                   f"(exit {result.returncode}):\n{result.stdout}")
+            print(f"{mode} network load failure reported correctly", flush=True)
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
