@@ -320,15 +320,9 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 // blocking call to wait for search to finish
 // 探索の完了を待機する。(完了したらリターンする)
 void Engine::wait_for_search_finished() {
-#if defined(YANEURAOU_DIRECT_WORKER)
-	// やねうら王では、まだスレッド初期化が終わっていない可能性がある。
-	// スレッドが生成されていないとmain_thread()がないので、この場合、無視する。
-    auto* pool = get_threads();
-    if (!pool || !pool->size())
-        return;
-
-	pool->main_thread()->wait_for_search_finished();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#if STOCKFISH
+    threads.main_thread()->wait_for_search_finished();
+#endif
 }
 
 // "position"コマンドの下請け。
@@ -407,12 +401,7 @@ void Engine::go(Search::LimitsType& limits) {
 #if STOCKFISH
 void Engine::stop() { threads.stop = true; }
 #else
-void Engine::stop() {
-#if defined(YANEURAOU_DIRECT_WORKER)
-    if (auto* pool = get_threads())
-        pool->stop = true;
-#endif // defined(YANEURAOU_DIRECT_WORKER)
-}
+void Engine::stop() {}
 #endif
 
 void Engine::search_clear() {

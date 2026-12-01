@@ -177,6 +177,15 @@ class YaneuraOuEngine: public Engine {
 
     void go(LimitsType& limits) override;
 
+#if !STOCKFISH
+    void stop() override { threads.stop = true; }
+    void wait_for_search_finished() override {
+        // isready前はスレッドがまだ生成されていないことがある。
+        if (!threads.empty())
+            threads.main_thread()->wait_for_search_finished();
+    }
+#endif // !STOCKFISH
+
     // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
 #if STOCKFISH

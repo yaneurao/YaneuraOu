@@ -354,8 +354,8 @@ class Engine: public IEngine {
     // 探索の開始方法はエンジンごとに実装する。
     virtual void go(Search::LimitsType& limits) override = 0;
 #endif
+    // 将棋版の既定実装は何もしない。自作エンジンは探索の停止・待機をoverrideする。
     virtual void stop() override;
-
     virtual void wait_for_search_finished() override;
     virtual std::optional<PositionSetError> set_position(const std::string&              sfen,
                                                          const std::vector<std::string>& moves) override;
