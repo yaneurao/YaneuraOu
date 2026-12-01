@@ -16,6 +16,7 @@ const createEngine = require(modulePath);
   let phase = 0;
   let workerLines = [];
   let stopSent = false;
+  let ponderhitSent = false;
   engine.addMessageListener(line => {
     if (line.startsWith('UserWorker::start_searching'))
       workerLines.push(line);
@@ -47,6 +48,16 @@ const createEngine = require(modulePath);
     } else if (line.startsWith('bestmove ') && phase === 4) {
       if (workerLines.length !== 3 || workerLines.some(s => s.includes(' b - 1')) || ticks < 10)
         throw new Error('wrong workers, position, or blocked event loop: ' + workerLines.join(' | '));
+      workerLines = [];
+      phase = 5;
+      engine.postMessage('go ponder depth 1');
+      setTimeout(() => {
+        ponderhitSent = true;
+        engine.postMessage('ponderhit');
+      }, 1200);
+    } else if (line.startsWith('bestmove ') && phase === 5) {
+      if (!ponderhitSent || workerLines.length !== 3)
+        throw new Error('ponder search ended early or used wrong workers');
       clearTimeout(timeout);
       clearInterval(ticker);
       engine.terminate();

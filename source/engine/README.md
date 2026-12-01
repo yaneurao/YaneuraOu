@@ -15,6 +15,8 @@
 3. 補助 Worker を使う場合は、メイン Worker が `start_searching()` で補助 Worker を起動し、`wait_for_helpers()` で終了を待ちます。停止可能な探索では各 Worker がプールの `stop` を監視します。
 4. `stop()` は停止を通知し、`wait_for_search_finished()` は探索の終了を待ちます。エンジンのデストラクタでは、Worker が参照するエンジンのメンバーを破棄する前に停止・待機します。
 
+ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に反映し、`set_ponderhit()` で探索中の状態を更新します。制御側と Worker の両方から参照する状態は同期が必要です。ユーザーエンジンの雛形では `std::atomic_bool` を使っています。
+
 `resize()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。プールに保持される Worker はスレッドごとに生成され、`resize()` やプールの破棄時に探索終了後に破棄されます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
 
 エンジンにプールへのアクセスを公開する場合は `get_generic_threads()` を override します。通常探索用の `get_threads()` ともに、使用しないプールの既定値は `nullptr` です。

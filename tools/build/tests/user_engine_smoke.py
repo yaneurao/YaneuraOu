@@ -37,6 +37,19 @@ def main(engine_path):
             if line.startswith(prefix):
                 return lines
 
+    def wait_without_bestmove(seconds):
+        lines = []
+        deadline = time.monotonic() + seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                line = output.get(timeout=remaining)
+            except queue.Empty:
+                break
+            if line is None or line.startswith("bestmove "):
+                raise RuntimeError("search ended before stop or ponderhit")
+            lines.append(line.rstrip())
+        return lines
+
     try:
         send("usi")
         read_until("usiok")
@@ -53,15 +66,7 @@ def main(engine_path):
             send("go infinite")
             lines = []
             if count == 2:
-                deadline = time.monotonic() + 1.2
-                while (remaining := deadline - time.monotonic()) > 0:
-                    try:
-                        line = output.get(timeout=remaining)
-                    except queue.Empty:
-                        break
-                    if line is None or line.startswith("bestmove "):
-                        raise RuntimeError("infinite search ended before stop")
-                    lines.append(line.rstrip())
+                lines = wait_without_bestmove(1.2)
             send("stop")
             lines += read_until("bestmove ")
             workers = [line for line in lines if line.startswith("UserWorker::start_searching")]
@@ -69,6 +74,16 @@ def main(engine_path):
                 raise RuntimeError(f"wrong worker count or position: {workers}")
         send("position startpos")
         send("go depth 1")
+        read_until("bestmove ")
+        send("go ponder depth 1")
+        wait_without_bestmove(1.2)
+        send("ponderhit")
+        read_until("bestmove ")
+        send("go ponder depth 1")
+        send("ponderhit")
+        read_until("bestmove ")
+        send("go ponder depth 1")
+        send("stop")
         read_until("bestmove ")
         send("go infinite")
         send("quit")
@@ -80,7 +95,7 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("USER_ENGINE finite search, infinite stop, resize and active-search quit passed")
+    print("USER_ENGINE finite, infinite, ponderhit, resize and active-search quit passed")
 
 
 if __name__ == "__main__":
