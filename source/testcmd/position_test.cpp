@@ -19,6 +19,7 @@
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
+#include "../mate/gps_dfpn/liberty_pattern.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -695,6 +696,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("k3r4/9/9/9/4g4/4G4/9/9/4K4 b - 1");
         tester.test("GPS frontier estimate for gold capture",
                     attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(3, 2));
+        auto shortRook = liberty_pattern(ROOK, 1, false, 0xff);
+        auto longRookPattern = liberty_pattern(ROOK, 1, true, 0xff);
+        auto shortGold = liberty_pattern(GOLD, 1, false, 0xff);
+        auto longGold = liberty_pattern(GOLD, 1, true, 0xff);
+        auto shortKing = liberty_pattern(KING, 1, false, 0xff);
+        tester.test("GPS liberty patterns distinguish short and long piece effects",
+                    shortRook.has_effect && longRookPattern.has_effect && shortGold.has_effect
+                    && !longGold.has_effect && shortKing.liberty == 0 && !shortKing.has_effect);
+        tester.test("GPS liberty pattern retains minimum one", liberty_pattern(ROOK, 1, false, 0).liberty == 1);
+        // OSLのProofNumberTableの計算結果から独立に生成した全パターンのハッシュ。
+        std::uint64_t libertyHash = 14695981039346656037ull;
+        for (int type = PAWN; type <= DRAGON; ++type)
+            for (int isLong = 0; isLong < 2; ++isLong)
+                for (unsigned dir = 0; dir < 8; ++dir)
+                    for (int mask = 0; mask < 256; ++mask)
+                    {
+                        const auto value = liberty_pattern(PieceType(type), dir, bool(isLong), std::uint8_t(mask));
+                        libertyHash = (libertyHash ^ (value.liberty * 2 + value.has_effect)) * 1099511628211ull;
+                    }
+        tester.test("GPS liberty patterns match OSL for all masks and directions",
+                    libertyHash == 15539989664734491427ull);
 #endif
     }
 
