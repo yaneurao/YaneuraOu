@@ -16,6 +16,7 @@
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
+#include "../mate/gps_dfpn/short_mate.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1186,6 +1187,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && treeRecovered.moves.size() == 1 && treeRecovered.moves[0] == verifiedImmediate
                     && treeLimited.status == ProofLineStatus::NodeLimit
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto shortMate = find_one_ply_mate(pos, 10000);
+        const auto shortLimited = find_one_ply_mate(pos, 0);
+        std::atomic<bool> shortStop{true};
+        const auto shortStopped = find_one_ply_mate(pos, 10000, &shortStop);
+        tester.test("GPS exhaustive one-ply search returns proof pieces",
+                    shortMate.status == ShortMateStatus::Found && shortMate.nodes > 0
+                    && shortMate.record.proof_disproof.is_checkmate_success()
+                    && shortMate.record.pieces_type == RecordBase::PiecesType::Proof
+                    && shortMate.record.best_move.is_ok()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        tester.test("GPS exhaustive one-ply search honors limits and stop",
+                    shortLimited.status == ShortMateStatus::NodeLimit && shortLimited.nodes == 0
+                    && shortStopped.status == ShortMateStatus::Stopped && shortStopped.nodes == 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
                     experimentalMate.status == ExperimentalStatus::Complete
@@ -1313,9 +1328,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     limitedLine.status == ProofLineStatus::PlyLimit && limitedLine.moves.empty()
                     && missingLine.status == ProofLineStatus::MissingProof
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        for (const auto& sfen : {"4k4/9/3LGL3/9/9/9/9/9/9 b G 1",
+                                 "8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
+                                 "5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1"})
+        {
+            pos_init(sfen);
+            const auto original = pos.sfen();
+            const auto key = pos.key();
+            const Color attack = pos.side_to_move();
+            const auto shortResult = find_one_ply_mate(pos, 10000);
+            bool valid = shortResult.status == ShortMateStatus::Found
+                      && shortResult.record.pieces_type == RecordBase::PiecesType::Proof
+                      && hand_is_equal_or_superior(pos.hand_of(attack), shortResult.record.proof_pieces());
+            const Move move = shortResult.record.best_move;
+            valid &= move.is_ok() && pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move);
+            if (valid)
+            {
+                pos.do_move(move);
+                valid &= pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+                pos.undo_move(move);
+            }
+            tester.test(std::string("GPS one-ply proof supports single king and check: ") + sfen,
+                        valid && pos.key() == key && pos.sfen() == original);
+        }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b P 1");
         const auto checksNoMateSfen = pos.sfen();
         const auto checksNoMateKey = pos.key();
+        const auto noShortMateResult = find_one_ply_mate(pos, 10000);
+        tester.test("GPS exhaustive one-ply search does not claim general no-mate",
+                    noShortMateResult.status == ShortMateStatus::NotFound
+                    && !noShortMateResult.record.proof_disproof.is_final()
+                    && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
         const auto checksNoMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver rejects nonmating check",
                     checksNoMate.status == ExperimentalStatus::Complete
