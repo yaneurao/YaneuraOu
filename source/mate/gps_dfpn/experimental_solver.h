@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "attack_iteration.h"
+#include "blocking_oracle.h"
 #include "child_update.h"
 #include "defense_iteration.h"
 #include "node_visit.h"
@@ -47,6 +48,7 @@ struct ShortSearchConfig {
     bool cache_defense_children = false;
     bool defense_quick_only = false;
     bool shorten_proof_tree = false;
+    std::uint64_t blocking_oracle_node_limit = 0; // 0は無効。
 };
 
 struct ExperimentalResult {
@@ -60,6 +62,9 @@ struct ExperimentalResult {
     std::size_t records_collected = 0;
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
+    std::uint64_t blocking_oracle_attempts = 0;
+    std::uint64_t blocking_oracle_proven = 0;
+    std::uint64_t blocking_oracle_nodes = 0;
 };
 
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
@@ -80,6 +85,7 @@ class ExperimentalSolver {
         short_search_ = short_search;
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
+        blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -114,6 +120,9 @@ class ExperimentalSolver {
         output.records_collected = records_collected_;
         output.short_search_nodes = short_search_nodes_;
         output.defense_children_cached = defense_children_cached_;
+        output.blocking_oracle_attempts = blocking_oracle_attempts_;
+        output.blocking_oracle_proven = blocking_oracle_proven_;
+        output.blocking_oracle_nodes = blocking_oracle_nodes_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -197,6 +206,53 @@ class ExperimentalSolver {
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
                                ? 0 : record.node_count);
         return true;
+    }
+
+    // 証明済みの合駒から同じ升の未確定応手を検証する。
+    // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
+    ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
+                                          RecordTable& records, const PathTable& paths, int depth) {
+        const Move source = node.children[source_index].move;
+        if (!short_search_.blocking_oracle_node_limit || !source.is_drop())
+            return ExperimentalStatus::Complete;
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+        {
+            auto& child = node.children[i];
+            if (i == source_index || child.skipped || node.record.solved.test(i)
+                || child.state.record.proof_disproof.is_final() || child.move.to_sq() != source.to_sq())
+                continue;
+            if (stopped())
+                return ExperimentalStatus::Stopped;
+            if (nodes_ >= limit_)
+                return ExperimentalStatus::NodeLimit;
+            const auto allowance = std::min(short_search_.blocking_oracle_node_limit, limit_ - nodes_);
+            ++blocking_oracle_attempts_;
+            auto proof = verify_blocking_oracle(pos, source, child.move, records, allowance,
+                                                depth_limit_ - depth - 1, stop_, {true, &paths});
+            nodes_ += proof.nodes;
+            blocking_oracle_nodes_ += proof.nodes;
+            if (proof.status == OracleVerifyStatus::Stopped)
+                return ExperimentalStatus::Stopped;
+            if (proof.status == OracleVerifyStatus::Proven)
+            {
+                proof.record.node_count = static_cast<std::uint32_t>(
+                  std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
+                                          std::numeric_limits<std::uint32_t>::max()));
+                pos.do_move(child.move);
+                const bool stored = can_store_record(pos, records, proof.record)
+                                 && records.store(pos.board_key(), proof.record);
+                pos.undo_move(child.move);
+                if (!stored)
+                    return ExperimentalStatus::TableLimit;
+                if (update_defense_child(pos, node, i, proof.record, child.state.path)
+                    != ChildUpdateStatus::Continue)
+                    return ExperimentalStatus::Unsupported;
+                ++blocking_oracle_proven_;
+            }
+            if (nodes_ >= limit_)
+                return ExperimentalStatus::NodeLimit;
+        }
+        return ExperimentalStatus::Complete;
     }
 
     Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
@@ -444,6 +500,12 @@ class ExperimentalSolver {
                     if (update_defense_child(pos, node, i, short_result.record, child.state.path)
                         != ChildUpdateStatus::Continue)
                         return {ExperimentalStatus::Unsupported, node.record};
+                    if (short_search_.cache_defense_children)
+                    {
+                        const auto simulation = simulate_blocking(pos, node, i, records, paths, depth);
+                        if (simulation != ExperimentalStatus::Complete)
+                            return {simulation, node.record};
+                    }
                 }
                 if (nodes_ >= limit_)
                     return {ExperimentalStatus::NodeLimit, node.record};
@@ -509,6 +571,12 @@ class ExperimentalSolver {
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
+            if (next.record.proof_disproof.is_checkmate_success())
+            {
+                const auto simulation = simulate_blocking(pos, node, index, records, paths, depth);
+                if (simulation != ExperimentalStatus::Complete)
+                    return {simulation, node.record};
+            }
         }
     }
 
@@ -516,6 +584,7 @@ class ExperimentalSolver {
     ShortSearchConfig short_search_;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
+    std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;

@@ -1802,6 +1802,58 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             valid && pos.key() == key && pos.sfen() == original);
             }
         }
+        pos_init("ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101");
+        const auto blockingSearchSfen = pos.sfen();
+        const auto blockingSearchKey = pos.key();
+        const auto blockingBaseline = experimental.search(pos, 5000, 50);
+        const ShortSearchConfig blockingConfig{false, false, true, true, true, false, 64};
+        const auto blockingSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingConfig);
+        const auto blockingLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, blockingConfig);
+        ShortSearchConfig oneNodeBlocking = blockingConfig;
+        oneNodeBlocking.blocking_oracle_node_limit = 1;
+        const auto boundedBlocking = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, oneNodeBlocking);
+        const auto collectedBlocking = experimental.search(pos, 5000, 50, 0, nullptr,
+                                                            {8, 8}, {8, 8, 10}, {128, 128}, blockingConfig);
+        tester.test("GPS blocking oracle respects per-attempt and table limits",
+                    boundedBlocking.status == ExperimentalStatus::Complete
+                    && boundedBlocking.record.proof_disproof.is_checkmate_success()
+                    && boundedBlocking.blocking_oracle_attempts > 0
+                    && boundedBlocking.blocking_oracle_proven == 0
+                    && boundedBlocking.blocking_oracle_nodes <= boundedBlocking.blocking_oracle_attempts
+                    && collectedBlocking.status == ExperimentalStatus::TableLimit
+                    && collectedBlocking.blocking_oracle_proven > 0
+                    && collectedBlocking.path_records_collected > 0 && collectedBlocking.records_collected > 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
+        bool blockingSearchLine = blockingSearch.status == ExperimentalStatus::Complete
+                               && blockingSearch.line.status == ProofLineStatus::Complete;
+        const Color blockingAttacker = pos.side_to_move();
+        std::size_t blockingApplied = 0;
+        for (Move move : blockingSearch.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == blockingAttacker && !pos.gives_check(move)))
+            {
+                blockingSearchLine = false;
+                break;
+            }
+            pos.do_move(move);
+            ++blockingApplied;
+        }
+        blockingSearchLine &= pos.side_to_move() != blockingAttacker && pos.checkers()
+                           && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (blockingApplied)
+            pos.undo_move(blockingSearch.line.moves[--blockingApplied]);
+        tester.test("GPS search integrates bounded blocking oracle proofs",
+                    blockingBaseline.status == ExperimentalStatus::Complete
+                    && blockingBaseline.record.proof_disproof.is_checkmate_success()
+                    && blockingBaseline.blocking_oracle_attempts == 0
+                    && blockingSearch.status == ExperimentalStatus::Complete
+                    && blockingSearch.record.proof_disproof.is_checkmate_success()
+                    && blockingSearch.blocking_oracle_attempts > 0
+                    && blockingSearch.blocking_oracle_proven > 0
+                    && blockingSearch.blocking_oracle_nodes <= blockingSearch.nodes
+                    && blockingSearchLine && blockingLimited.status == ExperimentalStatus::NodeLimit
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
         pos_init("+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2LP2p 1");
