@@ -6,6 +6,7 @@
 #include "yaneuraou-engine.h"
 #include "search_tuning.h"
 
+#include <memory>
 #include <sstream>
 #include <vector>
 
@@ -344,19 +345,19 @@ void YaneuraOuEngine::trace_eval() const {
         return;
     }
 
-    Position p;
-    p.set(pos.sfen());
+    std::unique_ptr<Position> p = std::make_unique<Position>();
+    p->set(pos.sfen());
 
     verify_network();
 
     // 王手されている局面の静的評価は探索では使わない。
-    if (p.checkers())
+    if (p->checkers())
     {
         sync_cout << "Final evaluation: none (in check)" << sync_endl;
         return;
     }
 
-    const Value value = Eval::evaluate(*network, p);
+    const Value value = Eval::evaluate(*network, *p);
     sync_cout << "Final evaluation: " << USIEngine::to_cp(value)
               << " cp (side to move), " << value << " (internal units)" << sync_endl;
 }
