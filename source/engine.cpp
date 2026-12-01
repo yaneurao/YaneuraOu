@@ -152,6 +152,13 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
 Engine::Engine() :
 	numaContext(NumaConfig::from_system(DefaultNumaPolicy))
 {
+    // USIEngineを介さない組み込みでは、必要な通知だけ登録できるようにする。
+    updateContext.onUpdateNoMoves = [](const Search::InfoShort&) {};
+    updateContext.onUpdateFull = [](const Search::InfoFull&) {};
+    updateContext.onIter = [](const Search::InfoIteration&) {};
+    updateContext.onBestmove = [](std::string_view, std::string_view) {};
+    updateContext.onStart = [] {};
+    updateContext.onUpdateString = [](std::string_view) {};
 
 #if !defined(USE_CLASSIC_EVAL)
 	// 局面は平手の開始局面にしておく。

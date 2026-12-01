@@ -197,6 +197,39 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 }
 
+// USIEngineを作らずに組み込む場合、不要な通知先は登録しなくてよい。
+bool test_direct_engines(const char* evalDir, const std::filesystem::path& model) {
+    YaneuraOuEngine alpha;
+    dlshogi::FukauraOuEngine fukaura;
+    alpha.add_options();
+    fukaura.add_options();
+    configure_engines(alpha, fukaura, evalDir, model, false);
+    alpha.isready();
+    fukaura.isready();
+    if (alpha.set_position(StartSFEN, {}) || fukaura.set_position(StartSFEN, {}))
+        return false;
+
+    Search::LimitsType limits;
+    limits.nodes = 20;
+    limits.startTime = now();
+    alpha.go(limits);
+    alpha.wait_for_search_finished();
+    limits.startTime = now();
+    fukaura.go(limits);
+    fukaura.wait_for_search_finished();
+
+    std::atomic<int> results{0};
+    alpha.set_on_bestmove([&](std::string_view, std::string_view) { ++results; });
+    fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++results; });
+    limits.startTime = now();
+    alpha.go(limits);
+    alpha.wait_for_search_finished();
+    limits.startTime = now();
+    fukaura.go(limits);
+    fukaura.wait_for_search_finished();
+    return results == 2;
+}
+
 bool test_qsearch_psv(YaneuraOuEngine& engine) {
     const auto prefix = std::filesystem::temp_directory_path()
                       / ("yane-qsearch-smoke-" + std::to_string(
@@ -372,6 +405,11 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (!test_direct_engines(argv[1], std::filesystem::absolute(path_from_utf8(argv[2])))) {
+        std::cerr << "direct engine use without USI callbacks failed\n";
+        return 1;
+    }
 
 #if defined(USE_POLICY_BOOK)
     if (!test_policy_book_move_format()) {

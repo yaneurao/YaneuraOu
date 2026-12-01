@@ -95,6 +95,8 @@ ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に
 
 通常の起動では、ビルド対象のエンジンが実装する `make_engine()` でインスタンスを生成し、`USIEngine` のコンストラクタに渡します。Engine は USIEngine より長く生存させ、複数のエンジンにはそれぞれ USIEngine を用意します。独自エンジンではユーザーエンジンの例と同様に `make_engine()` を定義します。
 
+`USIEngine` を介さず `Engine` を直接利用する場合は、`add_options()` と `isready()` で初期化します。探索の通知先は既定では何もせず、必要なものだけ `set_on_bestmove()` などで登録できます。通知先の変更は探索が終了してから行ってください。
+
 従来の `USIEngine usi; usi.set_engine(engine);` は `USIEngine usi(engine);` に変更してください。USIEngine の生成後に接続先の Engine は変更できません。
 
 Linux の `DUAL_ENGINE=1` ビルドでは、固定した SFNN の通常探索と CPU 版ふかうら王を同じプロセスに組み込めます。両方を実際に生成して操作する例は [../testcmd/dual_engine_smoke.cpp](../testcmd/dual_engine_smoke.cpp)、ビルド方法は [../../tools/build/README.md](../../tools/build/README.md#実験用の両エンジン同時ビルド) を参照してください。通常の USI エントリーポイントは一つのエンジンを操作します。
