@@ -2724,6 +2724,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && limited.result.status == EngineResultStatus::Unknown
                         && resolved.result.status == c.result
                         && pos.key() == key && pos.sfen() == original);
+            config.short_search = {};
+            config.root_iteration.initial_nodes = 256;
+            config.nodes_limit = 5000;
+            std::atomic<std::uint64_t> iterationProgress{0};
+            const auto iterativeLimited = run_engine_search(pos, experimental, config, nullptr, &iterationProgress);
+            const auto limitedProgress = iterationProgress.load(std::memory_order_relaxed);
+            config.nodes_limit = 100000;
+            const auto iterativeResolved = run_engine_search(pos, experimental, config, nullptr, &iterationProgress);
+            tester.test(std::string("GPS root iterations honor total node limit: ") + c.sfen,
+                        iterativeLimited.search.root_iterations > 1 && iterativeLimited.search.nodes <= 5000
+                        && limitedProgress == iterativeLimited.search.nodes
+                        && (iterativeLimited.result.status == EngineResultStatus::Unknown
+                            || iterativeLimited.result.status == c.result)
+                        && iterativeResolved.result.status == c.result
+                        && iterativeResolved.search.nodes <= 100000
+                        && iterationProgress.load(std::memory_order_relaxed) == iterativeResolved.search.nodes
+                        && pos.key() == key && pos.sfen() == original);
         }
         pos_init("ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1");
         const auto deepNoMateSfen = pos.sfen();

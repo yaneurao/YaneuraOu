@@ -61,6 +61,10 @@ struct TableMemoryProgress {
     }
 };
 
+struct RootIterationConfig {
+    std::uint64_t initial_nodes = 0; // 0は一回だけ探索する。
+};
+
 struct ShortSearchConfig {
     bool exhaustive_root = false;
     bool three_ply_root = false;
@@ -83,6 +87,7 @@ struct ExperimentalResult {
     std::size_t records_collected = 0;
     std::size_t peak_path_records = 0;
     std::size_t peak_position_records = 0;
+    std::uint64_t root_iterations = 0;
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
     std::uint64_t blocking_oracle_attempts = 0;
@@ -107,7 +112,8 @@ class ExperimentalSolver {
                               ShortSearchConfig short_search = {},
                               std::atomic<std::uint64_t>* progress_nodes = nullptr,
                               TableMemoryProgress* memory_progress = nullptr,
-                              PvProgress* pv_progress = nullptr) {
+                              PvProgress* pv_progress = nullptr,
+                              RootIterationConfig root_iteration = {}) {
         pv_progress_ = pv_progress;
         active_line_.clear();
         last_pv_nodes_ = 0;
@@ -154,8 +160,35 @@ class ExperimentalSolver {
         BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
                         table_limits_.path_record_bytes ? &path_arena : nullptr);
-        const auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
-                                   ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
+        // 表は反復間で保持し、手順依存の循環記録は毎回クリアする。
+        // 各反復の上限とは別に、全反復の合計ノード数をnode_limit以下に抑える。
+        std::uint64_t iteration_limit = root_iteration.initial_nodes
+                                      ? std::min(root_iteration.initial_nodes, node_limit) : node_limit;
+        limit_ = iteration_limit;
+        auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
+                             ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
+        std::uint64_t root_iterations = 1;
+        while (root_iteration.initial_nodes && result.status == ExperimentalStatus::NodeLimit
+               && nodes_ < node_limit && !stopped())
+        {
+            paths.clear();
+            // cshogiの反復幅を参考にするが、累積ノード数は上限を超えない。
+            constexpr std::uint64_t GeometricLimit = 4096;
+            constexpr std::uint64_t ArithmeticStep = 262144;
+            const auto remaining = node_limit - nodes_;
+            if (iteration_limit < GeometricLimit)
+                iteration_limit = std::min(iteration_limit * 4, node_limit);
+            else if (iteration_limit < ArithmeticStep)
+                iteration_limit = std::min(iteration_limit * 2, node_limit);
+            else
+                iteration_limit += std::min(ArithmeticStep, node_limit - iteration_limit);
+            limit_ = nodes_ + std::min(iteration_limit, remaining);
+            result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
+                            ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
+            ++root_iterations;
+        }
+        if (root_iteration.initial_nodes && stopped())
+            result.status = ExperimentalStatus::Stopped;
         const auto status = result.status == ExperimentalStatus::Complete
                          && !result.record.proof_disproof.is_final()
                           ? ExperimentalStatus::Threshold : result.status;
@@ -166,6 +199,7 @@ class ExperimentalSolver {
         output.records_collected = records_collected_;
         output.peak_path_records = peak_path_records_;
         output.peak_position_records = peak_position_records_;
+        output.root_iterations = root_iterations;
         output.short_search_nodes = short_search_nodes_;
         output.defense_children_cached = defense_children_cached_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
