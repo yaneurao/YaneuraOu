@@ -41,10 +41,12 @@ struct AttackNode {
 // 攻方の局面を展開する。探索ループ、記録の保存、訪問ロックは呼び出し側が担う。
 // 局面表と手順表は攻方・駒総数を固定すること。ordered_movesを指定した場合は
 // 固定順で保存された子の印を探索順に変換する。保存時はrecord_for_tableを使う。
+// generated_checksを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
-                                      const std::vector<Move>* ordered_moves = nullptr) {
+                                      const std::vector<Move>* ordered_moves = nullptr,
+                                      const CheckMoves* generated_checks = nullptr) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -58,7 +60,9 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         node.status = AttackNodeStatus::Unsupported;
         return node;
     }
-    auto checks = generate_check_moves(pos, osl_order);
+    auto checks = generated_checks ? *generated_checks : generate_check_moves(pos, osl_order);
+    if (generated_checks && osl_order)
+        order_osl_segments(pos, checks.moves);
     if (ordered_moves)
     {
         node.move_order = RecordMoveOrder::make(checks.moves, *ordered_moves);

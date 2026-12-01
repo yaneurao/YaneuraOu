@@ -44,10 +44,12 @@ struct DefenseNode {
 
 // 受方の合法応手を展開する。partial時はordered_movesを全応手の部分集合とし、
 // 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
+// generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
-                                        const std::vector<Move>* ordered_moves = nullptr, bool partial = false) {
+                                        const std::vector<Move>* ordered_moves = nullptr, bool partial = false,
+                                        const EscapeMoves* generated_escapes = nullptr) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -56,7 +58,9 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.status = DefenseNodeStatus::Final;
         return node;
     }
-    auto escapes = generate_escape_moves(pos, osl_order);
+    auto escapes = generated_escapes ? *generated_escapes : generate_escape_moves(pos, osl_order);
+    if (generated_escapes && osl_order)
+        order_osl_segments(pos, escapes.moves);
     if (!escapes.in_check)
     {
         node.status = DefenseNodeStatus::NotInCheck;

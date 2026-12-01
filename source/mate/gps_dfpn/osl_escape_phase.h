@@ -100,19 +100,23 @@ inline std::optional<std::vector<Move>> osl_escape_generated_order(const Positio
     return result;
 }
 
-// 安い応手は盤上の応手をすべて残し、各合駒升への駒打ちは先頭の一種類だけ残す。
+// 生成済みの合法応手列から、各合駒升への駒打ちは先頭の一種類だけ残す。
+inline void retain_osl_cheap_drops(std::vector<Move>& moves) {
+    std::array<bool, SQ_NB> drop_seen{};
+    moves.erase(std::remove_if(moves.begin(), moves.end(), [&](Move move) {
+        if (!move.is_drop()) return false;
+        if (drop_seen[move.to_sq()]) return true;
+        drop_seen[move.to_sq()] = true;
+        return false;
+    }), moves.end());
+}
+
 inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& pos,
                                                                 const std::vector<Move>& moves) {
     auto result = osl_escape_generated_order(pos, moves);
     if (!result)
         return std::nullopt;
-    std::array<bool, SQ_NB> drop_seen{};
-    result->erase(std::remove_if(result->begin(), result->end(), [&](Move move) {
-        if (!move.is_drop()) return false;
-        if (drop_seen[move.to_sq()]) return true;
-        drop_seen[move.to_sq()] = true;
-        return false;
-    }), result->end());
+    retain_osl_cheap_drops(*result);
     return result;
 }
 
@@ -126,9 +130,11 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         return std::nullopt;
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
-    auto cheap = osl_escape_cheap_order(pos, moves);
-    if (!cheap)
+    auto full = osl_escape_generated_order(pos, moves);
+    if (!full)
         return std::nullopt;
+    auto cheap = *full;
+    retain_osl_cheap_drops(cheap);
     const Square king = pos.square<KING>(pos.side_to_move());
     if (king == SQ_NB)
         return std::nullopt;
@@ -138,8 +144,8 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         const Bitboard non_king = defenders & ~square_bb(king);
         const bool delay = defenders && (non_king || !pos.attackers_to(~pos.side_to_move(), last_to));
         if (delay)
-            cheap->erase(std::remove_if(cheap->begin(), cheap->end(),
-                                        [last_to](Move move) { return move.to_sq() != last_to; }), cheap->end());
+            cheap.erase(std::remove_if(cheap.begin(), cheap.end(),
+                                       [last_to](Move move) { return move.to_sq() != last_to; }), cheap.end());
     }
     const auto number_and_sort = [&](std::vector<Move>& list) {
         for (std::size_t begin = 0; begin < list.size();)
@@ -166,22 +172,19 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         order_osl_segments(pos, list);
         return true;
     };
-    if (!number_and_sort(*cheap))
+    if (!number_and_sort(cheap))
         return std::nullopt;
     if (!full_width)
         return cheap;
-    auto full = osl_escape_generated_order(pos, moves);
-    if (!full)
-        return std::nullopt;
     if (!number_and_sort(*full))
         return std::nullopt;
     for (Move move : *full)
-        if (std::find(cheap->begin(), cheap->end(), move) == cheap->end())
-            cheap->push_back(move);
-    const std::size_t base_size = cheap->size();
+        if (std::find(cheap.begin(), cheap.end(), move) == cheap.end())
+            cheap.push_back(move);
+    const std::size_t base_size = cheap.size();
     for (std::size_t i = 0; i < base_size; ++i)
     {
-        const Move move = (*cheap)[i];
+        const Move move = cheap[i];
         if (move.is_drop() || !move.is_promote())
             continue;
         const Piece piece = pos.piece_on(move.from_sq());
@@ -193,9 +196,9 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
             continue;
         if (std::find(moves.begin(), moves.end(), unpromoted) == moves.end())
             return std::nullopt;
-        cheap->push_back(unpromoted);
+        cheap.push_back(unpromoted);
     }
-    if (cheap->size() != moves.size())
+    if (cheap.size() != moves.size())
         return std::nullopt;
     return cheap;
 }

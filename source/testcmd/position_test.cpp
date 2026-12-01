@@ -1439,6 +1439,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack node collects known no-mate child",
                     attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0
                     && !attackNode.children.empty() && pos.key() == rootKey && pos.sfen() == rootSfen);
+        const auto cachedAttackMoves = generate_check_moves(pos);
+        const auto uncachedSortedAttack = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath, true);
+        const auto cachedSortedAttack = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath, true, nullptr, &cachedAttackMoves);
+        bool sameAttackMoves = uncachedSortedAttack.children.size() == cachedSortedAttack.children.size();
+        for (std::size_t i = 0; sameAttackMoves && i < uncachedSortedAttack.children.size(); ++i)
+            sameAttackMoves = uncachedSortedAttack.children[i].move == cachedSortedAttack.children[i].move
+                           && uncachedSortedAttack.children[i].skipped == cachedSortedAttack.children[i].skipped;
+        tester.test("GPS attack node reuses generated moves with OSL ordering",
+                    sameAttackMoves && uncachedSortedAttack.status == cachedSortedAttack.status
+                    && pos.key() == rootKey && pos.sfen() == rootSfen);
         auto updateAttack = prepare_attack_node(pos, RecordTable(BLACK), gpsPaths, rootPath);
         const auto attackIt = std::find_if(updateAttack.children.begin(), updateAttack.children.end(),
                                            [&](const auto& c) { return c.move == checkingDrop; });
@@ -1599,6 +1609,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense node collects known mate child",
                     defenseNode.status == DefenseNodeStatus::Ready && defenseNode.record.solved != 0
                     && defenseNode.record.need_full_width == 2 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        const auto cachedDefenseMoves = generate_escape_moves(pos);
+        const auto uncachedSortedDefense = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, true);
+        const auto cachedSortedDefense = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, true,
+                                                               nullptr, false, &cachedDefenseMoves);
+        bool sameDefenseMoves = uncachedSortedDefense.children.size() == cachedSortedDefense.children.size();
+        for (std::size_t i = 0; sameDefenseMoves && i < uncachedSortedDefense.children.size(); ++i)
+            sameDefenseMoves = uncachedSortedDefense.children[i].move == cachedSortedDefense.children[i].move
+                            && uncachedSortedDefense.children[i].skipped == cachedSortedDefense.children[i].skipped;
+        tester.test("GPS defense node reuses generated moves with OSL ordering",
+                    sameDefenseMoves && uncachedSortedDefense.status == cachedSortedDefense.status
+                    && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         auto updateDefense = prepare_defense_node(pos, RecordTable(WHITE), defensePaths, rootPath);
         const auto defenseIt = std::find_if(updateDefense.children.begin(), updateDefense.children.end(),
                                             [&](const auto& c) { return c.move == interpose; });

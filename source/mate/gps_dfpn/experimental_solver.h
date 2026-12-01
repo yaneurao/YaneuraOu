@@ -617,17 +617,20 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::NodeLimit, empty};
         }
         std::vector<Move> history_order;
+        std::optional<CheckMoves> generated_checks;
         const std::vector<Move>* ordered_moves = nullptr;
         if (piece_numbers_)
         {
-            history_order = generate_check_moves(pos).moves;
+            generated_checks = generate_check_moves(pos);
+            history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order))
             {
                 order_osl_segments(pos, history_order);
                 ordered_moves = &history_order;
             }
         }
-        auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves);
+        auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
+                                        generated_checks ? &*generated_checks : nullptr);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -745,11 +748,13 @@ class ExperimentalSolver {
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
         std::optional<std::vector<Move>> history_order;
+        std::optional<EscapeMoves> generated_escapes;
         bool partial_defense = false;
         Square record_last_to = SQ_NB;
         if (piece_numbers_)
         {
-            const auto escapes = generate_escape_moves(pos);
+            generated_escapes = generate_escape_moves(pos);
+            const auto& escapes = *generated_escapes;
             if (escapes.in_check)
             {
                 const auto previous = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -769,7 +774,8 @@ class ExperimentalSolver {
             }
         }
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
-                                         history_order ? &*history_order : nullptr, partial_defense);
+                                         history_order ? &*history_order : nullptr, partial_defense,
+                                         generated_escapes ? &*generated_escapes : nullptr);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
