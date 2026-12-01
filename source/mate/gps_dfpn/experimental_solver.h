@@ -14,6 +14,7 @@
 #include "node_visit.h"
 #include "proof_line.h"
 #include "proof_tree.h"
+#include "short_mate.h"
 
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
@@ -39,6 +40,10 @@ struct TableLimits {
     std::size_t position_records = 0;
 };
 
+struct ShortSearchConfig {
+    bool exhaustive_root = false;
+};
+
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
@@ -48,9 +53,10 @@ struct ExperimentalResult {
     std::size_t path_records_collected = 0;
     std::uint64_t record_collections = 0;
     std::size_t records_collected = 0;
+    std::uint64_t short_search_nodes = 0;
 };
 
-// 検証用の単一スレッド探索。固定深さ探索、合流シミュレーション、
+// 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
 // 並列探索等は未接続であり、既存の詰将棋エンジンには使用しない。
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 class ExperimentalSolver {
@@ -60,10 +66,13 @@ class ExperimentalSolver {
                               const std::atomic<bool>* stop = nullptr,
                               PathCollectionConfig collection = {},
                               RecordCollectionConfig record_collection = {},
-                              TableLimits table_limits = {}) {
+                              TableLimits table_limits = {},
+                              ShortSearchConfig short_search = {}) {
         stop_ = stop;
         collection_ = collection;
         table_limits_ = table_limits;
+        short_search_ = short_search;
+        short_search_nodes_ = 0;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -96,6 +105,7 @@ class ExperimentalSolver {
         output.path_records_collected = path_records_collected_;
         output.record_collections = record_collections_;
         output.records_collected = records_collected_;
+        output.short_search_nodes = short_search_nodes_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -233,6 +243,30 @@ class ExperimentalSolver {
             }
         }
 #endif // defined(USE_MATE_1PLY)
+        // GPS将棋のルート固定深さ探索に向けた試験。探索対象は全合法王手。
+        if (depth == 0 && depth < depth_limit_ && nodes_ < limit_ && short_search_.exhaustive_root)
+        {
+            const auto short_result = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+            nodes_ += short_result.nodes;
+            short_search_nodes_ += short_result.nodes;
+            if (short_result.status == ShortMateStatus::Stopped)
+                return {ExperimentalStatus::Stopped, empty};
+            if (short_result.status == ShortMateStatus::NodeLimit)
+                return {ExperimentalStatus::NodeLimit, empty};
+            if (short_result.status == ShortMateStatus::PlyLimit)
+                return {ExperimentalStatus::DepthLimit, empty};
+            if (short_result.status == ShortMateStatus::Unsupported)
+                return {ExperimentalStatus::Unsupported, empty};
+            if (short_result.status == ShortMateStatus::Found)
+            {
+                Record parent = short_result.record;
+                if (!save_record(pos, records, visit, parent, start, true))
+                    return {ExperimentalStatus::TableLimit, parent};
+                return {ExperimentalStatus::Complete, parent};
+            }
+            if (nodes_ >= limit_)
+                return {ExperimentalStatus::NodeLimit, empty};
+        }
         auto node = prepare_attack_node(pos, records, paths, path);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
@@ -405,6 +439,8 @@ class ExperimentalSolver {
     }
 
     TableLimits table_limits_;
+    ShortSearchConfig short_search_;
+    std::uint64_t short_search_nodes_ = 0;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;

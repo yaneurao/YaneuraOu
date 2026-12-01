@@ -1384,6 +1384,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test(std::string("GPS one-ply proof supports single king and check: ") + sfen,
                         valid && pos.key() == key && pos.sfen() == original);
+            const auto integrated = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, {true});
+            const auto exact = experimental.search(pos, shortResult.nodes + 1, 20, 0, nullptr, {}, {}, {}, {true});
+            const auto limited = experimental.search(pos, shortResult.nodes, 20, 0, nullptr, {}, {}, {}, {true});
+            tester.test(std::string("GPS root short search integrates proof and node limits: ") + sfen,
+                        integrated.status == ExperimentalStatus::Complete
+                        && integrated.record.proof_disproof.is_checkmate_success()
+                        && integrated.short_search_nodes == shortResult.nodes
+                        && integrated.line.status == ProofLineStatus::Complete
+                        && exact.status == ExperimentalStatus::Complete && exact.nodes == shortResult.nodes + 1
+                        && limited.status == ExperimentalStatus::NodeLimit
+                        && pos.key() == key && pos.sfen() == original);
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b P 1");
         const auto checksNoMateSfen = pos.sfen();
@@ -1392,6 +1403,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS exhaustive one-ply search does not claim general no-mate",
                     noShortMateResult.status == ShortMateStatus::NotFound
                     && !noShortMateResult.record.proof_disproof.is_final()
+                    && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
+        const auto shortNoMateRoot = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, {true});
+        tester.test("GPS root short search falls back to df-pn when no immediate mate exists",
+                    shortNoMateRoot.status == ExperimentalStatus::Complete
+                    && shortNoMateRoot.record.proof_disproof.is_checkmate_fail()
+                    && shortNoMateRoot.short_search_nodes > 0
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
         const auto checksNoMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver rejects nonmating check",
