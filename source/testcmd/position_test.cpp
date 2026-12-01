@@ -140,6 +140,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("drop", USIEngine::to_move16("P*7f") == make_move_drop16(PAWN, SQ_76));
         for (const char* text : {"7g7", "7g7fx", "7g7fgarbage", "P*7f+", "P*7f++"})
             tester.test(std::string("reject ") + text, USIEngine::to_move16(text) == Move16::none());
+        bool rejectsSameSquare = true;
+        for (char file = '1'; file <= '9'; ++file)
+          for (char rank = 'a'; rank <= 'i'; ++rank) {
+            const std::string square{file, rank};
+            rejectsSameSquare &= USIEngine::to_move16(square + square) == Move16::none();
+            rejectsSameSquare &= USIEngine::to_move16(square + square + "+") == Move16::none();
+        }
+        tester.test("reject same-square moves", rejectsSameSquare);
     }
 
     // to_move() のテスト

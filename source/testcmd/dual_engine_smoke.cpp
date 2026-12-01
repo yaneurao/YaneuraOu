@@ -41,6 +41,33 @@ static_assert(!std::is_copy_constructible_v<USIEngine> && !std::is_move_construc
               "A USIEngine must not be copied or moved.");
 
 namespace {
+#if defined(USE_POLICY_BOOK)
+bool test_policy_book_move_format() {
+    const auto path = std::filesystem::temp_directory_path()
+                    / ("yane-policy-smoke-" + std::to_string(
+                         std::chrono::steady_clock::now().time_since_epoch().count()) + ".db");
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{path};
+    {
+        std::ofstream file(path);
+        file << POLICY_BOOK_HEADER << '\n' << StartSFEN << '\n'
+             << "7g7g 10 7g7g+ 10 7g7fgarbage 10 7g7f 7\n";
+        if (!file)
+            return false;
+    }
+    PolicyBook book;
+    if (book.read_book_db(path.u8string()).is_not_ok())
+        return false;
+    Position pos;
+    pos.set_hirate();
+    const auto* entry = book.probe_policy_book(pos.key());
+    return entry && entry->move_freq[0].move16 == USIEngine::to_move16("7g7f")
+           && entry->move_freq[0].freq == 7 && entry->move_freq[1].move16 == Move16::none();
+}
+#endif // defined(USE_POLICY_BOOK)
+
 #if HASH_KEY_BITS == 64
 // Apery形式は64bit keyを保存する。通常の64bit構成で独立性を検証する。
 bool test_apery_book_instances() {
@@ -286,6 +313,13 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+#if defined(USE_POLICY_BOOK)
+    if (!test_policy_book_move_format()) {
+        std::cerr << "PolicyBook accepted malformed moves\n";
+        return 1;
+    }
+#endif // defined(USE_POLICY_BOOK)
 
 #if HASH_KEY_BITS == 64
     if (!test_apery_book_instances()) {

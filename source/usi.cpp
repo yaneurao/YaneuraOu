@@ -1467,7 +1467,7 @@ Move16 USIEngine::to_move16(const std::string& str)
 		if (!drop)
 		{
 			Square from = usi_to_sq(str[0], str[1]);
-			if (is_ok(from))
+			if (is_ok(from) && from != to)
 				move = promote ? make_move_promote16(from, to) : make_move16(from, to);
 		}
 		else

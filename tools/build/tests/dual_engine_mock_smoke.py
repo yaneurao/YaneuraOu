@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 
-def main(onnx_root, compiler):
+def main(onnx_root, compiler, policy_book=False):
     repo = Path(__file__).resolve().parents[3]
     onnx_root = Path(onnx_root).resolve()
     architecture = "SFNN_halfka2_1024_7_64_k3k3z"
@@ -76,7 +76,8 @@ def main(onnx_root, compiler):
             "make", "-j2", "normal", f"COMPILER={compiler}", "TARGET_CPU=AVX2",
             f"YANEURAOU_EDITION=YANEURAOU_ENGINE_{architecture}",
             "DUAL_ENGINE=1", "DUAL_ENGINE_SMOKE=1", f"OBJDIR={root / 'obj'}",
-            f"TARGET={binary}", f"EXTRA_CPPFLAGS=-I{onnx_root / 'include'}",
+            f"TARGET={binary}", f"EXTRA_CPPFLAGS=-I{onnx_root / 'include'}"
+            + (" -DUSE_POLICY_BOOK" if policy_book else ""),
             f"EXTRA_LDFLAGS=-L{onnx_root / 'lib'}",
         ], cwd=root / "source", check=True)
 
@@ -114,6 +115,6 @@ def main(onnx_root, compiler):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: python dual_engine_mock_smoke.py ONNX_ROOT COMPILER")
-    main(sys.argv[1], sys.argv[2])
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != "--policy-book"):
+        raise SystemExit("usage: python dual_engine_mock_smoke.py ONNX_ROOT COMPILER [--policy-book]")
+    main(sys.argv[1], sys.argv[2], len(sys.argv) == 4)

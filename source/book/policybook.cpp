@@ -115,10 +115,11 @@ Tools::Result PolicyBook::read_book_db(std::string path)
 						continue;
 
 					Move16 move16 = USIEngine::to_move16(movestr);
+					Move move = pos.to_move(move16);
 
-					// 不成の指し手があるなら、それを無視する。
+					// 変換できなかった指し手と、不成の指し手を無視する。
 					// (これを計算に入れてしまうと、Policyの合計が100%にならなくなる)
-					if (!pos.pseudo_legal_s<false>(pos.to_move(move16)))
+					if (!move.is_ok() || !pos.pseudo_legal_s<false>(move))
 						continue;
 
 					mf32r.move_freq32[j].move16 = move16;
