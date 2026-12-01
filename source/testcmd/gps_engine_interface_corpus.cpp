@@ -19,9 +19,9 @@ using namespace YaneuraOu::Mate::GpsDfpn;
 int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
-                     && mode != "grandparent" && mode != "both" && mode != "iterate"))
+                     && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -55,6 +55,8 @@ int main(int argc, char* argv[]) {
     config.record_collection = {config.table_limits.position_record_bytes / 512, 64, 10};
     if (mode == "iterate")
         config.root_iteration.initial_nodes = 256;
+    else if (mode == "tree")
+        config.proof_tree_node_limit = 100000;
     else if (mode != "default")
     {
         config.short_search.defense_children = true;

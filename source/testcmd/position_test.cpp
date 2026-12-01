@@ -1164,6 +1164,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS short proof recovery does not invent mate",
                     noShortLine.status == ProofLineStatus::MissingProof && noShortLine.moves.empty()
                     && pos.key() == noShortKey && pos.sfen() == noShortSfen);
+        // 記録された王手の先に証明されていない応手があれば詰みとしない。
+        pos_init("9/4k4/9/5R3/9/9/9/9/4K4 b - 1");
+        const auto unprovenSfen = pos.sfen();
+        const auto unprovenKey = pos.key();
+        const auto unprovenChecks = generate_check_moves(pos);
+        bool unprovenRejected = !unprovenChecks.moves.empty();
+        if (unprovenRejected)
+        {
+            Record unproven(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            unproven.proof_disproof = ProofDisproof::checkmate();
+            unproven.best_move = unprovenChecks.moves.front();
+            pos.do_move(unproven.best_move);
+            const bool hasEscape = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() > 0;
+            pos.undo_move(unproven.best_move);
+            RecordTable unprovenTable(BLACK);
+            ProofTreeTraversal unprovenTree;
+            const auto unprovenResult = unprovenTree.run(pos, unprovenTable, unproven, 5, 100000);
+            unprovenRejected = hasEscape && unprovenResult.status == ProofLineStatus::MissingProof;
+        }
+        tester.test("GPS proof tree rejects an unproven defense",
+                    unprovenRejected && pos.key() == unprovenKey && pos.sfen() == unprovenSfen);
         // 元局面とは飛車の位置が異なる場合、同じ方向からの合法王手に調整する。
         const Move oracleRook = make_move(SQ_55, SQ_52, B_ROOK);
         const Move oraclePromote = make_move_promote(SQ_55, SQ_52, B_ROOK);
