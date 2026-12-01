@@ -89,6 +89,19 @@ def main(engine_path):
         send("go ponder depth 1")
         send("stop")
         read_until("bestmove ")
+        send("setoption name Stochastic_Ponder value true")
+        send("position startpos moves 7g7f")
+        send("go ponder depth 1")
+        for _ in range(3):
+            lines = read_until("UserWorker::start_searching")
+            if any(line.startswith("bestmove ") for line in lines):
+                raise RuntimeError(f"stochastic ponder ended early: {lines}")
+        send("ponderhit")
+        lines = read_until("UserWorker::start_searching")
+        if any(line.startswith("bestmove ") for line in lines):
+            raise RuntimeError(f"bestmove emitted during stochastic ponder switch: {lines}")
+        send("stop")
+        read_until("bestmove ")
         send("go infinite")
         send("quit")
         read_until("bestmove ")
@@ -99,7 +112,7 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("USER_ENGINE finite, infinite, ponderhit, resize and active-search quit passed")
+    print("USER_ENGINE finite, infinite, ponderhit, stochastic ponder, resize and active-search quit passed")
 
 
 if __name__ == "__main__":

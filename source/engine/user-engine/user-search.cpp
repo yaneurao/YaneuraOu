@@ -24,8 +24,9 @@ namespace YaneuraOu {
 // 汎用Workerを派生させ、探索ごとの局面と処理を実装する。
 class UserWorker final : public Generic::Worker {
    public:
-    UserWorker(Generic::ThreadPool& pool, std::size_t index, std::atomic_bool& pondering) :
-        pool(pool), index(index), pondering(pondering) {}
+    UserWorker(Generic::ThreadPool& pool, std::size_t index, std::atomic_bool& pondering,
+               Search::UpdateContext& updates) :
+        pool(pool), index(index), pondering(pondering), updates(updates) {}
 
     void clear() override { sync_cout << "UserWorker::clear" << sync_endl; }
 
@@ -39,7 +40,8 @@ class UserWorker final : public Generic::Worker {
             while (!pool.stop && (limits.infinite || pondering || remaining-- > 0))
                 Tools::sleep(10);
             pool.wait_for_helpers();
-            sync_cout << "bestmove resign" << sync_endl;
+            // 結果はUSI側の通知先へ渡す。ponderの切り替え時には出力が抑制される。
+            updates.onBestmove("resign", "");
         }
     }
 
@@ -50,6 +52,7 @@ class UserWorker final : public Generic::Worker {
     Generic::ThreadPool& pool;
     std::size_t index;
     std::atomic_bool& pondering;
+    Search::UpdateContext& updates;
 };
 
 class UserEngine : public Engine {
@@ -101,7 +104,7 @@ class UserEngine : public Engine {
         Generic::resize_with_numa(userThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         userThreads.set_workers([&](std::size_t i) {
-            return std::make_unique<UserWorker>(userThreads, i, pondering);
+            return std::make_unique<UserWorker>(userThreads, i, pondering, updateContext);
         });
     }
 
