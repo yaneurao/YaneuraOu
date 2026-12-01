@@ -6,14 +6,14 @@ import subprocess
 import sys
 
 
-def main(path, gps, reference):
+def main(path, gps, reference, escapes=False):
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     if not lines or any("\t" not in line for line in lines):
         raise ValueError("expected SFEN and move trace separated by a tab")
     data = "\n".join(lines) + "\n"
     results = []
     for executable in (gps, reference):
-        result = subprocess.run([executable, "checktrace"], input=data, text=True,
+        result = subprocess.run([executable, "escapetrace" if escapes else "checktrace"], input=data, text=True,
                                 capture_output=True, check=True, timeout=120)
         rows = result.stdout.splitlines()
         if len(rows) != len(lines):
@@ -36,6 +36,10 @@ def main(path, gps, reference):
         for ply, (a, b) in enumerate(zip(actual, expected)):
             if a == "unsupported" or b == "unsupported":
                 counts["unsupported_positions"] += 1
+                if a == "unsupported" and b != "unsupported":
+                    counts["gps_only_unsupported"] += 1
+                elif b == "unsupported" and a != "unsupported":
+                    counts["reference_only_unsupported"] += 1
                 continue
             a_flag, a_moves = a.split(":", 1)
             b_flag, b_moves = b.split(":", 1)
@@ -50,15 +54,17 @@ def main(path, gps, reference):
                 counts["order_conflicts"] += 1
             else:
                 counts["equal"] += 1
-    print(f"traces={len(lines)} equal={counts['equal']} checking_moves={counts['checking_moves']} "
+    label = "escape_moves" if escapes else "checking_moves"
+    print(f"traces={len(lines)} equal={counts['equal']} {label}={counts['checking_moves']} "
           f"multiple_moves={counts['multiple_moves']} unsupported_traces={counts['unsupported_traces']} "
-          f"unsupported_positions={counts['unsupported_positions']} set_conflicts={counts['set_conflicts']} "
+          f"unsupported_positions={counts['unsupported_positions']} gps_only_unsupported={counts['gps_only_unsupported']} "
+          f"reference_only_unsupported={counts['reference_only_unsupported']} set_conflicts={counts['set_conflicts']} "
           f"order_conflicts={counts['order_conflicts']}")
     if counts["set_conflicts"] or counts["order_conflicts"]:
         raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: python gps_osl_check_trace_compare.py TRACES.tsv GPS_REFERENCE CSHOGI_REFERENCE")
-    main(*sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--escapes"):
+        raise SystemExit("usage: python gps_osl_check_trace_compare.py TRACES.tsv GPS_REFERENCE CSHOGI_REFERENCE [--escapes]")
+    main(*sys.argv[1:4], escapes=len(sys.argv) == 5)

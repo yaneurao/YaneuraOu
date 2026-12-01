@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
                                 && std::string(argv[1]) != "checks-numbered"
                                 && std::string(argv[1]) != "numbers"
-                                && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace"
+                                && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace" && std::string(argv[1]) != "escapetrace"
                                 && std::string(argv[1]) != "drop-phases"
                                 && std::string(argv[1]) != "board-phases"
                                 && std::string(argv[1]) != "subphases"
@@ -132,7 +132,7 @@ int main(int argc, char* argv[]) {
                 std::cout << '\n';
                 continue;
             }
-            if (std::string(argv[1]) == "numbertrace" || std::string(argv[1]) == "checktrace")
+            if (std::string(argv[1]) == "numbertrace" || std::string(argv[1]) == "checktrace" || std::string(argv[1]) == "escapetrace")
             {
                 const auto tab = line.find('\t');
                 if (tab == std::string::npos)
@@ -151,6 +151,7 @@ int main(int argc, char* argv[]) {
                 std::istringstream input(line.substr(tab + 1));
                 std::string token;
                 const bool checktrace = std::string(argv[1]) == "checktrace";
+                const bool escapetrace = std::string(argv[1]) == "escapetrace";
                 const auto print_checks = [&]() {
                     bool pawn_mate = false;
                     std::vector<Move> checks;
@@ -160,7 +161,18 @@ int main(int argc, char* argv[]) {
                     for (Move move : checks)
                         std::cout << ' ' << move.toUSI();
                 };
+                const auto print_escapes = [&]() {
+                    if (!pos.inCheck())
+                    {
+                        std::cout << "unsupported";
+                        return;
+                    }
+                    const auto escapes = generate_escape_moves(pos, true, SquareNum, &*numbers);
+                    std::cout << "0:";
+                    for (Move move : escapes) std::cout << ' ' << move.toUSI();
+                };
                 if (checktrace) print_checks();
+                else if (escapetrace) print_escapes();
                 else print_piece_numbers(*numbers);
                 while (input >> token)
                 {
@@ -174,6 +186,7 @@ int main(int argc, char* argv[]) {
                     undos.push_back(undo);
                     std::cout << '|';
                     if (checktrace) print_checks();
+                    else if (escapetrace) print_escapes();
                     else print_piece_numbers(*numbers);
                 }
                 while (!moves.empty())
@@ -183,7 +196,7 @@ int main(int argc, char* argv[]) {
                     moves.pop_back();
                     undos.pop_back();
                     states.pop_back();
-                    if (!checktrace)
+                    if (!checktrace && !escapetrace)
                     {
                         std::cout << '|';
                         print_piece_numbers(*numbers);

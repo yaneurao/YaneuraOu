@@ -58,10 +58,10 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
-                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace"
+                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "escapetrace"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|numbers|numbertrace|checktrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|numbers|numbertrace|checktrace|escapetrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -141,7 +141,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace"
+             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "escapetrace"
              && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn")
     {
         config.short_search.defense_children = true;
@@ -158,7 +158,7 @@ int main(int argc, char* argv[]) {
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
-        if (mode == "numbertrace" || mode == "checktrace")
+        if (mode == "numbertrace" || mode == "checktrace" || mode == "escapetrace")
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -284,7 +284,7 @@ int main(int argc, char* argv[]) {
             ++index;
             continue;
         }
-        if (mode == "numbertrace" || mode == "checktrace")
+        if (mode == "numbertrace" || mode == "checktrace" || mode == "escapetrace")
         {
             auto numbers = OslPieceNumbers::from_position(*pos);
             if (!numbers)
@@ -307,7 +307,14 @@ int main(int argc, char* argv[]) {
                     std::cout << checks.has_pawn_checkmate << ':' << USIEngine::move(checks.moves);
                 }
             };
+            const auto print_escapes = [&]() {
+                const auto escapes = generate_escape_moves(*pos);
+                const auto ordered = escapes.in_check ? osl_escape_dfpn_order(*pos, *numbers, escapes.moves) : std::nullopt;
+                if (!ordered) std::cout << "unsupported";
+                else std::cout << "0:" << USIEngine::move(*ordered);
+            };
             if (mode == "checktrace") print_checks();
+            else if (mode == "escapetrace") print_escapes();
             else print_piece_numbers(*numbers);
             while (input >> token)
             {
@@ -324,6 +331,7 @@ int main(int argc, char* argv[]) {
                 undos.push_back(*undo);
                 std::cout << '|';
                 if (mode == "checktrace") print_checks();
+                else if (mode == "escapetrace") print_escapes();
                 else print_piece_numbers(*numbers);
             }
             while (!moves.empty())

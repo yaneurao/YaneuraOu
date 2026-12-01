@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).with_name("gps_osl_check_trace_compare.py")
 
 @unittest.skipIf(os.name == "nt", "mock executables use POSIX shebangs")
 class CheckTraceCompareTest(unittest.TestCase):
-    def compare(self, actual, reference):
+    def compare(self, actual, reference, escapes=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "trace").write_text("sfen\t7g7f\n", encoding="utf-8")
@@ -22,7 +22,10 @@ class CheckTraceCompareTest(unittest.TestCase):
                 executable.write_text(f"#!{sys.executable}\nprint({row!r})\n", encoding="utf-8")
                 executable.chmod(0o755)
                 binaries.append(str(executable))
-            return subprocess.run([sys.executable, str(SCRIPT), str(root / "trace"), *binaries],
+            command = [sys.executable, str(SCRIPT), str(root / "trace"), *binaries]
+            if escapes:
+                command.append("--escapes")
+            return subprocess.run(command,
                                   text=True, capture_output=True, timeout=10)
 
     def test_matching_and_unsupported(self):
@@ -35,6 +38,16 @@ class CheckTraceCompareTest(unittest.TestCase):
         result = self.compare("0: b a|0:|1", "0: a b|0:|1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("order difference: trace=1 ply=0", result.stdout)
+
+    def test_escape_mode(self):
+        result = self.compare("unsupported|0: a b|1", "unsupported|0: a b|1", escapes=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("equal=1 escape_moves=2", result.stdout)
+
+    def test_one_sided_unsupported_is_reported(self):
+        result = self.compare("unsupported|0: a|1", "0: b|0: a|1", escapes=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gps_only_unsupported=1", result.stdout)
 
     def test_unrestored_trace_fails(self):
         result = self.compare("0:|0:|0", "0:|0:|1")
