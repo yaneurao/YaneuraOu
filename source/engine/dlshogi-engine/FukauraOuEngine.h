@@ -4,6 +4,8 @@
 
 #if defined(YANEURAOU_ENGINE_DEEP)
 
+#include <condition_variable>
+#include <mutex>
 #include <vector>
 
 #include "../../engine.h"
@@ -74,6 +76,15 @@ class FukauraOuEngine: public YaneuraOu::Engine {
 
 	// "Max_GPU","Disabled_GPU"と"UCT_Threads"の設定値から、各GPUのスレッド数の設定を返す。
     std::vector<int> get_thread_settings();
+
+   private:
+    // 探索スレッドがない時もinfinite/ponderの停止と通知完了を待てるようにする。
+    void finish_unavailable_search(bool ponderHit);
+    std::mutex unavailableMutex;
+    std::condition_variable unavailableCv;
+    bool unavailablePending = false;
+    bool unavailableDelivering = false;
+    bool unavailableInfinite = false;
 
 };  // class FukauraOuEngine
 

@@ -480,6 +480,99 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // 通常探索中にふかうら王を無効化・復旧しても、通常探索は継続する。
+    Search::LimitsType independentLimits;
+    independentLimits.infinite = 1;
+    independentLimits.startTime = now();
+    alphaBeta.go(independentLimits);
+    const auto independentDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!alphaBeta.get_threads()->nodes_searched()
+           && std::chrono::steady_clock::now() < independentDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (!alphaBeta.get_threads()->nodes_searched()) {
+        std::cerr << "standard engine did not start before the FukauraOu test\n";
+        return 1;
+    }
+    const auto independentNodes = alphaBeta.get_threads()->nodes_searched();
+
+    // スレッド数0の設定では他のエンジンを終了させず、修正後に再開できる。
+    set_option(fukaura, "UCT_Threads", "0");
+    fukaura.isready();
+    if (fukaura.threads.num_threads() != 0 || alphaBeta.get_threads()->num_threads() != 2) {
+        std::cerr << "zero-thread FukauraOu initialization left incorrect pools\n";
+        return 1;
+    }
+    Search::LimitsType noWorkerLimits;
+    noWorkerLimits.depth = 1;
+    noWorkerLimits.startTime = now();
+    fukaura.go(noWorkerLimits);
+    if (fukauraStarts != 1 || fukauraResults != 1 || !fukauraStartOrder) {
+        std::cerr << "FukauraOu did not report an unavailable search\n";
+        return 1;
+    }
+    noWorkerLimits.infinite = 1;
+    fukaura.go(noWorkerLimits);
+    if (fukauraStarts != 2 || fukauraResults != 1) {
+        std::cerr << "unavailable infinite search ended before stop\n";
+        return 1;
+    }
+    std::atomic_bool waitStarted{false}, waitFinished{false};
+    std::thread noWorkerWaiter([&] {
+        waitStarted = true;
+        fukaura.wait_for_search_finished();
+        waitFinished = true;
+    });
+    while (!waitStarted)
+        std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    const bool waitReturnedEarly = waitFinished;
+    fukaura.stop();
+    noWorkerWaiter.join();
+    if (waitReturnedEarly || !waitFinished || fukauraResults != 2 || !fukauraStartOrder)
+        return 1;
+    noWorkerLimits.infinite = 0;
+    noWorkerLimits.ponderMode = true;
+    fukaura.go(noWorkerLimits);
+    if (fukauraStarts != 3 || fukauraResults != 2) {
+        std::cerr << "unavailable ponder ended before ponderhit\n";
+        return 1;
+    }
+    fukaura.set_ponderhit(false);
+    fukaura.wait_for_search_finished();
+    if (fukauraResults != 3 || !fukauraStartOrder)
+        return 1;
+    noWorkerLimits.infinite = 1;
+    noWorkerLimits.ponderMode = true;
+    fukaura.go(noWorkerLimits);
+    fukaura.set_ponderhit(false);
+    if (fukauraStarts != 4 || fukauraResults != 3) {
+        std::cerr << "unavailable infinite ponder ended before stop\n";
+        return 1;
+    }
+    fukaura.stop();
+    fukaura.wait_for_search_finished();
+    if (fukauraResults != 4 || !fukauraStartOrder)
+        return 1;
+    fukauraStarts = fukauraResults = 0;
+    set_option(fukaura, "UCT_Threads", "2");
+    fukaura.isready();
+    if (fukaura.threads.num_threads() != 3) {
+        std::cerr << "FukauraOu did not recover after restoring its thread count\n";
+        return 1;
+    }
+    const auto independentProgressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (alphaBeta.get_threads()->nodes_searched() <= independentNodes
+           && std::chrono::steady_clock::now() < independentProgressDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool alphaContinued = alphaBeta.get_threads()->nodes_searched() > independentNodes;
+    alphaBeta.stop();
+    alphaBeta.wait_for_search_finished();
+    if (!alphaContinued || alphaResults != 1) {
+        std::cerr << "standard engine did not continue during FukauraOu recovery\n";
+        return 1;
+    }
+    alphaResults = 0;
+
     if (fukaura.set_position(StartSFEN, {"2g2f"})
         || !fukaura.set_position(StartSFEN, {"7g7f", "invalid"})
         || fukaura.game_root_sfen != StartSFEN || fukaura.moves_from_game_root.size() != 1

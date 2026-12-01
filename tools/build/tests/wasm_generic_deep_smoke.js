@@ -22,7 +22,7 @@ const createEngine = require(modulePath);
       phase = 1;
       for (const option of [
         'NumaPolicy value none', 'EvalDir value /', 'DNN_Model value model.onnx',
-        'BookFile value no_book', 'UCT_Threads value 2', 'DNN_Batch_Size value 1',
+        'BookFile value no_book', 'UCT_Threads value 0', 'DNN_Batch_Size value 1',
         'UCT_NodeLimit value 10000', 'PV_Mate_Search_Threads value 0',
         'LeafDfpnNodesLimit value 0',
       ]) engine.postMessage('setoption name ' + option);
@@ -33,11 +33,21 @@ const createEngine = require(modulePath);
       engine.postMessage('go infinite');
       setTimeout(() => engine.postMessage('stop'), 100);
     } else if (line.startsWith('bestmove ') && phase === 2) {
+      if (line !== 'bestmove resign') throw new Error('zero-thread search did not return resign');
       phase = 3;
+      engine.postMessage('setoption name UCT_Threads value 2');
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 3) {
+      phase = 4;
+      engine.postMessage('position startpos');
+      engine.postMessage('go infinite');
+      setTimeout(() => engine.postMessage('stop'), 100);
+    } else if (line.startsWith('bestmove ') && phase === 4) {
+      phase = 5;
       engine.postMessage('position startpos moves 7g7f');
       engine.postMessage('go infinite');
       setTimeout(() => engine.postMessage('stop'), 100);
-    } else if (line.startsWith('bestmove ') && phase === 3) {
+    } else if (line.startsWith('bestmove ') && phase === 5) {
       if (ticks < 2) throw new Error('event loop did not run');
       clearTimeout(timeout);
       clearInterval(ticker);

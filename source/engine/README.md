@@ -48,6 +48,7 @@ USI の `isready` は、Engine の初期化前に実行ファイルのディレ�
 詰将棋エンジンの `test matebench2` も、計測前の局面と手順を戻します。
 
 ふかうら王も `NumaPolicy` の変更を次の `isready()` まで保留し、その時点で NUMA 設定と UCT スレッドの配置を一緒に更新します。それまでは従来の設定とスレッド配置が使われます。
+`UCT_Threads` が 0、または全 GPU が無効で探索スレッドを用意できない場合は、その状態を通知して `readyok` を返します。この間はモデルを読み込まず、`go` は `bestmove resign` を返します。`infinite` では `stop`、ponder では `stop` または `ponderhit` を待ってから返します。設定を修正して `isready` を再送すれば探索を再開できます。
 
 NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次の `isready` でも再利用します。同じディレクトリの `nn.bin` や `progress.bin` を書き換えただけでは再読み込みされないため、別ディレクトリを `EvalDir` に指定してから `isready` を送るか、エンジンを再起動してください。Wasm の `EvalFile` 指定は、同名ファイルの差し替えにも対応するため再読み込みを要求します。
 

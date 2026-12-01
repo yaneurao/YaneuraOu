@@ -30,11 +30,29 @@ FukauraOuEngine::FukauraOuEngine() :
 
 FukauraOuEngine::~FukauraOuEngine() {
     // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。
+    stop();
     threads.shutdown();
+    wait_for_search_finished();
 }
 
 void FukauraOuEngine::go(Search::LimitsType& limits) {
     wait_for_search_finished();
+    if (threads.num_threads() == 0) {
+        sync_cout << "info string FukauraOu has no search threads; check UCT_Threads and Disabled_GPU." << sync_endl;
+        threads.stop = false;
+        searcher.search_limits.ponder = limits.ponderMode;
+        if (updateContext.onStart)
+            updateContext.onStart();
+        {
+            std::lock_guard<std::mutex> lock(unavailableMutex);
+            unavailablePending = true;
+            unavailableInfinite = limits.infinite;
+        }
+        // onStart中にstop/ponderhitが届いた場合も、通知を取りこぼさない。
+        if (threads.stop || (!limits.infinite && !searcher.search_limits.ponder))
+            finish_unavailable_search(false);
+        return;
+    }
     for (std::size_t i = 0; i < threads.num_threads(); ++i) {
         threads.run_on_thread(i, [&, i] {
             auto& worker = static_cast<FukauraOuWorker&>(threads.worker(i));
@@ -46,8 +64,33 @@ void FukauraOuEngine::go(Search::LimitsType& limits) {
     threads.start_thinking();
 }
 
-void FukauraOuEngine::stop() { threads.stop = true; }
-void FukauraOuEngine::wait_for_search_finished() { threads.wait_for_search_finished(); }
+void FukauraOuEngine::finish_unavailable_search(bool ponderHit) {
+    {
+        std::lock_guard<std::mutex> lock(unavailableMutex);
+        if (!unavailablePending || (ponderHit && unavailableInfinite))
+            return;
+        unavailablePending = false;
+        unavailableDelivering = true;
+    }
+    if (updateContext.onBestmove)
+        updateContext.onBestmove("resign", "");
+    {
+        std::lock_guard<std::mutex> lock(unavailableMutex);
+        unavailableDelivering = false;
+    }
+    unavailableCv.notify_all();
+}
+
+void FukauraOuEngine::stop() {
+    threads.stop = true;
+    finish_unavailable_search(false);
+}
+
+void FukauraOuEngine::wait_for_search_finished() {
+    threads.wait_for_search_finished();
+    std::unique_lock<std::mutex> lock(unavailableMutex);
+    unavailableCv.wait(lock, [this] { return !unavailablePending && !unavailableDelivering; });
+}
 
 void FukauraOuEngine::resize_search_threads(std::size_t count) {
     Generic::resize_with_numa(threads, numaContext.get_numa_config(),
@@ -175,6 +218,16 @@ void FukauraOuEngine::init_gpu() {
     // 各GPUのスレッド設定。無効化されているdeviceは0。
     auto thread_settings = get_thread_settings();
 
+    // 無効時はモデルの読み込みや検証を行わず、前回の探索スレッドを破棄する。
+    const size_t totalThreadNum = std::accumulate(thread_settings.begin(), thread_settings.end(), 0);
+    if (totalThreadNum == 0)
+    {
+        sync_cout << "info string Error! : total threads = 0 " << sync_endl;
+        threads.shutdown();
+        boundNodes.clear();
+        return;
+    }
+
     // DNNのbatch sizeの設定。
     int dnn_batch_size = int(options["DNN_Batch_Size"]);
 
@@ -206,12 +259,6 @@ void FukauraOuEngine::init_gpu() {
     }
 
     // UCT探索に加え、終了条件を監視するスレッドを1本用意する。
-    const size_t totalThreadNum = std::accumulate(thread_settings.begin(), thread_settings.end(), 0);
-    if (totalThreadNum == 0)
-    {
-        sync_cout << "info string Error! : total threads = 0 " << sync_endl;
-        return;
-    }
     resize_search_threads(totalThreadNum + 1);
     searcher.InitGPU(model_path.u8string(), model_architecture, thread_settings, dnn_batch_size);
 }
@@ -240,6 +287,13 @@ void FukauraOuEngine::isready() {
 
 	init_gpu();
 
+    if (threads.num_threads() == 0) {
+        searcher.SetPvMateSearch(0, 0);
+        // USIにはreadyokを返す。設定を修正すれば次のisreadyで再初期化できる。
+        Engine::isready();
+        return;
+    }
+
     // -----------------------
     //   探索部の初期化
     // -----------------------
@@ -266,6 +320,8 @@ void FukauraOuEngine::set_ponderhit(bool b) {
     searcher.search_limits.time_manager.ponderhitTime = now();
 
 	searcher.search_limits.ponder           = b;
+    if (!b)
+        finish_unavailable_search(true);
 }
 
 // エンジン名の変更。
