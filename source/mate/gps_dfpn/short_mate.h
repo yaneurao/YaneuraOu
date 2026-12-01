@@ -31,6 +31,7 @@ struct ShortMateResult {
     ShortMateStatus status = ShortMateStatus::NotFound;
     Record record;
     std::uint64_t nodes = 0;
+    int proof_plies = 0; // Found時の証明手数の上限。その他は0。
 };
 
 // 高速な近接王手の検出だけを試す。見つからなくても1手詰めの不在を意味しない。
@@ -89,6 +90,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
     {
         set_checkmate_attack(result.record, attack, child, move, captured);
         result.status = ShortMateStatus::Found;
+        result.proof_plies = 1;
     }
 #else
     (void) node_limit;
@@ -164,6 +166,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         {
             set_checkmate_attack(result.record, attack, child, move, captured);
             result.status = ShortMateStatus::Found;
+            result.proof_plies = 1;
             return result;
         }
     }
@@ -292,6 +295,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         {
             set_checkmate_attack(result.record, attack, defense, check, captured);
             result.status = ShortMateStatus::Found;
+            result.proof_plies = 3;
             return result;
         }
     }

@@ -1559,7 +1559,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> quickStop{true};
         const auto quickStopped = find_one_ply_mate_quick(pos, 10000, &quickStop);
         tester.test("GPS quick one-ply proof is verified and bounded",
-                    quickMate.status == ShortMateStatus::Found && quickMate.nodes == 1
+                    quickMate.status == ShortMateStatus::Found && quickMate.nodes == 1 && quickMate.proof_plies == 1
                     && quickMate.record.proof_disproof.is_checkmate_success()
                     && quickMate.record.pieces_type == RecordBase::PiecesType::Proof
                     && quickLimit.status == ShortMateStatus::NodeLimit && quickLimit.nodes == 0
@@ -1595,7 +1595,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> shortStop{true};
         const auto shortStopped = find_one_ply_mate(pos, 10000, &shortStop);
         tester.test("GPS exhaustive one-ply search returns proof pieces",
-                    shortMate.status == ShortMateStatus::Found && shortMate.nodes > 0
+                    shortMate.status == ShortMateStatus::Found && shortMate.nodes > 0 && shortMate.proof_plies == 1
                     && shortMate.record.proof_disproof.is_checkmate_success()
                     && shortMate.record.pieces_type == RecordBase::PiecesType::Proof
                     && shortMate.record.best_move.is_ok()
@@ -2383,6 +2383,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && defenseThreeShallow.status != ExperimentalStatus::Complete
                     && defenseThreeLimited.status == ExperimentalStatus::NodeLimit
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        pos_init("7K1/9/NB2r4/L8/Bk7/r8/G1L6/9/9 b P 1");
+        const auto threeChildSfen = pos.sfen();
+        const auto threeChildKey = pos.key();
+        const auto threeChild = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, defenseThreeConfig);
+        tester.test("GPS defense child three-ply search proves a non-immediate mate",
+                    threeChild.status == ExperimentalStatus::Complete
+                    && threeChild.record.proof_disproof.is_checkmate_success()
+                    && threeChild.defense_three_ply_proven > 0
+                    && threeChild.line.status == ProofLineStatus::Complete
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        pos_init(fallbackSfen);
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
         tester.test("GPS quick defense-child search produces mate proof",
@@ -2433,7 +2444,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> threeProofStop{true};
         const auto threeProofStopped = find_three_ply_mate(pos, 100000, &threeProofStop);
         tester.test("GPS fixed-depth three-ply search returns bounded proof pieces",
-                    threeProof.status == ShortMateStatus::Found && threeProof.nodes > 0
+                    threeProof.status == ShortMateStatus::Found && threeProof.nodes > 0 && threeProof.proof_plies == 3
                     && threeProof.record.proof_disproof.is_checkmate_success()
                     && threeProof.record.pieces_type == RecordBase::PiecesType::Proof
                     && hand_is_equal_or_superior(pos.hand_of(pos.side_to_move()), threeProof.record.proof_pieces())

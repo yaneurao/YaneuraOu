@@ -93,6 +93,7 @@ struct ExperimentalResult {
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
     std::uint64_t defense_three_ply_calls = 0;
+    std::uint64_t defense_three_ply_proven = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -134,6 +135,7 @@ class ExperimentalSolver {
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
         defense_three_ply_calls_ = 0;
+        defense_three_ply_proven_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -207,6 +209,7 @@ class ExperimentalSolver {
         output.short_search_nodes = short_search_nodes_;
         output.defense_children_cached = defense_children_cached_;
         output.defense_three_ply_calls = defense_three_ply_calls_;
+        output.defense_three_ply_proven = defense_three_ply_proven_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -725,6 +728,8 @@ class ExperimentalSolver {
                 bool stored = true;
                 if (short_result.status == ShortMateStatus::Found)
                 {
+                    if (three_ply && short_result.proof_plies == 3)
+                        ++defense_three_ply_proven_;
                     short_result.record.node_count = static_cast<std::uint32_t>(
                       std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
                     if (short_search_.cache_defense_children)
@@ -848,6 +853,7 @@ class ExperimentalSolver {
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;
+    std::uint64_t defense_three_ply_proven_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
     std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
     PathCollectionConfig collection_;

@@ -161,7 +161,8 @@ int main(int argc, char* argv[]) {
                     std::cerr << " short-nodes=" << outcome.search.short_search_nodes;
                 if (mode == "defense3")
                     std::cerr << " cached=" << outcome.search.defense_children_cached
-                              << " three-calls=" << outcome.search.defense_three_ply_calls;
+                              << " three-calls=" << outcome.search.defense_three_ply_calls
+                              << " three-proven=" << outcome.search.defense_three_ply_proven;
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree") && outcome.search.status == ExperimentalStatus::Complete
