@@ -28,7 +28,8 @@ struct RecordBase {
     std::uint32_t working_threads = 0;
     Square last_to = SQ_NB;
     PiecesType pieces_type = PiecesType::Unset;
-    bool need_full_width = false;
+    // 0: 一部の応手、1: 全応手へ展開、2: 合駒の検証済み。
+    std::uint8_t need_full_width = 0;
     bool false_branch = false;
     bool dag_terminal = false;
 };
@@ -47,7 +48,8 @@ struct Record : RecordBase {
         dag_moves = 0;
         last_to = SQ_NB;
         last_move = Move::none();
-        need_full_width = false_branch = dag_terminal = false;
+        need_full_width = 0;
+        false_branch = dag_terminal = false;
     }
 
     void set_proof_pieces(Hand hand) { set_pieces(hand, PiecesType::Proof); }

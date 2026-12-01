@@ -87,7 +87,8 @@ int main() {
     source.node_count = 99;
     source.last_move = gold;
     source.last_to = SQ_52;
-    source.need_full_width = source.false_branch = source.dag_terminal = true;
+    source.need_full_width = 2;
+    source.false_branch = source.dag_terminal = true;
     Record target(HAND_ZERO, pieces);
     target.set_from(source);
     assert(target.stands[WHITE] == pieces && target.stands[BLACK] == HAND_ZERO);

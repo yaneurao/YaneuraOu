@@ -908,10 +908,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child probe preserves mate and path",
                     knownDefense.record.proof_disproof == ProofDisproof::checkmate()
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        Record defenseRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        defenseRoot.need_full_width = 2;
+        defenseRecords.store(pos.board_key(), defenseRoot);
         const auto defenseNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node collects known mate child",
                     defenseNode.status == DefenseNodeStatus::Ready && defenseNode.record.solved != 0
-                    && defenseNode.record.need_full_width && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+                    && defenseNode.record.need_full_width == 2 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         pos.do_move(interpose);
         Record escapeDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         escapeDefense.proof_disproof = ProofDisproof::no_checkmate();

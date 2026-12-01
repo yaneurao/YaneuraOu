@@ -47,7 +47,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.status = DefenseNodeStatus::NotInCheck;
         return node;
     }
-    node.record.need_full_width = true;
+    if (node.record.need_full_width == 0)
+        node.record.need_full_width = 1;
     if (escapes.moves.empty())
     {
         node.status = set_defense_leaf(pos, escapes, node.record) ? DefenseNodeStatus::Final

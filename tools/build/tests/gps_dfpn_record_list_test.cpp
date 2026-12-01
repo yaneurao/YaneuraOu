@@ -11,6 +11,12 @@ int main() {
     Hand two = one;
     add_hand(two, GOLD);
 
+    RecordList widthList;
+    Record fullWidth(one, one);
+    fullWidth.need_full_width = 2;
+    assert(widthList.store(fullWidth));
+    assert(widthList.probe(BLACK, one, one).need_full_width == 2);
+
     RecordList empty;
     auto unknown = empty.probe(BLACK, one, one);
     assert(unknown.proof_disproof == ProofDisproof::unknown() && unknown.node_count == 0);
