@@ -10,6 +10,12 @@ on:
       - "**"
 
 jobs:
+  check-stockfish-conditionals:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v3
+      - run: python3 tools/build/tests/test_stockfish_conditionals.py
+
   build-ubuntu:
     # ubuntu-latest = ubuntu-22.04
     # https://docs.github.com/ja/actions/using-github-hosted-runners/about-github-hosted-runners
