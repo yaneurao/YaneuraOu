@@ -304,7 +304,7 @@ public:
     virtual void usi() = 0;
 
 #if !STOCKFISH
-    // 探索終了後に呼ぶ。engine_options.txtとEvalDirのeval_options.txtを順に反映する。
+    // 制御側から呼ぶ。探索終了を待ち、engine_options.txtとEvalDirのeval_options.txtを順に反映する。
     // USIを介さず直接isready()する場合は、必要に応じて先に呼び出す。
     void read_option_files();
 #endif // !STOCKFISH

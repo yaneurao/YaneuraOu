@@ -168,6 +168,8 @@ Engine::Engine() :
 }
 
 void IEngine::read_option_files() {
+    // optionの変更やon_changeが探索中のWorkerに影響しないよう、先に待つ。
+    wait_for_search_finished();
     auto& options = get_options();
     options.read_engine_options("engine_options.txt");
 
