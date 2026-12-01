@@ -791,6 +791,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto withoutShadow = liberty_proof_estimate(pos, goldAdvance, 0, false);
         tester.test("GPS liberty estimate uses additional effect",
                     withShadow && withoutShadow && *withShadow == 1 && *withoutShadow == 2);
+        // cshogiのGPS将棋移植版で同じSFEN・指し手を用いて取得した値。
+        struct EstimateCase {
+            const char* sfen; const char* usi; int mask, liberty, proof, disproof, cost;
+        };
+        const EstimateCase estimateCases[] = {
+            {"9/9/9/9/4k4/9/9/9/K8 b RNL 1", "R*5g", 255, 7, 7, 2, 0},
+            {"9/9/9/9/4k4/9/9/9/K8 b RNL 1", "R*5f", 255, 5, 6, 1, 3},
+            {"9/9/9/9/4k4/9/9/9/K8 b RNL 1", "N*4g", 255, 8, 8, 2, 0},
+            {"9/9/9/9/4k4/9/9/4R4/K8 b R 1", "R*5f", 189, 4, 4, 2, 0},
+            {"9/9/9/9/4k4/9/4G4/9/K3R4 b - 1", "5g5f", 248, 3, 4, 1, 4},
+            {"4k4/9/9/4p4/9/9/9/9/4K4 b G 1", "G*5e", 7, 2, 3, 1, 4},
+            {"4k4/9/9/4p4/9/9/4R4/9/4K4 b G 1", "G*5e", 7, 2, 2, 2, 0},
+            {"4k4/9/9/4ps3/9/9/4R4/9/4K4 b G 1", "G*5e", 7, 2, 4, 1, 2},
+            {"k3r4/9/9/9/4p4/4G4/9/9/4K4 b - 1", "5f5e", 1, 1, 2, 1, 0},
+            {"k3r4/9/9/9/4g4/4G4/9/9/4K4 b - 1", "5f5e", 1, 1, 1, 2, 0},
+            {"4K4/9/9/9/9/9/9/9/4k4 w r 1", "R*5g", 224, 3, 3, 2, 0},
+            {"4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1", "5c4b", 0, 1, 1, 2, 0},
+        };
+        for (const auto& c : estimateCases)
+        {
+            pos_init(c.sfen);
+            const Move move = USIEngine::to_move(pos, c.usi);
+            const auto mask = king_liberty_mask(pos, pos.side_to_move(), true);
+            const auto liberty = move.is_ok() ? liberty_proof_estimate(pos, move, mask) : std::nullopt;
+            bool matches = mask == c.mask && liberty && *liberty == std::uint32_t(c.liberty);
+            if (liberty)
+            {
+                const auto estimate = attack_frontier_estimate(pos, move, *liberty);
+                matches &= estimate.proof() == std::uint32_t(c.proof)
+                        && estimate.disproof() == std::uint32_t(c.disproof)
+                        && attack_proof_cost(pos, move) == std::uint32_t(c.cost);
+            }
+            tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
+        }
 #endif
     }
 
