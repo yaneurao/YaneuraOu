@@ -30,6 +30,8 @@ Stockfish では `Engine` が局面・オプションと通常探索のリソー
 
 動作する雛形は [user-engine/user-search.cpp](user-engine/user-search.cpp) にあります。`Engine` を継承する場合、少なくとも `resize_threads()` と `go()` の実装が必要です。探索を非同期で行う場合は、`stop()` と `wait_for_search_finished()` も実装します。共通 `Engine` の既定実装はどちらも何もしません。
 
+自作エンジンで評価関数の型や定数を直接使う場合は `evaluate.h`、通常探索の履歴テーブルを使う場合は `history.h` を明示的に include してください。共通の `search.h` は、通常探索を含まないビルドではこれらを間接的に include しません。
+
 汎用プールを使う場合の流れは次のとおりです。
 
 1. エンジン自身が `Generic::ThreadPool` をメンバーに持ち、`resize_threads()` でスレッドを確保して `set_workers()` に Worker の生成関数を渡します。NUMA 配置を利用する場合は `extra/generic_numa.h` の `resize_with_numa()` を使えます。

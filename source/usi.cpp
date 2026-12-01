@@ -26,6 +26,7 @@
 #include "usioption.h"
 
 #if !STOCKFISH
+#include "evaluate.h"
 #include "extra/system_io.h"
 #include "extra/tools.h"
 #include "testcmd/unit_test.h"

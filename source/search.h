@@ -16,12 +16,18 @@
 #include "config.h"
 
 #if !STOCKFISH
+#if defined(YANEURAOU_ENGINE)
 #include "evaluate.h"
+#endif // defined(YANEURAOU_ENGINE)
 #endif
+#if defined(YANEURAOU_ENGINE)
 #include "history.h"
+#endif // defined(YANEURAOU_ENGINE)
 #include "misc.h"
+#if defined(YANEURAOU_ENGINE)
 #include "nnue/nnue_accumulator.h"
 #include "numa.h"
+#endif // defined(YANEURAOU_ENGINE)
 #include "position.h"
 #include "score.h"
 #if STOCKFISH
@@ -61,8 +67,8 @@ class Network;
 namespace Search {
 
 #if !STOCKFISH
-class SearchManager;
 #if defined(YANEURAOU_ENGINE)
+class SearchManager;
 // 🌈 やねうら王 探索部の設定
 //     エンジンオプションで設定した設定値
 struct SearchOptions
@@ -108,8 +114,6 @@ struct SearchOptions
     TimePoint lastPvInfoTime;
     TimePoint computed_pv_interval;
 };
-#else
-struct SearchOptions;
 #endif // defined(YANEURAOU_ENGINE)
 struct UpdateContext;
 #endif // !STOCKFISH
@@ -430,6 +434,7 @@ struct LimitsType {
 // UCI側が保持するオプション、スレッドプール、置換表などを
 // Search::Workerへまとめて渡すための構造体。
 // やねうら王ではUSIとEngineの構成に合わせて共通データを渡す。
+#if defined(YANEURAOU_ENGINE)
 struct SharedState {
     SharedState(const OptionsMap&                                        optionsMap,
                 ThreadPool&                                              threadPool,
@@ -470,6 +475,7 @@ struct SharedState {
     SearchOptions& searchOptions;
 #endif
 };
+#endif // defined(YANEURAOU_ENGINE)
 
 class Worker;
 
