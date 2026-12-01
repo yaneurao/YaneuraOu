@@ -44,6 +44,20 @@ struct TestWorker final : YaneuraOu::Generic::Worker {
     }
 };
 
+struct ShutdownWorker final : YaneuraOu::Generic::Worker {
+    YaneuraOu::Generic::ThreadPool& pool;
+    std::atomic<bool>& started;
+    bool& stateAlive;
+    bool& destroyedWhileAlive;
+    ShutdownWorker(YaneuraOu::Generic::ThreadPool& p, std::atomic<bool>& s, bool& a, bool& d) :
+        pool(p), started(s), stateAlive(a), destroyedWhileAlive(d) {}
+    ~ShutdownWorker() override { destroyedWhileAlive = stateAlive && pool.stop; }
+    void start_searching() override {
+        started = true;
+        while (!pool.stop) std::this_thread::yield();
+    }
+};
+
 int main() {
     using YaneuraOu::Generic::ThreadPool;
     CountingPool countingPool;
@@ -97,6 +111,20 @@ int main() {
     if (destroyed != 2 || !pool.stop) return 12;
     pool.resize(0);
     if (pool.stop || pool.num_threads() != 0) return 13;
+    std::atomic<bool> workerStarted{false};
+    bool stateAlive = true, destroyedWhileAlive = false;
+    pool.resize(1);
+    pool.set_workers([&](std::size_t) {
+        return std::make_unique<ShutdownWorker>(pool, workerStarted, stateAlive, destroyedWhileAlive);
+    });
+    pool.start_thinking();
+    const auto workerDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!workerStarted && std::chrono::steady_clock::now() < workerDeadline)
+        std::this_thread::yield();
+    if (!workerStarted) { pool.shutdown(); return 17; }
+    pool.shutdown();
+    stateAlive = false;
+    if (!destroyedWhileAlive || !pool.stop || pool.num_threads() != 0) return 18;
     YaneuraOu::Tools::memclear(pool, nullptr, nullptr, 0);
     std::fill(bytes.begin(), bytes.end(), 0xA5);
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);

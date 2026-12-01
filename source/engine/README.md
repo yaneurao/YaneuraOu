@@ -17,7 +17,7 @@
 
 ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に反映し、`set_ponderhit()` で探索中の状態を更新します。制御側と Worker の両方から参照する状態は同期が必要です。ユーザーエンジンの雛形では `std::atomic_bool` を使っています。
 
-`resize()`、`shutdown()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。プールに保持される Worker はスレッドごとに生成され、`resize()`、`shutdown()`、プールの破棄時に探索終了後に破棄されます。`shutdown()` 後も `resize()` でプールを再生成できます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
+`resize()`、`shutdown()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。Worker は担当スレッド上で生成され、探索終了後に制御側のスレッドで破棄されます。`shutdown()` 後に再利用する場合は、`resize()` でスレッドを作り、`set_workers()` で Worker を用意してください。`start_thinking()` はスレッドと Worker が１個以上ある状態で呼びます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
 
 エンジンにプールへのアクセスを公開する場合は `get_generic_threads()` を override します。通常探索用の `get_threads()` ともに、使用しないプールの既定値は `nullptr` です。
 

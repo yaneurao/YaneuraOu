@@ -27,7 +27,8 @@ class ThreadPool {
     void resize(std::size_t count, const std::function<void(std::size_t)>& initialize = {});
 
     // 停止を通知し、ジョブを待ってWorkerとスレッドを破棄する。再呼び出し可能。
-    // stopはtrueのまま残る。resize()で再生成するとfalseになる。
+    // Workerは制御側のスレッドで破棄する。stopはtrueのまま残る。
+    // 再利用するにはresize()とset_workers()を呼び出す。
     void shutdown();
     std::size_t num_threads() const;
     std::uint64_t nodes_searched() const;
@@ -42,11 +43,13 @@ class ThreadPool {
 
     // 対応する各スレッド上でWorkerを生成し、各Workerのclear()を実行する。
     // 探索は事前に停止しておく。全Workerの生成と初期化を待ってから戻る。
+    // 既存Workerの破棄は制御側のスレッドで行う。
     void set_workers(const std::function<std::unique_ptr<Worker>(std::size_t)>& factory);
     void clear_workers();
     Worker& worker(std::size_t index);
 
-    // 全Workerを準備してから、メインWorkerの探索を非同期に開始する。
+    // スレッドとWorkerが１個以上必要。全Workerを準備してから、
+    // メインWorkerの探索を非同期に開始する。
     // メインWorkerはstart_searching()で補助Workerを開始し、
     // wait_for_helpers()で自分以外の探索完了を待てる。
     void start_thinking();
