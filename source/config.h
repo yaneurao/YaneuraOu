@@ -472,13 +472,12 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #endif
 
 // ふかうら王は汎用プールを使用する。
-// 旧実装との比較にはYANEURAOU_LEGACY_DEEPを指定する。
-#if defined(YANEURAOU_ENGINE_DEEP) && !defined(YANEURAOU_LEGACY_DEEP) && !defined(YANEURAOU_GENERIC_DEEP)
+#if defined(YANEURAOU_ENGINE_DEEP) && !defined(YANEURAOU_GENERIC_DEEP)
 #define YANEURAOU_GENERIC_DEEP
 #endif
 
-// 通常探索は専用Workerを直接生成する。旧ふかうら王同時ビルドは従来経路を使用する。
-#if defined(YANEURAOU_ENGINE) && !defined(YANEURAOU_LEGACY_DEEP)
+// 通常探索は専用Workerを直接生成する。
+#if defined(YANEURAOU_ENGINE)
 #define YANEURAOU_DIRECT_WORKER
 #endif
 

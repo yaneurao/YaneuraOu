@@ -24,9 +24,6 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
-#if !defined(YANEURAOU_GENERIC_DEEP)
-    network(numaContext),
-#endif // !defined(YANEURAOU_GENERIC_DEEP)
     searcher(*this){}
 
 FukauraOuEngine::~FukauraOuEngine() {
@@ -35,7 +32,6 @@ FukauraOuEngine::~FukauraOuEngine() {
     wait_for_search_finished();
 }
 
-#if defined(YANEURAOU_GENERIC_DEEP)
 void FukauraOuEngine::go(Search::LimitsType& limits) {
     wait_for_search_finished();
     for (std::size_t i = 0; i < threads.num_threads(); ++i) {
@@ -60,7 +56,6 @@ std::string FukauraOuEngine::thread_allocation_information_as_string() const {
     return Generic::thread_allocation_information(threads.num_threads(),
                                                   thread_binding_information_as_string());
 }
-#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 // NN関係のoptionを生やす。
 void FukauraOuEngine::add_nn_options()
@@ -258,20 +253,10 @@ std::string FukauraOuEngine::get_engine_author() const { return "Tadao Yamaoka ,
 
 // 🌈 やねうら王フレームワークと、dlshogiの橋渡しを行うコード 🌈
 
-#if defined(YANEURAOU_GENERIC_DEEP)
 FukauraOuWorker::FukauraOuWorker(std::size_t threadIdx,
                                 DlshogiSearcher& searcher,
                                 FukauraOuEngine& engine) :
     threadIdx(threadIdx), searcher(searcher), engine(engine) {}
-#else
-FukauraOuWorker::FukauraOuWorker(Search::SharedState&     sharedState,
-                                const Search::ThreadIds& ids,
-                                DlshogiSearcher&          searcher,
-                                FukauraOuEngine&          engine) :
-    Worker(sharedState, ids),
-    searcher(searcher),
-    engine(engine) {}
-#endif // defined(YANEURAOU_GENERIC_DEEP)
 
 void FukauraOuWorker::pre_start_searching() {
 
