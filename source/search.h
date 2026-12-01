@@ -618,6 +618,7 @@ struct Skill {
 // SearchManager manages the search from the main thread. It is responsible for
 // keeping track of the time, and storing data strictly related to the main thread.
 // メインスレッドの探索を管理し、時間とメインスレッド専用のデータを保持する。
+#if defined(YANEURAOU_ENGINE)
 class SearchManager {
    public:
 #if STOCKFISH
@@ -674,6 +675,7 @@ class SearchManager {
     int  lastGamePly;
 #endif // !STOCKFISH
 };
+#endif // defined(YANEURAOU_ENGINE)
 
 #if !STOCKFISH
 // 📌 読み筋を出力する時に呼び出すlistener
