@@ -86,7 +86,22 @@ int main() {
     }
     assert(count > 0 && count < 100 && bounded.size() == count);
     assert(bounded.collect() == count && bounded.size() == 0);
-    assert(bounded.try_allocate(board1, one, 1, loop));
+    auto* kept = bounded.try_allocate(board1, one, 1, loop);
+    auto* discarded = bounded.try_allocate(board2, one, 1, loop);
+    assert(kept && discarded && bounded.add_twin(*kept, PathEncoding(BLACK)));
+    const auto boundedGeneration = bounded.generation();
+    {
+        VisitLock lock(*kept);
+        assert(bounded.collect() == 1);
+        assert(bounded.probe(board1, one) == kept && !bounded.probe(board2, one));
+        assert(kept->visiting && bounded.twin_count() == 1 && bounded.generation() != boundedGeneration);
+    }
     bounded.clear();
     assert(bounded.size() == 0);
+#if HASH_KEY_BITS > 64
+    auto* boundedHigh1 = bounded.try_allocate(high1, one, 1, loop);
+    assert(boundedHigh1 && bounded.probe(high1, one) == boundedHigh1 && !bounded.probe(high2, one));
+    auto* boundedHigh2 = bounded.try_allocate(high2, one, 2, loop);
+    assert(boundedHigh2 && boundedHigh1 != boundedHigh2 && bounded.probe(high2, one) == boundedHigh2);
+#endif
 }

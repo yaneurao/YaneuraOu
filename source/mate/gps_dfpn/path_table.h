@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "../../extra/key128.h"
+#include "bounded_board_map.h"
 #include "path_record.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -20,18 +21,25 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class PathTable {
    public:
     explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr) :
-        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena) {
+        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), bounded_(record_arena) {
         assert(attack == BLACK || attack == WHITE);
     }
 
     PathRecord* try_allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop) {
-        auto& list = table_[board];
-        const auto before = list.size();
-        auto* record = list.try_allocate(attack_, black, depth, loop, twin_arena_, record_arena_);
-        size_ += list.size() - before;
+        PathList* list = record_arena_ ? bounded_.get_or_create(board) : &table_[board];
+        if (!list)
+            return nullptr;
+        const auto before = list->size();
+        auto* record = list->try_allocate(attack_, black, depth, loop, twin_arena_, record_arena_);
+        size_ += list->size() - before;
         // 領域不足で空のリストを作った場合は盤面記録を残さない。
-        if (!record && !list.size())
-            table_.erase(board);
+        if (!record && !list->size())
+        {
+            if (record_arena_)
+                bounded_.erase(board);
+            else
+                table_.erase(board);
+        }
         return record;
     }
 
@@ -42,14 +50,14 @@ class PathTable {
     }
 
     const PathRecord* probe(const HASH_KEY& board, Hand black) const {
-        const auto it = table_.find(board);
-        return it == table_.end() ? nullptr : it->second.probe(black);
+        const auto* list = find(board);
+        return list ? list->probe(black) : nullptr;
     }
 
     Color attack() const { return attack_; }
     bool may_repeat(const HASH_KEY& board, Hand black) const {
-        const auto it = table_.find(board);
-        return it != table_.end() && it->second.may_repeat(attack_, black);
+        const auto* list = find(board);
+        return list && list->may_repeat(attack_, black);
     }
 
     std::size_t size() const { return size_; }
@@ -64,20 +72,26 @@ class PathTable {
     }
     std::size_t gc_threshold() const { return gc_threshold_; }
     std::uint64_t generation() const { return generation_; }
-    void reserve(std::size_t count) { table_.reserve(count); }
+    void reserve(std::size_t count) { if (!record_arena_) table_.reserve(count); }
 
     // 回収は探索中の記録を保持するが、それ以外への参照は無効になり得る。
     // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
     std::size_t collect() {
         std::size_t removed = 0, removed_twins = 0;
-        for (auto it = table_.begin(); it != table_.end();)
-        {
-            removed += it->second.collect(gc_threshold_, &removed_twins);
-            if (it->second.size() == 0)
-                it = table_.erase(it);
-            else
-                ++it;
-        }
+        if (record_arena_)
+            bounded_.erase_if([&](PathList& list) {
+                removed += list.collect(gc_threshold_, &removed_twins);
+                return list.size() == 0;
+            });
+        else
+            for (auto it = table_.begin(); it != table_.end();)
+            {
+                removed += it->second.collect(gc_threshold_, &removed_twins);
+                if (it->second.size() == 0)
+                    it = table_.erase(it);
+                else
+                    ++it;
+            }
         assert(removed <= size_);
         size_ -= removed;
         assert(removed_twins <= twin_count_);
@@ -90,7 +104,10 @@ class PathTable {
     }
 
     void clear() {
-        table_.clear();
+        if (record_arena_)
+            bounded_.clear();
+        else
+            table_.clear();
         ++generation_;
         size_ = 0;
         twin_count_ = 0;
@@ -98,10 +115,17 @@ class PathTable {
     }
 
    private:
+    const PathList* find(const HASH_KEY& board) const {
+        if (record_arena_)
+            return bounded_.find(board);
+        const auto it = table_.find(board);
+        return it == table_.end() ? nullptr : &it->second;
+    }
     Color attack_;
     BoundedArena* twin_arena_;
     BoundedArena* record_arena_;
     std::unordered_map<HASH_KEY, PathList> table_;
+    BoundedBoardMap<PathList> bounded_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;
     std::size_t gc_threshold_ = 10;
