@@ -821,6 +821,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     cheapEscapes && USIEngine::move(*cheapEscapes)
                         == " 9g9f 6i5h 6i7i 8h7h L*7h 8h8g L*8g"
                     && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        const auto escapeNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        const auto dfpnEscapes = escapeNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, escapeInput)
+                                                : std::nullopt;
+        tester.test("GPS OSL dfpn escapes combine cheap and full orders",
+                    dfpnEscapes && USIEngine::move(*dfpnEscapes)
+                        == " 9g9f 6i7i 6i5h 8h7h L*7h L*8g 8h8g R*7h R*8g"
+                    && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
         pos_init("l1gs1s2B/r2k1g3/p2ppp2n/1pL4p1/6p1p/nPP1PPPPP/P1+nPS4/2GK2G1L/L1SR3N1 b Bp 51");
         const auto unpromotedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
         const auto initialEscapes = Mate::GpsDfpn::osl_escape_generated_order(pos, unpromotedEscapes);
@@ -829,6 +836,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         == " 7h7g 1a7g+ 6h7g 6h5i 6h5h"
                     && std::find(unpromotedEscapes.begin(), unpromotedEscapes.end(), USIEngine::to_move(pos, "1a7g"))
                          != unpromotedEscapes.end());
+        const auto unpromotedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        const auto finalEscapes = unpromotedNumbers
+                                ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *unpromotedNumbers, unpromotedEscapes)
+                                : std::nullopt;
+        tester.test("GPS OSL dfpn escapes append deferred unpromoted bishop",
+                    finalEscapes && USIEngine::move(*finalEscapes)
+                        == " 7h7g 1a7g+ 6h5i 6h5h 6h7g 1a7g");
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

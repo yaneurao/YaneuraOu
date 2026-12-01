@@ -32,6 +32,7 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "raw-keys"
                                 && std::string(argv[1]) != "escape-phases"
                                 && std::string(argv[1]) != "escape-generated" && std::string(argv[1]) != "escape-cheap"
+                                && std::string(argv[1]) != "escape-dfpn"
                                 && std::string(argv[1]) != "raw-sort"))
         return 1;
     initTable();
@@ -41,6 +42,20 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "escape-dfpn")
+            {
+                Position pos(line);
+                const auto numbers = OslPieceNumberState::from_position(pos);
+                if (!pos.inCheck() || !numbers)
+                {
+                    std::cout << "unsupported\n";
+                    continue;
+                }
+                const auto moves = generate_escape_moves(pos, true, SquareNum, &*numbers);
+                for (Move move : moves) std::cout << ' ' << move.toUSI();
+                std::cout << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "escape-generated" || std::string(argv[1]) == "escape-cheap")
             {
                 Position pos(line);

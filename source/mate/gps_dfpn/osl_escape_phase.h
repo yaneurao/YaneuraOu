@@ -13,6 +13,7 @@
 #include "../../attacks.h"
 #include "../../position.h"
 #include "osl_check_raw_order.h"
+#include "osl_move_order.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -113,6 +114,69 @@ inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& p
         return false;
     }), result->end());
     return result;
+}
+
+// 駒番号順、区間ソート、安い応手と全幅応手の合成を行う。
+// last_toが未指定の通常の場合を扱う。入力は完全な合法応手列。
+inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& pos, const OslPieceNumbers& numbers,
+                                                               const std::vector<Move>& moves) {
+    if (numbers.turn() != pos.side_to_move())
+        return std::nullopt;
+    auto cheap = osl_escape_cheap_order(pos, moves);
+    auto full = osl_escape_generated_order(pos, moves);
+    if (!cheap || !full)
+        return std::nullopt;
+    const Square king = pos.square<KING>(pos.side_to_move());
+    const auto number_and_sort = [&](std::vector<Move>& list) {
+        for (std::size_t begin = 0; begin < list.size();)
+        {
+            if (list[begin].is_drop() || list[begin].from_sq() == king)
+            {
+                ++begin;
+                continue;
+            }
+            const Square target = list[begin].to_sq();
+            std::size_t end = begin;
+            while (end < list.size() && !list[end].is_drop() && list[end].from_sq() != king
+                   && list[end].to_sq() == target)
+            {
+                if (numbers.number_at(list[end].from_sq()) < 0)
+                    return false;
+                ++end;
+            }
+            std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
+                return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
+            });
+            begin = end;
+        }
+        order_osl_segments(pos, list);
+        return true;
+    };
+    if (!number_and_sort(*cheap) || !number_and_sort(*full))
+        return std::nullopt;
+    for (Move move : *full)
+        if (std::find(cheap->begin(), cheap->end(), move) == cheap->end())
+            cheap->push_back(move);
+    const std::size_t base_size = cheap->size();
+    for (std::size_t i = 0; i < base_size; ++i)
+    {
+        const Move move = (*cheap)[i];
+        if (move.is_drop() || !move.is_promote())
+            continue;
+        const Piece piece = pos.piece_on(move.from_sq());
+        if (raw_type_of(piece) == PAWN
+            && rank_of(move.to_sq()) == (pos.side_to_move() == BLACK ? RANK_1 : RANK_9))
+            continue;
+        const Move unpromoted = make_move(move.from_sq(), move.to_sq(), piece);
+        if (!osl_ignored_unpromotion(unpromoted, pos.side_to_move()))
+            continue;
+        if (std::find(moves.begin(), moves.end(), unpromoted) == moves.end())
+            return std::nullopt;
+        cheap->push_back(unpromoted);
+    }
+    if (cheap->size() != moves.size())
+        return std::nullopt;
+    return cheap;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
