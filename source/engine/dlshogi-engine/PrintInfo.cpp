@@ -3,10 +3,10 @@
 
 #include "PrintInfo.h"
 #include "Node.h"
+#include "SearchLimits.h"
 #include "SearchOptions.h"
-#include "UctSearch.h"
-#include "dlshogi_searcher.h"
 
+#include "../../eval/deep/nn_types.h"
 #include "../../misc.h"
 
 #include <iomanip>		// std::setw()
