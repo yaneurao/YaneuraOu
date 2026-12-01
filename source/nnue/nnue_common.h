@@ -5,7 +5,6 @@
 #define NNUE_COMMON_H_INCLUDED
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +12,10 @@
 #include <type_traits>
 
 #include "../config.h"
+
+#if !STOCKFISH
+#include <array>
+#endif // !STOCKFISH
 
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "../misc.h"

@@ -14,7 +14,6 @@
 #include "bitboard.h"
 #include "memory.h"
 #include "misc.h"
-#include "position.h"
 #if STOCKFISH
 #include "syzygy/tbprobe.h"
 #endif
@@ -25,6 +24,7 @@
 #if !STOCKFISH
 // やねうら王独自拡張
 
+#include "position.h"
 #include "extra/tools.h"
 #include "extra/generic_thread.h"
 #endif
