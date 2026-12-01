@@ -2,6 +2,7 @@
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/engine_solver.h"
+#include "../mate/gps_dfpn/osl_move_order.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -37,9 +38,9 @@ int main(int argc, char* argv[]) {
                      && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
-                     && mode != "defense3small"))
+                     && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -112,7 +113,8 @@ int main(int argc, char* argv[]) {
         config.path_collection = {bytes / 512, 64};
         config.record_collection = {bytes / 512, 64, 10};
     }
-    else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes")
+    else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
+             && mode != "oslsort" && mode != "oslescapes")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -134,17 +136,21 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
-        if (mode == "checks")
+        if (mode == "checks" || mode == "oslsort")
         {
-            const auto checks = generate_check_moves(*pos);
+            auto checks = generate_check_moves(*pos);
+            if (mode == "oslsort")
+                order_osl_segments(*pos, checks.moves);
             std::cout << index++ << '\t' << checks.has_pawn_checkmate << '\t'
                       << (pos->key() == key && pos->sfen() == before) << '\t'
                       << USIEngine::move(checks.moves) << '\n';
             continue;
         }
-        if (mode == "escapes")
+        if (mode == "escapes" || mode == "oslescapes")
         {
-            const auto escapes = generate_escape_moves(*pos);
+            auto escapes = generate_escape_moves(*pos);
+            if (mode == "oslescapes")
+                order_osl_segments(*pos, escapes.moves);
             std::cout << index++ << '\t' << escapes.in_check << '\t'
                       << (pos->key() == key && pos->sfen() == before) << '\t'
                       << USIEngine::move(escapes.moves) << '\n';

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <sstream>
 #include <string>
 #if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__)
 #include <thread>
@@ -17,6 +18,7 @@
 #include "../movegen.h"
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
+#include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -610,6 +612,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && checks.has_pawn_checkmate == has_pawn_drop_mate_candidate(pos);
         }
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
+        // cshogiのOSL版に同じ入力順を渡して得た順序。生成順とは別に検証する。
+        struct OslOrderCase { const char* sfen; const char* input; const char* expected; };
+        const OslOrderCase oslOrderCases[] = {
+            {"4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",
+             "4c4a+ 4c4b+ 5c4b 5c5b 5c6b 6c6a+ 6c6b+ G*4a G*4b G*5b G*6a G*6b",
+             " 4c4b+ 4c4a+ 5c6b 5c4b 5c5b G*5b 6c6b+ G*6b G*4b G*6a G*4a 6c6a+"},
+            {"4k4/9/9/9/9/9/3lgl3/9/4K4 w g 1",
+             "4g4h+ 4g4i+ 5g4h 5g5h 5g6h 6g6h+ 6g6i+ G*4h G*4i G*5h G*6h G*6i",
+             " 4g4h+ 4g4i+ 5g6h 5g4h 5g5h G*5h 6g6h+ G*6h G*4h G*6i G*4i 6g6i+"},
+        };
+        for (const auto& c : oslOrderCases)
+        {
+            pos_init(c.sfen);
+            const auto before = pos.sfen();
+            const auto key = pos.key();
+            std::istringstream input(c.input);
+            std::string token;
+            std::vector<Move> moves;
+            while (input >> token)
+                moves.push_back(USIEngine::to_move(pos, token));
+            Mate::GpsDfpn::order_osl_segments(pos, moves);
+            tester.test("GPS OSL segment sorting matches reference", USIEngine::move(moves) == c.expected
+                        && pos.key() == key && pos.sfen() == before);
+        }
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
