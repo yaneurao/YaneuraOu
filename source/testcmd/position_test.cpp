@@ -21,6 +21,7 @@
 #include "../mate/gps_dfpn/frontier_estimate.h"
 #include "../mate/gps_dfpn/liberty_pattern.h"
 #include "../mate/gps_dfpn/king_liberty.h"
+#include "../mate/gps_dfpn/liberty_estimate.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -733,6 +734,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS liberty directions rotate with attacking color",
                     king_liberty_mask(pos, WHITE, false) == 0xf8
                     && king_liberty_mask(pos, WHITE, true) == 0xe0);
+        pos_init("9/9/9/9/4k4/9/9/9/K8 b RNL 1");
+        auto distantEstimate = liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_57, BLACK), 0, false);
+        auto adjacentEstimate = liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_56, BLACK), 0, false);
+        auto knightEstimate = liberty_proof_estimate(pos, make_move_drop(KNIGHT, SQ_47, BLACK), 0, false);
+        tester.test("GPS liberty estimate accounts for long checks and king capture",
+                    distantEstimate && *distantEstimate == 2 && adjacentEstimate && *adjacentEstimate == 2);
+        tester.test("GPS knight liberty estimate has minimum one", knightEstimate && *knightEstimate == 1);
+        pos_init("9/9/9/9/4k4/9/9/4R4/K8 b R 1");
+        auto supportedEstimate = liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_56, BLACK), 0, false);
+        tester.test("GPS supported checking drop adjusts king capture", supportedEstimate && *supportedEstimate == 1);
+        pos_init("9/9/9/9/9/9/9/9/K8 b R 1");
+        tester.test("GPS liberty estimate requires defending king",
+                    !liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_56, BLACK), 0, false));
 #endif
     }
 
