@@ -425,7 +425,7 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     increaseDepth = true;
 #else
-    // stop以外の初期化は、Workerのpre_start_searching()で行う。
+    // 探索全体のその他の初期化は、Workerのpre_start_searching()で行う。
     stop = false;
 #endif
 
@@ -481,12 +481,12 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
             th->worker->limits = limits;
 #if STOCKFISH
             th->worker->nodes = th->worker->tbHits = th->worker->bestMoveChanges = 0;
+#else
+            // 📝 tbHitsは将棋では使わない。
+            th->worker->nodes = th->worker->bestMoveChanges = 0;
+#endif
             th->worker->nmpMinPly                                                = 0;
             th->worker->rootDepth                                                = 0;
-#else
-            // 📝 tbHits、tbConfigは将棋では使わない。
-            th->worker->nodes = 0;
-#endif
             th->worker->rootMoves                                                = rootMoves;
 #if STOCKFISH
             th->worker->rootPos.set(pos.fen(), pos.is_chess960());

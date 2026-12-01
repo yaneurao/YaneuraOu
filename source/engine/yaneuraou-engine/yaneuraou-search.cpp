@@ -977,12 +977,8 @@ void Search::Worker::pre_start_searching() {
                             mainManager.search_options.max_moves_to_draw);
     }
 
-    // 📝 StockfishではThreadPool::start_thinking()で行っているが、
-    //     やねうら王では、Worker::pre_start_searching()で行う。
-    nmpMinPly       = 0;
-    seekMate        = false;
-    bestMoveChanges = 0;
-    rootDepth = 0;
+    // 詰み探索向けの枝刈り緩和は各探索の開始時に解除する。
+    seekMate = false;
 
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
     auto& search_options = main_manager()->search_options;
