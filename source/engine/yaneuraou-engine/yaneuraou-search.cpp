@@ -6236,7 +6236,7 @@ bool RootMove::extract_ponder_from_tt(const TranspositionTable& tt,
 namespace YaneuraOu {
 
 std::unique_ptr<IEngine> make_engine() {
-    return std::make_unique<Search::YaneuraOuEngine>();
+    return std::make_unique<YaneuraOuEngine>();
 }
 
 } // namespace YaneuraOu

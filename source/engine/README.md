@@ -1,6 +1,6 @@
 # エンジンとスレッドの構成
 
-`IEngine` は USI 側から使うインターフェース、`Engine` は局面・オプションなどの共通実装です。通常探索は `Search::YaneuraOuEngine`、ふかうら王は `dlshogi::FukauraOuEngine` が実装します。各エンジンが自分の探索に必要な状態とスレッドプールを所有します。
+`IEngine` は USI 側から使うインターフェース、`Engine` は局面・オプションなどの共通実装です。通常探索は `YaneuraOuEngine`、ふかうら王は `dlshogi::FukauraOuEngine` が実装します。従来の `Search::YaneuraOuEngine` も同じ型の別名として使えます。各エンジンが自分の探索に必要な状態とスレッドプールを所有します。
 
 通常探索の `ThreadPool` と `Search::Worker` は `thread.h` と `search.h` にあり、Stockfish の通常探索に対応します。ふかうら王、詰将棋エンジン、ユーザーエンジンは `extra/generic_thread.h` の `Generic::ThreadPool` と `extra/generic_worker.h` の `Generic::Worker` を使います。両プールは別の型です。
 
@@ -10,7 +10,7 @@
 
 ## Stockfish との対応
 
-Stockfish の `Engine` に相当する通常探索の実装は `Search::YaneuraOuEngine`、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
+Stockfish の `Engine` に相当する通常探索の実装は `YaneuraOuEngine`、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
 
 通常探索のスレッドは、Stockfish と同様に `Search::Worker` を直接生成します。汎用プールは別のエンジンのための基盤であり、通常探索の Worker の基底クラスや生成用ファクトリーは介しません。Wasm ではブラウザのメインスレッドが待機できないため、Worker の生成に専用の経路があります。
 

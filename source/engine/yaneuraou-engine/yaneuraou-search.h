@@ -70,6 +70,8 @@ struct SearchOptions
     TimePoint computed_pv_interval;
 };
 
+} // namespace Search
+
 
 
 /*
@@ -95,7 +97,7 @@ class YaneuraOuEngine: public Engine {
     YaneuraOuEngine();
     ~YaneuraOuEngine() override { stop(); wait_for_search_finished(); }
 
-    void go(LimitsType& limits) override;
+    void go(Search::LimitsType& limits) override;
 
 #if !STOCKFISH
     void stop() override { threads.stop = true; }
@@ -184,7 +186,7 @@ class YaneuraOuEngine: public Engine {
     Book::BookMoveSelector book;
 
     // Worker間で共有する探索オプション。
-    SearchOptions searchOptions;
+    Search::SearchOptions searchOptions;
 
    private:
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
@@ -204,7 +206,8 @@ class YaneuraOuEngine: public Engine {
 };
 
 
-} // namespace Search
+// 従来の名前を使う外部コードとの互換性を維持する。
+namespace Search { using YaneuraOuEngine = ::YaneuraOu::YaneuraOuEngine; }
 
 } // namespace YaneuraOu
 
