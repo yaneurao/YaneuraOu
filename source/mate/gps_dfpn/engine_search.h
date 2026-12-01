@@ -35,7 +35,10 @@ struct EngineSearchResult {
 inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
-                                             std::atomic<std::uint64_t>* progress_nodes = nullptr) {
+                                             std::atomic<std::uint64_t>* progress_nodes = nullptr,
+                                             TableMemoryProgress* memory_progress = nullptr) {
+    if (memory_progress)
+        memory_progress->reset();
     if (progress_nodes)
         progress_nodes->store(0, std::memory_order_relaxed);
     if (stop && stop->load(std::memory_order_relaxed))
@@ -56,7 +59,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
     const auto nodes = config.nodes_limit ? config.nodes_limit : std::numeric_limits<std::uint64_t>::max();
     auto search = solver.search(pos, nodes, depth, config.proof_tree_node_limit, stop,
                                 config.path_collection, config.record_collection,
-                                config.table_limits, config.short_search, progress_nodes);
+                                config.table_limits, config.short_search, progress_nodes, memory_progress);
     auto result = make_engine_result(pos, search, stop);
     return {std::move(search), std::move(result)};
 }

@@ -1,5 +1,6 @@
 #include "mate/gps_dfpn/bounded_arena.h"
 
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,23 @@
 using YaneuraOu::Mate::GpsDfpn::BoundedArena;
 
 int main() {
+    std::atomic<std::size_t> usage{99};
+    {
+        BoundedArena measured(4096, &usage);
+        assert(usage.load() == 0);
+        void* a = measured.allocate(100);
+        const auto usedA = usage.load();
+        void* b = measured.allocate(200);
+        const auto usedBoth = usage.load();
+        assert(a && b && usedA >= 100 && usedBoth >= usedA + 200 && usedBoth <= measured.capacity());
+        assert(!measured.allocate(4096) && usage.load() == usedBoth);
+        measured.release(a);
+        assert(usage.load() == usedBoth - usedA);
+        measured.release(b);
+        assert(usage.load() == 0);
+        assert(measured.allocate(10) && usage.load() > 0);
+    }
+    assert(usage.load() == 0);
     BoundedArena empty(0), tiny(1);
     assert(empty.capacity() == 0 && !empty.allocate(1));
     assert(tiny.capacity() == 0 && !tiny.allocate(1));

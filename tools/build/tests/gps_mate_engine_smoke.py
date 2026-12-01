@@ -65,6 +65,25 @@ def main(engine_path):
         send("go mate infinite")
         send("stop")
         read_until("checkmate ")
+        # 探索中のhashfullを読み、停止後の表解放まで確認する。
+        send("setoption name PvInterval value 1")
+        hard = "ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1"
+        send("position sfen " + hard)
+        send("go mate infinite")
+        while True:
+            line = process.stdout.readline()
+            if not line:
+                raise RuntimeError("engine exited before reporting hashfull")
+            if line.startswith("checkmate "):
+                raise RuntimeError("search completed before reporting hashfull")
+            words = line.split()
+            if "hashfull" in words and int(words[words.index("hashfull") + 1]) > 0:
+                break
+        send("stop")
+        stopped = read_until("checkmate ")
+        infos = [line.split() for line in stopped if line.startswith("info time ") and "hashfull" in line]
+        if not infos or int(infos[-1][infos[-1].index("hashfull") + 1]) != 0:
+            raise RuntimeError("hashfull did not reset after the search")
         # 別のSolverへ戻し、isreadyで再構築できることも確認する。
         send("setoption name SolverType value 32bitNodeSolver")
         send("isready")

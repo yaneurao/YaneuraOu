@@ -4,6 +4,7 @@
 #define GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -47,6 +48,16 @@ struct TableLimits {
     std::size_t path_twin_bytes = 0; // 循環手順用領域。0は通常の確保。
     std::size_t path_record_bytes = 0; // 手順記録用領域。0は通常の確保。
     std::size_t position_record_bytes = 0; // 局面記録用領域。0は通常の確保。
+};
+
+// 各表の使用中ブロックのバイト数。探索中に他スレッドから読める。
+struct TableMemoryProgress {
+    std::atomic<std::size_t> position{0}, path{0}, twin{0};
+    void reset() {
+        position.store(0, std::memory_order_relaxed);
+        path.store(0, std::memory_order_relaxed);
+        twin.store(0, std::memory_order_relaxed);
+    }
 };
 
 struct ShortSearchConfig {
@@ -93,7 +104,10 @@ class ExperimentalSolver {
                               RecordCollectionConfig record_collection = {},
                               TableLimits table_limits = {},
                               ShortSearchConfig short_search = {},
-                              std::atomic<std::uint64_t>* progress_nodes = nullptr) {
+                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
+                              TableMemoryProgress* memory_progress = nullptr) {
+        if (memory_progress)
+            memory_progress->reset();
         progress_nodes_ = progress_nodes;
         if (progress_nodes_)
             progress_nodes_->store(0, std::memory_order_relaxed);
@@ -126,10 +140,11 @@ class ExperimentalSolver {
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
             return {ExperimentalStatus::DepthLimit, initial, 0};
 #endif
-        BoundedArena position_arena(table_limits_.position_record_bytes);
+        BoundedArena position_arena(table_limits_.position_record_bytes,
+                                    memory_progress ? &memory_progress->position : nullptr);
         RecordTable records(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
-        BoundedArena twin_arena(table_limits_.path_twin_bytes);
-        BoundedArena path_arena(table_limits_.path_record_bytes);
+        BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
+        BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
                         table_limits_.path_record_bytes ? &path_arena : nullptr);
         const auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),

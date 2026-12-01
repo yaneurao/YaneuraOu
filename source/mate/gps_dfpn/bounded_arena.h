@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 #define GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
@@ -29,7 +30,8 @@ class BoundedArena {
     static_assert(sizeof(Block) % Alignment == 0);
 
    public:
-    explicit BoundedArena(std::size_t bytes) {
+    explicit BoundedArena(std::size_t bytes, std::atomic<std::size_t>* usage = nullptr) : usage_(usage) {
+        publish_usage();
         bytes -= bytes % Alignment;
         if (bytes < sizeof(Block) + Alignment)
             return;
@@ -49,7 +51,11 @@ class BoundedArena {
         auto* aligned = static_cast<unsigned char*>(storage_) + padding;
         free_head_ = ::new (aligned) Block{usable - sizeof(Block), nullptr, nullptr, nullptr, nullptr, true};
     }
-    ~BoundedArena() { std::free(storage_); }
+    ~BoundedArena() {
+        std::free(storage_);
+        used_ = 0;
+        publish_usage();
+    }
     BoundedArena(const BoundedArena&) = delete;
     BoundedArena& operator=(const BoundedArena&) = delete;
     BoundedArena(BoundedArena&&) = delete;
@@ -78,6 +84,8 @@ class BoundedArena {
                 add_free(split);
             }
             block->free = false;
+            used_ += sizeof(Block) + block->size;
+            publish_usage();
             return block + 1;
         }
         return nullptr;
@@ -88,7 +96,8 @@ class BoundedArena {
         if (!ptr)
             return;
         auto* block = static_cast<Block*>(ptr) - 1;
-        assert(!block->free);
+        assert(!block->free && used_ >= sizeof(Block) + block->size);
+        used_ -= sizeof(Block) + block->size;
         block->free = true;
         if (block->next && block->next->free)
         {
@@ -110,11 +119,16 @@ class BoundedArena {
             block = prev;
         }
         add_free(block);
+        publish_usage();
     }
 
     std::size_t capacity() const { return capacity_; }
 
    private:
+    void publish_usage() {
+        if (usage_)
+            usage_->store(used_, std::memory_order_relaxed);
+    }
     void add_free(Block* block) {
         assert(block->free);
         block->free_prev = nullptr;
@@ -136,6 +150,8 @@ class BoundedArena {
     void* storage_ = nullptr;
     Block* free_head_ = nullptr;
     std::size_t capacity_ = 0;
+    std::size_t used_ = 0;
+    std::atomic<std::size_t>* usage_ = nullptr;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

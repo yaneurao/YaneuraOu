@@ -182,6 +182,8 @@ GPS将棋の grandparent simulation に向け、独立した `verify_grandparent
 
 局面記録の64手を超える子の印は、必要な場合だけ局面表の固定領域に保存します。領域不足で更新できない場合、元の記録を保持します。印を外した更新や記録の回収では領域を返却します。
 
-`ExperimentalEngineSolver` は既存の `MateDfpnSolverInterface` を使う試験用アダプターです。表用バイト数を局面表・手順表・循環手順に分け、探索時に確保します。探索上限、停止、ノード数と検証済み詰手順を既存インターフェースに変換し、未確定は `Move::none()` とします。現在探索中のPVとhash使用率は未対応、共通ハッシュや並列探索も未対応です。表以外の探索作業領域と共有の固定表は予算に含みません。詰将棋エンジンで `SolverType` を `GPSExperimental` に指定すると試験できます。既定のSolverは変更していません。
+`ExperimentalEngineSolver` は既存の `MateDfpnSolverInterface` を使う試験用アダプターです。表用バイト数を局面表・手順表・循環手順に分け、探索時に確保します。探索上限、停止、ノード数と検証済み詰手順を既存インターフェースに変換し、未確定は `Move::none()` とします。現在探索中のPVは未対応、共通ハッシュや並列探索も未対応です。表以外の探索作業領域と共有の固定表は予算に含みません。詰将棋エンジンで `SolverType` を `GPSExperimental` に指定すると試験できます。既定のSolverは変更していません。
 
 USIでは `setoption name SolverType value GPSExperimental` を指定し、`isready` で反映します。`USI_Hash` は3種類の探索表用領域に分配し、探索作業領域や固定表は含みません。現状は単一スレッド探索で、`Threads` を増やしても並列探索にはなりません。
+
+`GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。

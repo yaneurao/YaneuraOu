@@ -39,6 +39,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         progress_.store(0, std::memory_order_relaxed);
+        memory_progress_.reset();
         out_of_memory_.store(false, std::memory_order_relaxed);
         pv_.clear();
         if (stop.load(std::memory_order_relaxed))
@@ -72,7 +73,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
         config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
         config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
-        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_);
+        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_);
         if (result.search.status == ExperimentalStatus::TableLimit)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.result.status == EngineResultStatus::NoMate)
@@ -88,12 +89,21 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
-    int hashfull() const override { return 0; } // 未計測。
+    int hashfull() const override {
+        if (!table_bytes_)
+            return 0;
+        // 各領域は独立に更新されるため、取得値は探索中のおおよその使用率。
+        const long double used = static_cast<long double>(memory_progress_.position.load(std::memory_order_relaxed))
+                               + memory_progress_.path.load(std::memory_order_relaxed)
+                               + memory_progress_.twin.load(std::memory_order_relaxed);
+        return static_cast<int>(std::min<long double>(1000, used * 1000 / table_bytes_));
+    }
 
    private:
     ExperimentalSolver solver_;
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
+    TableMemoryProgress memory_progress_;
     std::size_t table_bytes_ = 0;
     int max_game_ply_ = 0;
     std::vector<Move> pv_;
