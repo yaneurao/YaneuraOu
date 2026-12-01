@@ -39,16 +39,25 @@ def main(onnx_root, compiler, policy_book=False):
         options_line = next(line for line in text.splitlines() if options in line)
         text = text.replace(declaration_line, declaration_line +
                             "\nint dual_engine_test_tune = 42;"
+                            "\nint dual_engine_test_reduction_scale = 2872;"
                             "\nstd::atomic<int> dual_engine_test_reductions{0};", 1)
         text = text.replace(options_line, options_line + "\n        TUNE(SetRange(1, 100), "
-                            "dual_engine_test_tune, SetDefaultRange);", 1)
+                            "dual_engine_test_tune, SetDefaultRange);"
+                            "\n        TUNE(SetRange(0, 5526), "
+                            "dual_engine_test_reduction_scale, SetDefaultRange);", 1)
         reductions = "void initialize_reductions(std::array<int, MAX_MOVES>& reductions) {"
         if text.count(reductions) != 1:
             raise RuntimeError("could not locate reductions initialization")
         text = text.replace(reductions, reductions + "\n    ++dual_engine_test_reductions;", 1)
+        reduction_expression = "reductions[i] = int(2872 / 128.0 * std::log(i))"
+        if text.count(reduction_expression) != 1:
+            raise RuntimeError("could not locate the reductions coefficient")
+        text = text.replace(reduction_expression,
+                            "reductions[i] = int(dual_engine_test_reduction_scale / 128.0 * std::log(i))", 1)
         search.write_text(text, encoding="utf-8-sig")
         smoke = root / "source/testcmd/dual_engine_smoke.cpp"
         text = smoke.read_text(encoding="utf-8-sig")
+        text = text.replace("#include <chrono>", "#include <chrono>\n#include <cmath>", 1)
         first = "    auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);"
         second = "    USIEngine alphaUsi(*alpha);"
         if text.count(first) != 1 or text.count(second) != 1:
@@ -70,7 +79,18 @@ def main(onnx_root, compiler, policy_book=False):
         resize_marker = "    // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。"
         if text.count(resize_marker) != 1:
             raise RuntimeError("could not locate thread resize test")
-        resize_test = '''    // 1スレッド探索中は、共有reductions表を再構築せずにメインWorkerを待つ。
+        resize_test = '''    // 調整した係数が次のisreadyで共有reductions表に反映される。
+    for (int scale : {1800, 3300}) {
+        set_option(alphaBeta, "dual_engine_test_reduction_scale", std::to_string(scale));
+        alphaBeta.isready();
+        const auto& reductions = alphaBeta.get_threads()->main_thread()->worker->reductions;
+        if (reductions[64] != int(scale / 128.0 * std::log(64))) {
+            std::cerr << "tuned reduction coefficient was not applied\\n";
+            return 1;
+        }
+    }
+
+    // 1スレッド探索中は、共有reductions表を再構築せずにメインWorkerを待つ。
     set_option(alphaBeta, "Threads", "1");
     alphaBeta.isready();
     const int reductionsBefore = dual_engine_test_reductions.load();
