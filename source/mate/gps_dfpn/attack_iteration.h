@@ -1,0 +1,130 @@
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, Dfpn::attack main loop.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_ATTACK_ITERATION_H_INCLUDED
+#define GPS_DFPN_ATTACK_ITERATION_H_INCLUDED
+
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <limits>
+#include <optional>
+
+#include "attack_node.h"
+#include "child_selection.h"
+#include "grouped_contribution.h"
+#include "grouped_move.h"
+#include "threshold.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class AttackIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, Unsupported };
+
+struct AttackIteration {
+    AttackIterationStatus status = AttackIterationStatus::Unsupported;
+    std::optional<std::size_t> selected;
+    std::uint32_t minimum = 0;
+    std::uint32_t second = 0;
+    std::uint64_t disproof_sum = 0;
+    std::uint64_t dag_moves = 0;
+    ProofDisproof threshold;
+    std::optional<ProofDisproof> child_threshold;
+};
+
+// 攻方の1巡を集計する。子局面の再帰探索・表への保存、距離の更新、
+// 合流の発見・シミュレーションは行わない。成・不成の順序がOSLと
+// 逆の場合はUnsupportedを返す。平均値は呼び出し側で用意する。
+inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
+                                                const PathEncoding& path, ProofDisproof threshold,
+                                                std::uint32_t proof_average, std::uint64_t nodes,
+                                                std::uint64_t node_limit, bool first_iteration) {
+    AttackIteration out;
+    out.threshold = threshold;
+    out.dag_moves = node.record.dag_moves;
+    if (node.status != AttackNodeStatus::Ready || node.children.size() > 64
+        || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
+        || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || proof_average == 0
+        || path.turn() != pos.side_to_move())
+        return out;
+    ChildSelection selection(node.record.min_pdp);
+    LongCheckContributions long_checks;
+    std::uint64_t dag_max = 0;
+    for (std::size_t i = 0; i < node.children.size(); ++i)
+    {
+        const auto& child = node.children[i];
+        if (node.record.solved & (std::uint64_t(1) << i))
+            continue;
+        if (child.skipped)
+            return out;
+        if (i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
+        {
+            const Move previous = node.children[i - 1].move;
+            if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
+                && child.move.to_sq() == previous.to_sq())
+            {
+                if (!previous.is_promote() || child.move.is_promote())
+                    return out;
+                out.dag_moves |= (std::uint64_t(1) << i) | (std::uint64_t(1) << (i - 1));
+                if (threshold.proof() < 100 && threshold.disproof() < 200)
+                    continue;
+            }
+        }
+        ProofDisproof value = child.state.record.proof_disproof;
+        if (child.state.path && !value.is_final())
+        {
+            PathEncoding child_path = path;
+            child_path.push(child.move);
+            if (child.state.path->is_loop(child_path, false))
+                value = ProofDisproof::loop_detection();
+        }
+        std::uint64_t proof = value.proof();
+        if (!value.is_final())
+            proof += child.state.proof_cost;
+        if (proof > std::numeric_limits<std::uint32_t>::max())
+            return out;
+        std::uint32_t disproof = value.disproof();
+        if (child.state.path && !value.is_final())
+        {
+            if (out.dag_moves & (std::uint64_t(1) << i))
+            {
+                dag_max = std::max<std::uint64_t>(dag_max, disproof);
+                disproof = 0;
+            }
+            else if (const auto group = long_check_group(pos, child.move, value, true))
+                disproof = long_checks.add(*group, disproof);
+        }
+        selection.add(i, static_cast<std::uint32_t>(proof), disproof,
+                      value.disproof());
+    }
+    out.minimum = selection.minimum();
+    out.second = selection.second();
+    out.selected = selection.selected();
+    auto sum = selection.sum() + long_checks.adjustment() + dag_max;
+    if (first_iteration && sum >= threshold.disproof() && sum > 100)
+    {
+        if (sum + 1 >= ProofDisproof::DISPROOF_LIMIT)
+            return out;
+        out.threshold = ProofDisproof(threshold.proof(), static_cast<std::uint32_t>(sum + 1));
+    }
+    sum = restrict_sum(sum, out.minimum, RootDisproofThreshold);
+    out.disproof_sum = sum;
+    if (!out.selected)
+        out.status = AttackIterationStatus::NoCandidate;
+    else if (out.minimum >= out.threshold.proof() || sum >= out.threshold.disproof())
+        out.status = AttackIterationStatus::Threshold;
+    else if (nodes >= node_limit || out.minimum >= node_limit - nodes)
+        out.status = AttackIterationStatus::NodeLimit;
+    else
+    {
+        const auto& chosen = node.children[*out.selected].state;
+        out.child_threshold = attack_child_threshold(out.threshold, out.second, proof_average,
+                                                    chosen.proof_cost, sum,
+                                                    chosen.record.proof_disproof.disproof());
+        out.status = out.child_threshold ? AttackIterationStatus::Descend
+                                         : AttackIterationStatus::Unsupported;
+    }
+    return out;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_ATTACK_ITERATION_H_INCLUDED

@@ -26,6 +26,7 @@
 #include "../mate/gps_dfpn/defense_child.h"
 #include "../mate/gps_dfpn/attack_node.h"
 #include "../mate/gps_dfpn/defense_node.h"
+#include "../mate/gps_dfpn/attack_iteration.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -856,6 +857,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack node collects known no-mate child",
                     attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0
                     && !attackNode.children.empty() && pos.key() == rootKey && pos.sfen() == rootSfen);
+        const auto attackIteration = select_attack_iteration(pos, attackNode, rootPath,
+                                                             ProofDisproof(1000, 1000), 1, 0, 10000, true);
+        tester.test("GPS attack iteration selects child and threshold",
+                    attackIteration.status == AttackIterationStatus::Descend
+                    && attackIteration.selected && attackIteration.child_threshold
+                    && !(attackNode.record.solved & (std::uint64_t(1) << *attackIteration.selected))
+                    && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0);
+        const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
+                                                              ProofDisproof(1000, 1000), 1, 0, 1, true);
+        tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
+        AttackNode groupedNode;
+        AttackChild groupedA, groupedB;
+        groupedA.record.proof_disproof = ProofDisproof(3, 9);
+        groupedB.record.proof_disproof = ProofDisproof(4, 6);
+        groupedA.path = groupedB.path = &savedPath;
+        groupedNode.children.push_back({checkingDrop, groupedA, false});
+        groupedNode.children.push_back({make_move_drop(ROOK, SQ_58, BLACK), groupedB, false});
+        const auto groupedIteration = select_attack_iteration(pos, groupedNode, rootPath,
+                                                              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS attack iteration aggregates long checks",
+                    groupedIteration.status == AttackIterationStatus::Descend
+                    && groupedIteration.selected && *groupedIteration.selected == 0
+                    && groupedIteration.minimum == 3 && groupedIteration.second == 4
+                    && groupedIteration.disproof_sum == 10);
+        groupedNode.record.dag_moves = 1;
+        const auto dagIteration = select_attack_iteration(pos, groupedNode, rootPath,
+                                                          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS attack iteration aggregates DAG child separately",
+                    dagIteration.status == AttackIterationStatus::Descend && dagIteration.disproof_sum == 15);
+        const auto thresholdIteration = select_attack_iteration(pos, groupedNode, rootPath,
+                                                                ProofDisproof(2, 1000), 1, 0, 10000, false);
+        tester.test("GPS attack iteration respects proof threshold", thresholdIteration.status == AttackIterationStatus::Threshold);
         pos.do_move(checkingDrop);
         Record savedMate(pos.hand_of(BLACK), pos.hand_of(WHITE));
         savedMate.proof_disproof = ProofDisproof::no_escape();
