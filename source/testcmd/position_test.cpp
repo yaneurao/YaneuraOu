@@ -732,6 +732,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     rawSorted && rawSortedAgain && rawChecks == rawSortedOnce
                     && USIEngine::move(rawChecks) == " 5f5b+ 5f5c+ 5f5d 5f5e 5f5b 5f5c"
                     && pos.key() == rawOrderKey && pos.sfen() == rawOrderSfen);
+        auto generatedChecks = rawChecks;
+        std::swap(generatedChecks[generatedChecks.size() - 1], generatedChecks[generatedChecks.size() - 2]);
+        const bool generatedSorted = rawOrderNumbers && Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, generatedChecks);
+        tester.test("GPS OSL generated check ordering restores deferred order",
+                    generatedSorted && generatedChecks == rawSortedOnce);
+        auto missingPromotion = rawChecks;
+        missingPromotion.erase(missingPromotion.begin());
+        const auto beforeMissingPromotion = missingPromotion;
+        tester.test("GPS OSL generated check ordering rejects missing promotion",
+                    rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
+                    && missingPromotion == beforeMissingPromotion);
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;

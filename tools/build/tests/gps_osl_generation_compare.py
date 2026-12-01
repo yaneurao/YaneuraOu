@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def main(corpus_path, gps, reference, numbered=False, raw_segment=False):
+def main(corpus_path, gps, reference, numbered=False, raw_segment=False, generated_segment=False):
     positions = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not positions or any(not s.strip() for s in positions):
         raise ValueError("corpus must contain nonempty SFEN lines")
@@ -20,7 +20,8 @@ def main(corpus_path, gps, reference, numbered=False, raw_segment=False):
         return [row.split("\t") for row in rows]
 
     raw = run([gps, "checks"])
-    ordered = run([gps, "raw-segment" if raw_segment else "oslsort"])
+    ordered = run([gps, "generated-segment" if generated_segment else "raw-segment" if raw_segment else "oslsort"])
+    raw_segment = raw_segment or generated_segment
     expected = run([reference, "checks-numbered" if numbered or raw_segment else "checks"])
     counts = Counter()
     mismatches = []
@@ -65,6 +66,6 @@ def main(corpus_path, gps, reference, numbered=False, raw_segment=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--numbered", "--raw-segment")):
-        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--numbered|--raw-segment]")
-    main(*sys.argv[1:4], numbered=sys.argv[4:] == ["--numbered"], raw_segment=sys.argv[4:] == ["--raw-segment"])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--numbered", "--raw-segment", "--generated-segment")):
+        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--numbered|--raw-segment|--generated-segment]")
+    main(*sys.argv[1:4], numbered=sys.argv[4:] == ["--numbered"], raw_segment=sys.argv[4:] == ["--raw-segment"], generated_segment=sys.argv[4:] == ["--generated-segment"])

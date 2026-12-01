@@ -80,6 +80,14 @@ python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps
 
 前記942局面では比較可能な923局面すべてで順序が一致しました。人工5000局面では4945局面が一致し、55局面に順序の違いが残りました。いずれも王手集合と打歩詰め候補は一致しています。55局面中37局面では、最初の食い違いが両方とも成り手を伴う不成手でした。残りを含め原因の調査と、探索履歴を使った検証が必要です。
 
+`order_osl_generated_checks` は、不成手を末尾に追加する前のcshogi版の生成順も考慮します。対応する成り手が入力にない場合など、順序を決められない場合は入力を変更せず失敗を返します。これはcshogi版の生成順を参照した試験用処理で、探索には接続していません。
+
+```sh
+python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --generated-segment
+```
+
+この処理と区間ソートの組み合わせでは、前記942局面中の比較可能な923局面と、人工5000局面中4999局面でcshogi版の順序に一致しました。人工局面の残る1局面でも王手集合は一致しています。各局面を独立した根として比較しており、探索履歴のある場合の検証は未実施です。
+
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 
 比較ツールに `--numbered` を指定すると、cshogi側で各根局面から駒番号を割り当て、探索本体と同様にその番号を使って王手の生成順を調整します。比較不能な局面は `unsupported` の件数に分けます。探索中の着手による番号の変化は再現しません。

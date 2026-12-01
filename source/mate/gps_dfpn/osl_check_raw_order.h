@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -94,6 +95,55 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
         moves[index++] = item.second;
     for (Move move : unpromoted)
         moves[index++] = move;
+    return true;
+}
+
+// cshogi版の初期生成順で、成り手に対応する不成手を追加する試験用処理。
+// 成り手が入力にない場合は、その不成手の生成順を決められない。
+inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumbers& numbers,
+                                       std::vector<Move>& moves) {
+    std::vector<std::pair<std::uint32_t, Move>> deferred;
+    std::vector<Move> result;
+    result.reserve(moves.size());
+    for (Move move : moves)
+    {
+        if (!osl_ignored_unpromotion(move, pos.side_to_move()))
+        {
+            result.push_back(move);
+            continue;
+        }
+        const auto promoted = std::find_if(moves.begin(), moves.end(), [move](Move candidate) {
+            return candidate.is_promote() && candidate.from_sq() == move.from_sq() && candidate.to_sq() == move.to_sq();
+        });
+        if (promoted == moves.end())
+            return false;
+        const auto key = osl_check_raw_key(pos, *promoted, numbers);
+        if (!key)
+            return false;
+        int group;
+        switch (raw_type_of(pos.piece_on(move.from_sq())))
+        {
+        case PAWN: group = 0; break;
+        case LANCE: group = 32; break;
+        case BISHOP: group = 36; break;
+        case ROOK: group = 38; break;
+        default: return false;
+        }
+        const auto square_key = [](Square sq) { return (int(file_of(sq)) + 1) * 16 + int(rank_of(sq)) + 2; };
+        const auto from = group * 256 + square_key(move.from_sq());
+        // cshogi generateMoves.cpp の pack_osl_check_move_order_key と同じビット配置。
+        const auto packed = (std::uint32_t(std::get<0>(*key)) << 27)
+                          | (std::uint32_t(std::get<1>(*key)) << 24)
+                          | (std::uint32_t(square_key(move.to_sq())) << 16)
+                          | (std::uint32_t(from) << 1);
+        deferred.emplace_back(packed, move);
+    }
+    std::sort(deferred.begin(), deferred.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& item : deferred)
+        result.push_back(item.second);
+    if (!order_osl_raw_checks(pos, numbers, result))
+        return false;
+    moves.swap(result);
     return true;
 }
 
