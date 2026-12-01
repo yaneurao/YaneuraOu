@@ -244,7 +244,7 @@ void FukauraOuEngine::init_gpu() {
 
     if (!Eval::dlshogi::set_model_architecture(model_architecture))
     {
-        sync_cout << "Error! : unknown ModelArchitecture = " << model_architecture << sync_endl;
+        sync_cout << "info string Error! : unknown ModelArchitecture = " << model_architecture << sync_endl;
         disable_search_threads();
         return;
     }
@@ -259,7 +259,7 @@ void FukauraOuEngine::init_gpu() {
     std::error_code model_error;
     if (!std::filesystem::is_regular_file(model_path, model_error))
     {
-        sync_cout << "Error! : " << model_path << " file not found" << sync_endl;
+        sync_cout << "info string Error! : " << model_path << " file not found" << sync_endl;
         disable_search_threads();
         return;
     }

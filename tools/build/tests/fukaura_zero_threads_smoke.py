@@ -90,7 +90,8 @@ def main(binary, model_path):
             send(f"setoption name DNN_Model value {model.name if exists else model.name + '.missing'}")
             send("isready")
             lines = read_until("readyok")
-            if not exists and not any("file not found" in line for line in lines):
+            if not exists and not any(line.startswith("info string Error! : ") and "file not found" in line
+                                      for line in lines):
                 raise RuntimeError(f"missing model diagnostic: {lines}")
             send("position startpos")
             send("go nodes 4")

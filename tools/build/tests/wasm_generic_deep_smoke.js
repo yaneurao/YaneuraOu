@@ -10,6 +10,7 @@ const createEngine = require(modulePath);
   engine.FS.writeFile('/model.onnx', new Uint8Array([0]));
   let phase = 0;
   let ticks = 0;
+  let missingModelReported = false;
   const ticker = setInterval(() => ++ticks, 5);
   const timeout = setTimeout(() => {
     console.error('Wasm generic deep engine test timed out, phase ' + phase);
@@ -18,6 +19,8 @@ const createEngine = require(modulePath);
   engine.addMessageListener(line => {
     if (line.startsWith('Error!') || line.startsWith('Error :'))
       throw new Error(line);
+    if (phase === 6 && line.startsWith('info string Error! : ') && line.includes('file not found'))
+      missingModelReported = true;
     if (line === 'usiok' && phase === 0) {
       phase = 1;
       for (const option of [
@@ -48,6 +51,24 @@ const createEngine = require(modulePath);
       engine.postMessage('go infinite');
       setTimeout(() => engine.postMessage('stop'), 100);
     } else if (line.startsWith('bestmove ') && phase === 5) {
+      phase = 6;
+      engine.postMessage('setoption name DNN_Model value missing.onnx');
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 6) {
+      if (!missingModelReported) throw new Error('missing model diagnostic was not reported as USI info');
+      phase = 7;
+      engine.postMessage('go nodes 4');
+    } else if (line.startsWith('bestmove ') && phase === 7) {
+      if (line !== 'bestmove resign') throw new Error('missing model search did not return resign');
+      phase = 8;
+      engine.postMessage('setoption name DNN_Model value model.onnx');
+      engine.postMessage('isready');
+    } else if (line === 'readyok' && phase === 8) {
+      phase = 9;
+      engine.postMessage('position startpos');
+      engine.postMessage('go nodes 4');
+    } else if (line.startsWith('bestmove ') && phase === 9) {
+      if (line === 'bestmove resign') throw new Error('model did not recover');
       if (ticks < 2) throw new Error('event loop did not run');
       clearTimeout(timeout);
       clearInterval(ticker);
