@@ -209,6 +209,9 @@ void DlshogiSearcher::SetLimits(const Position& pos, const Search::LimitsType& l
     auto& s = search_limits;
     auto& o = search_options;
 
+    // goの準備中に初期化し、開始後のノード数に前回の探索を含めない。
+    s.nodes_searched = 0;
+
     // go infiniteされているのか
     s.infinite = limits.infinite;
 
@@ -314,9 +317,6 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
 
     // "go ponder"で呼び出されているかのフラグの設定
     //search_limits.pondering = ponder;
-
-    // 探索ノード数のクリア
-    search_limits.nodes_searched = 0;
 
     // 対局開始からの手数を設定しておく。(持ち時間制御などで使いたいため)
     search_limits.game_ply = pos.game_ply();

@@ -371,6 +371,29 @@ bool test_direct_engines(const char* evalDir, const std::filesystem::path& model
         || fukaura.get_generic_threads()->nodes_searched() != fukaura.searcher.search_limits.nodes_searched.load())
         return false;
 
+    // 開始通知を待たせ、次のgoが戻った時点で前回のカウンターが残っていないか確認する。
+    std::atomic_bool startEntered{false}, allowStart{false};
+    fukaura.set_on_start([&] {
+        startEntered = true;
+        while (!allowStart)
+            std::this_thread::yield();
+    });
+    Search::LimitsType pending;
+    pending.infinite = 1;
+    pending.startTime = now();
+    fukaura.go(pending);
+    const auto startDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!startEntered && std::chrono::steady_clock::now() < startDeadline)
+        std::this_thread::yield();
+    const bool started = startEntered;
+    const auto nodesBeforeStart = fukaura.get_generic_threads()->nodes_searched();
+    allowStart = true;
+    fukaura.stop();
+    fukaura.wait_for_search_finished();
+    fukaura.set_on_start([] {});
+    if (!started || nodesBeforeStart != 0)
+        return false;
+
     std::atomic<int> results{0};
     alpha.set_on_bestmove([&](std::string_view, std::string_view) { ++results; });
     fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++results; });
@@ -502,14 +525,13 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     Search::LimitsType limits;
     limits.infinite = 1;
     limits.startTime = now();
-    fukaura->searcher.search_limits.nodes_searched = 0;
     alpha->go(limits);
     fukaura->go(limits);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while ((!alpha->get_threads()->nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+    while ((!alpha->get_threads()->nodes_searched() || !fukaura->get_generic_threads()->nodes_searched())
            && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (!alpha->get_threads()->nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+    if (!alpha->get_threads()->nodes_searched() || !fukaura->get_generic_threads()->nodes_searched())
         return false;
 
     fukauraUsi.reset();
@@ -985,7 +1007,6 @@ int main(int argc, char** argv) {
         Search::LimitsType alphaLimits, fukauraLimits;
         alphaLimits.infinite = fukauraLimits.infinite = 1;
         alphaLimits.startTime = fukauraLimits.startTime = now();
-        fukaura.searcher.search_limits.nodes_searched = 0;
         alphaBeta.go(alphaLimits);
         fukaura.go(fukauraLimits);
 
@@ -1142,14 +1163,13 @@ int main(int argc, char** argv) {
     Search::LimitsType limits;
     limits.infinite = 1;
     limits.startTime = now();
-    fukaura.searcher.search_limits.nodes_searched = 0;
     alphaBeta.go(limits);
     fukaura.go(limits);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while ((!alphaBeta.get_threads()->nodes_searched() || !fukaura.searcher.search_limits.nodes_searched)
+    while ((!alphaBeta.get_threads()->nodes_searched() || !fukaura.get_generic_threads()->nodes_searched())
            && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (!alphaBeta.get_threads()->nodes_searched() || !fukaura.searcher.search_limits.nodes_searched) {
+    if (!alphaBeta.get_threads()->nodes_searched() || !fukaura.get_generic_threads()->nodes_searched()) {
         std::cerr << "engines did not begin the destruction test search\n";
         alphaBeta.stop();
         alphaBeta.wait_for_search_finished();
@@ -1160,12 +1180,12 @@ int main(int argc, char** argv) {
     // 探索中の破棄は停止を通知して待機し、Workerより先にEngineの状態を破棄しない。
     alphaUsi.reset();
     alphaOwner.reset();
-    const auto before = fukaura.searcher.search_limits.nodes_searched.load();
+    const auto before = fukaura.get_generic_threads()->nodes_searched();
     const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (fukaura.searcher.search_limits.nodes_searched.load() <= before
+    while (fukaura.get_generic_threads()->nodes_searched() <= before
            && std::chrono::steady_clock::now() < progressDeadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
+    const bool continued = fukaura.get_generic_threads()->nodes_searched() > before;
     // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
     fukauraUsi.reset();
     fukauraOwner.reset();
