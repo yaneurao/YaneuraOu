@@ -55,6 +55,10 @@ namespace Tools {
 	template<typename ThreadPoolType>
 	void memclear(ThreadPoolType& threads, const char* name_, void* table, size_t size)
 	{
+		// 未確保の表など、消去する領域がなければポインターを参照しない。
+		if (size == 0)
+			return;
+
 #if !defined(__EMSCRIPTEN__)
 
 		// Windows10では、このゼロクリアには非常に時間がかかる。
@@ -70,8 +74,7 @@ namespace Tools {
 		{
 			if (name_ != nullptr)
 				sync_cout << "info string " + std::string(name_) + " : Start clearing on the calling thread , size =  " << size / (1024 * 1024) << "[MB]" << sync_endl;
-			if (size != 0)
-				std::memset(table, 0, size);
+			std::memset(table, 0, size);
 			if (name_ != nullptr)
 				sync_cout << "info string " + std::string(name_) + " : Finish clearing." << sync_endl;
 			return;

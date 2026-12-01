@@ -4,10 +4,18 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <thread>
 #include <vector>
 namespace YaneuraOu { std::ostream& operator<<(std::ostream& s, SyncCout) { return s; } }
+
+struct CountingPool {
+    int jobs = 0;
+    std::size_t num_threads() const { return 2; }
+    void run_on_thread(std::size_t, std::function<void()> job) { ++jobs; job(); }
+    void wait_on_thread(std::size_t) {}
+};
 
 struct TestWorker final : YaneuraOu::Generic::Worker {
     YaneuraOu::Generic::ThreadPool& pool;
@@ -38,6 +46,9 @@ struct TestWorker final : YaneuraOu::Generic::Worker {
 
 int main() {
     using YaneuraOu::Generic::ThreadPool;
+    CountingPool countingPool;
+    YaneuraOu::Tools::memclear(countingPool, nullptr, nullptr, 0);
+    if (countingPool.jobs != 0) return 11;
     ThreadPool pool, other;
     std::atomic<int> initialized{0}, running{0}, finished{0}, otherRuns{0};
     std::thread::id control = std::this_thread::get_id();
@@ -62,6 +73,7 @@ int main() {
         idle = pool.is_idle();
     }
     if (!idle) return 9;
+    YaneuraOu::Tools::memclear(pool, nullptr, nullptr, 0);
     std::vector<unsigned char> bytes(1031, 0xA5);
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
     if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||
@@ -81,6 +93,7 @@ int main() {
     }
     pool.resize(0);
     if (pool.num_threads() != 0 || destroyed != 2 || !pool.is_idle()) return 7;
+    YaneuraOu::Tools::memclear(pool, nullptr, nullptr, 0);
     std::fill(bytes.begin(), bytes.end(), 0xA5);
     YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
     if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||

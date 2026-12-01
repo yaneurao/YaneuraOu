@@ -126,6 +126,10 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		auto section = unittest.section("generic thread pool");
 		Generic::ThreadPool pool;
 		pool.resize(2);
+		TranspositionTable empty;
+		empty.new_search();
+		empty.clear(pool);
+		unittest.test("unallocated table generation cleared", empty.generation() == 0);
 		TranspositionTable tt;
 		tt.resize(1, pool);
 		tt.clear(pool);
