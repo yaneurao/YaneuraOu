@@ -2162,6 +2162,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     partialThreeLoop.status == ExperimentalStatus::Complete
                     && partialThreeLoop.record.proof_disproof.is_loop_detection()
                     && partialThreeLoop.record.node_count > 0
+                    && partialThreeLoop.defense_loop_saves > 0
                     && partialThreeLoopResult.status == EngineResultStatus::Unknown
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         pos_init(noMateSfen);

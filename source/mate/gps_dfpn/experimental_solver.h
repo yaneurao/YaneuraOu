@@ -107,6 +107,7 @@ struct ExperimentalResult {
     std::uint64_t partial_defense_nodes = 0;
     std::uint64_t partial_defense_widened = 0;
     std::uint64_t partial_defense_empty = 0;
+    std::uint64_t defense_loop_saves = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -156,6 +157,7 @@ class ExperimentalSolver {
         defense_three_ply_capped_ = 0;
         defense_three_ply_total_capped_ = 0;
         partial_defense_nodes_ = partial_defense_widened_ = partial_defense_empty_ = 0;
+        defense_loop_saves_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -237,6 +239,7 @@ class ExperimentalSolver {
         output.partial_defense_nodes = partial_defense_nodes_;
         output.partial_defense_widened = partial_defense_widened_;
         output.partial_defense_empty = partial_defense_empty_;
+        output.defense_loop_saves = defense_loop_saves_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -1003,7 +1006,13 @@ class ExperimentalSolver {
             if (update == ChildUpdateStatus::Unsupported)
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Loop)
+            {
+                // 子の循環は手順依存だが、他の応手で得た探索結果は保存できる。
+                if (!save_defense_node(pos, records, visit, node, start))
+                    return {ExperimentalStatus::TableLimit, node.record};
+                ++defense_loop_saves_;
                 return loop_result(visit, paths, path, node.record);
+            }
             if (update == ChildUpdateStatus::Final)
             {
                 if (!save_defense_node(pos, records, visit, node, start))
@@ -1030,6 +1039,7 @@ class ExperimentalSolver {
     std::uint64_t defense_three_ply_capped_ = 0;
     std::uint64_t defense_three_ply_total_capped_ = 0;
     std::uint64_t partial_defense_nodes_ = 0;
+    std::uint64_t defense_loop_saves_ = 0;
     std::uint64_t partial_defense_widened_ = 0;
     std::uint64_t partial_defense_empty_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
