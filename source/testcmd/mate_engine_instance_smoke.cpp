@@ -53,6 +53,26 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // 実際に探索が進んでから別スレッドで停止する。
+    solver.alloc(32);
+    position.set("4k4/9/PPPPPPPPP/9/9/9/9/9/9 b B4L2rb4g4s4n9p 1");
+    std::atomic_bool finished{false};
+    Move stoppedMove = Move::resign();
+    std::thread searchThread([&] {
+        stoppedMove = solver.mate_dfpn(position, 0);
+        finished = true;
+    });
+    while (solver.get_nodes_searched() < 512 && !finished)
+        std::this_thread::yield();
+    bool stoppedDuringSearch = !finished;
+    solver.dfpn_stop(true);
+    searchThread.join();
+    if (!stoppedDuringSearch || stoppedMove != Move::none()) {
+        std::cerr << "could not stop an active solver search\n";
+        return 1;
+    }
+    solver.dfpn_stop(false);
+
     Search::YaneuraOuMateEngine first, second;
     USIEngine firstUsi, secondUsi;
     firstUsi.set_engine(first);
@@ -66,6 +86,22 @@ int main(int argc, char** argv) {
     }
 
     firstEngine.isready();
+    if (firstEngine.set_position("4k4/9/PPPPPPPPP/9/9/9/9/9/9 b B4L2rb4gs4n9p 1", {}))
+        return 1;
+    Search::LimitsType activeLimits;
+    activeLimits.startTime = now();
+    firstEngine.go(activeLimits);
+    while (first.get_generic_threads()->nodes_searched() < 512
+           && !first.get_generic_threads()->is_idle())
+        std::this_thread::yield();
+    const bool engineWasSearching = !first.get_generic_threads()->is_idle();
+    firstEngine.stop();
+    firstEngine.wait_for_search_finished();
+    if (!engineWasSearching) {
+        std::cerr << "mate engine finished before the active-search stop test\n";
+        return 1;
+    }
+
     // 即時停止後も、同じエンジンで再び探索できる。
     if (firstEngine.set_position("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", {}))
         return 1;

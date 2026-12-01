@@ -1251,7 +1251,7 @@ namespace Mate::Dfpn32
 		NodeCountType nodes_limit;
 
 		// 探索したノード数
-		std::atomic<NodeCountType> nodes_searched;
+		std::atomic<NodeCountType> nodes_searched{0};
 
 		// new_node()などに失敗した
 		std::atomic<bool> out_of_memory;
