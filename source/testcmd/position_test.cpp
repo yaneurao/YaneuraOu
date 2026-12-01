@@ -13,7 +13,7 @@
 #include "../misc.h"
 #include "../movegen.h"
 #if defined(YANEURAOU_MATE_ENGINE)
-#include "../mate/gps_dfpn/pawn_drop_check.h"
+#include "../mate/gps_dfpn/check_moves.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -558,6 +558,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !has_pawn_drop_mate_candidate(pos));
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS pawn-drop needs a defender king", !has_pawn_drop_mate_candidate(pos));
+        using Mate::GpsDfpn::generate_check_moves;
+        const std::string checkSfens[] = {
+            "4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1",
+            "4k4/9/9/9/9/9/3lgl3/9/4K4 w p 1",
+            "4k4/9/9/9/9/4R4/9/9/4K4 b GSN 1",
+            "4k4/9/9/9/9/4B4/9/9/4K4 b P 1",
+            "4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1",
+        };
+        bool checkMovesOk = true;
+        for (const auto& sfen : checkSfens)
+        {
+            pos_init(sfen);
+            const auto checks = generate_check_moves(pos);
+            std::vector<Move> expected;
+            for (Move move : MoveList<LEGAL_ALL>(pos))
+                if ((!pos.checkers() || (!move.is_drop() && type_of(pos.moved_piece(move)) == KING))
+                    && pos.gives_check(move))
+                    expected.push_back(move);
+            auto actual = checks.moves;
+            const auto less = [](Move a, Move b) { return a.to_u32() < b.to_u32(); };
+            std::sort(expected.begin(), expected.end(), less);
+            std::sort(actual.begin(), actual.end(), less);
+            checkMovesOk &= actual == expected
+                         && checks.has_pawn_checkmate == has_pawn_drop_mate_candidate(pos);
+        }
+        tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
+        pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
+        tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
 #endif
     }
 
