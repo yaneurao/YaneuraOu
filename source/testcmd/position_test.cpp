@@ -1459,6 +1459,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !noMateInterface.is_out_of_memory() && noMateInterface.get_nodes_searched() > 0
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
 #endif // defined(USE_MATE_DFPN)
+        const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
+        const Move sentinelOrigin(u32(SQ_55) + (u32(SQ_NB) << 7) + (u32(B_ROOK) << 16));
+        bool rejectedSentinels = true;
+        for (Move invalid : {sentinelDestination, sentinelOrigin})
+        {
+            Record invalidProof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            invalidProof.proof_disproof = ProofDisproof::checkmate();
+            invalidProof.set_proof_pieces(HAND_ZERO);
+            invalidProof.best_move = invalid;
+            RecordTable emptyTable(BLACK);
+            const auto invalidLine = reconstruct_proof_line(pos, emptyTable, invalidProof, 3);
+            ProofTreeTraversal tree;
+            const auto invalidTree = tree.run(pos, emptyTable, invalidProof, 3, 1000);
+            RecordTable oracleTable(BLACK);
+            oracleTable.store(pos.board_key(), invalidProof);
+            OracleProofVerifier verifier;
+            const auto invalidOracle = verifier.verify(pos, oracleTable, 1000, 3);
+            ExperimentalResult invalidResult;
+            invalidResult.status = ExperimentalStatus::Complete;
+            invalidResult.record = invalidProof;
+            invalidResult.line.status = ProofLineStatus::Complete;
+            invalidResult.line.moves = {invalid};
+            rejectedSentinels &= !well_formed_oracle_move(invalid)
+                              && invalidLine.status == ProofLineStatus::InvalidMove
+                              && invalidTree.status == ProofLineStatus::InvalidMove
+                              && invalidOracle.status == OracleVerifyStatus::Incomplete
+                              && !adjust_oracle_check(pos, invalid).is_ok()
+                              && make_engine_result(pos, invalidResult).status == EngineResultStatus::Unknown;
+        }
+        tester.test("GPS proof validation rejects sentinel squares in stored moves",
+                    rejectedSentinels && pos.key() == noMateKey && pos.sfen() == noMateSfen);
         const auto noMateEngineResult = make_engine_result(pos, experimentalNoMate);
         auto loopResult = experimentalNoMate;
         loopResult.record.proof_disproof = ProofDisproof::loop_detection();
@@ -1662,8 +1693,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == kingCaptureKey && pos.sfen() == kingCaptureSfen);
         pos_init("9/9/9/9/9/9/9/9/4K4 b - 1");
         const auto missingKingResult = make_engine_result(pos, experimentalNoMate);
-        tester.test("GPS engine result rejects a missing defending king",
-                    missingKingResult.status == EngineResultStatus::Unknown);
+        Record missingKingProof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        missingKingProof.proof_disproof = ProofDisproof::checkmate();
+        RecordTable missingKingTable(BLACK);
+        const auto missingKingLine = reconstruct_proof_line(pos, missingKingTable, missingKingProof, 3);
+        ProofTreeTraversal missingKingTree;
+        const auto missingKingTreeResult = missingKingTree.run(pos, missingKingTable, missingKingProof, 3, 100);
+        tester.test("GPS proof validation rejects a missing defending king",
+                    missingKingResult.status == EngineResultStatus::Unknown
+                    && missingKingLine.status == ProofLineStatus::InvalidMove
+                    && missingKingTreeResult.status == ProofLineStatus::InvalidMove);
         pos_init(mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",

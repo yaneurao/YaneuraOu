@@ -12,6 +12,7 @@
 #include "../../movegen.h"
 #include "../../position.h"
 #include "record_table.h"
+#include "oracle_adjust.h"
 #include "short_mate.h"
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
@@ -73,6 +74,11 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
             line.status = ProofLineStatus::Stopped;
             break;
         }
+        if (pos.square<KING>(~attack) == SQ_NB)
+        {
+            line.status = ProofLineStatus::InvalidMove;
+            break;
+        }
         if (pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0)
         {
             line.status = ProofLineStatus::Complete;
@@ -95,7 +101,8 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
         if (pos.side_to_move() == attack)
         {
             move = current.best_move;
-            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
+            if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING
+                || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
             {
                 const bool had_move = move.is_ok();
                 move = proof_line_mate_in_one(pos);

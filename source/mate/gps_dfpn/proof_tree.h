@@ -50,6 +50,8 @@ class ProofTreeTraversal {
         if (nodes_ >= limit_)
             return {ProofLineStatus::NodeLimit, {}};
         ++nodes_;
+        if (pos.square<KING>(~attack_) == SQ_NB)
+            return {ProofLineStatus::InvalidMove, {}};
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking)
         {
@@ -100,7 +102,8 @@ class ProofTreeTraversal {
             }
         }
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
-        if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
+        if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING
+            || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
         {
             const bool had_move = move.is_ok();
             // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
