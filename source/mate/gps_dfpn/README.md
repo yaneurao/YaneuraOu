@@ -1,10 +1,10 @@
 # GPS将棋の df-pn 移植
 
-OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し手・手駒を使う詰み探索として移植する作業です。現段階では証明数・反証数、証明駒・反証駒の逆変換・集約、手順の符号化、局面の記録型、同じ盤面内の優越判定、手順依存の循環記録、探索結果の親局面への伝播処理と子探索の閾値計算と子の選択処理の一部を移植しており、検証用の単一スレッド再帰探索を追加していますが、詰将棋エンジンからはまだ利用できません。
+OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し手・手駒を使う詰み探索として移植する作業です。検証用の単一スレッド探索を詰将棋エンジンの `GPSExperimental` として試せます。移植・検証は進行中であり、既定のSolverは変更していません。
 
 移植元として、[OpenShogiLib](https://github.com/TadaoYamaoka/osl) のコミット `3528a3f32230b4595ce9c383d3e19a8d3c662377` を参照しています。`proof_disproof.h` は `core/osl/checkmate/proofDisproof.h`、`proof_pieces.h` は `std/osl/checkmate/proofPieces.h`、`disproofPieces.h`、`proofPiecesUtil.h` と `core/osl/bits/pieceStand.h`、`record.h` は `std/osl/checkmate/dfpnRecord.h` を基にしています。著作権表示とライセンス条件は [OSL-LICENSE.txt](OSL-LICENSE.txt) に記載しています。
 
-実装は現在のやねうら王の df-pn とは独立させます。証明・反証に必要な手駒、循環、合流、置換表、指し手生成、探索停止と読み筋の各処理を移植し、原実装との結果比較を行ってから、詰将棋エンジンへ接続します。
+実装は現在のやねうら王の df-pn とは独立させています。証明・反証に必要な手駒、循環、合流、置換表、指し手生成、探索停止と読み筋などの移植と、原実装との比較を進めています。
 
 `RecordTable` は攻方を固定し、盤面キーごとに `RecordList` を保持します。単一スレッド専用で、並列探索時の記録統合、探索量・メモリ使用率に応じた自動回収は未移植です。
 
