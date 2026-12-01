@@ -379,17 +379,13 @@ struct LimitsType {
 // Search::Workerへまとめて渡すための構造体。
 // やねうら王ではUSIとEngineの構成に合わせて共通データを渡す。
 struct SharedState {
-#if STOCKFISH
     SharedState(const OptionsMap&                                        optionsMap,
                 ThreadPool&                                              threadPool,
                 TranspositionTable&                                      transpositionTable,
                 std::map<NumaIndex, SharedHistories>&                    sharedHists,
+#if STOCKFISH
                 const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& net) :
 #else
-    SharedState(const OptionsMap&                     optionsMap,
-                ThreadPool&                           threadPool,
-                TranspositionTable&                   transpositionTable,
-                std::map<NumaIndex, SharedHistories>& sharedHists,
                 const Eval::NetworkStorage&           net,
                 const std::array<int, MAX_MOVES>&      reductionsTable,
                 Book::BookMoveSelector&               bookSelector,
