@@ -22,6 +22,7 @@ struct AttackChild {
     // PathTableの回収・クリアにより参照は無効になり得る。
     const PathRecord* path = nullptr;
     std::uint32_t proof_cost = 0;
+    bool pawn_foul = false;
 };
 
 // 合法な王手を一時的に進め、子の局面・手順表を参照して元に戻す。
@@ -41,7 +42,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
 
     pos.do_move(move);
     AttackChild child{records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)),
-                      paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost};
+                      paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
     pos.undo_move(move);
 
     if (child.record.proof_disproof == ProofDisproof::unknown())
@@ -51,6 +52,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             return std::nullopt;
         child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty);
     }
+    child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
     child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
     return child;
 }

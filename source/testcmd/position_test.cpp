@@ -24,6 +24,7 @@
 #include "../mate/gps_dfpn/liberty_estimate.h"
 #include "../mate/gps_dfpn/attack_child.h"
 #include "../mate/gps_dfpn/defense_child.h"
+#include "../mate/gps_dfpn/attack_node.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -849,6 +850,42 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS child probe preserves table result and path",
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
                     && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
+        const PathEncoding rootPath(BLACK);
+        const auto attackNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
+        tester.test("GPS attack node collects known no-mate child",
+                    attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0
+                    && !attackNode.children.empty() && pos.key() == rootKey && pos.sfen() == rootSfen);
+        pos.do_move(checkingDrop);
+        Record savedMate(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        savedMate.proof_disproof = ProofDisproof::no_escape();
+        savedMate.set_proof_pieces(HAND_ZERO);
+        gpsRecords.store(pos.board_key(), savedMate);
+        pos.undo_move(checkingDrop);
+        const auto mateNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
+        tester.test("GPS attack node adopts known mate and restores position",
+                    mateNode.status == AttackNodeStatus::Final
+                    && mateNode.record.proof_disproof == ProofDisproof::no_escape()
+                    && mateNode.record.best_move == checkingDrop
+                    && pos.key() == rootKey && pos.sfen() == rootSfen);
+        gpsRecords.clear();
+        {
+            VisitLock visiting(savedPath);
+            const auto loopNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
+            const auto loopChild = std::find_if(loopNode.children.begin(), loopNode.children.end(),
+                                                [&](const auto& child) { return child.move == checkingDrop; });
+            tester.test("GPS attack node marks path-dependent loop locally",
+                        loopNode.status == AttackNodeStatus::Ready && loopChild != loopNode.children.end()
+                        && loopChild->state.record.proof_disproof.is_loop_detection()
+                        && !loopNode.record.proof_disproof.is_final()
+                        && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        RecordTable leafRecords(BLACK);
+        PathTable leafPaths(BLACK);
+        const auto leafNode = prepare_attack_node(pos, leafRecords, leafPaths, rootPath);
+        tester.test("GPS attack node recognizes no-check leaf",
+                    leafNode.status == AttackNodeStatus::Final
+                    && leafNode.record.proof_disproof == ProofDisproof::no_checkmate());
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
         RecordTable defenseRecords(WHITE);
         PathTable defensePaths(WHITE);
