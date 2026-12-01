@@ -1469,6 +1469,59 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         == ChildUpdateStatus::Continue
                     && loopAttack.children[attackIndex].state.record.proof_disproof.is_loop_detection()
                     && !loopAttack.record.solved.test(attackIndex));
+        // 反証済みの王手と、手順依存で循環した王手を別々に記録する。
+        bool attackRevisitValid = fixedChecks.size() >= 2;
+        if (attackRevisitValid)
+        {
+            RecordTable revisitRecords(BLACK);
+            PathTable revisitPaths(BLACK);
+            auto first = prepare_attack_node(pos, revisitRecords, revisitPaths, rootPath);
+            const auto last = fixedChecks.size() - 1;
+            attackRevisitValid = first.status == AttackNodeStatus::Ready && first.children.size() == fixedChecks.size();
+            if (attackRevisitValid)
+            {
+                Record disproved = first.children[0].state.record;
+                disproved.proof_disproof = ProofDisproof::no_checkmate();
+                disproved.set_disproof_pieces(HAND_ZERO);
+                Record loop = first.children[last].state.record;
+                loop.proof_disproof = ProofDisproof::loop_detection();
+                attackRevisitValid = update_attack_child(pos, first, 0, disproved, nullptr) == ChildUpdateStatus::Continue
+                                  && update_attack_child(pos, first, last, loop, nullptr) == ChildUpdateStatus::Continue;
+                const auto stored = first.record_for_table();
+                attackRevisitValid = attackRevisitValid && stored && revisitRecords.store(pos.board_key(), *stored);
+                PathEncoding childPath = rootPath;
+                childPath.push(fixedChecks[last]);
+                pos.do_move(fixedChecks[last]);
+                {
+                    NodeVisit visit(revisitPaths, pos.board_key(), pos.hand_of(BLACK), 1);
+                    Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    attackRevisitValid = attackRevisitValid && visit.status() == NodeVisitStatus::Ready
+                                      && visit.remember_loop(childPath, child);
+                }
+                pos.undo_move(fixedChecks[last]);
+                PathEncoding otherPath(BLACK);
+                otherPath.push(make_move_drop(ROOK, SQ_57, BLACK));
+                otherPath.push(make_move(SQ_55, SQ_54, W_KING));
+                auto reverseOrder = fixedChecks;
+                std::reverse(reverseOrder.begin(), reverseOrder.end());
+                const auto samePath = prepare_attack_node(pos, revisitRecords, revisitPaths, rootPath);
+                const auto other = prepare_attack_node(pos, revisitRecords, revisitPaths, otherPath, false, &reverseOrder);
+                const auto marked = std::find_if(other.children.begin(), other.children.end(),
+                  [&](const auto& c) { return c.move == fixedChecks[0]; });
+                const auto retried = std::find_if(other.children.begin(), other.children.end(),
+                  [&](const auto& c) { return c.move == fixedChecks[last]; });
+                attackRevisitValid = attackRevisitValid && samePath.status == AttackNodeStatus::Ready
+                                  && samePath.children[last].state.record.proof_disproof.is_loop_detection()
+                                  && other.status == AttackNodeStatus::Ready
+                                  && other.record.proof_disproof == ProofDisproof::unknown()
+                                  && other.record.solved.count() == 1
+                                  && marked != other.children.end() && marked->skipped
+                                  && retried != other.children.end() && !retried->skipped
+                                  && !retried->state.record.proof_disproof.is_loop_detection();
+            }
+        }
+        tester.test("GPS attack loop preserves disproved moves across different paths and order",
+                    attackRevisitValid && pos.key() == rootKey && pos.sfen() == rootSfen);
         AttackNode pawnFoulNode;
         add_hand(pawnFoulNode.record.stands[BLACK], PAWN);
         const Move pawnFoulMove = make_move_drop(PAWN, SQ_52, BLACK);
