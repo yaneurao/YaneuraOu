@@ -14,18 +14,23 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 攻方は証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
+struct ProofTreeConfig {
+    bool prefer_short_mate = false;
+};
+
+// 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
 // 全応手の証明をたどれない場合はCompleteにしない。OSLのオラクル復元と
 // 3手詰めの補完は限定的で、証明済みでも復元できないことがある。
 class ProofTreeTraversal {
    public:
     ProofLine run(Position& pos, const RecordTable& records, const Record& root,
                   int max_plies, std::uint64_t node_limit,
-                  const std::atomic<bool>* stop = nullptr) {
+                  const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         if (!root.proof_disproof.is_checkmate_success())
             return {};
         records_ = &records;
         stop_ = stop;
+        config_ = config;
         attack_ = pos.side_to_move();
         max_plies_ = max_plies;
         limit_ = node_limit;
@@ -77,6 +82,23 @@ class ProofTreeTraversal {
     }
 
     ProofLine attack_line(Position& pos, const Record& record, int ply) {
+        if (config_.prefer_short_mate)
+        {
+            // OSLの手順復元と同じく、記録された手より短い詰みを優先する。
+            const auto [one_status, one_move] = mate_in_one(pos);
+            if (one_status != ProofLineStatus::Complete)
+                return {one_status, {}};
+            if (one_move.is_ok())
+                return {ProofLineStatus::Complete, {one_move}};
+            if (max_plies_ - ply >= 3)
+            {
+                auto short_line = mate_in_three(pos, ply);
+                if (short_line.status == ProofLineStatus::Complete
+                    || short_line.status == ProofLineStatus::NodeLimit
+                    || short_line.status == ProofLineStatus::Stopped)
+                    return short_line;
+            }
+        }
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
         if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
         {
@@ -225,6 +247,7 @@ class ProofTreeTraversal {
     }
 
     const RecordTable* records_ = nullptr;
+    ProofTreeConfig config_;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     int max_plies_ = 0;

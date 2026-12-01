@@ -1198,6 +1198,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && quickLimit.status == ShortMateStatus::NodeLimit && quickLimit.nodes == 0
                     && quickStopped.status == ShortMateStatus::Stopped && quickStopped.nodes == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        Move alternateCheck = Move::none();
+        for (Move check : generate_check_moves(pos).moves)
+        {
+            pos.do_move(check);
+            const bool hasEscape = MoveList<LEGAL_ALL>(pos).size() != 0;
+            pos.undo_move(check);
+            if (hasEscape)
+            {
+                alternateCheck = check;
+                break;
+            }
+        }
+        Record proofWithLongerMove = proofWithoutMove;
+        proofWithLongerMove.best_move = alternateCheck;
+        const auto shortened = immediateTree.run(pos, emptyMateTable, proofWithLongerMove, 1, 1000,
+                                                  nullptr, {true});
+        const auto shortenedLimited = immediateTree.run(pos, emptyMateTable, proofWithLongerMove, 1, 1,
+                                                         nullptr, {true});
+        const auto withoutShortening = immediateTree.run(pos, emptyMateTable, proofWithLongerMove, 1, 1000);
+        tester.test("GPS proof tree optionally prefers a shorter mate",
+                    alternateCheck.is_ok() && shortened.status == ProofLineStatus::Complete
+                    && shortened.moves.size() == 1 && shortened.moves[0] == verifiedImmediate
+                    && shortenedLimited.status == ProofLineStatus::NodeLimit
+                    && withoutShortening.status == ProofLineStatus::PlyLimit
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto shortMate = find_one_ply_mate(pos, 10000);
         const auto shortLimited = find_one_ply_mate(pos, 0);
         std::atomic<bool> shortStop{true};
@@ -1558,6 +1583,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto fallbackKey = pos.key();
         const auto fallbackRoot = experimental.search(pos, 5000, 50);
         RecordTable emptyProofTable(pos.side_to_move());
+        const auto preferShortTree = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {},
+                                                         {false, false, false, false, false, true});
+        const auto preferShortLimited = experimental.search(pos, 5000, 50, 1, nullptr, {}, {}, {},
+                                                            {false, false, false, false, false, true});
+        tester.test("GPS solver can prioritize short proof-tree lines",
+                    preferShortTree.status == ExperimentalStatus::Complete
+                    && preferShortTree.record.proof_disproof.is_checkmate_success()
+                    && preferShortTree.line.status == ProofLineStatus::Complete
+                    && preferShortTree.line.moves.size() == 3
+                    && preferShortLimited.status == ExperimentalStatus::Complete
+                    && preferShortLimited.line.status == ProofLineStatus::NodeLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto defenseShort = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, {false, false, true});
         const auto defenseShortLimited = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, {false, false, true});
         const auto defenseShortShallow = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, {false, false, true});

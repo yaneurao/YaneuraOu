@@ -46,6 +46,7 @@ struct ShortSearchConfig {
     bool defense_children = false;
     bool cache_defense_children = false;
     bool defense_quick_only = false;
+    bool shorten_proof_tree = false;
 };
 
 struct ExperimentalResult {
@@ -118,7 +119,8 @@ class ExperimentalSolver {
             if (proof_tree_node_limit)
             {
                 ProofTreeTraversal traversal;
-                output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop);
+                output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
+                                            {short_search_.shorten_proof_tree});
             }
             else
                 output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);
