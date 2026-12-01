@@ -663,6 +663,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && whiteFar == OslCheckPhase::RookLong && discovered == OslCheckPhase::RookLong
                     && whiteDiscovered == OslCheckPhase::RookLong && bishopDiscovered == OslCheckPhase::BishopLong
                     && blackLanceDiscovered == OslCheckPhase::Up && whiteLanceDiscovered == OslCheckPhase::Up);
+        struct OslSubphaseCase { const char* move; int expected; };
+        const OslSubphaseCase blackSubphases[] = {
+            {"P*5b", 1}, {"L*5c", 2}, {"N*4c", 1}, {"N*6c", 3},
+            {"G*4a", 3}, {"G*6a", 4}, {"S*4b", 3}, {"S*6b", 4},
+            {"B*1e", 2}, {"B*9e", 3}, {"R*1a", 1}, {"R*9a", 2},
+        };
+        const OslSubphaseCase whiteSubphases[] = {
+            {"P*5h", 1}, {"L*5g", 2}, {"N*4g", 3}, {"N*6g", 1},
+            {"G*4i", 4}, {"G*6i", 3}, {"S*4h", 4}, {"S*6h", 3},
+            {"B*1e", 3}, {"B*9e", 2}, {"R*1i", 2}, {"R*9i", 1},
+        };
+        bool subphasesOk = true;
+        for (int side = 0; side < 2; ++side)
+        {
+            pos_init(side == 0 ? "4k4/9/9/9/9/9/9/9/4K4 b RBGSNLP 1"
+                               : "4k4/9/9/9/9/9/9/9/4K4 w rbgsnlp 1");
+            const auto& cases = side == 0 ? blackSubphases : whiteSubphases;
+            for (const auto& c : cases)
+            {
+                const Move move = USIEngine::to_move(pos, c.move);
+                const auto phase = Mate::GpsDfpn::osl_check_drop_phase(move);
+                subphasesOk &= phase && Mate::GpsDfpn::osl_check_subphase(pos, move, *phase) == c.expected;
+            }
+        }
+        tester.test("GPS OSL checking-drop subphases handle both colors", subphasesOk);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

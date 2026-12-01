@@ -48,6 +48,74 @@ inline std::optional<OslCheckPhase> osl_check_direction_phase(int x, int y) {
     return std::nullopt;
 }
 
+// 同じ生成段階の中で、方向や盤上の移動・駒打ちを区別する。
+// moveは合法な王手で、phaseは同じ手に対する上記の分類結果。
+inline std::optional<int> osl_check_subphase(const Position& pos, Move move, OslCheckPhase phase) {
+    if (!move.is_ok() || move.to_sq() < SQ_ZERO || move.to_sq() >= SQ_NB || pos.checkers())
+        return std::nullopt;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (king == SQ_NB)
+        return std::nullopt;
+    const int sign = attack == BLACK ? 1 : -1;
+    const int df = sign * (int(file_of(king)) - int(file_of(move.to_sq())));
+    const int dr = sign * (int(rank_of(king)) - int(rank_of(move.to_sq())));
+    if (phase == OslCheckPhase::Knight)
+    {
+        const int side = df == 1 && dr == -2 ? 0 : df == -1 && dr == -2 ? 1 : 2;
+        return side * 2 + int(move.is_drop());
+    }
+    if (!move.is_drop())
+        return 0;
+    const PieceType type = move.move_dropped_piece();
+    if (type == PAWN) return 1;
+    if (type == LANCE) return 2;
+    if (df != 0 && dr != 0 && std::abs(df) != std::abs(dr))
+        return std::nullopt;
+    const auto direction = osl_check_direction_phase((df > 0) - (df < 0), (dr > 0) - (dr < 0));
+    if (!direction)
+        return std::nullopt;
+    switch (type)
+    {
+    case GOLD:
+        switch (*direction) {
+        case OslCheckPhase::Up: return 0;
+        case OslCheckPhase::UpLeft: return 1;
+        case OslCheckPhase::UpRight: return 2;
+        case OslCheckPhase::Left: return 3;
+        case OslCheckPhase::Right: return 4;
+        case OslCheckPhase::Down: return 5;
+        default: return 6;
+        }
+    case SILVER:
+        switch (*direction) {
+        case OslCheckPhase::DownLeft: return 0;
+        case OslCheckPhase::DownRight: return 1;
+        case OslCheckPhase::Up: return 2;
+        case OslCheckPhase::UpLeft: return 3;
+        case OslCheckPhase::UpRight: return 4;
+        default: return 5;
+        }
+    case BISHOP:
+        switch (*direction) {
+        case OslCheckPhase::DownLeft: return 0;
+        case OslCheckPhase::DownRight: return 1;
+        case OslCheckPhase::UpLeft: return 2;
+        case OslCheckPhase::UpRight: return 3;
+        default: return 4;
+        }
+    case ROOK:
+        switch (*direction) {
+        case OslCheckPhase::Up: return 0;
+        case OslCheckPhase::Left: return 1;
+        case OslCheckPhase::Right: return 2;
+        case OslCheckPhase::Down: return 3;
+        default: return 4;
+        }
+    default: return std::nullopt;
+    }
+}
+
 // 直接王手と、遠方利きによる開き王手を分類する。
 // moveは合法な王手。王手回避中の攻方の生成順は異なるため、ここでは扱わない。
 inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, Move move) {
