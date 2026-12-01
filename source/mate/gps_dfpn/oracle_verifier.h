@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "node_result.h"
+#include "oracle_adjust.h"
 #include "record_table.h"
 #include "terminal.h"
 
@@ -26,12 +27,28 @@ struct OracleVerifyResult {
 
 // 同じ盤面の証明オラクルを攻方の候補手として使い、対象局面の全応手を再検証する。
 // 手順が不足・循環した場合はIncompleteであり、不詰や詰みとは断定しない。
-// 指し手調整、異なる盤面のオラクル追跡、表への保存、並列探索は未接続。
+// 異なる盤面では両局面を合法手で追跡できる範囲に限る。表への保存・並列探索は未接続。
 class OracleProofVerifier {
    public:
     OracleVerifyResult verify(Position& pos, const RecordTable& records, std::uint64_t node_limit,
                               int depth_limit, const std::atomic<bool>* stop = nullptr) {
+        return run(pos, nullptr, records, node_limit, depth_limit, stop);
+    }
+
+    // oracle_posは証明元、posは検証対象。双方の局面は呼び出し前後で変わらない。
+    OracleVerifyResult verify_guided(Position& pos, Position& oracle_pos, const RecordTable& records,
+                                     std::uint64_t node_limit, int depth_limit,
+                                     const std::atomic<bool>* stop = nullptr) {
+        if (&pos == &oracle_pos)
+            return {OracleVerifyStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0};
+        return run(pos, &oracle_pos, records, node_limit, depth_limit, stop);
+    }
+
+   private:
+    OracleVerifyResult run(Position& pos, Position* oracle_pos, const RecordTable& records,
+                           std::uint64_t node_limit, int depth_limit, const std::atomic<bool>* stop) {
         records_ = &records;
+        oracle_pos_ = oracle_pos;
         attack_ = pos.side_to_move();
         limit_ = node_limit;
         depth_limit_ = depth_limit;
@@ -39,13 +56,14 @@ class OracleProofVerifier {
         stop_ = stop;
         visited_.clear();
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB)
+        if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB
+            || (oracle_pos && (oracle_pos->side_to_move() != attack_
+                               || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
         auto result = walk(pos, Move::none(), 0);
         return {result.status, result.record, nodes_, std::move(result.line)};
     }
 
-   private:
     struct Result {
         OracleVerifyStatus status;
         Record record;
@@ -79,7 +97,8 @@ class OracleProofVerifier {
         if (depth >= depth_limit_)
             return false;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-        if (pos.remaining_state_capacity() == 0)
+        if (pos.remaining_state_capacity() == 0
+            || (oracle_pos_ && oracle_pos_->remaining_state_capacity() == 0))
             return false;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         return true;
@@ -87,19 +106,32 @@ class OracleProofVerifier {
 
     Result attack(Position& pos, Move last_move, int depth) {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        const Record oracle = records_->find_proof_oracle(pos.board_key(), pos.hand_of(BLACK),
-                                                           pos.hand_of(WHITE), last_move);
+        const Position& source = oracle_pos_ ? *oracle_pos_ : pos;
+        const Record oracle = records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK),
+                                                           source.hand_of(WHITE), last_move);
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
-        const Move check = oracle.best_move;
+        const Move source_check = oracle.best_move;
+        const Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
         if (!oracle.proof_disproof.is_checkmate_success() || !check.is_ok()
             || !pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))
             return {OracleVerifyStatus::Incomplete, result};
+        if (oracle_pos_)
+        {
+            const auto source_checks = generate_check_moves(*oracle_pos_);
+            if (std::find(source_checks.moves.begin(), source_checks.moves.end(), source_check)
+                == source_checks.moves.end())
+                return {OracleVerifyStatus::Incomplete, result};
+        }
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
         const Piece captured = pos.piece_on(check.to_sq());
         pos.do_move(check);
-        auto child = walk(pos, check, depth + 1);
+        if (oracle_pos_)
+            oracle_pos_->do_move(source_check);
+        auto child = walk(pos, oracle_pos_ ? source_check : check, depth + 1);
+        if (oracle_pos_)
+            oracle_pos_->undo_move(source_check);
         pos.undo_move(check);
         if (child.status != OracleVerifyStatus::Proven)
             return {child.status, result};
@@ -131,8 +163,29 @@ class OracleProofVerifier {
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
+            Move source_escape = escape;
+            if (oracle_pos_)
+            {
+                source_escape = Move::none();
+                for (Move candidate : MoveList<LEGAL_ALL>(*oracle_pos_))
+                    if (candidate.to_sq() == escape.to_sq() && candidate.is_drop() == escape.is_drop()
+                        && candidate.moved_after_piece() == escape.moved_after_piece()
+                        && (candidate.is_drop() ? candidate.move_dropped_piece() == escape.move_dropped_piece()
+                                                : candidate.from_sq() == escape.from_sq()
+                                                    && candidate.is_promote() == escape.is_promote()))
+                    {
+                        source_escape = candidate;
+                        break;
+                    }
+                if (!source_escape.is_ok())
+                    return {OracleVerifyStatus::Incomplete, result};
+            }
             pos.do_move(escape);
-            auto child = walk(pos, escape, depth + 1);
+            if (oracle_pos_)
+                oracle_pos_->do_move(source_escape);
+            auto child = walk(pos, source_escape, depth + 1);
+            if (oracle_pos_)
+                oracle_pos_->undo_move(source_escape);
             pos.undo_move(escape);
             if (child.status != OracleVerifyStatus::Proven)
                 return {child.status, result};
@@ -148,6 +201,7 @@ class OracleProofVerifier {
     }
 
     const RecordTable* records_ = nullptr;
+    Position* oracle_pos_ = nullptr;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0, nodes_ = 0;

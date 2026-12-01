@@ -1193,6 +1193,65 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS oracle rejects a missing drop and wrong color",
                     !adjust_oracle_check(pos, oracleDrop).is_ok()
                     && !adjust_oracle_check(pos, make_move(SQ_55, SQ_52, W_ROOK)).is_ok());
+        auto oracleSource = std::make_unique<Position>();
+        oracleSource->set("3lkl3/3ppp3/3G5/9/4R4/9/9/9/4K4 b - 1");
+        const auto sourceSfen = oracleSource->sfen();
+        const auto sourceKey = oracleSource->key();
+        const Move sourceCheck = make_move(SQ_55, SQ_52, B_ROOK);
+        Record sourceProof(oracleSource->hand_of(BLACK), oracleSource->hand_of(WHITE));
+        bool sourceValid = oracleSource->pseudo_legal(sourceCheck, true) && oracleSource->legal(sourceCheck)
+                        && oracleSource->gives_check(sourceCheck);
+        if (sourceValid)
+        {
+            const Piece captured = oracleSource->piece_on(sourceCheck.to_sq());
+            oracleSource->do_move(sourceCheck);
+            Record leaf(oracleSource->hand_of(BLACK), oracleSource->hand_of(WHITE));
+            sourceValid = set_defense_leaf(*oracleSource, generate_escape_moves(*oracleSource), leaf);
+            oracleSource->undo_move(sourceCheck);
+            if (sourceValid)
+                set_checkmate_attack(sourceProof, BLACK, leaf, sourceCheck, captured);
+        }
+        RecordTable guidedTable(BLACK);
+        if (sourceValid)
+            sourceValid = guidedTable.store(oracleSource->board_key(), sourceProof);
+        pos_init("3lkl3/3ppp3/3G5/9/9/9/4R4/9/4K4 b - 1");
+        const auto guidedSfen = pos.sfen();
+        const auto guidedKey = pos.key();
+        OracleProofVerifier guidedVerifier;
+        const auto guided = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 100, 1);
+        const auto guidedNodeLimit = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 1, 1);
+        const auto guidedDepthLimit = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 100, 0);
+        std::atomic<bool> guidedStop{true};
+        const auto guidedStopped = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 100, 1, &guidedStop);
+        const auto guidedAlias = guidedVerifier.verify_guided(pos, pos, guidedTable, 100, 1);
+        tester.test("GPS guided oracle verifies adjusted rook mate and restores both positions",
+                    sourceValid && guided.status == OracleVerifyStatus::Proven
+                    && guided.record.proof_disproof.is_checkmate_success()
+                    && guided.line.size() == 1 && guided.line[0] == make_move(SQ_57, SQ_52, B_ROOK)
+                    && guidedNodeLimit.status == OracleVerifyStatus::NodeLimit
+                    && guidedDepthLimit.status == OracleVerifyStatus::DepthLimit
+                    && guidedStopped.status == OracleVerifyStatus::Stopped
+                    && guidedAlias.status == OracleVerifyStatus::Unsupported
+                    && pos.key() == guidedKey && pos.sfen() == guidedSfen
+                    && oracleSource->key() == sourceKey && oracleSource->sfen() == sourceSfen);
+        pos_init("3lkl3/3ppp3/3G5/9/9/9/9/9/4K4 b - 1");
+        const auto unguidedSfen = pos.sfen();
+        const auto unguidedKey = pos.key();
+        const auto unguided = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 100, 1);
+        tester.test("GPS guided oracle returns incomplete when no adjusted check exists",
+                    unguided.status == OracleVerifyStatus::Incomplete
+                    && !unguided.record.proof_disproof.is_final()
+                    && pos.key() == unguidedKey && pos.sfen() == unguidedSfen
+                    && oracleSource->key() == sourceKey && oracleSource->sfen() == sourceSfen);
+        pos_init("3lkl3/3ppp3/9/9/9/9/4R4/9/4K4 b - 1");
+        const auto extraEscapeSfen = pos.sfen();
+        const auto extraEscapeKey = pos.key();
+        const auto extraEscape = guidedVerifier.verify_guided(pos, *oracleSource, guidedTable, 100, 3);
+        tester.test("GPS guided oracle rejects an unmatched target defense",
+                    extraEscape.status == OracleVerifyStatus::Incomplete
+                    && !extraEscape.record.proof_disproof.is_final()
+                    && pos.key() == extraEscapeKey && pos.sfen() == extraEscapeSfen
+                    && oracleSource->key() == sourceKey && oracleSource->sfen() == sourceSfen);
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
@@ -1817,6 +1876,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(verifiedThreeOracle.line[--oracleApplied]);
         tester.test("GPS oracle verifier returns a legal proof line",
                     oracleLineValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        auto threeOracleSource = std::make_unique<Position>();
+        threeOracleSource->set(fallbackSfen);
+        const auto threeSourceKey = threeOracleSource->key();
+        pos_init("+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/PPPSP3L/1R1P1PP2/6S2/L2G1G3 w B2N2LP2p 1");
+        const auto guidedThreeSfen = pos.sfen();
+        const auto guidedThreeKey = pos.key();
+        const auto guidedThree = threeOracleVerifier.verify_guided(pos, *threeOracleSource, oracleTree, 1000, 3);
+        bool guidedThreeValid = guidedThree.status == OracleVerifyStatus::Proven && guidedThree.line.size() == 3;
+        const Color guidedAttack = pos.side_to_move();
+        std::size_t guidedApplied = 0;
+        for (Move move : guidedThree.line)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == guidedAttack && !pos.gives_check(move)))
+            {
+                guidedThreeValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++guidedApplied;
+        }
+        guidedThreeValid &= pos.side_to_move() != guidedAttack && pos.checkers()
+                         && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (guidedApplied)
+            pos.undo_move(guidedThree.line[--guidedApplied]);
+        tester.test("GPS guided oracle traces three-ply proof across different boards",
+                    guidedThreeValid && guidedThree.record.pieces_type == RecordBase::PiecesType::Proof
+                    && pos.key() == guidedThreeKey && pos.sfen() == guidedThreeSfen
+                    && threeOracleSource->key() == threeSourceKey && threeOracleSource->sfen() == fallbackSfen);
+        pos_init(fallbackSfen);
         RecordTable reusableThreeProof(WHITE);
         const auto threeProofBoard = pos.board_key();
         const bool threeStored = reusableThreeProof.store(threeProofBoard, threeProof.record);
