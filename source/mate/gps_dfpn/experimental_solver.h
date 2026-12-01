@@ -12,6 +12,7 @@
 #include "child_update.h"
 #include "defense_iteration.h"
 #include "node_visit.h"
+#include "proof_line.h"
 
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
@@ -24,6 +25,7 @@ struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
     std::uint64_t nodes = 0;
+    ProofLine line;
 };
 
 // 検証用の単一スレッド探索。固定深さ探索、合流シミュレーション、
@@ -50,7 +52,10 @@ class ExperimentalSolver {
         const auto status = result.status == ExperimentalStatus::Complete
                          && !result.record.proof_disproof.is_final()
                           ? ExperimentalStatus::Threshold : result.status;
-        return {status, result.record, nodes_};
+        ExperimentalResult output{status, result.record, nodes_};
+        if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
+            output.line = reconstruct_proof_line(pos, records, result.record, depth_limit);
+        return output;
     }
 
    private:

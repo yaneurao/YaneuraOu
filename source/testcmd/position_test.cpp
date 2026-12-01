@@ -1159,6 +1159,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && multiMate.record.proof_disproof.is_checkmate_success()
                     && multiMate.record.best_move.is_ok()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        bool validLine = multiMate.line.status == ProofLineStatus::Complete && !multiMate.line.moves.empty();
+        std::size_t appliedLineMoves = 0;
+        for (Move move : multiMate.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move))
+            {
+                validLine = false;
+                break;
+            }
+            if (pos.side_to_move() == BLACK && !pos.gives_check(move))
+                validLine = false;
+            pos.do_move(move);
+            ++appliedLineMoves;
+        }
+        validLine &= pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (appliedLineMoves)
+            pos.undo_move(multiMate.line.moves[--appliedLineMoves]);
+        tester.test("GPS experimental proof line is legal and ends in mate",
+                    validLine && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        RecordTable noProofRecords(BLACK);
+        const auto limitedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 0);
+        const auto missingLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20);
+        tester.test("GPS proof line reports incomplete evidence and restores position",
+                    limitedLine.status == ProofLineStatus::PlyLimit && limitedLine.moves.empty()
+                    && missingLine.status == ProofLineStatus::MissingProof
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         pos_init("9/9/9/9/4k4/9/9/9/K8 b P 1");
         const auto checksNoMateSfen = pos.sfen();
         const auto checksNoMateKey = pos.key();

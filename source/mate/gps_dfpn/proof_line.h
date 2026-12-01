@@ -1,0 +1,102 @@
+// Proof-line reconstruction for the experimental GPS df-pn port.
+// Based on OpenShogiLib std/osl/checkmate/proofTreeDepthDfpn.cc.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_PROOF_LINE_H_INCLUDED
+#define GPS_DFPN_PROOF_LINE_H_INCLUDED
+
+#include <cstddef>
+#include <vector>
+
+#include "../../movegen.h"
+#include "record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit };
+struct ProofLine {
+    ProofLineStatus status = ProofLineStatus::NotMate;
+    std::vector<Move> moves;
+};
+
+// 証明済みの局面をたどる簡易版。受方は表に詰みと記録された合法応手を選ぶ。
+// OSLの最長手順を求める処理や証明オラクルは未移植。取り出せない場合は
+// 不完全な読み筋として返し、詰みまで到達した場合だけCompleteにする。
+// 呼び出し前後で局面は同じ状態になる。
+inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& records,
+                                        const Record& root, int max_plies) {
+    ProofLine line;
+    if (!root.proof_disproof.is_checkmate_success())
+        return line;
+    if (max_plies < 0)
+    {
+        line.status = ProofLineStatus::PlyLimit;
+        return line;
+    }
+    const Color attack = pos.side_to_move();
+    Record current = root;
+    line.status = ProofLineStatus::MissingProof;
+    while (true)
+    {
+        if (pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0)
+        {
+            line.status = ProofLineStatus::Complete;
+            break;
+        }
+        if (line.moves.size() >= std::size_t(max_plies))
+        {
+            line.status = ProofLineStatus::PlyLimit;
+            break;
+        }
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        if (pos.remaining_state_capacity() == 0)
+        {
+            line.status = ProofLineStatus::PlyLimit;
+            break;
+        }
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        Move move = Move::none();
+        if (pos.side_to_move() == attack)
+        {
+            move = current.best_move;
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
+            {
+                line.status = ProofLineStatus::InvalidMove;
+                break;
+            }
+        }
+        else
+        {
+            if (!pos.checkers())
+            {
+                line.status = ProofLineStatus::InvalidMove;
+                break;
+            }
+            for (Move candidate : MoveList<LEGAL_ALL>(pos))
+            {
+                pos.do_move(candidate);
+                const auto child = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                pos.undo_move(candidate);
+                if (child.proof_disproof.is_checkmate_success())
+                {
+                    move = candidate;
+                    break;
+                }
+            }
+            if (!move.is_ok())
+                break;
+        }
+        pos.do_move(move);
+        line.moves.push_back(move);
+        current = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (!current.proof_disproof.is_checkmate_success()
+            && !(pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0))
+            break;
+    }
+    for (auto it = line.moves.rbegin(); it != line.moves.rend(); ++it)
+        pos.undo_move(*it);
+    return line;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_PROOF_LINE_H_INCLUDED
