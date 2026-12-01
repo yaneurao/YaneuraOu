@@ -6,11 +6,13 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include "../../movegen.h"
 #include "../../position.h"
 #include "record_table.h"
+#include "short_mate.h"
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
 #endif // defined(USE_MATE_1PLY)
@@ -99,6 +101,17 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
                 move = proof_line_mate_in_one(pos);
                 if (!move.is_ok())
                 {
+                    const auto full = find_one_ply_mate(pos, std::numeric_limits<std::uint64_t>::max(), stop);
+                    if (full.status == ShortMateStatus::Stopped)
+                    {
+                        line.status = ProofLineStatus::Stopped;
+                        break;
+                    }
+                    if (full.status == ShortMateStatus::Found)
+                        move = full.record.best_move;
+                }
+                if (!move.is_ok())
+                {
                     line.status = had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof;
                     break;
                 }
@@ -120,9 +133,22 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
                 }
                 pos.do_move(candidate);
                 const auto child = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
-                const Move reply = child.proof_disproof.is_checkmate_success() ? Move::none()
-                                                                                 : proof_line_mate_in_one(pos);
+                Move reply = child.proof_disproof.is_checkmate_success() ? Move::none()
+                                                                          : proof_line_mate_in_one(pos);
+                bool interrupted = false;
+                if (!child.proof_disproof.is_checkmate_success() && !reply.is_ok())
+                {
+                    const auto full = find_one_ply_mate(pos, std::numeric_limits<std::uint64_t>::max(), stop);
+                    interrupted = full.status == ShortMateStatus::Stopped;
+                    if (full.status == ShortMateStatus::Found)
+                        reply = full.record.best_move;
+                }
                 pos.undo_move(candidate);
+                if (interrupted)
+                {
+                    line.status = ProofLineStatus::Stopped;
+                    break;
+                }
                 if (child.proof_disproof.is_checkmate_success() || reply.is_ok())
                 {
                     move = candidate;

@@ -42,6 +42,7 @@ struct TableLimits {
 
 struct ShortSearchConfig {
     bool exhaustive_root = false;
+    bool three_ply_root = false;
 };
 
 struct ExperimentalResult {
@@ -244,9 +245,12 @@ class ExperimentalSolver {
         }
 #endif // defined(USE_MATE_1PLY)
         // GPS将棋のルート固定深さ探索に向けた試験。探索対象は全合法王手。
-        if (depth == 0 && depth < depth_limit_ && nodes_ < limit_ && short_search_.exhaustive_root)
+        if (depth == 0 && depth < depth_limit_ && nodes_ < limit_
+            && (short_search_.exhaustive_root || short_search_.three_ply_root))
         {
-            const auto short_result = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+            const auto short_result = short_search_.three_ply_root && depth_limit_ >= 3
+                                    ? find_three_ply_mate(pos, limit_ - nodes_, stop_)
+                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_);
             nodes_ += short_result.nodes;
             short_search_nodes_ += short_result.nodes;
             if (short_result.status == ShortMateStatus::Stopped)

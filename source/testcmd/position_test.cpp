@@ -1357,10 +1357,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && stoppedTree.status == ProofLineStatus::Stopped && stoppedTree.moves.empty()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 0);
-        const auto missingLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20);
-        tester.test("GPS proof line reports incomplete evidence and restores position",
+        const auto recoveredSingleKingLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20);
+        tester.test("GPS proof line honors ply limit and recovers single-king mate",
                     limitedLine.status == ProofLineStatus::PlyLimit && limitedLine.moves.empty()
-                    && missingLine.status == ProofLineStatus::MissingProof
+                    && recoveredSingleKingLine.status == ProofLineStatus::Complete
+                    && recoveredSingleKingLine.moves.size() == 3
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         for (const auto& sfen : {"4k4/9/3LGL3/9/9/9/9/9/9 b G 1",
                                  "8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
@@ -1691,6 +1692,47 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
         const auto exhaustiveSfen = pos.sfen();
         const auto exhaustiveKey = pos.key();
+        const auto rootThreeProof = find_three_ply_mate(pos, 5000);
+        const auto integratedThree = experimental.search(pos, 5000, 3, 0, nullptr, {}, {}, {}, {false, true});
+        const auto exactThree = experimental.search(pos, rootThreeProof.nodes + 1, 3, 0, nullptr, {}, {}, {}, {false, true});
+        const auto limitedThree = experimental.search(pos, rootThreeProof.nodes, 3, 0, nullptr, {}, {}, {}, {false, true});
+        const auto shallowThree = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, {false, true});
+        const auto integratedThreeTree = experimental.search(pos, 5000, 3, 10000, nullptr, {}, {}, {}, {false, true});
+        const auto limitedThreeTree = experimental.search(pos, 5000, 3, 1, nullptr, {}, {}, {}, {false, true});
+        bool integratedThreeValid = integratedThree.status == ExperimentalStatus::Complete
+                                 && integratedThree.record.proof_disproof.is_checkmate_success()
+                                 && integratedThree.short_search_nodes == rootThreeProof.nodes
+                                 && integratedThree.line.status == ProofLineStatus::Complete
+                                 && integratedThree.line.moves.size() == 3;
+        const Color integratedAttack = pos.side_to_move();
+        std::size_t integratedApplied = 0;
+        for (Move move : integratedThree.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == integratedAttack && !pos.gives_check(move)))
+            {
+                integratedThreeValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++integratedApplied;
+        }
+        integratedThreeValid &= pos.side_to_move() != integratedAttack && pos.checkers()
+                             && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (integratedApplied)
+            pos.undo_move(integratedThree.line.moves[--integratedApplied]);
+        tester.test("GPS root three-ply search integrates proof, line and limits",
+                    rootThreeProof.status == ShortMateStatus::Found && integratedThreeValid
+                    && exactThree.status == ExperimentalStatus::Complete
+                    && exactThree.nodes == rootThreeProof.nodes + 1
+                    && limitedThree.status == ExperimentalStatus::NodeLimit
+                    && integratedThreeTree.status == ExperimentalStatus::Complete
+                    && integratedThreeTree.line.status == ProofLineStatus::Complete
+                    && integratedThreeTree.line.moves.size() == 3
+                    && limitedThreeTree.status == ExperimentalStatus::Complete
+                    && limitedThreeTree.line.status == ProofLineStatus::NodeLimit
+                    && shallowThree.status != ExperimentalStatus::Complete
+                    && pos.key() == exhaustiveKey && pos.sfen() == exhaustiveSfen);
         const auto exhaustiveRoot = experimental.search(pos, 5000, 50);
         Record noRecordedMove = exhaustiveRoot.record;
         noRecordedMove.best_move = Move::none();
