@@ -139,6 +139,7 @@ def main(engine_path, solver="GPSExperimental"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--staged"):
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged]")
-    main(sys.argv[1], "GPSStagedExperimental" if len(sys.argv) == 3 else "GPSExperimental")
+    choices = {"--staged": "GPSStagedExperimental", "--staged3": "GPSStaged3Experimental"}
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in choices):
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3]")
+    main(sys.argv[1], choices[sys.argv[2]] if len(sys.argv) == 3 else "GPSExperimental")

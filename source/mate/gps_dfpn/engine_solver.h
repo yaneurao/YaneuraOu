@@ -22,7 +22,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
 class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    explicit ExperimentalEngineSolver(bool staged_defense = false) : staged_defense_(staged_defense) {}
+    explicit ExperimentalEngineSolver(bool staged_defense = false, bool defense_three_ply = false) :
+        staged_defense_(staged_defense || defense_three_ply), defense_three_ply_(defense_three_ply) {}
     // 表用のバイト数を設定し、実際の領域は各探索で確保する。
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;
@@ -63,6 +64,14 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         EngineSearchConfig config;
         config.nodes_limit = nodes_limit;
         config.short_search.osl_partial_defense = staged_defense_;
+        if (defense_three_ply_)
+        {
+            config.short_search.defense_children = true;
+            config.short_search.cache_defense_children = true;
+            config.short_search.defense_three_ply = true;
+            config.short_search.defense_three_ply_node_limit = 64;
+            config.short_search.defense_three_ply_total_limit = 256;
+        }
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
@@ -112,6 +121,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     PvProgress pv_progress_;
     std::size_t table_bytes_ = 0;
     bool staged_defense_ = false;
+    bool defense_three_ply_ = false;
     int max_game_ply_ = 0;
     std::vector<Move> pv_;
 };

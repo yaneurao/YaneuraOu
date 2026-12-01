@@ -2287,6 +2287,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialThree.defense_three_ply_calls > 0 && partialThree.defense_three_ply_proven > 0
                     && partialThreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialThreeKey && pos.sfen() == partialThreeSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver stagedThreeInterface(true, true);
+        stagedThreeInterface.alloc(8);
+        stagedThreeInterface.set_max_game_ply(pos.game_ply() + 49);
+        const auto stagedThreeMove = stagedThreeInterface.mate_dfpn(pos, 5000);
+        tester.test("GPS staged three-ply engine adapter uses the tested configuration",
+                    stagedThreeMove.is_ok() && !partialThree.line.moves.empty()
+                    && stagedThreeMove == partialThree.line.moves.front()
+                    && stagedThreeInterface.get_pv() == partialThree.line.moves
+                    && stagedThreeInterface.get_nodes_searched() == partialThree.nodes
+                    && pos.key() == partialThreeKey && pos.sfen() == partialThreeSfen);
+#endif // defined(USE_MATE_DFPN)
         // 同じ局面でも短手数探索の併用により循環扱いになることがある。
         // 循環を根の不詰証明として返さないことを確認する。
         pos_init(partialNoMateSfen);

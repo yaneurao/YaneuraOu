@@ -6,11 +6,11 @@ import threading
 from pathlib import Path
 
 
-def main(engine_path, reference_path, corpus_path, staged=False):
+def main(engine_path, reference_path, corpus_path, mode="default"):
     corpus = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not corpus or any(not line.strip() for line in corpus):
         raise ValueError("corpus must contain nonempty SFEN lines")
-    command = [reference_path, "partialsearch", "5000"] if staged else [reference_path]
+    command = [reference_path, mode, "5000"] if mode != "default" else [reference_path]
     reference = subprocess.run(command, input="\n".join(corpus) + "\n",
                                text=True, capture_output=True, timeout=120, check=True)
     rows = [line.split("\t") for line in reference.stdout.splitlines()]
@@ -38,7 +38,8 @@ def main(engine_path, reference_path, corpus_path, staged=False):
     try:
         send("usi")
         read_until("usiok")
-        solver = "GPSStagedExperimental" if staged else "GPSExperimental"
+        solver = {"default": "GPSExperimental", "partialsearch": "GPSStagedExperimental",
+                  "partial3": "GPSStaged3Experimental"}[mode]
         for option in ("USI_Hash value 8", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
             send("setoption name " + option)
@@ -72,6 +73,7 @@ def main(engine_path, reference_path, corpus_path, staged=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--staged"):
-        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged]")
-    main(*sys.argv[1:4], staged=len(sys.argv) == 5)
+    choices = {"--staged": "partialsearch", "--staged3": "partial3"}
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in choices):
+        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3]")
+    main(*sys.argv[1:4], mode=choices[sys.argv[4]] if len(sys.argv) == 5 else "default")

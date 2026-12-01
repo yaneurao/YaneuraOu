@@ -422,9 +422,13 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 段階的な応手展開を試す場合は、`setoption name SolverType value GPSStagedExperimental` と指定し、`isready` で反映します。こちらは駒番号を使った王手・応手の順序と部分展開を有効にします。`GPSExperimental` と既定のSolverの設定は変わりません。どちらも移植途中の単一スレッド探索です。
 
+これに受方応手後の3手探索を併用する場合は、`GPSStaged3Experimental` を指定します。短手数探索の上限は応手ごとに64ノード、受方局面ごとに合計256ノードで、比較用バイナリの `partial3` と同じ設定です。固定ノード数の比較では未確定が増えた局面もあるため、実時間の優劣は未確認です。既定のSolverは変更していません。既存942局面・各5000ノード・深さ50では、USI経由の結果とノード数が `partial3` の直接呼び出しと全局面で一致しました。
+
 ```sh
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged3
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged3
 ```
 
 USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
