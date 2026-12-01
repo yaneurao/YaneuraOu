@@ -7,6 +7,8 @@
 using namespace YaneuraOu;
 using YaneuraOu::Mate::GpsDfpn::ProofDisproof;
 using YaneuraOu::Mate::GpsDfpn::backward_pieces;
+using YaneuraOu::Mate::GpsDfpn::max_pieces;
+using YaneuraOu::Mate::GpsDfpn::add_monopolized_pieces;
 
 int main() {
     const auto unknown = ProofDisproof::unknown();
@@ -60,4 +62,15 @@ int main() {
     assert(backward_pieces(pieces, capture, W_PRO_PAWN, max) == max);
     assert(backward_pieces(max, capture, W_PRO_PAWN, max) == max);
     assert(backward_pieces(pieces, capture, NO_PIECE, max) == pieces);
+
+    Hand other = HAND_ZERO;
+    add_hand(other, PAWN);
+    add_hand(other, PAWN);
+    assert(max_pieces(pieces, other) == Hand(pieces + PIECE_TO_HAND[PAWN]));
+    assert(max_pieces(other, pieces) == max_pieces(pieces, other));
+    assert(max_pieces(HAND_ZERO, pieces) == pieces);
+    // 相手の持つ歩は追加せず、相手の持たない金だけ追加する。
+    assert(add_monopolized_pieces(HAND_ZERO, pieces, other) == max);
+    assert(add_monopolized_pieces(HAND_ZERO, pieces, HAND_ZERO) == pieces);
+    assert(add_monopolized_pieces(pieces, pieces, HAND_ZERO) == pieces);
 }
