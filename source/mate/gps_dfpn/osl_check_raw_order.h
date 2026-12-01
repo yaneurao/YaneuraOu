@@ -120,6 +120,19 @@ inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumber
         const auto key = osl_check_raw_key(pos, *promoted, numbers);
         if (!key)
             return false;
+        int phase = std::get<0>(*key);
+        Bitboard occupied = pos.pieces();
+        occupied ^= promoted->from_sq();
+        occupied |= promoted->to_sq();
+        const Square king = pos.square<KING>(~pos.side_to_move());
+        const bool direct = Attacks::attacks_bb(promoted->moved_after_piece(), promoted->to_sq(), occupied).test(king);
+        // 生成器の初期段階は、香による開き王手を df-pn の分類器とは異なって扱う。
+        if (!direct && phase != int(OslCheckPhase::RookLong) && phase != int(OslCheckPhase::BishopLong))
+        {
+            const auto type = raw_type_of(pos.piece_on(move.from_sq()));
+            phase = int(type == ROOK ? OslCheckPhase::RookLong
+                      : type == BISHOP ? OslCheckPhase::BishopLong : OslCheckPhase::Other);
+        }
         int group;
         switch (raw_type_of(pos.piece_on(move.from_sq())))
         {
@@ -132,7 +145,7 @@ inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumber
         const auto square_key = [](Square sq) { return (int(file_of(sq)) + 1) * 16 + int(rank_of(sq)) + 2; };
         const auto from = group * 256 + square_key(move.from_sq());
         // cshogi generateMoves.cpp の pack_osl_check_move_order_key と同じビット配置。
-        const auto packed = (std::uint32_t(std::get<0>(*key)) << 27)
+        const auto packed = (std::uint32_t(phase) << 27)
                           | (std::uint32_t(std::get<1>(*key)) << 24)
                           | (std::uint32_t(square_key(move.to_sq())) << 16)
                           | (std::uint32_t(from) << 1);

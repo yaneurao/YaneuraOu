@@ -743,6 +743,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL generated check ordering rejects missing promotion",
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
+        pos_init("9/9/9/9/6rG1/8l/8b/8K/6k2 w p 1");
+        const auto discoveredNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto discoveredChecks = generate_check_moves(pos).moves;
+        const bool discoveredSorted = discoveredNumbers && Mate::GpsDfpn::order_osl_generated_checks(pos, *discoveredNumbers, discoveredChecks);
+        if (discoveredSorted)
+            Mate::GpsDfpn::order_osl_segments(pos, discoveredChecks);
+        tester.test("GPS OSL initial order for lance discovered check",
+                    discoveredSorted && USIEngine::move(discoveredChecks)
+                        == " 1g2h+ 1g2f+ 3e3h+ 1g2h 3e3h 1g2f");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;

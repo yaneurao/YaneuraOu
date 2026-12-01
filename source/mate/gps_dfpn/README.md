@@ -86,7 +86,7 @@ python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps
 python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --generated-segment
 ```
 
-この処理と区間ソートの組み合わせでは、前記942局面中の比較可能な923局面と、人工5000局面中4999局面でcshogi版の順序に一致しました。人工局面の残る1局面でも王手集合は一致しています。各局面を独立した根として比較しており、探索履歴のある場合の検証は未実施です。
+この処理と区間ソートの組み合わせでは、当初、人工5000局面中4999局面でcshogi版の順序に一致しました。残る1局面は香による開き王手で、cshogi版の初期生成とdf-pn用並べ替えの段階分類が異なることが原因でした。初期生成側に合わせた後は、前記942局面中の比較可能な923局面と、人工5000局面すべてで一致しています。別の乱数種で作った人工10000局面でもすべて一致しました。いずれも各局面を独立した根として比較しており、探索履歴のある場合の検証は未実施です。
 
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 
