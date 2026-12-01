@@ -319,9 +319,15 @@ int main(int argc, char** argv) {
     set_option(alphaBeta, "NumaPolicy", "system");
     configure_engines(alphaBeta, fukaura, argv[1], model, pvMate);
 
-    std::atomic<int> alphaResults{0}, fukauraResults{0};
+    std::atomic<int> alphaResults{0}, fukauraResults{0}, fukauraStarts{0};
+    std::atomic<bool> fukauraStartOrder{true};
     alphaBeta.set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
-    fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
+    fukaura.set_on_start([&]() { ++fukauraStarts; });
+    fukaura.set_on_bestmove([&](std::string_view, std::string_view) {
+        if (fukauraStarts.load() != fukauraResults.load() + 1)
+            fukauraStartOrder = false;
+        ++fukauraResults;
+    });
     alphaBeta.isready();
     fukaura.isready();
 
@@ -627,8 +633,9 @@ int main(int argc, char** argv) {
     // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
     fukauraUsi.reset();
     fukauraOwner.reset();
-    if (alphaResults != 6 || fukauraResults != 3 || !continued) {
-        std::cerr << "destruction did not finish one search independently of the other\n";
+    if (alphaResults != 6 || fukauraResults != 3 || fukauraStarts != fukauraResults
+        || !fukauraStartOrder || !continued) {
+        std::cerr << "search notifications or independent engine destruction failed\n";
         return 1;
     }
     if (!test_reverse_destruction(argv[1], model, pvMate)) {

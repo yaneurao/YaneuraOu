@@ -288,6 +288,8 @@ void FukauraOuWorker::start_searching()
         return;
     }
 
+    engine.updateContext.onStart();
+
     // 開始局面の手番をglobalに格納しておいたほうが便利。
     searcher.search_limits.root_color = rootPos.side_to_move();
 

@@ -57,7 +57,7 @@ NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次
 
 ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に反映し、`set_ponderhit()` で探索中の状態を更新します。制御側と Worker の両方から参照する状態は同期が必要です。ユーザーエンジンの雛形では `std::atomic_bool` を使っています。
 
-探索結果は `updateContext.onBestmove(bestmove, ponder)` に通知します。USI 側が出力を担当し、確率的 ponder の切り替え時には途中の `bestmove` を抑制します。ponder 手がない場合は空文字列を渡します。
+メイン Worker の探索開始時に `updateContext.onStart()` を呼び、探索結果は `updateContext.onBestmove(bestmove, ponder)` に通知します。USI 側が出力を担当し、確率的 ponder の切り替え時には途中の `bestmove` を抑制します。ponder 手がない場合は空文字列を渡します。
 
 `resize()`、`shutdown()`、`set_workers()`、`run_on_thread()`、`wait_on_thread()` は制御側から呼びます。Worker は担当スレッド上で生成され、探索終了後に制御側のスレッドで破棄されます。`shutdown()` 後に再利用する場合は、`resize()` でスレッドを作り、`set_workers()` で Worker を用意してください。`start_thinking()` はスレッドと Worker が１個以上ある状態で呼びます。探索中に `nodes_searched()` を使う Worker は、並行して読み取れるカウンターを返す必要があります。
 

@@ -34,6 +34,7 @@ class UserWorker final : public Generic::Worker {
         sync_cout << "UserWorker::start_searching , position sfen = " << rootPos.sfen()
                   << ", threadIdx = " << index << sync_endl;
         if (index == 0) {
+            updates.onStart();
             pool.start_searching();
             // 探索の代わりに待機するサンプル。無限探索・ponder中は終了を待つ。
             int remaining = 100;
