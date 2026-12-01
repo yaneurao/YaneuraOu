@@ -233,21 +233,10 @@ public:
 
 	// requested_threadsの数になるように、スレッド数を変更する。
     // 💡 各ThreadのWorkerに対してclear()が1度以上呼び出されることは保証されている。
-#if STOCKFISH
     void  set(const NumaConfig& numaConfig,
               Search::SharedState,
               const Search::SearchManager::UpdateContext&);
-#else
-    void set(const NumaConfig& numaConfig,
-             Search::SharedState,
-             const Search::UpdateContext&);
-#endif
     /*
-	   💡 Stockfishでは、
-            Search::SharedState,
-            const Search::SearchManager::UpdateContext&
-         を渡しているが、やねうら王ではこれらを分離する。
-
          通常探索はoptions["Threads"]に従ってWorkerを直接生成する。
 
        📝 set()は既存のスレッドを破棄してから、要求された数のスレッドを生成する。

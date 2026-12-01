@@ -70,77 +70,7 @@ struct SearchOptions
     TimePoint computed_pv_interval;
 };
 
-#if !STOCKFISH
-// 残り時間チェックなどを行う探索manager。
-// 💡 Stockfishの同名のclassとほぼ同じ内容。Stockfishのsearch.hにあるSearchManagerを参考にすること。
-// メインWorkerが所有し、補助Workerは保持しない。
-// SearchManager manages the search from the main thread. It is responsible for
-// keeping track of the time, and storing data strictly related to the main thread.
-// SearchManagerはメインスレッドの探索を管理する。
-// 時間の追跡と、メインスレッド専用のデータの保持を担当する。
-// 時間管理やPV出力など、メインスレッド専用の状態も同じインスタンスに含まれる。
-class SearchManager {
-   public:
-    SearchManager(const UpdateContext& updateContext) :
-        updates(updateContext) {}
 
-    // 指し手をGUIに返す時刻になったかをチェックする。
-    void check_time(Worker& worker);
-
-    // 現在のPV(読み筋)をUpdateContext::onUpdateFull()で登録する。
-    // tt      : このスレッドに属する置換表
-    // depth   : 反復深化のiteration深さ。
-    void output_pv(Search::Worker&   worker,
-                   const ThreadPool&         threads,
-                   const TranspositionTable& tt,
-                   Depth                     depth);
-
-    /*
-		📓 持ち時間管理
-
-		tm                 :     持ち時間制御用。
-		originalTimeAdjust :     持ち時間制御のためのパラメーター。やねうら王では使用しない。
-		callsCnt           :     main threadが一定のnode数を探索するごとにcheck_time()を呼び出したいので、そのためのカウンター。
-	*/
-    TimeManagement tm;
-    int callsCnt;
-
-    // "go ponder"実行中であるかのフラグ
-    // 💡 "ponderhit"が来るとfalseになる。
-    // 📓 "ponderhit"をUI threadが受信 → Engine::set_ponderhit() → YaneuraOuEngine::set_ponderhit()
-    //     という流れでこのフラグが変更される。
-    std::atomic_bool ponder;
-
-    std::array<Value, 4> iterValue;
-
-    // 💡 timeReductionは読み筋が安定しているときに時間を短縮するための係数。
-    //     ここで保存しているのは、前回の反復深化のiterationの時のtimeReductionの値。
-    double previousTimeReduction;
-
-    // 前回の探索時のbestScore,bestAverageScore。
-    // 📝 aspiration searchの初期値として用いる。
-    Value bestPreviousScore;
-    Value bestPreviousAverageScore;
-
-    // ("go ponder"で思考を開始していて)次に"ponderhit"を受信したら
-    // 探索を即座に終了させていいところまで探索が進んでいるフラグ。
-    bool stopOnPonderhit;
-
-    const UpdateContext& updates;
-
-    // 🌈 やねうら王独自 🌈
-
-    // ponder用の指し手
-    // 📝 やねうら王では、ponderの指し手がないとき、一つ前のiterationのときのPV上の(相手の)指し手を用いるという独自仕様。
-    //     Stockfish本家もこうするべきだと思う。
-    Move ponder_candidate;
-
-    // 前回のgamePly。今回と手番が異なるかを検出するのに用いる。
-    // 📝 Stochastic Ponderの場合、手番が異なることになる。
-    //     この時、bestPreviousScore、bestPreviousAverageScoreを反転させる必要がある。
-    int lastGamePly;
-};
-#endif // !STOCKFISH
 
 /*
    やねうら王 Engine(やねうら王の通常探索部)

@@ -63,6 +63,7 @@ namespace Search {
 #if !STOCKFISH
 class SearchManager;
 struct SearchOptions;
+struct UpdateContext;
 #endif // !STOCKFISH
 
 // -----------------------
@@ -422,9 +423,7 @@ struct SharedState {
 #endif
 };
 
-#if STOCKFISH
 class Worker;
-#endif
 
 /*
 	📌  読み筋を表現する構造体  📌
@@ -568,12 +567,12 @@ struct Skill {
 #endif // defined(YANEURAOU_ENGINE)
 #endif
 
-#if STOCKFISH
 // SearchManager manages the search from the main thread. It is responsible for
 // keeping track of the time, and storing data strictly related to the main thread.
 // メインスレッドの探索を管理し、時間とメインスレッド専用のデータを保持する。
 class SearchManager {
    public:
+#if STOCKFISH
     using UpdateShort    = std::function<void(const InfoShort&)>;
     using UpdateFull     = std::function<void(const InfoFull&)>;
     using UpdateIter     = std::function<void(const InfoIteration&)>;
@@ -587,32 +586,46 @@ class SearchManager {
         UpdateBestmove onBestmove;
         UpdateStart    onStart;
     };
-
+#else
+    // USI側や他のエンジンでも使う共通の通知先。
+    using UpdateContext = Search::UpdateContext;
+#endif
 
     SearchManager(const UpdateContext& updateContext) :
         updates(updateContext) {}
 
+    // 思考を終了する時刻かどうかを確認する。
     void check_time(Search::Worker& worker);
 
+    // 現在のPVを通知先に出力する。
     void output_pv(Search::Worker&           worker,
                    const ThreadPool&         threads,
                    const TranspositionTable& tt,
                    Depth                     depth);
 
+    // 時間管理と、定期的に残り時間を調べるためのカウンター。
     YaneuraOu::TimeManagement tm;
+#if STOCKFISH
     double                    originalTimeAdjust;
+#endif
     int                       callsCnt;
-    std::atomic_bool          ponder;
+    std::atomic_bool          ponder; // ponderhitで解除する。
 
     std::array<Value, 4> iterValue;
+    // 前回の探索で使った時間短縮係数と最善値。
     double               previousTimeReduction;
     Value                bestPreviousScore;
     Value                bestPreviousAverageScore;
-    bool                 stopOnPonderhit;
+    bool                 stopOnPonderhit; // ponderhit後に停止できる状態。
 
     const UpdateContext& updates;
+#if !STOCKFISH
+    // ponder候補がない場合に用いる、前回の反復深化のPV上の相手の手。
+    Move ponder_candidate;
+    // Stochastic Ponderで手番が変わった時の前回評価値の符号反転に使う。
+    int  lastGamePly;
+#endif // !STOCKFISH
 };
-#endif
 
 #if !STOCKFISH
 // 📌 読み筋を出力する時に呼び出すlistener
