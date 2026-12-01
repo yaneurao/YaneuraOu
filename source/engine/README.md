@@ -4,6 +4,8 @@
 
 通常探索の `ThreadPool` と `Search::Worker` は `thread.h` と `search.h` にあり、Stockfish の通常探索に対応します。ふかうら王、詰将棋エンジン、ユーザーエンジンは `extra/generic_thread.h` の `Generic::ThreadPool` と `extra/generic_worker.h` の `Generic::Worker` を使います。両プールは別の型です。
 
+通常探索の置換表、共有履歴、定跡、探索オプション、スレッドプールは `YaneuraOuEngine` 内部で管理します。従来 `threads` を直接参照していたコードは `get_threads()` を使ってください。
+
 通常探索では、`Search::SharedState` が Worker の生成時に必要な共有データへの参照をまとめます。Worker はエンジン全体を保持せず、そのエンジンの定跡、reductions 表などを参照します。これらはエンジンごとに独立しており、参照元より先に Worker を破棄します。`SharedState` 自体は Worker の生成時に使う一時的な受け渡し用で、Worker が参照を保持する対象ではありません。
 
 やねうら王固有の探索オプションはエンジンが所有し、各 Worker が直接参照します。通知先の `Search::UpdateContext` はエンジン共通の型です。通常探索の `SearchManager` は Stockfish と同様にメイン Worker が所有し、スレッド再生成時に作り直します。`ThreadPool::main_manager()` の戻り値を再生成後まで保持してはいけません。

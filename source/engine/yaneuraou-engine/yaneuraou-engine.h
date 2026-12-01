@@ -93,6 +93,7 @@ class YaneuraOuEngine: public Engine {
 	// 現在の局面の評価値を出力する。
     virtual Value evaluate() const override;
 
+   private:
     // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
     // 起動ディレクトリはCommandLine::gから取得する。
 #if STOCKFISH
@@ -101,8 +102,11 @@ class YaneuraOuEngine: public Engine {
     OptionsMap options;
     ThreadPool threads;
 #else
-    // 評価関数、置換表とスレッドプールは通常探索エンジンが所有する。
+   public:
+    // NUMA複製の状態を確認するテストから参照する。
     Eval::NetworkStorage network;
+   private:
+    // 置換表とスレッドプールは通常探索エンジンが所有する。
     TranspositionTable tt;
 #endif
 
@@ -115,7 +119,6 @@ class YaneuraOuEngine: public Engine {
     // Worker間で共有する探索オプション。
     Search::SearchOptions searchOptions;
 
-   private:
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
     std::array<int, MAX_MOVES> reductions{};
 
@@ -126,7 +129,6 @@ class YaneuraOuEngine: public Engine {
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #if !STOCKFISH
-   public:
     // Workerが参照する探索状態より先にWorkerを破棄するため、最後に宣言する。
     ThreadPool threads;
 #endif // !STOCKFISH

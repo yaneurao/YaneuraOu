@@ -202,20 +202,20 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     alpha->go(limits);
     fukaura->go(limits);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while ((!alpha->threads.nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+    while ((!alpha->get_threads()->nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
            && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (!alpha->threads.nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+    if (!alpha->get_threads()->nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
         return false;
 
     fukauraUsi.reset();
     fukaura.reset();
-    const auto before = alpha->threads.nodes_searched();
+    const auto before = alpha->get_threads()->nodes_searched();
     const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (alpha->threads.nodes_searched() <= before
+    while (alpha->get_threads()->nodes_searched() <= before
            && std::chrono::steady_clock::now() < progressDeadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    const bool continued = alpha->threads.nodes_searched() > before;
+    const bool continued = alpha->get_threads()->nodes_searched() > before;
     alpha->stop();
     alpha->wait_for_search_finished();
     return continued && alphaResults == 1 && fukauraResults == 1;
@@ -352,14 +352,14 @@ int main(int argc, char** argv) {
     }
 
     // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。
-    auto* manager = alphaBeta.threads.main_manager();
+    auto* manager = alphaBeta.get_threads()->main_manager();
     manager->bestPreviousScore = Value(123);
     manager->bestPreviousAverageScore = Value(456);
     manager->previousTimeReduction = 0.25;
     manager->lastGamePly = 42;
     manager->callsCnt = 7;
     alphaBeta.resize_threads();
-    manager = alphaBeta.threads.main_manager();
+    manager = alphaBeta.get_threads()->main_manager();
     if (manager->bestPreviousScore != VALUE_INFINITE
         || manager->bestPreviousAverageScore != VALUE_INFINITE
         || manager->previousTimeReduction != 0.85 || manager->lastGamePly != 0
@@ -388,8 +388,8 @@ int main(int argc, char** argv) {
 
     IEngine& fukauraEngine = fukaura;
     IEngine& alphaEngine = alphaBeta;
-    if (alphaEngine.get_threads() != &alphaBeta.threads
-        || std::as_const(alphaEngine).get_threads() != &alphaBeta.threads) {
+    if (alphaEngine.get_threads() == nullptr
+        || std::as_const(alphaEngine).get_threads() != alphaEngine.get_threads()) {
         std::cerr << "standard engine pool is not exposed correctly\n";
         return 1;
     }
@@ -520,10 +520,10 @@ int main(int argc, char** argv) {
     ponderLimits.startTime = now();
     alphaBeta.go(ponderLimits);
     const auto ponderDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!alphaBeta.threads.nodes_searched() && std::chrono::steady_clock::now() < ponderDeadline)
+    while (!alphaBeta.get_threads()->nodes_searched() && std::chrono::steady_clock::now() < ponderDeadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    const bool waitedForPonderhit = alphaBeta.threads.nodes_searched() && alphaResults == beforePonder;
+    const bool waitedForPonderhit = alphaBeta.get_threads()->nodes_searched() && alphaResults == beforePonder;
     alphaBeta.set_ponderhit(false);
     alphaBeta.wait_for_search_finished();
     if (!waitedForPonderhit || alphaResults != beforePonder + 1) {
@@ -535,7 +535,7 @@ int main(int argc, char** argv) {
     ponderLimits.startTime = now();
     alphaBeta.go(ponderLimits);
     const auto stopDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!alphaBeta.threads.nodes_searched() && std::chrono::steady_clock::now() < stopDeadline)
+    while (!alphaBeta.get_threads()->nodes_searched() && std::chrono::steady_clock::now() < stopDeadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     alphaBeta.stop();
     alphaBeta.wait_for_search_finished();
@@ -561,10 +561,10 @@ int main(int argc, char** argv) {
     alphaBeta.go(limits);
     fukaura.go(limits);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while ((!alphaBeta.threads.nodes_searched() || !fukaura.searcher.search_limits.nodes_searched)
+    while ((!alphaBeta.get_threads()->nodes_searched() || !fukaura.searcher.search_limits.nodes_searched)
            && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (!alphaBeta.threads.nodes_searched() || !fukaura.searcher.search_limits.nodes_searched) {
+    if (!alphaBeta.get_threads()->nodes_searched() || !fukaura.searcher.search_limits.nodes_searched) {
         std::cerr << "engines did not begin the destruction test search\n";
         alphaBeta.stop();
         alphaBeta.wait_for_search_finished();
