@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - run: python3 tools/build/tests/test_stockfish_conditionals.py
+      - run: python3 tools/build/tests/test_makefile.py
       - run: python3 tools/build/tests/test_wasm_build.py
       - run: python3 tools/build/tests/test_generic_thread.py
       - run: python3 tools/build/tests/test_mate_hash_lifecycle.py
