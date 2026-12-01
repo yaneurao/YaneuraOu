@@ -21,6 +21,7 @@
 #include "../mate/gps_dfpn/oracle_adjust.h"
 #include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/grandparent_oracle.h"
+#include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1444,6 +1445,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     experimentalNoMate.status == ExperimentalStatus::Complete
                     && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+        const auto noMateEngineResult = make_engine_result(pos, experimentalNoMate);
+        auto loopResult = experimentalNoMate;
+        loopResult.record.proof_disproof = ProofDisproof::loop_detection();
+        const auto loopEngineResult = make_engine_result(pos, loopResult);
+        loopResult.record.proof_disproof = ProofDisproof::attack_back();
+        const auto attackBackResult = make_engine_result(pos, loopResult);
+        loopResult.record.proof_disproof = ProofDisproof::pawn_checkmate();
+        const auto pawnFoulResult = make_engine_result(pos, loopResult);
+        tester.test("GPS engine result distinguishes no-mate and uncertain outcomes",
+                    noMateEngineResult.status == EngineResultStatus::NoMate
+                    && loopEngineResult.status == EngineResultStatus::Unknown
+                    && attackBackResult.status == EngineResultStatus::Unknown
+                    && pawnFoulResult.status == EngineResultStatus::NoMate
+                    && pos.key() == noMateKey && pos.sfen() == noMateSfen);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
         const auto mateSfen = pos.sfen();
         const auto mateKey = pos.key();
@@ -1619,11 +1634,52 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !withoutGold.proof_disproof.is_checkmate_success()
                     && withoutGoldSearch.status == ShortMateStatus::NotFound);
         pos_init(mateSfen);
+        pos_init("4k4/4R4/9/9/9/9/9/9/4K4 b - 1");
+        const auto kingCaptureSfen = pos.sfen();
+        const auto kingCaptureKey = pos.key();
+        ExperimentalResult kingCaptureResult;
+        kingCaptureResult.status = ExperimentalStatus::Complete;
+        kingCaptureResult.record.proof_disproof = ProofDisproof::checkmate();
+        kingCaptureResult.line.status = ProofLineStatus::Complete;
+        kingCaptureResult.line.moves = {make_move(SQ_52, SQ_51, B_ROOK)};
+        const auto kingCaptureOutput = make_engine_result(pos, kingCaptureResult);
+        tester.test("GPS engine result rejects a king capture in a proof line",
+                    kingCaptureOutput.status == EngineResultStatus::Unknown
+                    && pos.key() == kingCaptureKey && pos.sfen() == kingCaptureSfen);
+        pos_init("9/9/9/9/9/9/9/9/4K4 b - 1");
+        const auto missingKingResult = make_engine_result(pos, experimentalNoMate);
+        tester.test("GPS engine result rejects a missing defending king",
+                    missingKingResult.status == EngineResultStatus::Unknown);
+        pos_init(mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
                     experimentalMate.status == ExperimentalStatus::Complete
                     && experimentalMate.record.proof_disproof.is_checkmate_success()
                     && experimentalMate.record.best_move.is_ok()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto mateEngineResult = make_engine_result(pos, experimentalMate);
+        auto missingEngineLine = experimentalMate;
+        missingEngineLine.line.status = ProofLineStatus::NodeLimit;
+        const auto missingEngineResult = make_engine_result(pos, missingEngineLine);
+        auto invalidEngineLine = experimentalMate;
+        invalidEngineLine.line.moves = {Move::null()};
+        const auto invalidEngineResult = make_engine_result(pos, invalidEngineLine);
+        auto nonterminalEngineLine = experimentalMate;
+        nonterminalEngineLine.line.moves = {alternateCheck};
+        const auto nonterminalEngineResult = make_engine_result(pos, nonterminalEngineLine);
+        auto stoppedEngineLine = experimentalMate;
+        stoppedEngineLine.line.status = ProofLineStatus::Stopped;
+        const auto stoppedEngineResult = make_engine_result(pos, stoppedEngineLine);
+        auto unprovenEngineLine = experimentalMate;
+        unprovenEngineLine.status = ExperimentalStatus::NodeLimit;
+        const auto unprovenEngineResult = make_engine_result(pos, unprovenEngineLine);
+        tester.test("GPS engine result validates proof line and restores position",
+                    mateEngineResult.status == EngineResultStatus::Mate && !mateEngineResult.line.empty()
+                    && missingEngineResult.status == EngineResultStatus::Unknown
+                    && invalidEngineResult.status == EngineResultStatus::Unknown
+                    && nonterminalEngineResult.status == EngineResultStatus::Unknown
+                    && stoppedEngineResult.status == EngineResultStatus::Stopped
+                    && unprovenEngineResult.status == EngineResultStatus::Unknown
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         std::atomic<bool> stopRequested{true};
         const auto stoppedSearch = experimental.search(pos, 10000, 20, 0, &stopRequested);
