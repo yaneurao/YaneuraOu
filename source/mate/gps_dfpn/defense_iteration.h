@@ -24,6 +24,7 @@ struct DefenseIteration {
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t proof_sum = 0;
+    int max_child_distance = 0;
     bool false_branch = false;
     ProofDisproof threshold;
     std::optional<ProofDisproof> child_threshold;
@@ -122,6 +123,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                     out.status = DefenseIterationStatus::Loop;
                     return out;
                 }
+                out.max_child_distance = std::max(out.max_child_distance, child.state.path->distance);
                 if (child.state.path->distance <= parent_distance
                     && (!node.record.need_full_width || selection.minimum() < ProofDisproof::DISPROOF_LIMIT)
                     && proof >= threshold.proof() && threshold.proof() > 100)
@@ -138,6 +140,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                     proof = blocks.add(proof);
             }
         }
+        else
+            out.max_child_distance = parent_distance + 1;
         targets.push_back(i);
         selection.add(i, value.disproof(), proof, value.proof());
         if (!value.is_final() && (child.state.record.node_count == 0

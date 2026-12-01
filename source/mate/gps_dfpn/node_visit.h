@@ -42,6 +42,13 @@ class NodeVisit {
     NodeVisitStatus status() const { return status_; }
     const PathRecord& path_record() const { return *record_; }
 
+    // 子の探索距離から、合流判定に使う親の距離を更新する。
+    void update_distance(int max_child_distance) {
+        assert(lock_);
+        if (record_->distance >= max_child_distance)
+            record_->distance = max_child_distance - 1;
+    }
+
     // 回収の優先度に使う探索量。二重訪問側は元の記録を変更しない。
     void set_node_count(std::size_t count) {
         assert(lock_);

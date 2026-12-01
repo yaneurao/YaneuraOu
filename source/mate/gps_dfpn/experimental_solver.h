@@ -670,12 +670,14 @@ class ExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
-            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first);
+            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first,
+                                                     visit.path_record().distance);
             first = false;
             node.record.dag_moves = it.dag_moves;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported)
                 return {ExperimentalStatus::Unsupported, node.record};
+            visit.update_distance(it.max_child_distance);
             if (it.status != AttackIterationStatus::Descend)
             {
                 const auto value = make_value(it.minimum, it.disproof_sum);
@@ -944,6 +946,7 @@ class ExperimentalSolver {
                 return loop_result(visit, paths, path, node.record);
             if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::FinalChild)
                 return {ExperimentalStatus::Unsupported, node.record};
+            visit.update_distance(it.max_child_distance);
             if (partial_defense && it.status == DefenseIterationStatus::NoCandidate)
             {
                 // 安い応手を全て解決しても、残りの応手を確認するまで詰みとはしない。

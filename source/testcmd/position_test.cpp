@@ -1368,6 +1368,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
                     && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
         const PathEncoding rootPath(BLACK);
+        {
+            PathTable distancePaths(BLACK);
+            NodeVisit visit(distancePaths, pos.board_key(), pos.hand_of(BLACK), 4);
+            bool distanceValid = visit.status() == NodeVisitStatus::Ready && visit.path_record().distance == 4;
+            visit.update_distance(8);
+            distanceValid = distanceValid && visit.path_record().distance == 4;
+            visit.update_distance(3);
+            distanceValid = distanceValid && visit.path_record().distance == 2;
+            visit.update_distance(0);
+            distanceValid = distanceValid && visit.path_record().distance == -1;
+            tester.test("GPS path distance moves upward from child distances", distanceValid);
+        }
         auto fixedChecks = generate_check_moves(pos).moves;
         auto reversedChecks = fixedChecks;
         std::reverse(reversedChecks.begin(), reversedChecks.end());
@@ -1558,7 +1570,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     attackIteration.status == AttackIterationStatus::Descend
                     && attackIteration.selected && attackIteration.child_threshold
                     && !attackNode.record.solved.test(*attackIteration.selected)
-                    && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0);
+                    && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0
+                    && attackIteration.max_child_distance == 1);
         const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
@@ -1763,7 +1776,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense iteration selects child and threshold",
                     defenseIteration.status == DefenseIterationStatus::Descend
                     && defenseIteration.selected && defenseIteration.child_threshold
-                    && !defenseNode.record.solved.test(*defenseIteration.selected));
+                    && !defenseNode.record.solved.test(*defenseIteration.selected)
+                    && defenseIteration.max_child_distance == 1);
         const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS defense iteration respects node limit", defenseLimited.status == DefenseIterationStatus::NodeLimit);

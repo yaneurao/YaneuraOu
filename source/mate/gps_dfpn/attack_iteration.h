@@ -25,6 +25,7 @@ struct AttackIteration {
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t disproof_sum = 0;
+    int max_child_distance = 0;
     ChildMask dag_moves;
     ProofDisproof threshold;
     std::optional<ProofDisproof> child_threshold;
@@ -36,7 +37,8 @@ struct AttackIteration {
 inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
-                                                std::uint64_t node_limit, bool first_iteration) {
+                                                std::uint64_t node_limit, bool first_iteration,
+                                                int parent_distance = 0) {
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = node.record.dag_moves;
@@ -76,6 +78,13 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             child_path.push(child.move);
             if (child.state.path->is_loop(child_path, false))
                 value = ProofDisproof::loop_detection();
+        }
+        if (!value.is_loop_detection())
+        {
+            if (child.state.path && !value.is_final())
+                out.max_child_distance = std::max(out.max_child_distance, child.state.path->distance);
+            else if (!child.state.path)
+                out.max_child_distance = parent_distance + 1;
         }
         std::uint64_t proof = value.proof();
         if (!value.is_final())
