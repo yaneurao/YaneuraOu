@@ -15,17 +15,23 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 根局面から固定の駒番号を割り当てる。駒落ち・片玉を許し、
 // 各駒種の総数が通常の将棋の枚数を超える場合は失敗する。
-// 現時点では着手・巻き戻しには未対応。探索本体では使わない。
+// 着手時は局面と手順の整合を呼び出し側が保つ。探索本体ではまだ使わない。
 class OslPieceNumbers {
    public:
     struct Info {
         Piece piece = NO_PIECE;
         Square square = SQ_NB; // 持ち駒はSQ_NB。
     };
+    struct Undo {
+        Color turn = BLACK;
+        int moving = -1, captured = -1;
+        Info moving_before, captured_before;
+    };
 
     static std::optional<OslPieceNumbers> from_position(const Position& pos) {
         OslPieceNumbers result;
         result.board_.fill(-1);
+        result.turn_ = pos.side_to_move();
         for (int rank = RANK_1; rank < RANK_NB; ++rank)
             for (int file = FILE_9; file >= FILE_1; --file)
             {
@@ -47,6 +53,81 @@ class OslPieceNumbers {
     const Info* piece(int number) const {
         return number >= 0 && number < int(pieces_.size()) && pieces_[number].piece != NO_PIECE
              ? &pieces_[number] : nullptr;
+    }
+    Color turn() const { return turn_; }
+
+    // Moveは着手前の局面で生成した通常の32bit指し手。失敗時は状態を変更しない。
+    std::optional<Undo> apply(Move move) {
+        if (!move.is_ok() || !on_board(move.to_sq()))
+            return std::nullopt;
+        const Square to = move.to_sq();
+        Undo saved;
+        saved.turn = turn_;
+        if (move.is_drop())
+        {
+            const PieceType type = move.move_dropped_piece();
+            if (type < PAWN || type > GOLD || move.is_promote() || board_[to] != -1
+                || move.moved_after_piece() != make_piece(turn_, type))
+                return std::nullopt;
+            const auto [first, last] = range(make_piece(turn_, type));
+            for (int n = first; n < last; ++n)
+                if (pieces_[n].piece == make_piece(turn_, type) && pieces_[n].square == SQ_NB)
+                {
+                    saved.moving = n;
+                    break;
+                }
+            if (saved.moving < 0)
+                return std::nullopt;
+        }
+        else
+        {
+            const Square from = move.from_sq();
+            if (!on_board(from) || from == to || board_[from] < 0)
+                return std::nullopt;
+            saved.moving = board_[from];
+            const Piece moving = pieces_[saved.moving].piece;
+            if (color_of(moving) != turn_)
+                return std::nullopt;
+            const PieceType type = type_of(moving);
+            if (move.is_promote() && (type == GOLD || type >= KING))
+                return std::nullopt;
+            const Piece after = move.is_promote() ? Piece(moving | PIECE_PROMOTE) : moving;
+            if (move.moved_after_piece() != after)
+                return std::nullopt;
+            saved.captured = board_[to];
+            if (saved.captured >= 0)
+            {
+                const Piece captured = pieces_[saved.captured].piece;
+                if (color_of(captured) == turn_ || type_of(captured) == KING)
+                    return std::nullopt;
+            }
+        }
+        saved.moving_before = pieces_[saved.moving];
+        if (saved.captured >= 0)
+        {
+            saved.captured_before = pieces_[saved.captured];
+            pieces_[saved.captured] = {make_piece(turn_, raw_type_of(saved.captured_before.piece)), SQ_NB};
+        }
+        if (on_board(saved.moving_before.square))
+            board_[saved.moving_before.square] = -1;
+        pieces_[saved.moving] = {move.moved_after_piece(), to};
+        board_[to] = saved.moving;
+        turn_ = ~turn_;
+        return saved;
+    }
+
+    // 対応するapplyの逆順に呼ぶ。Undoはその番号状態から得たものを使う。
+    void undo(const Undo& saved) {
+        board_[pieces_[saved.moving].square] = -1;
+        pieces_[saved.moving] = saved.moving_before;
+        if (on_board(saved.moving_before.square))
+            board_[saved.moving_before.square] = saved.moving;
+        if (saved.captured >= 0)
+        {
+            pieces_[saved.captured] = saved.captured_before;
+            board_[saved.captured_before.square] = saved.captured;
+        }
+        turn_ = saved.turn;
     }
 
    private:
@@ -85,6 +166,7 @@ class OslPieceNumbers {
 
     std::array<Info, 40> pieces_{};
     std::array<int, SQ_NB> board_{};
+    Color turn_ = BLACK;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

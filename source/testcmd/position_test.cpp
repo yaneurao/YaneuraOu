@@ -656,6 +656,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto singleKing = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         tester.test("GPS OSL piece numbers permit a missing king",
                     singleKing && singleKing->number_at(SQ_59) == 30 && !singleKing->piece(31));
+        pos_init("4k4/9/4p4/4R4/9/9/9/9/4K4 b P 1");
+        const auto traceSfen = pos.sfen();
+        const auto traceKey = pos.key();
+        auto traceNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        bool traceOk = bool(traceNumbers);
+        std::vector<Move> traceMoves;
+        std::vector<Mate::GpsDfpn::OslPieceNumbers::Undo> traceUndos;
+        for (const char* token : {"5d5c+", "5a4a", "P*5b"})
+        {
+            if (!traceOk) break;
+            const Move move = USIEngine::to_move(pos, token);
+            const auto saved = traceNumbers->apply(move);
+            if (!saved) { traceOk = false; break; }
+            traceMoves.push_back(move);
+            traceUndos.push_back(*saved);
+            pos.do_move(move);
+        }
+        traceOk &= traceNumbers && traceNumbers->number_at(SQ_53) == 38
+                && traceNumbers->piece(38)->piece == B_DRAGON
+                && traceNumbers->number_at(SQ_52) == 0 && traceNumbers->piece(0)->piece == B_PAWN
+                && traceNumbers->piece(1)->square == SQ_NB && traceNumbers->turn() == WHITE;
+        if (traceNumbers)
+            traceOk &= !traceNumbers->apply(Move::null()) && traceNumbers->turn() == WHITE
+                    && !traceNumbers->apply(make_move_drop(PAWN, SQ_NB, WHITE))
+                    && !traceNumbers->apply(make_move(SQ_NB, SQ_51, WHITE, PAWN))
+                    && !traceNumbers->apply(make_move_drop(PAWN, SQ_52, WHITE))
+                    && traceNumbers->number_at(SQ_52) == 0;
+        while (!traceMoves.empty())
+        {
+            pos.undo_move(traceMoves.back());
+            traceNumbers->undo(traceUndos.back());
+            traceMoves.pop_back();
+            traceUndos.pop_back();
+        }
+        traceOk &= traceNumbers && traceNumbers->number_at(SQ_53) == 0
+                && traceNumbers->piece(0)->piece == W_PAWN && traceNumbers->number_at(SQ_54) == 38
+                && traceNumbers->piece(38)->piece == B_ROOK && traceNumbers->piece(1)->square == SQ_NB
+                && traceNumbers->turn() == BLACK && pos.key() == traceKey && pos.sfen() == traceSfen;
+        tester.test("GPS OSL piece numbers follow capture promotion and drop and undo", traceOk);
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");

@@ -4,14 +4,27 @@
 #include "init.hpp"
 
 #include <iostream>
+#include <deque>
 #include <sstream>
 #include <string>
 #include <vector>
 
+void print_piece_numbers(const OslPieceNumberState& numbers) {
+    for (int n = 0; n < 40; ++n)
+        if (const auto* piece = numbers.piece_of_number(n))
+        {
+            const bool on_board = isInSquare(piece->square);
+            std::cout << n << ':' << int(piece->owner) << ':' << osl_sort_ptype(piece->ptype)
+                      << ':' << (on_board ? int(makeFile(piece->square)) + 1 : 0)
+                      << ':' << (on_board ? int(makeRank(piece->square)) + 1 : 0) << ' ';
+        }
+}
+
 int main(int argc, char* argv[]) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
                                 && std::string(argv[1]) != "checks-numbered"
-                                && std::string(argv[1]) != "numbers"))
+                                && std::string(argv[1]) != "numbers"
+                                && std::string(argv[1]) != "numbertrace"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -20,6 +33,51 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "numbertrace")
+            {
+                const auto tab = line.find('\t');
+                if (tab == std::string::npos)
+                    return 1;
+                Position pos(line.substr(0, tab));
+                auto numbers = OslPieceNumberState::from_position(pos);
+                if (!numbers)
+                {
+                    std::cout << "unsupported\n";
+                    continue;
+                }
+                const auto key = pos.getKey();
+                std::vector<Move> moves;
+                std::vector<OslPieceNumberState::Undo> undos;
+                std::deque<StateInfo> states;
+                std::istringstream input(line.substr(tab + 1));
+                std::string token;
+                print_piece_numbers(*numbers);
+                while (input >> token)
+                {
+                    const Move move = usiToMove(pos, token);
+                    OslPieceNumberState::Undo undo;
+                    if (move == Move::moveNone() || !numbers->apply_move(move, &undo))
+                        return 2;
+                    states.emplace_back();
+                    pos.doMove(move, states.back());
+                    moves.push_back(move);
+                    undos.push_back(undo);
+                    std::cout << '|';
+                    print_piece_numbers(*numbers);
+                }
+                while (!moves.empty())
+                {
+                    pos.undoMove(moves.back());
+                    numbers->undo_move(undos.back());
+                    moves.pop_back();
+                    undos.pop_back();
+                    states.pop_back();
+                    std::cout << '|';
+                    print_piece_numbers(*numbers);
+                }
+                std::cout << '|' << (pos.getKey() == key) << '\n';
+                continue;
+            }
             Position pos(line);
             if (std::string(argv[1]) == "numbers")
             {
@@ -29,14 +87,7 @@ int main(int argc, char* argv[]) {
                     std::cout << "unsupported\n";
                     continue;
                 }
-                for (int n = 0; n < 40; ++n)
-                    if (const auto* piece = numbers->piece_of_number(n))
-                    {
-                        const bool on_board = isInSquare(piece->square);
-                        std::cout << n << ':' << int(piece->owner) << ':' << osl_sort_ptype(piece->ptype)
-                                  << ':' << (on_board ? int(makeFile(piece->square)) + 1 : 0)
-                                  << ':' << (on_board ? int(makeRank(piece->square)) + 1 : 0) << ' ';
-                    }
+                print_piece_numbers(*numbers);
                 std::cout << '\n';
                 continue;
             }

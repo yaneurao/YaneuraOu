@@ -38,12 +38,21 @@ python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps
 
 前記942局面では金が5枚ある1局面に駒番号を割り当てられませんでした。残る941局面は王手集合・打歩詰め候補が一致し、区間ソート後の順序は916局面で一致、25局面で異なりました。人工5000局面ではすべて駒番号を割り当てられ、王手集合・候補は一致し、区間ソート後の順序は2974局面で一致、2026局面で異なりました。いずれも各局面を独立した根として扱うcshogi版との比較で、探索履歴を伴うOSL本体との完全な比較ではありません。
 
-`OslPieceNumbers::from_position` は、cshogi版の根局面からの駒番号の割り当てを移植した試験用の土台です。盤上の駒を段・筋の順に、続いて先手・後手の持ち駒を駒種順に割り当てます。盤上にない持ち駒は `SQ_NB` とし、駒落ち・片玉に対応します。駒種ごとの上限を超える局面は `std::nullopt` を返します。着手・巻き戻しはまだ未対応で、探索には接続していません。
+`OslPieceNumbers::from_position` は、cshogi版の根局面からの駒番号の割り当てを移植した試験用の土台です。盤上の駒を段・筋の順に、続いて先手・後手の持ち駒を駒種順に割り当てます。盤上にない持ち駒は `SQ_NB` とし、駒落ち・片玉に対応します。駒種ごとの上限を超える局面は `std::nullopt` を返します。探索にはまだ接続していません。
 
 同じ根局面の番号・所有者・駒種・位置をcshogi版と比較したところ、前記942局面（うち割り当て不能1局面）、人工5000局面、および王手後7519局面（うち割り当て不能7局面）のすべてで一致しました。王手後7519局面ではAddressSanitizer・UndefinedBehaviorSanitizerも有効にして確認しています。比較には上記でビルドしたバイナリを使います。
 
 ```sh
 python3 tools/build/tests/gps_osl_numbers_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort
+```
+
+駒番号の `apply` は、駒の移動・成り・捕獲・駒打ちで番号と所有者を更新し、駒打ちには持ち駒のうち最も小さい番号を使います。返された `Undo` を逆順に適用すると各手の直前の状態に戻ります。指し手の形式や駒番号の整合が取れない場合は状態を変えずに失敗します。指し手の完全な合法性と局面との同期は呼び出し側が保証します。
+
+比較用ツールの `--trace` は、各行に `SFEN<TAB>USI指し手列` を渡し、全着手後・全巻き戻し後の駒番号をcshogi版と比較します。以下の生成条件では100手順・計9967手（捕獲1071手、うち成駒の捕獲117手、成り275手、駒打ち736手）で全状態が一致しました。同じ手順をAddressSanitizer・UndefinedBehaviorSanitizerでも実行しています。実戦からの網羅的な検証ではありません。
+
+```sh
+python3 tools/build/tests/gps_numbers_trace_corpus.py 100 100 20261202 > traces.tsv
+python3 tools/build/tests/gps_osl_numbers_compare.py traces.tsv build/gps-corpus-reference build/gps-cshogi-sort --trace
 ```
 
 人工5000局面・総数5000ノード・深さ50では、cshogiと双方が確定した3432局面（詰み485・不詰2947）に食い違いはなく、GPSが詰みと返した486局面の表示手順と、その王手への応手1127手も確認しました。通常設定と比べ、詰み1・不詰102局面が新たに確定し、詰み2・不詰212局面が未確定になりました。既存942局面でも双方が確定した538局面は一致しました。指し手生成順はOSLと異なり、ノード数固定の比較だけでは実時間の優劣は判断できないため、USIの既定設定は変更していません。
