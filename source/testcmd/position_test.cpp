@@ -1572,6 +1572,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !attackNode.record.solved.test(*attackIteration.selected)
                     && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0
                     && attackIteration.max_child_distance == 1);
+        // 回収後に子の手順記録がなくなっても、距離は未取得の子として集計する。
+        AttackNode collectedLoopNode;
+        AttackChild collectedLoopChild;
+        collectedLoopChild.record.proof_disproof = ProofDisproof::loop_detection();
+        collectedLoopNode.children.push_back({checkingDrop, collectedLoopChild, false});
+        const auto collectedLoop = select_attack_iteration(pos, collectedLoopNode, rootPath,
+                                                            ProofDisproof(1000, 1000), 1, 0, 10000, false, 4);
+        tester.test("GPS attack iteration handles a collected loop path distance",
+                    collectedLoop.status == AttackIterationStatus::Threshold
+                    && collectedLoop.max_child_distance == 5);
         const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
@@ -1809,6 +1819,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && groupedDefenseIteration.selected && *groupedDefenseIteration.selected == 0
                     && groupedDefenseIteration.minimum == 3 && groupedDefenseIteration.second == 4
                     && groupedDefenseIteration.proof_sum == 7);
+        {
+            PathTable distancePaths(WHITE);
+            NodeVisit visit(distancePaths, pos.board_key(), pos.hand_of(BLACK), 4);
+            PathRecord lower, higher;
+            lower.distance = 2;
+            higher.distance = 3;
+            DefenseNode upward;
+            DefenseChild first, second;
+            first.record.proof_disproof = second.record.proof_disproof = ProofDisproof(200, 2);
+            first.path = &lower;
+            second.path = &higher;
+            upward.children.push_back({make_move_drop(GOLD, SQ_57, BLACK), first, false});
+            upward.children.push_back({make_move_drop(GOLD, SQ_56, BLACK), second, false});
+            const auto before = select_defense_iteration(pos, upward, rootPath, visit.path_record().distance,
+                                                          ProofDisproof(150, 1000), 1, 0, 10000, false);
+            visit.update_distance(before.max_child_distance);
+            const auto after = select_defense_iteration(pos, upward, rootPath, visit.path_record().distance,
+                                                         ProofDisproof(150, 1000), 1, 0, 10000, false);
+            tester.test("GPS child distance update restores an upward defense candidate",
+                        before.status == DefenseIterationStatus::NoCandidate && before.max_child_distance == 3
+                        && visit.path_record().distance == 2
+                        && after.selected && *after.selected == 1
+                        && after.status == DefenseIterationStatus::Threshold);
+        }
         {
             VisitLock visiting(defensePath);
             const auto loopingIteration = select_defense_iteration(pos, groupedDefense, rootPath, 0,

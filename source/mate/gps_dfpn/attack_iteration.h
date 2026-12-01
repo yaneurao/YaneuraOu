@@ -79,13 +79,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             if (child.state.path->is_loop(child_path, false))
                 value = ProofDisproof::loop_detection();
         }
-        if (!value.is_loop_detection())
-        {
-            if (child.state.path && !value.is_final())
-                out.max_child_distance = std::max(out.max_child_distance, child.state.path->distance);
-            else if (!child.state.path)
-                out.max_child_distance = parent_distance + 1;
-        }
+        if (child.state.path && !value.is_final())
+            out.max_child_distance = std::max(out.max_child_distance, child.state.path->distance);
+        else if (!child.state.path)
+            out.max_child_distance = parent_distance + 1;
         std::uint64_t proof = value.proof();
         if (!value.is_final())
             proof += child.state.proof_cost;
