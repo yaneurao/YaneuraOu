@@ -88,6 +88,7 @@ struct ExperimentalResult {
     std::size_t peak_path_records = 0;
     std::size_t peak_position_records = 0;
     std::uint64_t root_iterations = 0;
+    std::uint64_t proof_tree_nodes = 0; // 探索本体のnodesには含まない。
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
     std::uint64_t blocking_oracle_attempts = 0;
@@ -215,6 +216,7 @@ class ExperimentalSolver {
                 ProofTreeTraversal traversal;
                 output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
                                             {short_search_.shorten_proof_tree});
+                output.proof_tree_nodes = traversal.nodes_searched();
             }
             else
                 output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);

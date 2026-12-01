@@ -68,7 +68,8 @@ int main(int argc, char* argv[]) {
             config.short_search.grandparent_oracle_node_limit = 64;
     }
     std::string sfen;
-    std::size_t index = 0;
+    std::size_t index = 0, treeMates = 0, treeComplete = 0;
+    std::uint64_t treeNodes = 0, maxTreeNodes = 0;
     while (std::getline(std::cin, sfen))
     {
         if (pos->set(sfen).has_value())
@@ -93,6 +94,16 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
+            if (mode == "tree" && outcome.search.status == ExperimentalStatus::Complete
+                && outcome.search.record.proof_disproof.is_checkmate_success())
+            {
+                ++treeMates;
+                if (outcome.search.line.status == ProofLineStatus::Complete)
+                    ++treeComplete;
+                const auto count = outcome.search.proof_tree_nodes;
+                treeNodes += std::min(count, std::numeric_limits<std::uint64_t>::max() - treeNodes);
+                maxTreeNodes = std::max(maxTreeNodes, count);
+            }
             result = outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
                    : outcome.result.status == EngineResultStatus::NoMate ? "nomate" : "none";
             nodes = outcome.search.nodes;
@@ -100,4 +111,7 @@ int main(int argc, char* argv[]) {
         std::cout << index++ << '\t' << nodes << '\t'
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';
     }
+    if (mode == "tree")
+        std::cerr << "proof-tree mates=" << treeMates << " complete=" << treeComplete
+                  << " nodes=" << treeNodes << " max-nodes=" << maxTreeNodes << '\n';
 }

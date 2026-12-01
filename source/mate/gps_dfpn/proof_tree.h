@@ -26,6 +26,8 @@ class ProofTreeTraversal {
     ProofLine run(Position& pos, const RecordTable& records, const Record& root,
                   int max_plies, std::uint64_t node_limit,
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
+        nodes_ = 0;
+        visited_.clear();
         if (!root.proof_disproof.is_checkmate_success())
             return {};
         records_ = &records;
@@ -34,12 +36,13 @@ class ProofTreeTraversal {
         attack_ = pos.side_to_move();
         max_plies_ = max_plies;
         limit_ = node_limit;
-        nodes_ = 0;
-        visited_.clear();
         if (max_plies < 0)
             return {ProofLineStatus::PlyLimit, {}};
         return walk(pos, root, 0);
     }
+
+    // このrunでたどった局面と短手数確認のノード数。
+    std::uint64_t nodes_searched() const { return nodes_; }
 
    private:
     struct Visit { HASH_KEY board; Hand black; };

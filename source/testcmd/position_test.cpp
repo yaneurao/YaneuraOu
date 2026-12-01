@@ -1539,11 +1539,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto directRecovered = reconstruct_proof_line(pos, emptyMateTable, proofWithoutMove, 1);
         ProofTreeTraversal immediateTree;
         const auto treeRecovered = immediateTree.run(pos, emptyMateTable, proofWithoutMove, 1, 10);
+        const auto treeRecoveredNodes = immediateTree.nodes_searched();
         const auto treeLimited = immediateTree.run(pos, emptyMateTable, proofWithoutMove, 1, 1);
+        const auto treeLimitedNodes = immediateTree.nodes_searched();
+        Record noTreeProof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        immediateTree.run(pos, emptyMateTable, noTreeProof, 1, 10);
+        const auto treeResetNodes = immediateTree.nodes_searched();
         tester.test("GPS proof lines recover verified mate when stored move is missing",
                     directRecovered.status == ProofLineStatus::Complete
                     && directRecovered.moves.size() == 1 && directRecovered.moves[0] == verifiedImmediate
                     && treeRecovered.status == ProofLineStatus::Complete
+                    && treeRecoveredNodes > 0 && treeRecoveredNodes <= 10
+                    && treeLimitedNodes == 1 && treeResetNodes == 0
                     && treeRecovered.moves.size() == 1 && treeRecovered.moves[0] == verifiedImmediate
                     && treeLimited.status == ProofLineStatus::NodeLimit
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
@@ -1927,6 +1934,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS proof tree checks all defenses",
                     longestMate.status == ExperimentalStatus::Complete
                     && longestMate.line.status == ProofLineStatus::Complete
+                    && longestMate.proof_tree_nodes > 0 && longestMate.proof_tree_nodes <= 10000
+                    && multiMate.proof_tree_nodes == 0
                     && longestMate.line.moves.size() >= multiMate.line.moves.size()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         bool longestLegal = longestMate.line.status == ProofLineStatus::Complete;
@@ -1951,6 +1960,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS proof tree reports node limit separately",
                     limitedTree.status == ExperimentalStatus::Complete
                     && limitedTree.line.status == ProofLineStatus::NodeLimit
+                    && limitedTree.proof_tree_nodes == 1
                     && limitedTree.line.moves.empty()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         RecordTable noProofRecords(BLACK);
