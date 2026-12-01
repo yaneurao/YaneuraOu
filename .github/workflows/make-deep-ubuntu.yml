@@ -92,6 +92,17 @@ jobs:
         # ONNXRUNTIME版のビルド済みバイナリ実行時、ライブラリの配置先を環境変数 `LD_LIBRARY_PATH` に追加するか、
         # ライブラリ検索パス(`/usr/local/lib` など)の下にコピーし、root権限にてldconfigを実行してライブラリキャッシュを更新する。
 
+      - name: Build dual-engine integration test
+        if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_ORT_CPU' }}
+        run: |
+          make -C main/source -j2 normal \
+            COMPILER=${{ matrix.compiler }} TARGET_CPU=${{ matrix.archcpu }} \
+            YANEURAOU_EDITION=YANEURAOU_ENGINE_SFNN_halfka2_1024_7_64_k3k3z \
+            DUAL_ENGINE=1 DUAL_ENGINE_SMOKE=1 \
+            OBJDIR="${RUNNER_TEMP}/dual-engine-obj" TARGET="${RUNNER_TEMP}/dual-engine-smoke" \
+            EXTRA_CPPFLAGS="-I${ONNXRUNTIME_ROOT}/include" \
+            EXTRA_LDFLAGS="-L${ONNXRUNTIME_ROOT}/lib"
+
       - name: make YANEURAOU_ENGINE_DEEP_TENSOR_RT
         run: ./main/tools/build/build.sh -e ${{ matrix.edition }} -c ${{ matrix.compiler }} -t ${{ matrix.target }} -a ${{ matrix.archcpu }} -x "EXTRA_CPPFLAGS=-I/usr/local/cuda-11.7/include EXTRA_LDFLAGS=-L/usr/local/cuda-11.7/lib64 EXTRA_LDFLAGS+=-L/usr/local/cuda-11.7/lib64/stubs"
         if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_TENSOR_RT' }}
