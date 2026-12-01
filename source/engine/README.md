@@ -97,7 +97,7 @@ ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に
 
 `USIEngine` を介さず `Engine` を直接利用する場合は、`add_options()` と `isready()` で初期化します。探索の通知先は既定では何もせず、必要なものだけ `set_on_bestmove()` などで登録できます。通知先の変更は探索が終了してから行ってください。
 
-保留事項として、確率的 ponder の `ponderhit` 処理は、探索終了を待つ前に `bestmove` 通知先を一時的に変更します。探索側の通知と重なる可能性があるため、Wasm と通知先からの再入にも対応できる同期方法を検討する必要があります。
+確率的 ponder の `ponderhit` 処理は、`set_bestmove_suppressed()` で停止する探索の `bestmove` を一時的に抑制します。共通 `Engine` は通知先を書き換えず、エンジンごとの状態で抑制します。`IEngine` を直接実装する場合、互換用の既定処理は通知先を入れ替えるため、非同期探索では同期できる方法で同メソッドを override してください。
 
 従来の `USIEngine usi; usi.set_engine(engine);` は `USIEngine usi(engine);` に変更してください。USIEngine の生成後に接続先の Engine は変更できません。
 

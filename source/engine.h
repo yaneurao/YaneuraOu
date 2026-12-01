@@ -1,6 +1,7 @@
 ﻿#ifndef ENGINE_H_INCLUDED
 #define ENGINE_H_INCLUDED
 
+#include <atomic>
 #include <functional>
 #include <filesystem>
 #include <map>
@@ -200,6 +201,20 @@ public:
     virtual std::function<void(std::string_view, std::string_view)> get_on_bestmove() {
         return [](auto, auto) {};
     }
+
+    // 確率的ponderの切り替え中、停止した探索のbestmoveを一時的に抑制する。
+    // IEngine直接実装の互換用既定処理は通知先を入れ替える。
+    // 非同期探索を実装する場合は、探索側と同期できる方法でoverrideする。
+    virtual void set_bestmove_suppressed(bool suppressed) {
+        if (suppressed == bestmoveSuppressedFallback)
+            return;
+        bestmoveSuppressedFallback = suppressed;
+        if (suppressed) {
+            savedBestmoveFallback = get_on_bestmove();
+            set_on_bestmove([](auto, auto) {});
+        } else
+            set_on_bestmove(std::move(savedBestmoveFallback));
+    }
 #endif
 
     // network related
@@ -338,6 +353,12 @@ public:
     virtual std::string get_engine_author() const  = 0;
     virtual std::string get_engine_version() const = 0;
     virtual std::string get_eval_name() const      = 0;
+
+#if !STOCKFISH
+   private:
+    bool bestmoveSuppressedFallback = false;
+    std::function<void(std::string_view, std::string_view)> savedBestmoveFallback;
+#endif // !STOCKFISH
 };
 
 // エンジンの基底クラス
@@ -393,6 +414,9 @@ class Engine: public IEngine {
     virtual void set_on_update_string(std::function<void(std::string_view)>&&) override final;
     virtual std::function<void(std::string_view, std::string_view)>
     get_on_bestmove() override final;
+#if !STOCKFISH
+    void set_bestmove_suppressed(bool suppressed) override final;
+#endif // !STOCKFISH
 
 #if STOCKFISH
     void                                 verify_network() const;
@@ -486,6 +510,8 @@ class Engine: public IEngine {
     Search::SearchManager::UpdateContext updateContext;
 #else
     Search::UpdateContext updateContext;
+    Search::UpdateBestmove bestmoveCallback;
+    std::atomic_bool bestmoveSuppressed{false};
 #endif
 
 #if STOCKFISH

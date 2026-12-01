@@ -156,7 +156,11 @@ Engine::Engine() :
     updateContext.onUpdateNoMoves = [](const Search::InfoShort&) {};
     updateContext.onUpdateFull = [](const Search::InfoFull&) {};
     updateContext.onIter = [](const Search::InfoIteration&) {};
-    updateContext.onBestmove = [](std::string_view, std::string_view) {};
+    bestmoveCallback = [](std::string_view, std::string_view) {};
+    updateContext.onBestmove = [this](std::string_view bestmove, std::string_view ponder) {
+        if (!bestmoveSuppressed.load(std::memory_order_acquire) && bestmoveCallback)
+            bestmoveCallback(bestmove, ponder);
+    };
     updateContext.onStart = [] {};
     updateContext.onUpdateString = [](std::string_view) {};
 
@@ -450,7 +454,11 @@ void Engine::set_on_iter(std::function<void(const Engine::InfoIter&)>&& f) {
 }
 
 void Engine::set_on_bestmove(std::function<void(std::string_view, std::string_view)>&& f) {
+#if STOCKFISH
     updateContext.onBestmove = std::move(f);
+#else
+    bestmoveCallback = std::move(f);
+#endif
 }
 
 void Engine::set_on_start(std::function<void()>&& f) { updateContext.onStart = std::move(f); }
@@ -519,7 +527,11 @@ void Engine::set_on_update_string(std::function<void(std::string_view)>&& f) {
 }
 
 std::function<void(std::string_view, std::string_view)> Engine::get_on_bestmove() {
-    return updateContext.onBestmove;
+    return bestmoveCallback;
+}
+
+void Engine::set_bestmove_suppressed(bool suppressed) {
+    bestmoveSuppressed.store(suppressed, std::memory_order_release);
 }
 #endif
 

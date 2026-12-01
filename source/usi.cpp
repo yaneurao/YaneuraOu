@@ -288,11 +288,10 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
         {
             const TimePoint ponderhitTime = now();
 			// 思考をいったん停止。このときbestmoveを出力されると困るので抑制してから。
-            auto on_bestmove = engine.get_on_bestmove();
-            engine.set_on_bestmove([](auto,auto) {});
+            engine.set_bestmove_suppressed(true);
 	        engine.stop();
             engine.wait_for_search_finished();
-            engine.set_on_bestmove(std::move(on_bestmove));
+            engine.set_bestmove_suppressed(false);
 
 			// 1手前の局面で思考させていたので、現在の局面にする必要がある。
 

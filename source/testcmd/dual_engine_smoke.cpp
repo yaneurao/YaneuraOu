@@ -227,7 +227,43 @@ bool test_direct_engines(const char* evalDir, const std::filesystem::path& model
     limits.startTime = now();
     fukaura.go(limits);
     fukaura.wait_for_search_finished();
-    return results == 2;
+    if (results != 2)
+        return false;
+
+    // 一方のbestmoveを抑制しても、もう一方の通知先には影響しない。
+    alpha.set_bestmove_suppressed(true);
+    limits.startTime = now();
+    alpha.go(limits);
+    alpha.wait_for_search_finished();
+    limits.startTime = now();
+    fukaura.go(limits);
+    fukaura.wait_for_search_finished();
+    if (results != 3)
+        return false;
+    alpha.set_bestmove_suppressed(false);
+    limits.startTime = now();
+    alpha.go(limits);
+    alpha.wait_for_search_finished();
+    if (results != 4)
+        return false;
+
+    // ponder切り替えと同様に、探索中に抑制して停止後に解除する。
+    for (IEngine* engine : {static_cast<IEngine*>(&alpha), static_cast<IEngine*>(&fukaura)}) {
+        Search::LimitsType infinite;
+        infinite.infinite = 1;
+        infinite.startTime = now();
+        engine->go(infinite);
+        engine->set_bestmove_suppressed(true);
+        engine->stop();
+        engine->wait_for_search_finished();
+        engine->set_bestmove_suppressed(false);
+    }
+    if (results != 4)
+        return false;
+    limits.startTime = now();
+    fukaura.go(limits);
+    fukaura.wait_for_search_finished();
+    return results == 5;
 }
 
 bool test_qsearch_psv(YaneuraOuEngine& engine) {
