@@ -486,11 +486,7 @@ class Engine: public IEngine {
 #endif
 
     // 読み筋を出力するためのlistener
-#if STOCKFISH
     Search::SearchManager::UpdateContext updateContext;
-#else
-    Search::UpdateContext updateContext;
-#endif
 
 #if STOCKFISH
     // Stockfishの確認結果の通知先。将棋版はコールバックを保存・呼び出ししない。
