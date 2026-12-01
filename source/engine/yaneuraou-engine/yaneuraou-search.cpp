@@ -932,8 +932,7 @@ Search::Worker::Worker(SharedState& sharedState,
                        usize threadId,
                        usize numaThreadId,
                        usize numaTotalThreads,
-                       NumaReplicatedAccessToken token,
-                       YaneuraOuEngine& engine) :
+                       NumaReplicatedAccessToken token) :
     threadIdx(threadId),
     numaThreadIdx(numaThreadId),
     numaTotal(numaTotalThreads),
@@ -945,10 +944,10 @@ Search::Worker::Worker(SharedState& sharedState,
 	// SharedState構造体の内容を各メンバー変数へ展開する。
     sharedHistory(sharedState.sharedHistories.at(token.get_numa_index())),
     continuationHistory(sharedHistory.continuationHistory()),
-    reductions(engine.reductions),
-	manager(engine.manager),
+    reductions(sharedState.engine.reductions),
+	manager(sharedState.engine.manager),
     network(sharedState.network),
-	engine(engine)
+	engine(sharedState.engine)
 {
 
     // Worker生成後、ThreadPool::set()からThreadPool::clear()、Thread::clear_worker()を経て

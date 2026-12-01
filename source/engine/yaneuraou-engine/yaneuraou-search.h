@@ -321,9 +321,9 @@ class Worker {
    public:
     bool is_mainthread() const { return threadIdx == 0; }
    public:
-    // 共有状態、スレッド識別情報、通常探索エンジンを受け取る。
+    // 共有状態とスレッド識別情報を受け取る。
     Worker(SharedState& sharedState, usize threadId, usize numaThreadId, usize numaTotalThreads,
-           NumaReplicatedAccessToken token, YaneuraOuEngine& engine);
+           NumaReplicatedAccessToken token);
 
     // Reset histories, usually before a new game.
     // 通常は新しい対局の前に、履歴をリセットする。

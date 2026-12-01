@@ -84,7 +84,7 @@ Thread::Thread(Search::SharedState& sharedState,
     auto create_worker = [this, &binder, &sharedState, n]() {
         this->numaAccessToken = binder();
         this->worker = make_unique_large_page<Search::Worker>(
-          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken, sharedState.engine);
+          sharedState, n, idxInNuma, totalNuma, this->numaAccessToken);
     };
 #if defined(__EMSCRIPTEN__)
     // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
