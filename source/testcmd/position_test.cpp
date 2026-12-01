@@ -1543,6 +1543,67 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto fallbackKey = pos.key();
         const auto fallbackRoot = experimental.search(pos, 5000, 50);
         RecordTable emptyProofTable(pos.side_to_move());
+        const auto threeProof = find_three_ply_mate(pos, 100000);
+        const auto threeProofExact = find_three_ply_mate(pos, threeProof.nodes);
+        const auto threeProofLimited = find_three_ply_mate(pos, threeProof.nodes ? threeProof.nodes - 1 : 0);
+        std::atomic<bool> threeProofStop{true};
+        const auto threeProofStopped = find_three_ply_mate(pos, 100000, &threeProofStop);
+        tester.test("GPS fixed-depth three-ply search returns bounded proof pieces",
+                    threeProof.status == ShortMateStatus::Found && threeProof.nodes > 0
+                    && threeProof.record.proof_disproof.is_checkmate_success()
+                    && threeProof.record.pieces_type == RecordBase::PiecesType::Proof
+                    && hand_is_equal_or_superior(pos.hand_of(pos.side_to_move()), threeProof.record.proof_pieces())
+                    && threeProofExact.status == ShortMateStatus::Found && threeProofExact.nodes == threeProof.nodes
+                    && threeProofLimited.status == ShortMateStatus::NodeLimit
+                    && threeProofStopped.status == ShortMateStatus::Stopped
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        bool threeProofValid = threeProof.status == ShortMateStatus::Found;
+        const Move proofCheck = threeProof.record.best_move;
+        threeProofValid &= proofCheck.is_ok() && pos.pseudo_legal(proofCheck, true)
+                        && pos.legal(proofCheck) && pos.gives_check(proofCheck);
+        if (threeProofValid)
+        {
+            pos.do_move(proofCheck);
+            const auto proofEscapes = MoveList<LEGAL_ALL>(pos);
+            threeProofValid &= proofEscapes.size() != 0;
+            for (Move escape : proofEscapes)
+            {
+                pos.do_move(escape);
+                const auto reply = experimental.search(pos, 1000, 2);
+                threeProofValid &= reply.status == ExperimentalStatus::Complete
+                                && reply.record.proof_disproof.is_checkmate_success();
+                pos.undo_move(escape);
+            }
+            pos.undo_move(proofCheck);
+        }
+        tester.test("GPS fixed-depth proof covers every legal defense",
+                    threeProofValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        RecordTable reusableThreeProof(WHITE);
+        const auto threeProofBoard = pos.board_key();
+        const bool threeStored = reusableThreeProof.store(threeProofBoard, threeProof.record);
+        pos_init("+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2L3P 1");
+        const auto transferredThree = reusableThreeProof.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const auto transferredThreeSearch = find_three_ply_mate(pos, 100000);
+        tester.test("GPS three-ply proof reuses mate without unnecessary hand pieces",
+                    threeStored && pos.board_key() == threeProofBoard
+                    && threeProof.record.proof_pieces() == HAND_ZERO
+                    && transferredThree.proof_disproof.is_checkmate_success()
+                    && transferredThreeSearch.status == ShortMateStatus::Found);
+        pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
+        const auto bishopBoard = pos.board_key();
+        const auto bishopThree = find_three_ply_mate(pos, 100000);
+        RecordTable bishopProof(BLACK);
+        const bool bishopStored = bishopProof.store(bishopBoard, bishopThree.record);
+        pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b bn 1");
+        const auto withoutBishop = bishopProof.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const auto withoutBishopSearch = find_three_ply_mate(pos, 100000);
+        tester.test("GPS three-ply proof requires the needed bishop",
+                    bishopStored && pos.board_key() == bishopBoard
+                    && bishopThree.status == ShortMateStatus::Found
+                    && hand_exists(bishopThree.record.proof_pieces(), BISHOP)
+                    && !withoutBishop.proof_disproof.is_checkmate_success()
+                    && withoutBishopSearch.status == ShortMateStatus::NotFound);
+        pos_init(fallbackSfen);
         const auto fallback = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 50);
         const auto fallbackPly1 = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 1);
         const auto fallbackPly2 = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 2);

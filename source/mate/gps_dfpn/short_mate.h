@@ -86,6 +86,107 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     return result;
 }
 
+// 1手詰めを優先し、見つからなければ3手以内の詰みを全合法応手で確認する。
+// 王手・応手と、最後の王手をそれぞれ1ノードとして数える。
+// NotFoundは3手以内に見つからなかったことだけを表す。
+inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
+                                           const std::atomic<bool>* stop = nullptr) {
+    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop);
+    if (result.status != ShortMateStatus::NotFound)
+        return result;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (pos.remaining_state_capacity() < 3)
+    {
+        result.status = ShortMateStatus::PlyLimit;
+        return result;
+    }
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    const Color attack = pos.side_to_move();
+    for (Move check : generate_check_moves(pos).moves)
+    {
+        if (stop && stop->load(std::memory_order_relaxed))
+        {
+            result.status = ShortMateStatus::Stopped;
+            return result;
+        }
+        if (result.nodes >= node_limit)
+        {
+            result.status = ShortMateStatus::NodeLimit;
+            return result;
+        }
+        ++result.nodes;
+        const Piece captured = pos.piece_on(check.to_sq());
+        pos.do_move(check);
+        const auto escapes = generate_escape_moves(pos);
+        Record defense(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (escapes.moves.size() > MAX_MOVES)
+        {
+            pos.undo_move(check);
+            result.status = ShortMateStatus::Unsupported;
+            return result;
+        }
+        bool all_mated = !escapes.moves.empty();
+        for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+        {
+            if (stop && stop->load(std::memory_order_relaxed))
+            {
+                pos.undo_move(check);
+                result.status = ShortMateStatus::Stopped;
+                return result;
+            }
+            if (result.nodes >= node_limit)
+            {
+                pos.undo_move(check);
+                result.status = ShortMateStatus::NodeLimit;
+                return result;
+            }
+            ++result.nodes;
+            const Move escape = escapes.moves[i];
+            pos.do_move(escape);
+            const auto child = find_one_ply_mate(pos, node_limit - result.nodes, stop);
+            result.nodes += child.nodes;
+            pos.undo_move(escape);
+            if (child.status == ShortMateStatus::NotFound)
+            {
+                all_mated = false;
+                break;
+            }
+            if (child.status != ShortMateStatus::Found)
+            {
+                pos.undo_move(check);
+                result.status = child.status;
+                return result;
+            }
+            if (!add_checkmate_child_in_defense(defense, child.record, i))
+            {
+                pos.undo_move(check);
+                result.status = ShortMateStatus::Unsupported;
+                return result;
+            }
+        }
+        if (all_mated)
+        {
+            defense.proof_disproof = ProofDisproof::checkmate();
+            set_checkmate_defense(defense, attack, unblockable_check(pos));
+        }
+        pos.undo_move(check);
+        if (stop && stop->load(std::memory_order_relaxed))
+        {
+            result.status = ShortMateStatus::Stopped;
+            return result;
+        }
+        if (all_mated)
+        {
+            set_checkmate_attack(result.record, attack, defense, check, captured);
+            result.status = ShortMateStatus::Found;
+            return result;
+        }
+    }
+    if (stop && stop->load(std::memory_order_relaxed))
+        result.status = ShortMateStatus::Stopped;
+    return result;
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_SHORT_MATE_H_INCLUDED
