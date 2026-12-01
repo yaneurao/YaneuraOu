@@ -591,6 +591,7 @@
     <ClCompile Include="engine.cpp" />
     <ClCompile Include="engine\dlshogi-engine\dlshogi_searcher.cpp" />
     <ClCompile Include="engine\dlshogi-engine\FukauraOuEngine.cpp" />
+    <ClCompile Include="engine\dlshogi-engine\FukauraOuWorker.cpp" />
     <ClCompile Include="engine\dlshogi-engine\Node.cpp" />
     <ClCompile Include="engine\dlshogi-engine\PrintInfo.cpp" />
     <ClCompile Include="engine\dlshogi-engine\PvMateSearch.cpp" />

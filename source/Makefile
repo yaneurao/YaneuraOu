@@ -454,6 +454,7 @@ ifneq (,$(findstring YANEURAOU_ENGINE_DEEP,$(YANEURAOU_EDITION)))
 		engine/dlshogi-engine/Node.cpp                                  \
 		engine/dlshogi-engine/PvMateSearch.cpp                          \
 		engine/dlshogi-engine/FukauraOuEngine.cpp                       \
+		engine/dlshogi-engine/FukauraOuWorker.cpp                       \
 		engine/dlshogi-engine/SearchOptions.cpp
 
 endif
@@ -476,6 +477,7 @@ SOURCES += \
 		engine/dlshogi-engine/Node.cpp \
 		engine/dlshogi-engine/PvMateSearch.cpp \
 		engine/dlshogi-engine/FukauraOuEngine.cpp \
+		engine/dlshogi-engine/FukauraOuWorker.cpp \
 		engine/dlshogi-engine/SearchOptions.cpp
 endif
 
