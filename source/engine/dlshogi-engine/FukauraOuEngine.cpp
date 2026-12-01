@@ -163,7 +163,8 @@ void FukauraOuEngine::add_options() {
 
 	// 探索部と時間管理で用いるoptionを生やす。
     searchOptions.add_options(options);
-    TimeManagement::add_options(options);
+    // GPUからの結果を待つ時間を考慮し、通常探索より既定値を大きくする。
+    TimeManagement::add_options(options, 400);
 
 	// NN関係のoptionを生やす。
     add_nn_options();

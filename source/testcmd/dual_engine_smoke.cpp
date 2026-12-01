@@ -741,6 +741,13 @@ int main(int argc, char** argv) {
     }
 
     const auto model = std::filesystem::absolute(path_from_utf8(argv[2]));
+    if (int(alphaBeta.get_options()["NetworkDelay"]) != 120
+        || int(alphaBeta.get_options()["NetworkDelay2"]) != 1120
+        || int(fukaura.get_options()["NetworkDelay"]) != 400
+        || int(fukaura.get_options()["NetworkDelay2"]) != 1400) {
+        std::cerr << "dual engine time defaults are incorrect\n";
+        return 1;
+    }
     set_option(alphaBeta, "NumaPolicy", "system");
     configure_engines(alphaBeta, fukaura, argv[1], model, pvMate);
 

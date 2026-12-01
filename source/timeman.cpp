@@ -196,14 +196,14 @@ const int MoveHorizon = 160;
 // 起動時に呼び出す。
 // このclassが使用するengine optionを追加する。
 void TimeManagement::add_options(OptionsMap& options) {
-
-		// 指し手がGUIに届くまでの時間。
 #if defined(YANEURAOU_ENGINE_DEEP)
-    // GPUからの結果を待っている時間も込みなのでdefault値を少し上げておく。
-    int time_margin = 400;
+    add_options(options, 400);
 #else
-    int time_margin = 120;
+    add_options(options, 120);
 #endif
+}
+
+void TimeManagement::add_options(OptionsMap& options, int time_margin) {
 
     // ネットワークの平均遅延時間[ms]
     // この時間だけ早めに指せばだいたい間に合う。

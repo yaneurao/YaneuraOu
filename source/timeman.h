@@ -27,6 +27,8 @@ class TimeManagement {
     // 起動時に呼び出す。
     // このclassが使用するengine optionを追加する。インスタンスは不要。
     static void add_options(OptionsMap& options);
+    // 共存ビルドではエンジンごとに通信遅延の既定値を指定する。
+    static void add_options(OptionsMap& options, int network_delay);
 #endif
 
     // 今回の思考時間を決定する。

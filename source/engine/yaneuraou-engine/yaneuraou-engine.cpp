@@ -94,7 +94,7 @@ void YaneuraOuEngine::add_options() {
 
 	// 📌 TimeManagementが用いるオプションの追加
 
-    TimeManagement::add_options(options);
+    TimeManagement::add_options(options, 120);
 
 	// 📌 定跡が用いるオプションの追加
 
