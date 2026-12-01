@@ -923,6 +923,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     omittedIt != delayInput.end() && cheapRecord && cheapRecord->solved.count() == 0
                     && restoredRecord && restoredRecord->solved.test(std::size_t(omittedIt - delayInput.begin()))
                     && restoredRecord->solved.count() == 1);
+        Mate::GpsDfpn::RecordTable partialRecords(BLACK);
+        partialRecords.store(pos.board_key(), delayedCanonical);
+        auto partialDefense = Mate::GpsDfpn::prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                                 delayedCheap ? &*delayedCheap : nullptr, true);
+        const bool partialReady = partialDefense.status == Mate::GpsDfpn::DefenseNodeStatus::Ready
+                               && partialDefense.children.size() == 1 && partialDefense.record.need_full_width == 0;
+        if (partialReady) partialDefense.record.solved.set(0);
+        const auto mergedPartial = partialDefense.record_for_table();
+        tester.test("GPS partial defense node preserves omitted solved moves",
+                    partialReady && mergedPartial && mergedPartial->solved.count() == 2
+                    && omittedIt != delayInput.end()
+                    && mergedPartial->solved.test(std::size_t(omittedIt - delayInput.begin())));
+        Mate::GpsDfpn::RecordTable fullWidthRecords(BLACK);
+        Mate::GpsDfpn::Record fullWidthRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        fullWidthRecord.need_full_width = 1;
+        fullWidthRecords.store(pos.board_key(), fullWidthRecord);
+        const auto invalidPartial = Mate::GpsDfpn::prepare_defense_node(pos, fullWidthRecords, delayPaths, delayPath,
+                                                                         false, delayedCheap ? &*delayedCheap : nullptr, true);
+        tester.test("GPS partial defense node rejects returning from full width",
+                    invalidPartial.status == Mate::GpsDfpn::DefenseNodeStatus::Unsupported);
         pos_init("9/9/9/K5G1R/8B/9/5s2k/9/9 b Prbgsnlp 1");
         const auto cheapEmptySfen = pos.sfen();
         const Move cheapEmptyCheck = USIEngine::to_move(pos, "1e4h");
@@ -937,6 +957,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto cheap = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *numbers, escapes, SQ_48, false) : std::nullopt;
             const auto full = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *numbers, escapes, SQ_48, true) : std::nullopt;
             cheapNeedsFull = cheap && cheap->empty() && full && !full->empty() && full->size() == escapes.size();
+            if (cheapNeedsFull)
+            {
+                Mate::GpsDfpn::RecordTable records(BLACK);
+                Mate::GpsDfpn::PathTable paths(BLACK);
+                const Mate::GpsDfpn::PathEncoding path(WHITE);
+                const auto partial = Mate::GpsDfpn::prepare_defense_node(pos, records, paths, path, false, &*cheap, true);
+                const auto complete = Mate::GpsDfpn::prepare_defense_node(pos, records, paths, path, false, &*full);
+                cheapNeedsFull = partial.status == Mate::GpsDfpn::DefenseNodeStatus::NeedsFullWidth
+                              && !partial.record.proof_disproof.is_final()
+                              && complete.status == Mate::GpsDfpn::DefenseNodeStatus::Ready
+                              && complete.record.need_full_width == 1;
+            }
             pos.undo_move(cheapEmptyCheck);
         }
         tester.test("GPS empty cheap escapes still require full width", cheapNeedsFull && pos.sfen() == cheapEmptySfen);

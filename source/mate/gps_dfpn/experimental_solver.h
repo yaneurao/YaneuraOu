@@ -386,7 +386,7 @@ class ExperimentalSolver {
 
     bool save_defense_node(const Position& pos, RecordTable& records, NodeVisit& visit,
                            DefenseNode& node, std::uint64_t start) {
-        if (!node.move_order)
+        if (!node.move_order && !node.move_subset)
             return save_record(pos, records, visit, node.record, start);
         auto stored = node.record_for_table();
         if (!stored || !save_record(pos, records, visit, *stored, start))

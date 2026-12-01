@@ -17,7 +17,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class DefenseNodeStatus { Ready, Final, Loop, NotInCheck, Unsupported };
+enum class DefenseNodeStatus { Ready, Final, Loop, NotInCheck, NeedsFullWidth, Unsupported };
 
 struct DefenseNode {
     struct Child {
@@ -28,9 +28,13 @@ struct DefenseNode {
     Record record;
     std::vector<Child> children;
     std::optional<RecordMoveOrder> move_order;
+    std::optional<RecordMoveSubset> move_subset;
+    std::optional<Record> canonical_record;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
 
     std::optional<Record> record_for_table() const {
+        if (move_subset)
+            return canonical_record ? move_subset->merge(*canonical_record, record) : std::nullopt;
         Record result = record;
         if (move_order && !move_order->to_canonical(result))
             return std::nullopt;
@@ -38,12 +42,12 @@ struct DefenseNode {
     }
 };
 
-// 受方の全合法応手を展開する。表の保存、訪問ロックとLoop時の
-// 親手順の記録は呼び出し側が担う。固定深さ探索等はまだ未接続。
-// 生成手がMAX_MOVESを超える場合はUnsupportedを返す。
+// 受方の合法応手を展開する。partial時はordered_movesを全応手の部分集合とし、
+// 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
+// 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
-                                        const std::vector<Move>* ordered_moves = nullptr) {
+                                        const std::vector<Move>* ordered_moves = nullptr, bool partial = false) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -58,7 +62,25 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.status = DefenseNodeStatus::NotInCheck;
         return node;
     }
-    if (ordered_moves)
+    if (partial)
+    {
+        if (!ordered_moves || node.record.need_full_width != 0)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+        node.move_subset = RecordMoveSubset::make(escapes.moves, *ordered_moves);
+        node.canonical_record = node.record;
+        const auto selected = node.move_subset ? node.move_subset->select(node.record) : std::nullopt;
+        if (!selected)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+        node.record = *selected;
+        escapes.moves = *ordered_moves;
+    }
+    else if (ordered_moves)
     {
         node.move_order = RecordMoveOrder::make(escapes.moves, *ordered_moves);
         if (!node.move_order || !node.move_order->to_ordered(node.record))
@@ -68,10 +90,15 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         }
         escapes.moves = *ordered_moves;
     }
-    if (node.record.need_full_width == 0)
+    if (!partial && node.record.need_full_width == 0)
         node.record.need_full_width = 1;
     if (escapes.moves.empty())
     {
+        if (partial)
+        {
+            node.status = DefenseNodeStatus::NeedsFullWidth;
+            return node;
+        }
         node.status = set_defense_leaf(pos, escapes, node.record) ? DefenseNodeStatus::Final
                                                                   : DefenseNodeStatus::Unsupported;
         return node;
