@@ -18,6 +18,7 @@
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
+#include "../mate/gps_dfpn/frontier_estimate.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -679,6 +680,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/9/9/9/4P4/9/9/4K4 w g 1");
         tester.test("GPS proof cost counts white attacker effects",
                     attack_proof_cost(pos, make_move_drop(GOLD, SQ_55, WHITE)) == 4);
+        pos_init("4k4/9/9/4p4/9/9/9/9/4K4 b G 1");
+        tester.test("GPS frontier estimate for equal effects",
+                    attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(4, 1));
+        pos_init("4k4/9/9/4p4/9/9/4R4/9/4K4 b G 1");
+        tester.test("GPS frontier estimate for supported check",
+                    attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(3, 2));
+        pos_init("4k4/9/9/4ps3/9/9/4R4/9/4K4 b G 1");
+        tester.test("GPS frontier estimate for multiple defending effects",
+                    attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(5, 1));
+        pos_init("k3r4/9/9/9/4p4/4G4/9/9/4K4 b - 1");
+        tester.test("GPS frontier estimate for pawn capture",
+                    attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(4, 1));
+        pos_init("k3r4/9/9/9/4g4/4G4/9/9/4K4 b - 1");
+        tester.test("GPS frontier estimate for gold capture",
+                    attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(3, 2));
 #endif
     }
 
