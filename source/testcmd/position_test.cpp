@@ -2076,6 +2076,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateIterated.record.proof_disproof.is_checkmate_success()
                     && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver stagedInterface(true);
+        stagedInterface.alloc(8);
+        stagedInterface.set_max_game_ply(pos.game_ply() + 49);
+        const auto stagedMove = stagedInterface.mate_dfpn(pos, 5000);
+        const auto stagedPv = stagedInterface.get_pv();
+        tester.test("GPS staged engine adapter uses partial defense search",
+                    stagedMove.is_ok() && !stagedPv.empty() && stagedPv.front() == stagedMove
+                    && stagedInterface.get_nodes_searched() == partialMate.nodes
+                    && stagedPv == partialMate.line.moves && pos.key() == partialKey && pos.sfen() == partialSfen);
+#endif // defined(USE_MATE_DFPN)
         pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
         const auto partialEmptySfen = pos.sfen();
         const auto partialEmptyKey = pos.key();

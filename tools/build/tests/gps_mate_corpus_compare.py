@@ -6,11 +6,12 @@ import threading
 from pathlib import Path
 
 
-def main(engine_path, reference_path, corpus_path):
+def main(engine_path, reference_path, corpus_path, staged=False):
     corpus = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not corpus or any(not line.strip() for line in corpus):
         raise ValueError("corpus must contain nonempty SFEN lines")
-    reference = subprocess.run([reference_path], input="\n".join(corpus) + "\n",
+    command = [reference_path, "partialsearch", "5000"] if staged else [reference_path]
+    reference = subprocess.run(command, input="\n".join(corpus) + "\n",
                                text=True, capture_output=True, timeout=120, check=True)
     rows = [line.split("\t") for line in reference.stdout.splitlines()]
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
@@ -37,7 +38,8 @@ def main(engine_path, reference_path, corpus_path):
     try:
         send("usi")
         read_until("usiok")
-        for option in ("USI_Hash value 8", "Threads value 1", "SolverType value GPSExperimental",
+        solver = "GPSStagedExperimental" if staged else "GPSExperimental"
+        for option in ("USI_Hash value 8", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
             send("setoption name " + option)
         send("isready")
@@ -70,6 +72,6 @@ def main(engine_path, reference_path, corpus_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS")
-    main(*sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--staged"):
+        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged]")
+    main(*sys.argv[1:4], staged=len(sys.argv) == 5)

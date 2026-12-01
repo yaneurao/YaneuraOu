@@ -21,7 +21,7 @@ using namespace Mate::Dfpn;
 
 namespace {
 // Solverの種類(エンジンオプションに使う文字列)
-const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental"};
+const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental"};
 }
 
 namespace Search {
@@ -216,6 +216,8 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node64bit);
         else if (solver_type == solver_list[2])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsExperimental);
+        else if (solver_type == solver_list[3])
+            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsStagedExperimental);
         else
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 

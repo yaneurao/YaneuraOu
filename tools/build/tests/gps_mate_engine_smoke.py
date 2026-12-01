@@ -5,7 +5,7 @@ import sys
 import threading
 
 
-def main(engine_path):
+def main(engine_path, solver="GPSExperimental"):
     process = subprocess.Popen(
         [engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, bufsize=1,
@@ -35,10 +35,10 @@ def main(engine_path):
     try:
         send("usi")
         usi = read_until("usiok")
-        if not any("GPSExperimental" in line and "SolverType" in line for line in usi):
+        if not any(solver in line and "SolverType" in line for line in usi):
             raise RuntimeError("experimental solver option missing")
         for option in ("NumaPolicy value none", "Threads value 1", "USI_Hash value 8",
-                       "SolverType value GPSExperimental"):
+                       "SolverType value " + solver):
             send("setoption name " + option)
         send("isready")
         read_until("readyok")
@@ -113,6 +113,14 @@ def main(engine_path):
         result = search(mate)
         if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"search after resizing hash failed: {result!r}")
+        # GPSの試験設定を切り替え、isreadyで再構築する。
+        other_solver = "GPSExperimental" if solver == "GPSStagedExperimental" else "GPSStagedExperimental"
+        send("setoption name SolverType value " + other_solver)
+        send("isready")
+        read_until("readyok")
+        result = search(mate)
+        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"switching to {other_solver} failed: {result!r}")
         # 別のSolverへ戻し、isreadyで再構築できることも確認する。
         send("setoption name SolverType value 32bitNodeSolver")
         send("isready")
@@ -127,10 +135,10 @@ def main(engine_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("Experimental GPS solver USI mate, limits, timeout, stop and switching passed")
+    print(f"{solver} USI mate, limits, timeout, stop and switching passed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE")
-    main(sys.argv[1])
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--staged"):
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged]")
+    main(sys.argv[1], "GPSStagedExperimental" if len(sys.argv) == 3 else "GPSExperimental")

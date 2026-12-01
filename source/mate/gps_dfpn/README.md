@@ -410,6 +410,15 @@ GPS将棋の grandparent simulation に向け、独立した `verify_grandparent
 
 USIでは `setoption name SolverType value GPSExperimental` を指定し、`isready` で反映します。`USI_Hash` は3種類の探索表用領域に分配し、探索作業領域や固定表は含みません。現状は単一スレッド探索で、`Threads` を増やしても並列探索にはなりません。
 
+段階的な応手展開を試す場合は、`setoption name SolverType value GPSStagedExperimental` と指定し、`isready` で反映します。こちらは駒番号を使った王手・応手の順序と部分展開を有効にします。`GPSExperimental` と既定のSolverの設定は変わりません。どちらも移植途中の単一スレッド探索です。
+
+```sh
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged
+```
+
+USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
+
 `GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。
 
 `GPSExperimental` の探索中の `info pv` は、探索中の経路を1024ノード間隔で写したものです。詰みを証明した手順や最善手とは限らず、更新の間は以前の経路を表示します。詰み確定後は検証済みの詰手順を表示し、停止や未確定時は消去します。
