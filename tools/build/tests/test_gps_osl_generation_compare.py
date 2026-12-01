@@ -12,13 +12,15 @@ SCRIPT = Path(__file__).with_name("gps_osl_generation_compare.py")
 
 @unittest.skipIf(os.name == "nt", "mock executables use POSIX shebangs")
 class GpsOslGenerationCompareTest(unittest.TestCase):
-    def compare(self, reference_moves):
+    def compare(self, reference_moves, pawn=False):
         with tempfile.TemporaryDirectory(prefix="gps-osl-order-") as directory:
             root = Path(directory)
             (root / "positions").write_text("first\nsecond\n", encoding="utf-8")
             gps = root / "gps"
+            raw_moves = "P*5b b" if pawn else "a b"
+            sorted_moves = "b P*5b" if pawn else "b a"
             gps.write_text(f"#!{sys.executable}\nimport sys\n"
-                           "print('0\\t0\\t1\\t' + ('b a' if sys.argv[1] == 'oslsort' else 'a b'))\n"
+                           f"print('0\\t0\\t1\\t' + ({sorted_moves!r} if sys.argv[1] == 'oslsort' else {raw_moves!r}))\n"
                            "print('1\\t0\\t1\\tc')\n", encoding="utf-8")
             reference = root / "reference"
             first_row = "0\t" + reference_moves
@@ -39,6 +41,11 @@ class GpsOslGenerationCompareTest(unittest.TestCase):
         result = self.compare("a c")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("set_conflicts=1", result.stdout)
+
+    def test_first_difference_pawn_drop(self):
+        result = self.compare("P*5b b", pawn=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("reference_pawn_first_difference=1", result.stdout)
 
 
 if __name__ == "__main__":

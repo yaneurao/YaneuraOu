@@ -38,6 +38,11 @@ def main(corpus_path, gps, reference):
         counts[(before_moves == ref_moves, actual_moves == ref_moves)] += 1
         if len(ref_moves) >= 2:
             counts[("multiple", actual_moves == ref_moves)] += 1
+        if actual_moves != ref_moves:
+            first = next(i for i, (actual_move, ref_move) in enumerate(zip(actual_moves, ref_moves))
+                         if actual_move != ref_move)
+            if ref_moves[first].startswith("P*"):
+                counts["reference_pawn_first_difference"] += 1
     if mismatches:
         print("move-set or pawn-candidate differences on lines:", *mismatches)
     print(f"positions={len(positions)} set_conflicts={len(mismatches)}")
@@ -46,6 +51,7 @@ def main(corpus_path, gps, reference):
           f"still_different={counts[(True, False)] + counts[(False, False)]}")
     print(f"multiple_moves_equal={counts[('multiple', True)]} "
           f"multiple_moves_different={counts[('multiple', False)]}")
+    print(f"reference_pawn_first_difference={counts['reference_pawn_first_difference']}")
     if mismatches:
         raise SystemExit(1)
 
