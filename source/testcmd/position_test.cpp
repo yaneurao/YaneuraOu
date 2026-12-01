@@ -853,6 +853,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     noDelay && withDelay && !invalidDelay
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
                     && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g");
+        Mate::GpsDfpn::RecordTable delayRecords(BLACK);
+        Mate::GpsDfpn::PathTable delayPaths(BLACK);
+        const Mate::GpsDfpn::PathEncoding delayPath(WHITE);
+        auto firstDelayNode = Mate::GpsDfpn::prepare_defense_node(pos, delayRecords, delayPaths, delayPath, false,
+                                                                  noDelay ? &*noDelay : nullptr);
+        bool delayedRecordValid = noDelay && withDelay && firstDelayNode.status == Mate::GpsDfpn::DefenseNodeStatus::Ready
+                               && !firstDelayNode.children.empty();
+        Move rememberedEscape = Move::none();
+        if (delayedRecordValid)
+        {
+            rememberedEscape = firstDelayNode.children.front().move;
+            firstDelayNode.record.solved.set(0);
+            firstDelayNode.record.dag_moves.set(0);
+            const auto stored = firstDelayNode.record_for_table();
+            delayedRecordValid = stored && delayRecords.store(pos.board_key(), *stored);
+        }
+        const auto secondDelayNode = Mate::GpsDfpn::prepare_defense_node(pos, delayRecords, delayPaths, delayPath, false,
+                                                                          withDelay ? &*withDelay : nullptr);
+        const auto remembered = std::find_if(secondDelayNode.children.begin(), secondDelayNode.children.end(),
+                                              [rememberedEscape](const auto& child) { return child.move == rememberedEscape; });
+        delayedRecordValid = delayedRecordValid && secondDelayNode.status == Mate::GpsDfpn::DefenseNodeStatus::Ready
+                          && remembered != secondDelayNode.children.end() && remembered != secondDelayNode.children.begin()
+                          && remembered->skipped
+                          && secondDelayNode.record.dag_moves.test(std::size_t(remembered - secondDelayNode.children.begin()));
+        tester.test("GPS defense record follows moves when last destination changes", delayedRecordValid);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
