@@ -315,6 +315,12 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    for (const auto* malformed : {"7g7fx", "7g7fgarbage"}) {
+        if (!alphaBeta.set_position(StartSFEN, {malformed})) {
+            std::cerr << "malformed move was accepted in a position history\n";
+            return 1;
+        }
+    }
     if (alphaBeta.set_position(StartSFEN, {"pass"})
         || alphaBeta.get_position().side_to_move() != WHITE
         || !alphaBeta.set_position("4k4/9/9/9/9/9/4R4/9/4K4 w - 1", {"pass"})

@@ -133,6 +133,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     Move16 m16;
     Move   m;
 
+    {
+        auto section2 = tester.section("USI move format");
+        tester.test("ordinary move", USIEngine::to_move16("7g7f") == make_move16(SQ_77, SQ_76));
+        tester.test("promotion", USIEngine::to_move16("8b8a+") == make_move_promote16(SQ_82, SQ_81));
+        tester.test("drop", USIEngine::to_move16("P*7f") == make_move_drop16(PAWN, SQ_76));
+        for (const char* text : {"7g7", "7g7fx", "7g7fgarbage", "P*7f+", "P*7f++"})
+            tester.test(std::string("reject ") + text, USIEngine::to_move16(text) == Move16::none());
+    }
+
     // to_move() のテスト
     {
         auto section2 = tester.section("to_move()");

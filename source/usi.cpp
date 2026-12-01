@@ -1424,7 +1424,7 @@ Move USIEngine::to_move(const Position& pos, std::string str) {
 
 	// 現在の局面に至る手順として歩の不成が与えられることはあるので、
 	// pseudo_legal_s<true>()で判定する。
-	if (pos.pseudo_legal_s<true>(move) && pos.legal(move))
+	if (move.is_ok() && pos.pseudo_legal_s<true>(move) && pos.legal(move))
 		return move;
 
 	// 入力に非合法手が含まれていた。エラーとして出力すべき。
@@ -1451,8 +1451,10 @@ Move16 USIEngine::to_move16(const std::string& str)
 	Move16 move = Move16::none();
 
 	{
-		// さすがに3文字以下の指し手はおかしいだろ。
-		if (str.length() <= 3)
+		// 通常手は4文字、成りは末尾に '+' を付けた5文字。
+		if (str.length() != 4 && str.length() != 5)
+			goto END;
+		if (str.length() == 5 && (str[4] != '+' || str[1] == '*'))
 			goto END;
 
 		Square to = usi_to_sq(str[2], str[3]);
