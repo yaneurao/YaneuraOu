@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def main(corpus_path, gps, reference):
+def main(corpus_path, gps, reference, numbered=False):
     positions = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not positions or any(not s.strip() for s in positions):
         raise ValueError("corpus must contain nonempty SFEN lines")
@@ -21,10 +21,13 @@ def main(corpus_path, gps, reference):
 
     raw = run([gps, "checks"])
     ordered = run([gps, "oslsort"])
-    expected = run([reference, "checks"])
+    expected = run([reference, "checks-numbered" if numbered else "checks"])
     counts = Counter()
     mismatches = []
     for index, (before, actual, ref) in enumerate(zip(raw, ordered, expected)):
+        if numbered and ref == ["unsupported", ""]:
+            counts["unsupported"] += 1
+            continue
         if (len(before) != 4 or len(actual) != 4 or len(ref) != 2
                 or before[0] != str(index) or actual[0] != str(index)
                 or before[2] != "1" or actual[2] != "1"
@@ -45,7 +48,7 @@ def main(corpus_path, gps, reference):
                 counts["reference_pawn_first_difference"] += 1
     if mismatches:
         print("move-set or pawn-candidate differences on lines:", *mismatches)
-    print(f"positions={len(positions)} set_conflicts={len(mismatches)}")
+    print(f"positions={len(positions)} unsupported={counts['unsupported']} set_conflicts={len(mismatches)}")
     print(f"raw_equal={counts[(True, True)] + counts[(True, False)]} "
           f"sorted_equal={counts[(True, True)] + counts[(False, True)]} "
           f"still_different={counts[(True, False)] + counts[(False, False)]}")
@@ -57,6 +60,6 @@ def main(corpus_path, gps, reference):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE")
-    main(*sys.argv[1:])
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--numbered"):
+        raise SystemExit("usage: python gps_osl_generation_compare.py POSITIONS.sfen GPS_REFERENCE CSHOGI_REFERENCE [--numbered]")
+    main(*sys.argv[1:4], numbered=len(sys.argv) == 5)

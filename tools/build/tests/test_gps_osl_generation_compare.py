@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).with_name("gps_osl_generation_compare.py")
 
 @unittest.skipIf(os.name == "nt", "mock executables use POSIX shebangs")
 class GpsOslGenerationCompareTest(unittest.TestCase):
-    def compare(self, reference_moves, pawn=False):
+    def compare(self, reference_moves, pawn=False, numbered=False, unsupported=False):
         with tempfile.TemporaryDirectory(prefix="gps-osl-order-") as directory:
             root = Path(directory)
             (root / "positions").write_text("first\nsecond\n", encoding="utf-8")
@@ -24,11 +24,18 @@ class GpsOslGenerationCompareTest(unittest.TestCase):
                            "print('1\\t0\\t1\\tc')\n", encoding="utf-8")
             reference = root / "reference"
             first_row = "0\t" + reference_moves
-            reference.write_text(f"#!{sys.executable}\nprint({first_row!r})\nprint('0\\tc')\n",
+            expected_mode = "checks-numbered" if numbered else "checks"
+            second_row = "unsupported\t" if unsupported else "0\tc"
+            reference.write_text(f"#!{sys.executable}\nimport sys\n"
+                                 f"assert sys.argv[1] == {expected_mode!r}\n"
+                                 f"print({first_row!r})\nprint({second_row!r})\n",
                                  encoding="utf-8")
             gps.chmod(0o755)
             reference.chmod(0o755)
-            return subprocess.run([sys.executable, str(SCRIPT), str(root / "positions"), str(gps), str(reference)],
+            command = [sys.executable, str(SCRIPT), str(root / "positions"), str(gps), str(reference)]
+            if numbered:
+                command.append("--numbered")
+            return subprocess.run(command,
                                   text=True, capture_output=True, timeout=10)
 
     def test_order_change_is_counted(self):
@@ -46,6 +53,16 @@ class GpsOslGenerationCompareTest(unittest.TestCase):
         result = self.compare("P*5b b", pawn=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("reference_pawn_first_difference=1", result.stdout)
+
+    def test_numbered_reference_mode(self):
+        result = self.compare("b a", numbered=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("sorted_equal=2", result.stdout)
+
+    def test_numbered_unsupported_is_counted(self):
+        result = self.compare("b a", numbered=True, unsupported=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unsupported=1 set_conflicts=0", result.stdout)
 
 
 if __name__ == "__main__":

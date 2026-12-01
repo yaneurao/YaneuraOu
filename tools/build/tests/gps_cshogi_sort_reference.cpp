@@ -9,7 +9,8 @@
 #include <vector>
 
 int main(int argc, char* argv[]) {
-    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"))
+    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
+                                && std::string(argv[1]) != "checks-numbered"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -20,7 +21,20 @@ int main(int argc, char* argv[]) {
         {
             Position pos(line);
             bool pawn_mate = false;
-            const auto moves = generate_check_moves(pos, &pawn_mate);
+            std::vector<Move> moves;
+            if (std::string(argv[1]) == "checks-numbered")
+            {
+                const auto numbers = OslPieceNumberState::from_position(pos);
+                if (!numbers)
+                {
+                    std::cout << "unsupported\t\n";
+                    continue;
+                }
+                const std::vector<Move> history;
+                generate_check_moves(pos, moves, &pawn_mate, &pos, &history, &*numbers);
+            }
+            else
+                moves = generate_check_moves(pos, &pawn_mate);
             std::cout << pawn_mate << '\t';
             for (Move move : moves)
                 std::cout << ' ' << move.toUSI();
