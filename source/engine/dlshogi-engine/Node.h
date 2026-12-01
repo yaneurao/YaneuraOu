@@ -272,9 +272,7 @@ class NodeTree {
 class NodeGarbageCollector {
    public:
     // コンストラクタでGCスレッドを開始する。
-    NodeGarbageCollector() :
-        current_thread_id(-1),
-        gc_thread(std::thread([this]() { Worker(); })) {}
+    NodeGarbageCollector() : gc_thread([this]() { Worker(); }) {}
 
     // この間隔ごとにGCを走らせる。
     const int kGCIntervalMs = 100;
@@ -357,16 +355,16 @@ class NodeGarbageCollector {
 
     // gc_threadの停止フラグ。trueになったら、gc_threadはWorker()から抜けて終了する。
     std::atomic<bool> stop{false};
-    // GC用のthread
-    std::thread gc_thread;
-
     // --- やねうら王独自拡張
 
     // 現在記録しているIDと、次に記録するよう要求されたID。
     // IDの更新自体にはアフィニティを変更する効果はない。
 
-    std::atomic<int> current_thread_id;
-    std::atomic<int> next_thread_id;
+    std::atomic<int> current_thread_id{-1};
+    std::atomic<int> next_thread_id{-1};
+
+    // Workerが参照するメンバーの初期化を終えてからスレッドを開始する。
+    std::thread gc_thread;
 };
 
 }  // namespace dlshogi
