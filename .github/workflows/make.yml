@@ -33,6 +33,18 @@ jobs:
             OBJDIR=../obj/mate-instance TARGET=../build/mate-instance-smoke
           timeout 30 ./build/mate-instance-smoke
 
+  sfnn-progress-smoke:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v3
+      - name: Build SFNN progress8 engine and test evaluation loading
+        run: |
+          mkdir -p build
+          make -C source -j2 normal COMPILER=g++ TARGET_CPU=OTHER \
+            YANEURAOU_EDITION=YANEURAOU_ENGINE_SFNN_halfkahm2_2304_15_64_k21k21_progress8 \
+            OBJDIR=../obj/sfnn-progress TARGET=../build/sfnn-progress-smoke
+          python3 tools/build/tests/sfnn_progress_smoke.py build/sfnn-progress-smoke
+
   build-ubuntu:
     # ubuntu-latest = ubuntu-22.04
     # https://docs.github.com/ja/actions/using-github-hosted-runners/about-github-hosted-runners

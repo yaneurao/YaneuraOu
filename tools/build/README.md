@@ -34,6 +34,8 @@ Linux の ONNX Runtime CPU 用 CI では、この同時利用テストをビル�
 
 MinGW-w64 による Windows x64 向けクロスビルドも、ONNX Runtime 1.12.1 の Windows 用インポートライブラリとヘッダーを使って CI で確認します。上記の `COMPILER` を `x86_64-w64-mingw32-g++-posix` に変え、`OS=Windows_NT` と Windows 用 `ORT_DIR` を指定します。実行時には対応する `onnxruntime.dll` も必要です。Windows 上での同時利用テストの実行は未確認です。
 
+CI では SFNN 2304 progress8 の通常探索もビルドし、ダミー評価関数での探索と `progress.bin` の欠落・途中切れ・非数値に対するエラー通知を確認します。
+
 ふかうら王は汎用スレッドプールを使用します。Wasmでのスレッド動作はテスト専用のダミー推論で確認しますが、実際のWasm向け推論バックエンドは用意していません。汎用プールを使用するエンジンからそのプールを取得するには `IEngine::get_generic_threads()` を使います。通常探索のプールは `get_threads()` で取得し、そのプールを持たないエンジンでは `nullptr` です。
 
 やねうら王詰将棋エンジンはネイティブと Wasm の両方で汎用プールを使用します。
