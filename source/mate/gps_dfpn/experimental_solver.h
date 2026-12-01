@@ -18,6 +18,7 @@
 #include "grandparent_oracle.h"
 #include "node_visit.h"
 #include "osl_check_raw_order.h"
+#include "osl_delay_history.h"
 #include "osl_escape_phase.h"
 #include "proof_line.h"
 #include "pv_progress.h"
@@ -145,6 +146,7 @@ class ExperimentalSolver {
         table_limits_ = table_limits;
         short_search_ = short_search;
         piece_numbers_.reset();
+        move_history_.clear();
         if (short_search_.osl_history_order || short_search_.osl_partial_defense)
             piece_numbers_ = OslPieceNumbers::from_position(pos);
         short_search_nodes_ = 0;
@@ -680,6 +682,8 @@ class ExperimentalSolver {
             std::optional<OslPieceNumbers::Undo> number_undo;
             if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
                 return {ExperimentalStatus::Unsupported, node.record};
+            if (piece_numbers_)
+                move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             if (pv_progress_) active_line_.push_back(move);
             pos.do_move(move);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
@@ -688,6 +692,7 @@ class ExperimentalSolver {
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
+            if (piece_numbers_) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
@@ -741,6 +746,7 @@ class ExperimentalSolver {
             return loop_result(visit, paths, path, empty);
         std::optional<std::vector<Move>> history_order;
         bool partial_defense = false;
+        Square record_last_to = SQ_NB;
         if (piece_numbers_)
         {
             const auto escapes = generate_escape_moves(pos);
@@ -749,7 +755,9 @@ class ExperimentalSolver {
                 const auto previous = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
                 partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
                                && !previous.proof_disproof.is_final();
-                const Square last_to = incoming_check.is_ok() ? incoming_check.to_sq() : SQ_NB;
+                record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,
+                                                           move_history_);
+                const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
                 history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense);
                 if (!history_order || (partial_defense && history_order->empty()))
                 {
@@ -762,6 +770,8 @@ class ExperimentalSolver {
         }
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense);
+        if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
+            node.record.last_to = record_last_to;
         if (partial_defense)
             ++partial_defense_nodes_;
         if (stopped())
@@ -963,6 +973,8 @@ class ExperimentalSolver {
                 if (pv_progress_) active_line_.pop_back();
                 return {ExperimentalStatus::Unsupported, node.record};
             }
+            if (piece_numbers_)
+                move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
                                      frame.sfen.empty() ? nullptr : &frame);
@@ -970,6 +982,7 @@ class ExperimentalSolver {
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
+            if (piece_numbers_) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
@@ -996,6 +1009,7 @@ class ExperimentalSolver {
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;
+    std::vector<OslHistoryMove> move_history_;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;

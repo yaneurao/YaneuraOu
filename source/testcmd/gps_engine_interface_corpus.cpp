@@ -7,6 +7,7 @@
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
+#include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -58,10 +59,10 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialiterate" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
-                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
+                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialiterate|numbers|numbertrace|checktrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialiterate|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -151,7 +152,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
+             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
              && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn")
     {
         config.short_search.defense_children = true;
@@ -168,7 +169,7 @@ int main(int argc, char* argv[]) {
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
-        if (mode == "numbertrace" || mode == "checktrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
+        if (mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -294,7 +295,7 @@ int main(int argc, char* argv[]) {
             ++index;
             continue;
         }
-        if (mode == "numbertrace" || mode == "checktrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
+        if (mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
         {
             auto numbers = OslPieceNumbers::from_position(*pos);
             if (!numbers)
@@ -305,6 +306,7 @@ int main(int argc, char* argv[]) {
             }
             std::vector<Move> moves;
             std::vector<OslPieceNumbers::Undo> undos;
+            std::vector<OslHistoryMove> trace_history;
             std::istringstream input(moves_text);
             std::string token;
             const auto print_checks = [&]() {
@@ -327,6 +329,7 @@ int main(int argc, char* argv[]) {
                 else std::cout << "0:" << USIEngine::move(*ordered);
             };
             if (mode == "checktrace") print_checks();
+            else if (mode == "suittrace") std::cout << "0:";
             else if (mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap") print_escapes();
             else print_piece_numbers(*numbers);
             while (input >> token)
@@ -339,11 +342,13 @@ int main(int argc, char* argv[]) {
                 const auto undo = numbers->apply(move);
                 if (!undo)
                     return 3;
+                trace_history.push_back({move, !move.is_drop() && pos->piece_on(move.to_sq()) != NO_PIECE});
                 pos->do_move(move);
                 moves.push_back(move);
                 undos.push_back(*undo);
                 std::cout << '|';
                 if (mode == "checktrace") print_checks();
+                else if (mode == "suittrace") std::cout << osl_grandparent_suitable(trace_history) << ':';
                 else if (mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap") print_escapes();
                 else print_piece_numbers(*numbers);
             }

@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
                                 && std::string(argv[1]) != "checks-numbered"
                                 && std::string(argv[1]) != "numbers"
-                                && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace" && std::string(argv[1]) != "escapetrace" && std::string(argv[1]) != "escapetrace-delay" && std::string(argv[1]) != "escapetrace-cheap"
+                                && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace" && std::string(argv[1]) != "suittrace" && std::string(argv[1]) != "escapetrace" && std::string(argv[1]) != "escapetrace-delay" && std::string(argv[1]) != "escapetrace-cheap"
                                 && std::string(argv[1]) != "drop-phases"
                                 && std::string(argv[1]) != "board-phases"
                                 && std::string(argv[1]) != "subphases"
@@ -132,7 +132,7 @@ int main(int argc, char* argv[]) {
                 std::cout << '\n';
                 continue;
             }
-            if (std::string(argv[1]) == "numbertrace" || std::string(argv[1]) == "checktrace" || std::string(argv[1]) == "escapetrace" || std::string(argv[1]) == "escapetrace-delay" || std::string(argv[1]) == "escapetrace-cheap")
+            if (std::string(argv[1]) == "numbertrace" || std::string(argv[1]) == "checktrace" || std::string(argv[1]) == "suittrace" || std::string(argv[1]) == "escapetrace" || std::string(argv[1]) == "escapetrace-delay" || std::string(argv[1]) == "escapetrace-cheap")
             {
                 const auto tab = line.find('\t');
                 if (tab == std::string::npos)
@@ -151,6 +151,7 @@ int main(int argc, char* argv[]) {
                 std::istringstream input(line.substr(tab + 1));
                 std::string token;
                 const bool checktrace = std::string(argv[1]) == "checktrace";
+                const bool suittrace = std::string(argv[1]) == "suittrace";
                 const bool cheap_escape = std::string(argv[1]) == "escapetrace-cheap";
                 const bool delayed_escape = std::string(argv[1]) == "escapetrace-delay" || cheap_escape;
                 const bool escapetrace = std::string(argv[1]) == "escapetrace" || delayed_escape;
@@ -175,6 +176,7 @@ int main(int argc, char* argv[]) {
                     for (Move move : escapes) std::cout << ' ' << move.toUSI();
                 };
                 if (checktrace) print_checks();
+                else if (suittrace) std::cout << "0:";
                 else if (escapetrace) print_escapes();
                 else print_piece_numbers(*numbers);
                 while (input >> token)
@@ -189,6 +191,7 @@ int main(int argc, char* argv[]) {
                     undos.push_back(undo);
                     std::cout << '|';
                     if (checktrace) print_checks();
+                    else if (suittrace) std::cout << grand_parent_simulation_suitable(moves) << ':';
                     else if (escapetrace) print_escapes();
                     else print_piece_numbers(*numbers);
                 }
@@ -199,7 +202,7 @@ int main(int argc, char* argv[]) {
                     moves.pop_back();
                     undos.pop_back();
                     states.pop_back();
-                    if (!checktrace && !escapetrace)
+                    if (!checktrace && !escapetrace && !suittrace)
                     {
                         std::cout << '|';
                         print_piece_numbers(*numbers);

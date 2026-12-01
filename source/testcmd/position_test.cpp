@@ -23,6 +23,7 @@
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
+#include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
@@ -886,6 +887,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
                     && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g"
                     && delayedCheap && USIEngine::move(*delayedCheap) == " 9g9h");
+        using Mate::GpsDfpn::OslHistoryMove;
+        std::vector<OslHistoryMove> suitableHistory = {
+            {make_move(SQ_45, SQ_55, W_ROOK), false},
+            {make_move_drop(GOLD, SQ_57, BLACK), false},
+            {make_move(SQ_55, SQ_57, W_ROOK), true}};
+        const bool suitableMoves = Mate::GpsDfpn::osl_grandparent_suitable(suitableHistory);
+        const bool newDelaySquare = Mate::GpsDfpn::osl_recorded_delay_square(SQ_59, SQ_NB, suitableHistory) == SQ_57;
+        const bool savedDelaySquare = Mate::GpsDfpn::osl_recorded_delay_square(SQ_59, SQ_58, suitableHistory) == SQ_58;
+        suitableHistory[1].captured = true;
+        const bool captureRejected = !Mate::GpsDfpn::osl_grandparent_suitable(suitableHistory);
+        suitableHistory[1].captured = false;
+        suitableHistory[2].move = make_move(SQ_45, SQ_57, W_ROOK);
+        const bool originRejected = !Mate::GpsDfpn::osl_grandparent_suitable(suitableHistory);
+        suitableHistory.pop_back();
+        tester.test("GPS delay history requires an uncaptured interposition and recapture",
+                    suitableMoves && newDelaySquare && savedDelaySquare && captureRejected && originRejected
+                    && !Mate::GpsDfpn::osl_grandparent_suitable(suitableHistory)
+                    && Mate::GpsDfpn::osl_recorded_delay_square(SQ_59, SQ_NB, suitableHistory) == SQ_59);
         Mate::GpsDfpn::RecordTable delayRecords(BLACK);
         Mate::GpsDfpn::PathTable delayPaths(BLACK);
         const Mate::GpsDfpn::PathEncoding delayPath(WHITE);
@@ -2021,7 +2040,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialEmpty.record.proof_disproof.is_checkmate_success()
                     && partialEmpty.partial_defense_empty > 0
                     && pos.key() == partialEmptyKey && pos.sfen() == partialEmptySfen);
-        pos_init("9/9/9/9/9/6g2/1K7/3k5/5NR2 b P 1");
+        pos_init("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1");
         const auto partialNoMateSfen = pos.sfen();
         const auto partialNoMateKey = pos.key();
         const auto partialNoMate = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
