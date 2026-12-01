@@ -73,6 +73,60 @@ bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
     }
     return file.peek() == std::ifstream::traits_type::eof();
 }
+
+// ふかうら王を先に破棄しても、通常探索が独立して動き続ける。
+bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& model,
+                              bool pvMate) {
+    std::atomic<int> alphaResults{0}, fukauraResults{0};
+    auto alpha = std::make_unique<Search::YaneuraOuEngine>();
+    auto fukaura = std::make_unique<dlshogi::FukauraOuEngine>();
+    USIEngine alphaUsi, fukauraUsi;
+    alphaUsi.set_engine(*alpha);
+    fukauraUsi.set_engine(*fukaura);
+    set_option(*alpha, "EvalDir", evalDir);
+    set_option(*alpha, "Threads", "2");
+    set_option(*alpha, "USI_Hash", "16");
+    set_option(*alpha, "BookFile", "no_book");
+    set_option(*fukaura, "EvalDir", model.parent_path().u8string());
+    set_option(*fukaura, "DNN_Model", model.filename().u8string());
+    set_option(*fukaura, "BookFile", "no_book");
+    set_option(*fukaura, "UCT_Threads", "2");
+    set_option(*fukaura, "DNN_Batch_Size", "1");
+    set_option(*fukaura, "UCT_NodeLimit", "100000");
+    set_option(*fukaura, "PV_Mate_Search_Threads", pvMate ? "1" : "0");
+    set_option(*fukaura, "PV_Mate_Search_Nodes", "10000");
+    set_option(*fukaura, "LeafDfpnNodesLimit", "0");
+    alpha->set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
+    fukaura->set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
+    alpha->isready();
+    fukaura->isready();
+    if (alpha->set_position(StartSFEN, {}) || fukaura->set_position(StartSFEN, {}))
+        return false;
+
+    Search::LimitsType limits;
+    limits.infinite = 1;
+    limits.startTime = now();
+    fukaura->searcher.search_limits.nodes_searched = 0;
+    alpha->go(limits);
+    fukaura->go(limits);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while ((!alpha->threads.nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+           && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!alpha->threads.nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
+        return false;
+
+    fukaura.reset();
+    const auto before = alpha->threads.nodes_searched();
+    const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (alpha->threads.nodes_searched() <= before
+           && std::chrono::steady_clock::now() < progressDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool continued = alpha->threads.nodes_searched() > before;
+    alpha->stop();
+    alpha->wait_for_search_finished();
+    return continued && alphaResults == 1 && fukauraResults == 1;
+}
 }
 
 int main(int argc, char** argv) {
@@ -321,6 +375,10 @@ int main(int argc, char** argv) {
     fukauraOwner.reset();
     if (alphaResults != 6 || fukauraResults != 3 || !continued) {
         std::cerr << "destruction did not finish one search independently of the other\n";
+        return 1;
+    }
+    if (!test_reverse_destruction(argv[1], model, argc == 4)) {
+        std::cerr << "standard search did not continue after FukauraOu destruction\n";
         return 1;
     }
     std::cout << "dual engine smoke passed\n";
