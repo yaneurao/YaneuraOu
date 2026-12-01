@@ -79,4 +79,11 @@ int main() {
     assert(bounded.store(board1, pending));
     bounded.clear();
     assert(bounded.size() == 0);
+#if HASH_KEY_BITS > 64
+    assert(bounded.store(high1, proof));
+    assert(bounded.probe(high1, one, one).proof_disproof.is_final());
+    assert(!bounded.contains(high2, one));
+    assert(bounded.store(high2, pending));
+    assert(bounded.contains(high2, one) && bounded.size() == 2);
+#endif
 }

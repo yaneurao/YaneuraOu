@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
+#include <cstdint>
 #include <limits>
 #include <new>
 
@@ -13,16 +14,16 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 単一スレッド用。確保した領域と管理情報は指定バイト数に収まる。
 // プロセス全体のメモリ上限ではない。確保失敗はnullptrで返す。
-// 返すポインタはmax_align_tまで整列し、releaseにはこの領域の有効なポインタだけを渡す。
+// 返すポインタは少なくとも32バイトに整列し、releaseにはこの領域の有効なポインタだけを渡す。
 // 個々のオブジェクトの構築・破棄は呼び出し側が行う。
 class BoundedArena {
-    struct alignas(std::max_align_t) Block {
+    static constexpr std::size_t Alignment = alignof(std::max_align_t) > 32 ? alignof(std::max_align_t) : 32;
+    struct alignas(Alignment) Block {
         std::size_t size; // ヘッダを除く領域のサイズ。
         Block* prev;
         Block* next;
         bool free;
     };
-    static constexpr std::size_t Alignment = alignof(std::max_align_t);
     static_assert(sizeof(Block) % Alignment == 0);
 
    public:
@@ -33,8 +34,18 @@ class BoundedArena {
         storage_ = std::malloc(bytes);
         if (!storage_)
             return;
-        capacity_ = bytes;
-        first_ = ::new (storage_) Block{bytes - sizeof(Block), nullptr, nullptr, true};
+        const auto address = reinterpret_cast<std::uintptr_t>(storage_);
+        const auto padding = (Alignment - address % Alignment) % Alignment;
+        const auto usable = (bytes - padding) / Alignment * Alignment;
+        if (usable < sizeof(Block) + Alignment)
+        {
+            std::free(storage_);
+            storage_ = nullptr;
+            return;
+        }
+        capacity_ = usable;
+        auto* aligned = static_cast<unsigned char*>(storage_) + padding;
+        first_ = ::new (aligned) Block{usable - sizeof(Block), nullptr, nullptr, true};
     }
     ~BoundedArena() { std::free(storage_); }
     BoundedArena(const BoundedArena&) = delete;

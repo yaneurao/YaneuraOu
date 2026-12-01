@@ -20,7 +20,7 @@ int main() {
     void* second = arena.allocate(200);
     void* third = arena.allocate(300);
     assert(first && second && third);
-    assert(reinterpret_cast<std::uintptr_t>(first) % alignof(std::max_align_t) == 0);
+    assert(reinterpret_cast<std::uintptr_t>(first) % 32 == 0);
     arena.release(second);
     void* reused = arena.allocate(200);
     assert(reused == second);
