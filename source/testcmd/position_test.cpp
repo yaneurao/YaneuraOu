@@ -1394,6 +1394,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
+        pos_init("4rk3/9/9/9/9/9/4R4/9/4K4 b - 1");
+        const auto collectionNoMateSfen = pos.sfen();
+        const auto collectionNoMateKey = pos.key();
+        const auto collectionNoMate = experimental.search(pos, 100000, 50, 0, nullptr,
+                                                           {32, 64}, {32, 64, 10});
+        tester.test("GPS combined collection resolves deeper no-mate",
+                    collectionNoMate.status == ExperimentalStatus::Complete
+                    && collectionNoMate.record.proof_disproof.is_checkmate_fail()
+                    && collectionNoMate.path_records_collected > 0 && collectionNoMate.records_collected > 0
+                    && pos.key() == collectionNoMateKey && pos.sfen() == collectionNoMateSfen);
         pos_init("ln6l/6k2/1P1p3pn/p4sp1p/4p3n/3P2PR1/P+pNS1ps1P/3B5/L2GK3L b R3G4Pbsp 97");
         const auto deeperSfen = pos.sfen();
         const auto deeperKey = pos.key();
