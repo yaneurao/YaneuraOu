@@ -9,15 +9,18 @@
 #include <numeric>
 #include <vector>
 
-#include "bitboard.h"
 #endif
 
+#include "bitboard.h"
 #include "memory.h"
 #include "misc.h"
+#include "position.h"
 #if STOCKFISH
 #include "syzygy/tbprobe.h"
 #endif
+#if defined(YANEURAOU_DIRECT_WORKER)
 #include "thread.h"
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if !STOCKFISH
 // やねうら王独自拡張

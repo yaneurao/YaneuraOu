@@ -24,7 +24,9 @@
 #if STOCKFISH
 #include "syzygy/tbprobe.h"  // for Stockfish::Depth
 #endif
+#if defined(YANEURAOU_DIRECT_WORKER)
 #include "thread.h"
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #include "tt.h"
 #include "types.h"
 #include "usioption.h"

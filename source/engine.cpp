@@ -320,6 +320,7 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
 // blocking call to wait for search to finish
 // 探索の完了を待機する。(完了したらリターンする)
 void Engine::wait_for_search_finished() {
+#if defined(YANEURAOU_DIRECT_WORKER)
 	// やねうら王では、まだスレッド初期化が終わっていない可能性がある。
 	// スレッドが生成されていないとmain_thread()がないので、この場合、無視する。
     auto* pool = get_threads();
@@ -327,6 +328,7 @@ void Engine::wait_for_search_finished() {
         return;
 
 	pool->main_thread()->wait_for_search_finished();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 }
 
 // "position"コマンドの下請け。
@@ -406,8 +408,10 @@ void Engine::go(Search::LimitsType& limits) {
 void Engine::stop() { threads.stop = true; }
 #else
 void Engine::stop() {
+#if defined(YANEURAOU_DIRECT_WORKER)
     if (auto* pool = get_threads())
         pool->stop = true;
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 }
 #endif
 
@@ -658,9 +662,11 @@ int Engine::get_hashfull(int) const { return 0; }
 std::vector<std::pair<usize, usize>> Engine::get_bound_thread_count_by_numa_node() const {
 #if STOCKFISH
     auto                                 counts = threads.get_bound_thread_count_by_numa_node();
-#else
+#elif defined(YANEURAOU_DIRECT_WORKER)
     const auto* pool = get_threads();
     auto counts = pool ? pool->get_bound_thread_count_by_numa_node() : std::vector<usize>{};
+#else
+    std::vector<usize> counts;
 #endif
     const NumaConfig&                    cfg    = numaContext.get_numa_config();
     std::vector<std::pair<usize, usize>> ratios;
@@ -706,9 +712,11 @@ std::string Engine::thread_allocation_information_as_string() const {
 
 #if STOCKFISH
     usize threadsSize = threads.size();
-#else
+#elif defined(YANEURAOU_DIRECT_WORKER)
     const auto* pool = get_threads();
     usize threadsSize = pool ? pool->size() : 0;
+#else
+    usize threadsSize = 0;
 #endif
     ss << "Using " << threadsSize << (threadsSize > 1 ? " threads" : " thread");
 
