@@ -9,7 +9,7 @@
 - **Stockfishの変更を取り込むべきか調べたい** → [全280コミットの移植可否レビュー](stockfish-port-review-20261029.txt)
 - **USE_FINNY_RESETの効果と計測の問題を確認したい** → [計測監査・再比較](finny-reset-measurement-audit-20261030.txt)
 - **追加の高速化案と不採用の理由を知りたい** → [Finny reset追加最適化の実験記録](finny-reset-experiments-20261030.txt)
-- **評価関数ファイルの形式を知りたい** → [16bit重み](nn16.md) / [進行度ファイル](progress-format.md)
+- **評価関数ファイルの形式を知りたい** → [進行度ファイル](progress-format.md)
 
 ## 探索部・Stockfishの調査
 
@@ -44,7 +44,6 @@
 
 | ファイル | 内容・用途 |
 | --- | --- |
-| [nn16.md](nn16.md) | SFNNの16bit重み版。ビルドフラグ、`nn16.bin`の配置、ファイル形式、量子化倍率、整数演算、回帰テストの説明。 |
 | [progress-format.md](progress-format.md) | 進行度bucketを使うSFNNの`progress.bin`形式。配置、重みの並びと型、読込時の整数化、bucket境界、`nn.bin`との関係、旧形式との非互換性を説明。本文は英語です。 |
 
 ## 実験用ベンチマーク

@@ -291,11 +291,7 @@ class A2;
 
 	static_assert(kTransformedFeatureDimensions % MaxSimdWidth == 0, "");
 	static_assert(NetworkArchitecture::OutputDimensions == 1, "");
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-	static_assert(std::is_same_v<NetworkArchitecture::OutputType, i64>, "");
-#else
 	static_assert(std::is_same_v<NetworkArchitecture::OutputType, i32>, "");
-#endif
 
 // Feature identity shared by the multi-ply and direct Finny paths.
 // 複数手の遅延更新と盤面から直接更新するFinny経路で共用する特徴量の型判定。

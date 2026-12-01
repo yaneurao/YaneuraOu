@@ -268,18 +268,6 @@ int Parameters::bucket_index(const Position& pos, int bucket_count, AccumulatorS
 } // namespace Progress
 #endif
 
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-    static std::string nn16_architecture(u32 qb) {
-        return "ModelType=SFNNWithoutPsqt;Features=" + FeatureTransformer::GetStructureString()
-            + ",Network=SFNN-" + std::to_string(NetworkArchitecture::TransformedFeatureDimensions)
-            + "{LayerStack=" + std::to_string(kLayerStacks)
-            + "};FCWeightBits=16;QB=" + std::to_string(qb)
-            + ";H1=" + std::to_string(NetworkArchitecture::kHidden1Dims)
-            + ";Skip=" + std::to_string(int(NetworkArchitecture::kUseShortcut))
-            + ";H2=" + std::to_string(NetworkArchitecture::FC_1_OUTPUTS);
-    }
-#endif
-
     // 評価関数の構造を表す文字列を取得する
     // GetStructureString()は既存の生成済みarchitectureヘッダーのメタデータAPIなので維持する。
     std::string get_architecture_string() {
@@ -413,20 +401,6 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 		std::string architecture;
 		Tools::Result result = read_header(stream, &hashValue, &architecture);
 		if (result.is_not_ok()) return result;
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-        const auto qb = read_little_endian<u32>(stream);
-        if (!stream) return Tools::ResultCode::FileReadError;
-        for (auto& network : tmp->network)
-            if (!network.set_weight_scale(qb)) {
-                sync_cout << "info string Invalid nn16 QB: " << qb << sync_endl;
-                return Tools::ResultCode::FileMismatch;
-            }
-        if (hashValue != Network::hash || architecture != nn16_architecture(qb)) {
-            sync_cout << "info string nn16 architecture mismatch: " << architecture
-                      << " expected " << nn16_architecture(qb) << sync_endl;
-            return Tools::ResultCode::FileMismatch;
-        }
-#endif
 		if (hashValue != Network::hash) {
 			sync_cout << "info string Warning: NNUE hash mismatch: expected " << Network::hash
 				<< " got " << hashValue
@@ -816,13 +790,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
     }
     // 評価関数パラメータを書き込む
     bool write_parameters(const Network& network, std::ostream& stream) {
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-        const auto qb = network.network[0].weight_scale;
-        if (!write_header(stream, Network::hash, nn16_architecture(qb))) return false;
-        write_little_endian(stream, qb);
-#else
         if (!write_header(stream, Network::hash, get_architecture_string())) return false;
-#endif
         if (!Detail::write_parameters(stream, network.featureTransformer)) return false;
         for (int i = 0; i < kLayerStacks; ++i) {
             if (!Detail::write_parameters(stream, network.network[i])) return false;
@@ -1201,12 +1169,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         // しかし、教師生成時などdepth固定で探索するときに探索から戻ってこなくなるので
         // そのスレッドの計算時間を無駄にする。またdepth固定対局でtime-outするようになる。
 
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-        auto score = static_cast<Value>(std::clamp<i64>(
-            output[0] / FV_SCALE, -VALUE_MAX_EVAL, VALUE_MAX_EVAL));
-#else
         auto score = static_cast<Value>(output[0] / FV_SCALE);
-#endif
 
         // ここ、下手にclipすると学習時には影響があるような気もするが…。
         score = std::clamp(score, -VALUE_MAX_EVAL, VALUE_MAX_EVAL);

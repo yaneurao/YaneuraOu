@@ -296,7 +296,6 @@
 
 // NNUE評価関数の実行ファイルへの埋め込み(incbinを用いる)
 // ⚠ ビルドするときにsourceフォルダ直下に"nn.bin"を配置すること。
-// ENABLE_SFNN_16BIT_WEIGHTを指定する場合は、代わりに"nn16.bin"を配置する。
 // #define NNUE_EMBEDDING
 
 // このシンボルはStockfishの元のコードを示すのに用いる。

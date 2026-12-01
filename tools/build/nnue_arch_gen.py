@@ -363,14 +363,6 @@ if SFNN:
         #endif
         """
 
-    # 有効な定義がある場合だけ条件分岐を出力し、空の#ifを生成しない。
-    if sfnn_accumulator_propagate_macro:
-        sfnn_accumulator_propagate_macro = f"""
-        #if !defined(ENABLE_SFNN_16BIT_WEIGHT)
-        {sfnn_accumulator_propagate_macro}
-        #endif
-        """
-
     structure_string = (
         "SFNN-1536"
         if input_feature == "halfkahm2"
@@ -383,11 +375,7 @@ if SFNN:
         {sfnn_accumulator_propagate_macro}
 
         using Fc0Layer = {fc_0_type};
-        #if defined(ENABLE_SFNN_16BIT_WEIGHT)
-        using NetworkBase = SfnnNetwork16<kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut>;
-        #else
         using NetworkBase = SfnnNetwork<Fc0Layer, kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut>;
-        #endif
 
         struct NetworkArchitecture : NetworkBase {{
             static std::string GetStructureString() {{

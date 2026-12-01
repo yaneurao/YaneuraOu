@@ -59,11 +59,7 @@ using IndexType        = u32;
 constexpr u32 Version = 0x6A448AFAu;
 #else
 // 既存の将棋用nn.binとの互換性を保つ。
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-constexpr u32 Version = 0x7AF32F17u;
-#else
 constexpr u32 Version = 0x7AF32F16u;
-#endif
 #endif
 
 // Constant used in evaluation value calculation

@@ -57,14 +57,7 @@ Value evaluate(const NNUE::Network&           network,
 // Stockfishのハッシュ付きファイル名とは異なり、将棋用評価関数は固定名を使う。
 // The embedding macro requires a string literal; share the name with loading and options.
 // 埋め込みには文字列リテラルが必要。同じ既定名を外部読み込み・オプション・ヘルプでも使う。
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-#if !defined(EVAL_SFNN)
-#error ENABLE_SFNN_16BIT_WEIGHT requires an SFNN architecture
-#endif
-#define EvalFileDefaultName "nn16.bin"
-#else
 #define EvalFileDefaultName "nn.bin"
-#endif
 
 namespace NNUE {
 struct Network;

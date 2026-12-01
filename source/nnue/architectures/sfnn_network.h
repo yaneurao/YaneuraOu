@@ -11,9 +11,6 @@
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
 #include "../nnue_common.h"
-#if defined(ENABLE_SFNN_16BIT_WEIGHT)
-#include "sfnn_network_16.h"
-#endif
 #include "../layers/affine_transform.h"
 #include "../layers/affine_transform_sparse_input.h"
 #include "../layers/clipped_relu.h"

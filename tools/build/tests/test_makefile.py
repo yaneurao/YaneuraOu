@@ -212,6 +212,20 @@ class WindowsMakeCommandTest(MakeCommandTest):
 
 
 class GeneratedArchitectureTest(unittest.TestCase):
+    def test_sfnn_generator_preserves_fused_output_selection(self):
+        generator = ROOT / "tools/build/nnue_arch_gen.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            for arch, fused in (
+                ("SFNN_halfka2_1024_7_64_k3k3z", False),
+                ("SFNN_halfkahm2_2304_15_64_k21k21_progress8", True),
+            ):
+                subprocess.run([sys.executable, str(generator), arch, tmp],
+                               check=True, stdout=subprocess.DEVNULL)
+                header = (Path(tmp) / f"{arch}.h").read_text(encoding="utf-8")
+                self.assertIn("using NetworkBase = SfnnNetwork<Fc0Layer,", header)
+                self.assertEqual("#define NNUE_HAS_SFNN16_ACCUMULATOR_PROPAGATE" in header,
+                                 fused)
+
     def test_common_shard_layer_is_selected_only_for_sharded_architecture(self):
         generator = ROOT / "tools/build/nnue_arch_gen.py"
         layer = "affine_transform_common_shard_input_explicit.h"
