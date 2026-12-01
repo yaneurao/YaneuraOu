@@ -14,6 +14,7 @@
 #include "../movegen.h"
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
+#include "../mate/gps_dfpn/escape_moves.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -586,6 +587,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
+        using Mate::GpsDfpn::generate_escape_moves;
+        pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
+        auto gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS escape includes interposition", gpsEscape.in_check
+                    && std::find(gpsEscape.moves.begin(), gpsEscape.moves.end(),
+                                 make_move_drop(GOLD, SQ_58, BLACK)) != gpsEscape.moves.end());
+        pos_init("4k4/9/9/9/4r4/9/6b2/9/4K4 b G 1");
+        gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS double check permits only king moves", gpsEscape.in_check
+                    && !gpsEscape.moves.empty()
+                    && std::all_of(gpsEscape.moves.begin(), gpsEscape.moves.end(), [&](Move move) {
+                           return !move.is_drop() && type_of(pos.moved_piece(move)) == KING;
+                       }));
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS non-check position is distinct from no escape",
+                    !gpsEscape.in_check && gpsEscape.moves.empty());
+        pos_init("4k4/4P4/3LGL3/9/9/9/9/9/4K4 w - 1");
+        gpsEscape = generate_escape_moves(pos);
+        tester.test("GPS no escape retains in-check status", gpsEscape.in_check && gpsEscape.moves.empty());
 #endif
     }
 
