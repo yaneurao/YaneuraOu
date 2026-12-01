@@ -15,7 +15,7 @@ int main() {
     auto& first = list.allocate(BLACK, one, 5, loop);
     assert(loop == LoopToDominance::None && first.distance == 5 && list.size() == 1);
     assert(!first.is_loop(path, false));
-    first.twins.push_front(path);
+    assert(first.twins.push_front(path));
     assert(first.is_loop(path, false) && !first.is_loop(other, false));
     assert(!first.is_loop(path, true));
     {

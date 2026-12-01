@@ -1908,6 +1908,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto limitedTwinsResult = make_engine_result(pos, limitedTwins);
         const auto totalLimitedTwins = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 0, 1});
         const auto totalLimitedResult = make_engine_result(pos, totalLimitedTwins);
+        const auto noTwinBytes = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 0, 0, 0, 1});
+        const auto enoughTwinBytes = experimental.search(pos, 5000, 50, 0, nullptr, {}, {},
+                                                          {0, 0, 0, 0, 65536});
         const auto collectedTwins = experimental.search(pos, 5000, 50, 0, nullptr,
                                                          {8, 8}, {8, 8, 10}, {128, 128, 1});
         tester.test("GPS solver stops safely at a real loop-path limit",
@@ -1916,6 +1919,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedTwinsResult.status == EngineResultStatus::Unknown
                     && totalLimitedTwins.status == ExperimentalStatus::TableLimit
                     && totalLimitedResult.status == EngineResultStatus::Unknown
+                    && noTwinBytes.status == ExperimentalStatus::TableLimit
+                    && make_engine_result(pos, noTwinBytes).status == EngineResultStatus::Unknown
+                    && enoughTwinBytes.status == unlimitedTwins.status && enoughTwinBytes.nodes == unlimitedTwins.nodes
+                    && enoughTwinBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
                     && limitedTwins.nodes > 0 && limitedTwins.nodes < unlimitedTwins.nodes
                     && collectedTwins.status == ExperimentalStatus::TableLimit
                     && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128

@@ -42,7 +42,7 @@ int main() {
         assert(parent.has_room_for_loop(other, 0));
         assert(parent.has_room_for_loop(other, 2));
         assert(parent.remember_loop(path, record));
-        assert(std::distance(parent.path_record().twins.begin(), parent.path_record().twins.end()) == 1);
+        assert(parent.path_record().twins.size() == 1);
         assert(!parent.has_room_for_loop(other, 1));
         record.proof_disproof = ProofDisproof::checkmate();
         assert(!parent.remember_loop(other, record));
@@ -62,4 +62,46 @@ int main() {
     assert(table.probe(board, gold) && table.probe(board, gold)->node_count == 40);
     table.clear();
     assert(table.twin_count() == 0);
+
+    BoundedArena unavailable(1);
+    PathTable noMemory(BLACK, &unavailable);
+    {
+        NodeVisit visit(noMemory, board, gold, 0);
+        Record candidate(gold, HAND_ZERO);
+        candidate.proof_disproof = ProofDisproof(4, 5);
+        bool exhausted = false;
+        assert(!visit.remember_loop(path, candidate, &exhausted) && exhausted);
+        assert(candidate.proof_disproof == ProofDisproof(4, 5));
+        assert(noMemory.twin_count() == 0 && visit.path_record().twins.empty());
+    }
+    BoundedArena limited(256);
+    PathTable bounded(BLACK, &limited);
+    std::size_t stored = 0;
+    {
+        NodeVisit visit(bounded, board, gold, 0);
+        Record candidate(gold, HAND_ZERO);
+        for (int sq = 1; sq < SQ_NB; ++sq)
+        {
+            PathEncoding candidatePath(BLACK);
+            candidatePath.push(make_move(SQ_11, Square(sq), BLACK, ROOK));
+            bool exhausted = false;
+            if (!visit.remember_loop(candidatePath, candidate, &exhausted))
+            {
+                assert(exhausted);
+                break;
+            }
+            ++stored;
+        }
+        assert(stored > 0 && bounded.twin_count() == stored);
+    }
+    assert(bounded.collect() == 1 && bounded.twin_count() == 0);
+    {
+        NodeVisit visit(bounded, board, gold, 0);
+        Record candidate(gold, HAND_ZERO);
+        bool exhausted = true;
+        assert(visit.remember_loop(path, candidate, &exhausted) && !exhausted);
+        assert(bounded.twin_count() == 1);
+    }
+    bounded.clear();
+    assert(bounded.twin_count() == 0);
 }

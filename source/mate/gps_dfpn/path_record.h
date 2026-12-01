@@ -7,16 +7,74 @@
 #include <cassert>
 #include <cstddef>
 #include <forward_list>
-#include <iterator>
+#include <new>
 #include <utility>
 
+#include "bounded_arena.h"
 #include "path_encoding.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 既定では通常のリスト、領域を指定した場合は循環手順だけをその領域に保存する。
+// 領域はこのリストより長く生存しなければならない。
+class TwinList {
+    struct Node { PathEncoding path; Node* next; };
+   public:
+    explicit TwinList(BoundedArena* arena = nullptr) : arena_(arena) {}
+    ~TwinList() { clear(); }
+    TwinList(const TwinList&) = delete;
+    TwinList& operator=(const TwinList&) = delete;
+    TwinList(TwinList&& other) noexcept : fallback_(std::move(other.fallback_)), arena_(other.arena_),
+                                          head_(std::exchange(other.head_, nullptr)),
+                                          size_(std::exchange(other.size_, 0)) {}
+    TwinList& operator=(TwinList&&) = delete;
+    bool empty() const { return size_ == 0; }
+    std::size_t size() const { return size_; }
+    bool contains(const PathEncoding& path) const {
+        if (!arena_)
+            return std::find(fallback_.begin(), fallback_.end(), path) != fallback_.end();
+        for (const Node* node = head_; node; node = node->next)
+            if (node->path == path)
+                return true;
+        return false;
+    }
+    bool push_front(const PathEncoding& path) {
+        if (!arena_)
+            fallback_.push_front(path);
+        else
+        {
+            void* memory = arena_->allocate(sizeof(Node));
+            if (!memory)
+                return false;
+            head_ = ::new (memory) Node{path, head_};
+        }
+        ++size_;
+        return true;
+    }
+    void clear() {
+        if (arena_)
+            while (head_)
+            {
+                Node* node = head_;
+                head_ = node->next;
+                node->~Node();
+                arena_->release(node);
+            }
+        else
+            fallback_.clear();
+        size_ = 0;
+    }
+   private:
+    std::forward_list<PathEncoding> fallback_;
+    BoundedArena* arena_ = nullptr;
+    Node* head_ = nullptr;
+    std::size_t size_ = 0;
+};
+
 struct PathRecord {
+    explicit PathRecord(BoundedArena* arena = nullptr) : twins(arena) {}
     static constexpr int MaxDistance = 1024 * 128;
-    std::forward_list<PathEncoding> twins;
+    TwinList twins;
     int distance = MaxDistance;
     bool visiting = false;
     std::size_t node_count = 0;
@@ -24,7 +82,7 @@ struct PathRecord {
     // 確定済みの子局面は、手順上の循環よりもその確定結果を優先する。
     bool is_loop(const PathEncoding& path, bool child_final) const {
         return !child_final
-            && (visiting || std::find(twins.begin(), twins.end(), path) != twins.end());
+            && (visiting || twins.contains(path));
     }
 };
 
@@ -52,7 +110,8 @@ enum class LoopToDominance { None, BadAttackLoop };
 // 探索に限って共有する。並列利用時の同期は所有者が行う。
 class PathList {
    public:
-    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop) {
+    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
+                         BoundedArena* arena = nullptr) {
         assert((attack == BLACK || attack == WHITE) && depth >= 0);
         loop = LoopToDominance::None;
         auto found = records.end();
@@ -85,7 +144,7 @@ class PathList {
             found->second.distance = std::min(depth, found->second.distance);
             return found->second;
         }
-        records.emplace_front(black, PathRecord{});
+        records.emplace_front(black, PathRecord{arena});
         ++size_;
         records.front().second.distance = depth;
         return records.front().second;
@@ -132,7 +191,7 @@ class PathList {
             if (!precious(*it))
             {
                 if (removed_twins)
-                    *removed_twins += std::size_t(std::distance(it->second.twins.begin(), it->second.twins.end()));
+                    *removed_twins += it->second.twins.size();
                 it = records.erase_after(prev);
                 --size_;
             }

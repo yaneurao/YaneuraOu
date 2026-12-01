@@ -19,7 +19,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 探索スレッドごとに所有し、共有する場合の同期は呼び出し側が行う。
 class PathTable {
    public:
-    explicit PathTable(Color attack) : attack_(attack) {
+    explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr) : attack_(attack), twin_arena_(twin_arena) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -27,7 +27,7 @@ class PathTable {
                          LoopToDominance& loop) {
         auto& list = table_[board];
         const auto before = list.size();
-        auto& record = list.allocate(attack_, black, depth, loop);
+        auto& record = list.allocate(attack_, black, depth, loop, twin_arena_);
         size_ += list.size() - before;
         return record;
     }
@@ -47,9 +47,11 @@ class PathTable {
     std::size_t twin_count() const { return twin_count_; }
 
     // recordはこの表の訪問中の記録。循環手順の追加をここに集約する。
-    void add_twin(PathRecord& record, const PathEncoding& path) {
-        record.twins.push_front(path);
+    bool add_twin(PathRecord& record, const PathEncoding& path) {
+        if (!record.twins.push_front(path))
+            return false;
         ++twin_count_;
+        return true;
     }
     std::size_t gc_threshold() const { return gc_threshold_; }
     std::uint64_t generation() const { return generation_; }
@@ -88,6 +90,7 @@ class PathTable {
 
    private:
     Color attack_;
+    BoundedArena* twin_arena_;
     std::unordered_map<HASH_KEY, PathList> table_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;

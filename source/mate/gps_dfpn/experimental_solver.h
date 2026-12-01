@@ -44,6 +44,7 @@ struct TableLimits {
     std::size_t position_records = 0;
     std::size_t path_twins_per_record = 0; // 各手順記録が保持できる循環手順数。
     std::size_t path_twins = 0; // 手順表全体の循環手順数。
+    std::size_t path_twin_bytes = 0; // 循環手順用領域。0は通常の確保。
 };
 
 struct ShortSearchConfig {
@@ -124,7 +125,8 @@ class ExperimentalSolver {
             return {ExperimentalStatus::DepthLimit, initial, 0};
 #endif
         RecordTable records(pos.side_to_move());
-        PathTable paths(pos.side_to_move());
+        BoundedArena twin_arena(table_limits_.path_twin_bytes);
+        PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr);
         const auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
                                    ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
         const auto status = result.status == ExperimentalStatus::Complete
@@ -219,15 +221,23 @@ class ExperimentalSolver {
                 maybe_collect_paths(paths, true);
             if (!visit.has_room_for_loop(path, 0, table_limits_.path_twins))
                 return {ExperimentalStatus::TableLimit, record};
-            if (!visit.remember_loop(path, record))
-                return {ExperimentalStatus::Unsupported, record};
+            bool memory_exhausted = false;
+            if (!visit.remember_loop(path, record, &memory_exhausted))
+            {
+                if (!memory_exhausted)
+                    return {ExperimentalStatus::Unsupported, record};
+                maybe_collect_paths(paths, true);
+                if (!visit.remember_loop(path, record, &memory_exhausted))
+                    return {memory_exhausted ? ExperimentalStatus::TableLimit : ExperimentalStatus::Unsupported,
+                            record};
+            }
         }
         record.proof_disproof = ProofDisproof::loop_detection();
         return {ExperimentalStatus::Complete, record};
     }
 
     static bool contains_path(const PathRecord& record, const PathEncoding& path) {
-        return std::find(record.twins.begin(), record.twins.end(), path) != record.twins.end();
+        return record.twins.contains(path);
     }
 
     bool can_store_record(const Position& pos, RecordTable& records, const Record& record) {

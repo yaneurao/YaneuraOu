@@ -47,24 +47,26 @@ class NodeVisit {
     bool has_room_for_loop(const PathEncoding& path, std::size_t limit, std::size_t total_limit = 0) const {
         if (!limit && !total_limit)
             return true;
-        std::size_t count = 0;
-        for (const auto& twin : record_->twins)
-        {
-            if (twin == path)
-                return true;
-            ++count;
-        }
-        return (!limit || count < limit) && (!total_limit || table_.twin_count() < total_limit);
+        if (record_->twins.contains(path))
+            return true;
+        return (!limit || record_->twins.size() < limit)
+            && (!total_limit || table_.twin_count() < total_limit);
     }
 
     // OSLのsetLoopDetectionと同様、局面値は(1,1)に戻し、手順側に循環を保存。
     // すでに確定した詰み・不詰は変更せず、二重訪問側からも記録しない。
-    bool remember_loop(const PathEncoding& path, Record& node) {
+    bool remember_loop(const PathEncoding& path, Record& node, bool* memory_exhausted = nullptr) {
+        if (memory_exhausted)
+            *memory_exhausted = false;
         if (!lock_ || (node.proof_disproof.is_final() && !node.proof_disproof.is_loop_detection()))
             return false;
+        if (!record_->twins.contains(path) && !table_.add_twin(*record_, path))
+        {
+            if (memory_exhausted)
+                *memory_exhausted = true;
+            return false;
+        }
         node.proof_disproof = ProofDisproof::unknown();
-        if (std::find(record_->twins.begin(), record_->twins.end(), path) == record_->twins.end())
-            table_.add_twin(*record_, path);
         return true;
     }
 
