@@ -32,6 +32,11 @@ class GpsDfpnProofTest(unittest.TestCase):
     def test_path_encoding(self):
         self.compile_and_run("gps_dfpn_path_test.cpp")
 
+    def test_node_visit(self):
+        for bits in (64, 128, 256):
+            with self.subTest(bits=bits):
+                self.compile_and_run("gps_dfpn_node_visit_test.cpp", [f"-DHASH_KEY_BITS={bits}"])
+
     def test_path_record(self):
         self.compile_and_run("gps_dfpn_path_record_test.cpp")
 
