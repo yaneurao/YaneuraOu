@@ -197,6 +197,23 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 }
 
+// 一時的な受け渡し構造体を破棄した後も、各参照先はそのまま使える。
+bool test_fukaura_shared_state() {
+    Generic::ThreadPool threads;
+    OptionsMap options;
+    Search::UpdateContext updates;
+    std::string root = StartSFEN;
+    std::vector<Move> moves;
+    Book::BookMoveSelector book;
+    dlshogi::SearchOptions searchOptions;
+    dlshogi::DlshogiSearcher searcher(
+      dlshogi::DlshogiSharedState{threads, options, updates, root, moves, book, searchOptions});
+    return &searcher.threads == &threads && &searcher.options == &options
+        && &searcher.updates == &updates && &searcher.gameRootSfen == &root
+        && &searcher.movesFromGameRoot == &moves && &searcher.book == &book
+        && &searcher.search_options == &searchOptions;
+}
+
 #if HASH_KEY_BITS == 64
 // 両Engineは異なる定跡を保持し、一方の読み直しは他方へ影響しない。
 bool test_engine_books(const char* evalDir, const std::filesystem::path& model) {
@@ -522,6 +539,11 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (!test_fukaura_shared_state()) {
+        std::cerr << "FukauraOu shared-state references were not retained correctly\n";
+        return 1;
+    }
 
     if (!test_direct_engines(argv[1], std::filesystem::absolute(path_from_utf8(argv[2])))) {
         std::cerr << "direct engine use without USI callbacks failed\n";

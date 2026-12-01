@@ -27,7 +27,7 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
-    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root, book, searchOptions) {}
+    searcher({threads, options, updateContext, game_root_sfen, moves_from_game_root, book, searchOptions}) {}
 
 FukauraOuEngine::~FukauraOuEngine() {
     // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。

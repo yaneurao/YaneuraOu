@@ -34,6 +34,18 @@ namespace dlshogi {
 	class SearchInterruptionChecker;
 	class DlshogiSearcher;
 
+	// searcherの生成時に渡す参照。構造体自体は一時的に使ってよい。
+	// 参照先はsearcherとそのWorkerより長く生存させる。
+	struct DlshogiSharedState {
+		YaneuraOu::Generic::ThreadPool& threads;
+		const OptionsMap& options;
+		Search::UpdateContext& updates;
+		std::string& gameRootSfen;
+		std::vector<Move>& movesFromGameRoot;
+		Book::BookMoveSelector& book;
+		SearchOptions& searchOptions;
+	};
+
 
 	// ノードのlock用。
 	// 子ノードの構造体にstd::mutex(sizeof(std::mutex)==80)を持たせると子ノードがメモリを消費しすぎるので
@@ -68,11 +80,8 @@ namespace dlshogi {
 	class DlshogiSearcher
 	{
 	public:
-        // 従来のEngine参照に代え、探索に必要な共有状態を直接渡す。
-        DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
-                        Search::UpdateContext& updates, std::string& gameRootSfen,
-                        std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book,
-                        SearchOptions& searchOptions);
+        // Engine本体ではなく、探索に必要な共有状態への参照を渡す。
+        explicit DlshogiSearcher(DlshogiSharedState sharedState);
 		~DlshogiSearcher();
 
 		// GPUの初期化、各UctSearchThreadGroupに属するそれぞれのスレッド数と、各スレッドごとのNNのbatch sizeの設定

@@ -22,12 +22,10 @@ namespace dlshogi {
 //  DlshogiSearcher : dlshogiの探索部で、globalになっていたものをクラス化したもの。
 // --------------------------------------------------------------------
 
-DlshogiSearcher::DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
-                                 Search::UpdateContext& updates, std::string& gameRootSfen,
-                                 std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book,
-                                 SearchOptions& searchOptions) :
-    search_options(searchOptions), book(book), threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
-    movesFromGameRoot(movesFromGameRoot)
+DlshogiSearcher::DlshogiSearcher(DlshogiSharedState sharedState) :
+    search_options(sharedState.searchOptions), book(sharedState.book), threads(sharedState.threads),
+    options(sharedState.options), updates(sharedState.updates), gameRootSfen(sharedState.gameRootSfen),
+    movesFromGameRoot(sharedState.movesFromGameRoot)
 {
 	gc                   = std::make_unique<NodeGarbageCollector>();
     interruption_checker = std::make_unique<SearchInterruptionChecker>(this);
