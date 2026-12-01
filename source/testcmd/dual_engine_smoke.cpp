@@ -86,7 +86,8 @@ int main(int argc, char** argv) {
 
     auto alphaOwner = std::make_unique<Search::YaneuraOuEngine>();
     auto& alphaBeta = *alphaOwner;
-    dlshogi::FukauraOuEngine fukaura;
+    auto fukauraOwner = std::make_unique<dlshogi::FukauraOuEngine>();
+    auto& fukaura = *fukauraOwner;
     USIEngine alphaUsi, fukauraUsi;
     alphaUsi.set_engine(alphaBeta);
     fukauraUsi.set_engine(fukaura);
@@ -241,8 +242,8 @@ int main(int argc, char** argv) {
            && std::chrono::steady_clock::now() < progressDeadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
-    fukaura.stop();
-    fukaura.wait_for_search_finished();
+    // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
+    fukauraOwner.reset();
     if (alphaResults != 3 || fukauraResults != 3 || !continued) {
         std::cerr << "destruction did not finish one search independently of the other\n";
         return 1;

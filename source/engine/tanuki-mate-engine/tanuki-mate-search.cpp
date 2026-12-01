@@ -1059,7 +1059,8 @@ class TanukiMateEngine : public Engine
 {
 public:
     TanukiMateEngine() : mateClass(tanukiThreads, options) {}
-    ~TanukiMateEngine() override { stop(); wait_for_search_finished(); }
+    // mateClassを破棄する前に、それを参照するWorkerを破棄する。
+    ~TanukiMateEngine() override { tanukiThreads.resize(0); }
 
     void go(Search::LimitsType& limits) override {
         wait_for_search_finished();

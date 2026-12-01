@@ -220,7 +220,6 @@ class YaneuraOuEngine: public Engine {
     // 評価関数、置換表とスレッドプールは通常探索エンジンが所有する。
     Eval::NetworkStorage network;
     TranspositionTable tt;
-    ThreadPool threads;
     ThreadPool* get_threads() override { return &threads; }
     const ThreadPool* get_threads() const override { return &threads; }
 #endif
@@ -288,6 +287,11 @@ class YaneuraOuEngine: public Engine {
     bool networkNeedsReload = true;
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
 
+#if !STOCKFISH
+   public:
+    // Workerが参照する探索状態より先にWorkerを破棄するため、最後に宣言する。
+    ThreadPool threads;
+#endif // !STOCKFISH
 };
 
 // やねうら王の探索Worker

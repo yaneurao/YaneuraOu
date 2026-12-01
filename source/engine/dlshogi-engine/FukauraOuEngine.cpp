@@ -26,9 +26,8 @@ FukauraOuEngine::FukauraOuEngine() :
     searcher(*this){}
 
 FukauraOuEngine::~FukauraOuEngine() {
-    // searcherを破棄する前に、それを参照するWorkerの探索を終了させる。
-    stop();
-    wait_for_search_finished();
+    // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。
+    threads.resize(0);
 }
 
 void FukauraOuEngine::go(Search::LimitsType& limits) {
