@@ -331,6 +331,22 @@ int main(int argc, char** argv) {
     alphaBeta.isready();
     fukaura.isready();
 
+    if (fukaura.set_position(StartSFEN, {"7g7f"}) || fukaura.flip()
+        || fukaura.game_root_sfen != fukaura.sfen() || !fukaura.moves_from_game_root.empty()) {
+        std::cerr << "FukauraOu retained the old position history after flip\n";
+        return 1;
+    }
+    Search::LimitsType flippedLimits;
+    flippedLimits.nodes = 1;
+    flippedLimits.startTime = now();
+    fukaura.go(flippedLimits);
+    fukaura.wait_for_search_finished();
+    if (fukauraStarts != 1 || fukauraResults != 1 || !fukauraStartOrder) {
+        std::cerr << "FukauraOu did not finish the flipped-position search\n";
+        return 1;
+    }
+    fukauraStarts = fukauraResults = 0;
+
     if (alphaBeta.set_position("4k4/9/9/9/9/9/9/9/9 b - 1", {})
         || alphaBeta.evaluate() != VALUE_NONE
         || alphaBeta.set_position(StartSFEN, {})) {

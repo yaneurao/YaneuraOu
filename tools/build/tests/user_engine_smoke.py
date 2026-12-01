@@ -102,6 +102,15 @@ def main(engine_path):
             raise RuntimeError(f"bestmove emitted during stochastic ponder switch: {lines}")
         send("stop")
         read_until("bestmove ")
+        send("position startpos moves 7g7f")
+        send("flip")
+        send("go ponder depth 1")
+        for _ in range(3):
+            lines = read_until("UserWorker::start_searching")
+            if " b - 2" not in lines[-1]:
+                raise RuntimeError(f"ponder did not use the flipped position: {lines}")
+        send("stop")
+        read_until("bestmove ")
         send("go infinite")
         send("quit")
         read_until("bestmove ")

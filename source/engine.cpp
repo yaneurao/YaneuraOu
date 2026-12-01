@@ -647,7 +647,20 @@ std::string Engine::sfen() const { return pos.sfen(); }
 #endif
 
 // 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。
-std::optional<PositionSetError> Engine::flip() { return pos.flip(); }
+std::optional<PositionSetError> Engine::flip() {
+#if STOCKFISH
+    return pos.flip();
+#else
+    auto error = pos.flip();
+    if (!error)
+    {
+        // 反転後は元の指し手履歴を使えないので、現在局面を新しい開始局面にする。
+        game_root_sfen = pos.sfen();
+        moves_from_game_root.clear();
+    }
+    return error;
+#endif // STOCKFISH
+}
 
 // 局面を視覚化した文字列を取得する。
 std::string Engine::visualize() const {

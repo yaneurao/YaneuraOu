@@ -390,6 +390,10 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
     {
         if (auto err = engine.flip())
             terminate_on_critical_error(err->what());
+#if !STOCKFISH
+        // 反転前の手順では確率的ponderを巻き戻せない。
+        last_position_cmd_string = "position sfen " + engine.sfen();
+#endif // !STOCKFISH
     }
 
     // ベンチコマンド(これは常に使える)
