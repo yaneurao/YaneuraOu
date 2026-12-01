@@ -16,6 +16,7 @@
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
+#include "../mate/gps_dfpn/grouped_move.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -637,6 +638,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         Record attackHasMoves(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS attack with checks is not a leaf",
                     !set_attack_leaf(pos, generate_check_moves(pos), attackHasMoves));
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b R 1");
+        const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
+        const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
+        auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);
+        tester.test("GPS groups distant rook check", longGroup && *longGroup == LongCheckGroup::Rook);
+        tester.test("GPS does not group adjacent rook check",
+                    !long_check_group(pos, nearRook, ProofDisproof::unknown(), true));
+        tester.test("GPS skips grouping without path or for final child",
+                    !long_check_group(pos, longRook, ProofDisproof::unknown(), false)
+                    && !long_check_group(pos, longRook, ProofDisproof::no_checkmate(), true));
+        pos_init("4k4/9/9/9/9/9/4+R4/9/4K4 b - 1");
+        const Move dragonMove = make_move(SQ_57, SQ_55, B_DRAGON);
+        const auto dragonGroup = long_check_group(pos, dragonMove, ProofDisproof::unknown(), true);
+        tester.test("GPS groups unprotected distant dragon move",
+                    dragonGroup && *dragonGroup == LongCheckGroup::Rook);
+        pos_init("4k4/4r4/9/9/9/9/4+R4/9/4K4 b - 1");
+        tester.test("GPS keeps defended dragon destination separate",
+                    !long_check_group(pos, dragonMove, ProofDisproof::unknown(), true));
+        pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
+        const Move sacrifice = make_move_drop(GOLD, SQ_57, BLACK);
+        const Move protectedBlock = make_move_drop(GOLD, SQ_58, BLACK);
+        tester.test("GPS groups unprotected interposition",
+                    is_sacrifice_block(pos, sacrifice, ProofDisproof::unknown(), true));
+        tester.test("GPS keeps defended or final interposition separate",
+                    !is_sacrifice_block(pos, protectedBlock, ProofDisproof::unknown(), true)
+                    && !is_sacrifice_block(pos, sacrifice, ProofDisproof::checkmate(), true)
+                    && !is_sacrifice_block(pos, sacrifice, ProofDisproof::unknown(), false));
 #endif
     }
 
