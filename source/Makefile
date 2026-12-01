@@ -708,6 +708,17 @@ endif
 SOURCES := $(filter-out main.cpp engine/yaneuraou-mate-engine/yaneuraou-mate-search.cpp,$(SOURCES)) testcmd/mate_engine_instance_smoke.cpp
 endif
 
+ifeq ($(GPS_ENGINE_INTERFACE_CORPUS),1)
+ifeq ($(MATE_ENGINE_INSTANCE_SMOKE),1)
+$(error GPS_ENGINE_INTERFACE_CORPUS and MATE_ENGINE_INSTANCE_SMOKE cannot be combined)
+endif
+ifneq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
+$(error GPS_ENGINE_INTERFACE_CORPUS=1 requires YANEURAOU_MATE_ENGINE)
+endif
+# USI経由と直接呼び出しの局面集比較用main。
+SOURCES := $(filter-out main.cpp,$(SOURCES)) testcmd/gps_engine_interface_corpus.cpp
+endif
+
 OBJECTS  = $(addprefix $(OBJDIR)/, $(SOURCES:.cpp=.o))
 CUDA_OBJECTS = $(addprefix $(OBJDIR)/, $(CUDA_SOURCES:.cu=.o))
 OBJC_OBJECTS = $(addprefix $(OBJDIR)/, $(OBJC_SOURCES:.mm=.o))

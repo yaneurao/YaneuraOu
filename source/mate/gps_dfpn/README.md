@@ -193,3 +193,14 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 前記100局面で1ノードごとに経路を採取する設定と採取なしを比較し、全局面の探索状態・ノード数・結果が一致しました。最後に採取された経路は75局面で空でなく、全て合法であることと局面復元を確認しました。
 
 USI経由の試験では、時間切れ・停止の後に同じGPS Solverで再探索し、`USI_Hash` を変更して `isready` 後に再探索できることも確認しています。
+
+USIと `MateDfpnSolverInterface` の直接呼び出しを同じSFEN局面集で比較するには、詰将棋エンジン本体に加えて比較用バイナリを別のオブジェクトディレクトリでビルドします。局面集は1行に1 SFENを記載し、エンジンと比較用バイナリは同じリビジョン・ビルド設定を使います。両方とも `USI_Hash=8` MiB、深さ50、5000ノードで、応答とノード数を比較します。
+
+```sh
+mkdir -p build
+make -C source -j2 normal COMPILER=g++ TARGET_CPU=OTHER YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE \
+  GPS_ENGINE_INTERFACE_CORPUS=1 OBJDIR=../obj/gps-corpus TARGET=../build/gps-corpus-reference
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen
+```
+
+前記cshogiテスト由来の100局面では、USIと直接呼び出しの詰み31・不詰37・未確定32、詰手順とノード数が全て一致しました。この比較は接続部分の検証であり、詰み・不詰の証明自体を独立に検証するものではありません。

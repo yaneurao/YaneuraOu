@@ -1,0 +1,75 @@
+"""Compare USI and direct GPS solver results on a file of one SFEN per line."""
+
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+
+def main(engine_path, reference_path, corpus_path):
+    corpus = Path(corpus_path).read_text(encoding="utf-8").splitlines()
+    if not corpus or any(not line.strip() for line in corpus):
+        raise ValueError("corpus must contain nonempty SFEN lines")
+    reference = subprocess.run([reference_path], input="\n".join(corpus) + "\n",
+                               text=True, capture_output=True, timeout=120, check=True)
+    rows = [line.split("\t") for line in reference.stdout.splitlines()]
+    if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
+        raise RuntimeError("reference returned an invalid number of records")
+    process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, bufsize=1)
+    watchdog = threading.Timer(120, process.kill)
+    watchdog.start()
+
+    def send(command):
+        process.stdin.write(command + "\n")
+        process.stdin.flush()
+
+    def read_until(prefix):
+        lines = []
+        while True:
+            line = process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"engine exited waiting for {prefix}: {lines[-8:]}")
+            lines.append(line.rstrip())
+            if line.startswith(prefix):
+                return lines
+
+    try:
+        send("usi")
+        read_until("usiok")
+        for option in ("USI_Hash value 8", "Threads value 1", "SolverType value GPSExperimental",
+                       "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
+            send("setoption name " + option)
+        send("isready")
+        read_until("readyok")
+        categories = {"mate": 0, "nomate": 0, "none": 0}
+        for i, sfen in enumerate(corpus):
+            send("position sfen " + sfen)
+            send("go mate 5000")
+            lines = read_until("checkmate ")
+            result = lines[-1][len("checkmate "):]
+            infos = [line.split() for line in lines if line.startswith("info time ") and " nodes " in line]
+            if not infos:
+                raise RuntimeError(f"line {i + 1}: final node count missing")
+            nodes = int(infos[-1][infos[-1].index("nodes") + 1])
+            ref_index, ref_nodes, restored, ref_result = rows[i]
+            if (int(ref_index) != i or restored != "1" or nodes != int(ref_nodes)
+                    or result != ref_result.strip()):
+                raise RuntimeError(f"line {i + 1}: USI {result!r}/{nodes} differs from "
+                                   f"direct {ref_result.strip()!r}/{ref_nodes}; restored={restored}")
+            categories[result if result in ("none", "nomate") else "mate"] += 1
+        send("quit")
+        if process.wait(timeout=5) != 0:
+            raise RuntimeError(f"engine exited with {process.returncode}")
+    finally:
+        watchdog.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    print(f"{len(corpus)} positions matched: {categories}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS")
+    main(*sys.argv[1:])
