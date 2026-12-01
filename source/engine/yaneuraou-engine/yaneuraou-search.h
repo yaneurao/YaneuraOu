@@ -12,6 +12,7 @@
 
 #include "../../engine.h"
 #include "../../search.h"
+#include "../../thread.h"
 #include "../../book/book.h"
 #include "../../nnue/nnue_accumulator.h"
 

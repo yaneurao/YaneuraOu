@@ -28,6 +28,9 @@
 #include "perft.h"
 #include "position.h"
 #include "search.h"
+#if defined(YANEURAOU_DIRECT_WORKER)
+#include "thread.h"
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 #include "shm.h"
 #include "syzygy/tbprobe.h"
