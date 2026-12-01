@@ -79,7 +79,7 @@ struct SearchOptions
 // keeping track of the time, and storing data strictly related to the main thread.
 // SearchManagerはメインスレッドの探索を管理する。
 // 時間の追跡と、メインスレッド専用のデータの保持を担当する。
-// やねうら王では補助Workerもsearch_optionsやincreaseDepthを参照する。
+// やねうら王では補助Workerもsearch_optionsを参照する。
 // 時間管理やPV出力など、メインスレッド専用の状態も同じインスタンスに含まれる。
 class SearchManager {
    public:
@@ -131,12 +131,6 @@ class SearchManager {
     const UpdateContext& updates;
 
     // 🌈 やねうら王独自 🌈
-
-    /*
-		 📓 やねうら王では探索ごとの制御状態として、
-			 increaseDepthをThreadPoolではなくSearchManagerが持っている。
-	*/
-    std::atomic<bool> increaseDepth;
 
     // やねうら王探索部で用いるオプション一覧
     SearchOptions search_options;

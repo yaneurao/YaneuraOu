@@ -301,13 +301,7 @@ public:
 
 	// stop          : 探索の停止フラグ
 	// increaseDepth : aspiration searchでdepthが増えていっているかのフラグ
-	//                 🤔 このフラグはSearchManagerに移動
-
-#if STOCKFISH
     std::atomic_bool stop, increaseDepth;
-#else
-    std::atomic_bool stop;
-#endif
 
     // 読み取り専用の走査にはcbegin()/cend()を使う。
     auto cbegin() const noexcept { return threads.cbegin(); }

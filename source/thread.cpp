@@ -420,12 +420,7 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
     main_manager()->stopOnPonderhit = stop = false;
     main_manager()->ponder                 = limits.ponderMode;
 
-#if STOCKFISH
     increaseDepth = true;
-#else
-    // やねうら王ではincreaseDepthをSearchManagerが保持する。
-    main_manager()->increaseDepth = true;
-#endif
 
     Search::RootMoves rootMoves;
 

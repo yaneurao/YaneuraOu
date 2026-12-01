@@ -1698,11 +1698,7 @@ bool Search::Worker::iterative_deepening() {
         usize pvFirst = pvLast = 0;
 
         // 探索深さを増やすフラグがfalseならカウンターを増やし、後のadjustedDepthに反映する。
-#if STOCKFISH
         if (!threads.increaseDepth)
-#else
-        if (!main_manager()->increaseDepth)
-#endif
             searchAgainCounter++;
 
         // MultiPV loop: we perform a full root search for each PV line
@@ -2264,7 +2260,7 @@ bool Search::Worker::iterative_deepening() {
                     mainThread->tm.set_search_end(elapsedTime);
             }
             else
-                main_manager()->increaseDepth =
+                threads.increaseDepth =
                   mainThread->ponder
                   || elapsedTime <= totalTime * (increaseDepthRatioPercent / 100.0);
 #endif
