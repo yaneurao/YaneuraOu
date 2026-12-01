@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "misc.h"
+#if STOCKFISH
 #include "history.h"
 #include "nnue/network.h"
-#if STOCKFISH
 #include "nnue/nnue_misc.h"
 #endif
 #include "numa.h"
@@ -27,7 +27,9 @@
 #if STOCKFISH
 #include "thread.h"
 #endif
+#if STOCKFISH
 #include "tt.h"
+#endif
 #include "types.h"
 #include "usioption.h"
 

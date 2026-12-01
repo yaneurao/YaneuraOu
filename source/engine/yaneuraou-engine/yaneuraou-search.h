@@ -11,8 +11,10 @@
 #include <string_view>
 
 #include "../../engine.h"
+#include "../../nnue/network.h"
 #include "../../search.h"
 #include "../../thread.h"
+#include "../../tt.h"
 #include "../../book/book.h"
 #include "../../nnue/nnue_accumulator.h"
 
