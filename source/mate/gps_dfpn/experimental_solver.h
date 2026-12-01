@@ -725,6 +725,18 @@ class ExperimentalSolver {
                 }
                 add_nodes(1); // 応手を進めた攻方局面。
                 ++short_search_nodes_;
+                if (three_ply)
+                {
+                    ++short_nodes_here;
+                    if (short_search_.defense_three_ply_total_limit
+                        && short_nodes_here >= short_search_.defense_three_ply_total_limit)
+                    {
+                        if (nodes_ >= limit_)
+                            return {ExperimentalStatus::NodeLimit, node.record};
+                        ++defense_three_ply_total_capped_;
+                        break;
+                    }
+                }
                 pos.do_move(child.move);
                 if (three_ply && paths.may_repeat(pos.board_key(), pos.hand_of(BLACK)))
                 {

@@ -2411,6 +2411,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto totalGlobal = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, totalDefenseConfig);
         tester.test("GPS defense total short-search limit continues search",
                     totalDefense.defense_three_ply_total_capped > 0
+                    && totalDefense.defense_three_ply_calls == 0
                     && totalDefense.status == ExperimentalStatus::Complete
                     && totalDefense.record.proof_disproof.is_checkmate_success()
                     && totalDefense.line.status == ProofLineStatus::Complete && totalDefense.nodes <= 5000
