@@ -129,7 +129,8 @@ namespace {
 		std::cout << "test eval_accuracy: " << psv_path << std::endl
 				  << "  records = " << total_records << std::endl;
 
-		// nn.bin の load を保証 (= "isready" 相当処理を先に走らせる)
+		// USIのisreadyと同じ順序で設定ファイルと評価関数を読み込む。
+		engine.read_option_files();
 		engine.isready();
 
 		auto& pos = engine.get_position();

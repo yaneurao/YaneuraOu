@@ -297,6 +297,12 @@ public:
 	// 💡 出力のされ方を丸ごとカスタマイズしたければ、これをoverrideする。
     virtual void usi() = 0;
 
+#if !STOCKFISH
+    // 探索終了後に呼ぶ。engine_options.txtとEvalDirのeval_options.txtを順に反映する。
+    // USIを介さず直接isready()する場合は、必要に応じて先に呼び出す。
+    void read_option_files();
+#endif // !STOCKFISH
+
 	// "isready"コマンド。時間のかかる初期化処理はここで行うこと。
     /*
 		📓 将棋(USIプロトコル)では、"isready"と"usinewgame"との両方が

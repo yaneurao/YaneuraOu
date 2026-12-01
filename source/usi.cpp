@@ -1570,20 +1570,7 @@ Value USIEngine::cp_to_value(int v) {
 // "isready"コマンドのhandler
 void USIEngine::isready() {
 
-	auto& options = engine.get_options();
-
-	// 🌈 実行ファイルのディレクトリに"engine_options.txt"があれば
-    //    それをオプションとしてOptions[]の値をオーバーライドする機能。
-    options.read_engine_options("engine_options.txt");
-
-    // 🌈 EvalDirにある"eval_options.txt"も読み込みたい。
-
-	// "EvalDir"オプションが生えているなら..
-	if (options.count("EvalDir"))
-    {
-        const auto eval_options_path = path_from_utf8(options["EvalDir"]) / "eval_options.txt";
-        options.read_engine_options(eval_options_path.u8string());
-    }
+    engine.read_option_files();
 
 	// Engineの派生classのisready()を呼び出す。
     engine.isready();

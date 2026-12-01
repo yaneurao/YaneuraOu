@@ -167,6 +167,17 @@ Engine::Engine() :
 
 }
 
+void IEngine::read_option_files() {
+    auto& options = get_options();
+    options.read_engine_options("engine_options.txt");
+
+    if (options.count("EvalDir"))
+    {
+        const auto evalOptionsPath = path_from_utf8(options["EvalDir"]) / "eval_options.txt";
+        options.read_engine_options(evalOptionsPath.u8string());
+    }
+}
+
 void Engine::usi()
 {
 /* // STOCKFISH
