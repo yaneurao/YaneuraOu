@@ -20,6 +20,7 @@
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
+#include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -637,6 +638,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS OSL segment sorting matches reference", USIEngine::move(moves) == c.expected
                         && pos.key() == key && pos.sfen() == before);
         }
+        using Mate::GpsDfpn::OslCheckPhase;
+        using Mate::GpsDfpn::osl_check_direct_phase;
+        pos_init("4k4/9/9/9/9/4R4/9/9/4K4 b - 1");
+        const auto blackNear = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5b+"));
+        const auto blackFar = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5c+"));
+        const auto blackPlain = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5c"));
+        pos_init("4k4/9/9/4r4/9/9/9/9/4K4 w - 1");
+        const auto whiteNear = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5d5h+"));
+        const auto whiteFar = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5d5g"));
+        pos_init("4k4/9/9/9/9/4G4/4R4/9/4K4 b - 1");
+        const auto discovered = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f4e"));
+        tester.test("GPS OSL direct-check phases handle both colors and defer discovered checks",
+                    blackNear == OslCheckPhase::Up && blackFar == OslCheckPhase::RookLong
+                    && blackPlain == OslCheckPhase::RookLong && whiteNear == OslCheckPhase::Up
+                    && whiteFar == OslCheckPhase::RookLong && !discovered);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

@@ -25,7 +25,8 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "checks-numbered"
                                 && std::string(argv[1]) != "numbers"
                                 && std::string(argv[1]) != "numbertrace"
-                                && std::string(argv[1]) != "drop-phases"))
+                                && std::string(argv[1]) != "drop-phases"
+                                && std::string(argv[1]) != "board-phases"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -80,10 +81,10 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             Position pos(line);
-            if (std::string(argv[1]) == "drop-phases")
+            if (std::string(argv[1]) == "drop-phases" || std::string(argv[1]) == "board-phases")
             {
                 for (Move move : generate_check_moves(pos, nullptr))
-                    if (move.isDrop())
+                    if (move.isDrop() == (std::string(argv[1]) == "drop-phases"))
                         std::cout << move.toUSI() << ':' << dfpn_check_move_phase(pos, pos.turn(), move) << ' ';
                 std::cout << '\n';
                 continue;

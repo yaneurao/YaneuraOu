@@ -30,13 +30,23 @@ python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps
 
 順序の最初の食い違いがcshogi側の歩打ちだったのは、上記942局面のうち2局面、人工5000局面のうち1728局面でした。後者は攻方が持ち歩を持つ人工局面集であり、この割合を一般的な詰将棋の出現率とは扱えません。OSLの王手生成では歩打ちは最初の方向の生成中に扱われますが、同じ方向の他の手が歩打ちより先に生成される場合もあります。実際、人工局面で単純に歩打ちを先頭に移してから区間ソートする試行では、cshogiとの順序が新たに一致した局面が941、逆に不一致になった局面が172ありました。この単純な変更は採用せず、方向ごとの生成順の移植が必要です。
 
-王手生成順の移植の第一段階として、駒打ちをOSLの生成段階へ分類する `osl_check_drop_phase` を追加しました。歩・香は上方向、桂は桂の段階、金・銀・角・飛はそれぞれの駒打ち段階に分類します。生成された駒打ちを対象とする分類であり、合法性や指し手順の生成は行いません。盤上の移動や同じ段階内の順序も未対応で、探索には接続していません。
+王手生成順の移植の第一段階として、駒打ちをOSLの生成段階へ分類する `osl_check_drop_phase` を追加しました。歩・香は上方向、桂は桂の段階、金・銀・角・飛はそれぞれの駒打ち段階に分類します。生成された駒打ちを対象とする分類であり、合法性や指し手順の生成は行いません。同じ段階内の順序は未対応で、探索には接続していません。
 
 前記942局面の駒打ちによる王手6926手は、歩・香・桂・銀・金・角・飛の7種類すべてを含め、cshogiのOSL版の段階分類と一致しました。人工5000局面の歩打ち4233手、王手後7519局面の駒打ちによる回避王手1手も一致しました。比較には上記でビルドしたバイナリを使います。
 
 ```sh
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort
 ```
+
+盤上の移動については `osl_check_direct_phase` で、開き王手の可能性がない直接王手を分類します。攻方が王手中の場合、開き王手の可能性がある場合、直接王手でない場合は未分類として返します。成り・不成、両色、近接と遠方の王手を扱いますが、局面で合法な王手として生成済みの32bit指し手を前提とします。探索には未接続です。
+
+```sh
+python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --board
+```
+
+前記942局面では盤上の王手593手のうち318手を分類し、人工5000局面では11754手のうち10962手を分類しました。いずれも分類した手の段階はcshogiのOSL版と一致し、残る手は未分類でした。これはcshogi版の分類器との比較であり、OSL本体の生成順全体の一致を示すものではありません。
+
+人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 
 比較ツールに `--numbered` を指定すると、cshogi側で各根局面から駒番号を割り当て、探索本体と同様にその番号を使って王手の生成順を調整します。比較不能な局面は `unsupported` の件数に分けます。探索中の着手による番号の変化は再現しません。
 
@@ -332,7 +342,7 @@ python3 tools/build/tests/gps_mate_reference_compare.py pawn-positions.sfen tiny
 make -C source -j2 normal COMPILER=clang++ TARGET_CPU=OTHER YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE \
   GPS_ENGINE_INTERFACE_CORPUS=1 OBJDIR=../obj/gps-sanitize TARGET=../build/gps-corpus-sanitized DEBUG=ON \
   EXTRA_CPPFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' \
-  EXTRA_LDFLAGS='-fsanitize=address,undefined'
+  EXTRA_LDFLAGS='-fsanitize=address,undefined -no-pie'
 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   build/gps-corpus-sanitized defense3small 5000 < POSITIONS.sfen > results.tsv 2> diagnostic.log
 ```
