@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../../movegen.h"
+#include "move_order.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -22,6 +23,7 @@ inline EscapeMoves generate_escape_moves(const Position& pos) {
         return result;
     for (Move move : MoveList<LEGAL_ALL>(pos))
         result.moves.push_back(move);
+    order_promotion_pairs(result.moves);
     return result;
 }
 

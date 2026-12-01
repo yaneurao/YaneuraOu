@@ -27,6 +27,7 @@
 #include "../mate/gps_dfpn/attack_node.h"
 #include "../mate/gps_dfpn/defense_node.h"
 #include "../mate/gps_dfpn/attack_iteration.h"
+#include "../mate/gps_dfpn/defense_iteration.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -970,6 +971,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense node collects known mate child",
                     defenseNode.status == DefenseNodeStatus::Ready && defenseNode.record.solved != 0
                     && defenseNode.record.need_full_width == 2 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        const auto defenseIteration = select_defense_iteration(pos, defenseNode, rootPath, 0,
+                                                               ProofDisproof(1000, 1000), 1, 0, 10000, true);
+        tester.test("GPS defense iteration selects child and threshold",
+                    defenseIteration.status == DefenseIterationStatus::Descend
+                    && defenseIteration.selected && defenseIteration.child_threshold
+                    && !(defenseNode.record.solved & (std::uint64_t(1) << *defenseIteration.selected)));
+        const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
+                                                              ProofDisproof(1000, 1000), 1, 0, 1, true);
+        tester.test("GPS defense iteration respects node limit", defenseLimited.status == DefenseIterationStatus::NodeLimit);
+        DefenseNode groupedDefense;
+        DefenseChild blockA, blockB;
+        blockA.record.proof_disproof = ProofDisproof(7, 3);
+        blockB.record.proof_disproof = ProofDisproof(4, 4);
+        blockA.path = blockB.path = &defensePath;
+        groupedDefense.children.push_back({make_move_drop(GOLD, SQ_57, BLACK), blockA, false});
+        groupedDefense.children.push_back({make_move_drop(GOLD, SQ_56, BLACK), blockB, false});
+        const auto groupedDefenseIteration = select_defense_iteration(pos, groupedDefense, rootPath, 0,
+                                                                        ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS defense iteration aggregates sacrifice blocks",
+                    groupedDefenseIteration.status == DefenseIterationStatus::Descend
+                    && groupedDefenseIteration.selected && *groupedDefenseIteration.selected == 0
+                    && groupedDefenseIteration.minimum == 3 && groupedDefenseIteration.second == 4
+                    && groupedDefenseIteration.proof_sum == 7);
+        {
+            VisitLock visiting(defensePath);
+            const auto loopingIteration = select_defense_iteration(pos, groupedDefense, rootPath, 0,
+                                                                     ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS defense iteration detects path loop", loopingIteration.status == DefenseIterationStatus::Loop);
+        }
+        DefenseNode potentialFalseBranch;
+        DefenseChild kingEscape;
+        kingEscape.record.proof_disproof = ProofDisproof(2, 2);
+        kingEscape.record.node_count = 1;
+        kingEscape.record.best_move = make_move(SQ_55, SQ_58, W_ROOK);
+        potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_49, B_KING), kingEscape, false});
+        const auto pendingFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
+                                                                ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS defense iteration reports unresolved false branch",
+                    pendingFalseBranch.status == DefenseIterationStatus::Unsupported);
+        potentialFalseBranch.record.false_branch = true;
+        const auto knownFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
+                                                               ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS defense iteration handles known false branch",
+                    knownFalseBranch.status == DefenseIterationStatus::Descend && knownFalseBranch.proof_sum == 2);
         pos.do_move(interpose);
         Record escapeDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         escapeDefense.proof_disproof = ProofDisproof::no_checkmate();
