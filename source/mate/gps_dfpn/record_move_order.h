@@ -59,6 +59,86 @@ class RecordMoveOrder {
     std::vector<std::size_t> canonical_indices_;
 };
 
+// 全幅の固定順と、その一部である探索順の対応。
+// 省略された手の印は固定順の記録から引き継ぎ、探索対象だけを更新する。
+class RecordMoveSubset {
+   public:
+    static std::optional<RecordMoveSubset> make(const std::vector<Move>& canonical,
+                                                const std::vector<Move>& selected) {
+        if (canonical.size() > MAX_MOVES || selected.size() > canonical.size())
+            return std::nullopt;
+        for (std::size_t i = 0; i < canonical.size(); ++i)
+            if (std::find(canonical.begin(), canonical.begin() + i, canonical[i]) != canonical.begin() + i)
+                return std::nullopt;
+        RecordMoveSubset result;
+        result.total_ = canonical.size();
+        std::vector<bool> used(canonical.size(), false);
+        for (Move move : selected)
+        {
+            const auto it = std::find(canonical.begin(), canonical.end(), move);
+            if (it == canonical.end())
+                return std::nullopt;
+            const auto index = std::size_t(it - canonical.begin());
+            if (used[index])
+                return std::nullopt;
+            used[index] = true;
+            result.indices_.push_back(index);
+        }
+        return result;
+    }
+
+    // 返すレコードの印だけを探索対象の順に変える。
+    std::optional<Record> select(const Record& canonical) const {
+        if (!valid_masks(canonical, total_))
+            return std::nullopt;
+        Record result = canonical;
+        result.solved.reset();
+        result.dag_moves.reset();
+        for (std::size_t i = 0; i < indices_.size(); ++i)
+        {
+            if (canonical.solved.test(indices_[i])) result.solved.set(i);
+            if (canonical.dag_moves.test(indices_[i])) result.dag_moves.set(i);
+        }
+        return result;
+    }
+
+    // 部分探索の印を固定順に戻し、対象外の印は保存前の固定順から復元する。
+    std::optional<Record> merge(const Record& canonical, const Record& selected) const {
+        if (!valid_masks(canonical, total_) || !valid_masks(selected, indices_.size()))
+            return std::nullopt;
+        Record result = selected;
+        result.solved.reset();
+        result.dag_moves.reset();
+        std::vector<bool> included(total_, false);
+        for (std::size_t i = 0; i < indices_.size(); ++i)
+        {
+            included[indices_[i]] = true;
+            if (selected.solved.test(i)) result.solved.set(indices_[i]);
+            if (selected.dag_moves.test(i)) result.dag_moves.set(indices_[i]);
+        }
+        for (std::size_t i = 0; i < total_; ++i)
+            if (!included[i])
+            {
+                if (canonical.solved.test(i)) result.solved.set(i);
+                if (canonical.dag_moves.test(i)) result.dag_moves.set(i);
+            }
+        return result;
+    }
+
+   private:
+    static bool valid_masks(const Record& record, std::size_t size) {
+        std::size_t solved = 0, dag = 0;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            solved += record.solved.test(i);
+            dag += record.dag_moves.test(i);
+        }
+        return solved == record.solved.count() && dag == record.dag_moves.count();
+    }
+    std::size_t total_ = 0;
+    std::vector<std::size_t> indices_;
+};
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_RECORD_MOVE_ORDER_H_INCLUDED

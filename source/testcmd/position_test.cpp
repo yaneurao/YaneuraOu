@@ -771,6 +771,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     !Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, duplicateMoves)
                     && moveOrder && !moveOrder->to_ordered(orderRecord)
                     && orderRecord.solved.test(0) && orderRecord.solved.test(65) && orderRecord.solved.test(80));
+        const std::vector<Move> selectedMoves = {canonicalMoves[65], canonicalMoves[0], canonicalMoves[4]};
+        const auto subsetOrder = Mate::GpsDfpn::RecordMoveSubset::make(canonicalMoves, selectedMoves);
+        Mate::GpsDfpn::Record subsetSource;
+        subsetSource.solved.set(0);
+        subsetSource.solved.set(79);
+        subsetSource.dag_moves.set(65);
+        subsetSource.dag_moves.set(78);
+        auto selectedRecord = subsetOrder ? subsetOrder->select(subsetSource) : std::nullopt;
+        const bool selectedFlags = selectedRecord && selectedRecord->solved.test(1)
+                                && selectedRecord->solved.count() == 1 && selectedRecord->dag_moves.test(0)
+                                && selectedRecord->dag_moves.count() == 1;
+        if (selectedRecord)
+        {
+            selectedRecord->solved.set(2);
+            selectedRecord->dag_moves.reset();
+            selectedRecord->dag_moves.set(2);
+            selectedRecord->node_count = 42;
+        }
+        const auto mergedRecord = subsetOrder && selectedRecord ? subsetOrder->merge(subsetSource, *selectedRecord) : std::nullopt;
+        tester.test("GPS partial child flags preserve omitted moves",
+                    selectedFlags && mergedRecord && mergedRecord->solved.test(0) && mergedRecord->solved.test(4)
+                    && mergedRecord->solved.test(79) && mergedRecord->solved.count() == 3
+                    && mergedRecord->dag_moves.test(4) && !mergedRecord->dag_moves.test(65)
+                    && mergedRecord->dag_moves.test(78) && mergedRecord->dag_moves.count() == 2
+                    && mergedRecord->node_count == 42 && subsetSource.solved.count() == 2);
+        auto duplicateSubset = selectedMoves;
+        duplicateSubset[2] = duplicateSubset[0];
+        if (selectedRecord) selectedRecord->solved.set(selectedMoves.size());
+        tester.test("GPS partial child flags reject duplicate moves and stray flags",
+                    !Mate::GpsDfpn::RecordMoveSubset::make(canonicalMoves, duplicateSubset)
+                    && subsetOrder && selectedRecord && !subsetOrder->merge(subsetSource, *selectedRecord));
         pos_init("9/9/9/9/6rG1/8l/8b/8K/6k2 w p 1");
         const auto discoveredNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto discoveredChecks = generate_check_moves(pos).moves;
@@ -880,6 +911,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                           && remembered->skipped
                           && secondDelayNode.record.dag_moves.test(std::size_t(remembered - secondDelayNode.children.begin()));
         tester.test("GPS defense record follows moves when last destination changes", delayedRecordValid);
+        const auto cheapSubset = delayedCheap ? Mate::GpsDfpn::RecordMoveSubset::make(delayInput, *delayedCheap) : std::nullopt;
+        const Move omittedEscape = USIEngine::to_move(pos, "9g8f");
+        const auto omittedIt = std::find(delayInput.begin(), delayInput.end(), omittedEscape);
+        Mate::GpsDfpn::Record delayedCanonical;
+        if (omittedIt != delayInput.end())
+            delayedCanonical.solved.set(std::size_t(omittedIt - delayInput.begin()));
+        const auto cheapRecord = cheapSubset ? cheapSubset->select(delayedCanonical) : std::nullopt;
+        const auto restoredRecord = cheapSubset && cheapRecord ? cheapSubset->merge(delayedCanonical, *cheapRecord) : std::nullopt;
+        tester.test("GPS partial escape record preserves a delayed full-width move",
+                    omittedIt != delayInput.end() && cheapRecord && cheapRecord->solved.count() == 0
+                    && restoredRecord && restoredRecord->solved.test(std::size_t(omittedIt - delayInput.begin()))
+                    && restoredRecord->solved.count() == 1);
         pos_init("9/9/9/K5G1R/8B/9/5s2k/9/9 b Prbgsnlp 1");
         const auto cheapEmptySfen = pos.sfen();
         const Move cheapEmptyCheck = USIEngine::to_move(pos, "1e4h");
