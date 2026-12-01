@@ -135,8 +135,8 @@ class SearchManager {
     // 🌈 やねうら王独自 🌈
 
     /*
-		 📓 やねうら王ではThread, ThreadPoolを完全に抽象化しているため、
-			 ThreadPoolはincreaseDepthを持たず、このMainManagerが持っている。
+		 📓 やねうら王では探索ごとの制御状態として、
+			 increaseDepthをThreadPoolではなくSearchManagerが持っている。
 	*/
     std::atomic<bool> increaseDepth;
 
@@ -299,9 +299,6 @@ class YaneuraOuEngine: public Engine {
 // 探索履歴と探索に必要なデータを保持する。
 // やねうら王では、この役割をWorkerが担う。
 class Worker {
-   public:
-    virtual ~Worker() = default;
-
    private:
     LimitsType limits;
     RelaxedAtomic<u64> nodes;
@@ -326,16 +323,16 @@ class Worker {
 
     // Reset histories, usually before a new game.
     // 通常は新しい対局の前に、履歴をリセットする。
-    virtual void clear();
+    void clear();
 
     // Called when the program receives the UCI 'go' command.
     // It searches from the root position and outputs the "bestmove".
     // goコマンドを受信したときに呼び出され、ルート局面から探索してbestmoveを出力する。
     // やねうら王ではUSIのgoを扱う。補助スレッドでは探索のみを行う。
-    virtual void start_searching();
+    void start_searching();
 
     // 評価関数のパラメーターが各NUMAにコピーされているようにする。
-    virtual void ensure_network_replicated();
+    void ensure_network_replicated();
 
     // qsearch<PV>()をTT hitなし扱いで行い、この呼び出し中に得られたPVを返す。
     // 返されたPVを進めた局面が、qsearchで到達したleaf nodeになる。
@@ -473,7 +470,7 @@ class Worker {
 
 
 #if STOCKFISH
-	// やねうら王では、これらは基底classであるWorkerが持っている。
+	// やねうら王では、これらはWorker自身が上で保持している。
 
     // The main thread has a SearchManager, the others have a nullptr
     // メインスレッドはSearchManagerを持ち、他のスレッドはnullptrを持つ。
@@ -494,7 +491,7 @@ class Worker {
 
 	// start_searching()より前にUI threadから呼び出される。
     // 📝 より詳しい説明は、Worker::pre_start_searching()のコメントを読むこと。
-    virtual void pre_start_searching();
+    void pre_start_searching();
 
 #if STOCKFISH
     // NNUE評価関数のパラメーターをNUMAノードごとに複製する。

@@ -427,7 +427,7 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     increaseDepth = true;
 #else
-    // stop以外の初期化は、Worker派生classのpre_start_searching()で行う。
+    // stop以外の初期化は、Workerのpre_start_searching()で行う。
     stop = false;
 #endif
 
