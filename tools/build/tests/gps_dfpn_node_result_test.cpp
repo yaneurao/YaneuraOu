@@ -14,6 +14,30 @@ int main() {
     assert(result_after_move(ProofDisproof::no_escape(), gold_drop) == ProofDisproof::no_escape());
     assert(result_after_move(ProofDisproof::checkmate(), pawn_drop) == ProofDisproof::checkmate());
 
+    Record aggregate;
+    Record mate(HAND_ZERO, HAND_ZERO);
+    mate.proof_disproof = ProofDisproof::checkmate();
+    mate.set_proof_pieces(pawn);
+    assert(add_checkmate_child_in_defense(aggregate, mate, 63));
+    assert(aggregate.solved == (std::uint64_t(1) << 63));
+    assert(aggregate.pieces_candidate == pawn && aggregate.min_pdp == ProofDisproof::CHECK_MATE_DISPROOF);
+    assert(!add_checkmate_child_in_defense(aggregate, mate, 64));
+    assert(aggregate.solved == (std::uint64_t(1) << 63) && aggregate.pieces_candidate == pawn);
+    Record fail(HAND_ZERO, HAND_ZERO);
+    fail.proof_disproof = ProofDisproof::no_checkmate();
+    fail.set_disproof_pieces(gold);
+    assert(add_no_checkmate_child_in_attack(aggregate, fail, 2));
+    assert(aggregate.pieces_candidate == Hand(pawn + gold));
+    assert(aggregate.min_pdp == ProofDisproof::CHECK_MATE_DISPROOF);
+    Record loop;
+    loop.proof_disproof = ProofDisproof::loop_detection();
+    assert(!add_no_checkmate_child_in_attack(aggregate, loop, 3));
+    const Hand before_foul = aggregate.pieces_candidate;
+    assert(add_pawn_foul_child_in_attack(aggregate, ProofDisproof::no_escape(), pawn_drop, 4));
+    assert(aggregate.pieces_candidate == before_foul && aggregate.min_pdp == ProofDisproof::PAWN_CHECK_MATE_PROOF);
+    assert(!add_pawn_foul_child_in_attack(aggregate, ProofDisproof::no_escape(), gold_drop, 5));
+    assert(!add_pawn_foul_child_in_attack(aggregate, ProofDisproof::no_escape(), pawn_drop, 64));
+
     Record child(HAND_ZERO, HAND_ZERO);
     child.proof_disproof = ProofDisproof::no_escape();
     child.set_proof_pieces(HAND_ZERO);
