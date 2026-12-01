@@ -1,6 +1,11 @@
 ﻿#ifndef THREAD_H_INCLUDED
 #define THREAD_H_INCLUDED
 
+#include "config.h"
+
+namespace YaneuraOu { class ThreadPool; }
+
+#if defined(YANEURAOU_DIRECT_WORKER)
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -15,12 +20,9 @@
 #include "thread_native.h"
 
 namespace YaneuraOu {
-
 class OptionsMap;
 class Position;
-#if defined(YANEURAOU_DIRECT_WORKER)
 namespace Search { class Worker; class YaneuraOuEngine; }
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 #if STOCKFISH
 using Value = int;
 // Stockfish参照用の宣言。将棋版ではtypes.hのValueを使う。
@@ -107,7 +109,7 @@ public:
            usize,
            usize,
            OptionalThreadToNumaNodeBinder);
-#elif defined(YANEURAOU_DIRECT_WORKER)
+#else
     Thread(Search::SharedState&,
            Search::YaneuraOuEngine& engine,
            usize,
@@ -126,22 +128,18 @@ public:
 
 	// workerに探索を開始させる。
 	// 📝 "go"コマンドに対して呼び出される。
-#if defined(YANEURAOU_DIRECT_WORKER)
 	void start_searching();
 
 	// このクラスが保持している探索で必要なテーブル(historyなど)をクリアする。
 	// ThreadPool::clear()から呼ばれ、Workerのスレッド上でclear()を実行する。
 	void clear_worker();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// jobを実行する。jobは引数fで渡す。
 	void run_custom_job(std::function<void()> f);
 
 	// 評価関数パラメーターが、このthreadが属するNUMAにも配置されているかを確かめて、
 	// 配置されていなければ、評価関数パラメーターをコピーする。
-#if defined(YANEURAOU_DIRECT_WORKER)
     void ensure_network_replicated();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// Thread has been slightly altered to allow running custom jobs, so
 	// this name is no longer correct. However, this class (and ThreadPool)
@@ -166,11 +164,7 @@ public:
 	usize id() const { return idx; }
 
 	// 実行しているworker
-#if STOCKFISH
     LargePagePtr<Search::Worker> worker;
-#elif defined(YANEURAOU_DIRECT_WORKER)
-    LargePagePtr<Search::Worker> worker;
-#endif
 
 	// 実行しているjob
 	std::function<void()>           jobFunc;
@@ -231,9 +225,7 @@ public:
 	ThreadPool& operator=(ThreadPool&&) = delete;
 
 	// mainスレッドに思考を開始させる。
-#if defined(YANEURAOU_DIRECT_WORKER)
 	void   start_thinking(const OptionsMap&, Position&, Search::LimitsType);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// 指定したthreadIdのthreadで、jobとしてfを実行する。
 	void   run_on_thread(usize threadId, std::function<void()> f);
@@ -246,9 +238,7 @@ public:
 
 	// set()で生成したスレッドの初期化
     // 💡 各ThreadのWorkerに対してclear()が呼び出される。
-#if defined(YANEURAOU_DIRECT_WORKER)
     void clear();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// requested_threadsの数になるように、スレッド数を変更する。
     // 💡 各ThreadのWorkerに対してclear()が1度以上呼び出されることは保証されている。
@@ -256,7 +246,7 @@ public:
     void  set(const NumaConfig& numaConfig,
               Search::SharedState,
               const Search::SearchManager::UpdateContext&);
-#elif defined(YANEURAOU_DIRECT_WORKER)
+#else
     void set(const NumaConfig& numaConfig,
              Search::SharedState,
              const Search::UpdateContext&,
@@ -287,9 +277,7 @@ public:
     // Position::do_move()の全呼び出しを数えるわけではない。
     // ※　dlshogiエンジンで、探索ノード数が知りたい場合は、
     // 　dlshogi::nodes_visited()を呼び出すこと。
-#if defined(YANEURAOU_DIRECT_WORKER)
     u64 nodes_searched() const;
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if STOCKFISH
 	// 💡 tablebaseにhitした回数。将棋では使わない。
@@ -297,19 +285,11 @@ public:
 
 #endif
 
-#if STOCKFISH
     Thread* get_best_thread() const;
-#else
-#if defined(YANEURAOU_ENGINE)
-    Thread* get_best_thread() const;
-#endif // defined(YANEURAOU_ENGINE)
-#endif
 
 	// メイン以外のすべてのスレッドのstart_searching()を呼び出す。(並列探索の開始)
     // 💡 このmethodはmainスレッドで呼び出す。
-#if defined(YANEURAOU_DIRECT_WORKER)
     void start_searching();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// start_searching()で開始したメイン以外のスレッドの探索終了を待つ。
     // メインスレッドの終了待ちにはThread::wait_for_search_finished()を使う。
@@ -323,9 +303,7 @@ public:
     usize numa_nodes() const;
 
 	// 評価関数パラメーターがいま実行しているNUMAに配置されているようにする。
-#if defined(YANEURAOU_DIRECT_WORKER)
     void ensure_network_replicated();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// stop          : 探索の停止フラグ
 	// increaseDepth : aspiration searchでdepthが増えていっているかのフラグ
@@ -361,16 +339,16 @@ public:
 
 	// 各Threadが持つWorkerの指定されたメンバー変数を足し合わせて返す。
 	// 💡 nodesの集計に用いる。
-#if defined(YANEURAOU_DIRECT_WORKER)
     u64 accumulate(RelaxedAtomic<u64> Search::Worker::* member) const {
         u64 sum = 0;
         for (auto&& th : threads)
             sum += (th->worker.get()->*member).load(std::memory_order_relaxed);
         return sum;
     }
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 };
 
 } // namespace YaneuraOu
+
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #endif // #ifndef THREAD_H_INCLUDED
