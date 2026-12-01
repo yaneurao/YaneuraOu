@@ -14,14 +14,10 @@ namespace dlshogi {
 
 // 🌈 やねうら王フレームワークと、dlshogiの橋渡しを行うコード 🌈
 
-FukauraOuWorker::FukauraOuWorker(std::size_t threadIdx,
-                                DlshogiSearcher& searcher,
-                                Generic::ThreadPool& threads,
-                                Search::UpdateContext& updates,
-                                std::string& gameRootSfen,
-                                std::vector<Move>& movesFromGameRoot) :
-    threadIdx(threadIdx), searcher(searcher), threads(threads), updates(updates),
-    gameRootSfen(gameRootSfen), movesFromGameRoot(movesFromGameRoot) {}
+FukauraOuWorker::FukauraOuWorker(std::size_t threadIdx, FukauraWorkerSharedState sharedState) :
+    threadIdx(threadIdx), searcher(sharedState.searcher), threads(sharedState.threads),
+    updates(sharedState.updates), gameRootSfen(sharedState.gameRootSfen),
+    movesFromGameRoot(sharedState.movesFromGameRoot) {}
 
 void FukauraOuWorker::pre_start_searching() {
 

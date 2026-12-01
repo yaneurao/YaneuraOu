@@ -19,13 +19,20 @@ namespace dlshogi {
 
 class DlshogiSearcher;
 
+// Worker生成時の受け渡し用。構造体自体は一時的に使ってよい。
+// 参照先はWorkerより長く生存させる。
+struct FukauraWorkerSharedState {
+    DlshogiSearcher& searcher;
+    YaneuraOu::Generic::ThreadPool& threads;
+    YaneuraOu::Search::UpdateContext& updates;
+    std::string& gameRootSfen;
+    std::vector<YaneuraOu::Move>& movesFromGameRoot;
+};
+
 // ふかうら王の各探索スレッドが所有するWorker。
 class FukauraOuWorker : public YaneuraOu::Generic::Worker {
    public:
-    // 旧コンストラクタのEngine参照に代えて、Workerが使う共有状態を渡す。
-    FukauraOuWorker(std::size_t threadIdx, DlshogiSearcher& searcher,
-                    YaneuraOu::Generic::ThreadPool& threads, YaneuraOu::Search::UpdateContext& updates,
-                    std::string& gameRootSfen, std::vector<YaneuraOu::Move>& movesFromGameRoot);
+    FukauraOuWorker(std::size_t threadIdx, FukauraWorkerSharedState sharedState);
     bool is_mainthread() const { return threadIdx == 0; }
     YaneuraOu::Position rootPos;
     YaneuraOu::Search::LimitsType limits;

@@ -10,6 +10,7 @@
 #include "../book/apery_book.h"
 #include "../book/book.h"
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
+#include "../engine/dlshogi-engine/FukauraOuWorker.h"
 #include "../engine/dlshogi-engine/UctSearch.h"
 #include "../engine/yaneuraou-engine/yaneuraou-search.h"
 #include "../engine/yaneuraou-engine/yaneuraou-engine.h"
@@ -208,10 +209,15 @@ bool test_fukaura_shared_state() {
     dlshogi::SearchOptions searchOptions;
     dlshogi::DlshogiSearcher searcher(
       dlshogi::DlshogiSharedState{threads, options, updates, root, moves, book, searchOptions});
+    dlshogi::FukauraOuWorker worker(
+      0, dlshogi::FukauraWorkerSharedState{searcher, threads, updates, root, moves});
     return &searcher.threads == &threads && &searcher.options == &options
         && &searcher.updates == &updates && &searcher.gameRootSfen == &root
         && &searcher.movesFromGameRoot == &moves && &searcher.book == &book
-        && &searcher.search_options == &searchOptions;
+        && &searcher.search_options == &searchOptions && &worker.searcher == &searcher
+        && &worker.threads == &threads && &worker.updates == &updates
+        && &worker.gameRootSfen == &root && &worker.movesFromGameRoot == &moves
+        && worker.nodes_searched() == 0;
 }
 
 #if HASH_KEY_BITS == 64
