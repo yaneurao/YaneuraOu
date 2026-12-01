@@ -364,7 +364,7 @@ void ThreadPool::set(const NumaConfig& numaConfig,
 
 // 各Workerのclear()をそのスレッド上で実行し、全Workerの完了を待つ。
 // ThreadPool::set()でプールを生成・再作成したあとにも呼ばれる。
-// isready等に対して呼び出すかはEngine側の初期化経路による。
+// 探索マネージャーの対局開始時の状態も初期化する。
 
 void ThreadPool::clear() {
     if (threads.empty())
@@ -376,7 +376,6 @@ void ThreadPool::clear() {
     for (auto&& th : threads)
         th->wait_for_search_finished();
 
-#if STOCKFISH
     // These two affect the time taken on the first move of a game:
     // この2つは対局の初手に使う時間に影響する。
     main_manager()->bestPreviousAverageScore = VALUE_INFINITE;
@@ -384,11 +383,13 @@ void ThreadPool::clear() {
 
     main_manager()->callsCnt           = 0;
     main_manager()->bestPreviousScore  = VALUE_INFINITE;
+#if STOCKFISH
     main_manager()->originalTimeAdjust = -1;
-    main_manager()->tm.clear();
 #else
-    // やねうら王では、探索管理の初期化をYaneuraOuEngine::clear()で行う。
+    // 将棋では、前回と今回の手番の違いを検出するための局面手数を初期化する。
+    main_manager()->lastGamePly = 0;
 #endif
+    main_manager()->tm.clear();
 }
 
 void ThreadPool::run_on_thread(usize threadId, std::function<void()> f) {

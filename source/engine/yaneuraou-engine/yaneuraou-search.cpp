@@ -349,9 +349,6 @@ void YaneuraOuEngine::isready() {
 	// 置換表のclear
 	tt.clear(threads);
 
-	// StockfishのThreadPool::clear()にあったコード。
-	clear();
-
 	// 定跡の読み込み
     book.read_book();
 
@@ -361,29 +358,6 @@ void YaneuraOuEngine::isready() {
 
     sync_cout << "readyok" << sync_endl;
 }
-
-// StockfishのThreadPool::clear()にあったもの。
-// 📝 isready()から呼び出される。対局開始時に実行される。
-void YaneuraOuEngine::clear()
-{
-    // 🤔 以下の初期化は、StockfishのThreadPool::clear()にあったもの。
-    //     やねうら王では、これはEngine派生classで行う。
-
-    // These two affect the time taken on the first move of a game:
-    // これら2つは、ゲームの最初の手にかかる時間に影響する。
-
-    main_manager()->bestPreviousAverageScore = VALUE_INFINITE;
-    main_manager()->previousTimeReduction    = 0.85;
-
-    main_manager()->callsCnt          = 0;
-    main_manager()->bestPreviousScore = VALUE_INFINITE;
-/* // STOCKFISH
-    main_manager()->originalTimeAdjust = -1;
-*/
-    main_manager()->lastGamePly = 0;
-    main_manager()->tm.clear();
-}
-
 
 // 🌈 "ponderhit"に対する処理。
 void YaneuraOuEngine::set_ponderhit(bool b) {

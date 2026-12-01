@@ -255,18 +255,12 @@ class YaneuraOuEngine: public Engine {
 	// 現在の局面の評価値を出力する。
     virtual Value evaluate() const override;
 
-    // StockfishのThreadPool::clear()にあったもの。
-    void clear();
-
     // 定跡の指し手を選択するモジュール
     Book::BookMoveSelector book;
 
     // 探索manager
     // 📝 やねうら王では、Engine派生classがSearchMangerを持っている。
     Search::SearchManager manager;
-
-    // Stockfishとの互換性のために用意。
-    Search::SearchManager* main_manager() { return &manager; }
 
    private:
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。

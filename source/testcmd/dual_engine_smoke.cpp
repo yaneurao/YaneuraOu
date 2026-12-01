@@ -120,6 +120,22 @@ int main(int argc, char** argv) {
     alphaBeta.isready();
     fukaura.isready();
 
+    // スレッド再生成ではStockfishと同様に探索マネージャーも初期化される。
+    auto* manager = alphaBeta.threads.main_manager();
+    manager->bestPreviousScore = Value(123);
+    manager->bestPreviousAverageScore = Value(456);
+    manager->previousTimeReduction = 0.25;
+    manager->lastGamePly = 42;
+    manager->callsCnt = 7;
+    alphaBeta.resize_threads();
+    if (manager->bestPreviousScore != VALUE_INFINITE
+        || manager->bestPreviousAverageScore != VALUE_INFINITE
+        || manager->previousTimeReduction != 0.85 || manager->lastGamePly != 0
+        || manager->callsCnt != 0) {
+        std::cerr << "thread resize did not reset the search manager\n";
+        return 1;
+    }
+
     if (!test_qsearch_psv(alphaBeta)) {
         std::cerr << "qsearch_psv smoke test failed\n";
         return 1;
