@@ -843,6 +843,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL dfpn escapes append deferred unpromoted bishop",
                     finalEscapes && USIEngine::move(*finalEscapes)
                         == " 7h7g 1a7g+ 6h5i 6h5h 6h7g 1a7g");
+        pos_init("9/9/9/4K4/b8/3B5/k8/P8/9 w - 2");
+        const auto delayNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        const auto delayInput = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+        const auto noDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput) : std::nullopt;
+        const auto withDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98) : std::nullopt;
+        const auto invalidDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, Square(SQ_NB + 1)) : std::nullopt;
+        tester.test("GPS OSL dfpn delayed escape uses last move destination",
+                    noDelay && withDelay && !invalidDelay
+                    && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
+                    && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g");
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

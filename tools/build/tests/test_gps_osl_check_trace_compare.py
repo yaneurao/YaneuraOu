@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).with_name("gps_osl_check_trace_compare.py")
 
 @unittest.skipIf(os.name == "nt", "mock executables use POSIX shebangs")
 class CheckTraceCompareTest(unittest.TestCase):
-    def compare(self, actual, reference, escapes=False):
+    def compare(self, actual, reference, escapes=False, delay=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "trace").write_text("sfen\t7g7f\n", encoding="utf-8")
@@ -25,6 +25,8 @@ class CheckTraceCompareTest(unittest.TestCase):
             command = [sys.executable, str(SCRIPT), str(root / "trace"), *binaries]
             if escapes:
                 command.append("--escapes")
+            if delay:
+                command.append("--delay")
             return subprocess.run(command,
                                   text=True, capture_output=True, timeout=10)
 
@@ -48,6 +50,11 @@ class CheckTraceCompareTest(unittest.TestCase):
         result = self.compare("unsupported|0: a|1", "0: b|0: a|1", escapes=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("gps_only_unsupported=1", result.stdout)
+
+    def test_delay_mode(self):
+        result = self.compare("unsupported|0: a b|1", "unsupported|0: a b|1", delay=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("equal=1 escape_moves=2", result.stdout)
 
     def test_unrestored_trace_fails(self):
         result = self.compare("0:|0:|0", "0:|0:|1")

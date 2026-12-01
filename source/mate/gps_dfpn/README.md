@@ -41,7 +41,7 @@ python3 tools/build/tests/gps_osl_escape_generated_compare.py DROPS.sfen build/g
 
 王手中の人工局面に持ち駒を追加し、合法な駒打ちの合駒がある2988局面を作って比較したところ、安い応手14703手はcshogi版と集合・順序が一致しました。同じ局面の全幅応手36891手、および着手履歴から得た166局面の安い応手703手も一致しました。
 
-`osl_escape_dfpn_order` は、駒番号順の調整と区間ソートを安い応手・全幅応手それぞれに適用し、重複を除いて合成した後、後回しにした不成手を追加します。直前手の升が指定されていない通常の場合で、全幅の合法応手を入力とします。探索には接続していません。
+`osl_escape_dfpn_order` は、駒番号順の調整と区間ソートを安い応手・全幅応手それぞれに適用し、重複を除いて合成した後、後回しにした不成手を追加します。全幅の合法応手を入力とし、直前手の升を指定すると、その升への応手を先に扱う遅延生成も再現します。探索には接続していません。
 
 ```sh
 python3 tools/build/tests/gps_osl_escape_generated_compare.py CHECKED_POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --dfpn
@@ -49,14 +49,21 @@ python3 tools/build/tests/gps_osl_escape_generated_compare.py CHECKED_POSITIONS.
 
 各局面を独立した根とした比較では、人工15987局面の58862手、持ち駒を追加した2988局面の37004手、棋譜由来166局面の708手がcshogi版と集合・順序ともに一致しました。
 
-着手履歴で駒番号を更新し、王手中の各局面の応手順を比較することもできます。直前手の升による応手の遅延生成は指定しません。王手中でない局面は比較対象外です。
+着手履歴で駒番号を更新し、王手中の各局面の応手順を比較することもできます。`--escapes` は直前手の升を指定せず、`--delay` は直前手の移動先を使います。王手中でない局面は比較対象外です。
 
 ```sh
 python3 tools/build/tests/gps_check_trace_corpus.py POSITIONS.sfen > CHECK_TRACES.tsv
 python3 tools/build/tests/gps_osl_check_trace_compare.py CHECK_TRACES.tsv build/gps-corpus-reference build/gps-cshogi-sort --escapes
 ```
 
-100棋譜・9967手の王手中166局面では応手708手が一致しました。人工局面から王手を1手進めた15987手順でも、進めた先の応手58862手が一致しました。王手には駒打ち4233手、駒取り676手、成り4410手が含まれます。両比較とも、片方だけで順序を判定できない局面はありませんでした。直前手の升による遅延生成は未検証です。
+100棋譜・9967手の王手中166局面では応手708手が一致しました。人工局面から王手を1手進めた15987手順でも、進めた先の応手58862手が一致しました。王手には駒打ち4233手、駒取り676手、成り4410手が含まれます。両比較とも、片方だけで順序を判定できない局面はありませんでした。
+
+同じ手順で直前手の升を指定しても、cshogi版と応手の集合・順序はすべて一致しました。人工15987手順のうち5993手順では、升を指定しない場合と応手順が変わりました。受方に持ち駒を追加した15987手順でも85267手が一致し、うち6306手順で応手順が変化しました。駒打ちの合駒を含み、順序が変化した手順は338です。
+
+```sh
+python3 tools/build/tests/gps_check_trace_corpus.py POSITIONS.sfen --defender-hands > CHECK_TRACES_WITH_HANDS.tsv
+python3 tools/build/tests/gps_osl_check_trace_compare.py CHECK_TRACES_WITH_HANDS.tsv build/gps-corpus-reference build/gps-cshogi-sort --delay
+```
 
 同一の指し手列を、cshogiのOSL版（コミット `5e9e03d81fe2717cd8e2e3bfdbc849a75f2e495f`）の区間ソートと比較しました。人工5000局面の王手15987手、cshogiテスト由来942局面の王手7519手、およびその王手後7519局面の応手40666手について、すべて並べ替え結果が一致しました。元のGPS将棋の指し手生成順や局面履歴による駒番号は、この比較の対象ではありません。
 

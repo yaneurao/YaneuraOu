@@ -6,14 +6,15 @@ import subprocess
 import sys
 
 
-def main(path, gps, reference, escapes=False):
+def main(path, gps, reference, escapes=False, delay=False):
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     if not lines or any("\t" not in line for line in lines):
         raise ValueError("expected SFEN and move trace separated by a tab")
     data = "\n".join(lines) + "\n"
     results = []
     for executable in (gps, reference):
-        result = subprocess.run([executable, "escapetrace" if escapes else "checktrace"], input=data, text=True,
+        mode = "escapetrace-delay" if delay else "escapetrace" if escapes else "checktrace"
+        result = subprocess.run([executable, mode], input=data, text=True,
                                 capture_output=True, check=True, timeout=120)
         rows = result.stdout.splitlines()
         if len(rows) != len(lines):
@@ -54,7 +55,7 @@ def main(path, gps, reference, escapes=False):
                 counts["order_conflicts"] += 1
             else:
                 counts["equal"] += 1
-    label = "escape_moves" if escapes else "checking_moves"
+    label = "escape_moves" if escapes or delay else "checking_moves"
     print(f"traces={len(lines)} equal={counts['equal']} {label}={counts['checking_moves']} "
           f"multiple_moves={counts['multiple_moves']} unsupported_traces={counts['unsupported_traces']} "
           f"unsupported_positions={counts['unsupported_positions']} gps_only_unsupported={counts['gps_only_unsupported']} "
@@ -65,6 +66,6 @@ def main(path, gps, reference, escapes=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--escapes"):
-        raise SystemExit("usage: python gps_osl_check_trace_compare.py TRACES.tsv GPS_REFERENCE CSHOGI_REFERENCE [--escapes]")
-    main(*sys.argv[1:4], escapes=len(sys.argv) == 5)
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in ("--escapes", "--delay")):
+        raise SystemExit("usage: python gps_osl_check_trace_compare.py TRACES.tsv GPS_REFERENCE CSHOGI_REFERENCE [--escapes|--delay]")
+    main(*sys.argv[1:4], escapes=sys.argv[4:] == ["--escapes"], delay=sys.argv[4:] == ["--delay"])
