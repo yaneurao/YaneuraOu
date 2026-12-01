@@ -642,7 +642,7 @@ class Worker {
     // Reset histories, usually before a new game.
     // 通常、新しい対局の前に履歴をリセットする。
 
-	// 📌 やねうら王では、このworkerの初期化は(派生classで)ここに書く。
+	// 📌 やねうら王では、このWorkerの初期化は通常探索側のWorkerに書く。
 	// スレッドプールの生成・再作成後などに、ThreadPool::clear()から各Workerのスレッド上で呼ぶ。
 	// isready等からの呼び出しはEngine側の初期化経路による。reductionsの初期化とは別の処理。
     void clear();
@@ -652,7 +652,7 @@ class Worker {
     // プログラムが UCI の 'go' コマンドを受け取ったときに呼び出される。
     // ルート局面から探索を行い、"bestmove" を出力する。
 
-	// 📌 やねうら王では、探索の処理を派生classで実装する。
+	// 📌 やねうら王では、探索の処理を通常探索側のWorkerで実装する。
 	// 📝 このメソッドはmain threadから呼び出される。
 	//    そのあと、sub threadの探索を開始するには、このメソッドのなかから
 	//    threads.start_searching()を呼び出す。
@@ -670,7 +670,7 @@ class Worker {
 	// 評価関数パラメーターが各Numaにコピーされるようにする。
     void ensure_network_replicated();
 
-	// 📝 やねうら王では、以下は、派生class(Worker)側で実装する。
+	// 📝 やねうら王では、以下は通常探索側のWorkerで実装する。
     // Public because they need to be updatable by the stats
     // 統計更新処理から更新できるように、publicにする。
     ButterflyHistory mainHistory;
@@ -685,8 +685,8 @@ class Worker {
 
    private:
 
-	// 📝 やねうら王では、派生class(Worker)側で実装する。
-	// ⚠ do_move～undo_null_moveは、派生class側でのみ定義する。
+	// 📝 やねうら王では、通常探索側のWorkerで実装する。
+	// ⚠ do_move～undo_null_moveは、通常探索側のWorkerで定義する。
 	//     これを仮想関数にしてしまうと、呼び出しのoverheadが気になる。
 
     bool iterative_deepening();
@@ -731,7 +731,7 @@ class Worker {
     usize              pvIdx, pvLast;
     RelaxedAtomic<u64> nodes, tbHits, bestMoveChanges;
 
-	// 📝 派生class側で。
+	// 📝 やねうら王では通常探索側のWorkerで保持する。
     int selDepth, nmpMinPly;
 
 	// 🤔 外部からrootMovesにアクセスしたいことがあるので、やねうら王では
@@ -774,7 +774,7 @@ class Worker {
 	// 置換表
     TranspositionTable& tt;
 
-    // network参照・accumulatorStack・refreshTableは派生クラスWorkerが保持する。
+    // network参照・accumulatorStack・refreshTableは通常探索側のWorkerが保持する。
     // 評価関数ごとの実装はnnue/network.h・nnue/nnue_accumulator.hで選択する。
 	const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
 

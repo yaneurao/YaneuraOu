@@ -315,12 +315,6 @@ public:
     std::atomic_bool stop;
 #endif
 
-#if !STOCKFISH
-    // Threadの所有権はThreadPoolが管理し、外部にはThreadへの参照だけを返す。
-    Thread&       at(usize index) { return *threads.at(index); }
-    const Thread& at(usize index) const { return *threads.at(index); }
-#endif
-
     // 読み取り専用の走査にはcbegin()/cend()を使う。
     auto cbegin() const noexcept { return threads.cbegin(); }
     auto begin() noexcept { return threads.begin(); }

@@ -5,6 +5,7 @@
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
 #include "../engine/dlshogi-engine/UctSearch.h"
 #include "../engine/yaneuraou-engine/yaneuraou-search.h"
+#include "../extra/sfen_packer.h"
 #include "../misc.h"
 #include "../position.h"
 #include "../thread.h"
@@ -14,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -25,6 +27,50 @@ namespace {
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
     std::istringstream args("name " + name + " value " + value);
     engine.get_options().setoption(args);
+}
+
+bool test_qsearch_psv(Search::YaneuraOuEngine& engine) {
+    const auto prefix = std::filesystem::temp_directory_path()
+                      / ("yane-qsearch-smoke-" + std::to_string(
+                           std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto input = prefix.string() + ".input.psv";
+    const auto output = prefix.string() + ".output.psv";
+    struct Cleanup {
+        std::string input, output;
+        ~Cleanup() {
+            std::error_code error;
+            std::filesystem::remove(input, error);
+            std::filesystem::remove(output, error);
+        }
+    } cleanup{input, output};
+
+    Position pos;
+    pos.set_hirate();
+    PsvRecord record{};
+    pos.sfen_pack(record.sfen);
+    record.gamePly = pos.game_ply();
+    {
+        std::ofstream file(input, std::ios::binary);
+        for (int i = 0; i < 8; ++i)
+            file.write(reinterpret_cast<const char*>(&record), sizeof(record));
+        if (!file)
+            return false;
+    }
+
+    std::string message;
+    if (!engine.qsearch_psv(input, output, 2, message)
+        || message.find("records=8 ") == std::string::npos
+        || message.find("workers=2") == std::string::npos) {
+        std::cerr << "qsearch_psv failed: " << message << '\n';
+        return false;
+    }
+    std::ifstream file(output, std::ios::binary);
+    for (int i = 0; i < 8; ++i) {
+        if (!file.read(reinterpret_cast<char*>(&record), sizeof(record))
+            || pos.set_from_packed_sfen(record.sfen, false, record.gamePly))
+            return false;
+    }
+    return file.peek() == std::ifstream::traits_type::eof();
 }
 }
 
@@ -70,6 +116,11 @@ int main(int argc, char** argv) {
     fukaura.set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
     alphaBeta.isready();
     fukaura.isready();
+
+    if (!test_qsearch_psv(alphaBeta)) {
+        std::cerr << "qsearch_psv smoke test failed\n";
+        return 1;
+    }
 
     if (alphaBeta.thread_allocation_information_as_string().find("Using 2 threads") != 0) {
         std::cerr << "standard engine reported the wrong thread count\n";

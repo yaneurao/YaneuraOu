@@ -616,8 +616,7 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
         for (size_t threadId = 0; threadId < workerCount; ++threadId)
         {
             threads.run_on_thread(threadId, [&, threadId]() {
-                auto* worker =
-                  static_cast<Worker*>(threads.at(threadId).worker.get());
+                auto* worker = threads.begin()[threadId]->worker.get();
 
                 while (true)
                 {
@@ -979,7 +978,7 @@ void Search::Worker::pre_start_searching() {
     }
 
     // 📝 StockfishではThreadPool::start_thinking()で行っているが、
-    //     やねうら王では、派生classのpre_start_searching()で行う。
+    //     やねうら王では、Worker::pre_start_searching()で行う。
     nmpMinPly       = 0;
     seekMate        = false;
     bestMoveChanges = 0;
