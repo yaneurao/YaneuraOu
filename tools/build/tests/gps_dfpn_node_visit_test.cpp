@@ -63,6 +63,30 @@ int main() {
     table.clear();
     assert(table.twin_count() == 0);
 
+    // 同じ盤面と手駒に保存された循環は、その手順に限って再利用する。
+    // 別の手順で再訪する場合は新たな探索を許す。
+    {
+        PathTable paths(BLACK);
+        PathEncoding first(BLACK), second(BLACK);
+        first.push(make_move(SQ_77, SQ_76, BLACK, PAWN));
+        second.push(make_move(SQ_27, SQ_26, BLACK, PAWN));
+        Record candidate(gold, HAND_ZERO);
+        {
+            NodeVisit visit(paths, board, gold, 1);
+            assert(visit.status() == NodeVisitStatus::Ready);
+            assert(visit.remember_loop(first, candidate));
+        }
+        const auto* saved = paths.probe(board, gold);
+        assert(saved && saved->is_loop(first, false) && !saved->is_loop(second, false));
+        assert(!saved->is_loop(first, true)); // 局面の確定結果を優先。
+        {
+            NodeVisit visit(paths, board, gold, 1);
+            assert(visit.status() == NodeVisitStatus::Ready);
+            assert(visit.path_record().is_loop(second, false)); // 訪問中の再訪は手順を問わない。
+        }
+        assert(!saved->is_loop(second, false));
+    }
+
     BoundedArena noRecordMemory(1);
     PathTable noRecords(BLACK, nullptr, &noRecordMemory);
     {
