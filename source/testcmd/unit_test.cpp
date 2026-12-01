@@ -144,6 +144,11 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		tt.clear(pool);
 		unittest.test("entry cleared", !std::get<0>(tt.probe(key, pos)));
 		unittest.test("generation cleared", tt.generation() == 0);
+		writer.write(key, Value(100), false, BOUND_LOWER, 8,
+		             make_move(SQ_77, SQ_76, BLACK, PAWN), Value(20), 0);
+		pool.resize(0);
+		tt.clear(pool);
+		unittest.test("entry cleared without workers", !std::get<0>(tt.probe(key, pos)));
 	}
 	{
 		TranspositionTable tt;

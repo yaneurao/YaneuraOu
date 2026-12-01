@@ -65,6 +65,18 @@ namespace Tools {
 		// Options["Threads"]が使用できるスレッド数とは限らない(ふかうら王など)
 		const size_t threadCount = threads.num_threads();
 
+		// スレッドがまだない場合も呼び出し元で確実にクリアする。
+		if (threadCount == 0)
+		{
+			if (name_ != nullptr)
+				sync_cout << "info string " + std::string(name_) + " : Start clearing on the calling thread , size =  " << size / (1024 * 1024) << "[MB]" << sync_endl;
+			if (size != 0)
+				std::memset(table, 0, size);
+			if (name_ != nullptr)
+				sync_cout << "info string " + std::string(name_) + " : Finish clearing." << sync_endl;
+			return;
+		}
+
 		if (name_ != nullptr)
 			sync_cout << "info string " + std::string(name_) + " : Start clearing with " << threadCount << " threads , size =  " << size / (1024 * 1024) << "[MB]" << sync_endl;
 

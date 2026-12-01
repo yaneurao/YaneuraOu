@@ -81,5 +81,9 @@ int main() {
     }
     pool.resize(0);
     if (pool.num_threads() != 0 || destroyed != 2 || !pool.is_idle()) return 7;
+    std::fill(bytes.begin(), bytes.end(), 0xA5);
+    YaneuraOu::Tools::memclear(pool, nullptr, bytes.data() + 1, bytes.size() - 2);
+    if (bytes.front() != 0xA5 || bytes.back() != 0xA5 ||
+        !std::all_of(bytes.begin() + 1, bytes.end() - 1, [](unsigned char v) { return v == 0; })) return 10;
     std::cout << "generic thread pool passed\n";
 }
