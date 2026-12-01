@@ -224,6 +224,15 @@ void YaneuraOuEngine::resize_threads() {
     // 共有表の再構築より前にメインWorkerを待つ。
     wait_for_search_finished();
 
+#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
+    // Worker::clear()はネットワークを参照するため、未読み込みの間は生成を保留する。
+    if (!network.get_if_initialized())
+    {
+        sync_cout << "info string resize_threads requires isready" << sync_endl;
+        return;
+    }
+#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
+
     hashNeedsReallocation |= threads.size() != usize(options["Threads"]);
 
     // Reductions lookup table indexed by depth or move number.

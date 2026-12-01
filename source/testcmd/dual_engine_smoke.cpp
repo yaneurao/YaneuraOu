@@ -217,6 +217,10 @@ bool test_standard_tt_reset(const char* evalDir) {
     set_option(engine, "BookFile", "no_book");
     set_option(engine, "Threads", "1");
     set_option(engine, "USI_Hash", "1");
+    // 評価関数読み込み前はWorkerを生成せず、isreadyまで保留する。
+    engine.resize_threads();
+    if (engine.get_network() != nullptr || engine.get_threads()->num_threads() != 0)
+        return false;
     // スレッド生成前に直接確保した場合も、呼び出し側で初期化する。
     engine.set_tt_size(1);
     if (engine.get_hashfull() != 0)
