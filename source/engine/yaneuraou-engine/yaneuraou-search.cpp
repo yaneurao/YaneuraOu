@@ -61,6 +61,82 @@ namespace YaneuraOu {
 using namespace Search;
 using namespace Eval;  // Eval::PieceValue
 
+SearchOptions::SearchOptions() {
+    max_moves_to_draw        = 100000;
+    pv_interval              = 300;
+    consideration_mode       = false;
+    output_fail_lh_pv        = true;
+    generate_all_legal_moves = false;
+    enteringKingRule         = EKR_27_POINT;
+    lastPvInfoTime           = 0;
+    computed_pv_interval     = 0;
+}
+
+// この構造体メンバーに対応するエンジンオプションを生やす
+void SearchOptions::add_options(OptionsMap& options) {
+    // 引き分けまでの最大手数。256手ルールのときに256を設定すると良い。0なら無制限。
+    /*
+		📓 0が設定されていたら、引き分けなしだから100000が代入されることになっている。
+		    (残り手数を計算する時に桁あふれすると良くないのでint_maxにはしていない)
+
+			初手(76歩とか)が1手目である。
+			1手目を指す前の局面はPosition::game_ply() == 1である。
+
+			そして256手指された時点(257手目の局面で指す権利があること。
+			サーバーから257手目の局面はやってこないものとする)で引き分けだとしたら
+			257手目(を指す前の局面)は、game_ply() == 257である。
+			これが、引き分け扱いということになる。
+
+			pos.game_ply() > max_moves_to_draw
+		　	で(かつ、詰みでなければ)引き分けということになる。
+
+			この引き分けの扱いについては、以下の記事が詳しい。
+			多くの将棋ソフトで256手ルールの実装がバグっている件
+			https://yaneuraou.yaneu.com/2021/01/13/incorrectly-implemented-the-256-moves-rule/
+
+	*/
+    options.add("MaxMovesToDraw", Option(0, 0, 100000, [&](const Option& o) {
+                    // これ0の時、何らか設定しておかないと探索部でこの手数を超えた時に
+                    // 引き分け扱いにしてしまうので、無限大みたいな定数の設定が必要。
+                    max_moves_to_draw = int(o);
+                    if (max_moves_to_draw == 0)
+                        max_moves_to_draw = 100000;
+                    return std::nullopt;
+                }));
+
+    //  PVの出力の抑制のために前回出力時間からの間隔を指定できる。
+    options.add("PvInterval", Option(300, 0, 100000000, [&](const Option& o) {
+                    pv_interval = s64(o);
+                    return std::nullopt;
+                }));
+
+    // 検討モード用のPVを出力するモード
+    options.add("ConsiderationMode", Option(false, [&](const Option& o) {
+                    consideration_mode = o;
+                    return std::nullopt;
+                }));
+
+    // fail low/highのときにPVを出力するかどうか。
+    options.add("OutputFailLHPV", Option(true, [&](const Option& o) {
+                    output_fail_lh_pv = o;
+                    return std::nullopt;
+                }));
+
+    // すべての合法手を生成するのか
+    options.add("GenerateAllLegalMoves", Option(false, [&](const Option& o) {
+                    generate_all_legal_moves = o;
+                    return std::nullopt;
+                }));
+
+    // 入玉ルール
+    options.add("EnteringKingRule",
+                Option(EKR_STRINGS, EKR_STRINGS[EKR_27_POINT], [&](const Option& o) {
+                    enteringKingRule = to_entering_king_rule(o);
+                    return std::nullopt;
+                }));
+}
+
+
 // -------------------
 // 🌈 やねうら王独自追加
 // -------------------
