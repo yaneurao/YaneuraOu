@@ -142,17 +142,35 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
 
 bool has_split_binding(const Search::YaneuraOuEngine& engine) {
     const auto counts = engine.get_bound_thread_count_by_numa_node();
-    return counts.size() == 2 && counts[0].first == 1 && counts[1].first == 1;
+    if (counts.size() == 2 && counts[0].first == 1 && counts[1].first == 1)
+        return true;
+    std::cerr << "unexpected NUMA thread binding:";
+    for (const auto& count : counts)
+        std::cerr << ' ' << count.first << '/' << count.second;
+    std::cerr << '\n';
+    return false;
 }
 
 bool split_network_matches(const Search::YaneuraOuEngine& engine, usize expectedHash) {
     const auto statuses = engine.network.get_status_and_errors();
-    if (statuses.size() != 2)
+    if (statuses.size() != 2) {
+        std::cerr << "expected two network replicas, got " << statuses.size() << '\n';
         return false;
+    }
     for (NumaIndex index = 0; index < statuses.size(); ++index) {
-        if (statuses[index].first == SystemWideSharedConstantAllocationStatus::NoAllocation
-            || engine.network[NumaReplicatedAccessToken(index)].get_content_hash() != expectedHash)
+        if (statuses[index].first == SystemWideSharedConstantAllocationStatus::NoAllocation) {
+            std::cerr << "network replica " << index << " was not initialized";
+            if (statuses[index].second)
+                std::cerr << ": " << *statuses[index].second;
+            std::cerr << '\n';
             return false;
+        }
+        const auto actualHash = engine.network[NumaReplicatedAccessToken(index)].get_content_hash();
+        if (actualHash != expectedHash) {
+            std::cerr << "network replica " << index << " has hash " << actualHash
+                      << ", expected " << expectedHash << '\n';
+            return false;
+        }
     }
     return true;
 }
