@@ -2,12 +2,12 @@
 #if defined(YANEURAOU_ENGINE_DEEP)
 
 #include "PrintInfo.h"
-#include "FukauraOuEngine.h"
 #include "Node.h"
+#include "SearchOptions.h"
 #include "UctSearch.h"
+#include "dlshogi_searcher.h"
 
-#include "../../usi.h"
-#include "../../engine.h"
+#include "../../misc.h"
 
 #include <iomanip>		// std::setw()
 #include <sstream>		// std::stringstream

@@ -7,7 +7,6 @@
 #include "../../search.h"
 #include "../../timeman.h"
 #include "Node.h"
-#include "UctSearch.h"
 
 namespace dlshogi
 {
