@@ -31,8 +31,8 @@ namespace Book
 	// https://github.com/yaneurao/YaneuraOu/wiki/USI%E6%8B%A1%E5%BC%B5%E3%82%B3%E3%83%9E%E3%83%B3%E3%83%89
     void makebook(IEngine& engine, istringstream& is)
 	{
-        // このタイミングでisready()で初期化しておく。
-        // (そうしないとPosition classやevalが使えなくて困る)
+        // USIのisreadyと同じ順序で設定と評価関数を初期化する。
+        engine.read_option_files();
         engine.isready();
 		Tools::ProgressBar::enable(true);
 
