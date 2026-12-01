@@ -797,6 +797,11 @@ void USIEngine::bench(std::istream& args) {
     const auto& options       = engine.get_options();
 #endif
 
+#if !STOCKFISH
+    // 前の探索を待って初期化してから、一時的な通知先へ切り替える。
+    isready();
+#endif
+
     engine.set_on_update_full([&](const auto& i) {
         nodesSearched = i.nodes;
 #if STOCKFISH
@@ -805,11 +810,6 @@ void USIEngine::bench(std::istream& args) {
         on_update_full(i);
 #endif
     });
-
-#if !STOCKFISH
-    // USIEngine::isready()を呼び出してやらかないと"engine_options.txt"などの読み込みが行われない。
-    isready();
-#endif
 
 #if STOCKFISH
     std::vector<std::string> list = Benchmark::setup_bench(engine.fen(), args);
@@ -903,16 +903,16 @@ void USIEngine::benchmark(std::istream& args) {
     std::string token;
     u64         cnt = 1;
 
+#if !STOCKFISH
+    // 前の探索の通知を維持したまま終了を待ち、設定ファイルも読み込む。
+    isready();
+#endif
+
     engine.set_on_update_full([](const auto&) {});
     engine.set_on_iter([](const auto&) {});
     engine.set_on_update_no_moves([](const auto&) {});
     engine.set_on_bestmove([](const auto&, const auto&) {});
     engine.set_on_verify_network([](const auto&) {});
-
-#if !STOCKFISH
-    // USIEngine::isready()を呼び出してやらかないと"engine_options.txt"などの読み込みが行われない。
-    isready();
-#endif
 
     Benchmark::BenchmarkSetup setup = Benchmark::setup_benchmark(args);
 
