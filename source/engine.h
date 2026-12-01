@@ -440,9 +440,7 @@ class Engine: public IEngine {
 	// "USI_Ponder", "StochasticPonder", "NumaPolicy","DebugLogFile","DepthLimit", "NodesLimit", "DebugLogFile"
 	void add_base_options();
 
-#if STOCKFISH    
    protected:
-#endif   
     // 📌 エンジンを実装するために必要な最低限のコンポーネント
 
     // 設定変更ではリソースを作り直さず、派生エンジンのisready()でまとめて反映する。

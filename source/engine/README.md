@@ -2,6 +2,8 @@
 
 `IEngine` は USI 側から使うインターフェース、`Engine` は局面・オプションなどの共通実装です。通常探索は `YaneuraOuEngine`、ふかうら王は `dlshogi::FukauraOuEngine` が実装します。従来の `Search::YaneuraOuEngine` も同じ型の別名として使えます。各エンジンが自分の探索に必要な状態とスレッドプールを所有します。
 
+共通 `Engine` の局面・オプション・局面履歴などの状態は派生クラス向けの `protected` です。外部からは `get_position()`、`get_options()`、`position_history_as_usi()` などの公開メソッドを使ってください。独自の派生エンジンは従来どおり内部状態を参照できます。
+
 通常探索の `ThreadPool` と `Search::Worker` は `thread.h` と `search.h` にあり、Stockfish の通常探索に対応します。ふかうら王、詰将棋エンジン、ユーザーエンジンは `extra/generic_thread.h` の `Generic::ThreadPool` と `extra/generic_worker.h` の `Generic::Worker` を使います。両プールは別の型です。
 
 汎用プールの NUMA 配置補助関数を使うコードは `extra/generic_numa.h` を直接 include してください。ふかうら王の公開ヘッダーは、この補助関数を間接的には読み込みません。

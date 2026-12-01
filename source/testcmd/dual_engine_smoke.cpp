@@ -462,8 +462,8 @@ int main(int argc, char** argv) {
     alphaBeta.isready();
     fukaura.isready();
 
-    if (alphaBeta.sfen() != StartSFEN || alphaBeta.game_root_sfen != StartSFEN
-        || !alphaBeta.moves_from_game_root.empty()) {
+    if (alphaBeta.sfen() != StartSFEN
+        || alphaBeta.position_history_as_usi() != "position sfen " + std::string(StartSFEN)) {
         std::cerr << "standard engine retained old history after initialization\n";
         return 1;
     }
@@ -596,8 +596,7 @@ int main(int argc, char** argv) {
 
     if (fukaura.set_position(StartSFEN, {"2g2f"})
         || !fukaura.set_position(StartSFEN, {"7g7f", "invalid"})
-        || fukaura.game_root_sfen != StartSFEN || fukaura.moves_from_game_root.size() != 1
-        || fukaura.moves_from_game_root.front().to_u16() != USIEngine::to_move16("7g7f").to_u16()
+        || fukaura.position_history_as_usi() != "position sfen " + std::string(StartSFEN) + " moves 7g7f"
         || fukaura.get_position().side_to_move() != WHITE) {
         std::cerr << "FukauraOu position and history disagree after an invalid move\n";
         return 1;
@@ -605,14 +604,14 @@ int main(int argc, char** argv) {
 
     const std::string checkedSfen = "4k4/9/9/9/9/9/4R4/9/4K4 w - 1";
     if (!fukaura.set_position(checkedSfen, {"pass"})
-        || fukaura.game_root_sfen != checkedSfen || !fukaura.moves_from_game_root.empty()
+        || fukaura.position_history_as_usi() != "position sfen " + checkedSfen
         || fukaura.get_position().side_to_move() != WHITE) {
         std::cerr << "FukauraOu position and history disagree after a rejected null move\n";
         return 1;
     }
 
     if (fukaura.set_position(StartSFEN, {"7g7f"}) || fukaura.flip()
-        || fukaura.game_root_sfen != fukaura.sfen() || !fukaura.moves_from_game_root.empty()) {
+        || fukaura.position_history_as_usi() != "position sfen " + fukaura.sfen()) {
         std::cerr << "FukauraOu retained the old position history after flip\n";
         return 1;
     }
