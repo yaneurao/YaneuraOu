@@ -56,4 +56,27 @@ int main() {
 #endif
     table.clear();
     assert(table.size() == 0 && table.probe(board1, one, one).node_count == 0);
+
+    BoundedArena tooSmall(1);
+    RecordTable exhausted(BLACK, &tooSmall);
+    assert(!exhausted.store(board1, proof));
+    assert(exhausted.size() == 0 && !exhausted.contains(board1, one));
+    BoundedArena recordArena(1024);
+    RecordTable bounded(BLACK, &recordArena);
+    Record pending(one, one);
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < 100; ++i)
+    {
+        if (!bounded.store(HASH_KEY(100 + i), pending))
+            break;
+        ++count;
+    }
+    assert(count > 0 && count < 100 && bounded.size() == count);
+    pending.node_count = 2;
+    assert(bounded.store(HASH_KEY(100), pending) && bounded.size() == count);
+    assert(bounded.estimate_node_count(HASH_KEY(100), one) == 2);
+    assert(bounded.collect(10) == count && bounded.size() == 0);
+    assert(bounded.store(board1, pending));
+    bounded.clear();
+    assert(bounded.size() == 0);
 }

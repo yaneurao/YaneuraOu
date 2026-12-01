@@ -16,7 +16,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
    public:
-    explicit RecordTable(Color attack) : attack_(attack) {
+    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr) : attack_(attack), record_arena_(record_arena) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -26,8 +26,10 @@ class RecordTable {
             return false;
         auto& list = table_[board];
         const auto before = list.size();
-        const bool stored = list.store(record);
+        const bool stored = list.store(record, record_arena_);
         size_ += list.size() - before;
+        if (!stored && !list.size())
+            table_.erase(board);
         return stored;
     }
 
@@ -75,6 +77,7 @@ class RecordTable {
 
    private:
     Color attack_;
+    BoundedArena* record_arena_;
     std::unordered_map<HASH_KEY, RecordList> table_;
     std::size_t size_ = 0;
 };

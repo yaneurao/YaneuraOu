@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <forward_list>
+#include <cstdlib>
+#include <new>
+#include <utility>
 #include <limits>
 
+#include "bounded_arena.h"
 #include "record.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -18,20 +21,37 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 異なる初期局面で駒の総数が変わるときは、所有者が表をクリアする。
 // 並列利用時の同期は所有者が行う。
 class RecordList {
+    struct Node {
+        Node(const Record& value, Node* following) : record(value), next(following) {}
+        Record record;
+        Node* next;
+    };
    public:
-    // 同じ盤面と駒総数なら、先手の手駒が一致すると後手の手駒も一致する。
-    // 循環は手順依存なので、この局面表には保存しない。
-    bool store(const Record& value) {
+    RecordList() = default;
+    ~RecordList() { clear(); }
+    RecordList(const RecordList&) = delete;
+    RecordList& operator=(const RecordList&) = delete;
+    RecordList(RecordList&& other) noexcept : records_(std::exchange(other.records_, nullptr)),
+                                               size_(std::exchange(other.size_, 0)), arena_(other.arena_) {}
+    RecordList& operator=(RecordList&&) = delete;
+
+    // 循環は手順依存なので保存しない。同じ手駒の記録は追加領域なしで更新する。
+    bool store(const Record& value, BoundedArena* arena = nullptr) {
         if (value.proof_disproof.is_loop_detection())
             return false;
-        for (auto& record : records)
-            if (record.stands[BLACK] == value.stands[BLACK])
+        assert(!records_ || arena_ == arena);
+        for (Node* entry = records_; entry; entry = entry->next)
+            if (entry->record.stands[BLACK] == value.stands[BLACK])
             {
-                assert(record.stands[WHITE] == value.stands[WHITE]);
-                record = value;
+                assert(entry->record.stands[WHITE] == value.stands[WHITE]);
+                entry->record = value;
                 return true;
             }
-        records.push_front(value);
+        void* memory = arena ? arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
+        if (!memory)
+            return false;
+        arena_ = arena;
+        records_ = ::new (memory) Node(value, records_);
         ++size_;
         return true;
     }
@@ -39,14 +59,15 @@ class RecordList {
     Record probe(Color attack, Hand black, Hand white) const {
         assert(attack == BLACK || attack == WHITE);
         Record result(black, white);
-        if (records.empty())
+        if (!records_)
             return result;
         const Hand attack_stand = attack == BLACK ? black : white;
         const Hand defense_stand = attack == BLACK ? white : black;
         std::uint32_t proof_hint = 1, disproof_hint = 1;
 
-        for (const auto& record : records)
+        for (const Node* entry = records_; entry; entry = entry->next)
         {
+            const Record& record = entry->record;
             if (record.stands[BLACK] == black)
             {
                 assert(record.stands[WHITE] == white);
@@ -94,8 +115,9 @@ class RecordList {
         assert(attack == BLACK || attack == WHITE);
         Record result(black, white);
         const Hand attack_stand = attack == BLACK ? black : white;
-        for (const auto& record : records)
+        for (const Node* entry = records_; entry; entry = entry->next)
         {
+            const Record& record = entry->record;
             if (!record.proof_disproof.is_checkmate_success()
                 || record.pieces_type != RecordBase::PiecesType::Proof
                 || !hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
@@ -113,15 +135,18 @@ class RecordList {
 
     // 優越関係の判定を含めず、同じ先手の手駒の記録があるか確認する。
     bool contains(Hand black) const {
-        return std::any_of(records.begin(), records.end(),
-                           [black](const Record& record) { return record.stands[BLACK] == black; });
+        for (const Node* entry = records_; entry; entry = entry->next)
+            if (entry->record.stands[BLACK] == black)
+                return true;
+        return false;
     }
 
     // OSLのestimateNodeCount: 指定手駒の件数、または同一盤面内の最大値。
     std::size_t estimate_node_count(Hand black, bool dominance_max) const {
         std::size_t exact = 0, maximum = 0;
-        for (const auto& record : records)
+        for (const Node* entry = records_; entry; entry = entry->next)
         {
+            const Record& record = entry->record;
             maximum = std::max(maximum, std::size_t(record.node_count));
             if (record.stands[BLACK] == black)
                 exact = record.node_count;
@@ -132,25 +157,44 @@ class RecordList {
     // 確定済み、または他スレッドが探索中の記録は残す。
     std::size_t collect(std::size_t threshold) {
         const auto before = size_;
-        auto prev = records.before_begin();
-        for (auto it = records.begin(); it != records.end();)
-            if (!it->proof_disproof.is_final() && it->working_threads == 0
-                && it->node_count < threshold)
+        Node** link = &records_;
+        while (*link)
+        {
+            Node* node = *link;
+            const auto& record = node->record;
+            if (!record.proof_disproof.is_final() && record.working_threads == 0
+                && record.node_count < threshold)
             {
-                it = records.erase_after(prev);
+                *link = node->next;
+                destroy(node);
                 --size_;
             }
             else
-            {
-                prev = it;
-                ++it;
-            }
+                link = &node->next;
+        }
         return before - size_;
     }
 
    private:
-    std::forward_list<Record> records;
+    void destroy(Node* node) {
+        node->~Node();
+        if (arena_)
+            arena_->release(node);
+        else
+            std::free(node);
+    }
+    void clear() {
+        while (records_)
+        {
+            Node* node = records_;
+            records_ = node->next;
+            destroy(node);
+        }
+        size_ = 0;
+    }
+    Node* records_ = nullptr;
     std::size_t size_ = 0;
+    BoundedArena* arena_ = nullptr;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

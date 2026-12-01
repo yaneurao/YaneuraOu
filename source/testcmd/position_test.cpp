@@ -1915,6 +1915,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                        {0, 0, 0, 0, 0, 1});
         const auto enoughPathBytes = experimental.search(pos, 5000, 50, 0, nullptr, {}, {},
                                                          {0, 0, 0, 0, 65536, 1048576});
+        const auto noPositionBytes = experimental.search(pos, 5000, 50, 0, nullptr, {}, {},
+                                                           {0, 0, 0, 0, 0, 0, 1});
+        const auto enoughPositionBytes = experimental.search(pos, 5000, 50, 0, nullptr, {}, {},
+                                                               {0, 0, 0, 0, 65536, 1048576, 1048576});
         const auto collectedTwins = experimental.search(pos, 5000, 50, 0, nullptr,
                                                          {8, 8}, {8, 8, 10}, {128, 128, 1});
         tester.test("GPS solver stops safely at a real loop-path limit",
@@ -1931,6 +1935,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && make_engine_result(pos, noPathBytes).status == EngineResultStatus::Unknown
                     && enoughPathBytes.status == unlimitedTwins.status && enoughPathBytes.nodes == unlimitedTwins.nodes
                     && enoughPathBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
+                    && noPositionBytes.status == ExperimentalStatus::TableLimit
+                    && make_engine_result(pos, noPositionBytes).status == EngineResultStatus::Unknown
+                    && enoughPositionBytes.status == unlimitedTwins.status
+                    && enoughPositionBytes.nodes == unlimitedTwins.nodes
+                    && enoughPositionBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
                     && limitedTwins.nodes > 0 && limitedTwins.nodes < unlimitedTwins.nodes
                     && collectedTwins.status == ExperimentalStatus::TableLimit
                     && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128

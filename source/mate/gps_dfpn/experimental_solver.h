@@ -46,6 +46,7 @@ struct TableLimits {
     std::size_t path_twins = 0; // 手順表全体の循環手順数。
     std::size_t path_twin_bytes = 0; // 循環手順用領域。0は通常の確保。
     std::size_t path_record_bytes = 0; // 手順記録用領域。0は通常の確保。
+    std::size_t position_record_bytes = 0; // 局面記録用領域。0は通常の確保。
 };
 
 struct ShortSearchConfig {
@@ -125,7 +126,8 @@ class ExperimentalSolver {
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
             return {ExperimentalStatus::DepthLimit, initial, 0};
 #endif
-        RecordTable records(pos.side_to_move());
+        BoundedArena position_arena(table_limits_.position_record_bytes);
+        RecordTable records(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
         BoundedArena twin_arena(table_limits_.path_twin_bytes);
         BoundedArena path_arena(table_limits_.path_record_bytes);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
@@ -255,15 +257,29 @@ class ExperimentalSolver {
         return !needs_space();
     }
 
-    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
-                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
+    bool store_record(const Position& pos, RecordTable& records, const Record& record) {
+        // 手順依存の循環は局面表に保存しない。
+        if (record.proof_disproof.is_loop_detection())
+            return true;
         if (!can_store_record(pos, records, record))
             return false;
+        bool stored = records.store(pos.board_key(), record);
+        if (!stored)
+        {
+            maybe_collect_records(records, true);
+            stored = records.store(pos.board_key(), record);
+        }
+        note_position_records(records);
+        return stored;
+    }
+
+    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
+                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
-        records.store(pos.board_key(), record);
-        note_position_records(records);
+        if (!store_record(pos, records, record))
+            return false;
         // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
                                ? 0 : record.node_count);
@@ -301,9 +317,7 @@ class ExperimentalSolver {
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
-                const bool stored = can_store_record(pos, records, proof.record)
-                                 && records.store(pos.board_key(), proof.record);
-                note_position_records(records);
+                const bool stored = store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -373,9 +387,7 @@ class ExperimentalSolver {
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
-                const bool stored = can_store_record(pos, records, proof.record)
-                                 && records.store(pos.board_key(), proof.record);
-                note_position_records(records);
+                const bool stored = store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -638,14 +650,9 @@ class ExperimentalSolver {
                       std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
                     if (short_search_.cache_defense_children)
                     {
-                        stored = can_store_record(pos, records, short_result.record);
+                        stored = store_record(pos, records, short_result.record);
                         if (stored)
-                        {
-                            stored = records.store(pos.board_key(), short_result.record);
-                            note_position_records(records);
-                            if (stored)
-                                ++defense_children_cached_;
-                        }
+                            ++defense_children_cached_;
                     }
                 }
                 pos.undo_move(child.move);
