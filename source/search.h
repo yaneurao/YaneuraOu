@@ -862,7 +862,7 @@ class Worker {
 #endif
 
 	// 評価関数
-    Value evaluate(const Position& pos);
+    Value evaluate(const Position& /*pos*/);
 
 #if STOCKFISH
     LimitsType limits;
@@ -912,21 +912,9 @@ class Worker {
     NumaReplicatedAccessToken numaAccessToken;
 #endif
 
-
-#if STOCKFISH
-	// やねうら王では、これらはWorker自身が上で保持している。
-
-    // 📝 tablebaseは将棋では使わない。
-    Tablebases::Config tbConfig;
-
-    const OptionsMap&                                        options;
-    ThreadPool&                                              threads;
-    TranspositionTable&                                      tt;
-
-#endif
-
     // The main thread has a SearchManager, the others have a nullptr
     // メインスレッドはSearchManagerを持ち、他のスレッドはnullptrを持つ。
+
     std::unique_ptr<SearchManager> manager;
 
 #if !STOCKFISH
@@ -937,6 +925,15 @@ class Worker {
 
 #if STOCKFISH
     // NNUE評価関数のパラメーターをNUMAノードごとに複製する。
+	// やねうら王では、これらはWorker自身が上で保持している。
+
+    // 📝 tablebaseは将棋では使わない。
+    Tablebases::Config tbConfig;
+
+    const OptionsMap&                                        options;
+    ThreadPool&                                              threads;
+    TranspositionTable&                                      tt;
+
     const LazyNumaReplicatedSystemWide<Eval::NNUE::Network>& network;
 #else
     const Eval::NetworkStorage& network;
