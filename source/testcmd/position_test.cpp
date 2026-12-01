@@ -22,6 +22,7 @@
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
+#include "../mate/gps_dfpn/record_move_order.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -743,6 +744,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL generated check ordering rejects missing promotion",
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
+        std::vector<Move> canonicalMoves;
+        for (int i = 0; i < 80; ++i)
+            canonicalMoves.push_back(make_move(Square(i), SQ_11, BLACK, PAWN));
+        auto reversedMoves = canonicalMoves;
+        std::reverse(reversedMoves.begin(), reversedMoves.end());
+        const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
+        Mate::GpsDfpn::Record orderRecord;
+        orderRecord.solved.set(0);
+        orderRecord.solved.set(65);
+        orderRecord.dag_moves.set(2);
+        orderRecord.dag_moves.set(79);
+        const bool toOrdered = moveOrder && moveOrder->to_ordered(orderRecord);
+        const bool orderedFlags = toOrdered && orderRecord.solved.test(79) && orderRecord.solved.test(14)
+                               && orderRecord.dag_moves.test(77) && orderRecord.dag_moves.test(0);
+        const bool toCanonical = moveOrder && moveOrder->to_canonical(orderRecord);
+        tester.test("GPS record child flags follow moves across order changes",
+                    orderedFlags && toCanonical && orderRecord.solved.test(0) && orderRecord.solved.test(65)
+                    && orderRecord.solved.count() == 2 && orderRecord.dag_moves.test(2)
+                    && orderRecord.dag_moves.test(79) && orderRecord.dag_moves.count() == 2);
+        auto duplicateMoves = reversedMoves;
+        duplicateMoves[0] = duplicateMoves[1];
+        orderRecord.solved.set(80);
+        tester.test("GPS record child flag conversion rejects invalid inputs",
+                    !Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, duplicateMoves)
+                    && moveOrder && !moveOrder->to_ordered(orderRecord)
+                    && orderRecord.solved.test(0) && orderRecord.solved.test(65) && orderRecord.solved.test(80));
         pos_init("9/9/9/9/6rG1/8l/8b/8K/6k2 w p 1");
         const auto discoveredNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto discoveredChecks = generate_check_moves(pos).moves;
