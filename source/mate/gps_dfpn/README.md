@@ -263,6 +263,17 @@ python3 tools/build/tests/gps_mate_reference_compare.py pawn-positions.sfen tiny
 
 `defense3small` モードは `defense3budget` と同じ短手数探索を使い、各表の固定領域を64 KiBに制限します。同じ人工5000局面では、手順記録の回収が300局面、局面記録の回収が346局面で発生し、3手以内の証明は871局面で計2847回見つかりました。cshogiと双方が確定した3366局面（詰み433・不詰2933）に食い違いはなく、表示手順と王手への応手715手も確認しました。回収と3手証明が同一探索で発生する不詰局面を単体テストにも追加しています。人工局面および応手後を新しい根として扱う検証には前記の制約があります。
 
+さらにClangのAddressSanitizer・UndefinedBehaviorSanitizerとアサーションを有効にしたビルドで、`defense3small` の人工5000局面とcshogiテスト由来の942局面を実行しました。両方とも検査エラーはなく、GCC通常ビルドと全局面の応答・ノード数が一致しました。探索表の回収や短手数の証明も発生しています。この試験は実行した局面と設定に限られます。
+
+```sh
+make -C source -j2 normal COMPILER=clang++ TARGET_CPU=OTHER YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE \
+  GPS_ENGINE_INTERFACE_CORPUS=1 OBJDIR=../obj/gps-sanitize TARGET=../build/gps-corpus-sanitized DEBUG=ON \
+  EXTRA_CPPFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' \
+  EXTRA_LDFLAGS='-fsanitize=address,undefined'
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  build/gps-corpus-sanitized defense3small 5000 < POSITIONS.sfen > results.tsv 2> diagnostic.log
+```
+
 `defense3captree` モードは同じ設定に全応手の手順復元を組み合わせます。上記5000局面のうち詰み432局面はすべて復元が完了し、探索本体のノード数は `defense3cap` と全局面で一致しました。復元ノード数は合計3900、1局面あたり最大95でした。詰み432局面のうち139局面では探索中に受方応手後の3手以内の証明が少なくとも一度見つかっています。表示手順の合法性と手順上の王手への応手970手はcshogiで確認しました。応手後は新しい根として探索しており、分岐した証明全体や以前の履歴を独立に検証したものではありません。
 
 同じツールに `--escapes` を指定すると、受方の王手状態と合法応手の集合を比較します。王手されていない局面では、応手の集合は空であることを確認します。
