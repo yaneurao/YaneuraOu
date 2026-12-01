@@ -17,6 +17,7 @@
 #include "defense_iteration.h"
 #include "grandparent_oracle.h"
 #include "node_visit.h"
+#include "osl_check_raw_order.h"
 #include "proof_line.h"
 #include "pv_progress.h"
 #include "proof_tree.h"
@@ -78,6 +79,7 @@ struct ShortSearchConfig {
     std::uint64_t defense_three_ply_node_limit = 0; // 応手ごとの上限。0は全体の残りを使う。
     std::uint64_t defense_three_ply_total_limit = 0; // 一つの受方局面での短手数探索の合計。0は無制限。
     bool osl_move_order = false; // 試験用。各searchで固定する。
+    bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
 };
 
 struct ExperimentalResult {
@@ -137,6 +139,9 @@ class ExperimentalSolver {
         collection_ = collection;
         table_limits_ = table_limits;
         short_search_ = short_search;
+        piece_numbers_.reset();
+        if (short_search_.osl_history_order)
+            piece_numbers_ = OslPieceNumbers::from_position(pos);
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
         defense_three_ply_calls_ = 0;
@@ -160,6 +165,8 @@ class ExperimentalSolver {
         if (stopped())
             return {ExperimentalStatus::Stopped, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+            return {ExperimentalStatus::Unsupported, initial, 0};
+        if (short_search_.osl_history_order && !piece_numbers_)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
@@ -362,6 +369,17 @@ class ExperimentalSolver {
         // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
                                ? 0 : record.node_count);
+        return true;
+    }
+
+    bool save_attack_node(const Position& pos, RecordTable& records, NodeVisit& visit,
+                          AttackNode& node, std::uint64_t start, bool clear_mate_path = false) {
+        if (!node.move_order)
+            return save_record(pos, records, visit, node.record, start, clear_mate_path);
+        auto stored = node.record_for_table();
+        if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path))
+            return false;
+        node.record.node_count = stored->node_count;
         return true;
     }
 
@@ -576,14 +594,25 @@ class ExperimentalSolver {
             if (nodes_ >= limit_)
                 return {ExperimentalStatus::NodeLimit, empty};
         }
-        auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order);
+        std::vector<Move> history_order;
+        const std::vector<Move>* ordered_moves = nullptr;
+        if (piece_numbers_)
+        {
+            history_order = generate_check_moves(pos).moves;
+            if (order_osl_generated_checks(pos, *piece_numbers_, history_order))
+            {
+                order_osl_segments(pos, history_order);
+                ordered_moves = &history_order;
+            }
+        }
+        auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
-            if (!save_record(pos, records, visit, node.record, start, true))
+            if (!save_attack_node(pos, records, visit, node, start, true))
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
@@ -617,7 +646,7 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
-                if (!save_record(pos, records, visit, node.record, start))
+                if (!save_attack_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
@@ -628,6 +657,9 @@ class ExperimentalSolver {
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
+            std::optional<OslPieceNumbers::Undo> number_undo;
+            if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
+                return {ExperimentalStatus::Unsupported, node.record};
             if (pv_progress_) active_line_.push_back(move);
             pos.do_move(move);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
@@ -635,6 +667,7 @@ class ExperimentalSolver {
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
+            if (number_undo) piece_numbers_->undo(*number_undo);
             if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
@@ -643,7 +676,7 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)
             {
-                if (!save_record(pos, records, visit, node.record, start, true))
+                if (!save_attack_node(pos, records, visit, node, start, true))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
@@ -859,12 +892,19 @@ class ExperimentalSolver {
                 frame.depth = depth;
             }
             if (pv_progress_) active_line_.push_back(move);
+            std::optional<OslPieceNumbers::Undo> number_undo;
+            if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
+            {
+                if (pv_progress_) active_line_.pop_back();
+                return {ExperimentalStatus::Unsupported, node.record};
+            }
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
                                      frame.sfen.empty() ? nullptr : &frame);
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
+            if (number_undo) piece_numbers_->undo(*number_undo);
             if (pv_progress_) active_line_.pop_back();
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
@@ -890,6 +930,7 @@ class ExperimentalSolver {
 
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
+    std::optional<OslPieceNumbers> piece_numbers_;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;

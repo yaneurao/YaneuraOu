@@ -2102,6 +2102,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto multiMateSfen = pos.sfen();
         const auto multiMateKey = pos.key();
         const auto multiMate = experimental.search(pos, 10000, 20);
+        ShortSearchConfig historyOrderConfig;
+        historyOrderConfig.osl_history_order = true;
+        const auto historyMate = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, historyOrderConfig);
+        const auto historyIterated = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, historyOrderConfig,
+                                                         nullptr, nullptr, nullptr, {8});
+        tester.test("GPS history order solves and restores a multi-move mate",
+                    historyMate.status == ExperimentalStatus::Complete
+                    && historyMate.record.proof_disproof.is_checkmate_success()
+                    && historyIterated.status == ExperimentalStatus::Complete
+                    && historyIterated.record.proof_disproof.is_checkmate_success()
+                    && historyIterated.root_iterations > 1
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        const auto afterHistoryMate = experimental.search(pos, 10000, 20);
+        tester.test("GPS history order resets when disabled",
+                    afterHistoryMate.status == multiMate.status && afterHistoryMate.nodes == multiMate.nodes
+                    && afterHistoryMate.record.proof_disproof == multiMate.record.proof_disproof
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         tester.test("GPS experimental solver finds multi-move mate",
                     multiMate.status == ExperimentalStatus::Complete
                     && multiMate.record.proof_disproof.is_checkmate_success()
