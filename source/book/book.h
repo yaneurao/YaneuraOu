@@ -5,6 +5,7 @@
 #include "../score.h"
 #include "../misc.h"
 #include "../usioption.h"
+#include "apery_book.h"
 
 #include <cstdint>
 #include <fstream>
@@ -266,6 +267,9 @@ protected:
 	// (Options["IgnoreBookPly"]==trueのときにplyの部分を削ってメモリに読み込んでいるため、一致しないから)
 	// このクラス(MemoryBookクラス)のfind()メソッドを用いること。
 	BookType book_body;
+
+	// Apery形式の定跡も、このMemoryBookごとに独立して保持する。
+	std::unique_ptr<AperyBook> apery_book;
 
 	// ↑を操作するときのmutex
 	std::recursive_mutex mutex_;

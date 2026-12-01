@@ -203,7 +203,6 @@ namespace Book
 	//			MemoryBook
 	// ----------------------------------
 
-	static std::unique_ptr<AperyBook> apery_book;
 	static const constexpr char* kAperyBookName = "book.bin";
 	static constexpr std::array<char, 16> YbbMagic = {
 		'Y', 'A', 'N', 'E', '-', 'B', 'I', 'N',
@@ -544,6 +543,7 @@ namespace Book
 
 		// 別のファイルを開こうとしているので前回メモリに丸読みした定跡をクリアしておかないといけない。
 		book_body.clear();
+		apery_book.reset();
 		this->on_the_fly = false;
 		this->ybb_book = false;
 		this->ybb_memory_book = false;
@@ -572,10 +572,8 @@ namespace Book
 		}
 
 		if (pure_filename == kAperyBookName) {
-			// Apery定跡データベースを読み込む
-			//	apery_book = std::make_unique<AperyBook>(kAperyBookName);
-			// これ、C++14の機能。C++11用に以下のように書き直す。
-			apery_book = std::unique_ptr<AperyBook>(new AperyBook(filename));
+			// Apery定跡データベースをこのMemoryBookに読み込む。
+			apery_book = std::make_unique<AperyBook>(filename);
 		}
 		else {
 			actual_filename = resolve_book_filename_with_ybb_fallback(filename);

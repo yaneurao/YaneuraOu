@@ -25,6 +25,7 @@
 #include "../position.h"
 #include <fstream>
 #include <cstdint>
+#include <mutex>
 #include <random>
 
 namespace YaneuraOu {
@@ -53,19 +54,20 @@ HASH_KEY AperyBook::ZobHand[PIECE_HAND_NB - 1][19]; // 持ち駒の同一種類�
 HASH_KEY AperyBook::ZobTurn;
 
 void AperyBook::init() {
-	// 定跡のhash生成用なので、seedは固定でデフォルト値を使う。
-	// 未初期化乱数でhashが毎回変更されるのを防ぐため、init()が呼ばれる度に乱数は初期化する。
-	// （そもそもinit()を呼ぶのは1回きりでも良いのだけど、今の実装ではコンストラクタから毎回呼ばれるので。）
-	MT64bit mt64bit_;
-    for (Piece p = PIECE_ZERO; p < PIECE_NB - 1; ++p) {
-        for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
-            ZobPiece[p][sq] = mt64bit_.random() * (p != NO_PIECE);
-    }
-    for (Piece hp = PIECE_ZERO; hp < PIECE_HAND_NB - 1; ++hp) {
-        for (int num = 0; num < 19; ++num)
-            ZobHand[hp][num] = mt64bit_.random();
-    }
-    ZobTurn = mt64bit_.random();
+    // 定跡用の固定ハッシュは、複数エンジンからの読み込みでも一度だけ初期化する。
+    static std::once_flag initialized;
+    std::call_once(initialized, [] {
+        MT64bit mt64bit_;
+        for (Piece p = PIECE_ZERO; p < PIECE_NB - 1; ++p) {
+            for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                ZobPiece[p][sq] = mt64bit_.random() * (p != NO_PIECE);
+        }
+        for (Piece hp = PIECE_ZERO; hp < PIECE_HAND_NB - 1; ++hp) {
+            for (int num = 0; num < 19; ++num)
+                ZobHand[hp][num] = mt64bit_.random();
+        }
+        ZobTurn = mt64bit_.random();
+    });
 }
 
 AperyBook::AperyBook(const std::string& filename) {

@@ -5,11 +5,14 @@
 // --split-numa POLICY additionally applies a two-node NUMA policy during reload.
 #include "../attacks.h"
 #include "../bitboard.h"
+#include "../book/apery_book.h"
+#include "../book/book.h"
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
 #include "../engine/dlshogi-engine/UctSearch.h"
 #include "../engine/yaneuraou-engine/yaneuraou-search.h"
 #include "../engine/yaneuraou-engine/yaneuraou-engine.h"
 #include "../extra/sfen_packer.h"
+#include "../extra/tools.h"
 #include "../misc.h"
 #include "../position.h"
 #include "../thread.h"
@@ -36,6 +39,73 @@ static_assert(!std::is_copy_constructible_v<USIEngine> && !std::is_move_construc
               "A USIEngine must not be copied or moved.");
 
 namespace {
+#if HASH_KEY_BITS == 64
+// Apery形式は64bit keyを保存する。通常の64bit構成で独立性を検証する。
+bool test_apery_book_instances() {
+    const auto root = std::filesystem::temp_directory_path()
+                    / ("yane-apery-smoke-" + std::to_string(
+                         std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {
+        std::filesystem::path root;
+        ~Cleanup() {
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+        }
+    } cleanup{root};
+    std::error_code error;
+    std::filesystem::create_directories(root / "first", error);
+    if (error)
+        return false;
+    std::filesystem::create_directories(root / "second", error);
+    if (error)
+        return false;
+
+    Position pos;
+    pos.set_hirate();
+    Book::AperyBook::init();
+    const auto key = Book::AperyBook::bookKey(pos);
+    const Move16 firstMove = USIEngine::to_move16("7g7f");
+    const Move16 secondMove = USIEngine::to_move16("2g2f");
+    const auto writeBook = [&](const std::filesystem::path& path, Move16 move) {
+        const Book::AperyBookEntry entry{key, move.to_u16(), 1, 0};
+        std::ofstream stream(path, std::ios::binary);
+        stream.write(reinterpret_cast<const char*>(&entry), sizeof(entry));
+        return bool(stream);
+    };
+    const auto firstPath = root / "first" / "book.bin";
+    const auto secondPath = root / "second" / "book.bin";
+    if (!writeBook(firstPath, firstMove) || !writeBook(secondPath, secondMove))
+        return false;
+
+    OptionsMap options;
+    options.add("IgnoreBookPly", Option(false));
+    Book::MemoryBook first, second;
+    first.set_options(options);
+    second.set_options(options);
+    const auto contains = [&](Book::MemoryBook& book, Move16 move) {
+        const auto moves = book.find(pos);
+        return moves && moves->size() == 1 && moves->find_move(move) != nullptr;
+    };
+    if (first.read_book(firstPath.u8string()).is_not_ok() || !contains(first, firstMove)
+        || second.read_book(secondPath.u8string()).is_not_ok() || !contains(second, secondMove)
+        || !contains(first, firstMove))
+        return false;
+
+    std::atomic_bool ok{true};
+    std::thread reader([&] {
+        for (int i = 0; i < 1000 && ok; ++i)
+            if (!contains(first, firstMove))
+                ok = false;
+    });
+    for (int i = 0; i < 16 && ok; ++i)
+        if (second.read_book("no_book").is_not_ok()
+            || second.read_book(secondPath.u8string()).is_not_ok())
+            ok = false;
+    reader.join();
+    return ok && contains(first, firstMove) && contains(second, secondMove);
+}
+#endif // HASH_KEY_BITS == 64
+
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
     if (!engine.get_options().count(name)) {
         std::cerr << "dual engine test option not found: " << name << '\n';
@@ -213,6 +283,13 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+#if HASH_KEY_BITS == 64
+    if (!test_apery_book_instances()) {
+        std::cerr << "Apery book instances interfered with each other\n";
+        return 1;
+    }
+#endif // HASH_KEY_BITS == 64
 
     auto alphaOwner = std::make_unique<YaneuraOuEngine>();
     auto& alphaBeta = *alphaOwner;
