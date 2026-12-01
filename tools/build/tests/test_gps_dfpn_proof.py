@@ -53,6 +53,9 @@ class GpsDfpnProofTest(unittest.TestCase):
     def test_grouped_contribution(self):
         self.compile_and_run("gps_dfpn_grouped_contribution_test.cpp")
 
+    def test_move_order(self):
+        self.compile_and_run("gps_dfpn_move_order_test.cpp")
+
     def test_child_selection(self):
         self.compile_and_run("gps_dfpn_child_selection_test.cpp")
 

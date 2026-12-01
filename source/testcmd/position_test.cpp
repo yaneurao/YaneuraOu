@@ -599,6 +599,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
+        pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
+        const auto promotionChecks = generate_check_moves(pos).moves;
+        const Move promoteCheck = make_move_promote(SQ_43, SQ_53, B_ROOK);
+        const Move plainCheck = make_move(SQ_43, SQ_53, B_ROOK);
+        const auto promotedIt = std::find(promotionChecks.begin(), promotionChecks.end(), promoteCheck);
+        tester.test("GPS checking promotion and non-promotion are adjacent and stable",
+                    promotedIt != promotionChecks.end() && std::next(promotedIt) != promotionChecks.end()
+                    && *std::next(promotedIt) == plainCheck
+                    && promotionChecks == generate_check_moves(pos).moves);
+        using namespace Mate::GpsDfpn;
+        RecordTable promotionRecords(BLACK);
+        PathTable promotionPaths(BLACK);
+        const PathEncoding promotionPath(BLACK);
+        const auto promotionNode = prepare_attack_node(pos, promotionRecords, promotionPaths, promotionPath);
+        const auto promotionIteration = select_attack_iteration(pos, promotionNode, promotionPath,
+                                                                 ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        const auto promotionIndex = std::size_t(std::distance(promotionChecks.begin(), promotedIt));
+        tester.test("GPS attack iteration handles promotion pair",
+                    promotionIteration.status == AttackIterationStatus::Descend
+                    && promotionIndex < 63
+                    && (promotionIteration.dag_moves & (std::uint64_t(3) << promotionIndex))
+                         == (std::uint64_t(3) << promotionIndex));
         using Mate::GpsDfpn::generate_escape_moves;
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
         auto gpsEscape = generate_escape_moves(pos);

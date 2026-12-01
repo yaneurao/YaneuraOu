@@ -7,6 +7,7 @@
 
 #include "../../movegen.h"
 #include "pawn_drop_check.h"
+#include "move_order.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -35,6 +36,7 @@ inline CheckMoves generate_check_moves(const Position& pos) {
             if (pos.legal(move))
                 result.moves.push_back(move);
     }
+    order_promotion_pairs(result.moves);
     return result;
 }
 
