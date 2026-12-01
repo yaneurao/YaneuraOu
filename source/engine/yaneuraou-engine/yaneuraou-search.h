@@ -79,7 +79,6 @@ struct SearchOptions
 // keeping track of the time, and storing data strictly related to the main thread.
 // SearchManagerはメインスレッドの探索を管理する。
 // 時間の追跡と、メインスレッド専用のデータの保持を担当する。
-// やねうら王では補助Workerもsearch_optionsを参照する。
 // 時間管理やPV出力など、メインスレッド専用の状態も同じインスタンスに含まれる。
 class SearchManager {
    public:
@@ -131,9 +130,6 @@ class SearchManager {
     const UpdateContext& updates;
 
     // 🌈 やねうら王独自 🌈
-
-    // やねうら王探索部で用いるオプション一覧
-    SearchOptions search_options;
 
     // ponder用の指し手
     // 📝 やねうら王では、ponderの指し手がないとき、一つ前のiterationのときのPV上の(相手の)指し手を用いるという独自仕様。
@@ -257,6 +253,9 @@ class YaneuraOuEngine: public Engine {
 
     // 定跡の指し手を選択するモジュール
     Book::BookMoveSelector book;
+
+    // Worker間で共有する探索オプション。
+    SearchOptions searchOptions;
 
     // 探索manager
     // 📝 やねうら王では、Engine派生classがSearchMangerを持っている。
@@ -403,8 +402,11 @@ class Worker {
         return manager.get();
     }
 #else
-    // 💡 メインWorkerだけでなく、補助Workerも共有オプションなどを参照する。
-    SearchManager* main_manager() const { return &manager; }
+    // 探索オプションは別に共有し、マネージャーはメインWorkerから参照する。
+    SearchManager* main_manager() const {
+        assert(threadIdx == 0);
+        return &manager;
+    }
 #endif
 
 	// 時間経過。
@@ -503,6 +505,8 @@ class Worker {
 
     // このエンジンのWorkerが共有する定跡。
     Book::BookMoveSelector& book;
+    // 追加の探索オプションはマネージャーを経由せず共有する。
+    SearchOptions& searchOptions;
 #endif
 
 	friend class SearchManager;

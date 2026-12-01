@@ -62,6 +62,7 @@ namespace Search {
 
 #if !STOCKFISH
 class SearchManager;
+struct SearchOptions;
 #endif // !STOCKFISH
 
 // -----------------------
@@ -391,7 +392,8 @@ struct SharedState {
                 const Eval::NetworkStorage&           net,
                 const std::array<int, MAX_MOVES>&      reductionsTable,
                 SearchManager&                        searchManager,
-                Book::BookMoveSelector&               bookSelector) :
+                Book::BookMoveSelector&               bookSelector,
+                SearchOptions&                        sharedSearchOptions) :
 #endif
         options(optionsMap),
         threads(threadPool),
@@ -399,7 +401,8 @@ struct SharedState {
         sharedHistories(sharedHists),
         network(net)
 #if !STOCKFISH
-        , reductions(reductionsTable), manager(searchManager), book(bookSelector)
+        , reductions(reductionsTable), manager(searchManager), book(bookSelector),
+        searchOptions(sharedSearchOptions)
 #endif // !STOCKFISH
     {}
 
@@ -417,6 +420,7 @@ struct SharedState {
     const std::array<int, MAX_MOVES>& reductions;
     SearchManager& manager;
     Book::BookMoveSelector& book;
+    SearchOptions& searchOptions;
 #endif
 };
 

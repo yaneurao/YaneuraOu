@@ -233,7 +233,7 @@ void YaneuraOuEngine::add_options() {
 
 	// 📌 SearchOptionsが用いるオプションの追加
 
-	manager.search_options.add_options(options);
+	searchOptions.add_options(options);
 
 	// 📌 TimeManagementが用いるオプションの追加
 
@@ -391,7 +391,7 @@ void YaneuraOuEngine::resize_threads() {
     // 📌 スレッド数のリサイズ
 
     threads.set(numaContext.get_numa_config(), {options, threads, tt, sharedHists, network,
-                                                 reductions, manager, book},
+                                                 reductions, manager, book, searchOptions},
                 updateContext);
 
 	// 置換表の割り当て
@@ -914,7 +914,8 @@ Search::Worker::Worker(SharedState& sharedState,
     reductions(sharedState.reductions),
 	manager(sharedState.manager),
     network(sharedState.network),
-	book(sharedState.book)
+	book(sharedState.book),
+    searchOptions(sharedState.searchOptions)
 {
 
     // Worker生成後、ThreadPool::set()からThreadPool::clear()、Thread::clear_worker()を経て
@@ -938,14 +939,14 @@ void Search::Worker::pre_start_searching() {
         // goの準備完了を待ってからUSI側がponderhitを受け付けるため、時間管理もここで初期化する。
         // 探索開始後に初期化すると、先に受信したponderhitの時刻を上書きしてしまう。
         mainManager.tm.init(limits, rootPos.side_to_move(), rootPos.game_ply(), options,
-                            mainManager.search_options.max_moves_to_draw);
+                            searchOptions.max_moves_to_draw);
     }
 
     // 詰み探索向けの枝刈り緩和は各探索の開始時に解除する。
     seekMate = false;
 
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
-    auto& search_options = main_manager()->search_options;
+    auto& search_options = searchOptions;
     rootPos.set_ekr(search_options.enteringKingRule);
 
 	// 🌈 入玉宣言ができるならrootMovesに追加する。
@@ -1012,7 +1013,7 @@ void Search::Worker::start_searching() {
 #if !STOCKFISH
     // 🌈 やねうら王固有の初期化 🌈
 
-    auto& search_options = mainManager.search_options;
+    auto& search_options = searchOptions;
 
     // PVが詰まるのを抑制するために、前回出力時刻を記録しておく。
     search_options.lastPvInfoTime = limits.startTime;
@@ -1478,8 +1479,8 @@ bool Search::Worker::iterative_deepening() {
     SearchManager* mainThread = (is_mainthread() ? main_manager() : nullptr);
 
 #if !STOCKFISH
-    // やねうら王では探索オプションは、main_managerが持っている。
-    SearchOptions& search_options = main_manager()->search_options;
+    // やねうら王固有の探索オプション。
+    SearchOptions& search_options = searchOptions;
 
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
     rootPos.set_ekr(search_options.enteringKingRule);
@@ -2416,7 +2417,7 @@ Value Worker::qsearch_pv(Position& pos, PVMoves& pv) {
     ss->ttPv        = false;
     ss->ttHit       = false;
 
-    pos.set_ekr(main_manager()->search_options.enteringKingRule);
+    pos.set_ekr(searchOptions.enteringKingRule);
 
     return qsearch<PV, false>(pos, ss, -VALUE_INFINITE, VALUE_INFINITE);
 }
@@ -2570,7 +2571,7 @@ SYSV_ABI Value Search::Worker::search(
     // 📝 将棋ではtable probe使っていないのでmaxValueは関係ない。
 #else
     // やねうら王探索で追加した思考エンジンオプション
-    auto& search_options = main_manager()->search_options;
+    auto& search_options = searchOptions;
 #endif
 
     // 前回の反復深化で得たPV lineを辿っているか。
@@ -4724,7 +4725,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 
 #if !STOCKFISH
     // やねうら王探索で追加した思考エンジンオプション
-    auto& search_options = main_manager()->search_options;
+    auto& search_options = searchOptions;
 #endif
 
     // Used to send selDepth info to GUI (selDepth counts from 1, ply from 0)
@@ -6000,7 +6001,7 @@ void SearchManager::output_pv(Search::Worker&           worker,
             pv += UCIEngine::move(m, pos.is_chess960()) + " ";
 #else
 		// 🌈 やねうら王では、consideration_modeのときは置換表からPVをかき集める。
-        if (worker.main_manager()->search_options.consideration_mode)
+        if (worker.searchOptions.consideration_mode)
         {
             Move      moves[MAX_PLY + 1];
 
