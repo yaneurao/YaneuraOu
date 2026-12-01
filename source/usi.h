@@ -48,6 +48,11 @@ class USIEngine {
     // EngineはUSIEngineより長く生存させる。複数エンジンにはそれぞれUSIEngineを用意する。
     // 従来の USIEngine usi; usi.set_engine(engine); は USIEngine usi(engine); に変更する。
     explicit USIEngine(IEngine& engine);
+    // Engineとの接続とコマンド処理の状態を別のUSIEngineに複製しない。
+    USIEngine(const USIEngine&) = delete;
+    USIEngine(USIEngine&&) = delete;
+    USIEngine& operator=(const USIEngine&) = delete;
+    USIEngine& operator=(USIEngine&&) = delete;
 #endif
 
     // main threadをUSIメッセージの受信のために待機させる。

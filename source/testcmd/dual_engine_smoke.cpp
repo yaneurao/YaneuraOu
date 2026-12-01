@@ -31,6 +31,9 @@ using namespace YaneuraOu;
 
 static_assert(std::is_same_v<Search::YaneuraOuEngine, YaneuraOuEngine>,
               "The old engine name must remain compatible.");
+static_assert(!std::is_copy_constructible_v<USIEngine> && !std::is_move_constructible_v<USIEngine>
+              && !std::is_copy_assignable_v<USIEngine> && !std::is_move_assignable_v<USIEngine>,
+              "A USIEngine must not be copied or moved.");
 
 namespace {
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
