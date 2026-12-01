@@ -261,11 +261,7 @@ public:
        📝 set()は既存のスレッドを破棄してから、要求された数のスレッドを生成する。
     */
 
-#if STOCKFISH
 	Search::SearchManager* main_manager();
-#else
-	// 📝 やねうら王では、SearchManagerはEngine派生classが持つように変更した。
-#endif
 
 	// mainスレッドを取得する。これはthis[0]がそう。
     Thread* main_thread() const { return threads.front().get(); }

@@ -97,10 +97,6 @@ class SearchManager {
                    const TranspositionTable& tt,
                    Depth                     depth);
 
-    // 🌈 start_searching()より前にUI threadからWorkerを経由して呼ばれる。
-    //     ponderフラグなどの初期化はここで行う。
-    void pre_start_searching(Worker& worker);
-
     /*
 		📓 持ち時間管理
 

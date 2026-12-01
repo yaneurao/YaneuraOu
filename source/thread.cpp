@@ -188,9 +188,7 @@ void Thread::idle_loop() {
 }
 
 
-#if STOCKFISH
 Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker->main_manager(); }
-#endif
 
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
 
@@ -419,14 +417,14 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     main_thread()->wait_for_search_finished();
 
-#if STOCKFISH
     main_manager()->stopOnPonderhit = stop = false;
     main_manager()->ponder                 = limits.ponderMode;
 
+#if STOCKFISH
     increaseDepth = true;
 #else
-    // 探索全体のその他の初期化は、Workerのpre_start_searching()で行う。
-    stop = false;
+    // やねうら王ではincreaseDepthをSearchManagerが保持する。
+    main_manager()->increaseDepth = true;
 #endif
 
     Search::RootMoves rootMoves;

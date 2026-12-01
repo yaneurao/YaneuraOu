@@ -153,14 +153,6 @@ void SearchOptions::add_options(OptionsMap& options) {
 }
 
 
-void SearchManager::pre_start_searching(Worker& worker) {
-    // 🤔 StockfishのThreadPool::start_thinking()にあった以下の初期化をこちらに移動させた。
-
-    stopOnPonderhit /* = stop */ = false;
-    ponder                                       = worker.limits.ponderMode;
-    increaseDepth                                = true;
-}
-
 YaneuraOuEngine::YaneuraOuEngine() :
     network(numaContext),
     manager(updateContext) {}
@@ -967,9 +959,7 @@ void Search::Worker::pre_start_searching() {
 
     if (is_mainthread())
     {
-        // 🌈 Stockfishでthread.cppにあった初期化の一部はSearchManager::pre_start_searching()に移動させた。
         auto& mainManager = *main_manager();
-        mainManager.pre_start_searching(*this);
 
         // goの準備完了を待ってからUSI側がponderhitを受け付けるため、時間管理もここで初期化する。
         // 探索開始後に初期化すると、先に受信したponderhitの時刻を上書きしてしまう。

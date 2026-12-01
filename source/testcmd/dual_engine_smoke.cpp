@@ -232,6 +232,25 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ponderの探索が深さ上限に達しても、ponderhitまでは結果を返さない。
+    const int beforePonder = alphaResults.load();
+    Search::LimitsType ponderLimits;
+    ponderLimits.ponderMode = true;
+    ponderLimits.depth = 1;
+    ponderLimits.startTime = now();
+    alphaBeta.go(ponderLimits);
+    const auto ponderDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!alphaBeta.threads.nodes_searched() && std::chrono::steady_clock::now() < ponderDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const bool waitedForPonderhit = alphaBeta.threads.nodes_searched() && alphaResults == beforePonder;
+    alphaBeta.set_ponderhit(false);
+    alphaBeta.wait_for_search_finished();
+    if (!waitedForPonderhit || alphaResults != beforePonder + 1) {
+        std::cerr << "standard engine did not handle ponderhit correctly\n";
+        return 1;
+    }
+
     Search::LimitsType limits;
     limits.infinite = 1;
     limits.startTime = now();
@@ -260,7 +279,7 @@ int main(int argc, char** argv) {
     const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
     // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
     fukauraOwner.reset();
-    if (alphaResults != 3 || fukauraResults != 3 || !continued) {
+    if (alphaResults != 4 || fukauraResults != 3 || !continued) {
         std::cerr << "destruction did not finish one search independently of the other\n";
         return 1;
     }
