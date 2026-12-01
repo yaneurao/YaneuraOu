@@ -39,6 +39,7 @@ void YaneuraOuEngine::add_options() {
           if (last != dir)
           {
               // 評価関数フォルダが変わったとき、次のisreadyで重みを読み直す。
+              // 同じフォルダのファイルを書き換えただけでは読み直さない。
               last = dir;
               networkNeedsReload = true;
           }
