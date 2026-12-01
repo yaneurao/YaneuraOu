@@ -38,7 +38,7 @@ NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次
 
 通常探索のスレッドは、Stockfish と同様に `Search::Worker` を直接生成します。汎用プールは別のエンジンのための基盤であり、通常探索の Worker の基底クラスや生成用ファクトリーは介しません。Wasm ではブラウザのメインスレッドが待機できないため、Worker の生成に専用の経路があります。
 
-通常探索の `thread.cpp` では、`Thread::idle_loop()` のジョブ待機、`ThreadPool::set()` の NUMA 配置・Worker 生成、補助スレッドの開始・待機は Stockfish に対応します。`start_thinking()` は将棋の合法手生成と `GenerateAllLegalMoves` を使い、各 Worker に千日手の判定に必要な履歴も含めて局面をコピーします。また `get_best_thread()` は、確定スコアの勝敗がスレッド間で食い違った場合、現在の候補を維持します。これらは将棋版の動作を保つための差分です。
+通常探索の `thread.cpp` では、`Thread::idle_loop()` のジョブ待機、`ThreadPool::set()` の NUMA 配置・Worker 生成、補助スレッドの開始・待機は Stockfish に対応します。`start_thinking()` は将棋の合法手生成と `GenerateAllLegalMoves` を使い、各 Worker に千日手の判定に必要な履歴も含めて局面をコピーします。また `get_best_thread()` は、確定スコアの勝敗がスレッド間で食い違った場合、現在の候補を維持します。`clear()` は Stockfish の `originalTimeAdjust` に代えて、確率的 ponder 用の `lastGamePly` を初期化します。これらは将棋版の動作を保つための差分です。
 
 `Search::Worker` のメンバー宣言順は Stockfish と完全には一致していません。順序を揃える試作ではノード数は一致しましたが、測定の変動が大きく、性能差を判断できなかったため採用していません。順序を変える際は、現役の SFNN 構成で性能を確認してください。
 

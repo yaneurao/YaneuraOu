@@ -939,7 +939,7 @@ void USIEngine::benchmark(std::istream& args) {
 
             // Run with silenced network verification
             // Stockfishではネットワーク検証の出力を抑えて実行する。
-            // やねうら王のEngine::go()はネットワーク検証を呼ばない。
+            // やねうら王のverify_network()は現在空実装。
             engine.go(limits);
             engine.wait_for_search_finished();
         }
@@ -1030,7 +1030,7 @@ void USIEngine::benchmark(std::istream& args) {
 
 #if !STOCKFISH
 #if !defined(YANEURAOU_ENGINE)
-            // 開始通知を送らない構成では、goから探索終了待ちまでを測る。
+            // 通常探索を含まない構成では、goから探索終了待ちまでを測る。
             nodesSearched = 0;
             const auto elapsed = Time::now();
 #endif
@@ -1038,7 +1038,7 @@ void USIEngine::benchmark(std::istream& args) {
 
             // Run with silenced network verification
             // Stockfishではネットワーク検証の出力を抑えて実行する。
-            // やねうら王のEngine::go()はネットワーク検証を呼ばない。
+            // やねうら王のverify_network()は現在空実装。
             engine.go(limits);
             engine.wait_for_search_finished();
 
