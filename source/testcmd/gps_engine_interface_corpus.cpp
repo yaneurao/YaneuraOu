@@ -3,6 +3,7 @@
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
+#include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -39,9 +40,9 @@ int main(int argc, char* argv[]) {
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
-                     && mode != "oslsearch"))
+                     && mode != "oslsearch" && mode != "numbers"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -117,7 +118,7 @@ int main(int argc, char* argv[]) {
         config.record_collection = {bytes / 512, 64, 10};
     }
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
-             && mode != "oslsort" && mode != "oslescapes")
+             && mode != "oslsort" && mode != "oslescapes" && mode != "numbers")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -139,6 +140,27 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "numbers")
+        {
+            const auto numbers = OslPieceNumbers::from_position(*pos);
+            if (!numbers)
+                std::cout << "unsupported";
+            else
+            {
+                constexpr int types[] = {0, 10, 11, 12, 13, 14, 15, 9, 8, 2, 3, 4, 5, 6, 7, 0};
+                for (int n = 0; n < 40; ++n)
+                    if (const auto* piece = numbers->piece(n))
+                    {
+                        const bool on_board = piece->square >= SQ_ZERO && piece->square < SQ_NB;
+                        std::cout << n << ':' << int(color_of(piece->piece)) << ':' << types[type_of(piece->piece)]
+                                  << ':' << (on_board ? int(file_of(piece->square)) + 1 : 0)
+                                  << ':' << (on_board ? int(rank_of(piece->square)) + 1 : 0) << ' ';
+                    }
+            }
+            std::cout << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "checks" || mode == "oslsort")
         {
             auto checks = generate_check_moves(*pos);

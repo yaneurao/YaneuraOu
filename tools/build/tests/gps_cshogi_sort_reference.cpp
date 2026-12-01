@@ -10,7 +10,8 @@
 
 int main(int argc, char* argv[]) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
-                                && std::string(argv[1]) != "checks-numbered"))
+                                && std::string(argv[1]) != "checks-numbered"
+                                && std::string(argv[1]) != "numbers"))
         return 1;
     initTable();
     Position::initZobrist();
@@ -20,6 +21,25 @@ int main(int argc, char* argv[]) {
         if (argc == 2)
         {
             Position pos(line);
+            if (std::string(argv[1]) == "numbers")
+            {
+                const auto numbers = OslPieceNumberState::from_position(pos);
+                if (!numbers)
+                {
+                    std::cout << "unsupported\n";
+                    continue;
+                }
+                for (int n = 0; n < 40; ++n)
+                    if (const auto* piece = numbers->piece_of_number(n))
+                    {
+                        const bool on_board = isInSquare(piece->square);
+                        std::cout << n << ':' << int(piece->owner) << ':' << osl_sort_ptype(piece->ptype)
+                                  << ':' << (on_board ? int(makeFile(piece->square)) + 1 : 0)
+                                  << ':' << (on_board ? int(makeRank(piece->square)) + 1 : 0) << ' ';
+                    }
+                std::cout << '\n';
+                continue;
+            }
             bool pawn_mate = false;
             std::vector<Move> moves;
             if (std::string(argv[1]) == "checks-numbered")

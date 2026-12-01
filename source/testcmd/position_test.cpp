@@ -19,6 +19,7 @@
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
+#include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -636,6 +637,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS OSL segment sorting matches reference", USIEngine::move(moves) == c.expected
                         && pos.key() == key && pos.sfen() == before);
         }
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
+        const auto numberedSfen = pos.sfen();
+        const auto numberedKey = pos.key();
+        const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        tester.test("GPS OSL piece numbers distinguish board and hand",
+                    numbers && numbers->number_at(SQ_59) == 30 && numbers->number_at(SQ_51) == 31
+                    && numbers->number_at(SQ_63) == 32 && numbers->number_at(SQ_43) == 33
+                    && numbers->number_at(SQ_53) == 26 && numbers->number_at(SQ_NB) == -1
+                    && numbers->number_at(SQ_55) == -1 && numbers->piece(0)
+                    && numbers->piece(0)->piece == B_PAWN && numbers->piece(0)->square == SQ_NB
+                    && !numbers->piece(-1) && !numbers->piece(40)
+                    && pos.key() == numberedKey && pos.sfen() == numberedSfen);
+        pos_init("9/9/2G1k1G2/9/2GG2G2/9/4N4/9/K3R4 b - 1");
+        tester.test("GPS OSL piece numbers reject excess pieces",
+                    !Mate::GpsDfpn::OslPieceNumbers::from_position(pos));
+        pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
+        const auto singleKing = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        tester.test("GPS OSL piece numbers permit a missing king",
+                    singleKing && singleKing->number_at(SQ_59) == 30 && !singleKing->piece(31));
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
