@@ -734,6 +734,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS liberty directions rotate with attacking color",
                     king_liberty_mask(pos, WHITE, false) == 0xf8
                     && king_liberty_mask(pos, WHITE, true) == 0xe0);
+        // cshogiのGPS将棋移植版から取得した、盤端補正の前後の値。
+        struct LibertyCase { const char* sfen; int raw; int edge; };
+        const LibertyCase libertyCases[] = {
+            {"4k4/9/9/9/9/9/9/9/4K4 b - 1", 31, 7},
+            {"4K4/9/9/9/9/9/9/9/4k4 w - 1", 248, 224},
+            {"9/9/9/9/4k4/9/9/9/K8 b - 1", 255, 255},
+            {"9/9/4k4/9/4R4/9/9/9/K8 b - 1", 189, 189},
+            {"4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1", 0, 0},
+            {"4k4/9/9/9/9/9/3lgl3/9/4K4 w p 1", 0, 0},
+            {"4k4/9/9/9/4r4/9/9/9/4K4 b G 1", 31, 7},
+            {"3lkl3/3p1p3/9/9/4R4/9/9/9/4K4 w G 1", 31, 7},
+            {"9/9/9/9/4k4/9/4G4/9/K3R4 b - 1", 248, 248},
+            {"9/9/9/9/4k4/9/4G4/9/K3R4 w - 1", 22, 4},
+            {"k8/9/9/9/9/9/9/9/8K b - 1", 11, 1},
+            {"k8/9/9/9/9/9/9/9/8K w - 1", 11, 1},
+            {"4k4/4p4/3g1s3/9/9/9/9/9/4K4 b RB 1", 29, 5},
+            {"4k4/9/9/9/4r4/9/6b2/9/4K4 b G 1", 31, 7},
+            {"4k4/9/9/9/9/4B4/9/9/4K4 b P 1", 31, 7},
+        };
+        for (const auto& c : libertyCases)
+        {
+            pos_init(c.sfen);
+            tester.test(std::string("GPS liberty matches cshogi: ") + c.sfen,
+                        king_liberty_mask(pos, pos.side_to_move(), false) == c.raw
+                        && king_liberty_mask(pos, pos.side_to_move(), true) == c.edge);
+        }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b RNL 1");
         auto distantEstimate = liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_57, BLACK), 0, false);
         auto adjacentEstimate = liberty_proof_estimate(pos, make_move_drop(ROOK, SQ_56, BLACK), 0, false);
