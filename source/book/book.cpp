@@ -1291,7 +1291,23 @@ namespace Book
 			, "user_book1.db", "user_book2.db", "user_book3.db", "book.bin" };
 
 #if !defined(__EMSCRIPTEN__)
-		options.add("BookFile", Option(book_list, book_options_v2 ? "user_book1.db" : book_list[1]));
+		{
+			std::error_code ec;
+			std::vector<std::string> found;
+			std::filesystem::directory_iterator it(CommandLine::get_binary_directory() / "book", ec), end;
+			for (; !ec && it != end; it.increment(ec))
+			{
+				const std::string n = it->path().filename().u8string();
+				if ((is_db_book(n) || is_ybb_book(n) || n == kAperyBookName) && n.find(' ') == std::string::npos
+					&& std::find(book_list.begin(), book_list.end(), n) == book_list.end())
+					found.push_back(n);
+			}
+			std::sort(found.begin(), found.end());
+			book_list.insert(book_list.end(), found.begin(), found.end());
+		}
+		Option book_file(book_list, book_options_v2 ? "user_book1.db" : book_list[1]);
+		book_file.combo_any = true;
+		options.add("BookFile", book_file);
 #else
 		// WASM では no_book をデフォルトにする
         options.add("BookFile", Option(book_list, book_list[0]));

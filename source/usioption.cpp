@@ -267,7 +267,7 @@ Option& Option::assign(const std::string& v, bool& accepted) {
             if (token != "var" && !comboMap.count(token))
                 comboMap.add(token, Option());
 
-        if (!comboMap.count(v))
+        if (!comboMap.count(v) && !combo_any)
         {
             // defaultValueのなかに見つからなかったのでリタイア
             sync_cout << "info string Error! : combo value not found, value = `" << v
