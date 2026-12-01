@@ -1,0 +1,96 @@
+// テスト専用main。非公開の詰将棋エンジンを２つ生成するため実装を読み込む。
+#include "../engine/yaneuraou-mate-engine/yaneuraou-mate-search.cpp"
+
+#include "../attacks.h"
+#include "../bitboard.h"
+#include "../position.h"
+#include "../usi.h"
+
+#include <iostream>
+#include <sstream>
+
+using namespace YaneuraOu;
+
+namespace {
+void set_option(IEngine& engine, const std::string& name, const std::string& value) {
+    std::istringstream args("name " + name + " value " + value);
+    engine.get_options().setoption(args);
+}
+
+bool search(IEngine& engine, const char* sfen) {
+    if (engine.set_position(sfen, {}))
+        return false;
+    Search::LimitsType limits;
+    limits.mate = 5000;
+    limits.startTime = now();
+    engine.go(limits);
+    engine.wait_for_search_finished();
+    return true;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    CommandLine::g.set_arg(argc, argv);
+    Bitboards::init();
+    Attacks::init();
+    Position::init();
+
+    Search::YaneuraOuMateEngine first, second;
+    USIEngine firstUsi, secondUsi;
+    firstUsi.set_engine(first);
+    secondUsi.set_engine(second);
+    IEngine& firstEngine = first;
+    IEngine& secondEngine = second;
+    for (auto* engine : {&firstEngine, &secondEngine}) {
+        set_option(*engine, "NumaPolicy", "none");
+        set_option(*engine, "Threads", "1");
+        set_option(*engine, "USI_Hash", "8");
+    }
+
+    firstEngine.isready();
+    if (!search(firstEngine, "3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1"))
+        return 1;
+    const auto firstNodes = first.get_generic_threads()->nodes_searched();
+    if (!firstNodes) {
+        std::cerr << "first engine did not search\n";
+        return 1;
+    }
+
+    // もう一方の初期化・探索は最初のエンジンの探索結果に影響しない。
+    secondEngine.isready();
+    if (first.get_generic_threads()->nodes_searched() != firstNodes) {
+        std::cerr << "initializing the second engine changed the first engine's nodes\n";
+        return 1;
+    }
+    if (!search(secondEngine, "7nl/7k1/6p2/6S1p/9/9/9/9/9 b GS2r2b3g2s3n3l16p 1"))
+        return 1;
+    const auto secondNodes = second.get_generic_threads()->nodes_searched();
+    if (!secondNodes || first.get_generic_threads()->nodes_searched() != firstNodes) {
+        std::cerr << "searching with the second engine changed the first engine's nodes\n";
+        return 1;
+    }
+
+    firstEngine.isready();
+    if (second.get_generic_threads()->nodes_searched() != secondNodes) {
+        std::cerr << "reinitializing the first engine changed the second engine's nodes\n";
+        return 1;
+    }
+
+    // それぞれ１スレッドに設定したエンジンを同時に探索させる。
+    if (firstEngine.set_position("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", {})
+        || secondEngine.set_position("7nl/7k1/6p2/6S1p/9/9/9/9/9 b GS2r2b3g2s3n3l16p 1", {}))
+        return 1;
+    Search::LimitsType firstLimits, secondLimits;
+    firstLimits.mate = secondLimits.mate = 5000;
+    firstLimits.startTime = secondLimits.startTime = now();
+    firstEngine.go(firstLimits);
+    secondEngine.go(secondLimits);
+    firstEngine.wait_for_search_finished();
+    secondEngine.wait_for_search_finished();
+    if (!first.get_generic_threads()->nodes_searched()
+        || !second.get_generic_threads()->nodes_searched()) {
+        std::cerr << "concurrent mate engines did not both search\n";
+        return 1;
+    }
+    std::cout << "independent mate engine instances passed\n";
+}

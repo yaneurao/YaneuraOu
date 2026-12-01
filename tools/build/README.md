@@ -29,6 +29,7 @@ make -C source -j8 normal COMPILER=clang++ TARGET_CPU=AVX2 \
 ふかうら王は汎用スレッドプールを使用します。Wasmでのスレッド動作はテスト専用のダミー推論で確認しますが、実際のWasm向け推論バックエンドは用意していません。汎用プールを使用するエンジンからそのプールを取得するには `IEngine::get_generic_threads()` を使います。通常探索のプールは `get_threads()` で取得し、そのプールを持たないエンジンでは `nullptr` です。
 
 やねうら王詰将棋エンジンはネイティブと Wasm の両方で汎用プールを使用します。
+詰将棋エンジン２個の独立性は、`YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE` に `MATE_ENGINE_INSTANCE_SMOKE=1` と専用の `OBJDIR`・`TARGET` を指定してビルドし、生成した実行ファイルを起動して確認できます。
 
 ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/build/tests/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
 

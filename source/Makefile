@@ -691,6 +691,14 @@ endif
 SOURCES := $(filter-out main.cpp,$(SOURCES)) testcmd/dual_engine_smoke.cpp
 endif
 
+ifeq ($(MATE_ENGINE_INSTANCE_SMOKE),1)
+ifneq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
+$(error MATE_ENGINE_INSTANCE_SMOKE=1 requires YANEURAOU_MATE_ENGINE)
+endif
+# 実装ファイルをテスト側で読み込み、２つの詰将棋エンジンを検証する。
+SOURCES := $(filter-out main.cpp engine/yaneuraou-mate-engine/yaneuraou-mate-search.cpp,$(SOURCES)) testcmd/mate_engine_instance_smoke.cpp
+endif
+
 OBJECTS  = $(addprefix $(OBJDIR)/, $(SOURCES:.cpp=.o))
 CUDA_OBJECTS = $(addprefix $(OBJDIR)/, $(CUDA_SOURCES:.cu=.o))
 OBJC_OBJECTS = $(addprefix $(OBJDIR)/, $(OBJC_SOURCES:.mm=.o))

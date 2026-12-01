@@ -18,19 +18,17 @@ namespace YaneuraOu {
 using namespace Mate::Dfpn;
 
 namespace {
-// Solver本体
-MateDfpnSolver solver(DfpnSolverType::None);
-
 // Solverの種類(エンジンオプションに使う文字列)
-vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver"};
+const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver"};
 }
 
 namespace Search {
 
 class YaneuraOuMateWorker: public Generic::Worker {
    public:
-    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, std::size_t index) :
-        threads(threads), options(options), index(index) {}
+    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options,
+                        MateDfpnSolver& solver, std::size_t index) :
+        threads(threads), options(options), solver(solver), index(index) {}
 
     std::uint64_t nodes_searched() const override {
         return index == 0 && hasSearched ? solver.get_nodes_searched() : 0;
@@ -42,6 +40,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
    private:
     Generic::ThreadPool& threads;
     OptionsMap& options;
+    MateDfpnSolver& solver;
     std::size_t index;
     std::atomic_bool hasSearched{false};
 
@@ -173,6 +172,8 @@ class YaneuraOuMateEngine: public Engine {
     }
 
    private:
+    // Workerより先に生成し、Workerを破棄した後まで保持する。
+    MateDfpnSolver solver{DfpnSolverType::None};
     Generic::ThreadPool mateThreads;
     std::vector<NumaIndex> boundNodes;
 
@@ -181,6 +182,8 @@ class YaneuraOuMateEngine: public Engine {
 
     // "isready"のタイミングのcallback。時間のかかる初期化処理はここで行う。
     virtual void isready() override {
+        // ソルバーを設定し直す前に、参照しているWorkerを停止・破棄する。
+        mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
         if (solver_type == solver_list[0])
@@ -240,7 +243,7 @@ class YaneuraOuMateEngine: public Engine {
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
-            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, i);
+            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, solver, i);
         });
     }
 };
