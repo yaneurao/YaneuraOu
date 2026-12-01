@@ -10,11 +10,11 @@
 #include "dlshogi_types.h"
 #include "UctSearch.h"
 #include "PrintInfo.h"
-#include "FukauraOuEngine.h"
 
 #include "../../search.h"
 #include "../../mate/mate.h"
-#include "../../engine.h"
+#include "../../extra/generic_thread.h"
+#include "../../usioption.h"
 
 namespace dlshogi {
 
@@ -22,8 +22,11 @@ namespace dlshogi {
 //  DlshogiSearcher : dlshogiの探索部で、globalになっていたものをクラス化したもの。
 // --------------------------------------------------------------------
 
-DlshogiSearcher::DlshogiSearcher(FukauraOuEngine& engine) :
-	engine(engine)
+DlshogiSearcher::DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
+                                 Search::UpdateContext& updates, std::string& gameRootSfen,
+                                 std::vector<Move>& movesFromGameRoot) :
+    threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
+    movesFromGameRoot(movesFromGameRoot)
 {
 	gc                   = std::make_unique<NodeGarbageCollector>();
     interruption_checker = std::make_unique<SearchInterruptionChecker>(this);
@@ -39,35 +42,16 @@ void DlshogiSearcher::add_options(OptionsMap& options) {
 
 // GPUの初期化、各UctSearchThreadGroupに属するそれぞれのスレッド数と、各スレッドごとのNNのbatch sizeの設定
 // "isready"に対して呼び出される。
-// スレッドの生成ついでに、詰将棋探索系の初期化もここで行う。
+// スレッド生成後に、詰将棋探索系の初期化もここで行う。
 void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& model_architecture,
                               std::vector<int> thread_settings, int policy_value_batch_maxsize)
 {
-	// ----------------------
-	// 必要なスレッド数の算出
-	// ----------------------
-
-	// 探索に使うスレッド数の合計
-    size_t total_thread_num = std::accumulate(thread_settings.begin(), thread_settings.end(), 0);
-
-	// スレッド数の合計が0はさすがにおかしい。
-	if (total_thread_num == 0)
+	// 直接呼び出された場合も、従来どおりスレッド数0を受け付けない。
+	if (std::accumulate(thread_settings.begin(), thread_settings.end(), 0) == 0)
 	{
 		sync_cout << "info string Error! : total threads = 0 " << sync_endl;
 		return;
 	}
-
-	// ----------------------
-	//    スレッドの確保
-	// ----------------------
-
-	// 探索用スレッドに終了条件の監視用スレッドを1本加える。
-	// ThreadPool::set()は、前回と同じスレッド数でもスレッドを作り直す。
-	// GC用スレッドは探索スレッドから割り当てない。GCの完了を待つとbestmoveが遅れるため。
-
-    // ふかうら王Engineが所有するプール上にWorkerを生成する。
-    const auto threadCount = total_thread_num + 1; // 終了条件の監視用スレッドを含む。
-    engine.resize_search_threads(threadCount, *this);
 
 	// GPUごとのスレッド設定が変わった場合、探索グループを作り直す。
 
@@ -105,7 +89,6 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 			thread_id_to_uct_searcher.push_back(search_groups[i].get_uct_searcher(j));
 
 	// GC用スレッドのID設定は現状未使用。アフィニティ設定も未実装。
-    //gc->set_thread_id(total_thread_num  /* + dfpn_thread_num*/);
 
 	// ----------------------
 	// 詰将棋探索系の初期化
@@ -130,7 +113,7 @@ void DlshogiSearcher::TeminateThreads()
 	// Threads.stopはここでは変更しないようにする。(呼び出し元でponderの時に待つのに必要だから)
 
 	// 各スレッドが終了するのを待機する(main以外の探索スレッドが終了するのを待機する)
-    engine.threads.wait_for_helpers();
+    threads.wait_for_helpers();
 }
 
 // 対局開始時に呼び出されるハンドラ
@@ -145,9 +128,9 @@ void DlshogiSearcher::GameOver()
 #if defined(ENABLE_POLICY_BOOK_LEARN)
 	// Engineが保持する開始局面と指し手列をpositionコマンド形式に戻す。
 	// 開始局面が未指定の場合は、通常の探索開始時と同じく平手初期局面を使う。
-	std::string sfen = "sfen " + (engine.game_root_sfen.empty() ? StartSFEN : engine.game_root_sfen);
+	std::string sfen = "sfen " + (gameRootSfen.empty() ? StartSFEN : gameRootSfen);
 	sfen += " moves";
-	for (Move move : engine.moves_from_game_root)
+	for (Move move : movesFromGameRoot)
 		sfen += " " + to_usi_string(move);
 	policy_book.append_sfen_to_db_bin(sfen);
 #endif
@@ -271,7 +254,7 @@ void DlshogiSearcher::SetLimits(const Position& pos, const Search::LimitsType& l
 #endif
 
     // 持ち時間制御は、やねうら王の time managerをそのまま用いる。
-    search_limits.time_manager.init(limits, pos.side_to_move(), pos.game_ply(), engine.options,
+    search_limits.time_manager.init(limits, pos.side_to_move(), pos.game_ply(), options,
                                     o.max_moves_to_draw);
 }
 
@@ -399,7 +382,7 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
 
     // 定跡DBにhitするか調べる。
 
-    probeResult = book.probe(pos, engine.updateContext);
+    probeResult = book.probe(pos, updates);
     if (probeResult.bestmove)
         goto SEARCH_SKIP;
 
@@ -429,7 +412,7 @@ Move DlshogiSearcher::UctSearchGenmove(Position&                pos,
     //StartThreads();
 
 	// main以外のthreadを開始する
-	engine.threads.start_searching();
+	threads.start_searching();
 	// 💡 FukauraOuWorker::start_searching()が呼び出され、FukauraOuWorker::parallel_search()から、
 	//     このclassのparallel_search()がよびだされる 。
 
@@ -489,14 +472,14 @@ SEARCH_SKIP:
             pv += " " + probeResult.pondermove.to_usi_string();
         info.pv       = pv;
         info.hashfull = 0; // 不明
-        engine.updateContext.onUpdateFull(info);
+        updates.onUpdateFull(info);
 
 		ponderMove = probeResult.pondermove;
         return probeResult.bestmove;
 	}
 
     // PVの取得と表示
-    auto best = UctPrint::get_best_move_multipv(current_root, search_limits, search_options, engine.updateContext);
+    auto best = UctPrint::get_best_move_multipv(current_root, search_limits, search_options, updates);
 
     // ---------------------
     //   思考した指し手を返す
@@ -560,7 +543,7 @@ void DlshogiSearcher::OutputPvCheck() {
 
         // PV表示
         //get_and_print_pv();
-        UctPrint::get_best_move_multipv(tree->GetCurrentHead(), search_limits, search_options, engine.updateContext);
+        UctPrint::get_best_move_multipv(tree->GetCurrentHead(), search_limits, search_options, updates);
 
         // 出力が終わった時点から数えて pv_interval後以降に再度表示。
         // (前回の出力時刻から数えてしまうと、PVの出力がたくさんあるとき出力が間に合わなくなる)
@@ -602,7 +585,7 @@ void DlshogiSearcher::InterruptionCheck(const Position& rootPos) {
     auto& o = search_options;
 
     // すでに中断することが確定しているのでここでは何もしない。
-    if (s.interruption || engine.threads.stop)
+    if (s.interruption || threads.stop)
         return;
 
     // 思考時間は、ponderhitからの時間で考える。
@@ -1000,7 +983,7 @@ void SearchInterruptionChecker::Worker(const Position& rootPos)
 
 	// 終了判定用の関数
 	auto stop = [&]() {
-		return ds->engine.threads.stop.load() || ds->search_limits.interruption;
+		return ds->threads.stop.load() || ds->search_limits.interruption;
 	};
 
 	// 最後に出力した時刻をリセットしておく。

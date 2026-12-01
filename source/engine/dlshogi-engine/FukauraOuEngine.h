@@ -50,9 +50,8 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     // UCTスレッドはGPU設定に基づいてisready()中に生成する。
     void resize_threads() override {}
 
-    // InitGPUで算出した探索・監視スレッドを、このEngineのプール上に生成する。
-    // 制御側から呼ぶ。Workerが参照する探索部はプールより長く生存する必要がある。
-    void resize_search_threads(std::size_t count, DlshogiSearcher& workerSearcher);
+    // 探索・監視スレッドを、このEngineのプール上に生成する。制御側から呼ぶ。
+    void resize_search_threads(std::size_t count);
 
 	// 🌈 "ponderhit"に対する処理。
     virtual void set_ponderhit(bool b) override;

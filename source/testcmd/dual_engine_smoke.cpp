@@ -473,6 +473,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // 探索本体を直接初期化する場合も、スレッド数0では既存のプールを変更しない。
+    fukaura.searcher.InitGPU("", "", {}, 1);
+    if (fukaura.threads.num_threads() != 3) {
+        std::cerr << "zero-thread GPU setup changed the FukauraOu pool\n";
+        return 1;
+    }
+
     if (fukaura.set_position(StartSFEN, {"2g2f"})
         || !fukaura.set_position(StartSFEN, {"7g7f", "invalid"})
         || fukaura.game_root_sfen != StartSFEN || fukaura.moves_from_game_root.size() != 1

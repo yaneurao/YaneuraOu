@@ -6,6 +6,7 @@
 #include "FukauraOuWorker.h"
 
 #include <filesystem>
+#include <numeric>
 
 #include "../../position.h"
 #include "../../usi.h"
@@ -25,7 +26,7 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
-    searcher(*this){}
+    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root) {}
 
 FukauraOuEngine::~FukauraOuEngine() {
     // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。
@@ -48,11 +49,11 @@ void FukauraOuEngine::go(Search::LimitsType& limits) {
 void FukauraOuEngine::stop() { threads.stop = true; }
 void FukauraOuEngine::wait_for_search_finished() { threads.wait_for_search_finished(); }
 
-void FukauraOuEngine::resize_search_threads(std::size_t count, DlshogiSearcher& workerSearcher) {
+void FukauraOuEngine::resize_search_threads(std::size_t count) {
     Generic::resize_with_numa(threads, numaContext.get_numa_config(),
                               std::string(options["NumaPolicy"]), count, boundNodes);
-    threads.set_workers([this, &workerSearcher](std::size_t i) {
-        return std::make_unique<FukauraOuWorker>(i, workerSearcher, threads, updateContext,
+    threads.set_workers([this](std::size_t i) {
+        return std::make_unique<FukauraOuWorker>(i, searcher, threads, updateContext,
                                                 game_root_sfen, moves_from_game_root);
     });
 }
@@ -204,6 +205,14 @@ void FukauraOuEngine::init_gpu() {
         Tools::exit();
     }
 
+    // UCT探索に加え、終了条件を監視するスレッドを1本用意する。
+    const size_t totalThreadNum = std::accumulate(thread_settings.begin(), thread_settings.end(), 0);
+    if (totalThreadNum == 0)
+    {
+        sync_cout << "info string Error! : total threads = 0 " << sync_endl;
+        return;
+    }
+    resize_search_threads(totalThreadNum + 1);
     searcher.InitGPU(model_path.u8string(), model_architecture, thread_settings, dnn_batch_size);
 }
 

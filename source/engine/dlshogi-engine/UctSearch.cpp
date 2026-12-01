@@ -10,11 +10,11 @@
 #include "UctSearch.h"
 #include "dlshogi_searcher.h"
 #include "PrintInfo.h"
-#include "FukauraOuEngine.h"
 #include "misc/fastmath.h"  // FastLog()
 
 #include "../../usi.h"
 #include "../../mate/mate.h"
+#include "../../extra/generic_thread.h"
 
 #include <limits>           // max<T>()
 #include <sstream>
@@ -455,7 +455,7 @@ void UctSearcher::ParallelUctSearchStart(const Position& rootPos)
 void UctSearcher::ParallelUctSearch(const Position& rootPos) {
     DlshogiSearcher* ds            = grp->get_dlsearcher();
     auto&            search_limits = ds->search_limits;
-    auto             stop = [&]() { return ds->engine.threads.stop || search_limits.interruption; };
+    auto             stop = [&]() { return ds->threads.stop || search_limits.interruption; };
 
     // ↓ dlshogiのコードここから ↓
 

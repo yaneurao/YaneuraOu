@@ -7,6 +7,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "../../position.h"
@@ -17,6 +18,8 @@
 #include "dlshogi_types.h"
 #include "SearchOptions.h"
 #include "PvMateSearch.h"
+
+namespace YaneuraOu::Generic { class ThreadPool; }
 
 // dlshogiの探索部で構造体化・クラス化されていないものを集めたもの。
 
@@ -29,7 +32,6 @@ namespace dlshogi {
 	class UctSearcherGroup;
 	class SearchInterruptionChecker;
 	class DlshogiSearcher;
-    class FukauraOuEngine;
 
 	// 探索したノード数など探索打ち切り条件を保持している。
 	// ※　dlshogiのstruct po_info_t。
@@ -139,7 +141,10 @@ namespace dlshogi {
 	class DlshogiSearcher
 	{
 	public:
-        DlshogiSearcher(FukauraOuEngine& engine);
+        // 従来のEngine参照に代え、探索に必要な共有状態を直接渡す。
+        DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
+                        Search::UpdateContext& updates, std::string& gameRootSfen,
+                        std::vector<Move>& movesFromGameRoot);
 		~DlshogiSearcher();
 
 		// 探索で使うエンジンオプションを生やす。
@@ -147,7 +152,8 @@ namespace dlshogi {
 
 		// GPUの初期化、各UctSearchThreadGroupに属するそれぞれのスレッド数と、各スレッドごとのNNのbatch sizeの設定
 		// "isready"に対して呼び出される。
-		// スレッドの生成ついでに、詰将棋探索系の初期化もここで行う。
+		// 呼び出し前にEngine側で探索・監視スレッドを生成する。
+		// 詰将棋探索系の初期化もここで行う。
 		// model_path         : 読み込むmodel path
 		// model_architecture : 読み込むmodelの入力特徴量仕様
 		// thread_settings    : 各GPU用のスレッド数
@@ -281,8 +287,12 @@ namespace dlshogi {
 		PolicyBook policy_book;
 #endif
 
-		// 🌈 コンストラクタで渡されたEngine&
-        FukauraOuEngine& engine;
+		// 従来のengine参照は廃止し、探索に必要な共有状態を個別に保持する。
+        YaneuraOu::Generic::ThreadPool& threads;
+        const OptionsMap& options;
+        Search::UpdateContext& updates;
+        std::string& gameRootSfen;
+        std::vector<Move>& movesFromGameRoot;
 
 	private:
 
