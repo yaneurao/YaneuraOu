@@ -1,6 +1,6 @@
 # GPS将棋の df-pn 移植
 
-OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し手・手駒を使う詰み探索として移植する作業です。現段階では証明数・反証数、証明駒・反証駒の逆変換・集約、手順の符号化、局面の記録型、同じ盤面内の優越判定と手順依存の循環記録を移植しており、ソルバーとしてはまだ利用できません。
+OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し手・手駒を使う詰み探索として移植する作業です。現段階では証明数・反証数、証明駒・反証駒の逆変換・集約、手順の符号化、局面の記録型、同じ盤面内の優越判定、手順依存の循環記録と探索結果の親局面への伝播処理を移植しており、ソルバーとしてはまだ利用できません。
 
 移植元として、[OpenShogiLib](https://github.com/TadaoYamaoka/osl) のコミット `3528a3f32230b4595ce9c383d3e19a8d3c662377` を参照しています。`proof_disproof.h` は `core/osl/checkmate/proofDisproof.h`、`proof_pieces.h` は `std/osl/checkmate/proofPieces.h`、`disproofPieces.h`、`proofPiecesUtil.h` と `core/osl/bits/pieceStand.h`、`record.h` は `std/osl/checkmate/dfpnRecord.h` を基にしています。著作権表示とライセンス条件は [OSL-LICENSE.txt](OSL-LICENSE.txt) に記載しています。
 
@@ -13,6 +13,8 @@ OpenShogiLib の `osl::checkmate::Dfpn` を、やねうら王の局面・指し�
 `PathTable` は攻方を固定し、手番を含む盤面キーごとに `PathList` を保持します。盤面キーの全ビットで一致を判定します。駒の総数が変わる初期局面では所有者が表をクリアします。元実装のメモリ使用率による回収閾値の追加調整は未接続です。
 
 `PathList` は同じ盤面・手番・攻方・駒の総数の探索内で使います。循環を手順ごとに記録し、訪問中の局面について持ち駒の優劣も調べます。不要な記録の回収時には、訪問中以外の記録への参照は無効になり得ます。並列利用時の同期は所有者が担当します。
+
+GPS将棋の王手生成は打歩詰め候補を記録しますが、やねうら王の通常の指し手生成は打歩詰めを除外します。この差を含めて王手生成・終端判定は未移植です。
 
 手順の符号化は [cshogi の OslDfPn](https://github.com/TadaoYamaoka/cshogi/blob/5e9e03d81fe2717cd8e2e3bfdbc849a75f2e495f/src/osl_dfpn.cpp) と同じ初期乱数表を使用します。通常手、成り、駒打ちの符号が一致することを確認しています。現在の `PathEncoding` はnull moveを受け付けません。
 
