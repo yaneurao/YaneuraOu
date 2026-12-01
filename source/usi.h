@@ -48,6 +48,8 @@ class USIEngine {
     // EngineはUSIEngineより長く生存させる。複数エンジンにはそれぞれUSIEngineを用意する。
     // 従来の USIEngine usi; usi.set_engine(engine); は USIEngine usi(engine); に変更する。
     explicit USIEngine(IEngine& engine);
+    // "position"を除くUSI局面指定を解析してエンジンに設定する。
+    static std::optional<PositionSetError> set_position(IEngine& engine, std::istream& input);
     // Engineとの接続とコマンド処理の状態を別のUSIEngineに複製しない。
     USIEngine(const USIEngine&) = delete;
     USIEngine(USIEngine&&) = delete;

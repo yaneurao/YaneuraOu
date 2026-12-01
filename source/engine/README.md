@@ -38,7 +38,7 @@ Stockfish では `Engine` が局面・オプションと通常探索のリソー
 
 USI の `isready` は、Engine の初期化前に実行ファイルのディレクトリの `engine_options.txt` と `EvalDir` 内の `eval_options.txt` を順に読みます。`read_option_files()` は探索の終了を待ってから設定を反映します。`IEngine::isready()` を直接呼ぶ場合も、必要に応じて先に `read_option_files()` を呼んでください。`test eval_accuracy` と `makebook` も同じ順序で設定を反映します。
 
-`test eval_accuracy` は検証後に実行前の局面と千日手判定に必要な履歴を戻します。初期化前に実行した場合は、初期化時の平手局面に戻します。
+`test eval_accuracy` は検証後に実行前の局面と千日手判定に必要な履歴、確率的 ponder が使う開始局面と手順を戻します。初期化前に実行した場合は、初期化時の平手局面に戻します。
 
 ふかうら王も `NumaPolicy` の変更を次の `isready()` まで保留し、その時点で NUMA 設定と UCT スレッドの配置を一緒に更新します。それまでは従来の設定とスレッド配置が使われます。
 

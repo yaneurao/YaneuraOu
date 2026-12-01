@@ -1167,7 +1167,7 @@ void USIEngine::position(std::istringstream& is) {
         terminate_on_critical_error(err->what());
 }
 #else
-void USIEngine::position(std::istringstream& is) {
+std::optional<PositionSetError> USIEngine::set_position(IEngine& engine, std::istream& is) {
 	std::string token, sfen;
 
     is >> token;
@@ -1199,7 +1199,11 @@ void USIEngine::position(std::istringstream& is) {
     while (is >> token)
         moves.push_back(token);
 
-    auto err = engine.set_position(sfen, moves);
+    return engine.set_position(sfen, moves);
+}
+
+void USIEngine::position(std::istringstream& is) {
+    auto err = set_position(engine, is);
     if (err.has_value())
         terminate_on_critical_error(err->what());
 }

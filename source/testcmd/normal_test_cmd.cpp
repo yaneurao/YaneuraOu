@@ -131,9 +131,11 @@ namespace {
 				  << "  records = " << total_records << std::endl;
 
 		// 初期化済みなら、isreadyが局面を初期化する前に履歴ごと保存する。
+		engine.wait_for_search_finished();
 		auto savedPosition = std::make_unique<Position>();
 		const auto* threads = engine.get_threads();
 		const bool wasReady = threads && !threads->empty();
+		const auto savedHistory = wasReady ? engine.position_history_as_usi() : std::nullopt;
 		if (wasReady)
 			savedPosition->copy_from(engine.get_position());
 
@@ -198,7 +200,17 @@ namespace {
 						  << "%)" << std::endl;
 			}
 		}
-		// 検証した最後の局面をEngineに残さない。
+		// isreadyで初期化された開始局面と手順を、検証前のものに戻す。
+		if (savedHistory)
+		{
+			std::istringstream input(*savedHistory);
+			std::string command;
+			input >> command; // "position"
+			if (auto error = USIEngine::set_position(engine, input))
+				std::cout << "Error: cannot restore position history: " << error->what() << std::endl;
+		}
+
+		// 千日手判定に必要な状態も含め、検証前のPositionをそのまま戻す。
 		pos.copy_from(*savedPosition);
 
 		auto elapsed_ms = now() - start_time;

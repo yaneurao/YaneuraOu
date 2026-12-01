@@ -8,7 +8,8 @@ import sys
 import tempfile
 
 
-def check_command(engine, nn_bin, command, expected, preserve_position=False, initial_position=False):
+def check_command(engine, nn_bin, command, expected, preserve_position=False, initial_position=False,
+                  ponder_position=False):
     engine = Path(engine).resolve()
     nn_bin = Path(nn_bin).resolve()
     with tempfile.TemporaryDirectory(prefix="yane-eval-options-") as directory:
@@ -44,6 +45,10 @@ def check_command(engine, nn_bin, command, expected, preserve_position=False, in
             sfens = re.findall(r"^sfen (.+)$", result.stdout, re.MULTILINE)
             if len(sfens) != 1 or not sfens[0].endswith(" b - 1"):
                 raise RuntimeError(f"eval_accuracy retained a test position: {sfens}")
+        if ponder_position:
+            sfens = re.findall(r"^sfen (.+)$", result.stdout, re.MULTILINE)
+            if len(sfens) != 1 or not sfens[0].endswith(" w - 2"):
+                raise RuntimeError(f"eval_accuracy did not restore position history: {sfens}")
 
 
 def main(engine, nn_bin):
@@ -55,6 +60,12 @@ def main(engine, nn_bin):
                   "isready\nposition startpos moves 7g7f\nd\n"
                   "test eval_accuracy {root}/sample.psv\nd",
                   "  decisive   = 1", preserve_position=True)
+    check_command(engine, nn_bin,
+                  "isready\nsetoption name Stochastic_Ponder value true\n"
+                  "position startpos moves 7g7f 3c3d\n"
+                  "test eval_accuracy {root}/sample.psv\n"
+                  "go ponder depth 1\nd\nstop",
+                  "  decisive   = 1", ponder_position=True)
     check_command(engine, nn_bin, "makebook", "usage")
     print("isready, eval_accuracy and makebook applied option files before initialization")
 
