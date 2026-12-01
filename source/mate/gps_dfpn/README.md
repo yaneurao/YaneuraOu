@@ -215,6 +215,15 @@ python3 tools/build/tests/gps_check_moves_compare.py POSITIONS.sfen build/gps-co
 
 後述のcshogiテスト由来の942局面では、攻方が王手中の18局面を含め、合法王手計7519手の集合が一致しました。打歩詰め候補の判定も3局面を含む全局面で一致しました。この局面集には通常の詰将棋としての妥当性を確認していない盤面も含み、すべての局面での正しさを保証するものではありません。
 
+打歩詰め候補の比較用に、持ち歩1枚と玉周辺の少数の駒を使った人工局面も生成できます。両玉が王手されていないこと、駒の総数と行き所のない駒を確認しますが、実戦から到達可能な局面とは限りません。
+
+```sh
+python3 tools/build/tests/gps_pawn_corpus.py 5000 20261202 > pawn-positions.sfen
+python3 tools/build/tests/gps_check_moves_compare.py pawn-positions.sfen build/gps-corpus-reference
+```
+
+この設定の5000局面はすべて `cshogi.Board.is_ok()` を通過し、合法王手15987手の集合と、先手18・後手12の打歩詰め候補を含むフラグが一致しました。
+
 同じツールに `--escapes` を指定すると、受方の王手状態と合法応手の集合を比較します。王手されていない局面では、応手の集合は空であることを確認します。
 
 ```sh
