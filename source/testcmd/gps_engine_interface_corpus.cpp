@@ -34,9 +34,9 @@ int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
-                     && mode != "diagnostic" && mode != "checks"))
+                     && mode != "diagnostic" && mode != "checks" && mode != "escapes"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -72,7 +72,7 @@ int main(int argc, char* argv[]) {
         config.root_iteration.initial_nodes = 256;
     else if (mode == "tree")
         config.proof_tree_node_limit = 100000;
-    else if (mode != "default" && mode != "diagnostic" && mode != "checks")
+    else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -100,6 +100,14 @@ int main(int argc, char* argv[]) {
             std::cout << index++ << '\t' << checks.has_pawn_checkmate << '\t'
                       << (pos->key() == key && pos->sfen() == before) << '\t'
                       << USIEngine::move(checks.moves) << '\n';
+            continue;
+        }
+        if (mode == "escapes")
+        {
+            const auto escapes = generate_escape_moves(*pos);
+            std::cout << index++ << '\t' << escapes.in_check << '\t'
+                      << (pos->key() == key && pos->sfen() == before) << '\t'
+                      << USIEngine::move(escapes.moves) << '\n';
             continue;
         }
         const auto maxPly = std::min<std::int64_t>(std::int64_t(pos->game_ply()) + 49,
