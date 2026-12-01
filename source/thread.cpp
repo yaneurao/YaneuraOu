@@ -433,15 +433,21 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     Search::RootMoves rootMoves;
 
-#if STOCKFISH
     for (const auto& uciMove : limits.searchmoves)
     {
+#if STOCKFISH
         auto move = UCIEngine::to_move(pos, uciMove);
-
         if (move != Move::none())
+#else
+        // 合法性を確認し、GenerateAllLegalMovesがfalseでも明示された不成を許可する。
+        // resignやwinなどは探索対象にしない。
+        auto move = USIEngine::to_move(pos, uciMove);
+        if (move.is_ok())
+#endif
             rootMoves.emplace_back(move);
     }
 
+#if STOCKFISH
     if (rootMoves.empty())
         for (const auto& m : MoveList<ALL>(pos))
             rootMoves.emplace_back(m);
@@ -449,16 +455,6 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
     Tablebases::Config tbConfig = Tablebases::rank_root_moves(options, pos, rootMoves);
 
 #else
-
-    // USIEngine::to_move()は不成も含めて合法性を確認するため、再度リストを検索しない。
-    // GenerateAllLegalMoves == falseでも、searchmovesで明示された角不成などは許可する。
-    for (const auto& usiMove : limits.searchmoves)
-    {
-        auto move = USIEngine::to_move(pos, usiMove);
-        // resign、win、passなどは探索対象の通常の指し手ではない。
-        if (move.is_ok())
-            rootMoves.emplace_back(move);
-    }
 
     // searchmovesが指定されない場合はGenerateAllLegalMovesを反映させる。
     // 指定された手がすべて無効だった場合も、従来どおり通常の探索に戻す。
