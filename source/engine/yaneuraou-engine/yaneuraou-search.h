@@ -71,7 +71,7 @@ struct SearchOptions
 };
 
 #if !STOCKFISH
-// 残り時間チェックを行ったり、main threadからのみアクセスされる探索manager
+// 残り時間チェックなどを行う探索manager。
 // 💡 Stockfishの同名のclassとほぼ同じ内容。Stockfishのsearch.hにあるSearchManagerを参考にすること。
 // 🤔 YaneuraOuEngineの1インスタンスに対して、SearchManagerが1インスタンスあれば良いので、
 //     やねうら王では、YaneuraOuEngineのメンバーとして持たせることにする。
@@ -79,6 +79,8 @@ struct SearchOptions
 // keeping track of the time, and storing data strictly related to the main thread.
 // SearchManagerはメインスレッドの探索を管理する。
 // 時間の追跡と、メインスレッド専用のデータの保持を担当する。
+// やねうら王では補助Workerもsearch_optionsやincreaseDepthを参照する。
+// 時間管理やPV出力など、メインスレッド専用の状態も同じインスタンスに含まれる。
 class SearchManager {
    public:
     SearchManager(const UpdateContext& updateContext) :
@@ -417,7 +419,7 @@ class Worker {
         return manager.get();
     }
 #else
-    // 💡 Stockfishとの互換性のために用意。
+    // 💡 メインWorkerだけでなく、補助Workerも共有オプションなどを参照する。
     SearchManager* main_manager() const { return &manager; }
 #endif
 

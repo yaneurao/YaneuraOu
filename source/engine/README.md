@@ -6,6 +6,8 @@
 
 通常探索では、`Search::SharedState` が Worker の生成時に必要な共有データへの参照をまとめます。Worker はエンジン全体を保持せず、そのエンジンの探索マネージャー、定跡、reductions 表などを参照します。これらはエンジンごとに独立しており、参照元より先に Worker を破棄します。`SharedState` 自体は Worker の生成時に使う一時的な受け渡し用で、Worker が参照を保持する対象ではありません。
 
+やねうら王の探索マネージャーは、メイン Worker 専用の時間管理などに加えて、補助 Worker も読む探索オプションや探索制御を保持します。このため、Stockfish と同じくメイン Worker だけがマネージャーを所有する形に変更する場合は、共有される状態の参照先と寿命も整理する必要があります。
+
 ## 自作エンジン
 
 動作する雛形は [user-engine/user-search.cpp](user-engine/user-search.cpp) にあります。`Engine` を継承する場合、少なくとも `resize_threads()` と `go()` の実装が必要です。探索を非同期で行う場合は、`stop()` と `wait_for_search_finished()` も実装します。共通 `Engine` の既定実装はどちらも何もしません。
