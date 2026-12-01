@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[3]
 TOKENS = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 DIRECTIVE = re.compile(r'^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)')
 STOCKFISH = re.compile(r'\bSTOCKFISH\b')
-EVAL_PAIR = re.compile(
-    r'^\s*defined\s*\(\s*(EVAL_NNUE|EVAL_SFNN)\s*\)\s*\|\|\s*'
-    r'defined\s*\(\s*(EVAL_NNUE|EVAL_SFNN)\s*\)\s*$'
-)
+EVAL_PAIR = {
+    'definedEVAL_NNUE||definedEVAL_SFNN',
+    'definedEVAL_SFNN||definedEVAL_NNUE',
+}
 EVAL_IF = '#if defined(EVAL_NNUE) || defined(EVAL_SFNN)'
 EVAL_END = '#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)'
 
@@ -77,9 +77,10 @@ def find_eval_pair_format_errors(source):
             continue
         kind, expression = match.groups()
         if kind in ('if', 'ifdef', 'ifndef'):
-            pair = EVAL_PAIR.fullmatch(expression) if kind == 'if' else None
-            is_eval_pair = bool(pair and set(pair.groups()) == {'EVAL_NNUE', 'EVAL_SFNN'})
-            if is_eval_pair and (line.strip() != EVAL_IF or index != line_number):
+            compact = re.sub(r'[\s()]', '', expression)
+            is_eval_pair = kind == 'if' and compact in EVAL_PAIR
+            if is_eval_pair and (original[line_number - 1].strip() != EVAL_IF
+                                 or index != line_number):
                 found.append(line_number)
             stack.append(is_eval_pair)
         elif kind == 'endif' and stack:
@@ -98,6 +99,8 @@ class StockfishConditionalsTest(unittest.TestCase):
     def test_eval_pair_detector(self):
         self.assertEqual(find_eval_pair_format_errors(EVAL_IF + '\n' + EVAL_END), [])
         self.assertEqual(find_eval_pair_format_errors('#if defined(EVAL_SFNN) || defined(EVAL_NNUE)\n#endif\n'), [1, 2])
+        self.assertEqual(find_eval_pair_format_errors('#if (defined(EVAL_NNUE) || defined(EVAL_SFNN))\n' + EVAL_END), [1])
+        self.assertEqual(find_eval_pair_format_errors(EVAL_IF + ' // comment\n' + EVAL_END), [1])
         self.assertEqual(find_eval_pair_format_errors('#if defined(EVAL_NNUE) || \\\n defined(EVAL_SFNN)\n' + EVAL_END), [1])
         self.assertEqual(find_eval_pair_format_errors(EVAL_IF + '\n#if FEATURE\n#endif\n' + EVAL_END), [])
         self.assertEqual(find_eval_pair_format_errors('#if defined(EVAL_SFNN) || defined(EVAL_NNUE) || defined(EVAL_KPPT)\n#endif\n'), [])
