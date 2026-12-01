@@ -251,6 +251,29 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // ponderhitせず停止した場合も、次の通常探索にponderフラグを持ち越さない。
+    ponderLimits.startTime = now();
+    alphaBeta.go(ponderLimits);
+    const auto stopDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!alphaBeta.threads.nodes_searched() && std::chrono::steady_clock::now() < stopDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    alphaBeta.stop();
+    alphaBeta.wait_for_search_finished();
+    if (alphaResults != beforePonder + 2) {
+        std::cerr << "stopped ponder search did not finish\n";
+        return 1;
+    }
+
+    Search::LimitsType normalLimits;
+    normalLimits.depth = 1;
+    normalLimits.startTime = now();
+    alphaBeta.go(normalLimits);
+    alphaBeta.wait_for_search_finished();
+    if (alphaResults != beforePonder + 3) {
+        std::cerr << "normal search did not finish after stopped ponder\n";
+        return 1;
+    }
+
     Search::LimitsType limits;
     limits.infinite = 1;
     limits.startTime = now();
@@ -279,7 +302,7 @@ int main(int argc, char** argv) {
     const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
     // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
     fukauraOwner.reset();
-    if (alphaResults != 4 || fukauraResults != 3 || !continued) {
+    if (alphaResults != 6 || fukauraResults != 3 || !continued) {
         std::cerr << "destruction did not finish one search independently of the other\n";
         return 1;
     }
