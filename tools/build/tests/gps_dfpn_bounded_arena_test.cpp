@@ -33,6 +33,21 @@ int main() {
     arena.release(large);
     arena.release(nullptr);
 
+    // 中央を最後に解放して前後を同時に結合し、残りの確保済み領域も保つ。
+    auto* left = static_cast<unsigned char*>(arena.allocate(4096));
+    auto* middle = static_cast<unsigned char*>(arena.allocate(4096));
+    auto* right = static_cast<unsigned char*>(arena.allocate(4096));
+    auto* keeper = static_cast<unsigned char*>(arena.allocate(4096));
+    assert(left && middle && right && keeper);
+    keeper[0] = 0x5a;
+    arena.release(left);
+    arena.release(right);
+    arena.release(middle);
+    void* joined = arena.allocate(12000);
+    assert(joined == left && keeper[0] == 0x5a);
+    arena.release(joined);
+    arena.release(keeper);
+
     struct Entry { unsigned char* ptr; std::size_t size; unsigned char value; };
     std::vector<Entry> entries;
     std::mt19937 rng(42);

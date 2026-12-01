@@ -18,6 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class BoundedArena {
     struct alignas(std::max_align_t) Block {
         std::size_t size; // ヘッダを除く領域のサイズ。
+        Block* prev;
         Block* next;
         bool free;
     };
@@ -33,7 +34,7 @@ class BoundedArena {
         if (!storage_)
             return;
         capacity_ = bytes;
-        first_ = ::new (storage_) Block{bytes - sizeof(Block), nullptr, true};
+        first_ = ::new (storage_) Block{bytes - sizeof(Block), nullptr, nullptr, true};
     }
     ~BoundedArena() { std::free(storage_); }
     BoundedArena(const BoundedArena&) = delete;
@@ -54,7 +55,10 @@ class BoundedArena {
             if (remainder >= sizeof(Block) + Alignment)
             {
                 auto* location = reinterpret_cast<unsigned char*>(block + 1) + bytes;
-                block->next = ::new (location) Block{remainder - sizeof(Block), block->next, true};
+                auto* split = ::new (location) Block{remainder - sizeof(Block), block, block->next, true};
+                if (split->next)
+                    split->next->prev = split;
+                block->next = split;
                 block->size = bytes;
             }
             block->free = false;
@@ -63,21 +67,29 @@ class BoundedArena {
         return nullptr;
     }
 
-    // 隣接する空き領域を結合し、後続の探索で再利用できるようにする。
+    // 前後の空き領域だけを結合し、後続の探索で再利用できるようにする。
     void release(void* ptr) {
         if (!ptr)
             return;
         auto* block = static_cast<Block*>(ptr) - 1;
         assert(!block->free);
         block->free = true;
-        for (Block* current = first_; current && current->next;)
-            if (current->free && current->next->free)
-            {
-                current->size += sizeof(Block) + current->next->size;
-                current->next = current->next->next;
-            }
-            else
-                current = current->next;
+        if (block->next && block->next->free)
+        {
+            Block* next = block->next;
+            block->size += sizeof(Block) + next->size;
+            block->next = next->next;
+            if (block->next)
+                block->next->prev = block;
+        }
+        if (block->prev && block->prev->free)
+        {
+            Block* prev = block->prev;
+            prev->size += sizeof(Block) + block->size;
+            prev->next = block->next;
+            if (prev->next)
+                prev->next->prev = prev;
+        }
     }
 
     std::size_t capacity() const { return capacity_; }
