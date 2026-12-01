@@ -543,7 +543,7 @@ void Engine::set_ponderhit(bool b) {
 #else
     (void) b;
 #endif
-    // 🌈 やねうら王ではThreadPool classはmain_managerを持たない。Engine派生class側で処理する。
+    // 🌈 共通Engineは通常探索のThreadPoolを所有しないため、派生class側で処理する。
 }
 
 // network related

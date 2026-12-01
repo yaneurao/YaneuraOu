@@ -193,9 +193,8 @@ void YaneuraOuEngine::isready() {
     pos.set(StartSFEN);
 #endif
 
-	// 📌 基本設定(base classのisready()を呼び出してやる)
-	//Engine::isready();
-	// 🤔 ttのclearに先立ち、ThreadPoolがスレッドを用意してくれていないといけない。
+	// 基底Engineのisready()もresize_threads()とreadyokを行う。
+	// 通常探索はその間にTTの初期化などを行うため、ここで個別に実行する。
 
 	// エンジン設定のスレッド数を反映させる。
     resize_threads();
