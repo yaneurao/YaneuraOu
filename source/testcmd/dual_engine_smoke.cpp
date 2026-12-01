@@ -2,6 +2,7 @@
 // DUAL_ENGINE_SMOKE=1 and receives the SFNN directory and ONNX model path.
 // Pass --pv-mate to also exercise FukauraOu's PV mate search, and optionally
 // --reload-eval DIR to check switching between two SFNN parameter sets.
+// --split-numa POLICY additionally applies a two-node NUMA policy during reload.
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../engine/dlshogi-engine/FukauraOuEngine.h"
@@ -138,13 +139,20 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     alpha->wait_for_search_finished();
     return continued && alphaResults == 1 && fukauraResults == 1;
 }
+
+bool has_split_binding(const Search::YaneuraOuEngine& engine) {
+    const auto counts = engine.get_bound_thread_count_by_numa_node();
+    return counts.size() == 2 && counts[0].first == 1 && counts[1].first == 1;
+}
 }
 
 int main(int argc, char** argv) {
     bool pvMate = false;
     const char* reloadEval = nullptr;
+    const char* splitNuma = nullptr;
     if (argc < 3) {
-        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate] [--reload-eval DIR]\n";
+        std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate] "
+                     "[--reload-eval DIR] [--split-numa POLICY]\n";
         return 2;
     }
     for (int i = 3; i < argc; ++i) {
@@ -152,10 +160,16 @@ int main(int argc, char** argv) {
             pvMate = true;
         else if (std::string(argv[i]) == "--reload-eval" && !reloadEval && i + 1 < argc)
             reloadEval = argv[++i];
+        else if (std::string(argv[i]) == "--split-numa" && !splitNuma && i + 1 < argc)
+            splitNuma = argv[++i];
         else {
             std::cerr << "invalid dual-engine-smoke argument: " << argv[i] << '\n';
             return 2;
         }
+    }
+    if (splitNuma && !reloadEval) {
+        std::cerr << "--split-numa requires --reload-eval\n";
+        return 2;
     }
     CommandLine::g.set_arg(argc, argv);
     Bitboards::init();
@@ -189,9 +203,12 @@ int main(int argc, char** argv) {
     if (reloadEval) {
         originalHash = alphaBeta.get_network()->get_content_hash();
         set_option(alphaBeta, "EvalDir", reloadEval);
+        if (splitNuma)
+            set_option(alphaBeta, "NumaPolicy", splitNuma);
         alphaBeta.isready();
         replacementHash = alphaBeta.get_network()->get_content_hash();
-        if (replacementHash == originalHash || alphaBeta.set_position(StartSFEN, {})) {
+        if (replacementHash == originalHash || (splitNuma && !has_split_binding(alphaBeta))
+            || alphaBeta.set_position(StartSFEN, {})) {
             std::cerr << "replacement network was not loaded\n";
             return 1;
         }
@@ -205,6 +222,8 @@ int main(int argc, char** argv) {
             return 1;
         }
         set_option(alphaBeta, "EvalDir", argv[1]);
+        if (splitNuma)
+            set_option(alphaBeta, "NumaPolicy", "system");
         alphaBeta.isready();
         if (alphaBeta.get_network()->get_content_hash() != originalHash) {
             std::cerr << "original network was not restored\n";
@@ -322,6 +341,8 @@ int main(int argc, char** argv) {
             // ふかうら王が探索中のまま、通常探索の評価関数も切り替える。
             if (reloadEval)
                 set_option(alphaBeta, "EvalDir", reloadEval);
+            if (splitNuma)
+                set_option(alphaBeta, "NumaPolicy", splitNuma);
             alphaBeta.isready();
         } else
             fukaura.isready();
@@ -337,6 +358,7 @@ int main(int argc, char** argv) {
 
         if (!bothSearched || !otherContinued || !otherContinuedAfterReady
             || alphaResults != round + 1 || fukauraResults != round + 1
+            || (round == 0 && splitNuma && !has_split_binding(alphaBeta))
             || (round == 0 && reloadEval
                 && alphaBeta.get_network()->get_content_hash() != replacementHash)) {
             std::cerr << "dual engine smoke failed: round=" << round << " both=" << bothSearched
@@ -347,6 +369,8 @@ int main(int argc, char** argv) {
         }
         if (round == 0 && reloadEval) {
             set_option(alphaBeta, "EvalDir", argv[1]);
+            if (splitNuma)
+                set_option(alphaBeta, "NumaPolicy", "system");
             alphaBeta.isready();
             if (alphaBeta.get_network()->get_content_hash() != originalHash) {
                 std::cerr << "original network was not restored after concurrent reload\n";

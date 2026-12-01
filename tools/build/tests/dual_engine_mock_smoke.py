@@ -41,7 +41,12 @@ def main(onnx_root, compiler):
 
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = str(onnx_root / "lib") + os.pathsep + env.get("LD_LIBRARY_PATH", "")
-        for extra in ([], ["--pv-mate", "--reload-eval", str(reload_dir)]):
+        reload_args = ["--pv-mate", "--reload-eval", str(reload_dir)]
+        if hasattr(os, "sched_getaffinity"):
+            cpus = sorted(os.sched_getaffinity(0))
+            if len(cpus) >= 2:
+                reload_args.extend(["--split-numa", f"{cpus[0]}:{cpus[1]}"])
+        for extra in ([], reload_args):
             subprocess.run([str(binary), str(eval_dir), str(model), *extra],
                            env=env, check=True, timeout=120)
 
