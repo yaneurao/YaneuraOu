@@ -11,6 +11,9 @@
 #include "../../movegen.h"
 #include "../../position.h"
 #include "record_table.h"
+#if defined(USE_MATE_1PLY)
+#include "../mate.h"
+#endif // defined(USE_MATE_1PLY)
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -19,6 +22,29 @@ struct ProofLine {
     ProofLineStatus status = ProofLineStatus::NotMate;
     std::vector<Move> moves;
 };
+
+// 表の証明がない攻方局面を、既存の1手詰め検出と全合法応手で確かめる。
+inline Move proof_line_mate_in_one(Position& pos) {
+#if defined(USE_MATE_1PLY)
+    if (pos.checkers() || pos.square<KING>(pos.side_to_move()) == SQ_NB
+        || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+        return Move::none();
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (pos.remaining_state_capacity() == 0)
+        return Move::none();
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    const Move mate = Mate::mate_1ply(pos);
+    if (!mate.is_ok() || !pos.pseudo_legal(mate, true) || !pos.legal(mate) || !pos.gives_check(mate))
+        return Move::none();
+    pos.do_move(mate);
+    const bool verified = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+    pos.undo_move(mate);
+    return verified ? mate : Move::none();
+#else
+    (void) pos;
+    return Move::none();
+#endif // defined(USE_MATE_1PLY)
+}
 
 // 証明済みの局面をたどる簡易版。受方は表に詰みと記録された合法応手を選ぶ。
 // OSLの最長手順を求める処理や証明オラクルは未移植。取り出せない場合は
@@ -63,6 +89,7 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
         }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         Move move = Move::none();
+        Move verified_reply = Move::none();
         if (pos.side_to_move() == attack)
         {
             move = current.best_move;
@@ -88,10 +115,13 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
                 }
                 pos.do_move(candidate);
                 const auto child = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const Move reply = child.proof_disproof.is_checkmate_success() ? Move::none()
+                                                                                 : proof_line_mate_in_one(pos);
                 pos.undo_move(candidate);
-                if (child.proof_disproof.is_checkmate_success())
+                if (child.proof_disproof.is_checkmate_success() || reply.is_ok())
                 {
                     move = candidate;
+                    verified_reply = reply;
                     break;
                 }
             }
@@ -101,8 +131,13 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
         pos.do_move(move);
         line.moves.push_back(move);
         current = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (verified_reply.is_ok())
+        {
+            current.proof_disproof = ProofDisproof::checkmate();
+            current.best_move = verified_reply;
+        }
         if (!current.proof_disproof.is_checkmate_success()
-            && !(pos.side_to_move() != attack && pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0))
+            && (pos.side_to_move() == attack || !pos.checkers()))
             break;
     }
     for (auto it = line.moves.rbegin(); it != line.moves.rend(); ++it)

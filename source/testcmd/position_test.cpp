@@ -1412,6 +1412,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
+        pos_init("+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2LP2p 1");
+        const auto fallbackSfen = pos.sfen();
+        const auto fallbackKey = pos.key();
+        const auto fallbackRoot = experimental.search(pos, 5000, 50);
+        RecordTable emptyProofTable(pos.side_to_move());
+        const auto fallback = reconstruct_proof_line(pos, emptyProofTable, fallbackRoot.record, 50);
+        const Color fallbackAttacker = pos.side_to_move();
+        bool fallbackValid = fallbackRoot.status == ExperimentalStatus::Complete
+                          && fallbackRoot.record.proof_disproof.is_checkmate_success()
+                          && fallback.status == ProofLineStatus::Complete && fallback.moves.size() == 3;
+        std::size_t fallbackApplied = 0;
+        for (Move move : fallback.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == fallbackAttacker && !pos.gives_check(move)))
+            {
+                fallbackValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++fallbackApplied;
+        }
+        fallbackValid &= pos.side_to_move() != fallbackAttacker && pos.checkers()
+                      && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (fallbackApplied)
+            pos.undo_move(fallback.moves[--fallbackApplied]);
+        tester.test("GPS proof line recovers one-move mate without child records",
+                    fallbackValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         pos_init("lr5nl/3k2g2/4ps1p1/p1pg1pp1p/3s3P1/P1P2PP1P/1PN1P1N2/1KG2G3/L2Rs3L b BNPbs2p 75");
         const auto recoveredSfen = pos.sfen();
         const auto recoveredKey = pos.key();
