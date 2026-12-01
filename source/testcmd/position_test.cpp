@@ -1451,6 +1451,55 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fallbackPly3.status == ProofLineStatus::Complete && fallbackPly3.moves.size() == 3
                     && fallbackStopped.status == ProofLineStatus::Stopped && fallbackStopped.moves.empty()
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        Record missingRoot = fallbackRoot.record;
+        missingRoot.best_move = Move::none();
+        ProofTreeTraversal shortTree;
+        const auto threePly = shortTree.run(pos, emptyProofTable, missingRoot, 3, 5000);
+        const auto threePlyLimited = shortTree.run(pos, emptyProofTable, missingRoot, 3, 1);
+        const auto threePlyStopped = shortTree.run(pos, emptyProofTable, missingRoot, 3, 5000, &fallbackStop);
+        tester.test("GPS proof tree recovers three-ply mate without recorded moves",
+                    threePly.status == ProofLineStatus::Complete && threePly.moves.size() == 3
+                    && threePlyLimited.status == ProofLineStatus::NodeLimit
+                    && threePlyStopped.status == ProofLineStatus::Stopped
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        bool threePlyValid = threePly.status == ProofLineStatus::Complete;
+        const Color shortAttacker = pos.side_to_move();
+        std::size_t threePlyApplied = 0;
+        for (Move move : threePly.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == shortAttacker && !pos.gives_check(move)))
+            {
+                threePlyValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++threePlyApplied;
+        }
+        threePlyValid &= pos.side_to_move() != shortAttacker && pos.checkers()
+                      && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (threePlyApplied)
+            pos.undo_move(threePly.moves[--threePlyApplied]);
+        tester.test("GPS recovered three-ply proof line is legal",
+                    threePlyValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        bool allEscapesMated = threePlyValid && threePly.moves.size() == 3;
+        if (allEscapesMated)
+        {
+            const Move check = threePly.moves[0];
+            pos.do_move(check);
+            for (Move escape : MoveList<LEGAL_ALL>(pos))
+            {
+                pos.do_move(escape);
+                const auto reply = experimental.search(pos, 1000, 2);
+                allEscapesMated &= reply.status == ExperimentalStatus::Complete
+                                && reply.record.proof_disproof.is_checkmate_success();
+                pos.undo_move(escape);
+            }
+            pos.undo_move(check);
+        }
+        tester.test("GPS three-ply fallback proves every legal defense",
+                    allEscapesMated && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+
         const Color fallbackAttacker = pos.side_to_move();
         bool fallbackValid = fallbackRoot.status == ExperimentalStatus::Complete
                           && fallbackRoot.record.proof_disproof.is_checkmate_success()

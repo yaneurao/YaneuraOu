@@ -10,12 +10,13 @@
 #include <vector>
 
 #include "proof_line.h"
+#include "check_moves.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 攻方は証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
 // 全応手の証明をたどれない場合はCompleteにしない。OSLのオラクル復元と
-// 3手詰め探索は未接続なので、証明済みでも復元できないことがある。
+// 3手詰めの補完は限定的で、証明済みでも復元できないことがある。
 class ProofTreeTraversal {
    public:
     ProofLine run(Position& pos, const RecordTable& records, const Record& root,
@@ -83,7 +84,12 @@ class ProofTreeTraversal {
             // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
             move = proof_line_mate_in_one(pos);
             if (!move.is_ok())
+            {
+                auto short_line = mate_in_three(pos, ply);
+                if (short_line.status != ProofLineStatus::MissingProof)
+                    return short_line;
                 return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
+            }
         }
         pos.do_move(move);
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -92,6 +98,67 @@ class ProofTreeTraversal {
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
         return line;
+    }
+
+    // 全王手と全応手を確認するが、最後の王手は既存の1手詰め検出に限る。
+    // 見つからない場合は不詰を意味せず、証明不足として通常の呼び出し側へ返す。
+    ProofLine mate_in_three(Position& pos, int ply) {
+        if (max_plies_ - ply < 3)
+            return {ProofLineStatus::MissingProof, {}};
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        if (pos.remaining_state_capacity() < 3)
+            return {ProofLineStatus::PlyLimit, {}};
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        for (Move check : generate_check_moves(pos).moves)
+        {
+            const auto status = take_short_node();
+            if (status != ProofLineStatus::Complete)
+                return {status, {}};
+            pos.do_move(check);
+            const auto escapes = MoveList<LEGAL_ALL>(pos);
+            if (escapes.size() == 0)
+            {
+                pos.undo_move(check);
+                return {ProofLineStatus::Complete, {check}};
+            }
+            bool all_mated = true;
+            Move selected_escape = Move::none(), selected_reply = Move::none();
+            for (Move escape : escapes)
+            {
+                const auto next_status = take_short_node();
+                if (next_status != ProofLineStatus::Complete)
+                {
+                    pos.undo_move(check);
+                    return {next_status, {}};
+                }
+                pos.do_move(escape);
+                const Move reply = proof_line_mate_in_one(pos);
+                pos.undo_move(escape);
+                if (!reply.is_ok())
+                {
+                    all_mated = false;
+                    break;
+                }
+                if (!selected_escape.is_ok())
+                {
+                    selected_escape = escape;
+                    selected_reply = reply;
+                }
+            }
+            pos.undo_move(check);
+            if (all_mated)
+                return {ProofLineStatus::Complete, {check, selected_escape, selected_reply}};
+        }
+        return {ProofLineStatus::MissingProof, {}};
+    }
+
+    ProofLineStatus take_short_node() {
+        if (stop_ && stop_->load(std::memory_order_relaxed))
+            return ProofLineStatus::Stopped;
+        if (nodes_ >= limit_)
+            return ProofLineStatus::NodeLimit;
+        ++nodes_;
+        return ProofLineStatus::Complete;
     }
 
     ProofLine defense_line(Position& pos, int ply) {
