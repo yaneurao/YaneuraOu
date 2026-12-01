@@ -89,7 +89,7 @@ def main(onnx_root, compiler, policy_book=False):
             if len(cpus) >= 2:
                 reload_args.extend(["--split-numa", f"{cpus[0]}:{cpus[1]}"])
         for extra in ([], reload_args):
-            subprocess.run([str(binary), str(eval_dir), str(model), *extra],
+            subprocess.run([str(binary), str(eval_dir), str(model), "--check-option-files", *extra],
                            env=env, check=True, timeout=120)
 
         # A failed load must report the file and stop before signaling readiness.

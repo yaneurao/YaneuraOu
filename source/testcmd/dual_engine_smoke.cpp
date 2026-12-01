@@ -3,6 +3,8 @@
 // Pass --pv-mate to also exercise FukauraOu's PV mate search, and optionally
 // --reload-eval DIR to check switching between two SFNN parameter sets.
 // --split-numa POLICY additionally applies a two-node NUMA policy during reload.
+// --check-option-files checks per-engine eval_options.txt handling; run it with
+// no engine_options.txt beside the test executable.
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../book/apery_book.h"
@@ -142,6 +144,40 @@ void set_option(IEngine& engine, const std::string& name, const std::string& val
     }
     std::istringstream args("name " + name + " value " + value);
     engine.get_options().setoption(args);
+}
+
+bool test_engine_option_files(IEngine& alpha, IEngine& fukaura) {
+    const auto root = std::filesystem::temp_directory_path()
+                    / ("yane-options-smoke-" + std::to_string(
+                         std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {
+        std::filesystem::path root;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+    } cleanup{root};
+    const auto alphaDir = root / "alpha";
+    const auto fukauraDir = root / "fukaura";
+    std::filesystem::create_directories(alphaDir);
+    std::filesystem::create_directories(fukauraDir);
+    {
+        std::ofstream alphaFile(alphaDir / "eval_options.txt");
+        std::ofstream fukauraFile(fukauraDir / "eval_options.txt");
+        alphaFile << "BookMoves 9\n";
+        fukauraFile << "BookMoves 13\n";
+        if (!alphaFile || !fukauraFile)
+            return false;
+    }
+
+    set_option(alpha, "EvalDir", alphaDir.u8string());
+    alpha.read_option_files();
+    if (int(alpha.get_options()["BookMoves"]) != 9
+        || int(fukaura.get_options()["BookMoves"]) != 16)
+        return false;
+
+    set_option(fukaura, "EvalDir", fukauraDir.u8string());
+    fukaura.read_option_files();
+    set_option(fukaura, "BookMoves", "7"); // ファイルで固定された値は変更されない。
+    return int(alpha.get_options()["BookMoves"]) == 9
+        && int(fukaura.get_options()["BookMoves"]) == 13;
 }
 
 void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
@@ -286,16 +322,19 @@ bool split_network_matches(const YaneuraOuEngine& engine, usize expectedHash) {
 
 int main(int argc, char** argv) {
     bool pvMate = false;
+    bool checkOptionFiles = false;
     const char* reloadEval = nullptr;
     const char* splitNuma = nullptr;
     if (argc < 3) {
         std::cerr << "usage: dual-engine-smoke SFNN_DIR MODEL_ONNX [--pv-mate] "
-                     "[--reload-eval DIR] [--split-numa POLICY]\n";
+                     "[--reload-eval DIR] [--split-numa POLICY] [--check-option-files]\n";
         return 2;
     }
     for (int i = 3; i < argc; ++i) {
         if (std::string(argv[i]) == "--pv-mate" && !pvMate)
             pvMate = true;
+        else if (std::string(argv[i]) == "--check-option-files" && !checkOptionFiles)
+            checkOptionFiles = true;
         else if (std::string(argv[i]) == "--reload-eval" && !reloadEval && i + 1 < argc)
             reloadEval = argv[++i];
         else if (std::string(argv[i]) == "--split-numa" && !splitNuma && i + 1 < argc)
@@ -334,6 +373,11 @@ int main(int argc, char** argv) {
     auto& fukaura = *fukauraOwner;
     auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);
     auto fukauraUsi = std::make_unique<USIEngine>(fukaura);
+
+    if (checkOptionFiles && !test_engine_option_files(alphaBeta, fukaura)) {
+        std::cerr << "engine option files were not applied independently\n";
+        return 1;
+    }
 
     if (alphaBeta.get_network() != nullptr) {
         std::cerr << "standard engine exposed a network before initialization\n";
