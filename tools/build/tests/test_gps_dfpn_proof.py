@@ -29,6 +29,9 @@ class GpsDfpnProofTest(unittest.TestCase):
     def test_proof_disproof(self):
         self.compile_and_run("gps_dfpn_proof_test.cpp")
 
+    def test_bounded_arena(self):
+        self.compile_and_run("gps_dfpn_bounded_arena_test.cpp", ["-fno-exceptions"])
+
     def test_path_encoding(self):
         self.compile_and_run("gps_dfpn_path_test.cpp")
 
