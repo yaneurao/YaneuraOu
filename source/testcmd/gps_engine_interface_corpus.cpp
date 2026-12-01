@@ -34,9 +34,9 @@ int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
-                     && mode != "diagnostic" && mode != "checks" && mode != "escapes"))
+                     && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -72,6 +72,14 @@ int main(int argc, char* argv[]) {
         config.root_iteration.initial_nodes = 256;
     else if (mode == "tree")
         config.proof_tree_node_limit = 100000;
+    else if (mode == "tiny")
+    {
+        config.table_limits.position_record_bytes = 4096;
+        config.table_limits.path_record_bytes = 4096;
+        config.table_limits.path_twin_bytes = 4096;
+        config.path_collection = {8, 64};
+        config.record_collection = {8, 64, 10};
+    }
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes")
     {
         config.short_search.defense_children = true;
@@ -125,12 +133,16 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
-            if (mode == "diagnostic")
+            if (mode == "diagnostic" || mode == "tiny")
             {
                 const auto value = outcome.search.record.proof_disproof;
                 std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
                           << " proof=" << value.proof() << " disproof=" << value.disproof()
-                          << " loop=" << value.is_loop_detection() << '\n';
+                          << " loop=" << value.is_loop_detection();
+                if (mode == "tiny")
+                    std::cerr << " path-collected=" << outcome.search.path_records_collected
+                              << " position-collected=" << outcome.search.records_collected;
+                std::cerr << '\n';
             }
             if (mode == "tree" && outcome.search.status == ExperimentalStatus::Complete
                 && outcome.search.record.proof_disproof.is_checkmate_success())
