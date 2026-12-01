@@ -30,6 +30,7 @@ int main(int argc, char* argv[]) {
                                 && std::string(argv[1]) != "subphases"
                                 && std::string(argv[1]) != "generators"
                                 && std::string(argv[1]) != "raw-keys"
+                                && std::string(argv[1]) != "escape-phases"
                                 && std::string(argv[1]) != "raw-sort"))
         return 1;
     initTable();
@@ -39,6 +40,38 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "escape-phases")
+            {
+                const auto tab = line.find('\t');
+                if (tab == std::string::npos)
+                    return 1;
+                Position pos(line.substr(0, tab));
+                const Square king = pos.kingSquare(pos.turn());
+                auto checkers = pos.checkersBB();
+                const int count = checkers.popCount();
+                const Square checker = count == 1 ? checkers.firstOneFromSQ11() : SquareNum;
+                std::istringstream input(line.substr(tab + 1));
+                std::string token;
+                while (input >> token)
+                {
+                    const Move move = usiToMove(pos, token);
+                    if (move == Move::moveNone()) return 2;
+                    int phase = -1, distance = 0;
+                    if (!move.isDrop() && move.from() == king) phase = 1;
+                    else if (count == 1 && !move.isDrop() && move.to() == checker) phase = 0;
+                    else if (count == 1 && betweenBB(king, checker).isSet(move.to()))
+                    {
+                        phase = move.isDrop() ? 3 : 2;
+                        distance = std::max(std::abs(int(makeFile(king)) - int(makeFile(move.to()))),
+                                            std::abs(int(makeRank(king)) - int(makeRank(move.to()))));
+                    }
+                    std::cout << token << ':' << phase;
+                    if (phase >= 0) std::cout << ',' << distance;
+                    std::cout << ' ';
+                }
+                std::cout << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "raw-sort")
             {
                 const auto tab = line.find('\t');

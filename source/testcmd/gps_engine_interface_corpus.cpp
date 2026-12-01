@@ -6,6 +6,7 @@
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
+#include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -57,9 +58,10 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
-                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace"))
+                     && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace"
+                     && mode != "escape-phases"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|numbers|numbertrace|checktrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|numbers|numbertrace|checktrace|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -139,7 +141,8 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace")
+             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace"
+             && mode != "escape-phases")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -170,6 +173,20 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "escape-phases")
+        {
+            for (Move move : generate_escape_moves(*pos).moves)
+            {
+                const auto phase = osl_escape_phase(*pos, move);
+                std::cout << USIEngine::move(move) << ':';
+                if (phase) std::cout << int(phase->first) << ',' << phase->second;
+                else std::cout << -1;
+                std::cout << ' ';
+            }
+            std::cout << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "raw-sort" || mode == "raw-segment" || mode == "generated-segment")
         {
             auto checks = generate_check_moves(*pos);

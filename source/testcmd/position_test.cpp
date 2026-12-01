@@ -22,6 +22,7 @@
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
+#include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/record_move_order.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
@@ -798,6 +799,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             Mate::GpsDfpn::order_osl_segments(pos, counterChecks);
         tester.test("GPS OSL orders counterchecks while in check",
                     counterOrdered && USIEngine::move(counterChecks) == " 3d2c+ 3d2c 2e2c+");
+        pos_init("1ns1g1sn1/2rgk2b1/lpppp1p1G/5P3/p5P1p/b8/P1PPP1N1P/LG1S3+p1/1N1KS3L b RL3p 59");
+        using Mate::GpsDfpn::OslEscapePhase;
+        using Mate::GpsDfpn::osl_escape_phase;
+        tester.test("GPS OSL escape phases classify captures king and blocks",
+                    osl_escape_phase(pos, USIEngine::to_move(pos, "9g9f")) == std::make_pair(OslEscapePhase::Capture, 0)
+                    && osl_escape_phase(pos, USIEngine::to_move(pos, "6i5h")) == std::make_pair(OslEscapePhase::King, 0)
+                    && osl_escape_phase(pos, USIEngine::to_move(pos, "8h8g")) == std::make_pair(OslEscapePhase::BlockMove, 2)
+                    && osl_escape_phase(pos, USIEngine::to_move(pos, "R*7h")) == std::make_pair(OslEscapePhase::BlockDrop, 1)
+                    && !osl_escape_phase(pos, Move::none()));
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
