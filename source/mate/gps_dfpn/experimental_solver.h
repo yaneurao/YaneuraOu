@@ -85,7 +85,11 @@ class ExperimentalSolver {
                               PathCollectionConfig collection = {},
                               RecordCollectionConfig record_collection = {},
                               TableLimits table_limits = {},
-                              ShortSearchConfig short_search = {}) {
+                              ShortSearchConfig short_search = {},
+                              std::atomic<std::uint64_t>* progress_nodes = nullptr) {
+        progress_nodes_ = progress_nodes;
+        if (progress_nodes_)
+            progress_nodes_->store(0, std::memory_order_relaxed);
         stop_ = stop;
         collection_ = collection;
         table_limits_ = table_limits;
@@ -149,6 +153,12 @@ class ExperimentalSolver {
     }
 
    private:
+    void add_nodes(std::uint64_t count) {
+        nodes_ += count;
+        if (progress_nodes_)
+            progress_nodes_->store(nodes_, std::memory_order_relaxed);
+    }
+
     struct Result { ExperimentalStatus status; Record record; };
     struct GrandparentFrame {
         const DefenseNode* node = nullptr;
@@ -246,8 +256,8 @@ class ExperimentalSolver {
             const auto allowance = std::min(short_search_.blocking_oracle_node_limit, limit_ - nodes_);
             ++blocking_oracle_attempts_;
             auto proof = verify_blocking_oracle(pos, source, child.move, records, allowance,
-                                                depth_limit_ - depth - 1, stop_, {true, &paths});
-            nodes_ += proof.nodes;
+                                                depth_limit_ - depth - 1, stop_, {true, &paths, {progress_nodes_, nodes_}});
+            add_nodes(proof.nodes);
             blocking_oracle_nodes_ += proof.nodes;
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
@@ -317,8 +327,8 @@ class ExperimentalSolver {
             ++grandparent_oracle_attempts_;
             auto proof = verify_grandparent_oracle(pos, *grandparent, frame->previous_check,
                                                     frame->defense, incoming_check, child.move, records,
-                                                    allowance, depth_limit_ - depth - 1, stop_, {true, &paths});
-            nodes_ += proof.nodes;
+                                                    allowance, depth_limit_ - depth - 1, stop_, {true, &paths, {progress_nodes_, nodes_}});
+            add_nodes(proof.nodes);
             grandparent_oracle_nodes_ += proof.nodes;
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
@@ -354,7 +364,7 @@ class ExperimentalSolver {
         if (depth > depth_limit_)
             return {ExperimentalStatus::DepthLimit, empty};
         const auto start = nodes_;
-        ++nodes_;
+        add_nodes(1);
         maybe_collect_paths(paths);
         maybe_collect_records(records);
         const auto needs_path_space = [&] {
@@ -391,7 +401,7 @@ class ExperimentalSolver {
                         return {ExperimentalStatus::Stopped, parent};
                     if (verified && result_after_move(child.proof_disproof, mate).is_checkmate_success())
                     {
-                        ++nodes_;
+                        add_nodes(1);
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
                         if (!save_record(pos, records, visit, parent, start, true))
                             return {ExperimentalStatus::TableLimit, parent};
@@ -406,9 +416,9 @@ class ExperimentalSolver {
             && (short_search_.exhaustive_root || short_search_.three_ply_root))
         {
             const auto short_result = short_search_.three_ply_root && depth_limit_ >= 3
-                                    ? find_three_ply_mate(pos, limit_ - nodes_, stop_)
-                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_);
-            nodes_ += short_result.nodes;
+                                    ? find_three_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
+                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
+            add_nodes(short_result.nodes);
             short_search_nodes_ += short_result.nodes;
             if (short_result.status == ShortMateStatus::Stopped)
                 return {ExperimentalStatus::Stopped, empty};
@@ -511,7 +521,7 @@ class ExperimentalSolver {
         if (depth > depth_limit_)
             return {ExperimentalStatus::DepthLimit, empty};
         const auto start = nodes_;
-        ++nodes_;
+        add_nodes(1);
         maybe_collect_paths(paths);
         maybe_collect_records(records);
         const auto needs_path_space = [&] {
@@ -555,13 +565,13 @@ class ExperimentalSolver {
                     return {ExperimentalStatus::Stopped, node.record};
                 if (nodes_ >= limit_)
                     return {ExperimentalStatus::NodeLimit, node.record};
-                ++nodes_; // 応手を進めた攻方局面。
+                add_nodes(1); // 応手を進めた攻方局面。
                 ++short_search_nodes_;
                 pos.do_move(child.move);
                 auto short_result = short_search_.defense_quick_only
-                                  ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_)
-                                  : find_one_ply_mate(pos, limit_ - nodes_, stop_);
-                nodes_ += short_result.nodes;
+                                  ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
+                                  : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
+                add_nodes(short_result.nodes);
                 short_search_nodes_ += short_result.nodes;
                 bool stored = true;
                 if (short_result.status == ShortMateStatus::Found)
@@ -699,6 +709,7 @@ class ExperimentalSolver {
     std::uint64_t last_collection_check_ = 0, path_collections_ = 0;
     std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
+    std::atomic<std::uint64_t>* progress_nodes_ = nullptr;
     std::uint64_t nodes_ = 0, limit_ = 0;
     int depth_limit_ = 0;
 };

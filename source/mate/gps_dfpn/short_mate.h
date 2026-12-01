@@ -15,6 +15,16 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 探索を実行するスレッドだけが書き込み、他のスレッドは値だけを読む。
+struct NodeProgress {
+    std::atomic<std::uint64_t>* value = nullptr;
+    std::uint64_t base = 0;
+    void publish(std::uint64_t nodes) const {
+        if (value)
+            value->store(base + nodes, std::memory_order_relaxed);
+    }
+};
+
 enum class ShortMateStatus { Found, NotFound, NodeLimit, PlyLimit, Stopped, Unsupported };
 struct ShortMateResult {
     ShortMateStatus status = ShortMateStatus::NotFound;
@@ -25,7 +35,7 @@ struct ShortMateResult {
 // 高速な近接王手の検出だけを試す。見つからなくても1手詰めの不在を意味しない。
 // 検出器の呼び出しを1ノードとして数え、見つかった手は全合法応手で検証する。
 inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node_limit,
-                                               const std::atomic<bool>* stop = nullptr) {
+                                               const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
     ShortMateResult result;
     const Color attack = pos.side_to_move();
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -55,6 +65,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
         return result;
     }
     ++result.nodes;
+    progress.publish(result.nodes);
     const Move move = Mate::mate_1ply(pos);
     if (stop && stop->load(std::memory_order_relaxed))
     {
@@ -80,6 +91,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
     }
 #else
     (void) node_limit;
+    (void) progress;
 #endif // defined(USE_MATE_1PLY)
     return result;
 }
@@ -88,7 +100,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // NotFoundは1手詰めがなかったことだけを表し、一般の不詰ではない。
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
-                                         const std::atomic<bool>* stop = nullptr) {
+                                         const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
     ShortMateResult result;
     const Color attack = pos.side_to_move();
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -128,6 +140,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             return result;
         }
         ++result.nodes;
+        progress.publish(result.nodes);
         const Piece captured = pos.piece_on(move.to_sq());
         pos.do_move(move);
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -155,8 +168,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 // 王手・応手と、最後の王手をそれぞれ1ノードとして数える。
 // NotFoundは3手以内に見つからなかったことだけを表す。
 inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
-                                           const std::atomic<bool>* stop = nullptr) {
-    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop);
+                                           const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
+    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -180,6 +193,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             return result;
         }
         ++result.nodes;
+        progress.publish(result.nodes);
         const Piece captured = pos.piece_on(check.to_sq());
         pos.do_move(check);
         const auto escapes = generate_escape_moves(pos);
@@ -206,10 +220,13 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
                 return result;
             }
             ++result.nodes;
+            progress.publish(result.nodes);
             const Move escape = escapes.moves[i];
             pos.do_move(escape);
-            const auto child = find_one_ply_mate(pos, node_limit - result.nodes, stop);
+            const auto child = find_one_ply_mate(pos, node_limit - result.nodes, stop,
+                                                 {progress.value, progress.base + result.nodes});
             result.nodes += child.nodes;
+            progress.publish(result.nodes);
             pos.undo_move(escape);
             if (child.status == ShortMateStatus::NotFound)
             {

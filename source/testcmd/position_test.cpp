@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__)
+#include <thread>
+#endif
 #include <vector>
 
 #include "../attacks.h"
@@ -1985,7 +1988,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto blockingSearchKey = pos.key();
         const auto blockingBaseline = experimental.search(pos, 5000, 50);
         const ShortSearchConfig blockingConfig{false, false, true, true, true, false, 64};
+        std::atomic<std::uint64_t> progress{123};
         const auto blockingSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingConfig);
+        const auto blockingProgress = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                          blockingConfig, &progress);
+        tester.test("GPS search progress includes blocking oracle nodes",
+                    blockingProgress.nodes == blockingSearch.nodes
+                    && blockingProgress.blocking_oracle_nodes > 0
+                    && progress.load(std::memory_order_relaxed) == blockingProgress.nodes);
         const auto blockingLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, blockingConfig);
         ShortSearchConfig oneNodeBlocking = blockingConfig;
         oneNodeBlocking.blocking_oracle_node_limit = 1;
@@ -2004,6 +2014,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         const ShortSearchConfig grandparentConfig{false, false, true, true, true, false, 0, 64};
         const auto grandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, grandparentConfig);
+        const auto grandparentProgress = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                             grandparentConfig, &progress);
+        tester.test("GPS search progress includes grandparent oracle nodes",
+                    grandparentProgress.nodes == grandparentSearch.nodes
+                    && grandparentProgress.grandparent_oracle_nodes > 0
+                    && progress.load(std::memory_order_relaxed) == grandparentProgress.nodes);
+        std::atomic<bool> progressStop{true};
+        const auto stoppedProgress = experimental.search(pos, 5000, 50, 0, &progressStop, {}, {}, {},
+                                                         {}, &progress);
+        tester.test("GPS search resets progress when already stopped",
+                    stoppedProgress.status == ExperimentalStatus::Stopped
+                    && stoppedProgress.nodes == 0 && progress.load(std::memory_order_relaxed) == 0);
         ShortSearchConfig oneNodeGrandparent = grandparentConfig;
         oneNodeGrandparent.grandparent_oracle_node_limit = 1;
         const auto boundedGrandparent = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
@@ -2149,6 +2171,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child search returns a legal proof line",
                     defenseShortLegal && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto threeProof = find_three_ply_mate(pos, 100000);
+        std::atomic<std::uint64_t> shortProgress{42};
+        const auto threeWithProgress = find_three_ply_mate(pos, 100000, nullptr, {&shortProgress, 42});
+        tester.test("GPS three-ply progress includes nested one-ply search",
+                    threeWithProgress.status == threeProof.status && threeWithProgress.nodes == threeProof.nodes
+                    && shortProgress.load(std::memory_order_relaxed) == 42 + threeWithProgress.nodes);
         const auto threeProofExact = find_three_ply_mate(pos, threeProof.nodes);
         const auto threeProofLimited = find_three_ply_mate(pos, threeProof.nodes ? threeProof.nodes - 1 : 0);
         std::atomic<bool> threeProofStop{true};
@@ -2507,6 +2534,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1");
         const auto deepNoMateSfen = pos.sfen();
         const auto deepNoMateKey = pos.key();
+#if !defined(__EMSCRIPTEN__)
+        std::atomic<std::uint64_t> liveNodes{0};
+        std::atomic<bool> liveStop{false}, liveDone{false};
+        ExperimentalResult liveResult;
+        std::thread liveWorker([&] {
+            liveResult = experimental.search(pos, 1000000, 50, 0, &liveStop, {}, {}, {}, {}, &liveNodes);
+            liveDone.store(true, std::memory_order_release);
+        });
+        while (liveNodes.load(std::memory_order_relaxed) < 100
+               && !liveDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        liveStop.store(true, std::memory_order_relaxed);
+        liveWorker.join();
+        tester.test("GPS live progress can be observed and stopped from another thread",
+                    (liveResult.status == ExperimentalStatus::Stopped
+                     || liveResult.status == ExperimentalStatus::Complete)
+                    && liveResult.nodes >= 100 && liveNodes.load(std::memory_order_relaxed) == liveResult.nodes
+                    && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
+#endif // !defined(__EMSCRIPTEN__)
         const auto deepNoMate = experimental.search(pos, 1000000, 50);
         tester.test("GPS experimental solver resolves deeper no-mate",
                     deepNoMate.status == ExperimentalStatus::Complete

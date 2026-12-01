@@ -23,6 +23,7 @@ enum class OracleVerifyStatus { Proven, Incomplete, NodeLimit, DepthLimit, Stopp
 struct OracleVerifierConfig {
     bool one_ply_fallback = false;
     const PathTable* ancestor_paths = nullptr;
+    NodeProgress progress = {};
 };
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
@@ -91,6 +92,7 @@ class OracleProofVerifier {
         if (depth > depth_limit_)
             return {OracleVerifyStatus::DepthLimit, empty};
         ++nodes_;
+        config_.progress.publish(nodes_);
         const HASH_KEY board = pos.board_key();
         const Hand black = pos.hand_of(BLACK);
         if (config_.ancestor_paths && config_.ancestor_paths->may_repeat(board, black))
@@ -161,8 +163,10 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::Incomplete, empty};
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, empty};
-        const auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+        const auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,
+                                             {config_.progress.value, config_.progress.base + nodes_});
         nodes_ += proof.nodes;
+        config_.progress.publish(nodes_);
         if (proof.status == ShortMateStatus::Found)
         {
             if (config_.ancestor_paths)
