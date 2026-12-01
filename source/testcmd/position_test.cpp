@@ -2161,6 +2161,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS partial defense with three-ply search handles a loop conservatively",
                     partialThreeLoop.status == ExperimentalStatus::Complete
                     && partialThreeLoop.record.proof_disproof.is_loop_detection()
+                    && partialThreeLoop.record.node_count > 0
                     && partialThreeLoopResult.status == EngineResultStatus::Unknown
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         pos_init(noMateSfen);

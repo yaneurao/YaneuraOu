@@ -667,7 +667,14 @@ class ExperimentalSolver {
                 if (!value)
                     return {ExperimentalStatus::Unsupported, node.record};
                 if (value->is_loop_detection())
+                {
+                    // 循環は手順表に残すが、それまでの探索量と解決済みの手は
+                    // 未確定の局面記録として保存する。
+                    node.record.proof_disproof = ProofDisproof::unknown();
+                    if (!save_attack_node(pos, records, visit, node, start))
+                        return {ExperimentalStatus::TableLimit, node.record};
                     return loop_result(visit, paths, path, node.record);
+                }
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
