@@ -109,9 +109,8 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     std::atomic<int> alphaResults{0}, fukauraResults{0};
     auto alpha = std::make_unique<YaneuraOuEngine>();
     auto fukaura = std::make_unique<dlshogi::FukauraOuEngine>();
-    USIEngine alphaUsi, fukauraUsi;
-    alphaUsi.set_engine(*alpha);
-    fukauraUsi.set_engine(*fukaura);
+    USIEngine alphaUsi(*alpha);
+    auto fukauraUsi = std::make_unique<USIEngine>(*fukaura);
     configure_engines(*alpha, *fukaura, evalDir, model, pvMate);
     alpha->set_on_bestmove([&](std::string_view, std::string_view) { ++alphaResults; });
     fukaura->set_on_bestmove([&](std::string_view, std::string_view) { ++fukauraResults; });
@@ -133,6 +132,7 @@ bool test_reverse_destruction(const char* evalDir, const std::filesystem::path& 
     if (!alpha->threads.nodes_searched() || !fukaura->searcher.search_limits.nodes_searched)
         return false;
 
+    fukauraUsi.reset();
     fukaura.reset();
     const auto before = alpha->threads.nodes_searched();
     const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -215,9 +215,8 @@ int main(int argc, char** argv) {
     auto& alphaBeta = *alphaOwner;
     auto fukauraOwner = std::make_unique<dlshogi::FukauraOuEngine>();
     auto& fukaura = *fukauraOwner;
-    USIEngine alphaUsi, fukauraUsi;
-    alphaUsi.set_engine(alphaBeta);
-    fukauraUsi.set_engine(fukaura);
+    auto alphaUsi = std::make_unique<USIEngine>(alphaBeta);
+    auto fukauraUsi = std::make_unique<USIEngine>(fukaura);
 
     if (alphaBeta.thread_allocation_information_as_string() != "Using 0 thread") {
         std::cerr << "standard engine reported threads before initialization\n";
@@ -304,16 +303,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    EngineWrapper fukauraWrapper;
-    fukauraWrapper.set_engine(fukaura);
-    EngineWrapper alphaWrapper;
-    alphaWrapper.set_engine(alphaBeta);
-    if (alphaWrapper.get_threads() != &alphaBeta.threads
-        || std::as_const(alphaWrapper).get_threads() != &alphaBeta.threads) {
+    IEngine& fukauraEngine = fukaura;
+    IEngine& alphaEngine = alphaBeta;
+    if (alphaEngine.get_threads() != &alphaBeta.threads
+        || std::as_const(alphaEngine).get_threads() != &alphaBeta.threads) {
         std::cerr << "standard engine pool is not exposed correctly\n";
         return 1;
     }
-    if (alphaWrapper.get_network() != &*alphaBeta.network || fukauraWrapper.get_network()) {
+    if (alphaEngine.get_network() != &*alphaBeta.network || fukauraEngine.get_network()) {
         std::cerr << "engine network ownership is not exposed correctly\n";
         return 1;
     }
@@ -321,11 +318,11 @@ int main(int argc, char** argv) {
         std::cerr << "standard engine unexpectedly exposes a generic pool\n";
         return 1;
     }
-    if (fukauraWrapper.get_threads() != nullptr
-        || std::as_const(fukauraWrapper).get_threads() != nullptr
-        || fukauraWrapper.get_generic_threads() != &fukaura.threads
-        || fukauraWrapper.get_generic_threads()->num_threads() != 3
-        || std::as_const(fukauraWrapper).get_generic_threads() != &fukaura.threads) {
+    if (fukauraEngine.get_threads() != nullptr
+        || std::as_const(fukauraEngine).get_threads() != nullptr
+        || fukauraEngine.get_generic_threads() != &fukaura.threads
+        || fukauraEngine.get_generic_threads()->num_threads() != 3
+        || std::as_const(fukauraEngine).get_generic_threads() != &fukaura.threads) {
         std::cerr << "generic FukauraOu pool is not exposed correctly\n";
         return 1;
     }
@@ -479,6 +476,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     // 探索中の破棄は停止を通知して待機し、Workerより先にEngineの状態を破棄しない。
+    alphaUsi.reset();
     alphaOwner.reset();
     const auto before = fukaura.searcher.search_limits.nodes_searched.load();
     const auto progressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -487,6 +485,7 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const bool continued = fukaura.searcher.search_limits.nodes_searched.load() > before;
     // ふかうら王も探索中のまま破棄し、Workerの終了を待てることを確認する。
+    fukauraUsi.reset();
     fukauraOwner.reset();
     if (alphaResults != 6 || fukauraResults != 3 || !continued) {
         std::cerr << "destruction did not finish one search independently of the other\n";

@@ -42,15 +42,12 @@ class USIEngine {
    public:
 
 #if STOCKFISH
-    // 📝 やねうら王では、CommandLine::gを見れば良いので、argc,argvは引数として渡さないことにした。
-    //     また、ここでやっている初期化は不要になったのでコンストラクタ自体を削除。
+    // 📝 やねうら王ではCommandLine::gを用い、生成済みのEngineを渡す。
     USIEngine(CommandLine cli);
 #else
-     // USIEngine classから使うEngine。
-     // 📌 やねうら王独自。エンジンの実装を変更できるように、
-     //     IEngine(エンジン interface)を渡し、エンジンを動的に切り替えたり、
-     //     複数の異なるエンジンから成るUSIEngineを同時に使うことができるようにする。
-     void set_engine(IEngine& _engine);
+    // EngineはUSIEngineより長く生存させる。複数エンジンにはそれぞれUSIEngineを用意する。
+    // 従来の USIEngine usi; usi.set_engine(engine); は USIEngine usi(engine); に変更する。
+    explicit USIEngine(IEngine& engine);
 #endif
 
     // main threadをUSIメッセージの受信のために待機させる。
@@ -158,9 +155,8 @@ class USIEngine {
     CommandLine cli;
     // 🌈 やねうら王では、CommandLine::gを用いるから、このclassが保持する必要がない。
 #else
-    // 🌈 やねうら王ではengineを切り替えられるようにIEngineをくるんだ
-    //     EngineWrapperというclassを用いる。
-    EngineWrapper engine;
+    // 参照先のEngineは呼び出し側が所有する。
+    IEngine& engine;
 
     // 先行入力されたUSIコマンド。尽きれば標準入力から入力する。
     std::queue<std::string> pending_commands;
@@ -219,7 +215,7 @@ class USIEngine {
 #endif
 
     // すべての読み筋出力listenerを初期化する。
-    // 📝 set_engine()のタイミングでEngine側のset_on_XXXを呼び出して
+    // 📝 USIEngineの構築時にEngine側のset_on_XXXを呼び出して
     //     上記のhandlerを登録してやる。
     //     engine側は、読み筋の出力を抑制したい時やカスタマイズしたい時に
     //     このlistenerを変更して対応する。

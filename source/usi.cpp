@@ -111,13 +111,11 @@ USIEngine::USIEngine(CommandLine cli_) :
 
     // すべての読み筋出力listenerを初期化する。
     init_search_update_listeners();
-    // 📝 やねうら王では、外部からEngine派生classをset_engine()でセットするので、
-    //     そのタイミングで呼び出さないと駄目。
+    // 📝 やねうら王でも、渡されたEngineの構築後に呼び出す。
 }
 #else
 
-void USIEngine::set_engine(IEngine& _engine) {
-    engine.set_engine(_engine);
+USIEngine::USIEngine(IEngine& engine_) : engine(engine_) {
 
     // "engine_option_profile.txt"で、どのオプション群を生やすかを決める。
     // これは"usi"応答より前に反映される必要がある。
@@ -147,9 +145,7 @@ void USIEngine::set_engine(IEngine& _engine) {
     engine.get_options().set_engine_options(ENGINE_OPTIONS);
 #endif
 
-    // 📝 セットされたEngineに対してlisterを設定する必要がある。
-    //     Stockfishは、USIEngineのコンストラクタで行っているが、
-    //     やねうら王ではEngineの差し替えができるのでこのタイミング。
+    // 📝 渡されたEngineに通知先を設定する。
     init_search_update_listeners();
 }
 

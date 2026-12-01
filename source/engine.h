@@ -274,7 +274,7 @@ public:
 #endif
 
 	// 🌈 エンジンに追加オプションを設定したいときは、この関数をoverrideする。
-	//     この関数は、USIEngine::set_engine()のタイミングで呼び出される。
+	//     この関数は、USIEngineの構築時に呼び出される。
 	// 📝 この関数のなかでget_options().add()を用いて、Optionを追加する。
 	// 💡 Engine::add_options()で"Threads", "NumaPolicy"などのエンジンオプションを生やしているので
 	//     これらが必要なのであれば、add_options()をoverrideしてEngine::add_options()を呼び出すこと。
@@ -334,7 +334,7 @@ public:
 
 // エンジンの基底クラス
 // 📝 これを派生させて、自作のエンジンを作成する。
-//     USIEngine::set_engine()でその派生クラスを渡して使う。
+//     USIEngineのコンストラクタにその派生クラスを渡して使う。
 class Engine: public IEngine {
    public:
 #if STOCKFISH
@@ -521,129 +521,6 @@ class Engine: public IEngine {
 	// "Position"コマンドで"moves"以降にあった、rootの局面からこの局面に至るまでの手順
 	std::vector<Move> moves_from_game_root;
 };
-
-// IEngine派生classを入れておいて、使うためのwrapper
-// 📝 これを用意せずにIEngine*を直接用いてもいいのだが
-//    そうすると engine-> のように参照型を使う必要があって、
-class EngineWrapper: public IEngine {
-   public:
-    // 🌈 Engine派生classをセットする。
-    void set_engine(IEngine& _engine) { engine = &_engine; }
-
-    // Engineのoverride
-    // 📌 すべてset_engine()で渡されたengineに委譲する。
-
-    virtual std::variant<u64, PositionSetError>
-    perft(const std::string& fen, Depth depth) override {
-        return engine->perft(fen, depth);
-    }
-
-    virtual void go(Search::LimitsType& limits) override { engine->go(limits); }
-    virtual void stop() override { engine->stop(); }
-
-    virtual void wait_for_search_finished() override { engine->wait_for_search_finished(); }
-    virtual std::optional<PositionSetError> set_position(const std::string&              sfen,
-                                                         const std::vector<std::string>& moves) override {
-        return engine->set_position(sfen, moves);
-    }
-
-    virtual bool set_numa_config_from_option(const std::string& o) override { return engine->set_numa_config_from_option(o); }
-    virtual void resize_threads() override { engine->resize_threads(); }
-    virtual void set_tt_size(usize mb) override { engine->set_tt_size(mb); }
-    virtual void set_ponderhit(bool b) override { engine->set_ponderhit(b); }
-    virtual void search_clear() override { engine->search_clear(); }
-
-    virtual void set_on_update_no_moves(std::function<void(const InfoShort&)>&& f) override final {
-        engine->set_on_update_no_moves(std::move(f));
-    }
-    virtual void set_on_update_full(std::function<void(const InfoFull&)>&& f) override final {
-        engine->set_on_update_full(std::move(f));
-    }
-    virtual void set_on_iter(std::function<void(const InfoIter&)>&& f) override final {
-        engine->set_on_iter(std::move(f));
-    }
-    virtual void
-    set_on_bestmove(std::function<void(std::string_view, std::string_view)>&& f) override final {
-        engine->set_on_bestmove(std::move(f));
-    }
-    virtual void set_on_start(std::function<void()>&& f) override final {
-        engine->set_on_start(std::move(f));
-    }
-    virtual void set_on_verify_network(std::function<void(std::string_view)>&& f) override {
-        engine->set_on_verify_network(std::move(f));
-    }
-    virtual void set_on_update_string(std::function<void(std::string_view)>&& f) override final {
-        engine->set_on_update_string(std::move(f));
-    }
-    virtual std::function<void(std::string_view, std::string_view)> get_on_bestmove() override {
-        return engine->get_on_bestmove();
-    }
-
-    virtual void verify_network() const override { engine->verify_network(); }
-    virtual void save_network(const std::string& path) override { engine->save_network(path); }
-
-    virtual void trace_eval() const override { engine->trace_eval(); }
-    virtual Value evaluate() const override { return engine->evaluate(); }
-#if defined(EVAL_NNUE) || defined(EVAL_SFNN)
-    const Eval::NNUE::Network* get_network() const override { return engine->get_network(); }
-#endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
-
-    virtual const OptionsMap& get_options() const override { return engine->get_options(); }
-    virtual OptionsMap&       get_options() override { return engine->get_options(); }
-
-    virtual int get_hashfull(int maxAge = 0) const override { return engine->get_hashfull(maxAge); }
-
-    virtual std::string sfen() const override { return engine->sfen(); }
-    virtual std::optional<PositionSetError> flip() override { return engine->flip(); }
-    virtual std::string visualize() const override { return engine->visualize(); }
-
-    virtual std::vector<std::pair<usize, usize>>
-    get_bound_thread_count_by_numa_node() const override {
-        return engine->get_bound_thread_count_by_numa_node();
-    }
-    virtual std::string get_numa_config_as_string() const override {
-        return engine->get_numa_config_as_string();
-    }
-    virtual std::string numa_config_information_as_string() const override {
-        return engine->numa_config_information_as_string();
-    }
-    virtual std::string thread_allocation_information_as_string() const override {
-        return engine->thread_allocation_information_as_string();
-    }
-    virtual std::string thread_binding_information_as_string() const override {
-        return engine->thread_binding_information_as_string();
-    }
-
-#if !STOCKFISH
-    virtual bool qsearch_psv(const std::string& inputPath,
-                             const std::string& outputPath,
-                             usize             workerCount,
-                             std::string&       message) override {
-        return engine->qsearch_psv(inputPath, outputPath, workerCount, message);
-    }
-#endif
-
-    virtual void              add_options() override { return engine->add_options(); }
-    virtual ThreadPool*       get_threads() override { return engine->get_threads(); }
-    virtual const ThreadPool* get_threads() const override { return std::as_const(*engine).get_threads(); }
-    virtual Generic::ThreadPool* get_generic_threads() override { return engine->get_generic_threads(); }
-    virtual const Generic::ThreadPool* get_generic_threads() const override { return std::as_const(*engine).get_generic_threads(); }
-    virtual Position&         get_position() override { return engine->get_position(); }
-
-    virtual void usi() override { engine->usi(); }
-    virtual void isready() override { engine->isready(); }
-    virtual void usinewgame() override { engine->usinewgame(); }
-    virtual void user(std::istringstream& is) override { engine->user(is); }
-
-    virtual std::string get_engine_name() const override { return engine->get_engine_name(); }
-    virtual std::string get_engine_author() const override { return engine->get_engine_author(); }
-    virtual std::string get_engine_version() const override { return engine->get_engine_version(); }
-    virtual std::string get_eval_name() const override { return engine->get_eval_name(); }
-
-   private:
-    IEngine* engine;
-};
-
 
 // ビルド対象のエンジンを生成する。複数エンジンを利用する場合は各実装を直接生成できる。
 std::unique_ptr<IEngine> make_engine();

@@ -81,9 +81,7 @@ int main(int argc, char** argv) {
     solver.dfpn_stop(false);
 
     Search::YaneuraOuMateEngine first, second;
-    USIEngine firstUsi, secondUsi;
-    firstUsi.set_engine(first);
-    secondUsi.set_engine(second);
+    USIEngine firstUsi(first), secondUsi(second);
     IEngine& firstEngine = first;
     IEngine& secondEngine = second;
     for (auto* engine : {&firstEngine, &secondEngine}) {

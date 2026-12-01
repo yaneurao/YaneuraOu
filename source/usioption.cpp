@@ -339,7 +339,7 @@ std::ostream& operator<<(std::ostream& os, const OptionsMap& om) {
 // エンジンオプションをコンパイル時に設定する機能
 // "ENGINE_OPTIONS"で指定した内容を設定する。
 // 例) #define ENGINE_OPTIONS "FV_SCALE=24;BookFile=no_book"
-// 📝 USIEngine::set_engine()から、すべてのオプションが生えたあとに呼び出される。
+// 📝 USIEngineのコンストラクタから、すべてのオプションが生えたあとに呼び出される。
 void OptionsMap::set_engine_options(const std::string& options)
 {
 	// ";"で区切って複数指定できるものとする。
