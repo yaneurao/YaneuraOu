@@ -185,11 +185,12 @@ int main(int argc, char** argv) {
     alphaBeta.isready();
     fukaura.isready();
 
+    usize originalHash = 0, replacementHash = 0;
     if (reloadEval) {
-        const auto originalHash = alphaBeta.get_network()->get_content_hash();
+        originalHash = alphaBeta.get_network()->get_content_hash();
         set_option(alphaBeta, "EvalDir", reloadEval);
         alphaBeta.isready();
-        const auto replacementHash = alphaBeta.get_network()->get_content_hash();
+        replacementHash = alphaBeta.get_network()->get_content_hash();
         if (replacementHash == originalHash || alphaBeta.set_position(StartSFEN, {})) {
             std::cerr << "replacement network was not loaded\n";
             return 1;
@@ -317,9 +318,12 @@ int main(int argc, char** argv) {
 
         // 停止したエンジンを再初期化しても、もう一方の探索は継続する。
         const auto beforeReady = currentNodes();
-        if (round == 0)
+        if (round == 0) {
+            // ふかうら王が探索中のまま、通常探索の評価関数も切り替える。
+            if (reloadEval)
+                set_option(alphaBeta, "EvalDir", reloadEval);
             alphaBeta.isready();
-        else
+        } else
             fukaura.isready();
         const auto readyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (currentNodes() <= beforeReady && std::chrono::steady_clock::now() < readyDeadline)
@@ -332,12 +336,22 @@ int main(int argc, char** argv) {
         fukaura.wait_for_search_finished();
 
         if (!bothSearched || !otherContinued || !otherContinuedAfterReady
-            || alphaResults != round + 1 || fukauraResults != round + 1) {
+            || alphaResults != round + 1 || fukauraResults != round + 1
+            || (round == 0 && reloadEval
+                && alphaBeta.get_network()->get_content_hash() != replacementHash)) {
             std::cerr << "dual engine smoke failed: round=" << round << " both=" << bothSearched
                       << " independent=" << otherContinued
                       << " after ready=" << otherContinuedAfterReady << " results=" << alphaResults
                       << "," << fukauraResults << '\n';
             return 1;
+        }
+        if (round == 0 && reloadEval) {
+            set_option(alphaBeta, "EvalDir", argv[1]);
+            alphaBeta.isready();
+            if (alphaBeta.get_network()->get_content_hash() != originalHash) {
+                std::cerr << "original network was not restored after concurrent reload\n";
+                return 1;
+            }
         }
     }
 
