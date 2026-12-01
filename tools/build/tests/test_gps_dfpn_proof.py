@@ -32,6 +32,9 @@ class GpsDfpnProofTest(unittest.TestCase):
     def test_path_encoding(self):
         self.compile_and_run("gps_dfpn_path_test.cpp")
 
+    def test_path_record(self):
+        self.compile_and_run("gps_dfpn_path_record_test.cpp")
+
     def test_record_list(self):
         self.compile_and_run("gps_dfpn_record_list_test.cpp")
 
