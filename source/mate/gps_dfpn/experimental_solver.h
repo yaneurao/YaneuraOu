@@ -45,6 +45,7 @@ struct ShortSearchConfig {
     bool three_ply_root = false;
     bool defense_children = false;
     bool cache_defense_children = false;
+    bool defense_quick_only = false;
 };
 
 struct ExperimentalResult {
@@ -404,7 +405,9 @@ class ExperimentalSolver {
                 ++nodes_; // 応手を進めた攻方局面。
                 ++short_search_nodes_;
                 pos.do_move(child.move);
-                auto short_result = find_one_ply_mate(pos, limit_ - nodes_, stop_);
+                auto short_result = short_search_.defense_quick_only
+                                  ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_)
+                                  : find_one_ply_mate(pos, limit_ - nodes_, stop_);
                 nodes_ += short_result.nodes;
                 short_search_nodes_ += short_result.nodes;
                 bool stored = true;

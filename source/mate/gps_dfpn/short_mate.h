@@ -9,6 +9,9 @@
 
 #include "node_result.h"
 #include "terminal.h"
+#if defined(USE_MATE_1PLY)
+#include "../mate.h"
+#endif // defined(USE_MATE_1PLY)
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -18,6 +21,68 @@ struct ShortMateResult {
     Record record;
     std::uint64_t nodes = 0;
 };
+
+// 高速な近接王手の検出だけを試す。見つからなくても1手詰めの不在を意味しない。
+// 検出器の呼び出しを1ノードとして数え、見つかった手は全合法応手で検証する。
+inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node_limit,
+                                               const std::atomic<bool>* stop = nullptr) {
+    ShortMateResult result;
+    const Color attack = pos.side_to_move();
+    result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+    if (stop && stop->load(std::memory_order_relaxed))
+    {
+        result.status = ShortMateStatus::Stopped;
+        return result;
+    }
+    if (pos.square<KING>(~attack) == SQ_NB)
+    {
+        result.status = ShortMateStatus::Unsupported;
+        return result;
+    }
+#if defined(USE_MATE_1PLY)
+    if (pos.checkers() || pos.square<KING>(attack) == SQ_NB)
+        return result;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (pos.remaining_state_capacity() == 0)
+    {
+        result.status = ShortMateStatus::PlyLimit;
+        return result;
+    }
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    if (!node_limit)
+    {
+        result.status = ShortMateStatus::NodeLimit;
+        return result;
+    }
+    ++result.nodes;
+    const Move move = Mate::mate_1ply(pos);
+    if (stop && stop->load(std::memory_order_relaxed))
+    {
+        result.status = ShortMateStatus::Stopped;
+        return result;
+    }
+    if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
+        return result;
+    const Piece captured = pos.piece_on(move.to_sq());
+    pos.do_move(move);
+    Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
+    const bool mate = set_defense_leaf(pos, generate_escape_moves(pos), child);
+    pos.undo_move(move);
+    if (stop && stop->load(std::memory_order_relaxed))
+    {
+        result.status = ShortMateStatus::Stopped;
+        return result;
+    }
+    if (mate && result_after_move(child.proof_disproof, move).is_checkmate_success())
+    {
+        set_checkmate_attack(result.record, attack, child, move, captured);
+        result.status = ShortMateStatus::Found;
+    }
+#else
+    (void) node_limit;
+#endif // defined(USE_MATE_1PLY)
+    return result;
+}
 
 // 全合法王手を調べ、1手詰めがあれば局面表に使える証明駒を生成する。
 // NotFoundは1手詰めがなかったことだけを表し、一般の不詰ではない。

@@ -1187,6 +1187,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && treeRecovered.moves.size() == 1 && treeRecovered.moves[0] == verifiedImmediate
                     && treeLimited.status == ProofLineStatus::NodeLimit
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto quickMate = find_one_ply_mate_quick(pos, 10000);
+        const auto quickLimit = find_one_ply_mate_quick(pos, 0);
+        std::atomic<bool> quickStop{true};
+        const auto quickStopped = find_one_ply_mate_quick(pos, 10000, &quickStop);
+        tester.test("GPS quick one-ply proof is verified and bounded",
+                    quickMate.status == ShortMateStatus::Found && quickMate.nodes == 1
+                    && quickMate.record.proof_disproof.is_checkmate_success()
+                    && quickMate.record.pieces_type == RecordBase::PiecesType::Proof
+                    && quickLimit.status == ShortMateStatus::NodeLimit && quickLimit.nodes == 0
+                    && quickStopped.status == ShortMateStatus::Stopped && quickStopped.nodes == 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto shortMate = find_one_ply_mate(pos, 10000);
         const auto shortLimited = find_one_ply_mate(pos, 0);
         std::atomic<bool> shortStop{true};
@@ -1372,7 +1383,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto key = pos.key();
             const Color attack = pos.side_to_move();
             const auto shortResult = find_one_ply_mate(pos, 10000);
-            bool valid = shortResult.status == ShortMateStatus::Found
+            const auto quickResult = find_one_ply_mate_quick(pos, 10000);
+            const bool quickSkipped = (!pos.checkers() && pos.square<KING>(attack) != SQ_NB)
+                                    || (quickResult.status == ShortMateStatus::NotFound && quickResult.nodes == 0);
+            bool valid = quickSkipped && shortResult.status == ShortMateStatus::Found
                       && shortResult.record.pieces_type == RecordBase::PiecesType::Proof
                       && hand_is_equal_or_superior(pos.hand_of(attack), shortResult.record.proof_pieces());
             const Move move = shortResult.record.best_move;
@@ -1555,6 +1569,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && defenseShortLimited.status == ExperimentalStatus::NodeLimit
                     && defenseShortShallow.short_search_nodes == 0
                     && defenseShortShallow.status != ExperimentalStatus::Complete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                       {false, false, true, true, true});
+        tester.test("GPS quick defense-child search produces mate proof",
+                    quickDefense.status == ExperimentalStatus::Complete
+                    && quickDefense.record.proof_disproof.is_checkmate_success()
+                    && quickDefense.short_search_nodes > 0
+                    && quickDefense.line.status == ProofLineStatus::Complete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto cachedDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                         {false, false, true, true});
