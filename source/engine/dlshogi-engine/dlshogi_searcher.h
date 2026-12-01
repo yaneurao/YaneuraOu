@@ -71,7 +71,7 @@ namespace dlshogi {
         // 従来のEngine参照に代え、探索に必要な共有状態を直接渡す。
         DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
                         Search::UpdateContext& updates, std::string& gameRootSfen,
-                        std::vector<Move>& movesFromGameRoot);
+                        std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book);
 		~DlshogiSearcher();
 
 		// 探索で使うエンジンオプションを生やす。
@@ -182,7 +182,7 @@ namespace dlshogi {
 		std::mutex mutex_expand;
 
 		// 定跡の指し手を選択するモジュール
-		Book::BookMoveSelector book;
+		Book::BookMoveSelector& book;
 
 		//  探索停止の確認
 		// SearchInterruptionCheckerから呼び出される。

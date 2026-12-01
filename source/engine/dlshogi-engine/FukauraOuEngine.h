@@ -45,6 +45,8 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     // スレッドとNUMA配置は一体としてEngineが管理する。
     YaneuraOu::Generic::ThreadPool threads;
     std::vector<NumaIndex> boundNodes;
+    // searcherが参照する定跡はsearcherより長く生存させる。
+    YaneuraOu::Book::BookMoveSelector book;
 
    public:
     // エンジンoptionを生やす。

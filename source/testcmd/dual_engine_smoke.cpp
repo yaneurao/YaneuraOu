@@ -197,6 +197,70 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 }
 
+#if HASH_KEY_BITS == 64
+// 両Engineは異なる定跡を保持し、一方の読み直しは他方へ影響しない。
+bool test_engine_books(const char* evalDir, const std::filesystem::path& model) {
+    const auto root = std::filesystem::temp_directory_path()
+                    / ("yane-engine-books-" + std::to_string(
+                         std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {
+        std::filesystem::path root;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+    } cleanup{root};
+    std::error_code error;
+    std::filesystem::create_directories(root / "first", error);
+    if (error) return false;
+    std::filesystem::create_directories(root / "second", error);
+    if (error) return false;
+
+    Position pos;
+    pos.set_hirate();
+    Book::AperyBook::init();
+    const auto key = Book::AperyBook::bookKey(pos);
+    const auto writeBook = [&](const std::filesystem::path& dir, const char* move) {
+        const Book::AperyBookEntry entry{key, USIEngine::to_move16(move).to_u16(), 1, 0};
+        std::ofstream file(dir / "book.bin", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(&entry), sizeof(entry));
+        return bool(file);
+    };
+    if (!writeBook(root / "first", "7g7f") || !writeBook(root / "second", "2g2f"))
+        return false;
+
+    YaneuraOuEngine alpha;
+    dlshogi::FukauraOuEngine fukaura;
+    alpha.add_options();
+    fukaura.add_options();
+    configure_engines(alpha, fukaura, evalDir, model, false);
+    set_option(alpha, "BookDir", (root / "first").u8string());
+    set_option(fukaura, "BookDir", (root / "second").u8string());
+    set_option(alpha, "BookFile", "book.bin");
+    set_option(fukaura, "BookFile", "book.bin");
+    std::string alphaMove, fukauraMove;
+    alpha.set_on_bestmove([&](std::string_view move, std::string_view) { alphaMove = move; });
+    fukaura.set_on_bestmove([&](std::string_view move, std::string_view) { fukauraMove = move; });
+    alpha.isready();
+    fukaura.isready();
+
+    const auto searchBoth = [&] {
+        if (alpha.set_position(StartSFEN, {}) || fukaura.set_position(StartSFEN, {}))
+            return false;
+        Search::LimitsType limits;
+        limits.nodes = 4;
+        limits.startTime = now();
+        alpha.go(limits);
+        fukaura.go(limits);
+        alpha.wait_for_search_finished();
+        fukaura.wait_for_search_finished();
+        return true;
+    };
+    if (!searchBoth() || alphaMove != "7g7f" || fukauraMove != "2g2f")
+        return false;
+    set_option(fukaura, "BookDir", (root / "first").u8string());
+    fukaura.isready();
+    return searchBoth() && alphaMove == "7g7f" && fukauraMove == "7g7f";
+}
+#endif // HASH_KEY_BITS == 64
+
 // USIEngineを作らずに組み込む場合、不要な通知先は登録しなくてよい。
 bool test_direct_engines(const char* evalDir, const std::filesystem::path& model) {
     YaneuraOuEngine alpha;
@@ -462,6 +526,10 @@ int main(int argc, char** argv) {
 #if HASH_KEY_BITS == 64
     if (!test_apery_book_instances()) {
         std::cerr << "Apery book instances interfered with each other\n";
+        return 1;
+    }
+    if (!test_engine_books(argv[1], std::filesystem::absolute(path_from_utf8(argv[2])))) {
+        std::cerr << "engine book ownership or reloading failed\n";
         return 1;
     }
 #endif // HASH_KEY_BITS == 64

@@ -13,7 +13,7 @@ Worker を直接生成していたコードは、従来の Engine 参照に代�
 ふかうら王のスレッドプールは Engine が管理します。従来 `threads` を直接参照していたコードは `get_generic_threads()` を使ってください。NUMA 配置の内部状態やスレッド再生成は Engine が管理し、設定の変更は `isready()` で反映します。
 ふかうら王の汎用プールの `nodes_searched()` は、その探索で完了または継続中のプレイアウトとして数えられた回数を返します。通常探索の `nodes_searched()` とは計数対象が異なります。初回探索前は 0 です。
 旧 `dlshogi_min.h` の探索結果取得関数は実装されていなかったため、ヘッダーと無効化された旧実装を削除しました。プレイアウト数は上記のプールから取得できます。
-`DlshogiSearcher` の従来の `FukauraOuEngine&` コンストラクタと `engine` メンバーは廃止し、スレッドプール・オプション・通知先・局面履歴を直接渡す形に変更しました。`InitGPU()` を直接呼ぶ場合は、先に対応する Worker とスレッドを用意してください。通常の利用では Engine がこの順序を管理します。
+`DlshogiSearcher` の従来の `FukauraOuEngine&` コンストラクタと `engine` メンバーは廃止し、スレッドプール・オプション・通知先・局面履歴・定跡を直接渡す形に変更しました。`DlshogiSearcher` を直接生成する場合は、定跡も探索本体より長く生存させてください。`InitGPU()` を直接呼ぶ場合は、先に対応する Worker とスレッドを用意してください。通常の利用では Engine がこの順序を管理します。
 ふかうら王の探索条件と進捗を保持する `SearchLimits` は `dlshogi-engine/SearchLimits.h` にあります。探索情報の出力処理は、この型を参照するために探索本体のヘッダーを必要としません。
 
 通常探索の評価関数、置換表、共有履歴、定跡、探索オプション、スレッドプールは `YaneuraOuEngine` 内部で管理します。従来 `threads` を直接参照していたコードは `get_threads()` を使ってください。NNUE/SFNN の NUMA 複製は `get_network_storage()` から参照できます。

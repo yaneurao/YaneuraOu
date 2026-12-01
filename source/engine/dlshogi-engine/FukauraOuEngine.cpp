@@ -27,7 +27,7 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
-    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root) {}
+    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root, book) {}
 
 FukauraOuEngine::~FukauraOuEngine() {
     // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。
@@ -168,7 +168,7 @@ void FukauraOuEngine::add_options() {
     add_nn_options();
 
     // 定跡関係のoptionを生やす
-    searcher.book.add_options(options);
+    book.add_options(options);
 }
 
 // "Max_GPU","Disabled_GPU"と"UCT_Threads"の設定値から、各GPUのスレッド数の設定を返す。
@@ -285,7 +285,7 @@ void FukauraOuEngine::isready() {
     //   定跡の読み込み
     // -----------------------
 
-    searcher.book.read_book();
+    book.read_book();
 
     // -----------------------
     //   GPUの初期化

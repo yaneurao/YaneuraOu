@@ -24,8 +24,8 @@ namespace dlshogi {
 
 DlshogiSearcher::DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
                                  Search::UpdateContext& updates, std::string& gameRootSfen,
-                                 std::vector<Move>& movesFromGameRoot) :
-    threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
+                                 std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book) :
+    book(book), threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
     movesFromGameRoot(movesFromGameRoot)
 {
 	gc                   = std::make_unique<NodeGarbageCollector>();
