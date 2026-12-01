@@ -78,6 +78,19 @@ class MakeCommandTest(unittest.TestCase):
         self.assertEqual(self.output(), "7 2")
         self.assertNotEqual(self.stamp()[0], before[0])
 
+    def test_switch_between_normal_and_tournament(self):
+        self.make(goal="normal")
+        normal = self.stamp()
+        self.make(goal="tournament")
+        tournament = self.stamp()
+        self.assertNotEqual(tournament[0], normal[0])
+        self.assertIn("-DFOR_TOURNAMENT", (self.root / "obj/.probe.o.cmd").read_text())
+        self.make(goal="tournament")
+        self.assertEqual(self.stamp(), tournament)
+        self.make(goal="normal")
+        self.assertNotEqual(self.stamp()[0], tournament[0])
+        self.assertNotIn("-DFOR_TOURNAMENT", (self.root / "obj/.probe.o.cmd").read_text())
+
     def test_same_compiler_path_with_changed_version(self):
         wrapper = self.root / "fixture-g++"
         # Use a relative compiler path so its parent directory may contain spaces.
