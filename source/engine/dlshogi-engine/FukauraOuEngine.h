@@ -74,6 +74,9 @@ class FukauraOuEngine: public YaneuraOu::Engine {
 	// "isready"タイミングで行うGPUの初期化。
 	void init_gpu();
 
+    // 初期化に失敗した場合、古い設定のWorkerを残さない。
+    void disable_search_threads();
+
 	// "Max_GPU","Disabled_GPU"と"UCT_Threads"の設定値から、各GPUのスレッド数の設定を返す。
     std::vector<int> get_thread_settings();
 

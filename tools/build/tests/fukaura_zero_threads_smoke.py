@@ -1,4 +1,4 @@
-"""Check FukauraOu's zero-thread handling and recovery with an ONNX model."""
+"""Check FukauraOu initialization failures and recovery with an ONNX model."""
 
 from pathlib import Path
 import queue
@@ -62,7 +62,7 @@ def main(binary, model_path):
                 for command, finish in (("go infinite", "stop"),
                                         ("go ponder depth 1", "ponderhit")):
                     send(command)
-                    read_until("info string FukauraOu has no search threads")
+                    read_until("info string FukauraOu is not ready to search")
                     try:
                         early = output.get(timeout=0.2)
                     except queue.Empty:
@@ -73,7 +73,7 @@ def main(binary, model_path):
                     if read_until("bestmove ")[-1] != "bestmove resign":
                         raise RuntimeError(f"unexpected result after {finish}")
                 send("go ponder infinite")
-                read_until("info string FukauraOu has no search threads")
+                read_until("info string FukauraOu is not ready to search")
                 send("ponderhit")
                 try:
                     early = output.get(timeout=0.2)
@@ -85,6 +85,19 @@ def main(binary, model_path):
                 if read_until("bestmove ")[-1] != "bestmove resign":
                     raise RuntimeError("unexpected result after infinite ponder stop")
 
+        # 読み込み済みモデルがある状態でも、存在しないモデルでは古い設定を使わない。
+        for exists in (False, True, False, True):
+            send(f"setoption name DNN_Model value {model.name if exists else model.name + '.missing'}")
+            send("isready")
+            lines = read_until("readyok")
+            if not exists and not any("file not found" in line for line in lines):
+                raise RuntimeError(f"missing model diagnostic: {lines}")
+            send("position startpos")
+            send("go nodes 4")
+            lines = read_until("bestmove ")
+            if (lines[-1] == "bestmove resign") == exists:
+                raise RuntimeError(f"unexpected result for model exists={exists}: {lines}")
+
         send("quit")
         if process.wait(timeout=10) != 0:
             raise RuntimeError("engine failed to exit")
@@ -92,7 +105,7 @@ def main(binary, model_path):
         if process.poll() is None:
             process.kill()
             process.wait()
-    print("FukauraOu zero-thread handling and recovery passed")
+    print("FukauraOu initialization failure handling and recovery passed")
 
 
 if __name__ == "__main__":

@@ -560,6 +560,27 @@ int main(int argc, char** argv) {
         std::cerr << "FukauraOu did not recover after restoring its thread count\n";
         return 1;
     }
+    // モデルが見つからない場合も、通常探索を続けたまま設定を修正できる。
+    set_option(fukaura, "DNN_Model", model.filename().u8string() + ".missing");
+    fukaura.isready();
+    if (fukaura.threads.num_threads() != 0) {
+        std::cerr << "missing FukauraOu model left the previous workers active\n";
+        return 1;
+    }
+    noWorkerLimits.infinite = 0;
+    noWorkerLimits.ponderMode = false;
+    fukaura.go(noWorkerLimits);
+    if (fukauraStarts != 1 || fukauraResults != 1 || !fukauraStartOrder) {
+        std::cerr << "FukauraOu did not report the missing model\n";
+        return 1;
+    }
+    fukauraStarts = fukauraResults = 0;
+    set_option(fukaura, "DNN_Model", model.filename().u8string());
+    fukaura.isready();
+    if (fukaura.threads.num_threads() != 3) {
+        std::cerr << "FukauraOu did not recover after restoring its model\n";
+        return 1;
+    }
     const auto independentProgressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (alphaBeta.get_threads()->nodes_searched() <= independentNodes
            && std::chrono::steady_clock::now() < independentProgressDeadline)

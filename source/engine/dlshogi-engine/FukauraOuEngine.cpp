@@ -38,7 +38,7 @@ FukauraOuEngine::~FukauraOuEngine() {
 void FukauraOuEngine::go(Search::LimitsType& limits) {
     wait_for_search_finished();
     if (threads.num_threads() == 0) {
-        sync_cout << "info string FukauraOu has no search threads; check UCT_Threads and Disabled_GPU." << sync_endl;
+        sync_cout << "info string FukauraOu is not ready to search; check initialization errors." << sync_endl;
         threads.stop = false;
         searcher.search_limits.ponder = limits.ponderMode;
         if (updateContext.onStart)
@@ -210,6 +210,11 @@ std::vector<int> FukauraOuEngine::get_thread_settings() {
     return thread_settings;
 }
 
+void FukauraOuEngine::disable_search_threads() {
+    threads.shutdown();
+    boundNodes.clear();
+}
+
 void FukauraOuEngine::init_gpu() {
     // 📝 GPUの数に応じてthreadの確保を行うのでthreadの確保はこのタイミングで行われる。
 
@@ -223,8 +228,7 @@ void FukauraOuEngine::init_gpu() {
     if (totalThreadNum == 0)
     {
         sync_cout << "info string Error! : total threads = 0 " << sync_endl;
-        threads.shutdown();
-        boundNodes.clear();
+        disable_search_threads();
         return;
     }
 
@@ -241,7 +245,8 @@ void FukauraOuEngine::init_gpu() {
     if (!Eval::dlshogi::set_model_architecture(model_architecture))
     {
         sync_cout << "Error! : unknown ModelArchitecture = " << model_architecture << sync_endl;
-        Tools::exit();
+        disable_search_threads();
+        return;
     }
 
     const auto& input_spec = Eval::dlshogi::input_feature_spec();
@@ -255,7 +260,8 @@ void FukauraOuEngine::init_gpu() {
     if (!std::filesystem::is_regular_file(model_path, model_error))
     {
         sync_cout << "Error! : " << model_path << " file not found" << sync_endl;
-        Tools::exit();
+        disable_search_threads();
+        return;
     }
 
     // UCT探索に加え、終了条件を監視するスレッドを1本用意する。
