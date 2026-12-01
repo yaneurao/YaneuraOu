@@ -19,7 +19,7 @@ enum class OslCheckPhase {
     DropGold = 11, DropSilver = 12, DropBishop = 13, DropRook = 14, Other = 15
 };
 
-// 駒打ちの段階のみを分類する。盤上の移動は今後の移植対象。
+// 駒打ちの段階を分類する。盤上の移動はosl_check_board_phaseで扱う。
 inline std::optional<OslCheckPhase> osl_check_drop_phase(Move move) {
     if (!move.is_ok() || !move.is_drop())
         return std::nullopt;
@@ -36,7 +36,19 @@ inline std::optional<OslCheckPhase> osl_check_drop_phase(Move move) {
     }
 }
 
-// 直接王手と、飛車・角の遠方利きによる開き王手を分類する。
+inline std::optional<OslCheckPhase> osl_check_direction_phase(int x, int y) {
+    if (x == 0 && y == -1) return OslCheckPhase::Up;
+    if (x == 1 && y == -1) return OslCheckPhase::UpLeft;
+    if (x == -1 && y == -1) return OslCheckPhase::UpRight;
+    if (x == 1 && y == 0) return OslCheckPhase::Left;
+    if (x == -1 && y == 0) return OslCheckPhase::Right;
+    if (x == 0 && y == 1) return OslCheckPhase::Down;
+    if (x == 1 && y == 1) return OslCheckPhase::DownLeft;
+    if (x == -1 && y == 1) return OslCheckPhase::DownRight;
+    return std::nullopt;
+}
+
+// 直接王手と、遠方利きによる開き王手を分類する。
 // moveは合法な王手。王手回避中の攻方の生成順は異なるため、ここでは扱わない。
 inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop() || pos.checkers())
@@ -76,35 +88,32 @@ inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, M
                     return OslCheckPhase::BishopLong;
             }
         }
-        // 香による開きなど、残りの分類は今後の移植対象。
-        return std::nullopt;
     }
     if (!direct)
-        return std::nullopt;
+    {
+        if (!blocker || Attacks::line_bb(king, from).test(to))
+            return std::nullopt;
+        // 飛車・角以外の開きは移動元から玉への方向を使う。
+        const int sign = attack == BLACK ? 1 : -1;
+        const int df = sign * (int(file_of(king)) - int(file_of(from)));
+        const int dr = sign * (int(rank_of(king)) - int(rank_of(from)));
+        if (df != 0 && dr != 0 && std::abs(df) != std::abs(dr))
+            return std::nullopt;
+        return osl_check_direction_phase((df > 0) - (df < 0), (dr > 0) - (dr < 0));
+    }
     if (type == KNIGHT)
         return OslCheckPhase::Knight;
     const int sign = attack == BLACK ? 1 : -1;
     const int df = sign * (int(file_of(king)) - int(file_of(to)));
     const int dr = sign * (int(rank_of(king)) - int(rank_of(to)));
-    const auto direction = [](int x, int y) -> std::optional<OslCheckPhase> {
-        if (x == 0 && y == -1) return OslCheckPhase::Up;
-        if (x == 1 && y == -1) return OslCheckPhase::UpLeft;
-        if (x == -1 && y == -1) return OslCheckPhase::UpRight;
-        if (x == 1 && y == 0) return OslCheckPhase::Left;
-        if (x == -1 && y == 0) return OslCheckPhase::Right;
-        if (x == 0 && y == 1) return OslCheckPhase::Down;
-        if (x == 1 && y == 1) return OslCheckPhase::DownLeft;
-        if (x == -1 && y == 1) return OslCheckPhase::DownRight;
-        return std::nullopt;
-    };
     if (df >= -1 && df <= 1 && dr >= -1 && dr <= 1)
-        return direction(df, dr);
+        return osl_check_direction_phase(df, dr);
     if (type == BISHOP || type == HORSE)
         return OslCheckPhase::BishopLong;
     if (type == ROOK || type == DRAGON)
         return OslCheckPhase::RookLong;
     if (df == 0 || dr == 0 || std::abs(df) == std::abs(dr))
-        return direction((df > 0) - (df < 0), (dr > 0) - (dr < 0));
+        return osl_check_direction_phase((df > 0) - (df < 0), (dr > 0) - (dr < 0));
     return std::nullopt;
 }
 

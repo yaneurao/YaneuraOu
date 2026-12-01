@@ -653,11 +653,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto whiteDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5c4d"));
         pos_init("4k4/9/6G2/9/8B/9/9/9/4K4 b - 1");
         const auto bishopDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "3c2c"));
+        pos_init("4k4/9/9/9/9/4G4/4L4/9/4K4 b - 1");
+        const auto blackLanceDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f4e"));
+        pos_init("4k4/4l4/4g4/9/9/9/9/9/4K4 w - 1");
+        const auto whiteLanceDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5c4d"));
         tester.test("GPS OSL check phases handle direct and discovered checks",
                     blackNear == OslCheckPhase::Up && blackFar == OslCheckPhase::RookLong
                     && blackPlain == OslCheckPhase::RookLong && whiteNear == OslCheckPhase::Up
                     && whiteFar == OslCheckPhase::RookLong && discovered == OslCheckPhase::RookLong
-                    && whiteDiscovered == OslCheckPhase::RookLong && bishopDiscovered == OslCheckPhase::BishopLong);
+                    && whiteDiscovered == OslCheckPhase::RookLong && bishopDiscovered == OslCheckPhase::BishopLong
+                    && blackLanceDiscovered == OslCheckPhase::Up && whiteLanceDiscovered == OslCheckPhase::Up);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();
