@@ -27,7 +27,7 @@ namespace dlshogi {
 
 
 FukauraOuEngine::FukauraOuEngine() :
-    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root, book) {}
+    searcher(threads, options, updateContext, game_root_sfen, moves_from_game_root, book, searchOptions) {}
 
 FukauraOuEngine::~FukauraOuEngine() {
     // searcherを破棄する前に、探索を停止し、参照するWorkerを破棄する。
@@ -161,8 +161,9 @@ void FukauraOuEngine::add_options() {
 	// 全エンジン共通optionを生やす(ただしThreadsは不要)
     Engine::add_base_options();
 
-	// 探索部で用いるoptionを生やす。
-    searcher.add_options(options);
+	// 探索部と時間管理で用いるoptionを生やす。
+    searchOptions.add_options(options);
+    TimeManagement::add_options(options);
 
 	// NN関係のoptionを生やす。
     add_nn_options();

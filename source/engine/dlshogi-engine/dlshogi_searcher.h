@@ -71,11 +71,9 @@ namespace dlshogi {
         // 従来のEngine参照に代え、探索に必要な共有状態を直接渡す。
         DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
                         Search::UpdateContext& updates, std::string& gameRootSfen,
-                        std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book);
+                        std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book,
+                        SearchOptions& searchOptions);
 		~DlshogiSearcher();
-
-		// 探索で使うエンジンオプションを生やす。
-		void add_options(OptionsMap& options);
 
 		// GPUの初期化、各UctSearchThreadGroupに属するそれぞれのスレッド数と、各スレッドごとのNNのbatch sizeの設定
 		// "isready"に対して呼び出される。
@@ -175,7 +173,7 @@ namespace dlshogi {
 		SearchLimits search_limits;
 
 		// エンジンオプションで設定された値
-		SearchOptions search_options;
+		SearchOptions& search_options;
 
 		// RootNodeを展開する時に使うmutex。
 		// UCTSearcher::ParallelUctSearch()で用いる。

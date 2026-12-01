@@ -230,6 +230,18 @@ bool test_engine_books(const char* evalDir, const std::filesystem::path& model) 
     dlshogi::FukauraOuEngine fukaura;
     alpha.add_options();
     fukaura.add_options();
+    {
+        dlshogi::FukauraOuEngine other;
+        other.add_options();
+        set_option(fukaura, "Eval_Coef", "351");
+        set_option(other, "Eval_Coef", "429");
+        if (fukaura.searcher.search_options.eval_coef != 351
+            || other.searcher.search_options.eval_coef != 429)
+            return false;
+    }
+    set_option(fukaura, "Eval_Coef", "285");
+    if (fukaura.searcher.search_options.eval_coef != 285)
+        return false;
     configure_engines(alpha, fukaura, evalDir, model, false);
     set_option(alpha, "BookDir", (root / "first").u8string());
     set_option(fukaura, "BookDir", (root / "second").u8string());

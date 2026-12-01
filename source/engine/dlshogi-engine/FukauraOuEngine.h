@@ -47,6 +47,8 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     std::vector<NumaIndex> boundNodes;
     // searcherが参照する定跡はsearcherより長く生存させる。
     YaneuraOu::Book::BookMoveSelector book;
+    // 探索オプションもEngineが所有し、searcherとWorkerで共有する。
+    SearchOptions searchOptions;
 
    public:
     // エンジンoptionを生やす。

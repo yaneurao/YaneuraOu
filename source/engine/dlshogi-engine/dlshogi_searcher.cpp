@@ -24,8 +24,9 @@ namespace dlshogi {
 
 DlshogiSearcher::DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const OptionsMap& options,
                                  Search::UpdateContext& updates, std::string& gameRootSfen,
-                                 std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book) :
-    book(book), threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
+                                 std::vector<Move>& movesFromGameRoot, Book::BookMoveSelector& book,
+                                 SearchOptions& searchOptions) :
+    search_options(searchOptions), book(book), threads(threads), options(options), updates(updates), gameRootSfen(gameRootSfen),
     movesFromGameRoot(movesFromGameRoot)
 {
 	gc                   = std::make_unique<NodeGarbageCollector>();
@@ -33,12 +34,6 @@ DlshogiSearcher::DlshogiSearcher(YaneuraOu::Generic::ThreadPool& threads, const 
 }
 
 DlshogiSearcher::~DlshogiSearcher() { FinalizeUctSearch(); }
-
-void DlshogiSearcher::add_options(OptionsMap& options) {
-	search_options.add_options(options);
-    YaneuraOu::TimeManagement::add_options(options);
-}
-
 
 // GPUの初期化、各UctSearchThreadGroupに属するそれぞれのスレッド数と、各スレッドごとのNNのbatch sizeの設定
 // "isready"に対して呼び出される。
