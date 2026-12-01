@@ -203,14 +203,16 @@ bool test_qsearch_psv(YaneuraOuEngine& engine) {
                            std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto input = prefix.string() + ".input.psv";
     const auto output = prefix.string() + ".output.psv";
+    const auto linked = prefix.string() + ".linked.psv";
     struct Cleanup {
-        std::string input, output;
+        std::string input, output, linked;
         ~Cleanup() {
             std::error_code error;
             std::filesystem::remove(input, error);
             std::filesystem::remove(output, error);
+            std::filesystem::remove(linked, error);
         }
-    } cleanup{input, output};
+    } cleanup{input, output, linked};
 
     Position pos;
     pos.set_hirate();
@@ -226,6 +228,24 @@ bool test_qsearch_psv(YaneuraOuEngine& engine) {
     }
 
     std::string message;
+    const auto inputPath = std::filesystem::path(input);
+    const auto alternate = (inputPath.parent_path() / "." / inputPath.filename()).string();
+    const auto originalSize = std::filesystem::file_size(input);
+    if (engine.qsearch_psv(input, alternate, 2, message)
+        || message != "input and output path must be different."
+        || std::filesystem::file_size(input) != originalSize) {
+        std::cerr << "qsearch_psv accepted an alternate input path\n";
+        return false;
+    }
+    std::error_code error;
+    std::filesystem::create_hard_link(input, linked, error);
+    if (!error && (engine.qsearch_psv(input, linked, 2, message)
+                   || message != "input and output path must be different."
+                   || std::filesystem::file_size(input) != originalSize)) {
+        std::cerr << "qsearch_psv accepted a hard link to its input\n";
+        return false;
+    }
+
     if (!engine.qsearch_psv(input, output, 2, message)
         || message.find("records=8 ") == std::string::npos
         || message.find("workers=2") == std::string::npos) {

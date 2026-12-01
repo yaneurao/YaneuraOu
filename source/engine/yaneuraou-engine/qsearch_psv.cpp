@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -142,6 +143,24 @@ bool YaneuraOuEngine::qsearch_psv(const std::string& inputPath,
     if (!input)
     {
         message = "failed to open input file: " + inputPath;
+        return false;
+    }
+
+    // 異なるパス表記やハードリンクでも、同じファイルを出力として開かない。
+    std::error_code error;
+    const bool outputExists = std::filesystem::exists(outputPath, error);
+    if (!error && outputExists)
+    {
+        const bool sameFile = std::filesystem::equivalent(inputPath, outputPath, error);
+        if (!error && sameFile)
+        {
+            message = "input and output path must be different.";
+            return false;
+        }
+    }
+    if (error)
+    {
+        message = "failed to check output file: " + outputPath + ": " + error.message();
         return false;
     }
 
