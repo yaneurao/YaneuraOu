@@ -14,7 +14,7 @@ Stockfish の `Engine` に相当する通常探索の宣言は [yaneuraou-engine
 
 通常探索 Engine の生成・オプション登録・`isready()`・探索開始・ponder・スレッド再生成・置換表操作・評価・`qsearch_psv` の実装は `yaneuraou-engine/yaneuraou-engine.cpp` にあります。SPSA が生成する探索パラメーターの宣言・登録と reductions 表の初期化は、調整対象と同じ `yaneuraou-search.cpp` にあります。
 
-通常探索が Worker 間で共有する `SearchOptions` は `../search.h` に定義し、Engine がその実体を所有します。
+通常探索が Worker 間で共有する `SearchOptions` は `../search.h` に定義し、Engine がその実体を所有します。探索処理は通常探索 Engine のヘッダーに依存せず、Worker に渡された共有状態を使います。
 
 通常探索のスレッドは、Stockfish と同様に `Search::Worker` を直接生成します。汎用プールは別のエンジンのための基盤であり、通常探索の Worker の基底クラスや生成用ファクトリーは介しません。Wasm ではブラウザのメインスレッドが待機できないため、Worker の生成に専用の経路があります。
 

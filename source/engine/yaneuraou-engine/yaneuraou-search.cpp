@@ -52,7 +52,6 @@
 #if !STOCKFISH
 // やねうら王独自の処理で使用する標準ヘッダー。
 
-#include "yaneuraou-engine.h"
 #include "../../book/book.h"
 #include "../../extra/tools.h"
 #include "../../mate/mate.h"
