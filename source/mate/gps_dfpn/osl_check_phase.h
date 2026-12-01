@@ -51,7 +51,7 @@ inline std::optional<OslCheckPhase> osl_check_direction_phase(int x, int y) {
 // 同じ生成段階の中で、方向や盤上の移動・駒打ちを区別する。
 // moveは合法な王手で、phaseは同じ手に対する上記の分類結果。
 inline std::optional<int> osl_check_subphase(const Position& pos, Move move, OslCheckPhase phase) {
-    if (!move.is_ok() || move.to_sq() < SQ_ZERO || move.to_sq() >= SQ_NB || pos.checkers())
+    if (!move.is_ok() || move.to_sq() < SQ_ZERO || move.to_sq() >= SQ_NB)
         return std::nullopt;
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
@@ -117,9 +117,9 @@ inline std::optional<int> osl_check_subphase(const Position& pos, Move move, Osl
 }
 
 // 直接王手と、遠方利きによる開き王手を分類する。
-// moveは合法な王手。王手回避中の攻方の生成順は異なるため、ここでは扱わない。
+// moveは合法な王手。王手回避中の生成順自体はここでは決めない。
 inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, Move move) {
-    if (!move.is_ok() || move.is_drop() || pos.checkers())
+    if (!move.is_ok() || move.is_drop())
         return std::nullopt;
     const Square from = move.from_sq(), to = move.to_sq();
     const Color attack = pos.side_to_move();
@@ -188,7 +188,7 @@ inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, M
 // 飛車・角の遠方段階を生成した駒の位置。直接移動なら移動元、開きなら背後の駒。
 // moveは合法な王手で、phaseは同じ手に対するosl_check_board_phaseの結果。
 inline std::optional<Square> osl_check_long_generator(const Position& pos, Move move, OslCheckPhase phase) {
-    if (!move.is_ok() || move.is_drop() || pos.checkers()
+    if (!move.is_ok() || move.is_drop()
         || (phase != OslCheckPhase::RookLong && phase != OslCheckPhase::BishopLong))
         return std::nullopt;
     const Square from = move.from_sq();

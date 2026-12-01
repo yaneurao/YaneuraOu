@@ -783,9 +783,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
         const auto beforeCheckedMoves = checkedMoves;
-        tester.test("GPS OSL raw check ordering leaves unsupported positions unchanged",
-                    checkedNumbers && !Mate::GpsDfpn::order_osl_raw_checks(pos, *checkedNumbers, checkedMoves)
+        const auto checkedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+        auto wrongTurnNumbers = checkedNumbers;
+        const bool wrongTurn = wrongTurnNumbers && !checkedEscapes.empty()
+                            && bool(wrongTurnNumbers->apply(checkedEscapes.front()));
+        tester.test("GPS OSL raw check ordering rejects mismatched turn",
+                    wrongTurn && !Mate::GpsDfpn::order_osl_raw_checks(pos, *wrongTurnNumbers, checkedMoves)
                     && checkedMoves == beforeCheckedMoves);
+        pos_init("5b2g/6k1b/5n1rK/6S2/7Rg/9/9/9/9 b p 2");
+        const auto counterNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto counterChecks = generate_check_moves(pos).moves;
+        const bool counterOrdered = counterNumbers && Mate::GpsDfpn::order_osl_generated_checks(pos, *counterNumbers, counterChecks);
+        if (counterOrdered)
+            Mate::GpsDfpn::order_osl_segments(pos, counterChecks);
+        tester.test("GPS OSL orders counterchecks while in check",
+                    counterOrdered && USIEngine::move(counterChecks) == " 3d2c+ 3d2c 2e2c+");
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

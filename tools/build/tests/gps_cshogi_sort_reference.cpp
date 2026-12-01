@@ -46,7 +46,7 @@ int main(int argc, char* argv[]) {
                     return 1;
                 Position pos(line.substr(0, tab));
                 const auto numbers = OslPieceNumberState::from_position(pos);
-                if (!numbers || pos.inCheck())
+                if (!numbers)
                 {
                     std::cout << "unsupported\n";
                     continue;
@@ -88,11 +88,6 @@ int main(int argc, char* argv[]) {
                 std::string token;
                 const bool checktrace = std::string(argv[1]) == "checktrace";
                 const auto print_checks = [&]() {
-                    if (pos.inCheck())
-                    {
-                        std::cout << "unsupported";
-                        return;
-                    }
                     bool pawn_mate = false;
                     std::vector<Move> checks;
                     const std::vector<Move> history;

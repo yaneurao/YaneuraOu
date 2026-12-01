@@ -69,7 +69,7 @@ inline bool osl_ignored_unpromotion(Move move, Color attack) {
 // 指し手生成順の試験用。未対応の局面・手があれば入力を変更せずfalseを返す。
 // 最後の不成手の並びは入力順に依存し、OSLの生成順を完全には再現しない。
 inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& numbers, std::vector<Move>& moves) {
-    if (pos.checkers() || numbers.turn() != pos.side_to_move())
+    if (numbers.turn() != pos.side_to_move())
         return false;
     std::vector<std::pair<OslCheckRawKey, Move>> ordered;
     std::vector<Move> unpromoted;
