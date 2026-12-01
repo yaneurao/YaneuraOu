@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "node_result.h"
+#include "path_table.h"
 #include "terminal.h"
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
@@ -100,9 +101,11 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // NotFoundは1手詰めがなかったことだけを表し、一般の不詰ではない。
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
-                                         const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
+                                         const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
+                                         const PathTable* ancestor_paths = nullptr) {
     ShortMateResult result;
     const Color attack = pos.side_to_move();
+    assert(!ancestor_paths || ancestor_paths->attack() == attack);
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (stop && stop->load(std::memory_order_relaxed))
     {
@@ -143,6 +146,11 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         progress.publish(result.nodes);
         const Piece captured = pos.piece_on(move.to_sq());
         pos.do_move(move);
+        if (ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+        {
+            pos.undo_move(move);
+            continue;
+        }
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
         const auto escapes = generate_escape_moves(pos);
         const bool mate = set_defense_leaf(pos, escapes, child);
@@ -167,9 +175,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 // 1手詰めを優先し、見つからなければ3手以内の詰みを全合法応手で確認する。
 // 王手・応手と、最後の王手をそれぞれ1ノードとして数える。
 // NotFoundは3手以内に見つからなかったことだけを表す。
+// ancestor_pathsを指定した場合、探索中の祖先または保存された循環と
+// 優越関係がある局面を含む候補は保守的に除外する。
 inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
-                                           const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
-    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress);
+                                           const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
+                                           const PathTable* ancestor_paths = nullptr) {
+    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -180,6 +191,9 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     const Color attack = pos.side_to_move();
+    assert(!ancestor_paths || ancestor_paths->attack() == attack);
+    const auto root_board = pos.board_key();
+    const Hand root_black = pos.hand_of(BLACK);
     for (Move check : generate_check_moves(pos).moves)
     {
         if (stop && stop->load(std::memory_order_relaxed))
@@ -196,6 +210,11 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         progress.publish(result.nodes);
         const Piece captured = pos.piece_on(check.to_sq());
         pos.do_move(check);
+        if (ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+        {
+            pos.undo_move(check);
+            continue;
+        }
         const auto escapes = generate_escape_moves(pos);
         Record defense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (escapes.moves.size() > MAX_MOVES)
@@ -223,8 +242,20 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             progress.publish(result.nodes);
             const Move escape = escapes.moves[i];
             pos.do_move(escape);
+            const Hand black = pos.hand_of(BLACK);
+            const bool root_dominates = pos.board_key() == root_board
+                                     && (attack == BLACK ? hand_is_equal_or_superior(root_black, black)
+                                                         : hand_is_equal_or_superior(black, root_black));
+            const bool repeats = ancestor_paths
+                              && (root_dominates || ancestor_paths->may_repeat(pos.board_key(), black));
+            if (repeats)
+            {
+                pos.undo_move(escape);
+                all_mated = false;
+                break;
+            }
             const auto child = find_one_ply_mate(pos, node_limit - result.nodes, stop,
-                                                 {progress.value, progress.base + result.nodes});
+                                                 {progress.value, progress.base + result.nodes}, ancestor_paths);
             result.nodes += child.nodes;
             progress.publish(result.nodes);
             pos.undo_move(escape);

@@ -2425,6 +2425,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threeProofLimited.status == ShortMateStatus::NodeLimit
                     && threeProofStopped.status == ShortMateStatus::Stopped
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        PathTable shortAncestors(pos.side_to_move());
+        const auto threeWithoutAncestors = find_three_ply_mate(pos, 100000, nullptr, {}, &shortAncestors);
+        for (Move check : generate_check_moves(pos).moves)
+        {
+            pos.do_move(check);
+            LoopToDominance loop;
+            auto& prior = shortAncestors.allocate(pos.board_key(), pos.hand_of(BLACK), 1, loop);
+            shortAncestors.add_twin(prior, PathEncoding(pos.side_to_move()));
+            pos.undo_move(check);
+        }
+        const auto threeWithAncestors = find_three_ply_mate(pos, 100000, nullptr, {}, &shortAncestors);
+        tester.test("GPS three-ply search avoids ancestor paths",
+                    threeWithoutAncestors.status == threeProof.status && threeWithoutAncestors.nodes == threeProof.nodes
+                    && threeWithAncestors.status == ShortMateStatus::NotFound
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         bool threeProofValid = threeProof.status == ShortMateStatus::Found;
         const Move proofCheck = threeProof.record.best_move;
         threeProofValid &= proofCheck.is_ok() && pos.pseudo_legal(proofCheck, true)
@@ -2434,6 +2449,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.do_move(proofCheck);
             const auto proofEscapes = MoveList<LEGAL_ALL>(pos);
             threeProofValid &= proofEscapes.size() != 0;
+            if (proofEscapes.size())
+            {
+                const Move escape = *proofEscapes.begin();
+                pos.do_move(escape);
+                PathTable escapeAncestors(pos.side_to_move());
+                LoopToDominance loop;
+                auto& prior = escapeAncestors.allocate(pos.board_key(), pos.hand_of(BLACK), 2, loop);
+                escapeAncestors.add_twin(prior, PathEncoding(pos.side_to_move()));
+                pos.undo_move(escape);
+                pos.undo_move(proofCheck);
+                const auto checkedEscape = find_three_ply_mate(pos, 100000, nullptr, {}, &escapeAncestors);
+                tester.test("GPS three-ply search rejects a repeating defense",
+                            (checkedEscape.status == ShortMateStatus::NotFound
+                             || (checkedEscape.status == ShortMateStatus::Found
+                                 && checkedEscape.record.best_move != proofCheck))
+                            && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+                pos.do_move(proofCheck);
+            }
             for (Move escape : proofEscapes)
             {
                 pos.do_move(escape);
