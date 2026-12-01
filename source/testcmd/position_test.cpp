@@ -1556,6 +1556,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && defenseShortShallow.short_search_nodes == 0
                     && defenseShortShallow.status != ExperimentalStatus::Complete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        const auto cachedDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                        {false, false, true, true});
+        const auto limitedCache = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 1},
+                                                       {false, false, true, true});
+        tester.test("GPS caches proven defense children and respects table limit",
+                    cachedDefense.status == ExperimentalStatus::Complete
+                    && cachedDefense.record.proof_disproof.is_checkmate_success()
+                    && cachedDefense.defense_children_cached > 0
+                    && cachedDefense.line.status == ProofLineStatus::Complete
+                    && limitedCache.status == ExperimentalStatus::TableLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         bool defenseShortLegal = defenseShort.line.status == ProofLineStatus::Complete;
         const Color defenseShortAttack = pos.side_to_move();
         std::size_t defenseShortApplied = 0;

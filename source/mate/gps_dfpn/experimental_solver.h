@@ -44,6 +44,7 @@ struct ShortSearchConfig {
     bool exhaustive_root = false;
     bool three_ply_root = false;
     bool defense_children = false;
+    bool cache_defense_children = false;
 };
 
 struct ExperimentalResult {
@@ -56,6 +57,7 @@ struct ExperimentalResult {
     std::uint64_t record_collections = 0;
     std::size_t records_collected = 0;
     std::uint64_t short_search_nodes = 0;
+    std::uint64_t defense_children_cached = 0;
 };
 
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
@@ -75,6 +77,7 @@ class ExperimentalSolver {
         table_limits_ = table_limits;
         short_search_ = short_search;
         short_search_nodes_ = 0;
+        defense_children_cached_ = 0;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -108,6 +111,7 @@ class ExperimentalSolver {
         output.record_collections = record_collections_;
         output.records_collected = records_collected_;
         output.short_search_nodes = short_search_nodes_;
+        output.defense_children_cached = defense_children_cached_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -166,8 +170,7 @@ class ExperimentalSolver {
         return std::find(record.twins.begin(), record.twins.end(), path) != record.twins.end();
     }
 
-    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
-                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
+    bool can_store_record(const Position& pos, RecordTable& records, const Record& record) {
         // 既存の記録なら上限に達していても更新できる。優越判定ではなく完全一致を使う。
         const auto needs_space = [&] {
             return table_limits_.position_records && records.size() >= table_limits_.position_records
@@ -176,7 +179,12 @@ class ExperimentalSolver {
         };
         if (needs_space())
             maybe_collect_records(records, true);
-        if (needs_space())
+        return !needs_space();
+    }
+
+    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
+                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
+        if (!can_store_record(pos, records, record))
             return false;
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
@@ -399,7 +407,25 @@ class ExperimentalSolver {
                 auto short_result = find_one_ply_mate(pos, limit_ - nodes_, stop_);
                 nodes_ += short_result.nodes;
                 short_search_nodes_ += short_result.nodes;
+                bool stored = true;
+                if (short_result.status == ShortMateStatus::Found)
+                {
+                    short_result.record.node_count = static_cast<std::uint32_t>(
+                      std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
+                    if (short_search_.cache_defense_children)
+                    {
+                        stored = can_store_record(pos, records, short_result.record);
+                        if (stored)
+                        {
+                            stored = records.store(pos.board_key(), short_result.record);
+                            if (stored)
+                                ++defense_children_cached_;
+                        }
+                    }
+                }
                 pos.undo_move(child.move);
+                if (!stored)
+                    return {ExperimentalStatus::TableLimit, node.record};
                 if (short_result.status == ShortMateStatus::Stopped)
                     return {ExperimentalStatus::Stopped, node.record};
                 if (short_result.status == ShortMateStatus::NodeLimit)
@@ -410,8 +436,6 @@ class ExperimentalSolver {
                     return {ExperimentalStatus::Unsupported, node.record};
                 if (short_result.status == ShortMateStatus::Found)
                 {
-                    short_result.record.node_count = static_cast<std::uint32_t>(
-                      std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
                     if (update_defense_child(pos, node, i, short_result.record, child.state.path)
                         != ChildUpdateStatus::Continue)
                         return {ExperimentalStatus::Unsupported, node.record};
@@ -486,6 +510,7 @@ class ExperimentalSolver {
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
     std::uint64_t short_search_nodes_ = 0;
+    std::uint64_t defense_children_cached_ = 0;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;
