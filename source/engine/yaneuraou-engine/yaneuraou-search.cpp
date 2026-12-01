@@ -1267,17 +1267,15 @@ SKIP_SEARCH:
 
     // Lazy SMPの結果を取り出す
 
-#if STOCKFISH
     // 並列探索したうちのbestな結果を保持しているthread
     // まずthisを入れておいて、定跡を返す時などはthisのままにするコードを適用する。
     Worker* bestThread = this;
 
+#if STOCKFISH
     Skill skill =
       Skill(options["Skill Level"], options["UCI_LimitStrength"] ? int(options["UCI_Elo"]) : 0);
 
 #else
-    Worker* bestThread = this;
-
     Skill skill = Skill(20, 0);
 #endif
 
@@ -3594,11 +3592,10 @@ moves_loop:  // When in check, search starts here
       (ss - 4)->continuationHistory, (ss - 5)->continuationHistory, (ss - 6)->continuationHistory};
 
 
-#if STOCKFISH
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
+#if STOCKFISH
                   &sharedHistory, ss->ply);
 #else
-    MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
                   &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
 #endif
 
@@ -4598,12 +4595,11 @@ moves_loop:  // When in check, search starts here
 
 #if STOCKFISH
 template<NodeType nodeType>
-Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
 #else
 // PSV変換ではTTの読取無効化を再帰先にも引き継ぐ（f898bc64）。
 template<NodeType nodeType, bool ReadTT>
-Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
 #endif
+Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
 
     // 将棋では持ち駒による連続王手が長く続くことがある。
     // 現在のMovePickerは、王手中は王手回避手を、それ以外は捕獲手を生成する。
@@ -5059,11 +5055,10 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // 静止探索では、王手中は王手回避手を、それ以外は捕獲手を生成する。
     // 有効なTT手は、捕獲手でなくても指し手生成に先立って調べる。
 
-#if STOCKFISH
     MovePicker mp(pos, ttData.move, DEPTH_QS, &mainHistory, &lowPlyHistory, &captureHistory,
+#if STOCKFISH
                   contHist, &sharedHistory, ss->ply);
 #else
-    MovePicker mp(pos, ttData.move, DEPTH_QS, &mainHistory, &lowPlyHistory, &captureHistory,
                   contHist, &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
 #endif
 
