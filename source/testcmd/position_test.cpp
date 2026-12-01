@@ -1412,6 +1412,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
+        pos_init("4k4/9/4K4/9/9/9/9/9/4R4 b - 1");
+        const auto recoveredSfen = pos.sfen();
+        const auto recoveredKey = pos.key();
+        const auto recovered = experimental.search(pos, 5000, 50, 0, nullptr,
+                                                    {8, 100000}, {8, 100000, 10}, {128, 128});
+        tester.test("GPS solver continues after table limit triggers collection",
+                    recovered.status == ExperimentalStatus::Complete
+                    && recovered.record.proof_disproof.is_checkmate_fail()
+                    && recovered.path_records_collected > 0 && recovered.records_collected > 0
+                    && pos.key() == recoveredKey && pos.sfen() == recoveredSfen);
+        pos_init("4k4/9/5R3/9/9/9/9/9/4K4 b - 1");
+        const auto fullSfen = pos.sfen();
+        const auto fullKey = pos.key();
+        const auto full = experimental.search(pos, 5000, 50, 0, nullptr,
+                                               {8, 100000}, {8, 100000, 10}, {128, 128});
+        tester.test("GPS solver stops if collection cannot free sufficient space",
+                    full.status == ExperimentalStatus::TableLimit
+                    && full.path_records_collected > 0 && full.records_collected > 0
+                    && pos.key() == fullKey && pos.sfen() == fullSfen);
         pos_init("4rk3/9/9/9/9/9/4R4/9/4K4 b - 1");
         const auto collectionNoMateSfen = pos.sfen();
         const auto collectionNoMateKey = pos.key();

@@ -114,18 +114,20 @@ class ExperimentalSolver {
 
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
 
-    void maybe_collect_paths(PathTable& paths) {
-        if (!collection_.trigger || paths.size() <= collection_.trigger
-            || nodes_ - last_collection_check_ < collection_.interval)
+    void maybe_collect_paths(PathTable& paths, bool force = false) {
+        if (!collection_.trigger || (force && last_collection_check_ == nodes_)
+            || (!force && (paths.size() <= collection_.trigger
+                           || nodes_ - last_collection_check_ < collection_.interval)))
             return;
         last_collection_check_ = nodes_;
         ++path_collections_;
         path_records_collected_ += paths.collect();
     }
 
-    void maybe_collect_records(RecordTable& records) {
-        if (!record_collection_.trigger || records.size() <= record_collection_.trigger
-            || nodes_ - last_record_collection_check_ < record_collection_.interval)
+    void maybe_collect_records(RecordTable& records, bool force = false) {
+        if (!record_collection_.trigger || (force && last_record_collection_check_ == nodes_)
+            || (!force && (records.size() <= record_collection_.trigger
+                           || nodes_ - last_record_collection_check_ < record_collection_.interval)))
             return;
         last_record_collection_check_ = nodes_;
         ++record_collections_;
@@ -154,7 +156,10 @@ class ExperimentalSolver {
 
     bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false) {
-        // 上限到達時は更新も止める保守的な扱い。保存により上限を超えない。
+        // 上限に達したら、回収が有効なら通常の間隔を待たずに回収する。
+        if (table_limits_.position_records && records.size() >= table_limits_.position_records)
+            maybe_collect_records(records, true);
+        // 回収後も上限に達していれば、更新も止める保守的な扱い。
         if (table_limits_.position_records && records.size() >= table_limits_.position_records)
             return false;
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
@@ -180,6 +185,8 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
+        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+            maybe_collect_paths(paths, true);
         if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
@@ -302,6 +309,8 @@ class ExperimentalSolver {
         ++nodes_;
         maybe_collect_paths(paths);
         maybe_collect_records(records);
+        if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
+            maybe_collect_paths(paths, true);
         if (table_limits_.path_records && paths.size() >= table_limits_.path_records)
             return {ExperimentalStatus::TableLimit, empty};
         NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
