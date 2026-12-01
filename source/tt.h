@@ -108,6 +108,14 @@ struct TTWriter {
 class TranspositionTable {
 
    public:
+#if !STOCKFISH
+    // 確保領域はこのインスタンスが所有する。複製や移動はサポートしない。
+    TranspositionTable() = default;
+    TranspositionTable(const TranspositionTable&) = delete;
+    TranspositionTable& operator=(const TranspositionTable&) = delete;
+    TranspositionTable(TranspositionTable&&) = delete;
+    TranspositionTable& operator=(TranspositionTable&&) = delete;
+#endif // !STOCKFISH
     ~TranspositionTable() { aligned_large_pages_free(table); }
 
 	// Set TT size in MiB
