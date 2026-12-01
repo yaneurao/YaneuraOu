@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -26,6 +27,10 @@ using namespace YaneuraOu;
 
 namespace {
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
+    if (!engine.get_options().count(name)) {
+        std::cerr << "dual engine test option not found: " << name << '\n';
+        std::exit(EXIT_FAILURE);
+    }
     std::istringstream args("name " + name + " value " + value);
     engine.get_options().setoption(args);
 }
