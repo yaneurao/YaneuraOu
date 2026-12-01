@@ -320,6 +320,10 @@ namespace Mate::Dfpn
 		Node64bitWithHash,
 		Node48bitOrderingWithHash,
 
+#if defined(YANEURAOU_MATE_ENGINE)
+        GpsExperimental,  // GPS将棋df-pnの試験用移植。
+#endif // defined(YANEURAOU_MATE_ENGINE)
+
 		// ガーベジあり
 
 		// 未実装。気が向いたら実装するが、ふかうら王で使わないと思われるのであまり気が進まない…。

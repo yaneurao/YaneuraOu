@@ -1,5 +1,8 @@
 ﻿#include "mate.h"
 #include "../extra/tools.h"
+#if defined(YANEURAOU_MATE_ENGINE)
+#include "gps_dfpn/engine_solver.h"
+#endif // defined(YANEURAOU_MATE_ENGINE)
 #if defined (USE_MATE_1PLY)
 #include "../position.h"
 #include "../movegen.h"
@@ -431,6 +434,11 @@ void MateDfpnSolver::ChangeSolverType(DfpnSolverType t) {
     case DfpnSolverType::Node48bitOrderingWithHash :
         impl = BuildNode48bitOrderingWithHashSolver();
         break;
+#if defined(YANEURAOU_MATE_ENGINE)
+    case DfpnSolverType::GpsExperimental :
+        impl = std::make_unique<Mate::GpsDfpn::ExperimentalEngineSolver>();
+        break;
+#endif // defined(YANEURAOU_MATE_ENGINE)
     }
 }
 

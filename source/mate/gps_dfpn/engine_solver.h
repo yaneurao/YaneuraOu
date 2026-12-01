@@ -18,7 +18,7 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 試験用。MateDfpnSolverやUSIにはまだ登録しない。
+// 試験用。詰将棋エンジンのGPSExperimentalから選択できる。
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
 class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:

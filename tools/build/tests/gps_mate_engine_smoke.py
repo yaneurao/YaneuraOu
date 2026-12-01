@@ -1,0 +1,88 @@
+"""Exercise the experimental GPS solver: python gps_mate_engine_smoke.py ENGINE."""
+
+import subprocess
+import sys
+import threading
+
+
+def main(engine_path):
+    process = subprocess.Popen(
+        [engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, bufsize=1,
+    )
+    watchdog = threading.Timer(45, process.kill)
+    watchdog.start()
+
+    def send(command):
+        process.stdin.write(command + "\n")
+        process.stdin.flush()
+
+    def read_until(prefix):
+        lines = []
+        while True:
+            line = process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"engine exited while waiting for {prefix}: {lines[-8:]}")
+            lines.append(line.rstrip())
+            if line.startswith(prefix):
+                return lines
+
+    def search(sfen):
+        send("position sfen " + sfen)
+        send("go mate 5000")
+        return read_until("checkmate ")[-1]
+
+    try:
+        send("usi")
+        usi = read_until("usiok")
+        if not any("GPSExperimental" in line and "SolverType" in line for line in usi):
+            raise RuntimeError("experimental solver option missing")
+        for option in ("NumaPolicy value none", "Threads value 1", "USI_Hash value 8",
+                       "SolverType value GPSExperimental"):
+            send("setoption name " + option)
+        send("isready")
+        read_until("readyok")
+        mate = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
+        nomate = "4k4/9/9/9/9/9/9/9/4K4 b - 1"
+        longer = "3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1"
+        result = search(mate)
+        if not result.startswith("checkmate ") or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"expected a mate line, got {result!r}")
+        if search(nomate) != "checkmate nomate":
+            raise RuntimeError("expected proven no-mate")
+        result = search(longer)
+        if len(result.split()) != 4 or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"expected a three-ply mate line, got {result!r}")
+        send("setoption name NodesLimit value 1")
+        if search(mate) != "checkmate none":
+            raise RuntimeError("node limit must return unknown")
+        send("setoption name NodesLimit value 0")
+        send("setoption name DepthLimit value 1")
+        if search(longer) != "checkmate none":
+            raise RuntimeError("depth limit must return unknown")
+        send("setoption name DepthLimit value 0")
+        send("position sfen " + longer)
+        send("go mate infinite")
+        send("stop")
+        read_until("checkmate ")
+        # 別のSolverへ戻し、isreadyで再構築できることも確認する。
+        send("setoption name SolverType value 32bitNodeSolver")
+        send("isready")
+        read_until("readyok")
+        if search(nomate) != "checkmate nomate":
+            raise RuntimeError("switching back to the existing solver failed")
+        send("quit")
+        if process.wait(timeout=5) != 0:
+            raise RuntimeError(f"engine exited with {process.returncode}")
+    finally:
+        watchdog.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    print("Experimental GPS solver USI mate, limits, stop and switching passed")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE")
+    main(sys.argv[1])

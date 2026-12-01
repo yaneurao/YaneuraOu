@@ -82,7 +82,7 @@ struct ExperimentalResult {
 };
 
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
-// 並列探索等は未接続であり、既存の詰将棋エンジンには使用しない。
+// 並列探索等は未接続。詰将棋エンジンでは試験用のGPSExperimentalとして選択できる。
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 class ExperimentalSolver {
    public:

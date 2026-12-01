@@ -29,7 +29,7 @@ struct EngineSearchResult {
     EngineResult result;
 };
 
-// 試験用の接続境界。エンジン・USIにはまだ登録しない。
+// 試験用の接続境界。GPSExperimentalアダプターからも利用する。
 // posとsolverは呼び出し終了まで他スレッドから操作しない。
 // stopとprogress_nodesは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
 inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
