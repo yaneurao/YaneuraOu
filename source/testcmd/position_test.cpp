@@ -1201,6 +1201,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     shortLimited.status == ShortMateStatus::NodeLimit && shortLimited.nodes == 0
                     && shortStopped.status == ShortMateStatus::Stopped && shortStopped.nodes == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto shortExact = find_one_ply_mate(pos, shortMate.nodes);
+        const auto shortBefore = find_one_ply_mate(pos, shortMate.nodes - 1);
+        tester.test("GPS one-ply search honors the exact node boundary",
+                    shortMate.nodes > 0 && shortExact.status == ShortMateStatus::Found
+                    && shortExact.nodes == shortMate.nodes
+                    && shortBefore.status == ShortMateStatus::NodeLimit
+                    && shortBefore.nodes == shortMate.nodes - 1
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        RecordTable transferableProof(BLACK);
+        const auto transferableBoard = pos.board_key();
+        const bool transferableStored = transferableProof.store(transferableBoard, shortMate.record);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b g 1");
+        const auto transferredProbe = transferableProof.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const auto transferredMate = find_one_ply_mate(pos, 10000);
+        tester.test("GPS one-ply proof reuses mate without unnecessary hand piece",
+                    transferableStored && pos.board_key() == transferableBoard
+                    && shortMate.record.proof_pieces() == HAND_ZERO
+                    && transferredProbe.proof_disproof.is_checkmate_success()
+                    && transferredMate.status == ShortMateStatus::Found);
+        pos_init("4k4/9/4P4/9/9/9/9/9/4K4 b G 1");
+        const auto requiredGoldBoard = pos.board_key();
+        const auto requiredGold = find_one_ply_mate(pos, 10000);
+        RecordTable requiredGoldTable(BLACK);
+        const bool requiredStored = requiredGoldTable.store(requiredGoldBoard, requiredGold.record);
+        pos_init("4k4/9/4P4/9/9/9/9/9/4K4 b g 1");
+        const auto withoutGold = requiredGoldTable.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const auto withoutGoldSearch = find_one_ply_mate(pos, 10000);
+        tester.test("GPS one-ply proof requires the dropped gold",
+                    requiredStored && pos.board_key() == requiredGoldBoard
+                    && requiredGold.status == ShortMateStatus::Found
+                    && hand_exists(requiredGold.record.proof_pieces(), GOLD)
+                    && !withoutGold.proof_disproof.is_checkmate_success()
+                    && withoutGoldSearch.status == ShortMateStatus::NotFound);
+        pos_init(mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
                     experimentalMate.status == ExperimentalStatus::Complete

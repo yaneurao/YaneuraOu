@@ -45,6 +45,11 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     const auto checks = generate_check_moves(pos);
+    if (stop && stop->load(std::memory_order_relaxed))
+    {
+        result.status = ShortMateStatus::Stopped;
+        return result;
+    }
     for (Move move : checks.moves)
     {
         if (stop && stop->load(std::memory_order_relaxed))
@@ -76,6 +81,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             return result;
         }
     }
+    if (stop && stop->load(std::memory_order_relaxed))
+        result.status = ShortMateStatus::Stopped;
     return result;
 }
 
