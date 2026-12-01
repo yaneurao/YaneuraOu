@@ -52,26 +52,13 @@ class YaneuraOuEngine: public Engine {
     std::string thread_allocation_information_as_string() const override;
 #endif // !STOCKFISH
 
-    // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
-    // 起動ディレクトリはCommandLine::gから取得する。
-#if STOCKFISH
-    Position     pos;
-
-    OptionsMap options;
-    ThreadPool threads;
-#else
-    // 評価関数、置換表とスレッドプールは通常探索エンジンが所有する。
-    Eval::NetworkStorage network;
-    TranspositionTable tt;
+#if !STOCKFISH
     ThreadPool* get_threads() override { return &threads; }
     const ThreadPool* get_threads() const override { return &threads; }
-#endif
+#endif // !STOCKFISH
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     const Eval::NNUE::Network* get_network() const override { return &*network; }
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
-
-	// historyの集めたやつ。
-    std::map<NumaIndex, SharedHistories>  sharedHists;
 
     // 🌈 やねうら王独自 🌈
 
@@ -105,6 +92,22 @@ class YaneuraOuEngine: public Engine {
 
 	// 現在の局面の評価値を出力する。
     virtual Value evaluate() const override;
+
+    // 局面・オプション・NUMA・更新通知は基底Engineが保持する。
+    // 起動ディレクトリはCommandLine::gから取得する。
+#if STOCKFISH
+    Position     pos;
+
+    OptionsMap options;
+    ThreadPool threads;
+#else
+    // 評価関数、置換表とスレッドプールは通常探索エンジンが所有する。
+    Eval::NetworkStorage network;
+    TranspositionTable tt;
+#endif
+
+	// historyの集めたやつ。
+    std::map<NumaIndex, SharedHistories>  sharedHists;
 
     // 定跡の指し手を選択するモジュール
     Book::BookMoveSelector book;
