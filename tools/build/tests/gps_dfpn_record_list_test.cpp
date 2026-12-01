@@ -14,8 +14,12 @@ int main() {
     RecordList widthList;
     Record fullWidth(one, one);
     fullWidth.need_full_width = 2;
+    fullWidth.solved.set(64);
+    fullWidth.dag_moves.set(MAX_MOVES - 1);
     assert(widthList.store(fullWidth));
-    assert(widthList.probe(BLACK, one, one).need_full_width == 2);
+    const auto restoredWidth = widthList.probe(BLACK, one, one);
+    assert(restoredWidth.need_full_width == 2 && restoredWidth.solved.test(64)
+           && restoredWidth.dag_moves.test(MAX_MOVES - 1));
 
     RecordList empty;
     auto unknown = empty.probe(BLACK, one, one);

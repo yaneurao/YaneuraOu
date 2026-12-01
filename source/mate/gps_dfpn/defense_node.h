@@ -30,7 +30,7 @@ struct DefenseNode {
 
 // 受方の全合法応手を展開する。表の保存、訪問ロックとLoop時の
 // 親手順の記録は呼び出し側が担う。固定深さ探索等はまだ未接続。
-// solvedは現在64bitなので、それを超える場合はUnsupportedを返す。
+// 生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path) {
     assert(path.turn() == pos.side_to_move());
@@ -55,7 +55,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
                                                                   : DefenseNodeStatus::Unsupported;
         return node;
     }
-    if (escapes.moves.size() > std::numeric_limits<std::uint64_t>::digits)
+    if (escapes.moves.size() > MAX_MOVES)
     {
         node.status = DefenseNodeStatus::Unsupported;
         return node;
@@ -64,7 +64,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     for (std::size_t i = 0; i < escapes.moves.size(); ++i)
     {
         const Move move = escapes.moves[i];
-        if (node.record.solved & (std::uint64_t(1) << i))
+        if (node.record.solved.test(i))
         {
             node.children.push_back({move, {}, true});
             continue;

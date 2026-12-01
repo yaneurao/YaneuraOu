@@ -16,8 +16,8 @@ enum class ChildUpdateStatus { Continue, Final, Loop, Unsupported };
 // 呼び出し側が管理する。循環は子の手順依存の結果として扱う。
 inline ChildUpdateStatus update_attack_child(const Position& pos, AttackNode& node, std::size_t index,
                                               const Record& child_record, const PathRecord* path) {
-    if (node.status != AttackNodeStatus::Ready || index >= node.children.size() || index >= 64
-        || node.children[index].skipped || (node.record.solved & (std::uint64_t(1) << index)))
+    if (node.status != AttackNodeStatus::Ready || index >= node.children.size() || index >= MAX_MOVES
+        || node.children[index].skipped || node.record.solved.test(index))
         return ChildUpdateStatus::Unsupported;
     auto& child = node.children[index];
     const bool foul = child_record.proof_disproof.is_pawn_drop_foul(child.move);
@@ -56,8 +56,8 @@ inline ChildUpdateStatus update_attack_child(const Position& pos, AttackNode& no
 // 受方で子が循環した場合は不詰として保存せず、親の手順に伝える。
 inline ChildUpdateStatus update_defense_child(const Position& pos, DefenseNode& node, std::size_t index,
                                                const Record& child_record, const PathRecord* path) {
-    if (node.status != DefenseNodeStatus::Ready || index >= node.children.size() || index >= 64
-        || node.children[index].skipped || (node.record.solved & (std::uint64_t(1) << index)))
+    if (node.status != DefenseNodeStatus::Ready || index >= node.children.size() || index >= MAX_MOVES
+        || node.children[index].skipped || node.record.solved.test(index))
         return ChildUpdateStatus::Unsupported;
     const auto value = child_record.proof_disproof;
     if (value.is_checkmate_success() && child_record.pieces_type != RecordBase::PiecesType::Proof)

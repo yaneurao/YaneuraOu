@@ -621,8 +621,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration handles promotion pair",
                     promotionIteration.status == AttackIterationStatus::Descend
                     && promotionIndex < 63
-                    && (promotionIteration.dag_moves & (std::uint64_t(3) << promotionIndex))
-                         == (std::uint64_t(3) << promotionIndex));
+                    && promotionIteration.dag_moves.test(promotionIndex)
+                    && promotionIteration.dag_moves.test(promotionIndex + 1));
         using Mate::GpsDfpn::generate_escape_moves;
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
         auto gpsEscape = generate_escape_moves(pos);
@@ -900,7 +900,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     update_attack_child(pos, loopAttack, attackIndex, returnedLoop, &savedPath)
                         == ChildUpdateStatus::Continue
                     && loopAttack.children[attackIndex].state.record.proof_disproof.is_loop_detection()
-                    && !(loopAttack.record.solved & (std::uint64_t(1) << attackIndex)));
+                    && !loopAttack.record.solved.test(attackIndex));
         AttackNode pawnFoulNode;
         add_hand(pawnFoulNode.record.stands[BLACK], PAWN);
         const Move pawnFoulMove = make_move_drop(PAWN, SQ_52, BLACK);
@@ -919,11 +919,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration selects child and threshold",
                     attackIteration.status == AttackIterationStatus::Descend
                     && attackIteration.selected && attackIteration.child_threshold
-                    && !(attackNode.record.solved & (std::uint64_t(1) << *attackIteration.selected))
+                    && !attackNode.record.solved.test(*attackIteration.selected)
                     && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0);
         const auto limitedIteration = select_attack_iteration(pos, attackNode, rootPath,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS attack iteration respects node limit", limitedIteration.status == AttackIterationStatus::NodeLimit);
+        AttackNode manyAttack;
+        AttackChild remainingAttack;
+        remainingAttack.record.proof_disproof = ProofDisproof(2, 3);
+        for (std::size_t i = 0; i < 65; ++i)
+        {
+            manyAttack.children.push_back({checkingDrop, remainingAttack, false});
+            if (i < 64)
+                manyAttack.record.solved.set(i);
+        }
+        manyAttack.record.dag_moves.set(64);
+        const auto largeAttack = select_attack_iteration(pos, manyAttack, rootPath,
+                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS attack iteration distinguishes child 64",
+                    largeAttack.status == AttackIterationStatus::Descend
+                    && largeAttack.selected && *largeAttack.selected == 64 && largeAttack.dag_moves.test(64));
         AttackNode groupedNode;
         AttackChild groupedA, groupedB;
         groupedA.record.proof_disproof = ProofDisproof(3, 9);
@@ -1030,10 +1045,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense iteration selects child and threshold",
                     defenseIteration.status == DefenseIterationStatus::Descend
                     && defenseIteration.selected && defenseIteration.child_threshold
-                    && !(defenseNode.record.solved & (std::uint64_t(1) << *defenseIteration.selected)));
+                    && !defenseNode.record.solved.test(*defenseIteration.selected));
         const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS defense iteration respects node limit", defenseLimited.status == DefenseIterationStatus::NodeLimit);
+        DefenseNode manyDefense;
+        DefenseChild remainingDefense;
+        remainingDefense.record.proof_disproof = ProofDisproof(5, 3);
+        for (std::size_t i = 0; i < 65; ++i)
+        {
+            manyDefense.children.push_back({interpose, remainingDefense, false});
+            if (i < 64)
+                manyDefense.record.solved.set(i);
+        }
+        const auto largeDefense = select_defense_iteration(pos, manyDefense, rootPath, 0,
+                                                           ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS defense iteration distinguishes child 64",
+                    largeDefense.status == DefenseIterationStatus::Descend
+                    && largeDefense.selected && *largeDefense.selected == 64);
         DefenseNode groupedDefense;
         DefenseChild blockA, blockB;
         blockA.record.proof_disproof = ProofDisproof(7, 3);

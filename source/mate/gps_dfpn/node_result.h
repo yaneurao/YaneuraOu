@@ -20,24 +20,24 @@ inline ProofDisproof result_after_move(ProofDisproof result, Move move) {
 }
 
 // 確定した子の必要駒を集め、以降の探索で省くためのbitを立てる。
-// 64手を超える場合の記録方式は未実装。表現できない番号では変更せずfalse。
+// やねうら王の最大生成手数まで記録し、範囲外の番号では変更せずfalse。
 inline bool add_checkmate_child_in_defense(Record& parent, const Record& child, std::size_t index) {
-    if (index >= std::numeric_limits<std::uint64_t>::digits
+    if (index >= MAX_MOVES
         || !child.proof_disproof.is_checkmate_success()
         || child.pieces_type != RecordBase::PiecesType::Proof)
         return false;
-    parent.solved |= std::uint64_t(1) << index;
+    parent.solved.set(index);
     parent.min_pdp = std::min(parent.min_pdp, child.proof_disproof.disproof());
     parent.pieces_candidate = max_pieces(parent.pieces_candidate, child.proof_pieces());
     return true;
 }
 
 inline bool add_no_checkmate_child_in_attack(Record& parent, const Record& child, std::size_t index) {
-    if (index >= std::numeric_limits<std::uint64_t>::digits
+    if (index >= MAX_MOVES
         || !child.proof_disproof.is_checkmate_fail() || child.proof_disproof.is_loop_detection()
         || child.pieces_type != RecordBase::PiecesType::Disproof)
         return false;
-    parent.solved |= std::uint64_t(1) << index;
+    parent.solved.set(index);
     parent.min_pdp = std::min(parent.min_pdp, child.proof_disproof.proof());
     parent.pieces_candidate = max_pieces(parent.pieces_candidate, child.disproof_pieces());
     return true;
@@ -46,9 +46,9 @@ inline bool add_no_checkmate_child_in_attack(Record& parent, const Record& child
 // 直前が歩打ちのNoEscapeは反則であり、子の証明駒を反証駒として使わない。
 inline bool add_pawn_foul_child_in_attack(Record& parent, ProofDisproof child, Move move,
                                           std::size_t index) {
-    if (index >= std::numeric_limits<std::uint64_t>::digits || !child.is_pawn_drop_foul(move))
+    if (index >= MAX_MOVES || !child.is_pawn_drop_foul(move))
         return false;
-    parent.solved |= std::uint64_t(1) << index;
+    parent.solved.set(index);
     parent.min_pdp = std::min(parent.min_pdp, ProofDisproof::PAWN_CHECK_MATE_PROOF);
     return true;
 }

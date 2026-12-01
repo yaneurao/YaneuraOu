@@ -4,6 +4,7 @@
 #define GPS_DFPN_RECORD_H_INCLUDED
 
 #include <array>
+#include <bitset>
 #include <cassert>
 #include <cstdint>
 
@@ -16,8 +17,9 @@ struct RecordBase {
     enum class PiecesType : std::uint8_t { Unset, Proof, Disproof };
 
     ProofDisproof proof_disproof;
-    std::uint64_t solved = 0;
-    std::uint64_t dag_moves = 0;
+    // 全生成手を区別する。元実装の64bit記録では64手を超える子を独立して記録できない。
+    std::bitset<MAX_MOVES> solved;
+    std::bitset<MAX_MOVES> dag_moves;
     Move best_move = Move::none();
     Hand pieces = HAND_ZERO;
     mutable std::uint32_t node_count = 0;
@@ -44,8 +46,8 @@ struct Record : RecordBase {
     void set_from(const RecordBase& source) {
         static_cast<RecordBase&>(*this) = source;
         node_count = 1;
-        solved = 0;
-        dag_moves = 0;
+        solved.reset();
+        dag_moves.reset();
         last_to = SQ_NB;
         last_move = Move::none();
         need_full_width = 0;

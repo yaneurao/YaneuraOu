@@ -25,7 +25,7 @@ struct AttackIteration {
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t disproof_sum = 0;
-    std::uint64_t dag_moves = 0;
+    std::bitset<MAX_MOVES> dag_moves;
     ProofDisproof threshold;
     std::optional<ProofDisproof> child_threshold;
 };
@@ -40,7 +40,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = node.record.dag_moves;
-    if (node.status != AttackNodeStatus::Ready || node.children.size() > 64
+    if (node.status != AttackNodeStatus::Ready || node.children.size() > MAX_MOVES
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || proof_average == 0
         || path.turn() != pos.side_to_move())
@@ -51,7 +51,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
-        if (node.record.solved & (std::uint64_t(1) << i))
+        if (node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
@@ -63,7 +63,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             {
                 if (!previous.is_promote() || child.move.is_promote())
                     return out;
-                out.dag_moves |= (std::uint64_t(1) << i) | (std::uint64_t(1) << (i - 1));
+                out.dag_moves.set(i);
+                out.dag_moves.set(i - 1);
                 if (threshold.proof() < 100 && threshold.disproof() < 200)
                     continue;
             }
@@ -84,7 +85,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         std::uint32_t disproof = value.disproof();
         if (child.state.path && !value.is_final())
         {
-            if (out.dag_moves & (std::uint64_t(1) << i))
+            if (out.dag_moves.test(i))
             {
                 dag_max = std::max<std::uint64_t>(dag_max, disproof);
                 disproof = 0;

@@ -29,7 +29,7 @@ struct AttackNode {
 
 // 攻方の局面を展開する。探索ループ、記録の保存、訪問ロックは呼び出し側が担う。
 // 局面表と手順表は攻方・駒総数を固定し、記録された子の順序を維持すること。
-// 現状のsolvedは64bitなので、それを超える場合は探索せずUnsupportedを返す。
+// 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path) {
     assert(path.turn() == pos.side_to_move());
@@ -54,7 +54,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             node.status = AttackNodeStatus::Final;
         return node;
     }
-    if (checks.moves.size() > std::numeric_limits<std::uint64_t>::digits)
+    if (checks.moves.size() > MAX_MOVES)
     {
         node.status = AttackNodeStatus::Unsupported;
         return node;
@@ -63,7 +63,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
     for (std::size_t i = 0; i < checks.moves.size(); ++i)
     {
         const Move move = checks.moves[i];
-        if (node.record.solved & (std::uint64_t(1) << i))
+        if (node.record.solved.test(i))
         {
             node.children.push_back({move, {}, true});
             continue;

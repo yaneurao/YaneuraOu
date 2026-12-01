@@ -74,7 +74,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     DefenseIteration out;
     out.threshold = threshold;
     out.false_branch = node.record.false_branch;
-    if (node.status != DefenseNodeStatus::Ready || node.children.size() > 64
+    if (node.status != DefenseNodeStatus::Ready || node.children.size() > MAX_MOVES
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || disproof_average == 0
         || path.turn() != pos.side_to_move())
@@ -87,7 +87,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
-        if (node.record.solved & (std::uint64_t(1) << i))
+        if (node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
@@ -129,7 +129,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                     possible_false_branch = false;
                     continue;
                 }
-                if (node.record.dag_moves & (std::uint64_t(1) << i))
+                if (node.record.dag_moves.test(i))
                 {
                     dag_max = std::max<std::uint64_t>(dag_max, proof);
                     proof = 0;
