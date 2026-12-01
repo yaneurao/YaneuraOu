@@ -313,8 +313,6 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
     // Force reallocation of threads in case affinities need to change.
     // アフィニティーの変更に備え、スレッドを再生成する。
     resize_threads();
-    if (auto* pool = get_threads())
-        pool->ensure_network_replicated();
     return true;
 }
 

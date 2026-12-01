@@ -205,8 +205,6 @@ Search::SearchManager* ThreadPool::main_manager() { return main_thread()->worker
 
 #if defined(YANEURAOU_DIRECT_WORKER)
 u64 ThreadPool::nodes_searched() const { return accumulate(&Search::Worker::nodes); }
-#else
-u64 ThreadPool::nodes_searched() const { return 0; }
 #endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if STOCKFISH
@@ -658,11 +656,11 @@ usize ThreadPool::numa_nodes() const {
     return std::max(seen.size(), usize(1));
 }
 
-void ThreadPool::ensure_network_replicated() {
 #if defined(YANEURAOU_DIRECT_WORKER)
+void ThreadPool::ensure_network_replicated() {
     for (auto&& th : threads)
         th->ensure_network_replicated();
-#endif // defined(YANEURAOU_DIRECT_WORKER)
 }
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 } // namespace YaneuraOu

@@ -287,7 +287,9 @@ public:
     // Position::do_move()の全呼び出しを数えるわけではない。
     // ※　dlshogiエンジンで、探索ノード数が知りたい場合は、
     // 　dlshogi::nodes_visited()を呼び出すこと。
+#if defined(YANEURAOU_DIRECT_WORKER)
     u64 nodes_searched() const;
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 #if STOCKFISH
 	// 💡 tablebaseにhitした回数。将棋では使わない。
@@ -321,7 +323,9 @@ public:
     usize numa_nodes() const;
 
 	// 評価関数パラメーターがいま実行しているNUMAに配置されているようにする。
+#if defined(YANEURAOU_DIRECT_WORKER)
     void ensure_network_replicated();
+#endif // defined(YANEURAOU_DIRECT_WORKER)
 
 	// stop          : 探索の停止フラグ
 	// increaseDepth : aspiration searchでdepthが増えていっているかのフラグ
