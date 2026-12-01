@@ -41,6 +41,20 @@ class GpsCheckMovesCompareTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing=['G*6b']", result.stdout)
 
+    def test_pawn_drop_mate_candidates(self):
+        cases = [
+            ("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1", "4c4a+ 4c4b+ 5c4b 5c5b 5c6b 6c6a+ 6c6b+"),
+            ("4k4/9/9/9/9/9/3lgl3/9/4K4 w p 1", "4g4h+ 4g4i+ 5g4h 5g5h 5g6h 6g6h+ 6g6i+"),
+        ]
+        for sfen, checks in cases:
+            with self.subTest(sfen=sfen):
+                result = self.compare(checks, sfen, 1)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("pawn_candidates=1", result.stdout)
+                mismatch = self.compare(checks, sfen, 0)
+                self.assertEqual(mismatch.returncode, 1)
+                self.assertIn("pawn-drop mate candidate differs", mismatch.stdout)
+
     def test_escapes(self):
         result = self.compare("3f6f 6e7f 6e7e", CHECKED_SFEN, 1, True)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
