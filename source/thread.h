@@ -3,7 +3,9 @@
 
 #include "config.h"
 
+#if !STOCKFISH
 namespace YaneuraOu { class ThreadPool; }
+#endif // !STOCKFISH
 
 #if defined(YANEURAOU_ENGINE)
 #include <atomic>
@@ -22,7 +24,6 @@ namespace YaneuraOu { class ThreadPool; }
 namespace YaneuraOu {
 class OptionsMap;
 class Position;
-namespace Search { class Worker; }
 #if STOCKFISH
 using Value = int;
 // Stockfish参照用の宣言。将棋版ではtypes.hのValueを使う。

@@ -56,13 +56,19 @@ Thread::Thread(Search::SharedState&                   sharedState,
         std::exit(EXIT_FAILURE);
     }
 
+#if !STOCKFISH
 #if defined(__EMSCRIPTEN__)
     auto create_worker = [this, &binder, &sharedState, &sm, n]() {
 #else
     wait_for_search_finished();
 
     run_custom_job([this, &binder, &sharedState, &sm, n]() {
-#endif
+#endif // defined(__EMSCRIPTEN__)
+#else
+    wait_for_search_finished();
+
+    run_custom_job([this, &binder, &sharedState, &sm, n]() {
+#endif // !STOCKFISH
         // Use the binder to [maybe] bind the threads to a NUMA node before doing
         // the Worker allocation. Ideally we would also allocate the SearchManager
         // here, but that's minor.
@@ -71,6 +77,7 @@ Thread::Thread(Search::SharedState&                   sharedState,
         this->numaAccessToken = binder();
         this->worker          = make_unique_large_page<Search::Worker>(
           sharedState, std::move(sm), n, idxInNuma, totalNuma, this->numaAccessToken);
+#if !STOCKFISH
 #if defined(__EMSCRIPTEN__)
     };
     // ブラウザのメインスレッドでは待機できないため、Workerをここで生成する。
@@ -80,6 +87,11 @@ Thread::Thread(Search::SharedState&                   sharedState,
 
     wait_for_search_finished();
 #endif // defined(__EMSCRIPTEN__)
+#else
+    });
+
+    wait_for_search_finished();
+#endif // !STOCKFISH
 }
 
 
