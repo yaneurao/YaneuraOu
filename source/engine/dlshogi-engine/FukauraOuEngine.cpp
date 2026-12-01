@@ -5,7 +5,6 @@
 #include "FukauraOuEngine.h"
 
 #include <filesystem>
-#include <utility>
 
 #include "../../position.h"
 #include "../../usi.h"
@@ -202,11 +201,7 @@ void FukauraOuEngine::init_gpu() {
 void FukauraOuEngine::isready() {
 
     wait_for_search_finished();
-    if (pendingNumaConfig)
-    {
-        numaContext.set_numa_config(std::move(*pendingNumaConfig));
-        pendingNumaConfig.reset();
-    }
+    apply_pending_numa_config();
 
     // -----------------------
     // 評価関数テーブルの初期化(起動時でも良い)

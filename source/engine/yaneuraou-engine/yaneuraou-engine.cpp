@@ -165,12 +165,8 @@ void YaneuraOuEngine::add_options() {
 void YaneuraOuEngine::isready() {
 
     wait_for_search_finished();
-    if (pendingNumaConfig)
-    {
+    if (apply_pending_numa_config())
         hashNeedsReallocation = true;
-        numaContext.set_numa_config(std::move(*pendingNumaConfig));
-        pendingNumaConfig.reset();
-    }
 
 	// 🌈 やねうら王独自オプションの内容を設定などに反映させる。
 

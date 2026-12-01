@@ -440,6 +440,11 @@ class Engine: public IEngine {
     bool deferResourceOptions = false;
     std::optional<NumaConfig> pendingNumaConfig;
 
+#if !STOCKFISH
+    // 探索の終了を待ってから呼ぶ。保留中のNUMA設定を反映した場合はtrueを返す。
+    bool apply_pending_numa_config();
+#endif // !STOCKFISH
+
 #if STOCKFISH
     const std::filesystem::path binaryDirectory;
 #else

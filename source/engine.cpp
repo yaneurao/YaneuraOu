@@ -315,6 +315,15 @@ bool Engine::set_numa_config_from_option(const std::string& o) {
     return true;
 }
 
+bool Engine::apply_pending_numa_config() {
+    if (!pendingNumaConfig)
+        return false;
+
+    numaContext.set_numa_config(std::move(*pendingNumaConfig));
+    pendingNumaConfig.reset();
+    return true;
+}
+
 
 // blocking call to wait for search to finish
 // 探索の完了を待機する。(完了したらリターンする)
