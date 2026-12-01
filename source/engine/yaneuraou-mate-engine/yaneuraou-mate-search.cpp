@@ -3,6 +3,8 @@
 
 #if defined(YANEURAOU_MATE_ENGINE)
 
+#include <condition_variable>
+#include <mutex>
 #include <sstream>
 
 #include "../../usi.h"
@@ -74,11 +76,23 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 前回の停止指示を解除してから探索を開始する。
         solver.dfpn_stop(false);
 
-        // 詰将棋の探索用スレッド
-        auto thread = std::thread([&]() { move = solver.mate_dfpn(rootPos, nodes_limit); });
-
         ElapsedTimer time;
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
+        std::mutex completionMutex;
+        std::condition_variable completionCv;
+        TimePoint completedAt = 0;
+
+        // 探索完了を監視側へ通知する。完了時刻はjoin後に参照する。
+        auto thread = std::thread([&]() {
+            auto result = solver.mate_dfpn(rootPos, nodes_limit);
+            {
+                std::lock_guard<std::mutex> lock(completionMutex);
+                completedAt = time.elapsed();
+                move = result;
+            }
+            completionCv.notify_one();
+        });
+
         TimePoint lastPvOutput = 0;                      // 前回のPV出力時刻
         TimePoint pvInterval   = options["PvInterval"];  // PV出力間隔
 
@@ -103,7 +117,12 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 探索の終了を待つ
         while (!threads.stop && !time_up() && move.load() == Move::resign())
         {
-            Tools::sleep(100);
+            {
+                std::unique_lock<std::mutex> lock(completionMutex);
+                const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
+                completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
+                                      [&] { return move.load() != Move::resign(); });
+            }
 
             auto elapsed = time.elapsed();
             if (pvInterval && elapsed > lastPvOutput + pvInterval)
@@ -120,7 +139,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 最後に必ず1回PVを出力する。
         print_pv();
 
-        if (time_up())
+        if (limits.mate && completedAt >= limits.mate)
         {
             sync_cout << "checkmate timeout" << sync_endl;
         }

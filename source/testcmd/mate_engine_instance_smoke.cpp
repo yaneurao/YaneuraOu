@@ -74,6 +74,21 @@ int main(int argc, char** argv) {
     firstEngine.go(stoppedLimits);
     firstEngine.stop();
     firstEngine.wait_for_search_finished();
+    // 短い制限時間でも、時間内に解けた結果をtimeoutにしない。
+    if (firstEngine.set_position("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", {}))
+        return 1;
+    Search::LimitsType timedLimits;
+    timedLimits.mate = 80;
+    timedLimits.startTime = now();
+    std::ostringstream timedOutput;
+    auto* originalOutput = std::cout.rdbuf(timedOutput.rdbuf());
+    firstEngine.go(timedLimits);
+    firstEngine.wait_for_search_finished();
+    std::cout.rdbuf(originalOutput);
+    if (timedOutput.str().find("checkmate 9f5b ") == std::string::npos) {
+        std::cerr << "short timed mate search failed: " << timedOutput.str();
+        return 1;
+    }
     if (!search(firstEngine, "3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1"))
         return 1;
     const auto firstNodes = first.get_generic_threads()->nodes_searched();
