@@ -4,6 +4,7 @@
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
+#include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -53,9 +54,9 @@ int main(int argc, char* argv[]) {
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
-                     && mode != "oslsearch" && mode != "numbers" && mode != "numbertrace"))
+                     && mode != "oslsearch" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|numbers|numbertrace|drop-phases] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -131,7 +132,8 @@ int main(int argc, char* argv[]) {
         config.record_collection = {bytes / 512, 64, 10};
     }
     else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
-             && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace")
+             && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
+             && mode != "drop-phases")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -162,6 +164,20 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "drop-phases")
+        {
+            for (Move move : generate_check_moves(*pos).moves)
+                if (move.is_drop())
+                {
+                    const auto phase = osl_check_drop_phase(move);
+                    if (!phase)
+                        return 5;
+                    std::cout << USIEngine::move(move) << ':' << int(*phase) << ' ';
+                }
+            std::cout << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "numbertrace")
         {
             auto numbers = OslPieceNumbers::from_position(*pos);

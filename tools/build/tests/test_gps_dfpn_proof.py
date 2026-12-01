@@ -59,6 +59,9 @@ class GpsDfpnProofTest(unittest.TestCase):
     def test_move_order(self):
         self.compile_and_run("gps_dfpn_move_order_test.cpp")
 
+    def test_check_drop_phase(self):
+        self.compile_and_run("gps_dfpn_check_phase_test.cpp")
+
     def test_child_mask(self):
         self.compile_and_run("gps_dfpn_child_mask_test.cpp")
 
