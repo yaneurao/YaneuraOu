@@ -10,7 +10,7 @@
 
 ## Stockfish との対応
 
-Stockfish の `Engine` に相当する通常探索の実装は `YaneuraOuEngine`、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
+Stockfish の `Engine` に相当する通常探索の宣言は [yaneuraou-engine/yaneuraou-engine.h](yaneuraou-engine/yaneuraou-engine.h)、`search.cpp` に相当する探索処理は `engine/yaneuraou-engine/yaneuraou-search.cpp` にあります。旧ヘッダー名 `yaneuraou-search.h` でも同じ宣言を使えます。`IEngine` と共通の `Engine` は、通常探索とふかうら王などを同じプロセスで扱うために設けています。
 
 通常探索のスレッドは、Stockfish と同様に `Search::Worker` を直接生成します。汎用プールは別のエンジンのための基盤であり、通常探索の Worker の基底クラスや生成用ファクトリーは介しません。Wasm ではブラウザのメインスレッドが待機できないため、Worker の生成に専用の経路があります。
 
