@@ -16,12 +16,27 @@
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
 
+const char* status_name(ExperimentalStatus status) {
+    switch (status)
+    {
+    case ExperimentalStatus::Complete: return "complete";
+    case ExperimentalStatus::Threshold: return "threshold";
+    case ExperimentalStatus::NodeLimit: return "node-limit";
+    case ExperimentalStatus::DepthLimit: return "depth-limit";
+    case ExperimentalStatus::Unsupported: return "unsupported";
+    case ExperimentalStatus::Stopped: return "stopped";
+    case ExperimentalStatus::TableLimit: return "table-limit";
+    }
+    return "unknown";
+}
+
 int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
-                     && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"))
+                     && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
+                     && mode != "diagnostic"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -57,7 +72,7 @@ int main(int argc, char* argv[]) {
         config.root_iteration.initial_nodes = 256;
     else if (mode == "tree")
         config.proof_tree_node_limit = 100000;
-    else if (mode != "default")
+    else if (mode != "default" && mode != "diagnostic")
     {
         config.short_search.defense_children = true;
         config.short_search.cache_defense_children = true;
@@ -94,6 +109,13 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
+            if (mode == "diagnostic")
+            {
+                const auto value = outcome.search.record.proof_disproof;
+                std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
+                          << " proof=" << value.proof() << " disproof=" << value.disproof()
+                          << " loop=" << value.is_loop_detection() << '\n';
+            }
             if (mode == "tree" && outcome.search.status == ExperimentalStatus::Complete
                 && outcome.search.record.proof_disproof.is_checkmate_success())
             {
