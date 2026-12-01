@@ -384,8 +384,8 @@ namespace dlshogi {
 
 	void PvMateSearcher::Stop(const bool stop)
 	{
-		dfpn.dfpn_stop(stop);
 		this->stop = stop;
+		dfpn.dfpn_stop(stop);
 	}
 
 	void PvMateSearcher::Join()

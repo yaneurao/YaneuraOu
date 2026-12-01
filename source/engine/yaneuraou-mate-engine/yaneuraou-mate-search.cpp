@@ -71,6 +71,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
 			// 探索深さは現在のgame_ply + DepthLimit - 1の値
 			solver.set_max_game_ply(rootPos.game_ply() + depth_limit - 1);
 
+        // 前回の停止指示を解除してから探索を開始する。
+        solver.dfpn_stop(false);
+
         // 詰将棋の探索用スレッド
         auto thread = std::thread([&]() { move = solver.mate_dfpn(rootPos, nodes_limit); });
 
@@ -110,6 +113,8 @@ class YaneuraOuMateWorker: public Generic::Worker {
             }
         }
 
+        if (threads.stop || time_up())
+            solver.dfpn_stop(true);
         thread.join();
 
         // 最後に必ず1回PVを出力する。
@@ -123,7 +128,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
         {
             if (solver.is_out_of_memory())
                 sync_cout << "info string Out Of Memory." << sync_endl;
-            else if (solver.get_nodes_searched() >= nodes_limit)
+            else if (nodes_limit && solver.get_nodes_searched() >= nodes_limit)
                 sync_cout << "info string Exceeded NodesLimit." << sync_endl;
 
             sync_cout << "checkmate none" << sync_endl;  // 不明

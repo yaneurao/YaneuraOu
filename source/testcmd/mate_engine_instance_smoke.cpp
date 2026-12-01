@@ -35,6 +35,24 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
+    // ラッパー経由の停止・解除が探索本体まで伝わることを確認する。
+    Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::Node32bit);
+    solver.alloc(8);
+    Position position;
+    position.set("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+    solver.dfpn_stop(true);
+    solver.mate_dfpn(position, 100000);
+    if (solver.get_nodes_searched() > 1) {
+        std::cerr << "stopped solver continued searching: " << solver.get_nodes_searched() << '\n';
+        return 1;
+    }
+    solver.dfpn_stop(false);
+    solver.mate_dfpn(position, 100000);
+    if (solver.get_nodes_searched() <= 1) {
+        std::cerr << "solver did not resume searching\n";
+        return 1;
+    }
+
     Search::YaneuraOuMateEngine first, second;
     USIEngine firstUsi, secondUsi;
     firstUsi.set_engine(first);
@@ -48,6 +66,14 @@ int main(int argc, char** argv) {
     }
 
     firstEngine.isready();
+    // 即時停止後も、同じエンジンで再び探索できる。
+    if (firstEngine.set_position("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", {}))
+        return 1;
+    Search::LimitsType stoppedLimits;
+    stoppedLimits.startTime = now();
+    firstEngine.go(stoppedLimits);
+    firstEngine.stop();
+    firstEngine.wait_for_search_finished();
     if (!search(firstEngine, "3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1"))
         return 1;
     const auto firstNodes = first.get_generic_threads()->nodes_searched();

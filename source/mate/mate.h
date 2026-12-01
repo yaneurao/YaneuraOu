@@ -240,6 +240,14 @@ namespace Mate::Dfpn
 	class MateDfpnSolverInterface
 	{
 	public:
+		MateDfpnSolverInterface() = default;
+		// ソルバーを移動するのは探索していない時に限る。
+		MateDfpnSolverInterface(MateDfpnSolverInterface&& other) noexcept
+		    : stop(other.stop.load(std::memory_order_relaxed)) {}
+		MateDfpnSolverInterface& operator=(MateDfpnSolverInterface&& other) noexcept {
+			stop.store(other.stop.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			return *this;
+		}
 		// このクラスを用いるには、この関数を呼び出して事前にdf-pn用のメモリを確保する必要がある。
 		// size_mb [MB] だけ探索用のメモリを確保する。
 		virtual void alloc(size_t size_mb) = 0;
@@ -280,7 +288,7 @@ namespace Mate::Dfpn
 
 		// 探索を終了させる。
 		// これで停止させる場合は、次回、明示的に dfpn_stop(false);としてから詰み探索を呼び出す必要がある。
-		virtual void dfpn_stop(const bool stop) { this->stop = stop; };
+		virtual void dfpn_stop(const bool stop) { this->stop.store(stop, std::memory_order_release); }
 
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
 		virtual bool is_out_of_memory() const= 0;
@@ -292,7 +300,7 @@ namespace Mate::Dfpn
 
 	protected:
 		// 停止フラグ。これがtrueになると停止する。
-		bool stop = false;
+		std::atomic_bool stop{false};
 	};
 
 	// DfpnのSolverの種類
@@ -363,6 +371,9 @@ namespace Mate::Dfpn
 
 		// 解けた時に今回の詰み手数を取得する。
 		virtual int get_mate_ply() const { return impl->get_mate_ply(); }
+
+		// 停止指示は実際に探索しているソルバーへ転送する。
+		void dfpn_stop(const bool stop) override { impl->dfpn_stop(stop); }
 
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
 		virtual bool is_out_of_memory() const { return impl->is_out_of_memory(); }
