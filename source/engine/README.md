@@ -6,6 +6,7 @@
 
 汎用プールの NUMA 配置補助関数を使うコードは `extra/generic_numa.h` を直接 include してください。ふかうら王の公開ヘッダーは、この補助関数を間接的には読み込みません。
 ふかうら王の Worker の宣言と実装は `dlshogi-engine/FukauraOuWorker.h` / `.cpp` にあります。Worker を直接扱うコードは同ヘッダーを include してください。Engine 本体だけを使う場合は不要です。独自のビルド設定でふかうら王を組み込む場合は `.cpp` も対象に追加してください。
+ふかうら王では GPU ごとの設定から探索・監視スレッド数を決め、Engine が所有する汎用プールに Worker を生成します。探索本体は具体的な Worker の生成処理を持ちません。
 
 通常探索の評価関数、置換表、共有履歴、定跡、探索オプション、スレッドプールは `YaneuraOuEngine` 内部で管理します。従来 `threads` を直接参照していたコードは `get_threads()` を使ってください。NNUE/SFNN の NUMA 複製は `get_network_storage()` から参照できます。
 

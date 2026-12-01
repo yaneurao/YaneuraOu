@@ -11,12 +11,10 @@
 #include "UctSearch.h"
 #include "PrintInfo.h"
 #include "FukauraOuEngine.h"
-#include "FukauraOuWorker.h"
 
 #include "../../search.h"
 #include "../../mate/mate.h"
 #include "../../engine.h"
-#include "../../extra/generic_numa.h"
 
 namespace dlshogi {
 
@@ -67,14 +65,9 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 	// ThreadPool::set()は、前回と同じスレッド数でもスレッドを作り直す。
 	// GC用スレッドは探索スレッドから割り当てない。GCの完了を待つとbestmoveが遅れるため。
 
-    // ふかうら王のWorkerを汎用プール上でNUMAに配置して生成する。
+    // ふかうら王Engineが所有するプール上にWorkerを生成する。
     const auto threadCount = total_thread_num + 1; // 終了条件の監視用スレッドを含む。
-    YaneuraOu::Generic::resize_with_numa(engine.threads, engine.numaContext.get_numa_config(),
-                              std::string(engine.options["NumaPolicy"]), threadCount,
-                              engine.boundNodes);
-    engine.threads.set_workers([&](std::size_t i) {
-        return std::make_unique<FukauraOuWorker>(i, *this, engine);
-    });
+    engine.resize_search_threads(threadCount, *this);
 
 	// GPUごとのスレッド設定が変わった場合、探索グループを作り直す。
 

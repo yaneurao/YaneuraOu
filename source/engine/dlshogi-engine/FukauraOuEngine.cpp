@@ -48,6 +48,14 @@ void FukauraOuEngine::go(Search::LimitsType& limits) {
 void FukauraOuEngine::stop() { threads.stop = true; }
 void FukauraOuEngine::wait_for_search_finished() { threads.wait_for_search_finished(); }
 
+void FukauraOuEngine::resize_search_threads(std::size_t count, DlshogiSearcher& workerSearcher) {
+    Generic::resize_with_numa(threads, numaContext.get_numa_config(),
+                              std::string(options["NumaPolicy"]), count, boundNodes);
+    threads.set_workers([this, &workerSearcher](std::size_t i) {
+        return std::make_unique<FukauraOuWorker>(i, workerSearcher, *this);
+    });
+}
+
 std::vector<std::pair<usize, usize>> FukauraOuEngine::get_bound_thread_count_by_numa_node() const {
     return Generic::bound_thread_counts(numaContext.get_numa_config(), boundNodes);
 }
