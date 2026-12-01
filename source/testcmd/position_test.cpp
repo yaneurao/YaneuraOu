@@ -29,6 +29,7 @@
 #include "../mate/gps_dfpn/attack_iteration.h"
 #include "../mate/gps_dfpn/defense_iteration.h"
 #include "../mate/gps_dfpn/child_update.h"
+#include "../mate/gps_dfpn/experimental_solver.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -1116,6 +1117,53 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
+        ExperimentalSolver experimental;
+        const auto noMateSfen = pos.sfen();
+        const auto noMateKey = pos.key();
+        const auto experimentalNoMate = experimental.search(pos, 10000, 20);
+        tester.test("GPS experimental solver recognizes no checking moves",
+                    experimentalNoMate.status == ExperimentalStatus::Complete
+                    && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
+                    && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+        const auto mateSfen = pos.sfen();
+        const auto mateKey = pos.key();
+        const auto experimentalMate = experimental.search(pos, 10000, 20);
+        tester.test("GPS experimental solver finds one-move mate",
+                    experimentalMate.status == ExperimentalStatus::Complete
+                    && experimentalMate.record.proof_disproof.is_checkmate_success()
+                    && experimentalMate.record.best_move.is_ok()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto limitedSearch = experimental.search(pos, 0, 20);
+        tester.test("GPS experimental solver honors node limit",
+                    limitedSearch.status == ExperimentalStatus::NodeLimit && limitedSearch.nodes == 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto depthSearch = experimental.search(pos, 10000, 0);
+        tester.test("GPS experimental solver honors depth limit and restores position",
+                    depthSearch.status == ExperimentalStatus::DepthLimit
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        const auto shallowNodeSearch = experimental.search(pos, 1, 20);
+        tester.test("GPS experimental solver restores position after node stop",
+                    shallowNodeSearch.status == ExperimentalStatus::NodeLimit && shallowNodeSearch.nodes == 1
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        pos_init("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+        const auto multiMateSfen = pos.sfen();
+        const auto multiMateKey = pos.key();
+        const auto multiMate = experimental.search(pos, 10000, 20);
+        tester.test("GPS experimental solver finds multi-move mate",
+                    multiMate.status == ExperimentalStatus::Complete
+                    && multiMate.record.proof_disproof.is_checkmate_success()
+                    && multiMate.record.best_move.is_ok()
+                    && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        pos_init("9/9/9/9/4k4/9/9/9/K8 b P 1");
+        const auto checksNoMateSfen = pos.sfen();
+        const auto checksNoMateKey = pos.key();
+        const auto checksNoMate = experimental.search(pos, 10000, 20);
+        tester.test("GPS experimental solver rejects nonmating check",
+                    checksNoMate.status == ExperimentalStatus::Complete
+                    && checksNoMate.record.proof_disproof.is_checkmate_fail()
+                    && !checksNoMate.record.proof_disproof.is_loop_detection()
+                    && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
 #endif
     }
 

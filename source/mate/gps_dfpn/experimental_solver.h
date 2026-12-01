@@ -1,0 +1,241 @@
+// Experimental integration of the GPS/OpenShogiLib df-pn components.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
+#define GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <optional>
+
+#include "attack_iteration.h"
+#include "child_update.h"
+#include "defense_iteration.h"
+#include "node_visit.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported };
+struct ExperimentalResult {
+    ExperimentalStatus status = ExperimentalStatus::Unsupported;
+    Record record;
+    std::uint64_t nodes = 0;
+};
+
+// 検証用の単一スレッド探索。固定深さ探索、合流シミュレーション、
+// 並列探索等は未接続であり、既存の詰将棋エンジンには使用しない。
+// 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
+class ExperimentalSolver {
+   public:
+    ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit) {
+        nodes_ = 0;
+        limit_ = node_limit;
+        depth_limit_ = depth_limit;
+        Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+            return {ExperimentalStatus::Unsupported, initial, 0};
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
+        if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
+            return {ExperimentalStatus::DepthLimit, initial, 0};
+#endif
+        RecordTable records(pos.side_to_move());
+        PathTable paths(pos.side_to_move());
+        const auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
+                                   ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
+        const auto status = result.status == ExperimentalStatus::Complete
+                         && !result.record.proof_disproof.is_final()
+                          ? ExperimentalStatus::Threshold : result.status;
+        return {status, result.record, nodes_};
+    }
+
+   private:
+    struct Result { ExperimentalStatus status; Record record; };
+
+    static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
+        if (proof >= ProofDisproof::PROOF_MAX || disproof >= ProofDisproof::DISPROOF_MAX
+            || !(proof || disproof)
+            || ((proof == 0) == (disproof < ProofDisproof::DISPROOF_LIMIT))
+            || ((disproof == 0) == (proof < ProofDisproof::PROOF_LIMIT)))
+            return std::nullopt;
+        return ProofDisproof(static_cast<std::uint32_t>(proof), static_cast<std::uint32_t>(disproof));
+    }
+
+    Result loop_result(NodeVisit& visit, const PathEncoding& path, Record record) {
+        if (visit.status() != NodeVisitStatus::AlreadyVisiting && !visit.remember_loop(path, record))
+            return {ExperimentalStatus::Unsupported, record};
+        record.proof_disproof = ProofDisproof::loop_detection();
+        return {ExperimentalStatus::Complete, record};
+    }
+
+    static bool contains_path(const PathRecord& record, const PathEncoding& path) {
+        return std::find(record.twins.begin(), record.twins.end(), path) != record.twins.end();
+    }
+
+    void save_record(const Position& pos, RecordTable& records, Record& record, std::uint64_t start) {
+        const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
+        record.node_count = static_cast<std::uint32_t>(
+          std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
+        records.store(pos.board_key(), record);
+    }
+
+    Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
+                  ProofDisproof threshold, int depth) {
+        Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (nodes_ >= limit_)
+            return {ExperimentalStatus::NodeLimit, empty};
+        if (depth > depth_limit_)
+            return {ExperimentalStatus::DepthLimit, empty};
+        const auto start = nodes_;
+        ++nodes_;
+        NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
+            return loop_result(visit, path, empty);
+        auto node = prepare_attack_node(pos, records, paths, path);
+        if (node.status == AttackNodeStatus::Unsupported)
+            return {ExperimentalStatus::Unsupported, node.record};
+        if (node.status == AttackNodeStatus::Final)
+        {
+            save_record(pos, records, node.record, start);
+            return {ExperimentalStatus::Complete, node.record};
+        }
+        std::uint64_t average_sum = 0, average_count = 0;
+        for (const auto& child : node.children)
+            if (!child.skipped && !child.state.record.proof_disproof.is_final()
+                && child.state.record.node_count == 0)
+            {
+                average_sum += child.state.record.proof_disproof.proof();
+                ++average_count;
+            }
+        const auto average = static_cast<std::uint32_t>(average_count ? average_sum / average_count : 1);
+        bool first = true;
+        while (true)
+        {
+            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first);
+            first = false;
+            node.record.dag_moves = it.dag_moves;
+            threshold = it.threshold;
+            if (it.status == AttackIterationStatus::Unsupported)
+                return {ExperimentalStatus::Unsupported, node.record};
+            if (it.status != AttackIterationStatus::Descend)
+            {
+                const auto value = make_value(it.minimum, it.disproof_sum);
+                if (!value)
+                    return {ExperimentalStatus::Unsupported, node.record};
+                if (value->is_loop_detection())
+                    return loop_result(visit, path, node.record);
+                node.record.proof_disproof = *value;
+                if (value->is_checkmate_fail())
+                    set_no_checkmate_attack(node.record, pos.side_to_move());
+                save_record(pos, records, node.record, start);
+                return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
+                                                                      : ExperimentalStatus::Complete, node.record};
+            }
+            const auto index = *it.selected;
+            const Move move = node.children[index].move;
+            node.record.best_move = move;
+            PathEncoding next_path = path;
+            next_path.push(move);
+            pos.do_move(move);
+            const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+            pos.undo_move(move);
+            if (next.status != ExperimentalStatus::Complete)
+                return {next.status, node.record};
+            const auto update = update_attack_child(pos, node, index, next.record, child_path);
+            if (update == ChildUpdateStatus::Unsupported)
+                return {ExperimentalStatus::Unsupported, node.record};
+            if (update == ChildUpdateStatus::Final)
+            {
+                save_record(pos, records, node.record, start);
+                return {ExperimentalStatus::Complete, node.record};
+            }
+        }
+    }
+
+    Result defense(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
+                   ProofDisproof threshold, int depth) {
+        Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (nodes_ >= limit_)
+            return {ExperimentalStatus::NodeLimit, empty};
+        if (depth > depth_limit_)
+            return {ExperimentalStatus::DepthLimit, empty};
+        const auto start = nodes_;
+        ++nodes_;
+        NodeVisit visit(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
+            return loop_result(visit, path, empty);
+        auto node = prepare_defense_node(pos, records, paths, path);
+        if (node.status == DefenseNodeStatus::Loop)
+            return loop_result(visit, path, node.record);
+        if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
+            return {ExperimentalStatus::Unsupported, node.record};
+        if (node.status == DefenseNodeStatus::Final)
+        {
+            save_record(pos, records, node.record, start);
+            return {ExperimentalStatus::Complete, node.record};
+        }
+        std::uint64_t average_sum = 0, average_count = 0;
+        for (const auto& child : node.children)
+            if (!child.skipped && !child.state.record.proof_disproof.is_final()
+                && child.state.record.node_count == 0)
+            {
+                average_sum += child.state.record.proof_disproof.disproof();
+                ++average_count;
+            }
+        const auto average = static_cast<std::uint32_t>(average_count ? average_sum / average_count : 1);
+        bool first = true;
+        while (true)
+        {
+            const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
+                                                     threshold, average, nodes_, limit_, first);
+            first = false;
+            node.record.false_branch = it.false_branch;
+            threshold = it.threshold;
+            if (it.status == DefenseIterationStatus::Loop)
+                return loop_result(visit, path, node.record);
+            if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::FinalChild)
+                return {ExperimentalStatus::Unsupported, node.record};
+            if (it.status != DefenseIterationStatus::Descend)
+            {
+                const auto value = make_value(it.proof_sum, it.minimum);
+                if (!value)
+                    return {ExperimentalStatus::Unsupported, node.record};
+                node.record.proof_disproof = *value;
+                if (value->is_checkmate_success())
+                    set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
+                save_record(pos, records, node.record, start);
+                return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
+                                                                       : ExperimentalStatus::Complete, node.record};
+            }
+            const auto index = *it.selected;
+            const Move move = node.children[index].move;
+            node.record.best_move = move;
+            PathEncoding next_path = path;
+            next_path.push(move);
+            pos.do_move(move);
+            const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1);
+            const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+            pos.undo_move(move);
+            if (next.status != ExperimentalStatus::Complete)
+                return {next.status, node.record};
+            const auto update = update_defense_child(pos, node, index, next.record, child_path);
+            if (update == ChildUpdateStatus::Unsupported)
+                return {ExperimentalStatus::Unsupported, node.record};
+            if (update == ChildUpdateStatus::Loop)
+                return loop_result(visit, path, node.record);
+            if (update == ChildUpdateStatus::Final)
+            {
+                save_record(pos, records, node.record, start);
+                return {ExperimentalStatus::Complete, node.record};
+            }
+        }
+    }
+
+    std::uint64_t nodes_ = 0, limit_ = 0;
+    int depth_limit_ = 0;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
