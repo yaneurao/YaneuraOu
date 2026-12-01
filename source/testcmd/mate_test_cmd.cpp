@@ -20,6 +20,7 @@
 #include "../thread.h"
 #include "../search.h"
 #include "../extra/generic_thread.h"
+#include "position_history.h"
 
 using namespace std;
 namespace YaneuraOu {
@@ -410,6 +411,10 @@ namespace {
 			cout << "Error! : mate engine requires a generic thread pool" << endl;
 			return;
 		}
+		// isreadyでソルバーを再生成する前に、実行中の探索を停止する。
+		engine.stop();
+		engine.wait_for_search_finished();
+		const auto savedHistory = engine.position_history_as_usi();
 		Position savedPosition;
 		savedPosition.copy_from(engine.get_position());
 
@@ -470,6 +475,7 @@ namespace {
 			nodes += searched;
 			nodes_main += searched;
 		}
+		Test::restore_position_history(engine, savedHistory);
 		engine.get_position().copy_from(savedPosition);
 
 		auto elapsed = time.elapsed() + 1; // 0除算の回避のため

@@ -19,6 +19,7 @@
 #include "../evaluate.h"
 #include "../extra/sfen_packer.h"
 #include "unit_test.h"
+#include "position_history.h"
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #include "../nnue/nnue_test_command.h"
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
@@ -201,14 +202,7 @@ namespace {
 			}
 		}
 		// isreadyで初期化された開始局面と手順を、検証前のものに戻す。
-		if (savedHistory)
-		{
-			std::istringstream input(*savedHistory);
-			std::string command;
-			input >> command; // "position"
-			if (auto error = USIEngine::set_position(engine, input))
-				std::cout << "Error: cannot restore position history: " << error->what() << std::endl;
-		}
+		Test::restore_position_history(engine, savedHistory);
 
 		// 千日手判定に必要な状態も含め、検証前のPositionをそのまま戻す。
 		pos.copy_from(*savedPosition);
