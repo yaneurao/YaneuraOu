@@ -472,6 +472,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const std::string checkedSfen = "4k4/9/9/9/9/9/4R4/9/4K4 w - 1";
+    if (!fukaura.set_position(checkedSfen, {"pass"})
+        || fukaura.game_root_sfen != checkedSfen || !fukaura.moves_from_game_root.empty()
+        || fukaura.get_position().side_to_move() != WHITE) {
+        std::cerr << "FukauraOu position and history disagree after a rejected null move\n";
+        return 1;
+    }
+
     if (fukaura.set_position(StartSFEN, {"7g7f"}) || fukaura.flip()
         || fukaura.game_root_sfen != fukaura.sfen() || !fukaura.moves_from_game_root.empty()) {
         std::cerr << "FukauraOu retained the old position history after flip\n";

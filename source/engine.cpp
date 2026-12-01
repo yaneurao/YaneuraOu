@@ -344,7 +344,9 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 	if (err.has_value())
 		return err;
 
-    std::vector<Move> moves0;
+	// 開始局面を受け付けたら、有効な手を進めるたびに手順も更新する。
+	game_root_sfen = sfen;
+	moves_from_game_root.clear();
 
 	for (const auto& move : moves)
 	{
@@ -352,12 +354,7 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 
 		// 投了・宣言勝ちは局面を進める指し手ではない。王手中のnull moveも許さない。
 		if ((!m.is_ok() && m != Move::null()) || (m == Move::null() && pos.checkers()))
-		{
-			// 盤面は有効だった手まで進んでいるので、手順もそこまでを保持する。
-			game_root_sfen = sfen;
-			moves_from_game_root = std::move(moves0);
 			return PositionSetError("Illegal move: " + move);
-		}
 
 		if (m == Move::null())
 		{
@@ -366,12 +363,8 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
 		else
 			pos.do_move(m);
 
-		moves0.emplace_back(m);
+		moves_from_game_root.emplace_back(m);
 	}
-
-	// 🌈 やねうら王では、ここに保存しておくことになっている。
-    game_root_sfen = sfen;
-	moves_from_game_root = std::move(moves0);
 
 	return std::nullopt;
 }
