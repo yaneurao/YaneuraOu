@@ -16,8 +16,8 @@ struct CheckMoves {
     bool has_pawn_checkmate = false;
 };
 
-// 攻方の合法な王手を生成する。元実装と同じく、自玉に王手がある
-// 場合は玉の回避手による王手に限る。受方の玉がいなければ空集合。
+// 攻方の合法な王手を生成する。自玉に王手がある場合も、玉以外の
+// 駒による回避王手を含める。受方の玉がいなければ空集合。
 // 手順の並び順はOSLと異なる。探索本体でbitsetを使う際は固定する必要がある。
 inline CheckMoves generate_check_moves(const Position& pos) {
     CheckMoves result;
@@ -26,7 +26,7 @@ inline CheckMoves generate_check_moves(const Position& pos) {
     if (pos.checkers())
     {
         for (Move move : MoveList<LEGAL_ALL>(pos))
-            if (!move.is_drop() && type_of(pos.moved_piece(move)) == KING && pos.gives_check(move))
+            if (pos.gives_check(move))
                 result.moves.push_back(move);
     }
     else

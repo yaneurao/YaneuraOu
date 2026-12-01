@@ -589,8 +589,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto checks = generate_check_moves(pos);
             std::vector<Move> expected;
             for (Move move : MoveList<LEGAL_ALL>(pos))
-                if ((!pos.checkers() || (!move.is_drop() && type_of(pos.moved_piece(move)) == KING))
-                    && pos.gives_check(move))
+                if (pos.gives_check(move))
                     expected.push_back(move);
             auto actual = checks.moves;
             const auto less = [](Move a, Move b) { return a.to_u32() < b.to_u32(); };
@@ -1164,6 +1163,49 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && checksNoMate.record.proof_disproof.is_checkmate_fail()
                     && !checksNoMate.record.proof_disproof.is_loop_detection()
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
+        // cshogiのGPS将棋移植版を各局面5000ノード・深さ50で実行した結果。
+        struct SolverCase { const char* sfen; bool mate; };
+        const SolverCase solverCases[] = {
+            {"4k4/9/4P4/9/9/9/9/9/4K4 b G 1", true},
+            {"4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1", true},
+            {"4k4/9/9/9/9/9/9/9/4K4 b RBGSNLP 1", true},
+            {"4k4/9/9/9/9/9/9/9/4K4 b - 1", false},
+            {"4k4/9/9/9/9/9/9/9/4K4 b P 1", false},
+            {"8k/9/9/6g+RG/9/9/9/9/K8 b - 1", false},
+            {"+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2LP2p 1", true},
+            {"ln1g3+Rl/2sk1s+P2/2ppppb1p/p1b3p2/8P/P4P3/2PPP1P2/1+r2GS3/LN+p2KGNL w GN2Ps 36", true},
+            {"ln6l/4g1G2/2s1pk3/3p1s2p/p1P4b1/2pPPbp1P/PP1S3K1/3g2RP1/4+r2NL w N2Pgsnl3p 98", true},
+            {"ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101", true},
+            {"3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", true},
+            {"4k4/9/3P1P3/9/9/9/9/9/9 b GS 1", true},
+            {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1", true},
+            {"5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1", true},
+        };
+        for (const auto& c : solverCases)
+        {
+            pos_init(c.sfen);
+            const auto original = pos.sfen();
+            const auto key = pos.key();
+            const auto result = experimental.search(pos, 5000, 50);
+            // cshogiの公開結果はルートのLoopDetectionを不詰として扱う。
+            const bool matching = c.mate ? result.record.proof_disproof.is_checkmate_success()
+                                         : result.record.proof_disproof.is_checkmate_fail();
+            tester.test(std::string("GPS experimental solver matches cshogi: ") + c.sfen,
+                        result.status == ExperimentalStatus::Complete && matching
+                        && pos.key() == key && pos.sfen() == original);
+        }
+        for (const auto& inCheckMate : {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
+                                        "5RB1k/9/7Kr/9/9/8L/9/9/4G4 b G 1"})
+        {
+            pos_init(inCheckMate);
+            const auto original = pos.sfen();
+            const auto key = pos.key();
+            const auto result = experimental.search(pos, 5000, 50);
+            tester.test(std::string("GPS experimental solver finds evasion checkmate: ") + inCheckMate,
+                        result.status == ExperimentalStatus::Complete
+                        && result.record.proof_disproof.is_checkmate_success()
+                        && result.record.best_move.is_ok() && pos.sfen() == original && pos.key() == key);
+        }
 #endif
     }
 
