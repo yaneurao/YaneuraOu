@@ -17,6 +17,7 @@
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
+#include "../mate/gps_dfpn/oracle_verifier.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -1256,6 +1257,46 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && shortMate.record.proof_pieces() == HAND_ZERO
                     && transferredProbe.proof_disproof.is_checkmate_success()
                     && transferredMate.status == ShortMateStatus::Found);
+        OracleProofVerifier oracleVerifier;
+        const auto transferredSfen = pos.sfen();
+        const auto transferredKey = pos.key();
+        const auto verifiedOracle = oracleVerifier.verify(pos, transferableProof, 100, 1);
+        const auto oracleNodes = oracleVerifier.verify(pos, transferableProof, 1, 1);
+        const auto oracleDepth = oracleVerifier.verify(pos, transferableProof, 100, 0);
+        std::atomic<bool> oracleStop{true};
+        const auto oracleStopped = oracleVerifier.verify(pos, transferableProof, 100, 1, &oracleStop);
+        tester.test("GPS oracle verifier rechecks one-ply proof and limits",
+                    verifiedOracle.status == OracleVerifyStatus::Proven && verifiedOracle.nodes == 2
+                    && verifiedOracle.record.proof_disproof.is_checkmate_success()
+                    && verifiedOracle.record.pieces_type == RecordBase::PiecesType::Proof
+                    && oracleNodes.status == OracleVerifyStatus::NodeLimit
+                    && oracleDepth.status == OracleVerifyStatus::DepthLimit
+                    && oracleStopped.status == OracleVerifyStatus::Stopped
+                    && pos.key() == transferredKey && pos.sfen() == transferredSfen);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
+        const auto pawnOracleSfen = pos.sfen();
+        const auto pawnOracleKey = pos.key();
+        Record pawnFoulOracle(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        pawnFoulOracle.proof_disproof = ProofDisproof::checkmate();
+        pawnFoulOracle.set_proof_pieces(pos.hand_of(BLACK));
+        pawnFoulOracle.best_move = make_move_drop(PAWN, SQ_52, BLACK);
+        RecordTable pawnOracleTable(BLACK);
+        pawnOracleTable.store(pos.board_key(), pawnFoulOracle);
+        const auto pawnOracleResult = oracleVerifier.verify(pos, pawnOracleTable, 100, 1);
+        tester.test("GPS oracle verifier does not prove pawn-drop mate",
+                    pawnOracleResult.status == OracleVerifyStatus::Incomplete
+                    && !pawnOracleResult.record.proof_disproof.is_final()
+                    && pos.key() == pawnOracleKey && pos.sfen() == pawnOracleSfen);
+        pos_init(transferredSfen);
+        Record invalidOracle = shortMate.record;
+        invalidOracle.best_move = Move::none();
+        RecordTable invalidOracleTable(BLACK);
+        invalidOracleTable.store(transferableBoard, invalidOracle);
+        const auto missingOracleMove = oracleVerifier.verify(pos, invalidOracleTable, 100, 3);
+        tester.test("GPS oracle verifier rejects a missing candidate move",
+                    missingOracleMove.status == OracleVerifyStatus::Incomplete
+                    && !missingOracleMove.record.proof_disproof.is_final()
+                    && pos.key() == transferredKey && pos.sfen() == transferredSfen);
         pos_init("4k4/9/4P4/9/9/9/9/9/4K4 b G 1");
         const auto requiredGoldBoard = pos.board_key();
         const auto requiredGold = find_one_ply_mate(pos, 10000);
@@ -1681,6 +1722,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS fixed-depth proof covers every legal defense",
                     threeProofValid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        RecordTable oracleTree(WHITE);
+        RecordTable incompleteOracleTree(WHITE);
+        const auto oracleRootBoard = pos.board_key();
+        oracleTree.store(oracleRootBoard, threeProof.record);
+        incompleteOracleTree.store(oracleRootBoard, threeProof.record);
+        bool oracleChildrenStored = threeProof.status == ShortMateStatus::Found;
+        if (oracleChildrenStored)
+        {
+            const Move check = threeProof.record.best_move;
+            pos.do_move(check);
+            const auto escapes = MoveList<LEGAL_ALL>(pos);
+            oracleChildrenStored &= escapes.size() > 0;
+            for (Move escape : escapes)
+            {
+                pos.do_move(escape);
+                const auto child = find_one_ply_mate(pos, 10000);
+                oracleChildrenStored &= child.status == ShortMateStatus::Found;
+                if (child.status == ShortMateStatus::Found)
+                    oracleChildrenStored &= oracleTree.store(pos.board_key(), child.record);
+                pos.undo_move(escape);
+            }
+            pos.undo_move(check);
+        }
+        OracleProofVerifier threeOracleVerifier;
+        const auto verifiedThreeOracle = threeOracleVerifier.verify(pos, oracleTree, 1000, 3);
+        const auto missingThreeOracle = threeOracleVerifier.verify(pos, incompleteOracleTree, 1000, 3);
+        tester.test("GPS oracle verifier checks every defense of a three-ply proof",
+                    oracleChildrenStored && verifiedThreeOracle.status == OracleVerifyStatus::Proven
+                    && verifiedThreeOracle.record.proof_disproof.is_checkmate_success()
+                    && verifiedThreeOracle.record.pieces_type == RecordBase::PiecesType::Proof
+                    && hand_is_equal_or_superior(pos.hand_of(WHITE), verifiedThreeOracle.record.proof_pieces())
+                    && missingThreeOracle.status == OracleVerifyStatus::Incomplete
+                    && !missingThreeOracle.record.proof_disproof.is_final()
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         RecordTable reusableThreeProof(WHITE);
         const auto threeProofBoard = pos.board_key();
         const bool threeStored = reusableThreeProof.store(threeProofBoard, threeProof.record);
