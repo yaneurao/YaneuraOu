@@ -1,0 +1,77 @@
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, DfpnPathTable.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_PATH_TABLE_H_INCLUDED
+#define GPS_DFPN_PATH_TABLE_H_INCLUDED
+
+#include <cassert>
+#include <cstddef>
+#include <limits>
+#include <unordered_map>
+
+#include "../../extra/key128.h"
+#include "path_record.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 盤面キーは Position::board_key() と同様、手番を含み手駒を含まない。
+// 攻方は表ごとに固定する。駒の総数が違う初期局面では clear() が必要。
+// 探索スレッドごとに所有し、共有する場合の同期は呼び出し側が行う。
+class PathTable {
+   public:
+    explicit PathTable(Color attack) : attack_(attack) {
+        assert(attack == BLACK || attack == WHITE);
+    }
+
+    PathRecord& allocate(const HASH_KEY& board, Hand black, int depth,
+                         LoopToDominance& loop) {
+        auto& list = table_[board];
+        const auto before = list.size();
+        auto& record = list.allocate(attack_, black, depth, loop);
+        size_ += list.size() - before;
+        return record;
+    }
+
+    const PathRecord* probe(const HASH_KEY& board, Hand black) const {
+        const auto it = table_.find(board);
+        return it == table_.end() ? nullptr : it->second.probe(black);
+    }
+
+    std::size_t size() const { return size_; }
+    std::size_t gc_threshold() const { return gc_threshold_; }
+    void reserve(std::size_t count) { table_.reserve(count); }
+
+    // 回収は探索中の記録を保持するが、それ以外への参照は無効になり得る。
+    // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
+    std::size_t collect() {
+        std::size_t removed = 0;
+        for (auto it = table_.begin(); it != table_.end();)
+        {
+            removed += it->second.collect(gc_threshold_);
+            if (it->second.size() == 0)
+                it = table_.erase(it);
+            else
+                ++it;
+        }
+        assert(removed <= size_);
+        size_ -= removed;
+        if (gc_threshold_ <= std::numeric_limits<std::size_t>::max() - 15)
+            gc_threshold_ += 15;
+        return removed;
+    }
+
+    void clear() {
+        table_.clear();
+        size_ = 0;
+        gc_threshold_ = 10;
+    }
+
+   private:
+    Color attack_;
+    std::unordered_map<HASH_KEY, PathList> table_;
+    std::size_t size_ = 0;
+    std::size_t gc_threshold_ = 10;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_PATH_TABLE_H_INCLUDED

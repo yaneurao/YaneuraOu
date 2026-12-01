@@ -1,0 +1,42 @@
+#include "mate/gps_dfpn/path_table.h"
+#include <cassert>
+
+using namespace YaneuraOu;
+using namespace YaneuraOu::Mate::GpsDfpn;
+
+int main() {
+    PathTable table(BLACK);
+    LoopToDominance loop;
+    Hand one = HAND_ZERO;
+    add_hand(one, GOLD);
+    const HASH_KEY board1(20), board2(21);
+    auto& root = table.allocate(board1, one, 3, loop);
+    assert(table.size() == 1 && table.probe(board1, one) == &root);
+    assert(!table.probe(board1, HAND_ZERO) && !table.probe(board2, one));
+    {
+        VisitLock lock(root);
+        table.allocate(board1, HAND_ZERO, 4, loop);
+        assert(loop == LoopToDominance::BadAttackLoop);
+        table.allocate(board2, HAND_ZERO, 4, loop);
+        assert(loop == LoopToDominance::None);
+        table.reserve(2000); // 再配置後も訪問中の参照は有効。
+        assert(table.probe(board1, one) == &root);
+        assert(table.size() == 3 && table.collect() == 2);
+        assert(table.size() == 1 && table.gc_threshold() == 25 && root.visiting);
+    }
+#if HASH_KEY_BITS > 64
+    HASH_KEY high1, high2;
+#if HASH_KEY_BITS <= 128
+    high1.set(123, 1); high2.set(123, 2);
+#else
+    high1.set(123, 1, 0, 0); high2.set(123, 2, 0, 0);
+#endif
+    auto& a = table.allocate(high1, one, 1, loop);
+    auto& b = table.allocate(high2, one, 2, loop);
+    assert(&a != &b && table.probe(high1, one) == &a && table.probe(high2, one) == &b);
+#endif
+    table.clear();
+    assert(table.size() == 0 && table.gc_threshold() == 10 && !table.probe(board1, one));
+    table.allocate(board1, one, 1, loop);
+    assert(table.size() == 1 && table.collect() == 1 && table.size() == 0);
+}

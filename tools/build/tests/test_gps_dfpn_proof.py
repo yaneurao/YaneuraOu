@@ -14,11 +14,11 @@ COMPILER = os.environ.get("CXX", "c++")
 
 @unittest.skipUnless(shutil.which(COMPILER), "requires a C++ compiler")
 class GpsDfpnProofTest(unittest.TestCase):
-    def compile_and_run(self, name):
+    def compile_and_run(self, name, extra_flags=()):
         with tempfile.TemporaryDirectory(prefix="gps-dfpn-proof-") as directory:
             executable = Path(directory) / "proof_test"
             subprocess.run([
-                COMPILER, "-std=c++17", "-ffunction-sections", "-fdata-sections",
+                COMPILER, *extra_flags, "-std=c++17", "-ffunction-sections", "-fdata-sections",
                 "-Wl,--gc-sections", "-DUSE_MAKEFILE", "-DYANEURAOU_MATE_ENGINE",
                 "-I", str(ROOT / "source"),
                 str(ROOT / "tools/build/tests" / name),
@@ -34,6 +34,11 @@ class GpsDfpnProofTest(unittest.TestCase):
 
     def test_path_record(self):
         self.compile_and_run("gps_dfpn_path_record_test.cpp")
+
+    def test_path_table(self):
+        for bits in (64, 128, 256):
+            with self.subTest(bits=bits):
+                self.compile_and_run("gps_dfpn_path_table_test.cpp", [f"-DHASH_KEY_BITS={bits}"])
 
     def test_record_list(self):
         self.compile_and_run("gps_dfpn_record_list_test.cpp")
