@@ -639,20 +639,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.key() == key && pos.sfen() == before);
         }
         using Mate::GpsDfpn::OslCheckPhase;
-        using Mate::GpsDfpn::osl_check_direct_phase;
+        using Mate::GpsDfpn::osl_check_board_phase;
         pos_init("4k4/9/9/9/9/4R4/9/9/4K4 b - 1");
-        const auto blackNear = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5b+"));
-        const auto blackFar = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5c+"));
-        const auto blackPlain = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f5c"));
+        const auto blackNear = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5b+"));
+        const auto blackFar = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5c+"));
+        const auto blackPlain = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f5c"));
         pos_init("4k4/9/9/4r4/9/9/9/9/4K4 w - 1");
-        const auto whiteNear = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5d5h+"));
-        const auto whiteFar = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5d5g"));
+        const auto whiteNear = osl_check_board_phase(pos, USIEngine::to_move(pos, "5d5h+"));
+        const auto whiteFar = osl_check_board_phase(pos, USIEngine::to_move(pos, "5d5g"));
         pos_init("4k4/9/9/9/9/4G4/4R4/9/4K4 b - 1");
-        const auto discovered = osl_check_direct_phase(pos, USIEngine::to_move(pos, "5f4e"));
-        tester.test("GPS OSL direct-check phases handle both colors and defer discovered checks",
+        const auto discovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5f4e"));
+        pos_init("4k4/4r4/4g4/9/9/9/9/9/4K4 w - 1");
+        const auto whiteDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "5c4d"));
+        pos_init("4k4/9/6G2/9/8B/9/9/9/4K4 b - 1");
+        const auto bishopDiscovered = osl_check_board_phase(pos, USIEngine::to_move(pos, "3c2c"));
+        tester.test("GPS OSL check phases handle direct and discovered checks",
                     blackNear == OslCheckPhase::Up && blackFar == OslCheckPhase::RookLong
                     && blackPlain == OslCheckPhase::RookLong && whiteNear == OslCheckPhase::Up
-                    && whiteFar == OslCheckPhase::RookLong && !discovered);
+                    && whiteFar == OslCheckPhase::RookLong && discovered == OslCheckPhase::RookLong
+                    && whiteDiscovered == OslCheckPhase::RookLong && bishopDiscovered == OslCheckPhase::BishopLong);
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
         const auto numberedSfen = pos.sfen();
         const auto numberedKey = pos.key();

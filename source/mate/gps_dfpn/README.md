@@ -38,13 +38,13 @@ python3 tools/build/tests/gps_osl_generation_compare.py POSITIONS.sfen build/gps
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort
 ```
 
-盤上の移動については `osl_check_direct_phase` で、開き王手の可能性がない直接王手を分類します。攻方が王手中の場合、開き王手の可能性がある場合、直接王手でない場合は未分類として返します。成り・不成、両色、近接と遠方の王手を扱いますが、局面で合法な王手として生成済みの32bit指し手を前提とします。探索には未接続です。
+盤上の移動については `osl_check_board_phase` で、直接王手と、飛車・角の遠方利きを開く王手を分類します。移動先の駒自身の王手と開き王手が重なる場合の優先順位も、cshogi版に合わせています。攻方が王手中の場合、香による開きなど分類できない場合は未分類として返します。成り・不成、両色、近接と遠方の王手を扱いますが、局面で合法な王手として生成済みの32bit指し手を前提とします。探索には未接続です。
 
 ```sh
 python3 tools/build/tests/gps_osl_drop_phase_compare.py POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort --board
 ```
 
-前記942局面では盤上の王手593手のうち318手を分類し、人工5000局面では11754手のうち10962手を分類しました。いずれも分類した手の段階はcshogiのOSL版と一致し、残る手は未分類でした。これはcshogi版の分類器との比較であり、OSL本体の生成順全体の一致を示すものではありません。
+前記942局面では盤上の王手593手のうち558手を分類し、人工5000局面では11754手のうち11634手を分類しました。いずれも分類した手の段階はcshogiのOSL版と一致し、残る手は未分類でした。飛車による両色の開き王手と角による開き王手も単体テストしています。これはcshogi版の分類器との比較であり、OSL本体の生成順全体の一致を示すものではありません。
 
 人工5000局面の分類は、ClangのAddressSanitizer・UndefinedBehaviorSanitizerを有効にした非PIEビルドでも実行し、通常ビルドと一致しました。この環境ではPIEの検査ビルドが起動時に出力なしで終了することがあり、今回の変更前の検査バイナリでも再現しました。非PIEビルドは20回連続で起動できました。
 

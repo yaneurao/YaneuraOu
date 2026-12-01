@@ -170,7 +170,7 @@ int main(int argc, char* argv[]) {
             for (Move move : generate_check_moves(*pos).moves)
                 if (!move.is_drop())
                 {
-                    const auto phase = osl_check_direct_phase(*pos, move);
+                    const auto phase = osl_check_board_phase(*pos, move);
                     std::cout << USIEngine::move(move) << ':' << (phase ? int(*phase) : -1) << ' ';
                 }
             std::cout << '\n';

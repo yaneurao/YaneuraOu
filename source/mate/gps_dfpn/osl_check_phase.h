@@ -36,24 +36,51 @@ inline std::optional<OslCheckPhase> osl_check_drop_phase(Move move) {
     }
 }
 
-// 開き王手の可能性がある手は保留し、それ以外の直接王手だけを分類する。
+// 直接王手と、飛車・角の遠方利きによる開き王手を分類する。
 // moveは合法な王手。王手回避中の攻方の生成順は異なるため、ここでは扱わない。
-inline std::optional<OslCheckPhase> osl_check_direct_phase(const Position& pos, Move move) {
+inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop() || pos.checkers())
         return std::nullopt;
     const Square from = move.from_sq(), to = move.to_sq();
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
-    if (from < SQ_ZERO || from >= SQ_NB || to < SQ_ZERO || to >= SQ_NB || king == SQ_NB
-        || pos.blockers_for_king(~attack).test(from))
+    if (from < SQ_ZERO || from >= SQ_NB || to < SQ_ZERO || to >= SQ_NB || king == SQ_NB)
         return std::nullopt;
     Bitboard occupied = pos.pieces();
     occupied ^= from;
     occupied |= to;
     const Piece after = move.moved_after_piece();
-    if (!Attacks::attacks_bb(after, to, occupied).test(king))
-        return std::nullopt;
     const PieceType type = type_of(after);
+    const bool direct = Attacks::attacks_bb(after, to, occupied).test(king);
+    const bool blocker = pos.blockers_for_king(~attack).test(from);
+    const bool direct_unpromoted_long = direct && (type == ROOK || type == BISHOP);
+    if (blocker && !direct_unpromoted_long)
+    {
+        // 王と移動元の間に他の駒がなく、移動元だけが遠方利きを遮る場合。
+        if (!(Attacks::between_exclusive_bb(king, from) & pos.pieces()))
+        {
+            Bitboard without = pos.pieces();
+            without ^= from;
+            Bitboard rook = pos.pieces(attack, ROOK, DRAGON) & Attacks::rookEffect(king, without);
+            Bitboard bishop = pos.pieces(attack, BISHOP, HORSE) & Attacks::bishopEffect(king, without);
+            while (rook)
+            {
+                const Square pinner = rook.pop_lsb();
+                if ((Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
+                    return OslCheckPhase::RookLong;
+            }
+            while (bishop)
+            {
+                const Square pinner = bishop.pop_lsb();
+                if ((Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
+                    return OslCheckPhase::BishopLong;
+            }
+        }
+        // 香による開きなど、残りの分類は今後の移植対象。
+        return std::nullopt;
+    }
+    if (!direct)
+        return std::nullopt;
     if (type == KNIGHT)
         return OslCheckPhase::Knight;
     const int sign = attack == BLACK ? 1 : -1;
