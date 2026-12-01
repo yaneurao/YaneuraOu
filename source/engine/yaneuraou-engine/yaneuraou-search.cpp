@@ -324,6 +324,9 @@ void YaneuraOuEngine::isready() {
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     if (networkNeedsReload)
     {
+        // 旧Workerは待機済みだが、resize_threads()までは存在する。
+        // Workerは個々のネットワーク複製ではなくnetworkコンテナーを参照し、
+        // 読み替え後は再生成されてキャッシュも初期化される。
         Engine::run_heavy_job([this] { Eval::load_eval(network, options); });
         networkNeedsReload = false;
     }
