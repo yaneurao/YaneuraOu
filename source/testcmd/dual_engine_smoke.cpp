@@ -475,7 +475,7 @@ int main(int argc, char** argv) {
 
     // 探索本体を直接初期化する場合も、スレッド数0では既存のプールを変更しない。
     fukaura.searcher.InitGPU("", "", {}, 1);
-    if (fukaura.threads.num_threads() != 3) {
+    if (fukaura.get_generic_threads()->num_threads() != 3) {
         std::cerr << "zero-thread GPU setup changed the FukauraOu pool\n";
         return 1;
     }
@@ -498,7 +498,7 @@ int main(int argc, char** argv) {
     // スレッド数0の設定では他のエンジンを終了させず、修正後に再開できる。
     set_option(fukaura, "UCT_Threads", "0");
     fukaura.isready();
-    if (fukaura.threads.num_threads() != 0 || alphaBeta.get_threads()->num_threads() != 2) {
+    if (fukaura.get_generic_threads()->num_threads() != 0 || alphaBeta.get_threads()->num_threads() != 2) {
         std::cerr << "zero-thread FukauraOu initialization left incorrect pools\n";
         return 1;
     }
@@ -556,14 +556,14 @@ int main(int argc, char** argv) {
     fukauraStarts = fukauraResults = 0;
     set_option(fukaura, "UCT_Threads", "2");
     fukaura.isready();
-    if (fukaura.threads.num_threads() != 3) {
+    if (fukaura.get_generic_threads()->num_threads() != 3) {
         std::cerr << "FukauraOu did not recover after restoring its thread count\n";
         return 1;
     }
     // モデルが見つからない場合も、通常探索を続けたまま設定を修正できる。
     set_option(fukaura, "DNN_Model", model.filename().u8string() + ".missing");
     fukaura.isready();
-    if (fukaura.threads.num_threads() != 0) {
+    if (fukaura.get_generic_threads()->num_threads() != 0) {
         std::cerr << "missing FukauraOu model left the previous workers active\n";
         return 1;
     }
@@ -577,7 +577,7 @@ int main(int argc, char** argv) {
     fukauraStarts = fukauraResults = 0;
     set_option(fukaura, "DNN_Model", model.filename().u8string());
     fukaura.isready();
-    if (fukaura.threads.num_threads() != 3) {
+    if (fukaura.get_generic_threads()->num_threads() != 3) {
         std::cerr << "FukauraOu did not recover after restoring its model\n";
         return 1;
     }
@@ -724,9 +724,9 @@ int main(int argc, char** argv) {
     }
     if (fukauraEngine.get_threads() != nullptr
         || std::as_const(fukauraEngine).get_threads() != nullptr
-        || fukauraEngine.get_generic_threads() != &fukaura.threads
+        || fukauraEngine.get_generic_threads() != fukaura.get_generic_threads()
         || fukauraEngine.get_generic_threads()->num_threads() != 3
-        || std::as_const(fukauraEngine).get_generic_threads() != &fukaura.threads) {
+        || std::as_const(fukauraEngine).get_generic_threads() != fukaura.get_generic_threads()) {
         std::cerr << "generic FukauraOu pool is not exposed correctly\n";
         return 1;
     }

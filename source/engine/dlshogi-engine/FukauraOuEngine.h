@@ -40,9 +40,13 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     const YaneuraOu::Generic::ThreadPool* get_generic_threads() const override { return &threads; }
     std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override;
     std::string thread_allocation_information_as_string() const override;
+
+   private:
+    // スレッドとNUMA配置は一体としてEngineが管理する。
     YaneuraOu::Generic::ThreadPool threads;
     std::vector<NumaIndex> boundNodes;
 
+   public:
     // エンジンoptionを生やす。
     virtual void add_options() override;
 
@@ -51,9 +55,6 @@ class FukauraOuEngine: public YaneuraOu::Engine {
 
     // UCTスレッドはGPU設定に基づいてisready()中に生成する。
     void resize_threads() override {}
-
-    // 探索・監視スレッドを、このEngineのプール上に生成する。制御側から呼ぶ。
-    void resize_search_threads(std::size_t count);
 
 	// 🌈 "ponderhit"に対する処理。
     virtual void set_ponderhit(bool b) override;
@@ -81,6 +82,9 @@ class FukauraOuEngine: public YaneuraOu::Engine {
     std::vector<int> get_thread_settings();
 
    private:
+    // 探索・監視スレッドを、このEngineのプール上に生成する。
+    void resize_search_threads(std::size_t count);
+
     // 探索スレッドがない時もinfinite/ponderの停止と通知完了を待てるようにする。
     void finish_unavailable_search(bool ponderHit);
     std::mutex unavailableMutex;
