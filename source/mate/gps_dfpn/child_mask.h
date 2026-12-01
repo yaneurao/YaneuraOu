@@ -17,6 +17,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // コピーは追加領域も複製するため、異なる局面の記録が互いに影響しない。
 class ChildMask {
    public:
+    static constexpr std::size_t ExtraWords = (MAX_MOVES + 63) / 64 - 1;
+    using Extra = std::array<std::uint64_t, ExtraWords>;
+
     ChildMask() = default;
     ChildMask(const ChildMask& other) : low_(other.low_) {
         if (other.extra_)
@@ -63,6 +66,9 @@ class ChildMask {
 
     void reset() { low_ = 0; extra_.reset(); }
     bool has_extended_words() const { return bool(extra_); }
+    std::uint64_t low_bits() const { return low_; }
+    const Extra* extended_words() const { return extra_.get(); }
+    void set_extended_words(const Extra& words) { extra_ = std::make_unique<Extra>(words); }
     std::size_t count() const {
         const auto popcount = [](std::uint64_t word) {
             std::size_t count = 0;
@@ -87,8 +93,6 @@ class ChildMask {
     bool operator!=(std::uint64_t bits) const { return !(*this == bits); }
 
    private:
-    static constexpr std::size_t ExtraWords = (MAX_MOVES + 63) / 64 - 1;
-    using Extra = std::array<std::uint64_t, ExtraWords>;
     std::uint64_t low_ = 0;
     std::unique_ptr<Extra> extra_;
 };

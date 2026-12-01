@@ -21,10 +21,56 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 異なる初期局面で駒の総数が変わるときは、所有者が表をクリアする。
 // 並列利用時の同期は所有者が行う。
 class RecordList {
+    struct ExtraMasks {
+        ChildMask::Extra solved{};
+        ChildMask::Extra dag{};
+        bool has_solved = false;
+        bool has_dag = false;
+    };
     struct Node {
-        Node(const Record& value, Node* following) : record(value), next(following) {}
+        explicit Node(Node* following) : next(following) {}
         Record record;
         Node* next;
+        ExtraMasks* masks = nullptr;
+
+        bool assign(const Record& value, BoundedArena* arena) {
+            if (!arena)
+            {
+                record = value;
+                return true;
+            }
+            const auto* solved = value.solved.extended_words();
+            const auto* dag = value.dag_moves.extended_words();
+            if ((solved || dag) && !masks)
+            {
+                void* memory = arena->allocate(sizeof(ExtraMasks));
+                if (!memory)
+                    return false;
+                masks = ::new (memory) ExtraMasks{};
+            }
+            // 記録内の可変長部分は固定領域に置き、record自体には最初の64手だけ残す。
+            record.set_without_extended_masks(value);
+            if (solved || dag)
+            {
+                masks->has_solved = bool(solved);
+                masks->has_dag = bool(dag);
+                if (solved) masks->solved = *solved;
+                if (dag) masks->dag = *dag;
+            }
+            else if (masks)
+            {
+                masks->~ExtraMasks();
+                arena->release(masks);
+                masks = nullptr;
+            }
+            return true;
+        }
+        Record materialize() const {
+            Record result = record;
+            if (masks && masks->has_solved) result.solved.set_extended_words(masks->solved);
+            if (masks && masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
+            return result;
+        }
     };
    public:
     RecordList() = default;
@@ -44,14 +90,20 @@ class RecordList {
             if (entry->record.stands[BLACK] == value.stands[BLACK])
             {
                 assert(entry->record.stands[WHITE] == value.stands[WHITE]);
-                entry->record = value;
-                return true;
+                return entry->assign(value, arena);
             }
         void* memory = arena ? arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
         if (!memory)
             return false;
+        Node* node = ::new (memory) Node(records_);
+        if (!node->assign(value, arena))
+        {
+            node->~Node();
+            if (arena) arena->release(node); else std::free(node);
+            return false;
+        }
         arena_ = arena;
-        records_ = ::new (memory) Node(value, records_);
+        records_ = node;
         ++size_;
         return true;
     }
@@ -71,7 +123,7 @@ class RecordList {
             if (record.stands[BLACK] == black)
             {
                 assert(record.stands[WHITE] == white);
-                result = record;
+                result = entry->materialize();
                 if (result.proof_disproof.is_final())
                     break;
                 continue;
@@ -177,6 +229,12 @@ class RecordList {
 
    private:
     void destroy(Node* node) {
+        if (node->masks)
+        {
+            assert(arena_);
+            node->masks->~ExtraMasks();
+            arena_->release(node->masks);
+        }
         node->~Node();
         if (arena_)
             arena_->release(node);

@@ -1,5 +1,6 @@
 #include "mate/gps_dfpn/record_table.h"
 #include <cassert>
+#include <vector>
 
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
@@ -79,6 +80,41 @@ int main() {
     assert(bounded.store(board1, pending));
     bounded.clear();
     assert(bounded.size() == 0);
+    BoundedArena maskArena(4096);
+    RecordTable maskTable(BLACK, &maskArena);
+    Record masks(one, one);
+    masks.proof_disproof = ProofDisproof(4, 5);
+    masks.node_count = 27;
+    masks.working_threads = 1;
+    masks.last_move = make_move_drop(GOLD, SQ_55, BLACK);
+    masks.best_move = make_move_drop(GOLD, SQ_54, BLACK);
+    masks.need_full_width = 2;
+    masks.false_branch = masks.dag_terminal = true;
+    masks.solved.set(2);
+    assert(maskTable.store(board1, masks));
+    std::vector<void*> blockers;
+    while (void* ptr = maskArena.allocate(1))
+        blockers.push_back(ptr);
+    masks.solved.set(64);
+    masks.dag_moves.set(MAX_MOVES - 1);
+    assert(!maskTable.store(board1, masks));
+    const auto unchanged = maskTable.probe(board1, one, one);
+    assert(!unchanged.solved.test(64) && unchanged.solved.test(2) && unchanged.node_count == 27);
+    for (void* ptr : blockers)
+        maskArena.release(ptr);
+    assert(maskTable.store(board1, masks));
+    const auto restored = maskTable.probe(board1, one, one);
+    assert(restored.solved.test(2) && restored.solved.test(64) && restored.dag_moves.test(MAX_MOVES - 1)
+           && restored.node_count == 27 && restored.working_threads == 1
+           && restored.last_move == masks.last_move && restored.best_move == masks.best_move
+           && restored.need_full_width == 2 && restored.false_branch && restored.dag_terminal);
+    masks.solved = 1;
+    masks.dag_moves = 0;
+    assert(maskTable.store(board1, masks));
+    const auto cleared = maskTable.probe(board1, one, one);
+    assert(cleared.solved == 1 && cleared.dag_moves == 0);
+    maskTable.clear();
+    assert(maskTable.size() == 0);
 #if HASH_KEY_BITS > 64
     assert(bounded.store(high1, proof));
     assert(bounded.probe(high1, one, one).proof_disproof.is_final());
