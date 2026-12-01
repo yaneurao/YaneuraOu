@@ -1580,6 +1580,10 @@ void USIEngine::isready() {
 
 	// Engineの派生classのisready()を呼び出す。
     engine.isready();
+
+    // エンジンがisready中に局面や手順を初期化した場合も、ponderの復元先を揃える。
+    if (auto history = engine.position_history_as_usi())
+        last_position_cmd_string = std::move(*history);
 }
 
 // "moves"コマンドのhandler

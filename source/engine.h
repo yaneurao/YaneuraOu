@@ -241,6 +241,11 @@ public:
 	// (探索中の)現在の局面のsfen文字列を返す。
     virtual std::string sfen() const = 0;
 
+#if !STOCKFISH
+    // 現在局面までの手順をUSI形式で返す。履歴を提供しないエンジンはnullopt。
+    virtual std::optional<std::string> position_history_as_usi() const { return std::nullopt; }
+#endif // !STOCKFISH
+
 	// 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。デバッグ用。
     virtual std::optional<PositionSetError> flip() = 0;
 
@@ -407,6 +412,9 @@ class Engine: public IEngine {
 	virtual int get_hashfull(int maxAge = 0) const override;
 
     virtual std::string sfen() const override;
+#if !STOCKFISH
+    std::optional<std::string> position_history_as_usi() const override;
+#endif // !STOCKFISH
     virtual std::optional<PositionSetError> flip() override;
     virtual std::string visualize() const override;
 	virtual std::vector<std::pair<usize, usize>> get_bound_thread_count_by_numa_node() const override;

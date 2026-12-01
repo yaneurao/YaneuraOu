@@ -97,6 +97,17 @@ def main(engine_path):
         send("getoption Stochastic_Ponder")
         if not read_until("Options[Stochastic_Ponder]")[-1].endswith("= true"):
             raise RuntimeError("Stochastic_Ponder option was not updated")
+        # このエンジンのisreadyは局面を維持するので、ponder用の手順も維持する。
+        send("position startpos moves 7g7f 3c3d")
+        send("isready")
+        read_until("readyok")
+        send("go ponder depth 1")
+        for _ in range(3):
+            lines = read_until("UserWorker::start_searching")
+            if " w - 2" not in lines[-1]:
+                raise RuntimeError(f"ponder lost position history after isready: {lines}")
+        send("stop")
+        read_until("bestmove ")
         send("position startpos moves 7g7f")
         send("go ponder depth 1")
         for _ in range(3):

@@ -637,6 +637,20 @@ OptionsMap&       Engine::get_options() { return options; }
 std::string Engine::fen() const { return pos.fen(); }
 #else
 std::string Engine::sfen() const { return pos.sfen(); }
+
+std::optional<std::string> Engine::position_history_as_usi() const {
+    if (game_root_sfen.empty())
+        return std::nullopt;
+
+    std::string command = "position sfen " + game_root_sfen;
+    if (!moves_from_game_root.empty())
+    {
+        command += " moves";
+        for (Move move : moves_from_game_root)
+            command += " " + USIEngine::move(move);
+    }
+    return command;
+}
 #endif
 
 // 将棋では盤面を180°回転し、駒の先後・手駒・手番を入れ替える。
