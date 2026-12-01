@@ -201,9 +201,6 @@ void YaneuraOuEngine::isready() {
 	// エンジン設定のスレッド数を反映させる。
     resize_threads();
 
-	// 置換表のclear
-	tt.clear(threads);
-
 	// 定跡の読み込み
     book.read_book();
 
@@ -236,13 +233,19 @@ void YaneuraOuEngine::resize_threads() {
                                                  reductions, book, searchOptions},
                 updateContext);
 
-	// 置換表の割り当て
+	// 仮想handlerを通して置換表を割り当てる。初期化はネットワーク複製後に行い、
+    // isready()での従来のNUMA配置と初期化順序を保つ。
+    deferHashClear = true;
 	set_tt_size(options["USI_Hash"]);
+    deferHashClear = false;
 
     // 📌 NUMAの設定
 
     // スレッドの用いる評価関数パラメーターが正しいNUMAに属するようにする
     threads.ensure_network_replicated();
+
+    // 外部からresize_threads()を直接呼んだ場合も、置換表を初期化する。
+    tt.clear(threads);
 }
 
 YaneuraOuEngine::YaneuraOuEngine() :
@@ -311,6 +314,8 @@ void YaneuraOuEngine::set_tt_size(usize mb){
 	wait_for_search_finished();
 	tt.resize(mb, threads, hashNeedsReallocation);
     hashNeedsReallocation = false;
+    if (!deferHashClear)
+        tt.clear(threads);
 }
 
 // 置換表の使用率を返す。

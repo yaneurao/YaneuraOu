@@ -198,6 +198,54 @@ void configure_engines(IEngine& alpha, IEngine& fukaura, const char* evalDir,
     set_option(fukaura, "LeafDfpnNodesLimit", "0");
 }
 
+// Engineの公開メソッドで置換表やスレッドを再設定した場合も、使用前に表を初期化する。
+bool test_standard_tt_reset(const char* evalDir) {
+    struct TestEngine : YaneuraOuEngine {
+        int resizeCalls = 0;
+        void set_tt_size(usize mb) override {
+            ++resizeCalls;
+            YaneuraOuEngine::set_tt_size(mb);
+        }
+    } engine;
+    engine.add_options();
+    set_option(engine, "EvalDir", evalDir);
+    set_option(engine, "BookFile", "no_book");
+    set_option(engine, "Threads", "1");
+    set_option(engine, "USI_Hash", "1");
+    // スレッド生成前に直接確保した場合も、呼び出し側で初期化する。
+    engine.set_tt_size(1);
+    if (engine.get_hashfull() != 0)
+        return false;
+    engine.isready();
+    if (engine.resizeCalls != 2)
+        return false;
+    if (engine.set_position(StartSFEN, {}))
+        return false;
+
+    const auto fillHash = [&] {
+        Search::LimitsType limits;
+        limits.infinite = 1;
+        limits.startTime = now();
+        engine.go(limits);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!engine.get_hashfull() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        engine.stop();
+        engine.wait_for_search_finished();
+        return engine.get_hashfull() > 0;
+    };
+    if (!fillHash())
+        return false;
+    engine.set_tt_size(1);
+    if (engine.get_hashfull() != 0 || !fillHash())
+        return false;
+    engine.resize_threads();
+    if (engine.resizeCalls != 4 || engine.get_hashfull() != 0 || !fillHash())
+        return false;
+    engine.set_tt_size(2);
+    return engine.get_hashfull() == 0 && fillHash();
+}
+
 // 一時的な受け渡し構造体を破棄した後も、各参照先はそのまま使える。
 bool test_fukaura_shared_state() {
     Generic::ThreadPool threads;
@@ -254,12 +302,13 @@ bool test_engine_books(const char* evalDir, const std::filesystem::path& model) 
     alpha.add_options();
     fukaura.add_options();
     {
-        dlshogi::FukauraOuEngine other;
-        other.add_options();
+        // Searcherは大きなmutex配列を持つので、二つ目はヒープに置く。
+        auto other = std::make_unique<dlshogi::FukauraOuEngine>();
+        other->add_options();
         set_option(fukaura, "Eval_Coef", "351");
-        set_option(other, "Eval_Coef", "429");
+        set_option(*other, "Eval_Coef", "429");
         if (fukaura.searcher.search_options.eval_coef != 351
-            || other.searcher.search_options.eval_coef != 429)
+            || other->searcher.search_options.eval_coef != 429)
             return false;
     }
     set_option(fukaura, "Eval_Coef", "285");
@@ -545,6 +594,11 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (!test_standard_tt_reset(argv[1])) {
+        std::cerr << "standard engine did not clear the resized hash\n";
+        return 1;
+    }
 
     if (!test_fukaura_shared_state()) {
         std::cerr << "FukauraOu shared-state references were not retained correctly\n";

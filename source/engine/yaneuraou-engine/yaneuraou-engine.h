@@ -124,6 +124,8 @@ class YaneuraOuEngine: public Engine {
 
     // NUMA/スレッド構成を変更した場合、同サイズのTTも再配置する。
     bool hashNeedsReallocation = false;
+    // resize_threads()ではネットワーク複製後にTTを初期化する。
+    bool deferHashClear = false;
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
     bool networkNeedsReload = true;
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
