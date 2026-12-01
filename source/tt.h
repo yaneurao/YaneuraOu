@@ -115,7 +115,7 @@ class TranspositionTable {
 
 #if STOCKFISH
     void resize(usize mbSize, ThreadPool& threads);
-#elif defined(YANEURAOU_DIRECT_WORKER)
+#elif defined(YANEURAOU_ENGINE)
     void resize(usize mbSize, ThreadPool& threads, bool force = false);  // Set TT size in MiB
 #endif
 #if !STOCKFISH
@@ -128,9 +128,9 @@ class TranspositionTable {
 	// 置換表のエントリーの全クリア
 	// 並列化してクリアするので高速。
 
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
     void clear(ThreadPool& threads);
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 #if !STOCKFISH
     void clear(Generic::ThreadPool& threads);
 #endif // !STOCKFISH

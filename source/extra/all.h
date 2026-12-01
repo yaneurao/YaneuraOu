@@ -14,9 +14,9 @@
 #include "../bitboard.h"
 #include "../position.h"
 #include "../search.h"
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 #include "../thread.h"
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 #include "generic_thread.h"
 #include "../misc.h"
 #include "../tt.h"

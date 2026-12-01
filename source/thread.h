@@ -5,7 +5,7 @@
 
 namespace YaneuraOu { class ThreadPool; }
 
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -343,6 +343,6 @@ public:
 
 } // namespace YaneuraOu
 
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 
 #endif // #ifndef THREAD_H_INCLUDED

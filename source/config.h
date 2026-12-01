@@ -471,16 +471,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	#define ENABLE_QUICK_DRAW
 #endif
 
-// ふかうら王は汎用プールを使用する。
-#if defined(YANEURAOU_ENGINE_DEEP) && !defined(YANEURAOU_GENERIC_DEEP)
-#define YANEURAOU_GENERIC_DEEP
-#endif
-
-// 通常探索は専用Workerを直接生成する。
-#if defined(YANEURAOU_ENGINE)
-#define YANEURAOU_DIRECT_WORKER
-#endif
-
 // --------------------
 //      configure
 // --------------------

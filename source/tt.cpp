@@ -18,9 +18,9 @@
 #if STOCKFISH
 #include "syzygy/tbprobe.h"
 #endif
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 #include "thread.h"
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 
 #if !STOCKFISH
 // やねうら王独自拡張
@@ -284,11 +284,11 @@ void TTWriter::penalize(int penalty) {
 #if STOCKFISH
 void TranspositionTable::resize(usize mbSize, ThreadPool& threads) {
 #else
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 void TranspositionTable::resize(usize mbSize, ThreadPool&, bool force) {
     resize_impl(mbSize, force);
 }
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 
 void TranspositionTable::resize(usize mbSize, Generic::ThreadPool&, bool force) {
     resize_impl(mbSize, force);
@@ -360,7 +360,7 @@ void TranspositionTable::resize_impl(usize mbSize, bool force) {
 // Initializes the entire transposition table to zero, in a multi-threaded way
 // トランスポジションテーブル全体をマルチスレッドでゼロに初期化します。
 
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 void TranspositionTable::clear(ThreadPool& threads) {
 
 #if !STOCKFISH
@@ -414,7 +414,7 @@ void TranspositionTable::clear(ThreadPool& threads) {
 	Tools::memclear(threads, "USI_Hash", table, size);
 #endif
 }
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
 
 #if !STOCKFISH
 void TranspositionTable::clear(Generic::ThreadPool& threads) {

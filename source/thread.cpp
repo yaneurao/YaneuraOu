@@ -1,5 +1,5 @@
 ﻿#include "config.h"
-#if defined(YANEURAOU_DIRECT_WORKER)
+#if defined(YANEURAOU_ENGINE)
 #include "thread.h"
 
 #include <algorithm>
@@ -633,4 +633,4 @@ void ThreadPool::ensure_network_replicated() {
 }
 
 } // namespace YaneuraOu
-#endif // defined(YANEURAOU_DIRECT_WORKER)
+#endif // defined(YANEURAOU_ENGINE)
