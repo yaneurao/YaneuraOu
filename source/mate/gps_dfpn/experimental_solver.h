@@ -81,6 +81,7 @@ struct ShortSearchConfig {
     std::uint64_t defense_three_ply_total_limit = 0; // 一つの受方局面での短手数探索の合計。0は無制限。
     bool osl_move_order = false; // 試験用。各searchで固定する。
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
+    bool osl_partial_defense = false; // 試験用。安い応手から開始する。
 };
 
 struct ExperimentalResult {
@@ -102,6 +103,9 @@ struct ExperimentalResult {
     std::uint64_t defense_three_ply_proven = 0;
     std::uint64_t defense_three_ply_capped = 0;
     std::uint64_t defense_three_ply_total_capped = 0;
+    std::uint64_t partial_defense_nodes = 0;
+    std::uint64_t partial_defense_widened = 0;
+    std::uint64_t partial_defense_empty = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -141,7 +145,7 @@ class ExperimentalSolver {
         table_limits_ = table_limits;
         short_search_ = short_search;
         piece_numbers_.reset();
-        if (short_search_.osl_history_order)
+        if (short_search_.osl_history_order || short_search_.osl_partial_defense)
             piece_numbers_ = OslPieceNumbers::from_position(pos);
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
@@ -149,6 +153,7 @@ class ExperimentalSolver {
         defense_three_ply_proven_ = 0;
         defense_three_ply_capped_ = 0;
         defense_three_ply_total_capped_ = 0;
+        partial_defense_nodes_ = partial_defense_widened_ = partial_defense_empty_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -167,7 +172,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Stopped, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
             return {ExperimentalStatus::Unsupported, initial, 0};
-        if (short_search_.osl_history_order && !piece_numbers_)
+        if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
@@ -227,6 +232,9 @@ class ExperimentalSolver {
         output.defense_three_ply_proven = defense_three_ply_proven_;
         output.defense_three_ply_capped = defense_three_ply_capped_;
         output.defense_three_ply_total_capped = defense_three_ply_total_capped_;
+        output.partial_defense_nodes = partial_defense_nodes_;
+        output.partial_defense_widened = partial_defense_widened_;
+        output.partial_defense_empty = partial_defense_empty_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -732,15 +740,30 @@ class ExperimentalSolver {
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
         std::optional<std::vector<Move>> history_order;
+        bool partial_defense = false;
         if (piece_numbers_)
         {
             const auto escapes = generate_escape_moves(pos);
             if (escapes.in_check)
-                history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves,
-                                                       incoming_check.is_ok() ? incoming_check.to_sq() : SQ_NB);
+            {
+                const auto previous = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
+                               && !previous.proof_disproof.is_final();
+                const Square last_to = incoming_check.is_ok() ? incoming_check.to_sq() : SQ_NB;
+                history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense);
+                if (!history_order || (partial_defense && history_order->empty()))
+                {
+                    if (partial_defense && history_order && history_order->empty())
+                        ++partial_defense_empty_;
+                    partial_defense = false;
+                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to);
+                }
+            }
         }
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
-                                         history_order ? &*history_order : nullptr);
+                                         history_order ? &*history_order : nullptr, partial_defense);
+        if (partial_defense)
+            ++partial_defense_nodes_;
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)
@@ -883,11 +906,32 @@ class ExperimentalSolver {
                 return loop_result(visit, paths, path, node.record);
             if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::FinalChild)
                 return {ExperimentalStatus::Unsupported, node.record};
+            if (partial_defense && it.status == DefenseIterationStatus::NoCandidate)
+            {
+                // 安い応手を全て解決しても、残りの応手を確認するまで詰みとはしない。
+                node.record.need_full_width = 1;
+                ++partial_defense_widened_;
+                node.record.false_branch = false;
+                node.record.proof_disproof = ProofDisproof::unknown();
+                if (!save_defense_node(pos, records, visit, node, start))
+                    return {ExperimentalStatus::TableLimit, node.record};
+                return {ExperimentalStatus::Complete, node.record};
+            }
             if (it.status != DefenseIterationStatus::Descend)
             {
                 const auto value = make_value(it.proof_sum, it.minimum);
                 if (!value)
                     return {ExperimentalStatus::Unsupported, node.record};
+                if (partial_defense && value->is_checkmate_success())
+                {
+                    node.record.need_full_width = 1;
+                    ++partial_defense_widened_;
+                    node.record.false_branch = false;
+                    node.record.proof_disproof = ProofDisproof::unknown();
+                    if (!save_defense_node(pos, records, visit, node, start))
+                        return {ExperimentalStatus::TableLimit, node.record};
+                    return {ExperimentalStatus::Complete, node.record};
+                }
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
@@ -958,6 +1002,9 @@ class ExperimentalSolver {
     std::uint64_t defense_three_ply_proven_ = 0;
     std::uint64_t defense_three_ply_capped_ = 0;
     std::uint64_t defense_three_ply_total_capped_ = 0;
+    std::uint64_t partial_defense_nodes_ = 0;
+    std::uint64_t partial_defense_widened_ = 0;
+    std::uint64_t partial_defense_empty_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
     std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
     PathCollectionConfig collection_;

@@ -1996,6 +1996,42 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     experimentalNoMate.status == ExperimentalStatus::Complete
                     && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+        ShortSearchConfig partialConfig;
+        partialConfig.osl_partial_defense = true;
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b RBGSNLP 1");
+        const auto partialSfen = pos.sfen();
+        const auto partialKey = pos.key();
+        const auto partialMate = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        const auto partialMateIterated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig,
+                                                              nullptr, nullptr, nullptr, {32});
+        tester.test("GPS partial defense widens before proving mate",
+                    partialMate.status == ExperimentalStatus::Complete
+                    && partialMate.record.proof_disproof.is_checkmate_success()
+                    && partialMate.partial_defense_nodes > 0 && partialMate.partial_defense_widened > 0
+                    && partialMateIterated.status == ExperimentalStatus::Complete
+                    && partialMateIterated.record.proof_disproof.is_checkmate_success()
+                    && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
+        pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
+        const auto partialEmptySfen = pos.sfen();
+        const auto partialEmptyKey = pos.key();
+        const auto partialEmpty = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        tester.test("GPS partial defense widens empty cheap escape lists",
+                    partialEmpty.status == ExperimentalStatus::Complete
+                    && partialEmpty.record.proof_disproof.is_checkmate_success()
+                    && partialEmpty.partial_defense_empty > 0
+                    && pos.key() == partialEmptyKey && pos.sfen() == partialEmptySfen);
+        pos_init("9/9/9/9/9/6g2/1K7/3k5/5NR2 b P 1");
+        const auto partialNoMateSfen = pos.sfen();
+        const auto partialNoMateKey = pos.key();
+        const auto partialNoMate = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        tester.test("GPS partial defense preserves a non-mate with empty cheap escapes",
+                    partialNoMate.status == ExperimentalStatus::Complete
+                    && partialNoMate.record.proof_disproof.is_checkmate_fail()
+                    && !partialNoMate.record.proof_disproof.is_loop_detection()
+                    && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
+                    && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
+        pos_init(noMateSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver noMateInterface;
         noMateInterface.alloc_by_nodes_limit(1024);
