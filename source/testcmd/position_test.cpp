@@ -1144,6 +1144,68 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         reversedChecks.pop_back();
         const auto invalidOrder = prepare_attack_node(pos, reorderedRecords, gpsPaths, rootPath, false, &reversedChecks);
         tester.test("GPS attack node rejects a changed move set", invalidOrder.status == AttackNodeStatus::Unsupported);
+        pos_init("9/9/9/9/9/5k3/9/4GG3/8K b - 1");
+        const auto swapSfen = pos.sfen();
+        const auto swapKey = pos.key();
+        auto swapNumbers = OslPieceNumbers::from_position(pos);
+        const int initialGold4 = swapNumbers ? swapNumbers->number_at(SQ_48) : -1;
+        const int initialGold5 = swapNumbers ? swapNumbers->number_at(SQ_58) : -1;
+        auto firstOrder = generate_check_moves(pos).moves;
+        const bool firstOrdered = swapNumbers && order_osl_generated_checks(pos, *swapNumbers, firstOrder);
+        RecordTable swapRecords(BLACK);
+        PathTable swapPaths(BLACK);
+        auto firstNode = prepare_attack_node(pos, swapRecords, swapPaths, rootPath, false, &firstOrder);
+        bool swapValid = firstOrdered && firstNode.status == AttackNodeStatus::Ready && !firstNode.children.empty();
+        Move marked = Move::none();
+        if (swapValid)
+        {
+            marked = firstNode.children[0].move;
+            firstNode.record.solved.set(0);
+            firstNode.record.dag_moves.set(0);
+            const auto fixed = firstNode.record_for_table();
+            swapValid = fixed && swapRecords.store(pos.board_key(), *fixed);
+        }
+        std::vector<Move> swapMoves;
+        std::vector<OslPieceNumbers::Undo> swapUndos;
+        for (const std::string token : {"4h5g", "4f3e", "5h4h", "3e3f", "5g5h", "3f4f"})
+        {
+            const Move move = USIEngine::to_move(pos, token);
+            if (!swapValid || !move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move))
+            {
+                swapValid = false;
+                break;
+            }
+            const auto undo = swapNumbers->apply(move);
+            if (!undo)
+            {
+                swapValid = false;
+                break;
+            }
+            pos.do_move(move);
+            swapMoves.push_back(move);
+            swapUndos.push_back(*undo);
+        }
+        auto secondOrder = generate_check_moves(pos).moves;
+        const bool secondOrdered = swapValid && order_osl_generated_checks(pos, *swapNumbers, secondOrder);
+        auto secondNode = prepare_attack_node(pos, swapRecords, swapPaths, rootPath, false, &secondOrder);
+        const auto markedChild = std::find_if(secondNode.children.begin(), secondNode.children.end(),
+                                              [marked](const auto& child) { return child.move == marked; });
+        swapValid = secondOrdered && pos.key() == swapKey && firstOrder != secondOrder
+                 && swapNumbers->number_at(SQ_48) == initialGold5 && swapNumbers->number_at(SQ_58) == initialGold4
+                 && secondNode.status == AttackNodeStatus::Ready && markedChild != secondNode.children.end()
+                 && markedChild != secondNode.children.begin() && markedChild->skipped
+                 && secondNode.record.dag_moves.test(std::size_t(markedChild - secondNode.children.begin()));
+        while (!swapMoves.empty())
+        {
+            pos.undo_move(swapMoves.back());
+            swapNumbers->undo(swapUndos.back());
+            swapMoves.pop_back();
+            swapUndos.pop_back();
+        }
+        tester.test("GPS attack record follows swapped piece numbers on a transposition",
+                    swapValid && pos.key() == swapKey && pos.sfen() == swapSfen
+                    && swapNumbers->number_at(SQ_48) == initialGold4 && swapNumbers->number_at(SQ_58) == initialGold5);
+        pos_init(rootSfen);
         const auto attackNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
         tester.test("GPS attack node collects known no-mate child",
                     attackNode.status == AttackNodeStatus::Ready && attackNode.record.solved != 0
