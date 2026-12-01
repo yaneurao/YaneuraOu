@@ -1228,6 +1228,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test(std::string("GPS experimental solver matches cshogi: ") + c.sfen,
                         result.status == ExperimentalStatus::Complete && matching
                         && pos.key() == key && pos.sfen() == original);
+            if (c.mate)
+            {
+                const Color attacker = pos.side_to_move();
+                bool valid = result.line.status == ProofLineStatus::Complete && !result.line.moves.empty();
+                std::size_t applied = 0;
+                for (Move move : result.line.moves)
+                {
+                    if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                        || (pos.side_to_move() == attacker && !pos.gives_check(move)))
+                    {
+                        valid = false;
+                        break;
+                    }
+                    pos.do_move(move);
+                    ++applied;
+                }
+                valid &= pos.side_to_move() != attacker && pos.checkers()
+                      && MoveList<LEGAL_ALL>(pos).size() == 0;
+                while (applied)
+                    pos.undo_move(result.line.moves[--applied]);
+                tester.test(std::string("GPS proof line reaches mate: ") + c.sfen,
+                            valid && pos.key() == key && pos.sfen() == original);
+            }
         }
         pos_init("ln6l/6k2/1P1p3pn/p4sp1p/4p3n/3P2PR1/P+pNS1ps1P/3B5/L2GK3L b R3G4Pbsp 97");
         const auto deeperSfen = pos.sfen();
