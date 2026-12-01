@@ -173,6 +173,11 @@ void FukauraOuEngine::add_options() {
 // "Max_GPU","Disabled_GPU"と"UCT_Threads"の設定値から、各GPUのスレッド数の設定を返す。
 std::vector<int> FukauraOuEngine::get_thread_settings() {
 
+    // 無効時はGPUを使わないため、デバイスの検出も行わない。
+    int thread_num = int(options["UCT_Threads"]);
+    if (thread_num == 0)
+        return {};
+
     int option_max_gpu = int(options["Max_GPU"]);
 
     // GPUのデバイス数を取得する
@@ -184,9 +189,6 @@ std::vector<int> FukauraOuEngine::get_thread_settings() {
 
     // GPUの最大数
     int max_gpu = std::min(option_max_gpu, device_count);
-
-    // 各GPUのスレッド数
-    int thread_num = int(options["UCT_Threads"]);
 
     // スレッド設定
     std::vector<int> thread_settings;

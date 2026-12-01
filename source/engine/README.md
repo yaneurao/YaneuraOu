@@ -51,7 +51,7 @@ USI の `isready` は、Engine の初期化前に実行ファイルのディレ�
 詰将棋エンジンの `test matebench2` も、計測前の局面と手順を戻します。
 
 ふかうら王も `NumaPolicy` の変更を次の `isready()` まで保留し、その時点で NUMA 設定と UCT スレッドの配置を一緒に更新します。それまでは従来の設定とスレッド配置が使われます。
-`UCT_Threads` が 0、または全 GPU が無効で探索スレッドを用意できない場合は、その状態を通知して `readyok` を返します。この間はモデルを読み込まず、`go` は `bestmove resign` を返します。`infinite` では `stop`、ponder では `stop` または `ponderhit` を待ってから返します。設定を修正して `isready` を再送すれば探索を再開できます。
+`UCT_Threads` が 0、または全 GPU が無効で探索スレッドを用意できない場合は、その状態を通知して `readyok` を返します。この間はモデルを読み込まず、`UCT_Threads` が 0 の場合は GPU の検出もしません。`go` は `bestmove resign` を返します。`infinite` では `stop`、ponder では `stop` または `ponderhit` を待ってから返します。設定を修正して `isready` を再送すれば探索を再開できます。
 指定したモデルファイルが見つからない場合も、ふかうら王だけを探索不能にして同様に復旧できます。推論バックエンド内部の読み込み失敗については、バックエンドごとに処理が異なります。
 
 NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次の `isready` でも再利用します。同じディレクトリの `nn.bin` や `progress.bin` を書き換えただけでは再読み込みされないため、別ディレクトリを `EvalDir` に指定してから `isready` を送るか、エンジンを再起動してください。Wasm の `EvalFile` 指定は、同名ファイルの差し替えにも対応するため再読み込みを要求します。
@@ -96,6 +96,8 @@ ponder に対応する場合は、`go()` で `limits.ponderMode` を探索前に
 通常の起動では、ビルド対象のエンジンが実装する `make_engine()` でインスタンスを生成し、`USIEngine` のコンストラクタに渡します。Engine は USIEngine より長く生存させ、複数のエンジンにはそれぞれ USIEngine を用意します。独自エンジンではユーザーエンジンの例と同様に `make_engine()` を定義します。
 
 `USIEngine` を介さず `Engine` を直接利用する場合は、`add_options()` と `isready()` で初期化します。探索の通知先は既定では何もせず、必要なものだけ `set_on_bestmove()` などで登録できます。通知先の変更は探索が終了してから行ってください。
+
+保留事項として、確率的 ponder の `ponderhit` 処理は、探索終了を待つ前に `bestmove` 通知先を一時的に変更します。探索側の通知と重なる可能性があるため、Wasm と通知先からの再入にも対応できる同期方法を検討する必要があります。
 
 従来の `USIEngine usi; usi.set_engine(engine);` は `USIEngine usi(engine);` に変更してください。USIEngine の生成後に接続先の Engine は変更できません。
 

@@ -11,12 +11,14 @@ const createEngine = require(modulePath);
   let phase = 0;
   let ticks = 0;
   let missingModelReported = false;
+  let deviceQueries = 0;
   const ticker = setInterval(() => ++ticks, 5);
   const timeout = setTimeout(() => {
     console.error('Wasm generic deep engine test timed out, phase ' + phase);
     process.exit(1);
   }, 45000);
   engine.addMessageListener(line => {
+    if (line === 'info string test mock device query') ++deviceQueries;
     if (line.startsWith('Error!') || line.startsWith('Error :'))
       throw new Error(line);
     if (phase === 6 && line.startsWith('info string Error! : ') && line.includes('file not found'))
@@ -31,6 +33,7 @@ const createEngine = require(modulePath);
       ]) engine.postMessage('setoption name ' + option);
       engine.postMessage('isready');
     } else if (line === 'readyok' && phase === 1) {
+      if (deviceQueries !== 0) throw new Error('zero-thread initialization queried devices');
       phase = 2;
       engine.postMessage('position startpos');
       engine.postMessage('go infinite');
@@ -41,6 +44,7 @@ const createEngine = require(modulePath);
       engine.postMessage('setoption name UCT_Threads value 2');
       engine.postMessage('isready');
     } else if (line === 'readyok' && phase === 3) {
+      if (deviceQueries === 0) throw new Error('enabled initialization did not query devices');
       phase = 4;
       engine.postMessage('position startpos');
       engine.postMessage('go infinite');

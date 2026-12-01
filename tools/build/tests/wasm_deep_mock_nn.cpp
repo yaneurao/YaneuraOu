@@ -1,11 +1,15 @@
 // Test-only inference backend: constant outputs, never used in production builds.
 #include "nn.h"
 #if defined(YANEURAOU_ENGINE_DEEP)
+#include "../../misc.h"
 #include <cstring>
 namespace YaneuraOu::Eval::dlshogi {
 void* NN::alloc(std::size_t n) { return new u8[n]; }
 void NN::free(void* p) { delete[] static_cast<u8*>(p); }
-int NN::get_device_count() { return 1; }
+int NN::get_device_count() {
+ sync_cout << "info string test mock device query" << sync_endl;
+ return 1;
+}
 class TestNetwork final : public NN {
 public:
  Tools::Result load(const std::string&, int, int) override { return Tools::Result::Ok(); }
