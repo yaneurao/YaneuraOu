@@ -358,7 +358,11 @@ ExtMove* MovePicker::generate_and_score() {
 #endif
 
     ExtMove* it = cur;
+#if STOCKFISH
+    for (const Move move : ml)
+#else
     for (auto move : ml)
+#endif
     {
         ExtMove& m = *it++;
         m          = move;

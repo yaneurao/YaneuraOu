@@ -5590,7 +5590,11 @@ void update_all_stats(const Position& pos,
     // Decrease stats for all non-best capture moves
     // 最善の捕獲する指し手以外のすべての手の統計を減少させます
 
+#if STOCKFISH
+    for (const Move move : capturesSearched)
+#else
     for (Move move : capturesSearched)
+#endif
     {
         // captureHistoryはMovePickerと同じく、moved_piece()が返す成り後の駒で表引きする。
 
