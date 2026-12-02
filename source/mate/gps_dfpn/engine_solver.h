@@ -18,7 +18,7 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle, DagOracle, DagOracleTree };
+enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle, DagOracle, DagOracleTree, DagOracleCycle };
 
 // 試験用。詰将棋エンジンのGPSExperimentalから選択できる。
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
@@ -69,7 +69,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.short_search = staged_three_ply_config();
         else if (mode_ == ExperimentalEngineMode::Oracle)
             config.short_search = staged_oracle_config();
-        else if (mode_ == ExperimentalEngineMode::DagOracle || mode_ == ExperimentalEngineMode::DagOracleTree)
+        else if (mode_ == ExperimentalEngineMode::DagOracle || mode_ == ExperimentalEngineMode::DagOracleTree
+                 || mode_ == ExperimentalEngineMode::DagOracleCycle)
             config.short_search = staged_dag_oracle_config();
         else
         {
@@ -78,6 +79,9 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if (mode_ == ExperimentalEngineMode::DagOracleTree)
             config.proof_tree_node_limit = 100000;
+        if (mode_ == ExperimentalEngineMode::DagOracleCycle)
+            // 両玉がある合法な根を前提とする。構造チェックは必要条件の一部に限る。
+            config.cycle_fallback = {20000, 20000, true, 256, table_bytes_, true};
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
@@ -94,7 +98,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
         config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
         config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
-        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_, &pv_progress_);
+        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_, &pv_progress_,
+                                        mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
         pv_progress_.clear();
         if (result.search.status == ExperimentalStatus::TableLimit)
             out_of_memory_.store(true, std::memory_order_relaxed);
@@ -123,7 +128,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 各領域は独立に更新されるため、取得値は探索中のおおよその使用率。
         const long double used = static_cast<long double>(memory_progress_.position.load(std::memory_order_relaxed))
                                + memory_progress_.path.load(std::memory_order_relaxed)
-                               + memory_progress_.twin.load(std::memory_order_relaxed);
+                               + memory_progress_.twin.load(std::memory_order_relaxed)
+                               + cycle_progress_.arena_used.load(std::memory_order_relaxed);
         return static_cast<int>(std::min<long double>(1000, used * 1000 / table_bytes_));
     }
 
@@ -140,7 +146,14 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         case ExperimentalStatus::Complete: break;
         }
         if (result.search.record.proof_disproof.is_loop_detection())
+        {
+            if (result.cycle_root_status != CycleRootStatus::Unchecked
+                && result.cycle_root_status != CycleRootStatus::Plausible)
+                return "GPS cycle root structure unsupported";
+            if (result.cycle_attempted && result.cycle_shared_limit)
+                return "GPS cycle graph limit reached";
             return "GPS repetition requires further analysis";
+        }
         if (result.search.record.proof_disproof.is_checkmate_success())
         {
             switch (result.search.line.status)
@@ -162,6 +175,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
     TableMemoryProgress memory_progress_;
+    CycleGraphProgress cycle_progress_;
     PvProgress pv_progress_;
     std::size_t table_bytes_ = 0;
     ExperimentalEngineMode mode_;

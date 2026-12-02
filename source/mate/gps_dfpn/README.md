@@ -738,7 +738,7 @@ python3 tools/build/tests/gps_cycle_verify_certificate.py witnesses.tsv --batch 
 build/gps-corpus-reference cyclegraphbounded 5000 5000 1048576 256 < POSITIONS.sfen
 ```
 
-`analyze_bounded_cycle_graph` は、固定領域の局面索引・グラフ・判定作業領域を、同じ `BoundedArena` に収めて実際の局面から構築する試作です。局面数・遷移数または固定領域の上限に達して保存できなかった手は攻方有利の未展開とし、その状態で不詰が確定する場合は不詰を返します。判定作業領域が不足した場合は未確定です。局面索引へ追加した直後にグラフの局面を確保できなかった場合は、残りの局面を未展開として判定します。領域は呼び出し終了時に解放されます。`Position`、SFENの一時文字列、指し手生成などは領域外で、プロセス全体のメモリ上限ではありません。合法な根が前提で、USIには未接続です。
+`analyze_bounded_cycle_graph` は、固定領域の局面索引・グラフ・判定作業領域を、同じ `BoundedArena` に収めて実際の局面から構築する試作です。局面数・遷移数または固定領域の上限に達して保存できなかった手は攻方有利の未展開とし、その状態で不詰が確定する場合は不詰を返します。判定作業領域が不足した場合は未確定です。局面索引へ追加した直後にグラフの局面を確保できなかった場合は、残りの局面を未展開として判定します。領域は呼び出し終了時に解放されます。`Position`、SFENの一時文字列、指し手生成などは領域外で、プロセス全体のメモリ上限ではありません。合法な根が前提です。USIからは後述の試験用Solverで利用できます。
 
 比較用バイナリは `cyclegraphshared` に続けて局面数、遷移数、共有領域バイト数を指定します。末尾の列は何らかの上限に達したかを示し、上限に達しても不詰を返す場合があります。遷移数は保存した遷移だけを数え、領域を使わない未展開の印は含みません。164局面・局面と遷移各5000・共有領域4 MiBでは、不詰123局面・未確定41局面となりました。不詰123局面は独立したcshogiのグラフ判定でもすべて不詰でした。人工5000局面・各5000・4 MiBでは、従来のグラフ判定と全局面の結論が一致し、不詰3234局面はcshogiの探索でも不詰、cshogiが詰みとした489局面はすべて未確定でした。対象はいずれも限定された局面集です。
 
@@ -747,7 +747,7 @@ build/gps-corpus-reference cyclegraphshared 5000 5000 4194304 < POSITIONS.sfen
 build/gps-corpus-reference cyclegraphshared 5000 5000 4194304 256 < POSITIONS.sfen
 ```
 
-`run_engine_search` の `CycleFallbackConfig::shared_arena_bytes` に正の値を指定すると、根の循環で未確定になった場合の追加判定に共有領域版を使えます。従来どおり合法な根の保証と、局面数・遷移数の上限指定が必要です。`early_check_initial` に正の値を指定すると、その数から倍々の間隔で途中判定し、不詰が確定した時点で展開を終了します。途中判定の作業領域が足りない場合は未確定です。共有領域版でも `CycleGraphProgress` でグラフ進捗を観測でき、`cycle_shared_limit` は上限到達の有無を示します。上限に達しても不詰を証明できる場合があります。固定領域外の一時領域は前述のとおり残ります。USIへの接続はありません。
+`run_engine_search` の `CycleFallbackConfig::shared_arena_bytes` に正の値を指定すると、根の循環で未確定になった場合の追加判定に共有領域版を使えます。従来どおり合法な根の保証と、局面数・遷移数の上限指定が必要です。`early_check_initial` に正の値を指定すると、その数から倍々の間隔で途中判定し、不詰が確定した時点で展開を終了します。途中判定の作業領域が足りない場合は未確定です。共有領域版でも `CycleGraphProgress` でグラフ進捗を観測でき、`cycle_shared_limit` は上限到達の有無を示します。上限に達しても不詰を証明できる場合があります。固定領域外の一時領域は前述のとおり残ります。USIからは後述の試験用Solverで利用できます。
 
 比較用の `partialdagoracleshared` は、通常探索のノード数、グラフの局面数・遷移数、共有領域バイト数を順に指定します。人工5000局面・探索5000ノード・グラフ各5000・共有領域4 MiBでは、追加判定なしで未確定だった440局面が不詰となりました。元の確定結果と探索ノード数は全局面で変わらず、cshogiと双方が確定した3945局面（詰み470・不詰3475）は一致しました。限定された局面集での検証です。
 
@@ -800,6 +800,17 @@ build/gps-corpus-reference partialdagoraclechecked 5000 5000 5000 4194304 256 < 
 
 ```sh
 python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference --reference-results reference.tsv --require-structural
+```
+
+詰将棋エンジンでは `SolverType` に `GPSDagOracleCycleExperimental` を指定すると、合流追跡・証明再利用を使う試験探索の根が循環で未確定になった場合、共有領域版のグラフ判定を試せます。既定のSolverは変更していません。両玉があり合法な初期局面であることが前提です。追加する構造チェックに通らない場合はグラフを使いませんが、通過しても到達可能性や過去の反則までは保証しません。
+
+グラフの局面数・遷移数は各2万を上限とし、256局面から倍々の間隔で途中判定します。通常探索の表を解放してからグラフの固定領域を確保し、その予算は `USI_Hash` と同じバイト数です。`Position`、指し手生成、SFENの一時文字列などはこの予算外です。グラフ判定中の `hashfull` は固定領域の使用率を含みますが、グラフでの局面展開は `nodes` と `NodesLimit` に含みません。停止・時間切れはグラフ判定にも伝わります。循環判定の開始時には以前の探索経路を消去し、不詰を確定できない場合は `checkmate none` を返します。
+
+USI経由と同設定の直接呼び出しを、cshogiテスト由来120局面、前記164局面、人工5000局面で比較しました。結果・表示手順・通常探索のノード数は全件一致しました。人工5000局面の結果は詰み470・不詰3640・未確定890でした。これは接続の確認であり、120局面には前述の構造条件を満たさない8局面が含まれます。既存Solverとの切り替え、詰み・不詰、循環判定、構造チェック、ノード数・深さ制限、停止・時間切れ、ハッシュ変更もスモークテストしています。
+
+```sh
+python3 tools/build/tests/gps_mate_engine_smoke.py build/YaneuraOu-mate --dag-oracle-cycle
+python3 tools/build/tests/gps_mate_corpus_compare.py build/YaneuraOu-mate build/gps-corpus-reference POSITIONS.sfen --dag-oracle-cycle
 ```
 
 途中判定の基礎となる有限グラフの計算については、攻方2局面・受方2局面の遷移と未展開局面の組合せ65536通りを単体テストで列挙しています。逆向きの親情報を使わない別の不動点計算と比較し、未展開局面を攻方有利に扱って不詰となった場合は展開後も不詰となることを確かめます。将棋の局面生成そのものを網羅するテストではありません。

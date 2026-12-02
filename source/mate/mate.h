@@ -331,6 +331,7 @@ namespace Mate::Dfpn
         GpsOracleExperimental, // 段階的な応手展開と証明の再検証。
         GpsDagOracleExperimental, // 段階的な応手展開、合流元追跡と証明の再検証。
         GpsDagOracleTreeExperimental, // 上記に全応手をたどる手順復元を追加。
+        GpsDagOracleCycleExperimental, // 合法な根を前提に循環の不詰を追加判定。
 #endif // defined(YANEURAOU_MATE_ENGINE)
 
 		// ガーベジあり

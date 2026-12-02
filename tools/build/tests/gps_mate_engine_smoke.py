@@ -90,8 +90,20 @@ def main(engine_path, solver="GPSExperimental"):
         send("position sfen 9/9/k8/9/K8/2b6/9/b8/9 w p 1")
         send("go mate 5000")
         repeated = read_until("checkmate ")
-        if (repeated[-1] != "checkmate none"
-                or "info string GPS repetition requires further analysis" not in repeated):
+        if solver == "GPSDagOracleCycleExperimental":
+            if repeated[-1] != "checkmate none" or "info string GPS cycle graph limit reached" not in repeated:
+                raise RuntimeError(f"cycle graph limit reason missing: {repeated!r}")
+            cycle = "k8/9/9/9/9/9/9/9/K8 b PLN 1"
+            if search(cycle) != "checkmate nomate":
+                raise RuntimeError("cycle graph should prove no mate")
+            invalid_cycle = "k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1"
+            send("position sfen " + invalid_cycle)
+            send("go mate 5000")
+            rejected = read_until("checkmate ")
+            if rejected[-1] != "checkmate none" or "info string GPS cycle root structure unsupported" not in rejected:
+                raise RuntimeError(f"cycle root structural check missing: {rejected!r}")
+        elif (repeated[-1] != "checkmate none"
+              or "info string GPS repetition requires further analysis" not in repeated):
             raise RuntimeError(f"repetition reason missing: {repeated!r}")
         send("position sfen " + longer)
         send("go mate infinite")
@@ -139,7 +151,7 @@ def main(engine_path, solver="GPSExperimental"):
         # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
         for other_solver in ("GPSExperimental", "GPSStagedExperimental",
                              "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
-                             "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental"):
+                             "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental"):
             send("setoption name SolverType value " + other_solver)
             send("isready")
             read_until("readyok")
@@ -168,7 +180,8 @@ def main(engine_path, solver="GPSExperimental"):
 if __name__ == "__main__":
     choices = {"--staged": "GPSStagedExperimental", "--staged3": "GPSStaged3Experimental",
                "--dag": "GPSDagExperimental", "--oracle": "GPSOracleExperimental",
-               "--dag-oracle": "GPSDagOracleExperimental", "--dag-oracle-tree": "GPSDagOracleTreeExperimental"}
+               "--dag-oracle": "GPSDagOracleExperimental", "--dag-oracle-tree": "GPSDagOracleTreeExperimental",
+               "--dag-oracle-cycle": "GPSDagOracleCycleExperimental"}
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in choices):
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree]")
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree|--dag-oracle-cycle]")
     main(sys.argv[1], choices[sys.argv[2]] if len(sys.argv) == 3 else "GPSExperimental")

@@ -104,6 +104,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             if (output.cycle_root_status != CycleRootStatus::Plausible) return output;
         }
         output.cycle_attempted = true;
+        if (pv_progress) pv_progress->clear(); // 循環グラフの判定中は古い探索経路を表示しない。
         if (config.cycle_fallback.shared_arena_bytes)
         {
             {
