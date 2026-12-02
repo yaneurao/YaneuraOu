@@ -185,6 +185,26 @@ def main(engine_path, solver="GPSExperimental"):
         result = search(mate)
         if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"search after resizing hash failed: {result!r}")
+        if solver == "GPSDagOracleCycleExperimental":
+            # 小さいグラフ領域では未確定、大きくすると不詰を証明できる局面。
+            capacity_case = "9/9/9/9/4r4/1K7/1B2l4/9/k8 w p 1"
+            send("setoption name DepthLimit value 50")
+            send("setoption name NodesLimit value 5000")
+            send("position sfen " + capacity_case)
+            send("go mate 5000")
+            small = read_until("checkmate ")
+            if small[-1] != "checkmate none" or "info string GPS cycle graph limit reached" not in small:
+                raise RuntimeError(f"small cycle arena should leave this position unresolved: {small!r}")
+            send("setoption name USI_Hash value 8")
+            send("isready")
+            read_until("readyok")
+            if search(capacity_case) != "checkmate nomate":
+                raise RuntimeError("cycle search after increasing hash should prove no mate")
+            send("setoption name NodesLimit value 0")
+            send("setoption name DepthLimit value 0")
+            send("setoption name USI_Hash value 1")
+            send("isready")
+            read_until("readyok")
         # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
         for other_solver in ("GPSExperimental", "GPSStagedExperimental",
                              "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
