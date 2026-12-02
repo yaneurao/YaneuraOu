@@ -460,6 +460,8 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 段階的な応手展開と試験用の合流元追跡を組み合わせる場合は、`setoption name SolverType value GPSDagExperimental` を指定し、`isready` で反映します。これは比較用バイナリの `partialdag` と同じ設定です。既存942局面・各5000ノード・深さ50では、USI経由と直接呼び出しの結果・ノード数が全局面で一致しました。既定のSolverや他の試験設定は変更していません。
 
+合駒と二手前の証明を再検証する試験設定は `GPSOracleExperimental` です。段階的な応手展開と応手後の高速1手詰め確認を併用し、オラクル検証の上限はそれぞれ64ノードです。比較用バイナリの `partialboth` と設定を共有します。USI経由と直接呼び出しを対象120局面と人工1000局面で比較し、結果・表示手順・ノード数がすべて一致しました。この一致はUSI接続の検証であり、証明の独立した検証ではありません。既定のSolverは変更していません。
+
 これに受方応手後の3手探索を併用する場合は、`GPSStaged3Experimental` を指定します。短手数探索の上限は応手ごとに64ノード、受方局面ごとに合計256ノードで、比較用バイナリの `partial3` と同じ設定です。固定ノード数の比較では未確定が増えた局面もあるため、実時間の優劣は未確認です。既定のSolverは変更していません。既存942局面・各5000ノード・深さ50では、USI経由の結果とノード数が `partial3` の直接呼び出しと全局面で一致しました。
 
 既存の詰将棋エンジン用13局面で合流追跡を試すと、10万ノード上限では通常の段階展開と同じ3局面が詰み、残る10局面は未確定でした。1スレッドで通常の段階展開をA、合流追跡ありをBとしてA→B→B→Aと2往復した合計実時間は、Aが3.021〜3.095秒、Bが3.104〜3.248秒でした。探索ノード数が一致しない局面を含む、少数局面での比較です。上限を100万ノードとし、表8 MiBのまま再探索すると、実戦由来の1局面が合流追跡ありでは約17.9万ノードで詰み、追跡なしでは表容量上限で未確定でした。その局面はcshogi側でも詰みを確認し、表示手順上の王手への応手12手も独立に確認しました。応手後は新しい根として扱います。
@@ -475,9 +477,11 @@ python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged3
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged3
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --oracle
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --oracle
 ```
 
-USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、4種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
+USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、5種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、従来の4設定についてUSI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
 
 `GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。
 

@@ -117,13 +117,7 @@ int main(int argc, char* argv[]) {
         if (mode == "partial3" || mode == "partial3tree")
             config.short_search = staged_three_ply_config();
         if (mode == "partialboth")
-        {
-            config.short_search.defense_children = true;
-            config.short_search.cache_defense_children = true;
-            config.short_search.defense_quick_only = true;
-            config.short_search.blocking_oracle_node_limit = 64;
-            config.short_search.grandparent_oracle_node_limit = 64;
-        }
+            config.short_search = staged_oracle_config();
         if (mode == "partialiterate") config.root_iteration.initial_nodes = 256;
         if (mode == "partialsmall" || mode == "partialdagsmall")
         {

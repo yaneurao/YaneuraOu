@@ -18,7 +18,7 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag };
+enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle };
 
 // 試験用。詰将棋エンジンのGPSExperimentalから選択できる。
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
@@ -66,6 +66,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.nodes_limit = nodes_limit;
         if (mode_ == ExperimentalEngineMode::StagedThree)
             config.short_search = staged_three_ply_config();
+        else if (mode_ == ExperimentalEngineMode::Oracle)
+            config.short_search = staged_oracle_config();
         else
             config.short_search.osl_partial_defense = mode_ != ExperimentalEngineMode::Standard;
         config.short_search.osl_dag_tracing = mode_ == ExperimentalEngineMode::Dag;

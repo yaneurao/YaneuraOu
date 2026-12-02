@@ -87,6 +87,18 @@ struct ShortSearchConfig {
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
 };
 
+// 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
+inline ShortSearchConfig staged_oracle_config() {
+    ShortSearchConfig config;
+    config.osl_partial_defense = true;
+    config.defense_children = true;
+    config.cache_defense_children = true;
+    config.defense_quick_only = true;
+    config.blocking_oracle_node_limit = 64;
+    config.grandparent_oracle_node_limit = 64;
+    return config;
+}
+
 // 試験用Solverと局面集比較で同じ設定を使う。
 inline ShortSearchConfig staged_three_ply_config() {
     ShortSearchConfig config;

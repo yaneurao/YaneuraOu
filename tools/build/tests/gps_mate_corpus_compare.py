@@ -39,7 +39,8 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
         send("usi")
         read_until("usiok")
         solver = {"default": "GPSExperimental", "partialsearch": "GPSStagedExperimental",
-                  "partial3": "GPSStaged3Experimental", "partialdag": "GPSDagExperimental"}[mode]
+                  "partial3": "GPSStaged3Experimental", "partialdag": "GPSDagExperimental",
+                  "partialboth": "GPSOracleExperimental"}[mode]
         for option in ("USI_Hash value 8", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
             send("setoption name " + option)
@@ -73,7 +74,7 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
 
 
 if __name__ == "__main__":
-    choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag"}
+    choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag", "--oracle": "partialboth"}
     if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in choices):
-        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3|--dag]")
+        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3|--dag|--oracle]")
     main(*sys.argv[1:4], mode=choices[sys.argv[4]] if len(sys.argv) == 5 else "default")

@@ -447,6 +447,9 @@ void MateDfpnSolver::ChangeSolverType(DfpnSolverType t) {
     case DfpnSolverType::GpsDagExperimental :
         impl = std::make_unique<Mate::GpsDfpn::ExperimentalEngineSolver>(Mate::GpsDfpn::ExperimentalEngineMode::Dag);
         break;
+    case DfpnSolverType::GpsOracleExperimental :
+        impl = std::make_unique<Mate::GpsDfpn::ExperimentalEngineSolver>(Mate::GpsDfpn::ExperimentalEngineMode::Oracle);
+        break;
 #endif // defined(YANEURAOU_MATE_ENGINE)
     }
 }
