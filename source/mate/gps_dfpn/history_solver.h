@@ -18,11 +18,11 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(USE_MATE_DFPN)
 // 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
-// この試験版は9手以内の最短手順のみ返し、不詰は証明しない。
+// この試験版は11手以内の最短手順のみ返し、不詰は証明しない。
 // 置換表を使わないためallocやhashの設定は適用されない。
 class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    static constexpr int MaxProofPlies = 9;
+    static constexpr int MaxProofPlies = 11;
     void set_history(bool origin, std::string sfen, std::vector<Move> moves) {
         origin_ = origin;
         sfen_ = std::move(sfen);

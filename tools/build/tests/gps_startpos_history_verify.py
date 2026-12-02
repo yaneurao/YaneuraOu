@@ -21,6 +21,7 @@ def main():
         ("GPS_HISTORY_FIVE_INPUT ", "GPS_HISTORY_FIVE ", 81, 5),
         ("GPS_HISTORY_SEVEN_INPUT ", "GPS_HISTORY_SEVEN ", 75, 7),
         ("GPS_HISTORY_NINE_INPUT ", "GPS_HISTORY_NINE ", 83, 9),
+        ("GPS_HISTORY_ELEVEN_INPUT ", "GPS_HISTORY_ELEVEN ", 94, 11),
     ):
         histories = [line[len(input_key):] for line in result.stdout.splitlines() if line.startswith(input_key)]
         lines = [line[len(proof_key):] for line in result.stdout.splitlines() if line.startswith(proof_key)]
