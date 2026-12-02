@@ -16,6 +16,17 @@ from tools.build.tests.gps_cycle_fallback_verify import verify_fallback, verify_
 
 
 class CycleGraphTest(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    def test_corpus_check_estimate_requires_a_legal_check(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        root = "9/9/9/9/4k4/9/9/9/K8 b RNL 1"
+        result = subprocess.run([reference, "estimate"], input=root + "\tR*5g\n", text=True,
+                                capture_output=True, check=True, timeout=30)
+        self.assertEqual(result.stdout, "255 7 7 2 0\n")
+        invalid = subprocess.run([reference, "estimate"], input=root + "\tR*1a\n", text=True,
+                                 capture_output=True, timeout=30)
+        self.assertNotEqual(invalid.returncode, 0)
+
     def test_attacker_cycle_is_not_mate(self):
         self.assertFalse(possibly_mate([0, 1], [[1], [0]], 0))
 

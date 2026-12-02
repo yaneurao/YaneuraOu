@@ -10,6 +10,10 @@
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
+#include "../mate/gps_dfpn/king_liberty.h"
+#include "../mate/gps_dfpn/liberty_estimate.h"
+#include "../mate/gps_dfpn/frontier_estimate.h"
+#include "../mate/gps_dfpn/proof_cost.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -87,7 +91,7 @@ int main(int argc, char* argv[]) {
         || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle")
         || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
-                     && mode != "diagnostic" && !cycleGraphMode && mode != "cyclerootcheck" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
+                     && mode != "diagnostic" && !cycleGraphMode && mode != "estimate" && mode != "cyclerootcheck" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
@@ -96,7 +100,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
+        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -264,7 +268,7 @@ int main(int argc, char* argv[]) {
         config.path_collection = {bytes / 512, 64};
         config.record_collection = {bytes / 512, 64, 10};
     }
-    else if (mode != "default" && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
+    else if (mode != "default" && mode != "estimate" && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
              && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
@@ -294,7 +298,7 @@ int main(int argc, char* argv[]) {
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
-        if (mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
+        if (mode == "estimate" || mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -309,6 +313,24 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (mode == "estimate")
+        {
+            const Move move = USIEngine::to_move(*pos, moves_text);
+            if (!move.is_ok() || pos->square<KING>(~pos->side_to_move()) == SQ_NB
+                || !pos->pseudo_legal(move, true) || !pos->legal(move) || !pos->gives_check(move))
+            {
+                std::cerr << "estimate requires a legal checking move on line " << index + 1 << '\n';
+                return 1;
+            }
+            const auto mask = king_liberty_mask(*pos, pos->side_to_move(), true);
+            const auto liberty = liberty_proof_estimate(*pos, move, mask);
+            if (!liberty) return 1;
+            const auto estimate = attack_frontier_estimate(*pos, move, *liberty);
+            std::cout << unsigned(mask) << ' ' << *liberty << ' ' << estimate.proof() << ' '
+                      << estimate.disproof() << ' ' << attack_proof_cost(*pos, move) << '\n';
+            ++index;
+            continue;
+        }
         if (mode == "escape-generated" || mode == "escape-cheap" || mode == "escape-dfpn")
         {
             const auto escapes = generate_escape_moves(*pos);

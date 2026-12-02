@@ -21,7 +21,7 @@ void print_piece_numbers(const OslPieceNumberState& numbers) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "checks"
+    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "estimate" && std::string(argv[1]) != "checks"
                                 && std::string(argv[1]) != "checks-numbered"
                                 && std::string(argv[1]) != "numbers"
                                 && std::string(argv[1]) != "numbertrace" && std::string(argv[1]) != "checktrace" && std::string(argv[1]) != "suittrace" && std::string(argv[1]) != "escapetrace" && std::string(argv[1]) != "escapetrace-delay" && std::string(argv[1]) != "escapetrace-cheap"
@@ -42,6 +42,21 @@ int main(int argc, char* argv[]) {
     {
         if (argc == 2)
         {
+            if (std::string(argv[1]) == "estimate")
+            {
+                const auto tab = line.find('\t');
+                if (tab == std::string::npos) return 1;
+                Position pos(line.substr(0, tab));
+                const Color attack = pos.turn();
+                const Move move = usiToMove(pos, line.substr(tab + 1));
+                if (move == Move::moveNone()) return 1;
+                const auto info = reset_edge_from_liberty_runtime(pos.kingSquare(oppositeColor(attack)), attack,
+                                                                  make_king8_runtime_info(pos, attack));
+                const auto estimate = estimate_attack_pdp(pos, attack, info, move);
+                std::cout << unsigned(info.liberty) << ' ' << count_liberty_runtime(pos, attack, info, move) << ' '
+                          << estimate.proof << ' ' << estimate.disproof << ' ' << attack_proof_cost(pos, attack, move) << '\n';
+                continue;
+            }
             if (std::string(argv[1]) == "escape-dfpn")
             {
                 Position pos(line);
