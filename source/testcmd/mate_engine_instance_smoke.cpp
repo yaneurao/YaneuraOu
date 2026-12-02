@@ -104,6 +104,45 @@ int main(int argc, char** argv) {
             || verify(5) != HistoryMateCertificateStatus::NodeLimit || root.sfen() != original) {
             std::cerr << "mate certificate validation or node limit failed\n"; return 1;
         }
+        HistoryDfpnPrototype prototype;
+        HistoryMateCertificateExport captured;
+        captured.max_nodes = 1000;
+        const auto runCapture = [&] {
+            return prototype.run(root, trace, 3, 100000, 100000, 16, nullptr, false, false,
+                                 std::numeric_limits<std::size_t>::max(), nullptr, nullptr, &captured);
+        };
+        const auto proved = runCapture();
+        const auto capturedSize = captured.nodes.size();
+        if (proved.status != HistoryDfpnStatus::Mate || captured.status != HistoryMateCertificateExportStatus::Complete
+            || capturedSize < 2 || verifier.run(root, trace, captured.nodes, 3, 1000, 16) != HistoryMateCertificateStatus::Verified)
+            return 1;
+        captured.max_nodes = capturedSize - 1;
+        const auto limited = runCapture();
+        if (limited.status != HistoryDfpnStatus::Mate || limited.witness != proved.witness
+            || captured.status != HistoryMateCertificateExportStatus::NodeLimit || !captured.nodes.empty()) return 1;
+        captured.max_nodes = capturedSize;
+        const auto boundary = runCapture();
+        if (boundary.status != HistoryDfpnStatus::Mate || captured.status != HistoryMateCertificateExportStatus::Complete
+            || captured.nodes.size() != capturedSize) return 1;
+        std::atomic<bool> stoppedExport{true};
+        const auto stoppedBeforeSearch = prototype.run(
+            root, trace, 3, 100000, 100000, 16, &stoppedExport, false, false,
+            std::numeric_limits<std::size_t>::max(), nullptr, nullptr, &captured);
+        if (stoppedBeforeSearch.status != HistoryDfpnStatus::Stopped
+            || captured.status != HistoryMateCertificateExportStatus::NotAvailable || !captured.nodes.empty()
+            || runCapture().status != HistoryDfpnStatus::Mate
+            || captured.status != HistoryMateCertificateExportStatus::Complete) return 1;
+        std::atomic<bool> stopAtWitness{false};
+        const auto stopAfterWitness = [](void* context) {
+            static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
+        };
+        const auto stoppedAfterProof = prototype.run(
+            root, trace, 3, 100000, 100000, 16, &stopAtWitness, false, false,
+            std::numeric_limits<std::size_t>::max(), stopAfterWitness, &stopAtWitness, &captured);
+        if (stoppedAfterProof.status != HistoryDfpnStatus::Mate || stoppedAfterProof.witness != proved.witness
+            || captured.status != HistoryMateCertificateExportStatus::NotAvailable || !captured.nodes.empty()
+            || runCapture().status != HistoryDfpnStatus::Mate
+            || captured.status != HistoryMateCertificateExportStatus::Complete) return 1;
         cert[1].children.pop_back();
         if (verify(100) != HistoryMateCertificateStatus::Invalid) return 1;
         cert[1].children = {2, 2};
@@ -125,7 +164,8 @@ int main(int argc, char** argv) {
             if (!move.is_ok() || !root.legal(move)) return 1;
             root.do_move(move);
             trace.emplace_back(root);
-            if (i == 7 && verify(100) != HistoryMateCertificateStatus::Verified) return 1;
+            if (i == 7 && (verify(100) != HistoryMateCertificateStatus::Verified
+                || verifier.run(root, trace, captured.nodes, 3, 1000, 16) != HistoryMateCertificateStatus::Verified)) return 1;
         }
         if (verify(100) != HistoryMateCertificateStatus::Cycle) return 1;
         std::atomic<bool> stop{true};
@@ -222,6 +262,20 @@ int main(int argc, char** argv) {
             || verifier.run(*historical, trace, cert, 7, 1000, 32) != HistoryMateCertificateStatus::Cycle
             || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
             std::cerr << "history-sensitive certificate validation failed\n"; return 1;
+        }
+        HistoryDfpnPrototype prototype;
+        HistoryMateCertificateExport captured;
+        captured.max_nodes = 10000;
+        const auto result = prototype.run(*fresh, freshTrace, 7, 1000000, 100000, 32, nullptr, false, false,
+                                          std::numeric_limits<std::size_t>::max(), nullptr, nullptr, &captured);
+        if (result.status != HistoryDfpnStatus::Mate || captured.status != HistoryMateCertificateExportStatus::Complete
+            || captured.nodes.empty() || captured.nodes[0].children.size() != 1
+            || captured.nodes[0].children[0] >= captured.nodes.size()
+            || captured.nodes[captured.nodes[0].children[0]].move != USIEngine::to_move(*fresh, "5g4h")
+            || verifier.run(*fresh, freshTrace, captured.nodes, 7, 10000, 32) != HistoryMateCertificateStatus::Verified
+            || verifier.run(*historical, trace, captured.nodes, 7, 10000, 32) != HistoryMateCertificateStatus::Cycle
+            || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
+            std::cerr << "exported certificate was not safely revalidated\n"; return 1;
         }
     }
     solver.dfpn_stop(true);

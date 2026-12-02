@@ -20,6 +20,7 @@
 #include "frontier_estimate.h"
 #include "history_child_selection.h"
 #include "history_search_context.h"
+#include "history_mate_certificate.h"
 #include "king_liberty.h"
 #include "liberty_estimate.h"
 
@@ -45,6 +46,7 @@ struct HistoryDfpnResult {
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 // frontier_testはGPSの自由度による未確定値を使う比較用設定。17手まで試せるが通常ソルバーからは使わない。
 // after_witnessは詰み証明直後の停止を再現する試験用コールバック。
+// certificateは任意の試験用出力。証明木の保存数は探索ノード上限やUSI_Hashとは別。
 class HistoryDfpnPrototype {
    public:
 #if defined(GPS_DFPN_REUSE_STUDY)
@@ -63,7 +65,12 @@ class HistoryDfpnPrototype {
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                           bool refine_optimal = false, bool frontier_test = false,
                           std::size_t tree_bytes = std::numeric_limits<std::size_t>::max(),
-                          void (*after_witness)(void*) = nullptr, void* observer_context = nullptr) {
+                          void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
+                          HistoryMateCertificateExport* certificate = nullptr) {
+        if (certificate) {
+            certificate->nodes.clear();
+            certificate->status = HistoryMateCertificateExportStatus::NotAvailable;
+        }
 #if defined(GPS_DFPN_REUSE_STUDY)
         study_seen_.clear();
         study_repeated_ = study_same_depth_ = study_collisions_ = study_omitted_ = 0;
@@ -108,6 +115,11 @@ class HistoryDfpnPrototype {
             // ここから先に停止しても、詰む初手の証明はすでに完了している。
             if (after_witness) after_witness(observer_context);
             if (stop_ && stop_->load(std::memory_order_relaxed)) return output;
+            if (certificate) {
+                certificate->status = capture_certificate(rootNode, true, *certificate);
+                if (certificate->status != HistoryMateCertificateExportStatus::Complete)
+                    certificate->nodes.clear();
+            }
             output.optimal = extract_optimal(rootNode, true, output.optimal_line);
             if (!output.optimal) output.optimal_line.clear();
             if (refine_optimal && !output.optimal && nodes_ < node_limit_)
@@ -165,6 +177,31 @@ class HistoryDfpnPrototype {
     };
     static_assert(std::is_trivially_destructible_v<Node>);
     static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
+    HistoryMateCertificateExportStatus capture_certificate(const Node& node, bool attacking,
+                                                            HistoryMateCertificateExport& output) const {
+        using Status = HistoryMateCertificateExportStatus;
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return Status::Stopped;
+        if (node.value.outcome != HistoryProofOutcome::Mate || !node.initialized) return Status::Invalid;
+        if (output.nodes.size() >= output.max_nodes) return Status::NodeLimit;
+        const auto index = output.nodes.size();
+        output.nodes.push_back({node.move, {}});
+        if (!node.child_count) return attacking ? Status::Invalid : Status::Complete;
+        bool found = false;
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            const auto& child = node.children[i];
+            if (child.value.outcome != HistoryProofOutcome::Mate) {
+                if (!attacking) return Status::Invalid;
+                continue;
+            }
+            const auto child_index = output.nodes.size();
+            const auto status = capture_certificate(child, !attacking, output);
+            if (status != Status::Complete) return status;
+            output.nodes[index].children.push_back(child_index);
+            found = true;
+            if (attacking) break;
+        }
+        return found ? Status::Complete : Status::Invalid;
+    }
     static Move preferred_proven_move(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);
         for (std::size_t i = 0; i < node.child_count; ++i) {

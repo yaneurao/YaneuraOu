@@ -20,6 +20,13 @@ struct HistoryMateCertificateNode {
     std::vector<std::size_t> children;
 };
 
+enum class HistoryMateCertificateExportStatus { NotAvailable, Complete, NodeLimit, Stopped, Invalid };
+struct HistoryMateCertificateExport {
+    std::size_t max_nodes = 0;
+    HistoryMateCertificateExportStatus status = HistoryMateCertificateExportStatus::NotAvailable;
+    std::vector<HistoryMateCertificateNode> nodes;
+};
+
 enum class HistoryMateCertificateStatus { Verified, Invalid, Cycle, HistoryUnsupported, PlyLimit, NodeLimit, Stopped };
 
 // A verified certificate proves mate, not shortest play. A cycle or any resource
