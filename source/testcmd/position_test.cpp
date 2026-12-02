@@ -2666,6 +2666,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dagOracleGc.search.grandparent_oracle_proven > 0
                     && dagOracleGc.search.path_records_collected > 0 && dagOracleGc.search.records_collected > 0
                     && pos.key() == dagOracleGcKey && pos.sfen() == dagOracleGcSfen);
+#if !defined(__EMSCRIPTEN__)
+        // 探索中の停止後、同じ探索器と局面を再び使っても結果が変わらない。
+        std::atomic<std::uint64_t> dagOracleProgress{0};
+        std::atomic<bool> dagOracleStop{false}, dagOracleDone{false};
+        TableMemoryProgress dagOracleMemory;
+        EngineSearchResult dagOracleInterrupted;
+        std::thread dagOracleWorker([&] {
+            dagOracleInterrupted = run_engine_search(pos, experimental, dagOracleConfig, &dagOracleStop,
+                                                       &dagOracleProgress, &dagOracleMemory);
+            dagOracleDone.store(true, std::memory_order_release);
+        });
+        while (dagOracleProgress.load(std::memory_order_relaxed) < 100
+               && !dagOracleDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        dagOracleStop.store(true, std::memory_order_relaxed);
+        dagOracleWorker.join();
+        const auto dagOracleAfterStop = run_engine_search(pos, experimental, dagOracleConfig);
+        tester.test("GPS combined search restores state after a live stop",
+                    (dagOracleInterrupted.search.status == ExperimentalStatus::Stopped
+                     || dagOracleInterrupted.search.status == ExperimentalStatus::TableLimit)
+                    && dagOracleInterrupted.result.status != EngineResultStatus::Mate
+                    && dagOracleInterrupted.search.nodes >= 100
+                    && dagOracleProgress.load(std::memory_order_relaxed) == dagOracleInterrupted.search.nodes
+                    && dagOracleMemory.position.load(std::memory_order_relaxed) == 0
+                    && dagOracleMemory.path.load(std::memory_order_relaxed) == 0
+                    && dagOracleMemory.twin.load(std::memory_order_relaxed) == 0
+                    && dagOracleAfterStop.search.status == dagOracleGc.search.status
+                    && dagOracleAfterStop.search.nodes == dagOracleGc.search.nodes
+                    && dagOracleAfterStop.result.status == dagOracleGc.result.status
+                    && pos.key() == dagOracleGcKey && pos.sfen() == dagOracleGcSfen);
+#endif // !defined(__EMSCRIPTEN__)
         pos_init("9/9/9/9/9/4K4/6p2/4k1G1R/R8 b p 1");
         const auto partialThreeSfen = pos.sfen();
         const auto partialThreeKey = pos.key();
