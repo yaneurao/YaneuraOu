@@ -176,6 +176,29 @@ def main(engine_path, fixture_path):
         resumed = search(position)[-1].split()[1:]
         if len(resumed) != 5 or HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000).verify(resumed) != "exact":
             raise RuntimeError("history solver failed after switching back with two threads")
+        send("setoption name SolverType value HistoryProofSfenExperimental")
+        send("isready")
+        ready = read_until("readyok")
+        if "info string SFEN roots are treated as having no prior history" not in ready:
+            raise RuntimeError("SFEN root history assumption was not announced")
+        five_sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
+        sfen_moves = search("sfen " + five_sfen, "go mate 5000 depth 5")[-1].split()[1:]
+        if len(sfen_moves) != 5 or HistoryVerifier(five_sfen, [], 1000000).verify(sfen_moves) != "exact":
+            raise RuntimeError("SFEN-root proof was not exact")
+        sfen_with_moves = search("sfen " + five_sfen + " moves 3c2b", "go mate 5000 depth 5")
+        if (sfen_with_moves[-1] != "checkmate none"
+                or "info string history proof could not validate input history" not in sfen_with_moves):
+            raise RuntimeError("SFEN with prior moves was accepted")
+        resumed = search(position)[-1].split()[1:]
+        if len(resumed) != 5 or HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000).verify(resumed) != "exact":
+            raise RuntimeError("startpos history failed in SFEN-root mode")
+        send("setoption name SolverType value HistoryProofExperimental")
+        send("isready")
+        read_until("readyok")
+        strict = search("sfen " + five_sfen, "go mate 5000 depth 5")
+        if (strict[-1] != "checkmate none"
+                or "info string history proof could not validate startpos history" not in strict):
+            raise RuntimeError("strict mode did not reject SFEN root after switch")
         send("quit")
         if process.wait(timeout=5):
             raise RuntimeError("engine exited with error")

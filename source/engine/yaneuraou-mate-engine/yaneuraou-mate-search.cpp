@@ -13,7 +13,7 @@
 #include "../../misc.h"
 #include "../../mate/mate.h"
 #include "../../mate/gps_dfpn/replay_history.h"
-#include "../../mate/gps_dfpn/startpos_history_proof.h"
+#include "../../mate/gps_dfpn/history_proof.h"
 #include "../../mate/gps_dfpn/history_solver.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
@@ -28,7 +28,7 @@ namespace {
 const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
-                                    "GPSPreciseExperimental", "HistoryProofExperimental"};
+                                    "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental"};
 }
 
 namespace Search {
@@ -206,8 +206,8 @@ class YaneuraOuMateEngine: public Engine {
     // 由来だけを示す。null moveや千日手など手順自体の検証は別途必要。
     bool has_startpos_origin() const { return startposOrigin; }
 
-    void configure_history_solver(Mate::GpsDfpn::HistoryProofSolver& solver) const {
-        solver.set_history(startposOrigin, game_root_sfen, moves_from_game_root);
+    void configure_history_solver(Mate::GpsDfpn::HistoryProofSolver& solver, bool assumeSfenRoot = false) const {
+        solver.set_history(startposOrigin, game_root_sfen, moves_from_game_root, assumeSfenRoot);
     }
 
     // 試験用。通常の探索ではまだ使用しない。
@@ -218,16 +218,16 @@ class YaneuraOuMateEngine: public Engine {
                                                        pos, destination, history_limit, future_states, trace, stop);
     }
 
-    Mate::GpsDfpn::StartposHistoryProofResult run_startpos_history_proof(
+    Mate::GpsDfpn::HistoryProofResult run_startpos_history_proof(
         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
         const std::atomic<bool>* stop = nullptr, std::atomic<std::uint64_t>* progress = nullptr) const {
-        return Mate::GpsDfpn::run_startpos_history_proof(startposOrigin, game_root_sfen, moves_from_game_root,
-                                                        pos, max_plies, node_limit, history_limit, stop, progress);
+        return Mate::GpsDfpn::run_history_proof(startposOrigin, game_root_sfen, moves_from_game_root,
+                                               pos, max_plies, node_limit, history_limit, stop, progress);
     }
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
-        if (useHistorySolver) configure_history_solver(historySolver);
+        if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = useGpsSolver
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
@@ -269,6 +269,7 @@ class YaneuraOuMateEngine: public Engine {
     MateDfpnSolver solver{DfpnSolverType::None};
     Mate::GpsDfpn::HistoryProofSolver historySolver;
     bool useHistorySolver = false;
+    bool assumeSfenRoot = false;
     bool useGpsSolver = false;
     std::mutex completionMutex;
     std::condition_variable completionCv;
@@ -285,7 +286,8 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
-        useHistorySolver = solver_type == solver_list[11];
+        assumeSfenRoot = solver_type == solver_list[12];
+        useHistorySolver = solver_type == solver_list[11] || assumeSfenRoot;
         useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
@@ -314,9 +316,11 @@ class YaneuraOuMateEngine: public Engine {
 
         u64 mem = options["USI_Hash"];
         if (useHistorySolver)
-            sync_cout << "info string HistoryProofExperimental does not use USI_Hash" << sync_endl;
+            sync_cout << "info string " << solver_type << " does not use USI_Hash" << sync_endl;
         else
             sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
+        if (assumeSfenRoot)
+            sync_cout << "info string SFEN roots are treated as having no prior history" << sync_endl;
         if (useHistorySolver) historySolver.alloc(mem);
         else solver.alloc(mem);
 

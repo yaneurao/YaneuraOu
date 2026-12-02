@@ -355,6 +355,29 @@ int main(int argc, char** argv) {
         }
         std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';
         std::cout << "GPS_HISTORY_SENSITIVE_MATE" << USIEngine::move(historyMate.line.moves) << '\n';
+        // SFENを履歴なしの根と明示的にみなす設定でも、根との不一致や保持履歴は拒否する。
+        const std::string fiveSfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88";
+        if (root->set(fiveSfen).has_value()) return 1;
+        HistoryProofSolver sfenAdapter;
+        sfenAdapter.set_history(false, fiveSfen, {}, true);
+        sfenAdapter.set_max_game_ply(root->game_ply() + 4);
+        if (!sfenAdapter.mate_dfpn(*root, 1000000).is_ok() || sfenAdapter.get_pv().size() != 5) {
+            std::cerr << "SFEN root proof failed\n";
+            return 1;
+        }
+        sfenAdapter.set_history(false, StartSFEN, {}, true);
+        if (sfenAdapter.mate_dfpn(*root, 1000000) != Move::none() || !sfenAdapter.get_pv().empty()) {
+            std::cerr << "mismatching SFEN root was accepted\n";
+            return 1;
+        }
+        sfenAdapter.set_history(false, fiveSfen, {}, true);
+        const auto pastMove = USIEngine::to_move(*root, "3c2b");
+        if (!pastMove.is_ok()) return 1;
+        root->do_move(pastMove);
+        if (sfenAdapter.mate_dfpn(*root, 1000000) != Move::none() || !sfenAdapter.get_pv().empty()) {
+            std::cerr << "SFEN root with retained history was accepted\n";
+            return 1;
+        }
     }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");

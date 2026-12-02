@@ -12,7 +12,7 @@
 
 #include "../mate.h"
 #include "pv_progress.h"
-#include "startpos_history_proof.h"
+#include "history_proof.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -20,11 +20,13 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
 // この試験版は11手以内の最短手順のみ返し、不詰は証明しない。
 // 置換表を使わないためallocやhashの設定は適用されない。
+// assume_sfen_rootは明示的な試験設定であり、SFEN以前の履歴は分からない。
 class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    public:
     static constexpr int MaxProofPlies = 11;
-    void set_history(bool origin, std::string sfen, std::vector<Move> moves) {
+    void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
         origin_ = origin;
+        assume_sfen_root_ = assume_sfen_root;
         sfen_ = std::move(sfen);
         moves_ = std::move(moves);
     }
@@ -47,13 +49,15 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
             depth = static_cast<int>(std::min<std::int64_t>(remaining, depth));
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
-        auto result = run_startpos_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_);
+        auto result = run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,
+                                        assume_sfen_root_);
         if (result.history == ReplayHistoryStatus::AllocationFailure)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.history != ReplayHistoryStatus::Complete)
         {
             if (result.history != ReplayHistoryStatus::Stopped)
-                reason_ = "history proof could not validate startpos history";
+                reason_ = assume_sfen_root_ ? "history proof could not validate input history"
+                                            : "history proof could not validate startpos history";
             return Move::none();
         }
         if (result.line.status != ProofLineStatus::Complete || result.line.moves.empty())
@@ -78,6 +82,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
 
    private:
     bool origin_ = false;
+    bool assume_sfen_root_ = false;
     std::string sfen_;
     std::vector<Move> moves_, pv_;
     int max_game_ply_ = 0;

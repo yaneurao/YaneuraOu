@@ -1,6 +1,6 @@
-// Experimental full-width proof using a validated USI startpos history.
-#ifndef GPS_DFPN_STARTPOS_HISTORY_PROOF_H_INCLUDED
-#define GPS_DFPN_STARTPOS_HISTORY_PROOF_H_INCLUDED
+// Experimental full-width proof using validated history or an explicit SFEN root.
+#ifndef GPS_DFPN_HISTORY_PROOF_H_INCLUDED
+#define GPS_DFPN_HISTORY_PROOF_H_INCLUDED
 
 #include <atomic>
 #include <cstddef>
@@ -14,7 +14,7 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(USE_MATE_DFPN)
-struct StartposHistoryProofResult {
+struct HistoryProofResult {
     ReplayHistoryStatus history = ReplayHistoryStatus::UnsupportedOrigin;
     ProofLine line{ProofLineStatus::HistoryUnsupported, {}};
     std::uint64_t nodes = 0;
@@ -22,12 +22,13 @@ struct StartposHistoryProofResult {
 };
 
 // 試験専用。未確定や制限到達を不詰の証明として扱わない。
-inline StartposHistoryProofResult run_startpos_history_proof(
+// assume_sfen_rootは、履歴のないSFENを独立した根として扱う場合にのみ指定する。
+inline HistoryProofResult run_history_proof(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-    std::atomic<std::uint64_t>* progress = nullptr) {
-    StartposHistoryProofResult result;
+    std::atomic<std::uint64_t>* progress = nullptr, bool assume_sfen_root = false) {
+    HistoryProofResult result;
     if (progress) progress->store(0, std::memory_order_relaxed);
     if (max_plies < 0)
     {
@@ -41,8 +42,20 @@ inline StartposHistoryProofResult run_startpos_history_proof(
         return result;
     }
     std::vector<ExactHistoryPosition> trace;
-    result.history = prepare_startpos_history(startpos_origin, sfen, moves, source, *root, history_limit,
-                                               static_cast<std::size_t>(max_plies), trace, stop);
+    if (!startpos_origin && assume_sfen_root && moves.empty())
+    {
+        if (stop && stop->load(std::memory_order_relaxed))
+            result.history = ReplayHistoryStatus::Stopped;
+        else if (source.rep_window() != 0)
+            result.history = ReplayHistoryStatus::UnsupportedOrigin;
+        else if (!root->copy_mate_history_from(source, history_limit, static_cast<std::size_t>(max_plies)))
+            result.history = ReplayHistoryStatus::CopyFailure;
+        else
+            result.history = replay_exact_history(sfen, moves, *root, history_limit, trace, stop);
+    }
+    else
+        result.history = prepare_startpos_history(startpos_origin, sfen, moves, source, *root, history_limit,
+                                                  static_cast<std::size_t>(max_plies), trace, stop);
     if (result.history != ReplayHistoryStatus::Complete) return result;
     HistoryBoundedProof proof;
     result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress);
@@ -54,4 +67,4 @@ inline StartposHistoryProofResult run_startpos_history_proof(
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 
-#endif // GPS_DFPN_STARTPOS_HISTORY_PROOF_H_INCLUDED
+#endif // GPS_DFPN_HISTORY_PROOF_H_INCLUDED

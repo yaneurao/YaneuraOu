@@ -1,4 +1,4 @@
-"""Audit the GPS precise USI solver against sampled tsume problems."""
+"""Audit experimental USI mate solvers against sampled tsume problems."""
 
 import argparse
 from collections import Counter
@@ -22,6 +22,9 @@ def main():
     parser.add_argument("--mate-ms", type=int, default=30000)
     parser.add_argument("--watchdog-seconds", type=int, default=300)
     parser.add_argument("--plies", type=int, nargs="+", choices=(3, 5, 7, 9, 11), default=(3, 5, 7, 9, 11))
+    parser.add_argument("--solver", choices=("GPSPreciseExperimental", "HistoryProofSfenExperimental"),
+                        default="GPSPreciseExperimental")
+    parser.add_argument("--match-depth", action="store_true", help="limit depth to the problem file's length")
     args = parser.parse_args()
     if min(args.count, args.nodes, args.hash_mb, args.mate_ms, args.watchdog_seconds) < 1:
         parser.error("limits must be positive")
@@ -46,7 +49,7 @@ def main():
         send("usi")
         read_until("usiok")
         for option in ("NumaPolicy value none", "Threads value 1", f"USI_Hash value {args.hash_mb}",
-                       "SolverType value GPSPreciseExperimental"):
+                       "SolverType value " + args.solver):
             send("setoption name " + option)
         send("isready")
         read_until("readyok")
@@ -57,7 +60,8 @@ def main():
             counts, reasons = Counter(), Counter()
             for index, sfen in enumerate(positions):
                 send("position sfen " + sfen)
-                send(f"go mate {args.mate_ms} nodes {args.nodes}")
+                depth = f" depth {plies}" if args.match_depth else ""
+                send(f"go mate {args.mate_ms} nodes {args.nodes}{depth}")
                 lines = read_until("checkmate ")
                 result = lines[-1][len("checkmate "):]
                 status = classify(sfen, result)
@@ -67,10 +71,11 @@ def main():
                     print(f"mate{plies} line={index + 1} expected={plies} returned={len(result.split())} "
                           f"sfen={sfen} moves={result}", flush=True)
                 for line in lines:
-                    if line.startswith("info string GPS "):
+                    if line.startswith(("info string GPS ", "info string history proof ")):
                         reasons[line[len("info string "):]] += 1
                 if status in ("none", "timeout"):
-                    explanation = [line[len("info string "):] for line in lines if line.startswith("info string GPS ")]
+                    explanation = [line[len("info string "):] for line in lines
+                                   if line.startswith(("info string GPS ", "info string history proof "))]
                     print(f"mate{plies} line={index + 1} status={status} reasons={explanation}", flush=True)
                 if status not in ("exact", "none", "timeout"):
                     raise RuntimeError(f"mate{plies} line {index + 1}: {status}: {result}")
