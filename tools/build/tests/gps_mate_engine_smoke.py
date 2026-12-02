@@ -272,6 +272,17 @@ def main(engine_path, solver="GPSExperimental"):
             result = search(mate)
             if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
                 raise RuntimeError(f"switching to {other_solver} failed: {result!r}")
+            for position in ("startpos moves pass", "startpos moves pass 3c3d",
+                             "sfen " + mate + " moves pass"):
+                send("position " + position)
+                send("go mate 5000")
+                null_history = read_until("checkmate ")
+                if (null_history[-1] != "checkmate none"
+                        or "info string GPS mate search with null move history is unsupported" not in null_history
+                        or "info time 1 nodes 0 nps 0 hashfull 0 pv" not in null_history):
+                    raise RuntimeError(f"null move history accepted by {other_solver}: {null_history!r}")
+            if search(mate) in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+                raise RuntimeError(f"{other_solver} failed to recover after null move history")
             if search(nomate) != "checkmate nomate":
                 raise RuntimeError(f"no-mate after switching to {other_solver} failed")
         # 別のSolverへ戻し、isreadyで再構築できることも確認する。

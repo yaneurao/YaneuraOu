@@ -3,6 +3,7 @@
 
 #if defined(YANEURAOU_MATE_ENGINE)
 
+#include <algorithm>
 #include <condition_variable>
 #include <mutex>
 #include <sstream>
@@ -39,11 +40,12 @@ class YaneuraOuMateWorker: public Generic::Worker {
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv), index(index) {}
 
     std::uint64_t nodes_searched() const override {
-        return index == 0 && hasSearched ? solver.get_nodes_searched() : 0;
+        return index == 0 && hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
     }
 
     Position rootPos;
     LimitsType limits;
+    std::atomic_bool rejectNullHistory{false};
 
    private:
     Generic::ThreadPool& threads;
@@ -65,6 +67,12 @@ class YaneuraOuMateWorker: public Generic::Worker {
     //     そのあと非メインスレッドに対してstart_searching()を呼び出すのは、threads.start_searching()を呼び出すと良い。
     virtual void start_searching() override {
         hasSearched = true;
+        if (rejectNullHistory.load(std::memory_order_relaxed)) {
+            sync_cout << "info time 1 nodes 0 nps 0 hashfull 0 pv" << sync_endl;
+            sync_cout << "info string GPS mate search with null move history is unsupported" << sync_endl;
+            sync_cout << "checkmate none" << sync_endl;
+            return;
+        }
         // 思考エンジンからの返し値
         // 詰将棋ルーチンからMove::resign()が返ってくることはないので、この値が変化していたら返し値があったことを意味する。
         atomic<Move> move = Move::resign();
@@ -220,11 +228,14 @@ class YaneuraOuMateEngine: public Engine {
     void go(LimitsType& limits) override {
         wait_for_search_finished();
         if (useHistorySolver) configure_history_solver(historySolver);
+        const bool rejectNull = useGpsSolver
+            && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
                 if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(pos, 128, 5))
                     worker.rootPos.copy_from(pos);
+                worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
                 worker.limits = limits;
             });
         mateThreads.wait_for_search_finished();
@@ -257,6 +268,7 @@ class YaneuraOuMateEngine: public Engine {
     MateDfpnSolver solver{DfpnSolverType::None};
     Mate::GpsDfpn::HistoryProofSolver historySolver;
     bool useHistorySolver = false;
+    bool useGpsSolver = false;
     std::mutex completionMutex;
     std::condition_variable completionCv;
     Generic::ThreadPool mateThreads;
@@ -273,6 +285,7 @@ class YaneuraOuMateEngine: public Engine {
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
         useHistorySolver = solver_type == solver_list[11];
+        useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
         else if (solver_type == solver_list[1])
