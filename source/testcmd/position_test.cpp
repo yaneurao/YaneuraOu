@@ -3270,6 +3270,59 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combined.result.status == EngineResultStatus::Unknown
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
+        {
+            auto fivePos = std::make_unique<Position>();
+            const bool positionSet = !fivePos->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88").has_value();
+            const auto before = fivePos->sfen();
+            const auto key = fivePos->key();
+            auto fiveConfig = dagOracleConfig;
+            fiveConfig.proof_tree_node_limit = 100000;
+            fiveConfig.short_search.shorten_proof_tree = true;
+            fiveConfig.short_search.proof_tree_five_ply_root = true;
+            ExperimentalSolver fiveSolver;
+            const auto five = run_engine_search(*fivePos, fiveSolver, fiveConfig);
+            tester.test("GPS proof tree finds a five-ply line against all defenses",
+                        positionSet && five.result.status == EngineResultStatus::Mate
+                        && five.result.line.size() == 5 && five.search.proof_tree_nodes > 0
+                        && five.search.proof_tree_nodes <= fiveConfig.proof_tree_node_limit
+                        && fivePos->key() == key && fivePos->sfen() == before);
+            Record missingMove(fivePos->hand_of(BLACK), fivePos->hand_of(WHITE));
+            missingMove.proof_disproof = ProofDisproof::checkmate();
+            missingMove.set_proof_pieces(HAND_ZERO);
+            RecordTable emptyRecords(WHITE);
+            ProofTreeTraversal traversal;
+            const ProofTreeConfig precise{true, false, false, true};
+            const auto direct = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, nullptr, precise);
+            const auto required = traversal.nodes_searched();
+            const auto exact = traversal.run(*fivePos, emptyRecords, missingMove, 5, required, nullptr, precise);
+            const auto limited = traversal.run(*fivePos, emptyRecords, missingMove, 5, required ? required - 1 : 0,
+                                               nullptr, precise);
+            std::atomic<bool> stopFive{true};
+            const auto stopped = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, &stopFive, precise);
+            tester.test("GPS five-ply proof respects limits and restores the position",
+                        direct.status == ProofLineStatus::Complete && direct.moves.size() == 5 && required > 0
+                        && exact.status == ProofLineStatus::Complete && exact.moves == direct.moves
+                        && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
+                        && fivePos->key() == key && fivePos->sfen() == before);
+        }
+        {
+            auto threePos = std::make_unique<Position>();
+            const bool positionSet = !threePos->set("l1B4nl/7g1/p1+NppSpkp/7p1/1P+b1S4/8P/2N1PSP2/+r3g4/6KNL w GL2Prgs6p 100").has_value();
+            const auto before = threePos->sfen();
+            const auto key = threePos->key();
+            auto config = dagOracleConfig;
+            config.short_search.three_ply_root = true;
+            config.short_search.shorten_proof_tree = true;
+            config.short_search.proof_tree_five_ply_root = true;
+            config.proof_tree_node_limit = 100000;
+            ExperimentalSolver solver;
+            const auto result = run_engine_search(*threePos, solver, config);
+            tester.test("GPS precise tree solves a three-ply dataset position",
+                        positionSet && result.result.status == EngineResultStatus::Mate
+                        && result.result.line.size() == 3 && result.search.short_search_nodes > 0
+                        && result.search.nodes <= config.nodes_limit
+                        && threePos->key() == key && threePos->sfen() == before);
+        }
         const auto dagOracle = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS DAG tracing and oracle verification work together",
                     dagOracle.search.status == ExperimentalStatus::Complete

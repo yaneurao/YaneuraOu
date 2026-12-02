@@ -20,6 +20,7 @@ struct ProofTreeConfig {
     bool prefer_short_mate = false;
     bool cache_short_mate = false; // 試験用。1手詰めの確定結果だけを再利用する。
     bool proof_oracle_fallback = false; // 試験用。同じ盤面の証明候補を全応手で再確認する。
+    bool prefer_five_ply_root = false; // 試験用。根で5手以内を全幅確認する。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -121,6 +122,16 @@ class ProofTreeTraversal {
                     return short_line;
                 checked_three = short_line.status;
             }
+            if (config_.prefer_five_ply_root && ply == 0 && max_plies_ >= 5
+                && checked_three == ProofLineStatus::MissingProof)
+            {
+                const auto five_line = mate_in_five(pos, checks);
+                if (five_line.status == ProofLineStatus::Complete
+                    || five_line.status == ProofLineStatus::NodeLimit
+                    || five_line.status == ProofLineStatus::Stopped
+                    || five_line.status == ProofLineStatus::PlyLimit)
+                    return five_line;
+            }
         }
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
         const auto valid_check = [&](Move candidate) {
@@ -193,6 +204,69 @@ class ProofTreeTraversal {
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
         return line;
+    }
+
+    // 根の全合法王手と全応手、その先の3手以内を確認する。
+    // 見つからなくても一般の不詰とはしない。
+    ProofLine mate_in_five(Position& pos, const std::vector<Move>& checks) {
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        if (pos.remaining_state_capacity() < 5)
+            return {ProofLineStatus::PlyLimit, {}};
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        for (Move check : checks)
+        {
+            const auto status = take_short_node();
+            if (status != ProofLineStatus::Complete) return {status, {}};
+            pos.do_move(check);
+            const auto escapes = MoveList<LEGAL_ALL>(pos);
+            if (escapes.size() == 0)
+            {
+                pos.undo_move(check);
+                return {ProofLineStatus::Complete, {check}};
+            }
+            std::vector<Move> longest;
+            bool all_mated = true;
+            for (Move escape : escapes)
+            {
+                const auto next_status = take_short_node();
+                if (next_status != ProofLineStatus::Complete)
+                {
+                    pos.undo_move(check);
+                    return {next_status, {}};
+                }
+                pos.do_move(escape);
+                std::vector<Move> replies;
+                const auto [one_status, one_move] = mate_in_one(pos, &replies);
+                ProofLine reply;
+                if (one_status != ProofLineStatus::Complete)
+                    reply.status = one_status;
+                else if (one_move.is_ok())
+                    reply = {ProofLineStatus::Complete, {one_move}};
+                else
+                    reply = mate_in_three(pos, 2, replies);
+                pos.undo_move(escape);
+                if (reply.status == ProofLineStatus::NodeLimit || reply.status == ProofLineStatus::Stopped
+                    || reply.status == ProofLineStatus::PlyLimit)
+                {
+                    pos.undo_move(check);
+                    return {reply.status, {}};
+                }
+                if (reply.status != ProofLineStatus::Complete)
+                {
+                    all_mated = false;
+                    break;
+                }
+                reply.moves.insert(reply.moves.begin(), escape);
+                if (reply.moves.size() > longest.size()) longest = std::move(reply.moves);
+            }
+            pos.undo_move(check);
+            if (all_mated)
+            {
+                longest.insert(longest.begin(), check);
+                return {ProofLineStatus::Complete, std::move(longest)};
+            }
+        }
+        return {ProofLineStatus::MissingProof, {}};
     }
 
     // 全合法王手と全合法応手を確認する。打歩詰めは合法王手に含まない。

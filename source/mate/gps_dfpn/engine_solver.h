@@ -79,7 +79,12 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.short_search.osl_dag_tracing = mode_ == ExperimentalEngineMode::Dag;
         }
         if (mode_ == ExperimentalEngineMode::DagOracleTree)
+        {
             config.proof_tree_node_limit = 100000;
+            config.short_search.three_ply_root = true;
+            config.short_search.shorten_proof_tree = true;
+            config.short_search.proof_tree_five_ply_root = true;
+        }
         if (mode_ == ExperimentalEngineMode::DagOracleCycle)
             // 両玉がある合法な根を前提とする。構造チェックは必要条件の一部に限る。
             config.cycle_fallback = {20000, 20000, true, 256, table_bytes_, true, true};

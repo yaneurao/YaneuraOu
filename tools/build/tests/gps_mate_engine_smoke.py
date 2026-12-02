@@ -62,6 +62,12 @@ def main(engine_path, solver="GPSExperimental"):
         result = search(longer)
         if len(result.split()) != 4 or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"expected a three-ply mate line, got {result!r}")
+        if solver == "GPSDagOracleTreeExperimental":
+            # 受方の合駒を考慮すると最善手順は5手。
+            five = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
+            five_line = search(five)
+            if len(five_line.split()) != 6 or five_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+                raise RuntimeError(f"expected the five-ply defense, got {five_line!r}")
         send("setoption name NodesLimit value 1")
         send("position sfen " + mate)
         send("go mate 5000")

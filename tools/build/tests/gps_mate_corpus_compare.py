@@ -24,7 +24,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
         raise RuntimeError("reference returned an invalid number of records")
     oracle_counts = None
-    if mode in ("partialboth", "partialdagoracle", "partialdagoracletree", "partialdagoraclecheckednodes"):
+    if mode in ("partialboth", "partialdagoracle", "partialdagoracletree", "partialdagoracletreefive", "partialdagoraclecheckednodes"):
         diagnostics = [line for line in reference.stderr.splitlines() if line.startswith("line=")]
         pattern = re.compile(r"blocking-attempts=(\d+) blocking-proven=(\d+) "
                              r"grandparent-attempts=(\d+) grandparent-proven=(\d+)")
@@ -58,6 +58,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
                   "partial3": "GPSStaged3Experimental", "partialdag": "GPSDagExperimental",
                   "partialboth": "GPSOracleExperimental", "partialdagoracle": "GPSDagOracleExperimental",
                   "partialdagoracletree": "GPSDagOracleTreeExperimental",
+                  "partialdagoracletreefive": "GPSDagOracleTreeExperimental",
                   "partialdagoraclecheckednodes": "GPSDagOracleCycleExperimental"}[mode]
         for option in (f"USI_Hash value {hash_mb}", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
@@ -99,7 +100,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
 if __name__ == "__main__":
     choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag",
                "--oracle": "partialboth", "--dag-oracle": "partialdagoracle",
-               "--dag-oracle-tree": "partialdagoracletree", "--dag-oracle-cycle": "partialdagoraclecheckednodes"}
+               "--dag-oracle-tree": "partialdagoracletreefive", "--dag-oracle-cycle": "partialdagoraclecheckednodes"}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine")
     parser.add_argument("reference")
