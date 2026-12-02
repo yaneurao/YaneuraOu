@@ -52,6 +52,7 @@
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
+#include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -3604,6 +3605,57 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !same_exact_history_context(trace, differentHand)
                         && !same_exact_history_context(trace, differentOrder)
                         && !same_exact_history_context(emptyContext, emptyContext));
+            using HOutcome = HistoryProofOutcome;
+            const HistoryProofNumbers hMate{HOutcome::Mate, 0, 0}, hRefuted{HOutcome::Refuted, 0, 0};
+            const HistoryProofNumbers hUnknownA{HOutcome::Unknown, 2, 7}, hUnknownB{HOutcome::Unknown, 5, 3};
+            const auto orNumbers = aggregate_history_proof_numbers(true, {hUnknownA, hUnknownB, hRefuted});
+            const auto andNumbers = aggregate_history_proof_numbers(false, {hUnknownA, hUnknownB, hMate});
+            const auto cycleBlack = history_fourfold_numbers(FourfoldCheck::BlackOnly, BLACK);
+            const auto cycleWhite = history_fourfold_numbers(FourfoldCheck::BlackOnly, WHITE);
+            const auto cycleBoth = history_fourfold_numbers(FourfoldCheck::Both, BLACK);
+            const auto unknownCycleOr = aggregate_history_proof_numbers(true, {cycleBoth, hRefuted});
+            const auto unknownCycleAnd = aggregate_history_proof_numbers(false, {cycleWhite, hMate});
+            const auto big = HistoryProofNumbers{HOutcome::Unknown, ProofDisproof::PROOF_LIMIT - 1,
+                                                 ProofDisproof::DISPROOF_LIMIT - 1};
+            const auto saturatedOr = aggregate_history_proof_numbers(true, {big, big});
+            const auto saturatedAnd = aggregate_history_proof_numbers(false, {big, big});
+            const HistoryProofNumbers badUnknown{HOutcome::Unknown, 0, 1};
+            tester.test("GPS history proof numbers preserve unknown cycles and OR AND bounds",
+                        orNumbers.outcome == HOutcome::Unknown && orNumbers.proof == 2 && orNumbers.disproof == 10
+                        && andNumbers.outcome == HOutcome::Unknown && andNumbers.proof == 7 && andNumbers.disproof == 3
+                        && cycleBlack.outcome == HOutcome::Refuted && cycleWhite.outcome == HOutcome::Unknown
+                        && cycleBoth.outcome == HOutcome::Unknown && unknownCycleOr.outcome == HOutcome::Unknown
+                        && unknownCycleAnd.outcome == HOutcome::Unknown
+                        && aggregate_history_proof_numbers(true, {cycleBoth, hMate}).outcome == HOutcome::Mate
+                        && aggregate_history_proof_numbers(false, {cycleBoth, hRefuted}).outcome == HOutcome::Refuted
+                        && aggregate_history_proof_numbers(true, {hRefuted, hRefuted}).outcome == HOutcome::Refuted
+                        && aggregate_history_proof_numbers(false, {hMate, hMate}).outcome == HOutcome::Mate
+                        && aggregate_history_proof_numbers(true, {}).outcome == HOutcome::Invalid
+                        && aggregate_history_proof_numbers(false, {badUnknown}).outcome == HOutcome::Invalid
+                        && saturatedOr.outcome == HOutcome::Unknown && saturatedOr.disproof == ProofDisproof::DISPROOF_LIMIT - 1
+                        && saturatedAnd.outcome == HOutcome::Unknown && saturatedAnd.proof == ProofDisproof::PROOF_LIMIT - 1);
+            bool onePlyMatches = true;
+            for (const auto& caseSfen : {"4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",
+                                         "4k4/9/9/9/9/9/9/9/4K4 b R 1"})
+            {
+                auto position = std::make_unique<Position>();
+                if (position->set(caseSfen).has_value()) { onePlyMatches = false; continue; }
+                const auto original = position->sfen();
+                std::vector<HistoryProofNumbers> children;
+                for (const auto move : generate_check_moves(*position).moves)
+                {
+                    position->do_move(move);
+                    children.push_back(MoveList<LEGAL_ALL>(*position).size() == 0 ? hMate : hRefuted);
+                    position->undo_move(move);
+                }
+                HistoryBoundedProof reference;
+                const auto line = reference.run(*position, 1, 100000, 0);
+                const auto aggregate = aggregate_history_proof_numbers(true, children);
+                onePlyMatches &= !children.empty() && position->sfen() == original
+                              && ((line.status == ProofLineStatus::Complete && aggregate.outcome == HOutcome::Mate)
+                                  || (line.status == ProofLineStatus::MissingProof && aggregate.outcome == HOutcome::Refuted));
+            }
+            tester.test("GPS history proof numbers match bounded one-ply positions", onePlyMatches);
             HistoryRecordTable historyRecords(1, trace.size());
             const HistoryRecordTable::Context recordContext{trace, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};
             Record record(trace.back().black, trace.back().white);

@@ -5,6 +5,7 @@
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
+#include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -360,10 +361,17 @@ int main(int argc, char** argv) {
             validCycle &= scopedStatus == status;
             if (std::string(token) == "7c6b")
             {
+                const auto boundedCycle = history_fourfold_numbers(scoped.last_fourfold_check(), BLACK);
+                const auto unknownAlternative = HistoryProofNumbers{};
                 validCycle &= status == HistoryStatus::Fourfold
                            && path.last_fourfold_check() == FourfoldCheck::BlackOnly
                            && fourfold_definitely_not_mate(path.last_fourfold_check(), BLACK)
                            && scoped.last_fourfold_check() == FourfoldCheck::BlackOnly
+                           && boundedCycle.outcome == HistoryProofOutcome::Refuted
+                           && aggregate_history_proof_numbers(true, {boundedCycle, unknownAlternative}).outcome
+                                == HistoryProofOutcome::Unknown
+                           && aggregate_history_proof_numbers(false, {boundedCycle, unknownAlternative}).outcome
+                                == HistoryProofOutcome::Refuted
                            && !scoped.store(*root, 1, move, NO_PIECE, rootRecord)
                            && !scoped.probe(*root, 1, move, NO_PIECE, lookedUp)
                            && !scoped.leave(*root);
