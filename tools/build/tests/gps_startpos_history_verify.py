@@ -80,6 +80,16 @@ def main():
             if verifier.verify(refined_fields[4].split()) != "exact":
                 raise SystemExit("refined history df-pn line was not independently verified")
             print(f"startpos history: df-pn refined optimal line independently verified: {refined_fields[4]}")
+            solver = subprocess.run([args.dfpn_binary, "historydfpn7solver", "1000000"], input=row,
+                                    check=True, text=True, capture_output=True, timeout=120)
+            solver_fields = solver.stdout.rstrip("\n").split("\t")
+            if (len(solver_fields) != 5 or solver_fields[2] != "1" or int(solver_fields[1]) > 1000000
+                    or "status=mate" not in solver.stderr or solver_fields[4] == "none"):
+                raise SystemExit("history df-pn solver did not prove an optimal line")
+            verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+            if verifier.verify(solver_fields[4].split()) != "exact":
+                raise SystemExit("history df-pn solver line was not independently verified")
+            print(f"startpos history: df-pn solver optimal line independently verified: {solver_fields[4]}")
 
     cycle_rows = [line[len("GPS_HISTORY_CYCLE_INPUT "):] for line in result.stdout.splitlines()
                   if line.startswith("GPS_HISTORY_CYCLE_INPUT ")]

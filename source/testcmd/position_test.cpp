@@ -55,6 +55,7 @@
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
+#include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
@@ -3791,19 +3792,80 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const std::string sfen = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110";
                 auto position = std::make_unique<Position>();
                 const bool valid = !position->set(sfen).has_value();
+                HistoryDfpnSolver adapter;
+                adapter.set_history(false, sfen, {}, true);
+                Mate::Dfpn::MateConfig config;
+                config.max_depth = 5;
+                config.max_nodes = 1000000;
+                adapter.set_config(config);
+                const auto any = adapter.mate_dfpn(*position);
+                const auto anyPv = adapter.get_pv();
+                const auto anyNodes = adapter.get_nodes_searched();
+                config.max_nodes = anyNodes;
+                config.goal = Mate::Dfpn::MateGoal::PreferShort;
+                adapter.set_config(config);
+                const auto preferred = adapter.mate_dfpn(*position);
+                const auto preferredNodes = adapter.get_nodes_searched();
+                config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                adapter.set_config(config);
+                const auto limited = adapter.mate_dfpn(*position);
+                const bool limitedReason = adapter.incomplete_reason() != nullptr;
+                config.max_nodes = 1000000;
+                adapter.set_config(config);
+                const auto optimal = adapter.mate_dfpn(*position);
+                const auto optimalPv = adapter.get_pv();
+                const auto optimalNodes = adapter.get_nodes_searched();
+                adapter.set_tree_node_limit(1);
+                const auto treeLimited = adapter.mate_dfpn(*position);
+                const bool treeReason = adapter.incomplete_reason() != nullptr;
+                adapter.set_tree_node_limit(100000);
+                config.max_depth = 1;
+                adapter.set_config(config);
+                const auto shallow = adapter.mate_dfpn(*position);
+                config.max_depth = 5;
+                adapter.set_config(config);
+                adapter.dfpn_stop(true);
+                const auto stopped = adapter.mate_dfpn(*position);
+                const auto stoppedNodes = adapter.get_nodes_searched();
+                adapter.dfpn_stop(false);
+                adapter.set_history(false, sfen, {}, false);
+                const auto invalid = adapter.mate_dfpn(*position);
+                tester.test("GPS history dfpn solver honors goal limits and history",
+                            valid && any.is_ok() && !anyPv.empty() && anyPv.front() == any && anyNodes > 0
+                            && preferred.is_ok() && preferredNodes == anyNodes
+                            && limited == Move::none() && limitedReason && optimal.is_ok()
+                            && optimalPv.size() == 5 && optimalPv.front() == optimal && optimalNodes <= config.max_nodes
+                            && treeLimited == Move::none() && treeReason && shallow == Move::none()
+                            && stopped == Move::none() && stoppedNodes == 0
+                            && invalid == Move::none() && adapter.incomplete_reason() && adapter.get_nodes_searched() == 0
+                            && position->sfen() == sfen);
+            }
+            {
+                const std::string sfen = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110";
+                auto position = std::make_unique<Position>();
+                const bool valid = !position->set(sfen).has_value();
                 const std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*position)};
                 HistoryDfpnPrototype prototype;
                 const auto basic = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0);
+                const auto basicProgress = prototype.nodes_searched();
                 const auto boundary = prototype.run(*position, rootTrace, 5, basic.nodes, 100000, 0, nullptr, true);
+                const auto boundaryProgress = prototype.nodes_searched();
                 const auto refined = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0, nullptr, true);
+                const auto refinedProgress = prototype.nodes_searched();
+                std::atomic<bool> stopped{true};
+                const auto stoppedResult = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0, &stopped, true);
+                const auto stoppedProgress = prototype.nodes_searched();
                 HistoryBoundedProof reference;
                 const auto exact = reference.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true);
                 tester.test("GPS history dfpn refinement keeps proof and shares node limit",
                             valid && basic.status == HistoryDfpnStatus::Mate && !basic.optimal
                             && boundary.status == HistoryDfpnStatus::Mate && !boundary.optimal
                             && boundary.witness == basic.witness && boundary.nodes == basic.nodes
+                            && basicProgress == basic.nodes && boundaryProgress == boundary.nodes
                             && refined.status == HistoryDfpnStatus::Mate && refined.optimal
                             && refined.nodes > basic.nodes && refined.nodes <= 1000000
+                            && refinedProgress == refined.nodes && stoppedProgress == 0
+                            && stoppedResult.status == HistoryDfpnStatus::Stopped
                             && refined.witness == basic.witness && refined.optimal_line.size() == 5
                             && exact.status == ProofLineStatus::Complete && refined.optimal_line.size() == exact.moves.size()
                             && position->sfen() == sfen);

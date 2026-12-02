@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,7 @@ class HistoryDfpnPrototype {
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                           bool refine_optimal = false) {
         nodes_ = 0;
+        reset_progress();
         tree_nodes_ = 0;
         node_limit_ = node_limit;
         tree_limit_ = tree_limit;
@@ -70,7 +72,7 @@ class HistoryDfpnPrototype {
                 // 全幅側で最短性を確定できなければ、元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
-                                      true, nullptr, output.witness.front());
+                                      true, &refinement_progress_, output.witness.front());
                 nodes_ += proof.nodes_searched();
                 output.nodes = nodes_;
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty())
@@ -83,6 +85,18 @@ class HistoryDfpnPrototype {
         }
         if (rootNode.value.outcome == HistoryProofOutcome::Refuted) return result(HistoryDfpnStatus::RefutedWithinDepth);
         return result(HistoryDfpnStatus::Unknown);
+    }
+
+    // 探索中に別スレッドから参照できる。２段階の探索ノードを合算する。
+    std::uint64_t nodes_searched() const {
+        const auto search = search_progress_.load(std::memory_order_relaxed);
+        const auto refinement = refinement_progress_.load(std::memory_order_relaxed);
+        return search + std::min(refinement, std::numeric_limits<std::uint64_t>::max() - search);
+    }
+    // 次の探索を監視する前に呼ぶ。探索中には呼ばない。
+    void reset_progress() {
+        search_progress_.store(0, std::memory_order_relaxed);
+        refinement_progress_.store(0, std::memory_order_relaxed);
     }
 
    private:
@@ -173,6 +187,7 @@ class HistoryDfpnPrototype {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
         if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
         ++nodes_;
+        search_progress_.store(nodes_, std::memory_order_relaxed);
         const bool attacking = pos.side_to_move() == attacker_;
         if (!attacking && !pos.checkers()) return VisitStatus::Unsupported;
         if (!node.initialized)
@@ -240,6 +255,7 @@ class HistoryDfpnPrototype {
 
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, node_limit_ = 0;
+    std::atomic<std::uint64_t> search_progress_{0}, refinement_progress_{0};
     std::size_t tree_nodes_ = 0, tree_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
 };
