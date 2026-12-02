@@ -18,12 +18,13 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
+enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag };
+
 // 試験用。詰将棋エンジンのGPSExperimentalから選択できる。
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
 class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    explicit ExperimentalEngineSolver(bool staged_defense = false, bool defense_three_ply = false) :
-        staged_defense_(staged_defense || defense_three_ply), defense_three_ply_(defense_three_ply) {}
+    explicit ExperimentalEngineSolver(ExperimentalEngineMode mode = ExperimentalEngineMode::Standard) : mode_(mode) {}
     // 表用のバイト数を設定し、実際の領域は各探索で確保する。
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;
@@ -63,10 +64,11 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         pos->copy_from(root);
         EngineSearchConfig config;
         config.nodes_limit = nodes_limit;
-        if (defense_three_ply_)
+        if (mode_ == ExperimentalEngineMode::StagedThree)
             config.short_search = staged_three_ply_config();
         else
-            config.short_search.osl_partial_defense = staged_defense_;
+            config.short_search.osl_partial_defense = mode_ != ExperimentalEngineMode::Standard;
+        config.short_search.osl_dag_tracing = mode_ == ExperimentalEngineMode::Dag;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
@@ -115,8 +117,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     TableMemoryProgress memory_progress_;
     PvProgress pv_progress_;
     std::size_t table_bytes_ = 0;
-    bool staged_defense_ = false;
-    bool defense_three_ply_ = false;
+    ExperimentalEngineMode mode_;
     int max_game_ply_ = 0;
     std::vector<Move> pv_;
 };

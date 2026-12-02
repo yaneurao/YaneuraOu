@@ -324,6 +324,7 @@ namespace Mate::Dfpn
         GpsExperimental,  // GPS将棋df-pnの試験用移植。
         GpsStagedExperimental, // 段階的な応手展開を使う試験用移植。
         GpsStaged3Experimental, // 段階的な応手展開と応手後の3手探索。
+        GpsDagExperimental, // 段階的な応手展開と合流元追跡。
 #endif // defined(YANEURAOU_MATE_ENGINE)
 
 		// ガーベジあり

@@ -2483,7 +2483,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialTreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
 #if defined(USE_MATE_DFPN)
-        ExperimentalEngineSolver stagedInterface(true);
+        ExperimentalEngineSolver stagedInterface(ExperimentalEngineMode::Staged);
         stagedInterface.alloc(8);
         stagedInterface.set_max_game_ply(pos.game_ply() + 49);
         const auto stagedMove = stagedInterface.mate_dfpn(pos, 5000);
@@ -2535,6 +2535,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dagRepeated.status == dagSearch.status && dagRepeated.nodes == dagSearch.nodes
                     && dagRepeated.dag_trace_found == dagSearch.dag_trace_found
                     && pos.key() == dagSearchKey && pos.sfen() == dagSearchSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver dagInterface(ExperimentalEngineMode::Dag);
+        dagInterface.alloc(8);
+        dagInterface.set_max_game_ply(pos.game_ply() + 49);
+        const auto dagMove = dagInterface.mate_dfpn(pos, 5000);
+        tester.test("GPS DAG engine adapter uses the tested configuration",
+                    dagMove.is_ok() && !dagSearch.line.moves.empty() && dagMove == dagSearch.line.moves.front()
+                    && dagInterface.get_pv() == dagSearch.line.moves && dagInterface.get_nodes_searched() == dagSearch.nodes
+                    && pos.key() == dagSearchKey && pos.sfen() == dagSearchSfen);
+#endif // defined(USE_MATE_DFPN)
         pos_init("9/9/1k1b1g3/gl7/2b6/n1K6/2G6/1S7/r8 w p 1");
         const auto finalDagSfen = pos.sfen();
         const auto finalDagKey = pos.key();
@@ -2611,7 +2621,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialThreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialThreeKey && pos.sfen() == partialThreeSfen);
 #if defined(USE_MATE_DFPN)
-        ExperimentalEngineSolver stagedThreeInterface(true, true);
+        ExperimentalEngineSolver stagedThreeInterface(ExperimentalEngineMode::StagedThree);
         stagedThreeInterface.alloc(8);
         stagedThreeInterface.set_max_game_ply(pos.game_ply() + 49);
         const auto stagedThreeMove = stagedThreeInterface.mate_dfpn(pos, 5000);

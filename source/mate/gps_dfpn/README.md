@@ -450,7 +450,11 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 段階的な応手展開を試す場合は、`setoption name SolverType value GPSStagedExperimental` と指定し、`isready` で反映します。こちらは駒番号を使った王手・応手の順序と部分展開を有効にします。`GPSExperimental` と既定のSolverの設定は変わりません。どちらも移植途中の単一スレッド探索です。
 
+段階的な応手展開と試験用の合流元追跡を組み合わせる場合は、`setoption name SolverType value GPSDagExperimental` を指定し、`isready` で反映します。これは比較用バイナリの `partialdag` と同じ設定です。既存942局面・各5000ノード・深さ50では、USI経由と直接呼び出しの結果・ノード数が全局面で一致しました。既定のSolverや他の試験設定は変更していません。
+
 これに受方応手後の3手探索を併用する場合は、`GPSStaged3Experimental` を指定します。短手数探索の上限は応手ごとに64ノード、受方局面ごとに合計256ノードで、比較用バイナリの `partial3` と同じ設定です。固定ノード数の比較では未確定が増えた局面もあるため、実時間の優劣は未確認です。既定のSolverは変更していません。既存942局面・各5000ノード・深さ50では、USI経由の結果とノード数が `partial3` の直接呼び出しと全局面で一致しました。
+
+既存の詰将棋エンジン用13局面で合流追跡を試すと、10万ノード上限では通常の段階展開と同じ3局面が詰み、残る10局面は未確定でした。1スレッドで通常の段階展開をA、合流追跡ありをBとしてA→B→B→Aと2往復した合計実時間は、Aが3.021〜3.095秒、Bが3.104〜3.248秒でした。探索ノード数が一致しない局面を含む、少数局面での比較です。上限を100万ノードとし、表8 MiBのまま再探索すると、実戦由来の1局面が合流追跡ありでは約17.9万ノードで詰み、追跡なしでは表容量上限で未確定でした。その局面はcshogi側でも詰みを確認し、表示手順上の王手への応手12手も独立に確認しました。応手後は新しい根として扱います。
 
 リポジトリの `source/testcmd/mate_test_cmd.cpp` にある詰将棋エンジン用13局面でも比較しました。GPS側は総数10万ノード・深さ50・表8 MiB、cshogiのOSL版は各反復5000ノード・深さ50・ハッシュ16 MiBです。通常の段階展開は3局面を詰みとし、cshogiと一致しました。残る10局面は双方とも未確定でした。GPSの表示手順上の王手への応手14手はcshogiでも詰みを確認しましたが、応手後は新しい根として扱います。3手探索併用では2局面が詰み、残る11局面は未確定でした。3手探索併用で未確定だった残る詰み局面は、上限を100万ノードにすると約34万ノードで詰みました。上限の数え方が違い、13局面だけの比較でもあるため、実時間や広い局面集での優劣は判断できません。
 
@@ -461,6 +465,8 @@ python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged3
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged3
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag
 ```
 
 USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
