@@ -442,6 +442,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphProgress.indexed.load(std::memory_order_relaxed) == earlyGraph.states
                     && graphProgress.witness.load(std::memory_order_relaxed) == graphWitness.size()
                     && graphPos->sfen() == earlySfen && witnessPresent);
+        std::vector<std::string> limitedWitness, limitedSharedWitness;
+        const auto cappedGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 0,
+                                                      &limitedWitness, nullptr, earlyGraph.expanded);
+        const auto cappedShared = analyze_bounded_cycle_graph(*graphPos, earlySharedArena, 5000, 5000,
+                                                              nullptr, nullptr, 0, &limitedSharedWitness,
+                                                              earlyGraph.expanded);
+        tester.test("GPS cycle graph proves no mate at expansion limit",
+                    earlyGraph.expanded > 0 && cappedGraph.status == CycleGraphStatus::NoMate
+                    && cappedShared.status == cappedGraph.status && cappedShared.limit_reached
+                    && cappedGraph.expanded == earlyGraph.expanded && cappedShared.expanded == cappedGraph.expanded
+                    && cappedGraph.states > cappedGraph.expanded && cappedShared.states == cappedGraph.states
+                    && !cappedGraph.early_proven && !cappedShared.early_proven
+                    && !limitedWitness.empty() && limitedWitness == limitedSharedWitness
+                    && graphPos->sfen() == earlySfen);
         BoundedArena graphWorkArena(1024 * 1024), smallWorkArena(256);
         const auto boundedReal = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256, nullptr, &graphWorkArena);
         const auto limitedReal = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256, nullptr, &smallWorkArena);
