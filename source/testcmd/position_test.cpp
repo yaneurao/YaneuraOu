@@ -32,6 +32,7 @@
 #include "../mate/gps_dfpn/predecessor.h"
 #include "../mate/gps_dfpn/dag_source.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
+#include "../mate/gps_dfpn/bounded_cycle_solver.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -132,6 +133,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         // 2攻方局面・2受方局面の全ての遷移集合と、各局面が未展開の組合せ。
         // 逆辺を使わない単純な不動点計算と比較し、途中不詰の単調性も確かめる。
         bool graphExhaustive = true;
+        std::atomic<std::size_t> graphArenaUsage{0};
+        BoundedArena graphArena(4096, &graphArenaUsage), tinyGraphArena(0);
         for (unsigned edges = 0; edges < (1u << 12) && graphExhaustive; ++edges)
         {
             std::vector<CycleGraphNode> complete(4);
@@ -173,11 +176,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 } while (changed);
                 const auto status = solve_cycle_graph(partial);
-                graphExhaustive = status == (winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate)
+                const auto bounded = solve_cycle_graph_bounded(partial, graphArena);
+                graphExhaustive = !bounded.memory_limit && bounded.status == status
+                               && graphArenaUsage.load(std::memory_order_relaxed) == 0
+                               && status == (winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate)
                                && (status != CycleGraphStatus::NoMate || completeStatus == CycleGraphStatus::NoMate);
             }
         }
         tester.test("GPS cycle graph agrees with exhaustive partial-graph fixed points", graphExhaustive);
+        const auto boundedTiny = solve_cycle_graph_bounded(cycle, tinyGraphArena);
+        const auto boundedStop = solve_cycle_graph_bounded(cycle, graphArena, &stopped);
+        const auto boundedInvalid = solve_cycle_graph_bounded(invalid, graphArena);
+        tester.test("GPS bounded cycle solver handles capacity, stop and invalid graph",
+                    boundedTiny.memory_limit && boundedTiny.status == CycleGraphStatus::Unknown
+                    && boundedStop.status == CycleGraphStatus::Stopped && !boundedStop.memory_limit
+                    && boundedInvalid.status == CycleGraphStatus::Invalid && !boundedInvalid.memory_limit
+                    && graphArenaUsage.load(std::memory_order_relaxed) == 0);
+        std::vector<CycleGraphNode> largeGraph(128);
+        for (std::size_t i = 0; i < largeGraph.size(); ++i)
+        {
+            auto& node = largeGraph[i];
+            node.attacking = i < 64;
+            node.expanded = true;
+            for (std::size_t j = 0; j < 7; ++j)
+                node.children.push_back((i * 17 + j * 31) % 64 + (node.attacking ? 64 : 0));
+            if (i % 5 == 0) node.children.push_back(U);
+        }
+        BoundedArena largeGraphArena(32768), smallGraphArena(256);
+        const auto largeBounded = solve_cycle_graph_bounded(largeGraph, largeGraphArena);
+        const auto insufficientGraph = solve_cycle_graph_bounded(largeGraph, smallGraphArena);
+        tester.test("GPS bounded cycle solver agrees on larger graph and rejects small arena",
+                    !largeBounded.memory_limit && largeBounded.status == solve_cycle_graph(largeGraph)
+                    && insufficientGraph.memory_limit && insufficientGraph.status == CycleGraphStatus::Unknown);
         auto graphPos = std::make_unique<Position>();
         const bool graphSet = !graphPos->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
         const auto original = graphPos->sfen();
