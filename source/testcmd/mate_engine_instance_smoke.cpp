@@ -284,6 +284,24 @@ int main(int argc, char** argv) {
         std::cout << "GPS_HISTORY_CYCLE_INPUT " << prefix66.substr(std::string("startpos moves ").size())
                   << cycle << cycle << '\n';
         std::cout << "GPS_HISTORY_CYCLE_COUNT " << cycleProof.repetitions_adjudicated << '\n';
+        // 実対局の107手目から、連続王手を2往復と3手進める。
+        // 次の攻方の王手が履歴付きの場合だけ4回目の局面になる。
+        const std::string prefix107 = floodgatePrefix + " 6f8d 7b7c 9a7c 8a7c G*7i 6i7i+ 7h7i B*6h "
+            "8d7c P*6b R*3a 5a4b N*5d 5c5d 8h9h 6h7i+ S*3c 4b3a P*3b 3a4a L*4b 5b4b 3b3a+ 4a3a 3c4b";
+        const std::string checkCycle = " 3a2b 4b3c 2b3a 3c4b";
+        const std::string history118 = prefix107 + checkCycle + checkCycle + " 3a2b 4b3c 2b3a";
+        if (positionCommand(firstEngine, history118)) return 1;
+        const auto historyMate = first.run_startpos_history_proof(5, 1000000, 128);
+        if (historyMate.history != ReplayHistoryStatus::Complete
+            || historyMate.line.status != ProofLineStatus::Complete || historyMate.line.moves.size() != 1
+            || historyMate.repetitions_adjudicated == 0) {
+            std::cerr << "history-sensitive checking move was not adjudicated: history=" << int(historyMate.history)
+                      << " proof=" << int(historyMate.line.status) << " length=" << historyMate.line.moves.size()
+                      << " count=" << historyMate.repetitions_adjudicated << '\n';
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';
+        std::cout << "GPS_HISTORY_SENSITIVE_MATE" << USIEngine::move(historyMate.line.moves) << '\n';
     }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");

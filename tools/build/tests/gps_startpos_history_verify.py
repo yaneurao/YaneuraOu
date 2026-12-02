@@ -73,6 +73,39 @@ def main():
     print(f"startpos history: 74 plies, checking repetition independently classified; "
           f"search adjudications: {count_rows[0]}")
 
+    sensitive_input = "GPS_HISTORY_SENSITIVE_INPUT "
+    sensitive_mate = "GPS_HISTORY_SENSITIVE_MATE "
+    sensitive_histories = [line[len(sensitive_input):] for line in result.stdout.splitlines()
+                           if line.startswith(sensitive_input)]
+    sensitive_lines = [line[len(sensitive_mate):] for line in result.stdout.splitlines()
+                       if line.startswith(sensitive_mate)]
+    if len(sensitive_histories) != 1 or len(sensitive_lines) != 1:
+        raise SystemExit("missing history-sensitive checking move fixture")
+    history = sensitive_histories[0].split()
+    verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+    if (len(history) != 118 or len(sensitive_lines[0].split()) != 1
+            or verifier.verify(sensitive_lines[0].split()) != "exact"):
+        raise SystemExit("history-sensitive mate is not exact")
+    # verify() advances the position; reconstruct the root for the comparison.
+    verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+    fresh = HistoryVerifier(verifier.board.sfen(), [], 1000000)
+    for item in (verifier, fresh):
+        move = item.board.move_from_usi("3c4b")
+        if not item.board.is_legal(move):
+            raise SystemExit("history-sensitive move is illegal")
+        item.push(move)
+        if not item.board.is_check():
+            raise SystemExit("history-sensitive move does not check")
+    if verifier.fourfold() != "not-mate" or fresh.fourfold() is not None:
+        raise SystemExit("same checking move did not depend on history")
+    occurrences = [i for i, state in enumerate(verifier.states) if state[0] == verifier.states[-1][0]]
+    interval = verifier.states[occurrences[-4] + 1:]
+    if (not all(checked for _, turn, checked in interval if turn == cshogi.WHITE)
+            or all(checked for _, turn, checked in interval if turn == cshogi.BLACK)):
+        raise SystemExit("history-sensitive repetition is not black-only continuous check")
+    print(f"startpos history: 118 plies, checking move is a repetition only with history; "
+          f"exact 1-ply proof: {sensitive_lines[0]}")
+
 
 if __name__ == "__main__":
     main()

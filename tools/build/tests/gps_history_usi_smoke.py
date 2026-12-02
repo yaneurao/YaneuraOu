@@ -24,6 +24,11 @@ def main(engine_path, fixture_path):
                        if line.startswith(cycle_prefix)]
     if len(cycle_histories) != 1:
         raise RuntimeError("missing or duplicate repetition history fixture")
+    sensitive_prefix = "GPS_HISTORY_SENSITIVE_INPUT "
+    sensitive_histories = [line[len(sensitive_prefix):] for line in fixture.stdout.splitlines()
+                           if line.startswith(sensitive_prefix)]
+    if len(sensitive_histories) != 1:
+        raise RuntimeError("missing or duplicate history-sensitive fixture")
     process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(45, process.kill)
@@ -93,6 +98,11 @@ def main(engine_path, fixture_path):
             raise RuntimeError("cycle fixture did not independently resolve as no mate in five plies")
         if search("startpos moves " + " ".join(cycle_history))[-1] != "checkmate none":
             raise RuntimeError("bounded checking repetition search was not unknown")
+        sensitive_history = sensitive_histories[0].split()
+        sensitive_result = search("startpos moves " + " ".join(sensitive_history))[-1].split()[1:]
+        if (len(sensitive_result) != 1
+                or HistoryVerifier(cshogi.STARTING_SFEN, sensitive_history, 1000000).verify(sensitive_result) != "exact"):
+            raise RuntimeError("history-sensitive USI proof was not exact")
         long_history = ["2g2f", "8c8d"] + ["2h2g", "8b8c", "2g2h", "8c8b"] * 32
         if search("startpos moves " + " ".join(long_history))[-1] != "checkmate none":
             raise RuntimeError("history exceeding the supported limit was accepted")
