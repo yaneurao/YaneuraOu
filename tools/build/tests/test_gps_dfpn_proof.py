@@ -22,6 +22,7 @@ class GpsDfpnProofTest(unittest.TestCase):
                 "-Wl,--gc-sections", "-DUSE_MAKEFILE", "-DYANEURAOU_MATE_ENGINE",
                 "-I", str(ROOT / "source"),
                 str(ROOT / "tools/build/tests" / name),
+                str(ROOT / "source/memory.cpp"),
                 "-o", str(executable),
             ], check=True, timeout=30)
             subprocess.run([str(executable)], check=True, timeout=30)

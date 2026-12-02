@@ -11,6 +11,8 @@
 #include <limits>
 #include <new>
 
+#include "../../memory.h"
+
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 単一スレッド用。確保した領域と管理情報は指定バイト数に収まる。
@@ -35,24 +37,14 @@ class BoundedArena {
         bytes -= bytes % Alignment;
         if (bytes < sizeof(Block) + Alignment)
             return;
-        storage_ = std::malloc(bytes);
+        storage_ = std_aligned_alloc(Alignment, bytes);
         if (!storage_)
             return;
-        const auto address = reinterpret_cast<std::uintptr_t>(storage_);
-        const auto padding = (Alignment - address % Alignment) % Alignment;
-        const auto usable = (bytes - padding) / Alignment * Alignment;
-        if (usable < sizeof(Block) + Alignment)
-        {
-            std::free(storage_);
-            storage_ = nullptr;
-            return;
-        }
-        capacity_ = usable;
-        auto* aligned = static_cast<unsigned char*>(storage_) + padding;
-        free_head_ = ::new (aligned) Block{usable - sizeof(Block), nullptr, nullptr, nullptr, nullptr, true};
+        capacity_ = bytes;
+        free_head_ = ::new (storage_) Block{bytes - sizeof(Block), nullptr, nullptr, nullptr, nullptr, true};
     }
     ~BoundedArena() {
-        std::free(storage_);
+        std_aligned_free(storage_);
         used_ = 0;
         publish_usage();
     }

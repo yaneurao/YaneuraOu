@@ -32,7 +32,13 @@ int main() {
     assert(empty.capacity() == 0 && !empty.allocate(1));
     assert(tiny.capacity() == 0 && !tiny.allocate(1));
     BoundedArena arena(32768);
-    assert(arena.capacity() <= 32768 && arena.capacity() > 0);
+    assert(arena.capacity() == 32768);
+    for (std::size_t bytes = 4096; bytes < 4130; ++bytes)
+    {
+        BoundedArena exact(bytes);
+        constexpr std::size_t alignment = alignof(std::max_align_t) > 32 ? alignof(std::max_align_t) : 32;
+        assert(exact.capacity() == bytes - bytes % alignment);
+    }
     assert(!arena.allocate(0) && !arena.allocate(std::numeric_limits<std::size_t>::max()));
     void* first = arena.allocate(100);
     void* second = arena.allocate(200);
