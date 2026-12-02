@@ -10,7 +10,7 @@ PATTERN = (r' cert-probes=(\d+) cert-hits=(\d+) cert-different-history=(\d+) cer
            r' cert-rejected=(\d+) cert-limited=(\d+)'
            r' cert-stored=(\d+) cert-store-failed=(\d+) cert-probe-nodes=(\d+) cert-store-nodes=(\d+)'
            r' cert-hit-1=(\d+) cert-hit-3=(\d+) cert-hit-5=(\d+) cert-hit-long=(\d+) cert-partial-guard=(\d+)'
-           r' cert-three-tree-limit=(\d+) cert-three-arena-limit=(\d+) cert-five-tree-limit=(\d+) cert-five-arena-limit=(\d+)')
+           r' cert-three-tree-limit=(\d+) cert-three-arena-limit=(\d+) cert-five-tree-limit=(\d+) cert-five-arena-limit=(\d+) cert-five-guard=(\d+)')
 
 
 def compare(instrumented, reference, rows, nodes):
@@ -24,11 +24,11 @@ def compare(instrumented, reference, rows, nodes):
     if (plain.stdout != study.stdout or plain.stderr != re.sub(PATTERN, '', study.stderr)
             or len(stats) != len(rows)):
         raise RuntimeError('study changed search results, node counts or status')
-    for probes, hits, different, applied, applied_three, applied_five, confirmed, contradicted, rejected, limited, stored, failed, probe_nodes, store_nodes, hit1, hit3, hit5, hitlong, guard, tree_limit, arena_limit, five_tree, five_arena in stats:
-        if (different > hits or applied_three + applied_five > applied or applied + confirmed + contradicted > hits or contradicted
+    for probes, hits, different, applied, applied_three, applied_five, confirmed, contradicted, rejected, limited, stored, failed, probe_nodes, store_nodes, hit1, hit3, hit5, hitlong, guard, tree_limit, arena_limit, five_tree, five_arena, five_guard in stats:
+        if (five_guard > guard or different > hits or applied_three + applied_five > applied or applied + confirmed + contradicted > hits or contradicted
                 or hits + rejected + limited > probes or stored > 1024 or hit1 + hit3 + hit5 + hitlong != hits):
             raise RuntimeError('invalid study statistics')
-    return tuple(sum(row[i] for row in stats) for i in range(23))
+    return tuple(sum(row[i] for row in stats) for i in range(24))
 
 
 def main():
@@ -47,7 +47,7 @@ def main():
               f'pending={x[1] - x[3] - x[6] - x[7]} rejected={x[8]} limited={x[9]} '
               f'stored={x[10]} store-failed={x[11]} probe-nodes={x[12]} store-nodes={x[13]} '
               f'bound-1={x[14]} bound-3={x[15]} bound-5={x[16]} bound-long={x[17]} partial-guard={x[18]} '
-              f'three-tree-limit={x[19]} three-arena-limit={x[20]} five-tree-limit={x[21]} five-arena-limit={x[22]}', flush=True)
+              f'three-tree-limit={x[19]} three-arena-limit={x[20]} five-tree-limit={x[21]} five-arena-limit={x[22]} five-guard={x[23]}', flush=True)
     for depth in (7, 9, 11):
         positions = (args.corpus / f'mate{depth}.sfen').read_text().splitlines()[:args.count]
         if len(positions) != args.count:

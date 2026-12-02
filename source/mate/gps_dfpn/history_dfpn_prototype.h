@@ -68,7 +68,7 @@ class HistoryDfpnPrototype {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
-        std::size_t partial_optimal_rejections = 0;
+        std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
         std::size_t three_tree_limit = 0, three_arena_limit = 0;
         std::size_t five_tree_limit = 0, five_arena_limit = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
@@ -211,6 +211,9 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         // 証明手以外は保存していないため、3手以上の最短性は未確定。
         bool partial_attack = false;
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+        bool partial_five = false;
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         // 0は未証明。それ以外は証明木で得た手数上限+1。
         std::uint8_t bound_plus_one = 0;
@@ -475,6 +478,7 @@ class HistoryDfpnPrototype {
             destination.value = {HistoryProofOutcome::Mate, 0, 0};
             destination.initialized = true;
             destination.partial_attack = attacking;
+            destination.partial_five = attacking;
             destination.child_count = source.children.size();
             if (source.children.empty()) return;
             destination.children = pool + cursor;
@@ -654,6 +658,9 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         if (attacking && node.partial_attack) {
             ++certificate_study_.partial_optimal_rejections;
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+            if (node.partial_five) ++certificate_study_.five_optimal_rejections;
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
             return false;
         }
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)

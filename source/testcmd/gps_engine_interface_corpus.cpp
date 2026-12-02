@@ -718,7 +718,8 @@ int main(int argc, char* argv[]) {
                           << " cert-three-tree-limit=" << certStudy.three_tree_limit
                           << " cert-three-arena-limit=" << certStudy.three_arena_limit
                           << " cert-five-tree-limit=" << certStudy.five_tree_limit
-                          << " cert-five-arena-limit=" << certStudy.five_arena_limit;
+                          << " cert-five-arena-limit=" << certStudy.five_arena_limit
+                          << " cert-five-guard=" << certStudy.five_optimal_rejections;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'
