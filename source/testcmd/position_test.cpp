@@ -3743,7 +3743,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto line = reference.run(*position, c.plies, 1000000, 0, nullptr, &rootTrace, true);
                 HistoryDfpnPrototype prototype;
                 const auto found = prototype.run(*position, rootTrace, c.plies, 1000000, 1000000, 0);
+                bool witnessValid = found.witness.empty();
+                if (found.status == HistoryDfpnStatus::Mate)
+                {
+                    witnessValid = !found.witness.empty() && found.witness.size() % 2 == 1
+                                && found.witness.size() <= static_cast<std::size_t>(c.plies)
+                                && found.witness.size() >= line.moves.size();
+                    std::size_t applied = 0;
+                    for (const auto move : found.witness)
+                    {
+                        if (!position->pseudo_legal(move, true) || !position->legal(move)
+                            || (applied % 2 == 0 && !position->gives_check(move)))
+                        {
+                            witnessValid = false;
+                            break;
+                        }
+                        position->do_move(move);
+                        ++applied;
+                    }
+                    if (applied != found.witness.size() || !position->checkers() || MoveList<LEGAL_ALL>(*position).size() != 0)
+                        witnessValid = false;
+                    while (applied) position->undo_move(found.witness[--applied]);
+                }
                 prototypeMatches &= position->sfen() == original && position->key() == originalKey
+                                 && witnessValid
+                                 && (!found.optimal || (!found.optimal_line.empty()
+                                     && found.optimal_line.size() == line.moves.size()))
+                                 && (c.plies != 1 || found.status != HistoryDfpnStatus::Mate || found.optimal)
+                                 && (found.optimal || found.optimal_line.empty())
                                  && ((line.status == ProofLineStatus::Complete && found.status == HistoryDfpnStatus::Mate)
                                      || (line.status == ProofLineStatus::MissingProof
                                          && found.status == HistoryDfpnStatus::RefutedWithinDepth));
@@ -3778,6 +3805,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && stoppedResult.status == HistoryDfpnStatus::Stopped && stoppedResult.nodes == 0
                             && tooDeep.status == HistoryDfpnStatus::Unsupported
                             && resumed.status == HistoryDfpnStatus::Mate && resumed.nodes <= 1000
+                            && resumed.witness.size() == 1 && noNodes.witness.empty() && noTree.witness.empty()
+                            && stoppedResult.witness.empty()
                             && position->sfen() == "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
             }
             HistoryRecordTable historyRecords(1, trace.size());

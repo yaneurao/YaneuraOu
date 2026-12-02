@@ -9,7 +9,26 @@ import subprocess
 
 import cshogi
 
-from gps_verify_history_mate import HistoryVerifier, UNKNOWN
+try:
+    from .gps_verify_history_mate import HistoryVerifier, UNKNOWN
+    from .gps_shortest_five_verify import legal_move
+except ImportError:
+    from gps_verify_history_mate import HistoryVerifier, UNKNOWN
+    from gps_shortest_five_verify import legal_move
+
+
+def check_witness(position, moves, max_plies):
+    if not moves or len(moves) % 2 == 0 or len(moves) > max_plies:
+        return False
+    board = cshogi.Board(position)
+    for index, token in enumerate(moves):
+        move = legal_move(board, token)
+        if move is None:
+            return False
+        board.push(move)
+        if index % 2 == 0 and not board.is_check():
+            return False
+    return board.is_check() and not list(board.legal_moves)
 
 
 def run(binary, mode, positions, nodes):
@@ -23,10 +42,11 @@ def run(binary, mode, positions, nodes):
     for index, (row, log) in enumerate(zip(rows, logs)):
         fields = row.split("\t")
         status = re.match(r"line=(\d+).*?status=([\w-]+)", log)
-        if (len(fields) != 4 or fields[0] != str(index) or fields[2] != "1" or not status
+        expected_fields = 5 if mode.startswith("historydfpn") else 4
+        if (len(fields) != expected_fields or fields[0] != str(index) or fields[2] != "1" or not status
                 or int(status[1]) != index + 1 or int(fields[1]) > nodes):
             raise ValueError(f"invalid {mode} result: {row!r} {log!r}")
-        parsed.append((status[2], fields[3].split()))
+        parsed.append((status[2], fields[3].split(), fields[4].split() if expected_fields == 5 else []))
     return parsed
 
 
@@ -48,16 +68,31 @@ def main():
             raise ValueError("not enough positions")
         reference = run(args.binary, f"historybounded{plies}full", positions, args.nodes)
         prototype = run(args.binary, f"historydfpn{plies}", positions, args.nodes)
-        counts, verified = Counter(), 0
-        for index, (position, (ref_status, moves), (status, prototype_moves)) in enumerate(zip(positions, reference, prototype)):
-            if prototype_moves != ["none"]:
-                raise ValueError(f"prototype unexpectedly returned a PV at line {index + 1}")
+        counts, witness_checks, verified, longer, optimal_count = Counter(), Counter(), 0, 0, 0
+        for index, (position, (ref_status, moves, _), (status, prototype_moves, optimal)) in enumerate(zip(positions, reference, prototype)):
+            if status == "mate":
+                if not check_witness(position, prototype_moves, plies):
+                    raise ValueError(f"invalid prototype witness at line {index + 1}: {prototype_moves}")
+                check = HistoryVerifier(position, [], args.verify_nodes).verify(prototype_moves)
+                if check not in ("exact", "not-optimal"):
+                    raise ValueError(f"prototype witness verification was {check} at line {index + 1}")
+                witness_checks[check] += 1
+            elif prototype_moves != ["none"]:
+                raise ValueError(f"unresolved prototype returned a witness at line {index + 1}")
+            if optimal != ["none"]:
+                if status != "mate" or HistoryVerifier(position, [], args.verify_nodes).verify(optimal) != "exact":
+                    raise ValueError(f"incorrect certified optimal line at line {index + 1}: {optimal}")
+                optimal_count += 1
             if ref_status == "complete":
                 if HistoryVerifier(position, [], args.verify_nodes).verify(moves) != "exact":
                     raise ValueError(f"reference line {index + 1} is not independently verified")
                 verified += 1
                 if status == "refuted-within-depth":
                     raise ValueError(f"prototype refuted a verified mate at line {index + 1}")
+                if status == "mate":
+                    if len(prototype_moves) < len(moves):
+                        raise ValueError(f"witness shorter than verified shortest mate at line {index + 1}")
+                    longer += len(prototype_moves) > len(moves)
             elif ref_status == "missing-proof":
                 if status == "mate":
                     raise ValueError(f"prototype found a mate absent from full-width search at line {index + 1}")
@@ -66,7 +101,9 @@ def main():
             if status not in ("mate", "refuted-within-depth", "unknown", "node-limit", "tree-limit"):
                 raise ValueError(f"unexpected prototype status {status} at line {index + 1}")
             counts[status] += 1
-        print(f"mate{plies}: reference verified={verified}/{len(positions)} prototype={dict(sorted(counts.items()))}", flush=True)
+        print(f"mate{plies}: reference verified={verified}/{len(positions)} prototype={dict(sorted(counts.items()))} "
+              f"witness_verification={dict(sorted(witness_checks.items()))} longer_witnesses={longer} "
+              f"certified_optimal={optimal_count}", flush=True)
     rng = random.Random(args.seed)
     positions = []
     while len(positions) < args.playout_count:
@@ -82,9 +119,15 @@ def main():
         reference = run(args.binary, "historybounded3full", positions, args.nodes)
         prototype = run(args.binary, "historydfpn3", positions, args.nodes)
         counts = Counter()
-        for index, (position, (ref_status, moves), (status, prototype_moves)) in enumerate(zip(positions, reference, prototype)):
-            if prototype_moves != ["none"]:
-                raise ValueError(f"playout prototype returned a PV at line {index + 1}")
+        for index, (position, (ref_status, moves, _), (status, prototype_moves, optimal)) in enumerate(zip(positions, reference, prototype)):
+            if status == "mate":
+                if not check_witness(position, prototype_moves, 3):
+                    raise ValueError(f"invalid playout witness at line {index + 1}")
+            elif prototype_moves != ["none"]:
+                raise ValueError(f"unresolved playout returned a witness at line {index + 1}")
+            if optimal != ["none"] and (status != "mate"
+                                        or HistoryVerifier(position, [], args.verify_nodes).verify(optimal) != "exact"):
+                raise ValueError(f"invalid certified playout line at line {index + 1}")
             verifier = HistoryVerifier(position, [], args.verify_nodes)
             if ref_status == "complete":
                 if verifier.verify(moves) != "exact" or status == "refuted-within-depth":

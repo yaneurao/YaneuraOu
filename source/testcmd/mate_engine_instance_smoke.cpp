@@ -346,6 +346,7 @@ int main(int argc, char** argv) {
         const auto cyclePrototypeResult = cyclePrototype.run(*root, trace, 5, 1000000, 1000000, 128);
         if (cyclePrototypeResult.status != HistoryDfpnStatus::RefutedWithinDepth
             || cyclePrototypeResult.nodes > 1000000 || cyclePrototypeResult.tree_nodes > 1000000
+            || !cyclePrototypeResult.witness.empty()
             || root->sfen() != cycleSfen || root->key() != cycleKey) {
             std::cerr << "history dfpn prototype produced an invalid checking-cycle result: "
                       << int(cyclePrototypeResult.status) << '\n';
@@ -472,7 +473,9 @@ int main(int argc, char** argv) {
         }
         HistoryDfpnPrototype sensitivePrototype;
         const auto sensitiveResult = sensitivePrototype.run(*root, trace, 1, 100000, 100000, 128);
-        if (sensitiveResult.status != HistoryDfpnStatus::Mate || sensitiveResult.nodes > 100000
+        if (sensitiveResult.status != HistoryDfpnStatus::Mate || sensitiveResult.witness.size() != 1
+            || !sensitiveResult.optimal || sensitiveResult.optimal_line != sensitiveResult.witness
+            || sensitiveResult.witness != historyMate.line.moves || sensitiveResult.nodes > 100000
             || sensitiveResult.tree_nodes > 100000) {
             std::cerr << "history dfpn prototype missed history-sensitive mate: " << int(sensitiveResult.status) << '\n';
             return 1;

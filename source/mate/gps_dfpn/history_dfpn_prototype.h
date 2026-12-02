@@ -19,9 +19,14 @@ struct HistoryDfpnResult {
     HistoryDfpnStatus status = HistoryDfpnStatus::Unsupported;
     std::uint64_t nodes = 0;
     std::size_t tree_nodes = 0;
+    // 詰みの一例。最短手順や玉方の最善応手を保証しない。
+    std::vector<Move> witness;
+    // 証明木だけで最短性と全応手を確定できた場合に限って設定する。
+    bool optimal = false;
+    std::vector<Move> optimal_line;
 };
 
-// 検証用。局面表の共有・GPSの枝刈り・詰み手順の復元は行わない。
+// 検証用。局面表の共有・GPSの枝刈り・最短手順の復元は行わない。
 // 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
 // tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
 class HistoryDfpnPrototype {
@@ -48,7 +53,17 @@ class HistoryDfpnPrototype {
         const auto status = visit(root, context, rootNode, max_plies,
                                   ProofDisproof(RootProofThreshold, RootDisproofThreshold));
         if (status != VisitStatus::Ready) return result(to_status(status));
-        if (rootNode.value.outcome == HistoryProofOutcome::Mate) return result(HistoryDfpnStatus::Mate);
+        if (rootNode.value.outcome == HistoryProofOutcome::Mate)
+        {
+            auto output = result(HistoryDfpnStatus::Mate);
+            if (!extract_witness(rootNode, true, output.witness) || output.witness.empty())
+                return result(stop_ && stop_->load(std::memory_order_relaxed) ? HistoryDfpnStatus::Stopped
+                                                                               : HistoryDfpnStatus::Unsupported);
+            output.optimal = extract_optimal(rootNode, true, output.optimal_line);
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
+            if (!output.optimal) output.optimal_line.clear();
+            return output;
+        }
         if (rootNode.value.outcome == HistoryProofOutcome::Refuted) return result(HistoryDfpnStatus::RefutedWithinDepth);
         return result(HistoryDfpnStatus::Unknown);
     }
@@ -62,7 +77,7 @@ class HistoryDfpnPrototype {
     };
     enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
 
-    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_}; }
+    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}}; }
     static HistoryDfpnStatus to_status(VisitStatus status) {
         switch (status)
         {
@@ -74,6 +89,67 @@ class HistoryDfpnPrototype {
     }
     static bool same_value(const HistoryProofNumbers& a, const HistoryProofNumbers& b) {
         return a.outcome == b.outcome && a.proof == b.proof && a.disproof == b.disproof && a.expandable == b.expandable;
+    }
+
+    // 証明木の詰みの一例を取り出す。未展開の別解は比較していない。
+    bool extract_witness(const Node& node, bool attacking, std::vector<Move>& output) const {
+        output.clear();
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
+        if (node.value.outcome != HistoryProofOutcome::Mate) return false;
+        if (node.children.empty()) return !attacking && node.initialized;
+        bool found = false;
+        for (const auto& child : node.children)
+        {
+            if (child.value.outcome != HistoryProofOutcome::Mate)
+            {
+                if (!attacking) return false;
+                continue;
+            }
+            std::vector<Move> suffix;
+            if (!extract_witness(child, !attacking, suffix)) return false;
+            suffix.insert(suffix.begin(), child.move);
+            if (!found || (attacking ? suffix.size() < output.size() : suffix.size() > output.size()))
+                output = std::move(suffix);
+            found = true;
+        }
+        return found;
+    }
+
+    // 攻方の未確定候補には短い詰みがあるかもしれない。1手詰め以外は全候補の確定が必要。
+    // 玉方では全応手の最短詰め手数を確定し、その中で最長のものを選ぶ。
+    bool extract_optimal(const Node& node, bool attacking, std::vector<Move>& output) const {
+        output.clear();
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
+        if (node.value.outcome != HistoryProofOutcome::Mate) return false;
+        if (node.children.empty()) return !attacking && node.initialized;
+        bool found = false, unresolved = false;
+        for (const auto& child : node.children)
+        {
+            if (child.value.outcome == HistoryProofOutcome::Refuted)
+            {
+                if (!attacking) return false;
+                continue;
+            }
+            if (child.value.outcome != HistoryProofOutcome::Mate)
+            {
+                if (!attacking) return false;
+                unresolved = true;
+                continue;
+            }
+            std::vector<Move> suffix;
+            if (!extract_optimal(child, !attacking, suffix))
+            {
+                if (!attacking) return false;
+                unresolved = true;
+                continue;
+            }
+            suffix.insert(suffix.begin(), child.move);
+            if (!found || (attacking ? suffix.size() < output.size() : suffix.size() > output.size()))
+                output = std::move(suffix);
+            found = true;
+            if (attacking && output.size() == 1) return true;
+        }
+        return found && !unresolved;
     }
 
     VisitStatus visit(Position& pos, HistorySearchContext& context, Node& node, int remaining, ProofDisproof threshold) {

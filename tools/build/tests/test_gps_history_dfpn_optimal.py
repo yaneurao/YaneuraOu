@@ -1,0 +1,63 @@
+"""Check that a legal mating witness is not mistaken for an optimal line."""
+
+import os
+import subprocess
+import unittest
+
+from tools.build.tests.gps_history_dfpn_compare import check_witness
+from tools.build.tests.gps_shortest_five_verify import legal_move
+from tools.build.tests.gps_verify_history_mate import HistoryVerifier
+
+
+SFEN = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110"
+WITNESS = "4h5h 7h7i 5h6h 7i8i G*7i".split()
+OPTIMAL = "4h5h P*6h 5h6h 7h8i G*7i".split()
+REFERENCE = os.environ.get("GPS_GRAPH_REFERENCE")
+
+
+class WitnessVerificationTest(unittest.TestCase):
+    def test_five_ply_witness_can_contain_a_nonoptimal_attack(self):
+        self.assertTrue(check_witness(SFEN, WITNESS, 5))
+        self.assertEqual(HistoryVerifier(SFEN, [], 1000000).verify(WITNESS), "not-optimal")
+        self.assertEqual(HistoryVerifier(SFEN, [], 1000000).verify(OPTIMAL), "exact")
+        verifier = HistoryVerifier(SFEN, [], 1000000)
+        for token in WITNESS[:2]:
+            verifier.push(legal_move(verifier.board, token))
+        self.assertEqual(verifier.search(3), 1)
+
+
+@unittest.skipUnless(REFERENCE, "GPS_GRAPH_REFERENCE is not set")
+class PrototypeCertificateTest(unittest.TestCase):
+    def run_prototype(self, sfen, depth, nodes):
+        result = subprocess.run([REFERENCE, f"historydfpn{depth}", str(nodes)], input=sfen + "\t\n",
+                                text=True, capture_output=True, check=True, timeout=20)
+        fields = result.stdout.rstrip("\n").split("\t")
+        self.assertEqual(len(fields), 5, result.stdout)
+        self.assertEqual(fields[2], "1")
+        return result.stderr, fields[3].split(), fields[4].split()
+
+    def test_five_ply_certificate_is_never_cooperative(self):
+        log, witness, optimal = self.run_prototype(SFEN, 5, 100000)
+        self.assertIn("status=mate", log)
+        self.assertTrue(check_witness(SFEN, witness, 5))
+        if optimal != ["none"]:
+            self.assertIn("optimal=1", log)
+            self.assertEqual(HistoryVerifier(SFEN, [], 1000000).verify(optimal), "exact")
+        else:
+            self.assertIn("optimal=0", log)
+
+    def test_one_ply_is_certified_and_limit_returns_no_line(self):
+        sfen = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
+        log, witness, optimal = self.run_prototype(sfen, 1, 100000)
+        self.assertIn("status=mate", log)
+        self.assertIn("optimal=1", log)
+        self.assertEqual(len(witness), 1)
+        self.assertEqual(HistoryVerifier(sfen, [], 1000000).verify(optimal), "exact")
+        log, witness, optimal = self.run_prototype(sfen, 1, 1)
+        self.assertIn("status=node-limit", log)
+        self.assertEqual(witness, ["none"])
+        self.assertEqual(optimal, ["none"])
+
+
+if __name__ == "__main__":
+    unittest.main()
