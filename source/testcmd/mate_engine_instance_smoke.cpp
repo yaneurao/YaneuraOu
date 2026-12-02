@@ -247,6 +247,22 @@ int main(int argc, char** argv) {
         std::cout << "GPS_HISTORY_FIVE_INPUT " << prefix80.substr(std::string("startpos moves ").size())
                   << " 7h7i\n";
         std::cout << "GPS_HISTORY_FIVE" << USIEngine::move(mate5.line.moves) << '\n';
+        // Floodgateの72手目から3手の合法手で分岐した、75手履歴の7手詰め。
+        const auto prefix72 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" 6h6f G*6g"));
+        const auto history75 = prefix72 + " 8h7i 5b4b P*3d";
+        if (positionCommand(firstEngine, history75)) return 1;
+        const auto shallow7 = first.run_startpos_history_proof(5, 1000000, 128);
+        const auto mate7 = first.run_startpos_history_proof(7, 1000000, 128);
+        if (shallow7.history != ReplayHistoryStatus::Complete
+            || shallow7.line.status != ProofLineStatus::MissingProof || !shallow7.line.moves.empty()
+            || mate7.history != ReplayHistoryStatus::Complete || mate7.line.status != ProofLineStatus::Complete
+            || mate7.line.moves.size() != 7) {
+            std::cerr << "startpos history proof missed seven-ply mate: history=" << int(mate7.history)
+                      << " proof=" << int(mate7.line.status) << " nodes=" << mate7.nodes << '\n';
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_SEVEN_INPUT " << history75.substr(std::string("startpos moves ").size()) << '\n';
+        std::cout << "GPS_HISTORY_SEVEN" << USIEngine::move(mate7.line.moves) << '\n';
         // 連続王手の循環を2回含め、探索中の玉方の応手で4回目となる局面。
         const auto gamePrefix66 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" B*5e"));
         const auto prefix66 = gamePrefix66.substr(0, gamePrefix66.rfind(" N*5d")) + " P*6c";

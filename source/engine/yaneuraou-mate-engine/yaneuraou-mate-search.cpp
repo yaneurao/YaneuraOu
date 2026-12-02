@@ -233,7 +233,8 @@ class YaneuraOuMateEngine: public Engine {
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(pos, 128, 5))
+                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
+                        pos, 128, Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies))
                     worker.rootPos.copy_from(pos);
                 worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
                 worker.limits = limits;
