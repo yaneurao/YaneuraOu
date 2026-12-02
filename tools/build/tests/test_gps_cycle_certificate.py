@@ -3,7 +3,7 @@
 import importlib.util
 import unittest
 
-from tools.build.tests.gps_cycle_certificate import check_position, possibly_mate
+from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
 
 
 class CycleGraphTest(unittest.TestCase):
@@ -23,6 +23,12 @@ class CycleGraphTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             possibly_mate([0], [[1]], 0)
 
+    def test_unknown_move_does_not_hide_a_defender_refutation(self):
+        self.assertTrue(possibly_mate([0], [[UNKNOWN]], 0))
+        self.assertTrue(possibly_mate([0, 1], [[1], [UNKNOWN]], 0))
+        self.assertFalse(possibly_mate([0, 1, 0], [[1], [UNKNOWN, 2], []], 0))
+        self.assertTrue(possibly_mate([0, 1, 0], [[1], [UNKNOWN, 2], [UNKNOWN]], 0))
+
     @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
     def test_real_positions(self):
         nomate = "4k4/9/9/9/9/9/9/9/4K4 b - 1"
@@ -34,7 +40,7 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(check_position(repetition, 1)[0], "unknown")
         countercheck = "4r4/9/9/9/5k3/9/9/9/4K4 b G 1"
         result, states, frontier, _ = check_position(countercheck, 20000)
-        self.assertEqual(result, "unknown")
+        self.assertEqual(result, "nomate")
         self.assertLess(states, 20000)
         self.assertGreater(frontier, 0)
 

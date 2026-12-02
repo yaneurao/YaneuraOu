@@ -4,16 +4,18 @@ This tool uses cshogi for legal move generation. Unexpanded positions are treate
 as potentially winning for the attacker. A no-mate result therefore does not
 depend on the status of any unexpanded position. Repetition history is omitted:
 allowing further play after a repetition makes this a more permissive game for
-the attacker. Positions with a legal countercheck are treated as frontier,
-because this tool does not adjudicate continuous checking by the defender.
+the attacker. Counterchecking defenses are treated as optimistic frontier
+edges, because this tool does not adjudicate continuous checking by the defender.
 """
 
 import argparse
 from collections import deque
 
+UNKNOWN = -1  # 未展開の手は攻方が詰ませられると仮定する。
+
 
 def possibly_mate(turns, children, attacker):
-    """Least fixed point of possible mates; None denotes an optimistic frontier."""
+    """Least fixed point of possible mates; None or UNKNOWN is optimistic."""
     if not turns or len(turns) != len(children):
         raise ValueError("invalid graph")
     parents = [[] for _ in turns]
@@ -27,10 +29,18 @@ def possibly_mate(turns, children, attacker):
             continue
         remaining[node] = len(moves)
         for child in moves:
+            if child == UNKNOWN:
+                if turns[node] == attacker:
+                    if not winning[node]:
+                        winning[node] = True
+                        pending.append(node)
+                else:
+                    remaining[node] -= 1
+                continue
             if child < 0 or child >= len(turns):
                 raise ValueError("invalid child")
             parents[child].append(node)
-        if turns[node] != attacker and not moves:
+        if turns[node] != attacker and remaining[node] == 0:
             winning[node] = True
             pending.append(node)
     while pending:
@@ -73,7 +83,6 @@ def check_position(sfen, max_states):
         node = pending.popleft()
         board.set_sfen(positions[node])
         moves = []
-        uncertain = False
         for move in list(board.legal_moves):
             board.push(move)
             # 攻方は王手だけ、受方は全合法応手を使う。
@@ -83,15 +92,15 @@ def check_position(sfen, max_states):
             if board.turn == attacker and board.is_check():
                 # 受方の連続王手による反則を扱わない。攻方有利な未展開として残す。
                 board.pop()
-                uncertain = True
-                break
+                moves.append(UNKNOWN)
+                continue
             state = key()
             child = indices.get(state)
             if child is None:
                 if len(positions) >= max_states:
                     board.pop()
-                    uncertain = True
-                    break
+                    moves.append(UNKNOWN)
+                    continue
                 child = len(positions)
                 indices[state] = child
                 positions.append(board.sfen())
@@ -100,12 +109,9 @@ def check_position(sfen, max_states):
                 pending.append(child)
             moves.append(child)
             board.pop()
-        if uncertain:
-            # 一部だけ展開した節点も未展開として、攻方に有利に扱う。
-            continue
         children[node] = moves
         edge_count += len(moves)
-    frontier = sum(moves is None for moves in children)
+    frontier = sum(moves is None or UNKNOWN in moves for moves in children)
     result = "unknown" if possibly_mate(turns, children, attacker) else "nomate"
     return result, len(positions), frontier, edge_count
 
