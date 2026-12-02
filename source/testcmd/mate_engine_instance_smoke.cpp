@@ -8,6 +8,7 @@
 #include "../mate/gps_dfpn/virtual_return_position.h"
 #include "../mate/gps_dfpn/virtual_repetition_history.h"
 #include "../mate/gps_dfpn/paired_virtual_history.h"
+#include "../mate/gps_dfpn/paired_virtual_proof.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -335,6 +336,53 @@ int main(int argc, char** argv) {
         actual->undo_move(escape);
         hypothetical->undo_move(escape);
         if (actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        auto prepare = [&](const std::string& sfen, Color attacker, PieceType captured) {
+            if (actual->set(sfen)) return false;
+            const auto virtualSfen = virtual_return_sfen(*actual, attacker, captured);
+            return virtualSfen && !hypothetical->set(*virtualSfen);
+        };
+        // 金を返しても手元に1枚残る場合、G*7cまでの1手詰めを両経路で証明できる。
+        if (!prepare("l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 2GSPg4p 95", BLACK, GOLD)) return 1;
+        auto history = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        auto before = actual->sfen(), virtualBefore = hypothetical->sfen();
+        PairedVirtualProof proof;
+        if (proof.run(*actual, *hypothetical, history, BLACK, GOLD, 1, 1000, 16) != PairedProofStatus::Mate
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        const auto needed = proof.nodes_searched();
+        if (needed < 2 || proof.run(*actual, *hypothetical, history, BLACK, GOLD, 1, needed - 1, 16) != PairedProofStatus::Limit
+            || proof.run(*actual, *hypothetical, history, BLACK, GOLD, 1, needed, 16) != PairedProofStatus::Mate
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        std::atomic<bool> stoppedPair{true};
+        if (proof.run(*actual, *hypothetical, history, BLACK, GOLD, 1, 1000, 16, &stoppedPair) != PairedProofStatus::Stopped
+            || proof.nodes_searched() != 0 || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        auto invalidHistory = history;
+        invalidHistory.back().checked = !invalidHistory.back().checked;
+        if (proof.run(*actual, *hypothetical, invalidHistory, BLACK, GOLD, 1, 1000, 16) != PairedProofStatus::Invalid)
+            return 1;
+        // 唯一の金を玉方に返すとG*7cを指せない。
+        if (!prepare("l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b GSP2g4p 95", BLACK, GOLD)) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen(); virtualBefore = hypothetical->sfen();
+        if (proof.run(*actual, *hypothetical, history, BLACK, GOLD, 1, 1000, 16) != PairedProofStatus::RefutedWithinDepth
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        // 玉方の全応手が必要な3手詰め。返した歩を含む両側の応手を対応づける。
+        if (!prepare("l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 3GSP4p 93", BLACK, PAWN)) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen(); virtualBefore = hypothetical->sfen();
+        if (proof.run(*actual, *hypothetical, history, BLACK, PAWN, 1, 100000, 16) != PairedProofStatus::RefutedWithinDepth
+            || proof.run(*actual, *hypothetical, history, BLACK, PAWN, 3, 100000, 16) != PairedProofStatus::Mate
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        // 返した歩の合駒が仮想側だけで合法。実側に対応できず、未確定とする。
+        if (!prepare("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w P 20", BLACK, PAWN)) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen(); virtualBefore = hypothetical->sfen();
+        if (proof.run(*actual, *hypothetical, history, BLACK, PAWN, 2, 1000, 16) != PairedProofStatus::Unknown
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

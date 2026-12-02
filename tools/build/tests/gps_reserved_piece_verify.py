@@ -2,6 +2,8 @@
 
 import cshogi
 
+from gps_verify_history_mate import HistoryVerifier
+
 
 def mate_with_reserved_piece(sfen, depth, reserved):
     board = cshogi.Board(sfen)
@@ -51,6 +53,20 @@ def main():
     if 'P*9f' in before or 'P*9f' not in after:
         raise RuntimeError('returned pawn did not change defender moves')
     print('returning a pawn enables the defense P*9f', flush=True)
+    # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
+    three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
+                     'NP2+nPPR1/2+bS2GK1/L6NL b 3GS5p 93')
+    verifier = HistoryVerifier(three_virtual, [], 100000, prune_longer_attacks=True)
+    if verifier.search(3) != 3:
+        raise RuntimeError('virtual three-ply mate not independently confirmed')
+    print(f'virtual three-ply mate independently confirmed ({verifier.nodes} nodes)', flush=True)
+    # 仮想側にしかない歩合は実側では指せず、安全側では未確定とする。
+    actual = cshogi.Board('2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w P 20')
+    hypothetical = cshogi.Board('2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w p 20')
+    if (list(actual.legal_moves) or
+            [cshogi.move_to_usi(move) for move in hypothetical.legal_moves] != ['P*8d']):
+        raise RuntimeError('unexpected virtual-only defense fixture')
+    print('P*8d exists only in the virtual position', flush=True)
     # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
     cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
     actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
