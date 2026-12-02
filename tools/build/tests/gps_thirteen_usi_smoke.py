@@ -81,6 +81,16 @@ def main():
     if (no_gps_move.stdout != no_hint.stdout or "status=missing-proof" not in no_gps_move.stderr
             or "gps-hint=none" not in no_gps_move.stderr or "hint-used=0" not in no_gps_move.stderr):
         raise RuntimeError(f"GPS no-hint fallback failed: {no_gps_move.stderr}")
+    for limit in (1, 2, 245, 246, 4096):
+        budget = subprocess.run([args.reference, "historybounded13gpsbudget", str(limit)],
+                                input=sfen + "\t" + text + "\n", capture_output=True,
+                                text=True, check=True, timeout=60)
+        row = budget.stdout.rstrip("\n").split("\t")
+        gps_nodes = re.search(r"\bgps-nodes=(\d+)\b", budget.stderr)
+        if (len(row) != 4 or row[2] != "1" or not gps_nodes
+                or int(row[1]) + int(gps_nodes[1]) > limit or row[3] != "none"
+                or "status=node-limit" not in budget.stderr):
+            raise RuntimeError(f"shared GPS/proof node budget failed at {limit}: {budget.stderr} {row}")
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)

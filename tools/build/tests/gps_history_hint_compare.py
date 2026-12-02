@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--count", type=int, default=100)
     parser.add_argument("--nodes", type=int, default=50000)
     parser.add_argument("--verify-nodes", type=int, default=1000000)
+    parser.add_argument("--shared-budget", action="store_true", help="count GPS nodes against the proof limit")
     args = parser.parse_args()
     if min(args.count, args.nodes, args.verify_nodes) < 1:
         parser.error("limits must be positive")
@@ -25,7 +26,7 @@ def main():
         raise ValueError("not enough positions")
     results = []
     verified = set()
-    for mode in ("full", "gpshint"):
+    for mode in ("full", "gpsbudget" if args.shared_budget else "gpshint"):
         run = subprocess.run([args.binary, f"historybounded{args.plies}{mode}", str(args.nodes)],
                              input="".join(p + "\t\n" for p in positions),
                              text=True, capture_output=True, check=True, timeout=300)
@@ -48,10 +49,12 @@ def main():
                     verified.add(proof)
             elif moves != ["none"]:
                 raise ValueError(f"unresolved {mode} line returned moves: {line}")
-            if mode == "gpshint":
+            if mode != "full":
                 hint = re.search(r"gps-hint=(\S+) gps-nodes=(\d+) hint-used=([01])", log)
                 if not hint or int(hint[2]) > 4096:
                     raise ValueError(f"invalid GPS result: {log}")
+                if args.shared_budget and int(fields[1]) + int(hint[2]) > args.nodes:
+                    raise ValueError(f"shared node budget exceeded: {line} {log}")
                 hints["used" if hint[3] == "1" else "not-used"] += 1
                 hints["no-move"] += hint[1] == "none"
                 gps_nodes += int(hint[2])
