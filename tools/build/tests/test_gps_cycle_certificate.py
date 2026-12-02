@@ -99,6 +99,17 @@ class CycleGraphTest(unittest.TestCase):
         self.assertNotIn("\tnomate", early.stdout.splitlines()[1])
         invalid = subprocess.run(args + ["0"], text=True, capture_output=True, timeout=30)
         self.assertNotEqual(invalid.returncode, 0)
+        graph_args = [reference, "cyclegraph", "5000", "5000"]
+        direct = subprocess.run(graph_args + ["256"], input=data, text=True, capture_output=True,
+                                check=True, timeout=30)
+        rows = [line.split("\t") for line in direct.stdout.splitlines()]
+        self.assertEqual(len(rows), len(positions))
+        self.assertEqual(rows[0][4], "nomate")
+        self.assertEqual(rows[0][-1], "1")  # 途中で不詰確定。
+        self.assertEqual(rows[1][4], "unknown")  # 詰みを不詰としない。
+        self.assertTrue(all(row[5] == "1" and len(row) == 10 for row in rows))
+        invalid_direct = subprocess.run(graph_args + ["0"], text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid_direct.returncode, 0)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_experimental_cycle_fallback(self):

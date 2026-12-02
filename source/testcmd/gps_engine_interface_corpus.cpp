@@ -52,7 +52,8 @@ const char* status_name(ExperimentalStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
-    if (argc > 6 || (argc >= 5 && mode != "partialdagoraclecycle")
+    if (argc > 6 || (argc == 6 && mode != "partialdagoraclecycle")
+        || (argc == 5 && mode != "cyclegraph" && mode != "partialdagoraclecycle")
         || (argc == 4 && mode != "cyclegraph" && mode != "partialdagoraclecycle")
         || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
@@ -65,7 +66,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit | cycle-states [cycle-edges [early-check]]]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -79,8 +80,8 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
-    std::uint64_t edgeLimit = 0;
-    if (argc == 4 && mode == "cyclegraph")
+    std::uint64_t edgeLimit = 0, graphEarlyCheck = 0;
+    if (argc >= 4 && mode == "cyclegraph")
     {
         const std::string input = argv[3];
         const auto parsed = std::from_chars(input.data(), input.data() + input.size(), edgeLimit);
@@ -88,6 +89,16 @@ int main(int argc, char* argv[]) {
         {
             std::cerr << "edge limit must be a positive integer\n";
             return 1;
+        }
+        if (argc == 5)
+        {
+            const std::string interval = argv[4];
+            const auto value = std::from_chars(interval.data(), interval.data() + interval.size(), graphEarlyCheck);
+            if (value.ec != std::errc{} || value.ptr != interval.data() + interval.size() || !graphEarlyCheck)
+            {
+                std::cerr << "early-check interval must be a positive integer\n";
+                return 1;
+            }
         }
     }
     std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000, cycleEarlyCheck = 0;
@@ -438,13 +449,15 @@ int main(int argc, char* argv[]) {
         {
             const auto graph = analyze_cycle_graph(*pos, static_cast<std::size_t>(
                 std::min<std::uint64_t>(nodeLimit, std::numeric_limits<std::size_t>::max())), nullptr,
-                static_cast<std::size_t>(std::min<std::uint64_t>(edgeLimit, std::numeric_limits<std::size_t>::max())));
+                static_cast<std::size_t>(std::min<std::uint64_t>(edgeLimit, std::numeric_limits<std::size_t>::max())),
+                nullptr, static_cast<std::size_t>(std::min<std::uint64_t>(graphEarlyCheck, std::numeric_limits<std::size_t>::max())));
             const char* status = graph.status == CycleGraphStatus::NoMate ? "nomate"
                                : graph.status == CycleGraphStatus::Unknown ? "unknown"
                                : graph.status == CycleGraphStatus::Stopped ? "stopped" : "invalid";
             std::cout << index++ << '\t' << graph.states << '\t' << graph.frontier << '\t' << graph.edges
                       << '\t' << status << '\t' << (pos->key() == key && pos->sfen() == before);
-            if (argc == 4) std::cout << '\t' << graph.edge_limit_reached;
+            if (argc >= 4) std::cout << '\t' << graph.edge_limit_reached;
+            if (argc == 5) std::cout << '\t' << graph.expanded << '\t' << graph.early_checks << '\t' << graph.early_proven;
             std::cout << '\n';
             continue;
         }

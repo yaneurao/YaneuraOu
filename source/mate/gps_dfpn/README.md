@@ -701,8 +701,11 @@ GPS_GRAPH_REFERENCE=build/gps-corpus-reference python3 -m unittest tools.build.t
 ```sh
 build/gps-corpus-reference cyclegraph 20000 < POSITIONS.sfen
 build/gps-corpus-reference cyclegraph 20000 20000 < POSITIONS.sfen
+build/gps-corpus-reference cyclegraph 20000 20000 256 < POSITIONS.sfen
 python3 tools/build/tests/gps_cycle_graph_compare.py POSITIONS.sfen build/gps-corpus-reference --max-states 20000
 ```
+
+`cyclegraph` の遷移上限に続けて途中判定を始める展開局面数を指定できます。この場合、出力末尾に展開局面数・途中判定回数・途中不詰確定の有無を追加します。探索本体を通さず、詰み局面を含めたグラフ判定そのものの検証に使えます。対象120局面で途中判定あり・なしの結論が一致し、cshogiが詰みと判定した33局面はすべて未確定でした。グラフが途中で不詰を確定したのは28局面です。人工5000局面でも途中判定あり・なしの結論は一致し、cshogiの詰み489局面はいずれも未確定でした。不詰3234局面のうち2771局面は途中判定で確定しました。これらは各局面を独立した根として扱う限定的な比較です。
 
 上記164局面では、cshogiを使う独立ツールと各局面の結果が一致し、双方とも不詰158・未確定6でした。探索順が異なるため、別の局面では同じ局面数上限でも結果が異なり得ます。既知の詰み局面を含む対象120局面では、cshogi側の詰み判定との食い違いはありませんでした。8局面では検査付きビルドと通常ビルドの結果・局面数・診断出力も一致しました。
 
