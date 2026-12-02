@@ -1,6 +1,7 @@
 """Cross-check a 17-ply game-history mate and the independent verifier's pruning."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 
@@ -51,6 +52,17 @@ def main():
             print(f'{name} {mode}: {fields[1]} nodes', flush=True)
         if outputs[0] != outputs[1]:
             raise RuntimeError(f'{name}: bounded and guided searches disagree')
+        env = dict(os.environ, GPS_CORPUS_HASH_MB='128')
+        dfpn = subprocess.run([args.reference, 'historydfpn17frontier', '10000000'],
+                              input=row + '\n', text=True, capture_output=True,
+                              check=True, timeout=180, env=env)
+        fields = dfpn.stdout.strip().split('\t')
+        if (len(fields) != 5 or fields[2] != '1' or len(fields[4].split()) != 17
+                or 'status=mate' not in dfpn.stderr or 'optimal=1' not in dfpn.stderr):
+            raise RuntimeError(f'{name}: df-pn incomplete: {dfpn.stdout} {dfpn.stderr}')
+        if fields[4].split() != outputs[0].split():
+            raise RuntimeError(f'{name}: df-pn and bounded searches disagree')
+        print(f'{name} historydfpn17frontier: {fields[1]} nodes', flush=True)
         verifier = HistoryVerifier(sfen, history.split(), 10000000, prune_longer_attacks=True)
         verdict = verifier.verify(outputs[0].split())
         if verdict != 'exact':

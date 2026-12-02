@@ -123,4 +123,6 @@ SFEN以降の履歴が探索結果を変える回帰例を `gps_history_sensitiv
 
 さらに、指定問題集の `mate11.sfen` 54232行目から合法手 `N*3g 7c6a+` を進めた局面を `gps_seventeen_problem_history.tsv` に追加した。SFEN以前の履歴は不明なので、そのSFENを履歴の始点とする。試験用の全幅探索とguided探索が同じ17手の手順を返し、上記のcshogiによる別実装でも、攻方の最短手数と玉方の全応手を検証した。同じSFENから別の合法手 `6f6g 6i6g` を進めた17手局面も `gps_seventeen_problem_history_alt.tsv` に追加し、同様に検証する。3局面とも、別実装のノード上限を1にすると未確定となることも確認する。
 
-履歴付き全幅試験ソルバーとguided試験ソルバーは、明示された深さの上限を17手に広げた。既定の深さは11手のままで、履歴付きdf-pnの上限は変えていない。平手から102手履歴の17手局面で、`AnyMate`・`PreferShort`・`OptimalLine` の初回証明とノード境界を `gps_seventeen_goals_verify.py` で検証した。USIでも深さ15で未確定、17で最善手順、ノード上限1で未確定となることを `gps_seventeen_history_usi.py` で確認した。検証局面は限られており、たぬきの置き換えはまだできない。
+履歴付き全幅試験ソルバーとguided試験ソルバーは、明示された深さの上限を17手に広げた。既定の深さは11手のままで、この時点では履歴付きdf-pnの上限は変えなかった。平手から102手履歴の17手局面で、`AnyMate`・`PreferShort`・`OptimalLine` の初回証明とノード境界を `gps_seventeen_goals_verify.py` で検証した。USIでも深さ15で未確定、17で最善手順、ノード上限1で未確定となることを `gps_seventeen_history_usi.py` で確認した。検証局面は限られており、たぬきの置き換えはまだできない。
+
+履歴付きdf-pnのGPS初期値を使う比較用設定は、明示時の上限を17手に広げた。平手履歴1局面・問題集由来の履歴2局面で、全幅探索・guided探索と同じ17手の最善手順を返し、cshogiの別実装でも最短性と玉方の全応手を確認した。平手履歴の局面では3種類の要求について、最初の詰み証明と最善手順のノード境界も確認した。USIからは平手履歴・SFEN履歴とも深さ15で未確定、17で最善手順を返し、探索ノード数・木のノード数の制限後に再探索できる。再現には `gps_seventeen_history_verify.py`、`gps_seventeen_goals_verify.py`、`gps_seventeen_dfpn_usi.py` を使う。通常の履歴付きdf-pnは引き続き13手が上限で、たぬきの置き換えには未完成。

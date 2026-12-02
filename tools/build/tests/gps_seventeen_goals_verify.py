@@ -1,6 +1,7 @@
 """Verify three MateConfig goals and their shared 17-ply node boundaries."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 
@@ -12,6 +13,7 @@ from gps_verify_history_mate import HistoryVerifier, UNKNOWN
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", help="GPS_ENGINE_INTERFACE_CORPUS executable")
+    parser.add_argument("--dfpn-only", action="store_true")
     args = parser.parse_args()
     cases = (Path(__file__).with_name("data") / "gps_seventeen_history.tsv").read_text(encoding="utf-8").splitlines()
     if len(cases) != 1:
@@ -25,8 +27,11 @@ def main():
     verified_moves, verified_lines = set(), set()
 
     def run(mode, limit):
+        env = dict(os.environ)
+        if mode.startswith('historydfpn'):
+            env['GPS_CORPUS_HASH_MB'] = '128'
         result = subprocess.run([args.reference, mode, str(limit)], input=row, text=True,
-                                capture_output=True, check=True, timeout=120)
+                                capture_output=True, check=True, timeout=120, env=env)
         fields = result.stdout.rstrip("\n").split("\t")
         if len(fields) != 4 or fields[2] != "1" or int(fields[1]) > limit:
             raise RuntimeError(f"{mode} invalid result: {result.stdout} {result.stderr}")
@@ -56,7 +61,8 @@ def main():
                 raise RuntimeError("first move not independently proven to mate")
             verified_moves.add(line[0])
 
-    for prefix in ("historyproof17", "historyguided17"):
+    prefixes = ("historydfpn17",) if args.dfpn_only else ("historyproof17", "historyguided17", "historydfpn17")
+    for prefix in prefixes:
         any_nodes, any_line = run(prefix + "any", 10000000)
         if any_line == ["none"] or any_nodes <= 1:
             raise RuntimeError(f"{prefix}: no proven mate")
