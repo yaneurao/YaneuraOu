@@ -82,6 +82,25 @@ class CycleGraphTest(unittest.TestCase):
                 verify_certificate(certificate, "reference")
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    def test_cycle_fallback_early_check(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        positions = (
+            # 途中判定で不詰が確定する、根に循環を含む局面。
+            "ln1g4l/1ks6/1pp2pn1p/p2p1+R3/6+R2/P1s3P1P/1P1P2N2/2K6/LN2S3L b B2G3Pbgs4p 1",
+            "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",  # 詰み。
+            "k8/9/9/9/9/9/9/9/K8 b PLN 1",  # 循環を含む不詰。
+        )
+        data = "\n".join(positions) + "\n"
+        args = [reference, "partialdagoraclecycle", "5000", "5000", "5000"]
+        full = subprocess.run(args, input=data, text=True, capture_output=True, check=True, timeout=30)
+        early = subprocess.run(args + ["256"], input=data, text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(early.stdout, full.stdout)
+        self.assertIn("cycle-early-proven=1", early.stderr.splitlines()[0])
+        self.assertNotIn("\tnomate", early.stdout.splitlines()[1])
+        invalid = subprocess.run(args + ["0"], text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid.returncode, 0)
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_experimental_cycle_fallback(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]
         positions = (
