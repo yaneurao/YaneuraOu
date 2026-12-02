@@ -1446,6 +1446,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const Move recorded = USIEngine::to_move(*dagPos, "5f5e");
             const Move pathMove = USIEngine::to_move(*dagPos, "5f4f");
             dagValid &= recorded.is_ok() && pathMove.is_ok() && dagPos->legal(recorded) && dagPos->legal(pathMove);
+            tester.test("GPS DAG predecessor comparison includes the captured piece",
+                        same_dag_predecessor(recorded, W_PAWN, recorded, W_PAWN)
+                        && !same_dag_predecessor(recorded, W_PAWN, recorded, W_SILVER)
+                        && same_dag_predecessor(recorded, PIECE_NB, recorded, W_SILVER)
+                        && !same_dag_predecessor(recorded, W_PAWN, pathMove, NO_PIECE));
             RecordTable dagRecords(BLACK);
             Record ancestor;
             std::vector<Move> ancestorMoves(66, Move::none());
@@ -2538,6 +2543,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     finalDagSearch.status == ExperimentalStatus::Complete
                     && finalDagSearch.record.proof_disproof.is_checkmate_success()
                     && finalDagSearch.dag_final_attempts > 0 && finalDagSearch.dag_final_found > 0
+                    && finalDagSearch.dag_self_attempts > 0 && finalDagSearch.dag_self_found > 0
                     && make_engine_result(pos, finalDagSearch).status == EngineResultStatus::Mate
                     && pos.key() == finalDagKey && pos.sfen() == finalDagSfen);
         pos_init("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1");

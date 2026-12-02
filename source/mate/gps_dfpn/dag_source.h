@@ -26,6 +26,12 @@ struct DagTraceFrame {
 
 enum class DagTraceStatus { Found, NotFound, MissingPredecessor, InvalidFrame };
 
+// Moveには捕獲駒が含まれないため、別途保存した駒も比べる。
+// 不明な場合は同じ手と見なし、推測して合流を追跡しない。
+inline bool same_dag_predecessor(Move stored, Piece stored_capture, Move current, Piece current_capture) {
+    return stored == current && (stored_capture == PIECE_NB || stored_capture == current_capture);
+}
+
 // 記録された直前手を戻し、探索中の同じ盤面・先手の手駒と一致する祖先を探す。
 // 一致した場合、現在の経路と記録された経路の手に印を付ける。
 // offsetは元実装と同じく祖先を調べ始める深さの基準に使い、戻す手数は変えない。

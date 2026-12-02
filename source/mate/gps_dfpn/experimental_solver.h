@@ -126,6 +126,8 @@ struct ExperimentalResult {
     std::uint64_t dag_trace_found = 0;
     std::uint64_t dag_final_attempts = 0;
     std::uint64_t dag_final_found = 0;
+    std::uint64_t dag_self_attempts = 0;
+    std::uint64_t dag_self_found = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -179,6 +181,7 @@ class ExperimentalSolver {
         dag_frames_.clear();
         dag_trace_attempts_ = dag_trace_found_ = 0;
         dag_final_attempts_ = dag_final_found_ = 0;
+        dag_self_attempts_ = dag_self_found_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -265,6 +268,8 @@ class ExperimentalSolver {
         output.dag_trace_found = dag_trace_found_;
         output.dag_final_attempts = dag_final_attempts_;
         output.dag_final_found = dag_final_found_;
+        output.dag_self_attempts = dag_self_attempts_;
+        output.dag_self_found = dag_self_found_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -339,7 +344,8 @@ class ExperimentalSolver {
             const auto value = child.state.record.proof_disproof;
             if (child.skipped || node.record.solved.test(i) || value.is_final()
                 || child.state.record.node_count == 0 || !child.state.record.last_move.is_ok()
-                || child.state.record.last_move == child.move
+                || same_dag_predecessor(child.state.record.last_move, child.state.record.last_captured,
+                                        child.move, pos.piece_on(child.move.to_sq()))
                 || std::max(value.proof(), value.disproof()) < InitialDagThreshold)
                 continue;
             if (stopped())
@@ -367,7 +373,9 @@ class ExperimentalSolver {
         auto& child = node.children[index];
         const auto value = child.state.record.proof_disproof;
         if (child.skipped || node.record.solved.test(index) || value.is_final()
-            || !child.state.record.last_move.is_ok() || child.state.record.last_move == child.move
+            || !child.state.record.last_move.is_ok()
+            || same_dag_predecessor(child.state.record.last_move, child.state.record.last_captured,
+                                    child.move, pos.piece_on(child.move.to_sq()))
             || std::max(value.proof(), value.disproof()) < FinalDagThreshold)
             return ExperimentalStatus::Complete;
         if (stopped())
@@ -386,6 +394,25 @@ class ExperimentalSolver {
                                        pos.captured_piece(), child.state.record.dag_terminal);
         }
         pos.undo_move(child.move);
+        return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
+                                                       : ExperimentalStatus::Complete;
+    }
+
+    // 同じ攻方局面を別の手から再訪した場合、現在の経路を一手前からたどる。
+    ExperimentalStatus trace_dag_final_self(Position& pos, Record& record, Move previous_move, Piece previous_capture,
+                                             Move incoming_move, const RecordTable& records) {
+        if (!short_search_.osl_dag_tracing || !previous_move.is_ok()
+            || same_dag_predecessor(previous_move, previous_capture, incoming_move, record.last_captured)
+            || record.proof_disproof.is_final()
+            || std::max(record.proof_disproof.proof(), record.proof_disproof.disproof()) < 64)
+            return ExperimentalStatus::Complete;
+        if (stopped())
+            return ExperimentalStatus::Stopped;
+        ++dag_self_attempts_;
+        const auto result = trace_dag_source(pos.board_key(), record.stands, pos.side_to_move(), record,
+                                             records, dag_frames_, 1, std::min<std::size_t>(1600, depth_limit_));
+        if (result == DagTraceStatus::Found)
+            ++dag_self_found_;
         return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
                                                        : ExperimentalStatus::Complete;
     }
@@ -751,6 +778,8 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
+        const Move recordedLastMove = node.record.last_move;
+        const Piece recordedLastCapture = node.record.last_captured;
         node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == AttackNodeStatus::Final)
         {
@@ -801,11 +830,18 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
-                else if (!value->is_final() && it.selected)
+                else if (!value->is_final())
                 {
-                    const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
-                    if (finalDag != ExperimentalStatus::Complete)
-                        return {finalDag, node.record};
+                    const auto selfDag = trace_dag_final_self(pos, node.record, recordedLastMove, recordedLastCapture,
+                                                              incoming_move, records);
+                    if (selfDag != ExperimentalStatus::Complete)
+                        return {selfDag, node.record};
+                    if (it.selected)
+                    {
+                        const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
+                        if (finalDag != ExperimentalStatus::Complete)
+                            return {finalDag, node.record};
+                    }
                 }
                 if (!save_attack_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
@@ -1174,6 +1210,7 @@ class ExperimentalSolver {
     std::vector<DagTraceFrame> dag_frames_;
     std::uint64_t dag_trace_attempts_ = 0, dag_trace_found_ = 0;
     std::uint64_t dag_final_attempts_ = 0, dag_final_found_ = 0;
+    std::uint64_t dag_self_attempts_ = 0, dag_self_found_ = 0;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;

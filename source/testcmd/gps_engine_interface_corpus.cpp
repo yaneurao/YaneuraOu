@@ -463,7 +463,9 @@ int main(int argc, char* argv[]) {
                     std::cerr << " dag-attempts=" << outcome.search.dag_trace_attempts
                               << " dag-found=" << outcome.search.dag_trace_found
                               << " dag-final-attempts=" << outcome.search.dag_final_attempts
-                              << " dag-final-found=" << outcome.search.dag_final_found;
+                              << " dag-final-found=" << outcome.search.dag_final_found
+                              << " dag-self-attempts=" << outcome.search.dag_self_attempts
+                              << " dag-self-found=" << outcome.search.dag_self_found;
                 if (mode == "partial3" || mode == "partial3tree")
                     std::cerr << " three-calls=" << outcome.search.defense_three_ply_calls
                               << " three-proven=" << outcome.search.defense_three_ply_proven
