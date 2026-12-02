@@ -3,6 +3,7 @@
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
+#include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
 #include "../mate/gps_dfpn/bounded_cycle_analysis.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
@@ -425,7 +426,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         std::vector<ExactHistoryPosition> replayedHistory;
-        if (exactHistoryMode) replayedHistory.emplace_back(*pos);
+        std::vector<Move> replayedMoves;
         if (mode == "historybounded5" && !moves_text.empty())
         {
             std::istringstream moves(moves_text);
@@ -445,8 +446,14 @@ int main(int argc, char* argv[]) {
                     return 1;
                 }
                 pos->do_move(move);
-                if (exactHistoryMode) replayedHistory.emplace_back(*pos);
+                if (exactHistoryMode) replayedMoves.push_back(move);
             }
+        }
+        if (exactHistoryMode
+            && replay_exact_history(sfen, replayedMoves, *pos, 16, replayedHistory) != ReplayHistoryStatus::Complete)
+        {
+            std::cerr << "history replay failed at line " << index + 1 << '\n';
+            return 1;
         }
         const auto key = pos->key();
         const auto before = pos->sfen();

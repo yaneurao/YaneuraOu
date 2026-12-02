@@ -1,0 +1,64 @@
+// Experimental reconstruction of the history explicitly supplied with a position.
+#ifndef GPS_DFPN_REPLAY_HISTORY_H_INCLUDED
+#define GPS_DFPN_REPLAY_HISTORY_H_INCLUDED
+
+#include <atomic>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "exact_repetition_history.h"
+#include "oracle_adjust.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Mismatch, Limit, AllocationFailure, Stopped };
+
+// 入力SFENから指定手順を再生し、盤面・手数・保持履歴を期待する根と照合する。
+// SFEN以前の履歴は得られない。失敗時は出力を空にする。
+inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const std::vector<Move>& moves,
+                                                const Position& expected, std::size_t history_limit,
+                                                std::vector<ExactHistoryPosition>& output,
+                                                const std::atomic<bool>* stop = nullptr) {
+    output.clear();
+    if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
+    if (moves.size() > history_limit || moves.size() >= Position::MAX_HIST) return ReplayHistoryStatus::Limit;
+    auto position = std::unique_ptr<Position>(new (std::nothrow) Position());
+    if (!position) return ReplayHistoryStatus::AllocationFailure;
+    if (position->set(sfen).has_value()) return ReplayHistoryStatus::InvalidSfen;
+    if (position->game_ply() > std::numeric_limits<int>::max() - static_cast<int>(moves.size()))
+        return ReplayHistoryStatus::Limit;
+    std::vector<ExactHistoryPosition> trace;
+    trace.reserve(moves.size() + 1);
+    trace.emplace_back(*position);
+    for (Move move : moves)
+    {
+        if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
+        // null move等は履歴の意味を別途定義するまで受け付けない。
+        if (!well_formed_oracle_move(move) || type_of(position->piece_on(move.to_sq())) == KING
+            || !position->pseudo_legal(move, true) || !position->legal(move))
+            return ReplayHistoryStatus::InvalidMove;
+        position->do_move(move);
+        trace.emplace_back(*position);
+    }
+    if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
+    if (expected.rep_window() < 0 || static_cast<std::size_t>(expected.rep_window()) != moves.size()
+        || position->game_ply() != expected.game_ply() || !(trace.back() == ExactHistoryPosition(expected)))
+        return ReplayHistoryStatus::Mismatch;
+    for (std::size_t index = 0; index < trace.size(); ++index)
+    {
+        HASH_KEY key;
+        if (!expected.mate_history_key(static_cast<int>(moves.size() - index), key) || key != trace[index].key)
+            return ReplayHistoryStatus::Mismatch;
+    }
+    output = std::move(trace);
+    return ReplayHistoryStatus::Complete;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_REPLAY_HISTORY_H_INCLUDED

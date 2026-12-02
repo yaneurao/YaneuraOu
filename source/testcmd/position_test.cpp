@@ -49,6 +49,7 @@
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
+#include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -3273,6 +3274,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
         {
+            auto original = std::make_unique<Position>();
+            auto copied = std::make_unique<Position>();
+            const int oldWindow = max_repetition_ply;
+            const bool windowSet = original->set_max_repetition_ply(16);
+            const bool set = !original->set_hirate().has_value();
+            const auto initialSfen = original->sfen();
+            const char* tokens[] = {"3i4h", "7a6b", "1i1h", "4a5b", "7i6h", "3a4b", "6g6f", "2c2d",
+                                    "6f6e", "2d2e", "2h3h", "1a1b", "9i9h", "8b7b", "6h7i", "6c6d",
+                                    "4g4f", "6b6c", "5g5f", "3c3d"};
+            std::vector<Move> moves;
+            bool legal = true;
+            for (const char* text : tokens)
+            {
+                const auto move = USIEngine::to_move(*original, text);
+                if (!move.is_ok() || !original->pseudo_legal(move, true) || !original->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                moves.push_back(move);
+                original->do_move(move);
+            }
+            copied->copy_from(*original);
+            const bool truncated = copied->rep_window() < original->rep_window();
+            original->set_max_repetition_ply(oldWindow);
+            std::vector<ExactHistoryPosition> replayed;
+            const auto originalStatus = replay_exact_history(initialSfen, moves, *original, 32, replayed);
+            const bool originalComplete = replayed.size() == moves.size() + 1;
+            const auto status = replay_exact_history(initialSfen, moves, *copied, 32, replayed);
+            tester.test("GPS replay rejects history truncated by Position copy",
+                        windowSet && set && legal && moves.size() == std::size(tokens) && truncated
+                        && originalStatus == ReplayHistoryStatus::Complete && originalComplete
+                        && status == ReplayHistoryStatus::Mismatch && replayed.empty());
+        }
+        {
             auto historyPos = std::make_unique<Position>();
             const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
             const bool flipped = !historyPos->flip().has_value();
@@ -3432,10 +3468,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto historyPos = std::make_unique<Position>();
             auto freshPos = std::make_unique<Position>();
-            const bool set = !historyPos->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88").has_value();
+            const std::string initialSfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88";
+            const bool set = !historyPos->set(initialSfen).has_value();
             const auto originalKey = historyPos->key();
             const char* cycle[] = {"3c2b", "5i6i", "2b3c", "6i5i"};
             std::vector<ExactHistoryPosition> trace;
+            std::vector<Move> replayMoves;
             trace.emplace_back(*historyPos);
             bool legal = true;
             for (const char* text : cycle)
@@ -3446,11 +3484,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     legal = false;
                     break;
                 }
+                replayMoves.push_back(move);
                 historyPos->do_move(move);
                 trace.emplace_back(*historyPos);
             }
             const auto before = historyPos->sfen();
             const bool fresh = !freshPos->set(before).has_value();
+            auto copiedPos = std::make_unique<Position>();
+            copiedPos->copy_from(*historyPos);
+            std::vector<ExactHistoryPosition> replayed;
+            const auto replayStatus = replay_exact_history(initialSfen, replayMoves, *copiedPos, 4, replayed);
+            bool replayMatches = replayed.size() == trace.size();
+            for (std::size_t i = 0; i < replayed.size() && i < trace.size(); ++i)
+                replayMatches &= replayed[i] == trace[i] && replayed[i].checked == trace[i].checked;
+            const auto emptyHistory = replay_exact_history(before, {}, *freshPos, 0, replayed);
+            const bool singleRoot = replayed.size() == 1 && replayed.front() == ExactHistoryPosition(*freshPos);
+            const auto mismatch = replay_exact_history(initialSfen, replayMoves, *freshPos, 4, replayed);
+            const bool clearedOnMismatch = replayed.empty();
+            const auto tooMany = replay_exact_history(initialSfen, replayMoves, *copiedPos, 3, replayed);
+            const auto badSfen = replay_exact_history("not a position", replayMoves, *copiedPos, 4, replayed);
+            const auto highPlySfen = initialSfen.substr(0, initialSfen.find_last_of(' ') + 1)
+                                   + std::to_string(std::numeric_limits<int>::max());
+            const auto highPly = replay_exact_history(highPlySfen, replayMoves, *copiedPos, 4, replayed);
+            auto invalidMoves = replayMoves;
+            if (!invalidMoves.empty()) invalidMoves[0] = Move::null();
+            const auto badMove = replay_exact_history(initialSfen, invalidMoves, *copiedPos, 4, replayed);
+            if (!invalidMoves.empty()) invalidMoves[0] = make_move(SQ_33, SQ_22, B_ROOK);
+            const auto badPiece = replay_exact_history(initialSfen, invalidMoves, *copiedPos, 4, replayed);
+            std::atomic<bool> replayStop{true};
+            const auto replayStopped = replay_exact_history(initialSfen, replayMoves, *copiedPos, 4, replayed, &replayStop);
             HistoryBoundedProof proof;
             const auto withHistory = proof.run(*historyPos, 5, 1000000, 4);
             const auto required = proof.nodes_searched();
@@ -3490,6 +3552,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !(colliding == trace.front()) && !(collidingBoard == trace.front())
                         && !(collidingHand == trace.front())
                         && noHistoryRoom.status == ProofLineStatus::HistoryUnsupported
+                        && replayStatus == ReplayHistoryStatus::Complete && replayMatches
+                        && emptyHistory == ReplayHistoryStatus::Complete && singleRoot
+                        && mismatch == ReplayHistoryStatus::Mismatch && clearedOnMismatch
+                        && tooMany == ReplayHistoryStatus::Limit && badSfen == ReplayHistoryStatus::InvalidSfen
+                        && highPly == ReplayHistoryStatus::Limit
+                        && badMove == ReplayHistoryStatus::InvalidMove && badPiece == ReplayHistoryStatus::InvalidMove
+                        && replayStopped == ReplayHistoryStatus::Stopped && replayed.empty()
                         && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped);
         }
         {
