@@ -3968,6 +3968,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 std::atomic<bool> stoppedPrototype{true};
                 const auto stoppedResult = prototype.run(*position, rootTrace, 1, 1000, 1000, 0, &stoppedPrototype);
                 const auto tooDeep = prototype.run(*position, rootTrace, 14, 1000, 1000, 0);
+                const auto frontier = prototype.run(*position, rootTrace, 15, 1000, 1000, 0, nullptr, false, true);
+                const auto tooDeepAgain = prototype.run(*position, rootTrace, 14, 1000, 1000, 0);
                 const auto resumed = prototype.run(*position, rootTrace, 1, 1000, 1000, 0);
                 tester.test("GPS history dfpn prototype honors limits stop and restart",
                             set && noNodes.status == HistoryDfpnStatus::NodeLimit && noNodes.nodes == 0
@@ -3975,6 +3977,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && smallTree.status == HistoryDfpnStatus::TreeLimit && smallTree.tree_nodes <= 1
                             && stoppedResult.status == HistoryDfpnStatus::Stopped && stoppedResult.nodes == 0
                             && tooDeep.status == HistoryDfpnStatus::Unsupported
+                            && tooDeepAgain.status == HistoryDfpnStatus::Unsupported
+                            && frontier.status == HistoryDfpnStatus::Mate && frontier.witness.size() == 1
                             && resumed.status == HistoryDfpnStatus::Mate && resumed.nodes <= 1000
                             && resumed.witness.size() == 1 && noNodes.witness.empty() && noTree.witness.empty()
                             && stoppedResult.witness.empty()

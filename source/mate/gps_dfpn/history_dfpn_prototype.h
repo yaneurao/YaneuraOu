@@ -12,6 +12,9 @@
 #include "check_moves.h"
 #include "history_child_selection.h"
 #include "history_search_context.h"
+#include "frontier_estimate.h"
+#include "king_liberty.h"
+#include "liberty_estimate.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -33,22 +36,26 @@ struct HistoryDfpnResult {
 // 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
 // tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
+// frontier_testはGPSの自由度による未確定値を使う比較用設定。15手まで試せるが通常ソルバーからは使わない。
 class HistoryDfpnPrototype {
    public:
     static constexpr int MaxPlies = 13;
+    static constexpr int FrontierTestMaxPlies = 15;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-                          bool refine_optimal = false) {
+                          bool refine_optimal = false, bool frontier_test = false) {
         nodes_ = 0;
         reset_progress();
         tree_nodes_ = 0;
         node_limit_ = node_limit;
         tree_limit_ = tree_limit;
         stop_ = stop;
+        frontier_test_ = frontier_test;
         attacker_ = root.side_to_move();
         if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
-        if (max_plies < 0 || max_plies > MaxPlies || root.square<KING>(~attacker_) == SQ_NB)
+        if (max_plies < 0 || max_plies > (frontier_test ? FrontierTestMaxPlies : MaxPlies)
+            || root.square<KING>(~attacker_) == SQ_NB)
             return result(HistoryDfpnStatus::Unsupported);
         if (!tree_limit_) return result(HistoryDfpnStatus::TreeLimit);
         HistorySearchContext context(0, 0);
@@ -244,10 +251,19 @@ class HistoryDfpnPrototype {
             }
             if (moves.size() > tree_limit_ - tree_nodes_) return VisitStatus::TreeLimit;
             node.children.reserve(moves.size());
+            const bool estimate = frontier_test_ && attacking && remaining >= 3;
+            const auto liberty_mask = estimate ? king_liberty_mask(pos, attacker_, true) : 0;
             for (Move move : moves)
             {
                 node.children.emplace_back();
                 node.children.back().move = move;
+                if (estimate)
+                    if (const auto liberty = liberty_proof_estimate(pos, move, liberty_mask))
+                    {
+                        const auto numbers = attack_frontier_estimate(pos, move, *liberty);
+                        node.children.back().value.proof = numbers.proof();
+                        node.children.back().value.disproof = numbers.disproof();
+                    }
             }
             tree_nodes_ += moves.size();
             node.initialized = true;
@@ -290,6 +306,7 @@ class HistoryDfpnPrototype {
     }
 
     Color attacker_ = BLACK;
+    bool frontier_test_ = false;
     std::uint64_t nodes_ = 0, node_limit_ = 0;
     std::atomic<std::uint64_t> search_progress_{0}, refinement_progress_{0};
     std::size_t tree_nodes_ = 0, tree_limit_ = 0;
