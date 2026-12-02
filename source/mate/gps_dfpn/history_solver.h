@@ -32,6 +32,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
     }
     static constexpr int DefaultProofPlies = 11;
     static constexpr int MaxProofPlies = 13;
+    static constexpr std::size_t HistoryLimit = ValidatedHistoryLimit;
     void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
         origin_ = origin;
         assume_sfen_root_ = assume_sfen_root;
@@ -64,9 +65,9 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
         const bool firstMate = config_set_ && config_.goal == Dfpn::MateGoal::AnyMate;
-        auto result = guided_ ? guided_proof_.run(origin_, sfen_, moves_, root, depth, limit, 128, stop,
+        auto result = guided_ ? guided_proof_.run(origin_, sfen_, moves_, root, depth, limit, HistoryLimit, stop,
                                                   assume_sfen_root_, nullptr, nullptr, firstMate).proof
-                              : run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,
+                              : run_history_proof(origin_, sfen_, moves_, root, depth, limit, HistoryLimit, &stop, &progress_,
                                                   assume_sfen_root_, Move::none(), firstMate);
         if (result.history == ReplayHistoryStatus::AllocationFailure)
             out_of_memory_.store(true, std::memory_order_relaxed);

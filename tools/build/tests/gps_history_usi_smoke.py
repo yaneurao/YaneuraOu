@@ -294,7 +294,7 @@ def main(engine_path, fixture_path):
                 or HistoryVerifier(cshogi.STARTING_SFEN, sensitive_history, 1000000).verify(guided_sensitive) != "exact"):
             raise RuntimeError("guided history-sensitive proof was not exact")
         if search("startpos moves " + " ".join(long_history), "go mate 5000 depth 5")[-1] != "checkmate none":
-            raise RuntimeError("guided mode accepted history beyond its limit")
+            raise RuntimeError("guided mode accepted a fourfold history")
         if search("sfen " + five_sfen, "go mate 5000 depth 5")[-1] != "checkmate none":
             raise RuntimeError("guided strict mode accepted an SFEN root")
         if search("startpos moves pass", "go mate 5000 depth 5")[-1] != "checkmate none":
@@ -337,6 +337,24 @@ def main(engine_path, fixture_path):
             if (timed[-1] == "checkmate nomate"
                     or HistoryVerifier(hard_sfen, [], 10000000).verify(timed[-1].split()[1:]) != "exact"):
                 raise RuntimeError(f"invalid guided time-limited result: {timed}")
+        for solver in ("HistoryProofExperimental", "HistoryGuidedExperimental"):
+            send("setoption name SolverType value " + solver)
+            send("isready")
+            read_until("readyok")
+            long_result = search("startpos moves " + " ".join(long_mate), "go mate 5000 nodes 10000 depth 1")
+            long_line = long_result[-1].split()[1:]
+            if (len(long_line) != 1
+                    or HistoryVerifier(cshogi.STARTING_SFEN, long_mate, 1000000).verify(long_line) != "exact"):
+                raise RuntimeError(f"{solver} did not prove the long-history mate: {long_result!r}")
+            at_limit = search("startpos moves " + " ".join(boundary_history[:512]), "go mate 5000 nodes 1 depth 1")
+            info = [line.split() for line in at_limit if line.startswith("info time ") and "nodes" in line]
+            if (not info or int(info[-1][info[-1].index("nodes") + 1]) != 1
+                    or any("could not validate" in line for line in at_limit)):
+                raise RuntimeError(f"{solver} rejected the 512-ply boundary: {at_limit!r}")
+            over_limit = search("startpos moves " + " ".join(boundary_history), "go mate 5000 nodes 1 depth 1")
+            if (over_limit[-1] != "checkmate none"
+                    or "info string history proof could not validate startpos history" not in over_limit):
+                raise RuntimeError(f"{solver} accepted history beyond its limit: {over_limit!r}")
         send("quit")
         if process.wait(timeout=5):
             raise RuntimeError("engine exited with error")

@@ -14,6 +14,9 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(USE_MATE_DFPN)
+// 履歴再生の共通上限。実際のPositionの容量と探索に必要な空きは別途確認する。
+inline constexpr std::size_t ValidatedHistoryLimit = 512;
+
 struct HistoryProofResult {
     ReplayHistoryStatus history = ReplayHistoryStatus::UnsupportedOrigin;
     ProofLine line{ProofLineStatus::HistoryUnsupported, {}};
