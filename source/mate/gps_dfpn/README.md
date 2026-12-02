@@ -804,19 +804,19 @@ python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv
 
 詰将棋エンジンでは `SolverType` に `GPSDagOracleCycleExperimental` を指定すると、合流追跡・証明再利用を使う試験探索の根が循環で未確定になった場合、共有領域版のグラフ判定を試せます。既定のSolverは変更していません。両玉があり合法な初期局面であることが前提です。追加する構造チェックに通らない場合はグラフを使いませんが、通過しても到達可能性や過去の反則までは保証しません。
 
-グラフの局面数・遷移数は各2万を上限とし、256局面から倍々の間隔で途中判定します。通常探索の表を解放してからグラフの固定領域を確保し、その予算は `USI_Hash` と同じバイト数です。`Position`、指し手生成、SFENの一時文字列などはこの予算外です。グラフ判定中の `hashfull` は固定領域の使用率を含みますが、グラフでの局面展開は `nodes` と `NodesLimit` に含みません。停止・時間切れはグラフ判定にも伝わります。循環判定の開始時には以前の探索経路を消去し、不詰を確定できない場合は `checkmate none` を返します。
+グラフの局面数・遷移数は各2万を上限とし、256局面から倍々の間隔で途中判定します。通常探索の表を解放してからグラフの固定領域を確保し、その予算は `USI_Hash` と同じバイト数です。`Position`、指し手生成、SFENの一時文字列などはこの予算外です。グラフ判定中の `hashfull` は固定領域の使用率を含みます。`nodes` と `NodesLimit` には通常探索のノード数と、展開を完了したグラフ局面数の合計を使います。上限がある場合は通常探索後の残りに合わせてグラフの局面数を制限します。途中判定における逆辺の準備や判定伝播はノード数に加算しません。停止・時間切れはグラフ判定にも伝わります。循環判定の開始時には以前の探索経路を消去し、不詰を確定できない場合は `checkmate none` を返します。
 
-USI経由と同設定の直接呼び出しを、cshogiテスト由来120局面、前記164局面、人工5000局面で比較しました。結果・表示手順・通常探索のノード数は全件一致しました。人工5000局面の結果は詰み470・不詰3640・未確定890でした。これは接続の確認であり、120局面には前述の構造条件を満たさない8局面が含まれます。既存Solverとの切り替え、詰み・不詰、循環判定、構造チェック、ノード数・深さ制限、停止・時間切れ、ハッシュ変更もスモークテストしています。
+USI経由と同設定の直接呼び出しを、cshogiテスト由来120局面、前記164局面、人工5000局面で比較しました。結果・表示手順・通常探索とグラフ展開を合わせたノード数は全件一致しました。人工5000局面・`NodesLimit=5000` の結果は詰み470・不詰3501・未確定1029でした。これは接続の確認であり、120局面には前述の構造条件を満たさない8局面が含まれます。既存Solverとの切り替え、詰み・不詰、循環判定、構造チェック、ノード数・深さ制限、停止・時間切れ、ハッシュ変更もスモークテストしています。
 
 詰将棋エンジンでは `stop` を受けると監視側の待機も通知で起こし、探索中のSolverへ停止を伝えます。`isready` やスレッドの再構築前も同様に停止を通知します。従来は監視側の待機によって最大約100 ms待つ場合がありました。`GPSDagOracleCycleExperimental`、1スレッド、`USI_Hash=8` MiB、`PvInterval=1` の長い局面で、最初の進捗表示後に `stop` して応答を受けるまでを A→B→B→A と2往復したところ、変更前は101.1〜102.9 ms、変更後は0.8〜1.0 msでした。一局面と測定環境に限る結果です。開始直後の停止を繰り返す場合と、探索中の `isready` 後に再探索する場合もスモークテストしています。
 
-同じ人工5000局面で、USIと同じ局面数・遷移数各2万、共有領域8 MiB、途中判定256の設定を使い、通常探索から新たに不詰へ変わった605局面すべての証明を独立検証しました。証明は合計35741局面で、そのうち566件が途中判定によるものです。証明中の全局面について、cshogiとやねうら王の指し手生成、および前述の必要条件チェックを通過しました。この605局面に加え、元から確定した局面も含めてcshogiの探索と双方が確定した4110局面（詰み470・不詰3640）は一致しました。入力した人工局面と検証方法に限った結果です。
+同じ人工5000局面・`NodesLimit=5000` とUSIと同じグラフ設定で、通常探索から新たに不詰へ変わった466局面すべての証明を独立検証しました。証明は合計16791局面で、そのうち449件が途中判定によるものです。証明中の全局面について、cshogiとやねうら王の指し手生成、および前述の必要条件チェックを通過しました。元から確定した局面も含めてcshogiの探索と双方が確定した3971局面（詰み470・不詰3501）は一致しました。5000局面すべてで通常探索とグラフ展開の合計が `NodesLimit` 以下でした。グラフを `NodesLimit` に含めなかった以前の設定では605局面を追加で不詰としましたが、合計上限を守る設定では139局面が未確定になります。入力した人工局面と検証方法に限った結果です。
 
 ```sh
 build/gps-corpus-reference partialdagoracle 5000 < POSITIONS.sfen > before.tsv 2> /dev/null
-build/gps-corpus-reference partialdagoraclechecked 5000 20000 20000 8388608 256 < POSITIONS.sfen > after.tsv 2> /dev/null
-build/gps-corpus-reference partialdagoraclecheckedwitness 5000 20000 20000 8388608 256 < POSITIONS.sfen > witnesses.tsv 2> /dev/null
-python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference --reference-results reference.tsv --require-structural
+build/gps-corpus-reference partialdagoraclecheckednodes 5000 20000 20000 8388608 256 < POSITIONS.sfen > after.tsv 2> /dev/null
+build/gps-corpus-reference partialdagoraclecheckednodeswitness 5000 20000 20000 8388608 256 < POSITIONS.sfen > witnesses.tsv 2> /dev/null
+python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference --reference-results reference.tsv --require-structural --graph-node-limit 5000
 ```
 
 ```sh

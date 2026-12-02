@@ -9,20 +9,30 @@ else:
     from gps_cycle_verify_certificate import verify_witness_rows
 
 
-def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_reference=None, require_structural=False):
+def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_reference=None,
+                    require_structural=False, graph_node_limit=None):
     if not positions or not (len(positions) == len(baseline) == len(combined) == len(witnesses)):
         raise ValueError("input and output counts differ or are empty")
+    if graph_node_limit is not None and graph_node_limit <= 0:
+        raise ValueError("graph node limit must be positive")
     newly_proved = 0
     for index, (before_line, after_line, witness_line) in enumerate(zip(baseline, combined, witnesses)):
         before, after, witness = (line.split("\t") for line in (before_line, after_line, witness_line))
         if (len(before) != 4 or len(after) != 4 or len(witness) != 4
                 or before[0] != str(index) or after[0] != str(index) or witness[0] != str(index)
-                or not before[1].isdigit() or before[1] != after[1]
+                or not before[1].isdigit() or not after[1].isdigit()
                 or before[2] != "1" or after[2] != "1"):
             raise ValueError(f"invalid result, changed nodes or unrestored position on line {index + 1}")
         old, new = before[3].strip(), after[3].strip()
         if not old or not new:
             raise ValueError(f"empty result on line {index + 1}")
+        before_nodes, after_nodes = int(before[1]), int(after[1])
+        if graph_node_limit is None:
+            if before_nodes != after_nodes:
+                raise ValueError(f"changed nodes on line {index + 1}")
+        elif (before_nodes > graph_node_limit or after_nodes > graph_node_limit
+              or after_nodes < before_nodes or (old != "none" and after_nodes != before_nodes)):
+            raise ValueError(f"invalid combined node count on line {index + 1}")
         if old != new and (old != "none" or new != "nomate"):
             raise ValueError(f"unexpected search result change on line {index + 1}")
         changed = old == "none" and new == "nomate"
@@ -69,11 +79,13 @@ def main():
     parser.add_argument("--yaneuraou-reference", help="GPS corpus reference executable")
     parser.add_argument("--reference-results", help="reference results: 0/1/2 and node count, one per line")
     parser.add_argument("--require-structural", action="store_true", help="check necessary board conditions on every proof position")
+    parser.add_argument("--graph-node-limit", type=int, help="combined search and graph node limit")
     args = parser.parse_args()
     contents = [Path(path).read_text(encoding="utf-8").splitlines()
                 for path in (args.positions, args.baseline, args.combined, args.witnesses)]
     changed, unknown, early, states = verify_fallback(*contents, yaneuraou_reference=args.yaneuraou_reference,
-                                                     require_structural=args.require_structural)
+                                                     require_structural=args.require_structural,
+                                                     graph_node_limit=args.graph_node_limit)
     print(f"verified changes={changed} without-witness={unknown} early={early} positions={states}")
     if args.reference_results:
         reference = Path(args.reference_results).read_text(encoding="utf-8").splitlines()

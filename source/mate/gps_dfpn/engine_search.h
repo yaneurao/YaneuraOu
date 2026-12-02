@@ -25,6 +25,7 @@ struct CycleFallbackConfig {
     std::size_t early_check_initial = 0; // 0は途中判定なし。
     std::size_t shared_arena_bytes = 0; // 正ならグラフと判定に固定領域を使う。
     bool require_structural_root = false; // 必要条件のみを検査。合法性の保証は別途必要。
+    bool include_graph_nodes_in_limit = false; // 通常探索とグラフ展開の合計をnodes_limit以下にする。
 };
 
 struct EngineSearchConfig {
@@ -46,7 +47,12 @@ struct EngineSearchResult {
     bool cycle_attempted = false;
     CycleGraphResult cycle{};
     bool cycle_shared_limit = false; // 共有領域版の局面数・遷移数・領域のいずれかが上限に達した。
+    bool cycle_node_limit = false; // 通常探索と循環グラフの合計がnodes_limitに達した。
     CycleRootStatus cycle_root_status = CycleRootStatus::Unchecked;
+    std::uint64_t nodes_with_cycle() const {
+        const auto remaining = std::numeric_limits<std::uint64_t>::max() - search.nodes;
+        return search.nodes + std::min<std::uint64_t>(cycle.expanded, remaining);
+    }
 };
 
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
@@ -105,6 +111,17 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             output.cycle_root_status = check_cycle_root_structure(pos);
             if (output.cycle_root_status != CycleRootStatus::Plausible) return output;
         }
+        auto max_cycle_states = config.cycle_fallback.max_states;
+        if (config.cycle_fallback.include_graph_nodes_in_limit && config.nodes_limit)
+        {
+            if (output.search.nodes >= config.nodes_limit)
+            {
+                output.cycle_node_limit = true;
+                return output;
+            }
+            const auto remaining = config.nodes_limit - output.search.nodes;
+            max_cycle_states = static_cast<std::size_t>(std::min<std::uint64_t>(max_cycle_states, remaining));
+        }
         output.cycle_attempted = true;
         if (config.cycle_fallback.shared_arena_bytes)
         {
@@ -112,7 +129,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                 BoundedArena arena(config.cycle_fallback.shared_arena_bytes,
                                    cycle_progress ? &cycle_progress->arena_used : nullptr,
                                    cycle_progress ? &cycle_progress->arena_peak : nullptr);
-                const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
+                const auto graph = analyze_bounded_cycle_graph(pos, arena, max_cycle_states,
                                                                 config.cycle_fallback.max_edges, stop, cycle_progress,
                                                                 config.cycle_fallback.early_check_initial, cycle_witness);
                 output.cycle.status = graph.status;
@@ -130,7 +147,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             }
         }
         else
-            output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
+            output.cycle = analyze_cycle_graph(pos, max_cycle_states, stop,
                                                config.cycle_fallback.max_edges, cycle_progress,
                                                config.cycle_fallback.early_check_initial, cycle_witness);
         if (output.cycle.status == CycleGraphStatus::Stopped
@@ -141,6 +158,9 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         }
         else if (output.cycle.status == CycleGraphStatus::NoMate)
             output.result = {EngineResultStatus::NoMate, {}};
+        if (config.cycle_fallback.include_graph_nodes_in_limit && config.nodes_limit
+            && output.nodes_with_cycle() >= config.nodes_limit)
+            output.cycle_node_limit = true;
     }
     return output;
 }

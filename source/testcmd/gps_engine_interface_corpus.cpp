@@ -69,10 +69,13 @@ const char* cycle_root_status_name(CycleRootStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
+    const bool countGraphNodes = requestedMode == "partialdagoraclecheckednodes"
+                              || requestedMode == "partialdagoraclecheckednodeswitness";
     const bool checkedFallback = requestedMode == "partialdagoraclechecked"
-                              || requestedMode == "partialdagoraclecheckedwitness";
+                              || requestedMode == "partialdagoraclecheckedwitness" || countGraphNodes;
     const bool sharedFallbackWitness = requestedMode == "partialdagoraclesharedwitness"
-                                    || requestedMode == "partialdagoraclecheckedwitness";
+                                    || requestedMode == "partialdagoraclecheckedwitness"
+                                    || requestedMode == "partialdagoraclecheckednodeswitness";
     const bool sharedFallbackProfile = requestedMode == "partialdagoracleprofile";
     const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness || sharedFallbackProfile || checkedFallback;
     const bool sharedWitness = requestedMode == "cyclegraphsharedwitness";
@@ -92,7 +95,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -265,7 +268,7 @@ int main(int argc, char* argv[]) {
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())),
             true, static_cast<std::size_t>(std::min<std::uint64_t>(cycleEarlyCheck, std::numeric_limits<std::size_t>::max())),
-            static_cast<std::size_t>(cycleSharedBytes), checkedFallback}; // 比較用入力は合法な初期局面に限る。
+            static_cast<std::size_t>(cycleSharedBytes), checkedFallback, countGraphNodes}; // 比較用入力は合法な初期局面に限る。
     std::unique_ptr<BoundedArena> graphWorkArena;
     if (mode == "cyclegraphbounded" || mode == "cyclegraphshared")
         graphWorkArena = std::make_unique<BoundedArena>(static_cast<std::size_t>(graphWorkBytes));
@@ -711,7 +714,7 @@ int main(int argc, char* argv[]) {
             }
             result = outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
                    : outcome.result.status == EngineResultStatus::NoMate ? "nomate" : "none";
-            nodes = outcome.search.nodes;
+            nodes = countGraphNodes ? outcome.nodes_with_cycle() : outcome.search.nodes;
         }
         std::cout << index++ << '\t' << nodes << '\t'
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';

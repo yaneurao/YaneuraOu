@@ -583,6 +583,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && rejectedFallback.search.record.proof_disproof.is_loop_detection()
                     && rejectedPv.snapshot().empty()
                     && doublePawnPos->sfen() == doublePawnSfen && graphPos->sfen() == cycleSfen);
+        fallbackConfig.cycle_fallback = {20000, 20000, true, 256, 8 * mb, true, true};
+        const auto limitedCycleNodes = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        const bool nodeBudgetOk = limitedCycleNodes.cycle_attempted
+                               && limitedCycleNodes.nodes_with_cycle() <= fallbackConfig.nodes_limit
+                               && limitedCycleNodes.cycle.states <= fallbackConfig.nodes_limit - limitedCycleNodes.search.nodes
+                               && limitedCycleNodes.nodes_with_cycle() == limitedCycleNodes.search.nodes + limitedCycleNodes.cycle.expanded;
+        fallbackConfig.nodes_limit = withoutFallback.search.nodes;
+        const auto noCycleBudget = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        tester.test("GPS cycle fallback respects the combined node limit",
+                    nodeBudgetOk && !noCycleBudget.cycle_attempted
+                    && noCycleBudget.nodes_with_cycle() <= fallbackConfig.nodes_limit
+                    && graphPos->sfen() == cycleSfen);
+        fallbackConfig.nodes_limit = 5000;
+        fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb, true};
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> boundaryStop{false}, boundaryDone{false};
         CycleGraphProgress boundaryProgress;

@@ -96,6 +96,15 @@ def main(engine_path, solver="GPSExperimental"):
             cycle = "k8/9/9/9/9/9/9/9/K8 b PLN 1"
             if search(cycle) != "checkmate nomate":
                 raise RuntimeError("cycle graph should prove no mate")
+            send("setoption name NodesLimit value 5000")
+            send("position sfen " + cycle)
+            send("go mate 5000")
+            cycle_limited = read_until("checkmate ")
+            infos = [line.split() for line in cycle_limited if line.startswith("info time ") and "nodes" in line]
+            if (cycle_limited[-1] != "checkmate none" or "info string GPS node limit reached" not in cycle_limited
+                    or not infos or int(infos[-1][infos[-1].index("nodes") + 1]) > 5000):
+                raise RuntimeError(f"cycle node limit was not enforced: {cycle_limited!r}")
+            send("setoption name NodesLimit value 0")
             invalid_cycle = "k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1"
             send("position sfen " + invalid_cycle)
             send("go mate 5000")

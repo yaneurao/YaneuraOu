@@ -145,6 +145,14 @@ class CycleGraphTest(unittest.TestCase):
         combined = ["0\t10\t1\tnomate", "1\t20\t1\tnomate"]
         witnesses = [witness, "1\tunknown\t0\tnull"]
         self.assertEqual(verify_fallback(positions, baseline, combined, witnesses), (1, 1, 1, 1))
+        counted = ["0\t15\t1\tnomate", combined[1]]
+        self.assertEqual(verify_fallback(positions, baseline, counted, witnesses, graph_node_limit=50), (1, 1, 1, 1))
+        with self.assertRaises(ValueError):
+            verify_fallback(positions, baseline, counted, witnesses)
+        with self.assertRaises(ValueError):
+            verify_fallback(positions, baseline, counted, witnesses, graph_node_limit=14)
+        with self.assertRaises(ValueError):
+            verify_fallback(positions, baseline, [counted[0], "1\t21\t1\tnomate"], witnesses, graph_node_limit=50)
         bad_cases = (
             (baseline, ["0\t11\t1\tnomate", combined[1]], witnesses),
             (baseline, ["0\t10\t0\tnomate", combined[1]], witnesses),
@@ -182,6 +190,12 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(unchecked_rows[1][3].strip(), "nomate")
         self.assertIn("cycle-root=double-pawn", checked.stderr.splitlines()[1])
         self.assertIn("cycle-attempt=0", checked.stderr.splitlines()[1])
+        bounded_nodes = subprocess.run([reference, "partialdagoraclecheckednodes", "5000", "20000", "20000", "8388608", "256"],
+                                       input=data, text=True, capture_output=True, check=True, timeout=30)
+        budget_rows = [line.split("\t") for line in bounded_nodes.stdout.splitlines()]
+        self.assertTrue(all(int(row[1]) <= 5000 and row[2] == "1" for row in budget_rows))
+        self.assertEqual((budget_rows[0][1], budget_rows[0][3].strip()), ("5000", "none"))
+        self.assertIn(f"cycle-expanded={5000 - int(unchecked_rows[0][1])}", bounded_nodes.stderr.splitlines()[0])
         proofs = subprocess.run([reference, "partialdagoraclecheckedwitness", "5000", "5000", "5000", "4194304", "256"],
                                 input=data, text=True, capture_output=True, check=True, timeout=30)
         proof_rows = [line.split("\t") for line in proofs.stdout.splitlines()]

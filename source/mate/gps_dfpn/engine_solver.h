@@ -41,6 +41,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
+        cycle_progress_.reset();
         progress_.store(0, std::memory_order_relaxed);
         memory_progress_.reset();
         pv_progress_.clear();
@@ -81,7 +82,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.proof_tree_node_limit = 100000;
         if (mode_ == ExperimentalEngineMode::DagOracleCycle)
             // 両玉がある合法な根を前提とする。構造チェックは必要条件の一部に限る。
-            config.cycle_fallback = {20000, 20000, true, 256, table_bytes_, true};
+            config.cycle_fallback = {20000, 20000, true, 256, table_bytes_, true, true};
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
@@ -118,7 +119,12 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
 
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
-    u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
+    u64 get_nodes_searched() const override {
+        const u64 searched = progress_.load(std::memory_order_relaxed);
+        if (mode_ != ExperimentalEngineMode::DagOracleCycle) return searched;
+        const auto expanded = cycle_progress_.expanded.load(std::memory_order_relaxed);
+        return searched + std::min<u64>(expanded, std::numeric_limits<u64>::max() - searched);
+    }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return incomplete_reason_; }
@@ -147,6 +153,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if (result.search.record.proof_disproof.is_loop_detection())
         {
+            if (result.cycle_node_limit)
+                return "GPS node limit reached";
             if (result.cycle_root_status != CycleRootStatus::Unchecked
                 && result.cycle_root_status != CycleRootStatus::Plausible)
                 return "GPS cycle root structure unsupported";
