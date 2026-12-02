@@ -3274,6 +3274,63 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             auto historyPos = std::make_unique<Position>();
+            const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
+            const bool flipped = !historyPos->flip().has_value();
+            std::vector<ExactHistoryPosition> trace;
+            trace.emplace_back(*historyPos);
+            const char* moves[] = {"4d3c", "5d3b", "3c4d", "3b5d", "4d3c", "5d3b",
+                                   "3c4d", "3b5d", "4d3c", "5d3b", "3c4d"};
+            bool legal = true;
+            for (const char* text : moves)
+            {
+                const auto move = USIEngine::to_move(*historyPos, text);
+                if (!move.is_ok() || !historyPos->pseudo_legal(move, true) || !historyPos->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                historyPos->do_move(move);
+                trace.emplace_back(*historyPos);
+            }
+            ExactRepetitionHistory exactPath;
+            const auto ready = exactPath.start(*historyPos, trace, 16, 5);
+            const auto move = USIEngine::to_move(*historyPos, "3b5d");
+            if (move.is_ok()) historyPos->do_move(move);
+            const auto status = move.is_ok() ? exactPath.enter(*historyPos) : HistoryStatus::InvalidHistory;
+            tester.test("GPS exact history identifies black's continuous checking",
+                        set && flipped && legal && ready == HistoryStatus::Ready && move.is_ok()
+                        && status == HistoryStatus::Fourfold
+                        && exactPath.last_fourfold_check() == FourfoldCheck::BlackOnly
+                        && historyPos->is_repetition(0) == REPETITION_WIN);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
+            const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114").has_value();
+            std::vector<ExactHistoryPosition> trace;
+            trace.emplace_back(*historyPos);
+            const char* moves[] = {"2b1a", "3g2g", "1a2b", "2g3g", "7h5f", "6f7g",
+                                   "5f7h", "7g6f", "7h5f", "6f7g", "5f7h", "7g6f"};
+            bool legal = true;
+            for (const char* text : moves)
+            {
+                const auto move = USIEngine::to_move(*historyPos, text);
+                if (!move.is_ok() || !historyPos->pseudo_legal(move, true) || !historyPos->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                historyPos->do_move(move);
+                trace.emplace_back(*historyPos);
+            }
+            ExactRepetitionHistory exactPath;
+            const auto status = exactPath.start(*historyPos, trace, 16, 5);
+            tester.test("GPS exact history examines every repetition interval for checks",
+                        set && legal && status == HistoryStatus::Fourfold
+                        && exactPath.last_fourfold_check() == FourfoldCheck::Neither
+                        && historyPos->is_repetition(0) == REPETITION_DRAW);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
             const bool set = !historyPos->set("l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180").has_value();
             const char* history[] = {"3a4b", "3c4c", "4b3a", "4c3c", "3a4b", "3c4c",
                                      "4b3a", "4c3c", "3a4b", "3c4c", "4b3a"};
@@ -3334,8 +3391,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto key = historyPos->key();
             const bool fresh = !freshPos->set(before).has_value();
             const auto repeatedMove = USIEngine::to_move(*historyPos, "7h5f");
+            ExactRepetitionHistory exactPath;
+            const auto exactReady = exactPath.start(*historyPos, trace, 16, 5);
             historyPos->do_move(repeatedMove);
-            const bool repeated = historyPos->is_repetition(0) != REPETITION_NONE;
+            const auto exactRepeated = exactPath.enter(*historyPos);
+            const auto checkType = exactPath.last_fourfold_check();
+            const bool repeated = historyPos->is_repetition(0) == REPETITION_WIN;
             historyPos->undo_move(repeatedMove);
             HistoryBoundedProof proof;
             const auto withHistory = proof.run(*historyPos, 5, 1000000, 16);
@@ -3343,6 +3404,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
             tester.test("GPS bounded proof leaves repeated checking history unresolved",
                         set && legal && fresh && repeated && historyPos->rep_window() == 11
+                        && exactReady == HistoryStatus::Ready && exactRepeated == HistoryStatus::Fourfold
+                        && checkType == FourfoldCheck::WhiteOnly
                         && withHistory.status == ProofLineStatus::Cycle && withHistory.moves.empty()
                         && withExactHistory.status == ProofLineStatus::Cycle && withExactHistory.moves.empty()
                         && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves.size() == 5
@@ -3378,9 +3441,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto badTrace = trace;
             badTrace.back().turn = ~badTrace.back().turn;
             const auto invalidTrace = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badTrace);
+            auto badRootCheck = trace;
+            badRootCheck.back().checked = !badRootCheck.back().checked;
+            const auto invalidRootCheck = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badRootCheck);
             auto badPastKey = trace;
             badPastKey.front().key = trace[1].key;
             const auto invalidPastKey = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badPastKey);
+            auto badPastTurn = trace;
+            badPastTurn[1].turn = badPastTurn[0].turn;
+            const auto invalidPastTurn = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badPastTurn);
             auto colliding = trace.front();
             colliding.turn = ~colliding.turn; // キーは同じでも手番が違う。
             auto collidingBoard = trace.front();
@@ -3397,7 +3466,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves == withHistory.moves
                         && withExactHistory.status == ProofLineStatus::Complete && withExactHistory.moves == withHistory.moves
                         && invalidTrace.status == ProofLineStatus::HistoryUnsupported
+                        && invalidRootCheck.status == ProofLineStatus::HistoryUnsupported
                         && invalidPastKey.status == ProofLineStatus::HistoryUnsupported
+                        && invalidPastTurn.status == ProofLineStatus::HistoryUnsupported
                         && !(colliding == trace.front()) && !(collidingBoard == trace.front())
                         && !(collidingHand == trace.front())
                         && noHistoryRoom.status == ProofLineStatus::HistoryUnsupported
@@ -3409,8 +3480,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto copiedPos = std::make_unique<Position>();
             const bool set = !historyPos->set_hirate().has_value();
             const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
+            std::vector<ExactHistoryPosition> trace;
+            trace.emplace_back(*historyPos);
             for (int i = 0; i < 8; ++i)
+            {
                 historyPos->do_move(USIEngine::to_move(*historyPos, cycle[i % 4]));
+                trace.emplace_back(*historyPos);
+            }
             const auto rootSfen = historyPos->sfen();
             const auto rootKey = historyPos->key();
             const bool freshSet = !freshPos->set(rootSfen).has_value();
@@ -3426,6 +3502,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             RepetitionHistory path;
             const auto tooShort = path.start(*historyPos, 7, 4);
             const auto ready = path.start(*historyPos, 8, 4);
+            ExactRepetitionHistory exactPath;
+            const auto exactReady = exactPath.start(*historyPos, trace, 8, 4);
             bool entered = true;
             std::vector<Move> moves;
             for (int i = 0; i < 4; ++i)
@@ -3434,15 +3512,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 moves.push_back(move);
                 historyPos->do_move(move);
                 const auto status = path.enter(*historyPos);
+                const auto exactStatus = exactPath.enter(*historyPos);
                 entered &= status == (i == 3 ? HistoryStatus::Fourfold : HistoryStatus::Ready);
+                entered &= exactStatus == status;
             }
+            const auto checkType = exactPath.last_fourfold_check();
             const bool repetition = historyPos->is_repetition(0) == REPETITION_DRAW;
             RepetitionHistory alreadyRepeated;
             const auto fourfoldAtStart = alreadyRepeated.start(*historyPos, 12, 4);
             for (int i = 3; i >= 0; --i)
             {
                 historyPos->undo_move(moves[i]);
-                if (i < 3) entered &= path.leave();
+                if (i < 3) entered &= path.leave() && exactPath.leave();
             }
             const bool restored = !path.leave() && path.size() == 9 && historyPos->key() == rootKey
                                && historyPos->sfen() == rootSfen;
@@ -3462,6 +3543,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS repetition history distinguishes equal SFENs and detects fourth occurrence",
                         set && freshSet && historyKeys && tooShort == HistoryStatus::HistoryLimit
                         && ready == HistoryStatus::Ready && entered && repetition && restored
+                        && exactReady == HistoryStatus::Ready && checkType == FourfoldCheck::Neither
                         && fourfoldAtStart == HistoryStatus::Fourfold
                         && freshPos->key() == rootKey && freshPos->rep_window() == 0
                         && freshReady == HistoryStatus::Ready && pathLimit == HistoryStatus::PathLimit

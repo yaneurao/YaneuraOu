@@ -64,6 +64,14 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid history move", result.stderr)
 
+    def test_check_history_classification(self):
+        sfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115"
+        history = "6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f 7h5f"
+        result = subprocess.run([REFERENCE, "historyclassify"], input=sfen + "\t" + history + "\n",
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "0\tfourfold\twhite-only\twin\tblack")
+
 
 if __name__ == "__main__":
     unittest.main()

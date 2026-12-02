@@ -73,6 +73,45 @@ const char* proof_line_status_name(ProofLineStatus status) {
     return "unknown";
 }
 
+const char* fourfold_check_name(FourfoldCheck check) {
+    switch (check)
+    {
+    case FourfoldCheck::None: return "none";
+    case FourfoldCheck::Neither: return "neither";
+    case FourfoldCheck::BlackOnly: return "black-only";
+    case FourfoldCheck::WhiteOnly: return "white-only";
+    case FourfoldCheck::Both: return "both";
+    case FourfoldCheck::InvalidTrace: return "invalid";
+    }
+    return "invalid";
+}
+
+const char* history_status_name(HistoryStatus status) {
+    switch (status)
+    {
+    case HistoryStatus::Ready: return "ready";
+    case HistoryStatus::Fourfold: return "fourfold";
+    case HistoryStatus::HistoryLimit: return "history-limit";
+    case HistoryStatus::PathLimit: return "path-limit";
+    case HistoryStatus::InvalidHistory: return "invalid";
+    }
+    return "invalid";
+}
+
+const char* repetition_status_name(RepetitionState state) {
+    switch (state)
+    {
+    case REPETITION_NONE: return "none";
+    case REPETITION_WIN: return "win";
+    case REPETITION_LOSE: return "lose";
+    case REPETITION_DRAW: return "draw";
+    case REPETITION_SUPERIOR: return "superior";
+    case REPETITION_INFERIOR: return "inferior";
+    case REPETITION_NB: break;
+    }
+    return "unknown";
+}
+
 const char* cycle_root_status_name(CycleRootStatus status) {
     switch (status)
     {
@@ -91,7 +130,8 @@ const char* cycle_root_status_name(CycleRootStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
-    const bool exactHistoryMode = requestedMode == "historybounded5exact";
+    const bool classifyHistoryMode = requestedMode == "historyclassify";
+    const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode;
     const bool proofTreeOracleMode = requestedMode == "partialdagoracletreeprooforacle";
     const bool proofTreeElevenOrderMode = requestedMode == "partialdagoracletreeelevenorder";
     const bool proofTreeElevenStrictMode = requestedMode == "partialdagoracletreeelevenstrict" || proofTreeElevenOrderMode;
@@ -131,7 +171,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -411,6 +451,16 @@ int main(int argc, char* argv[]) {
         const auto before = pos->sfen();
         if (mode == "historybounded5")
         {
+            if (classifyHistoryMode)
+            {
+                ExactRepetitionHistory path;
+                const auto status = path.start(*pos, replayedHistory, 16, 5);
+                std::cout << index++ << '\t' << history_status_name(status) << '\t'
+                          << fourfold_check_name(path.last_fourfold_check()) << '\t'
+                          << repetition_status_name(pos->is_repetition(0)) << '\t'
+                          << (pos->side_to_move() == BLACK ? "black" : "white") << '\n';
+                continue;
+            }
             HistoryBoundedProof proof;
             const auto line = proof.run(*pos, 5, nodeLimit, 16, nullptr,
                                         exactHistoryMode ? &replayedHistory : nullptr);
