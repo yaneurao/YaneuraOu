@@ -3845,6 +3845,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto optimal = adapter.mate_dfpn(*position);
                 const auto optimalPv = adapter.get_pv();
                 const auto optimalNodes = adapter.get_nodes_searched();
+                adapter.set_frontier_test(true);
+                config.goal = Mate::Dfpn::MateGoal::AnyMate;
+                adapter.set_config(config);
+                const auto frontierAny = adapter.mate_dfpn(*position);
+                config.goal = Mate::Dfpn::MateGoal::PreferShort;
+                adapter.set_config(config);
+                const auto frontierShort = adapter.mate_dfpn(*position);
+                config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                adapter.set_config(config);
+                const auto frontierOptimal = adapter.mate_dfpn(*position);
+                const auto frontierPv = adapter.get_pv();
+                adapter.set_frontier_test(false);
                 adapter.set_tree_node_limit(1);
                 const auto treeLimited = adapter.mate_dfpn(*position);
                 const bool treeReason = adapter.incomplete_reason() != nullptr;
@@ -3864,6 +3876,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             valid && any.is_ok() && !anyPv.empty() && anyPv.front() == any && anyNodes > 0
                             && preferred.is_ok() && preferredNodes == anyNodes
                             && limited == Move::none() && limitedReason && optimal.is_ok()
+                            && frontierAny.is_ok() && frontierShort.is_ok() && frontierOptimal.is_ok()
+                            && frontierPv.size() == 5 && frontierPv.front() == frontierOptimal
                             && optimalPv.size() == 5 && optimalPv.front() == optimal && optimalNodes <= config.max_nodes
                             && treeLimited == Move::none() && treeReason && shallow == Move::none()
                             && stopped == Move::none() && stoppedNodes == 0

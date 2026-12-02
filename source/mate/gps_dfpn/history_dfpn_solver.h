@@ -37,6 +37,8 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         assume_sfen_root_ = assume_sfen_root;
     }
     void set_tree_node_limit(std::size_t limit) { tree_limit_ = limit; }
+    // 比較試験用。探索していないときに設定する。
+    void set_frontier_test(bool enabled) { frontier_test_ = enabled; }
     // USI_Hashなどによるバイト数の管理は未対応。明示的な木ノード数を使用する。
     void alloc(std::size_t) override {}
     void alloc_by_nodes_limit(std::size_t limit) override { tree_limit_ = limit; }
@@ -50,7 +52,7 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         reason_ = nullptr;
         out_of_memory_ = false;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
-        int depth = HistoryDfpnPrototype::MaxPlies;
+        int depth = frontier_test_ ? HistoryDfpnPrototype::FrontierTestMaxPlies : HistoryDfpnPrototype::MaxPlies;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
@@ -71,7 +73,7 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
         const auto goal = config_set_ ? config_.goal : Dfpn::MateGoal::AnyMate;
         auto result = prototype_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit, &stop,
-                                     goal != Dfpn::MateGoal::AnyMate);
+                                     goal != Dfpn::MateGoal::AnyMate, frontier_test_);
         if (result.status != HistoryDfpnStatus::Mate)
         {
             if (result.status == HistoryDfpnStatus::NodeLimit) reason_ = "history dfpn node limit reached";
@@ -102,7 +104,7 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
    private:
     HistoryDfpnPrototype prototype_;
     PvProgress pv_progress_;
-    bool origin_ = false, assume_sfen_root_ = false;
+    bool origin_ = false, assume_sfen_root_ = false, frontier_test_ = false;
     std::atomic<bool> out_of_memory_{false};
     std::string sfen_;
     std::vector<Move> moves_, pv_;

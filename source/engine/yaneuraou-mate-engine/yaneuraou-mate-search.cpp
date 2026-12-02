@@ -31,7 +31,8 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
                                     "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental",
                                     "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental",
-                                    "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental"};
+                                    "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental",
+                                    "HistoryDfpnFrontierExperimental", "HistoryDfpnFrontierSfenExperimental"};
 }
 
 namespace Search {
@@ -244,7 +245,9 @@ class YaneuraOuMateEngine: public Engine {
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
                 if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
-                        pos, Mate::GpsDfpn::ValidatedHistoryLimit, Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies))
+                        pos, Mate::GpsDfpn::ValidatedHistoryLimit,
+                        useFrontier ? Mate::GpsDfpn::HistoryDfpnPrototype::FrontierTestMaxPlies
+                                    : Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies))
                     worker.rootPos.copy_from(pos);
                 worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
                 worker.limits = limits;
@@ -281,6 +284,7 @@ class YaneuraOuMateEngine: public Engine {
     Mate::GpsDfpn::HistoryDfpnSolver historyDfpnSolver;
     bool useHistorySolver = false;
     bool useHistoryDfpn = false;
+    bool useFrontier = false;
     bool assumeSfenRoot = false;
     bool useGpsSolver = false;
     std::mutex completionMutex;
@@ -298,11 +302,14 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
-        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14] || solver_type == solver_list[16];
+        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
+                      || solver_type == solver_list[16] || solver_type == solver_list[18];
         const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
-        useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16];
+        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18];
+        useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16] || useFrontier;
         useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided || useHistoryDfpn;
         historySolver.set_guided(useGuided);
+        historyDfpnSolver.set_frontier_test(useFrontier);
         useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
