@@ -140,6 +140,38 @@ int main(int argc, char** argv) {
             || stopped.installed || stopped.tree_nodes != 1 || invalid.installed || invalid.tree_nodes != 1)
             return 1;
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+        {
+            auto five = std::make_unique<Position>();
+            if (five->set("6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110")) return 1;
+            std::vector<ExactHistoryPosition> fiveTrace{ExactHistoryPosition(*five)};
+            HistoryDfpnPrototype source;
+            HistoryMateCertificateExport proof;
+            proof.max_nodes = 4096;
+            auto solved = source.run(*five, fiveTrace, 5, 1000000, 100000, 0, nullptr, false, false,
+                                     std::numeric_limits<std::size_t>::max(), nullptr, nullptr, &proof);
+            if (solved.status != HistoryDfpnStatus::Mate || proof.status != HistoryMateCertificateExportStatus::Complete
+                || verifier.run(*five, fiveTrace, proof.nodes, 5, 100000, 16) != HistoryMateCertificateStatus::Verified
+                || verifier.mate_bound() != 5 || proof.nodes.size() < 2) return 1;
+            const auto count = proof.nodes.size();
+            const auto move = proof.nodes[proof.nodes[0].children[0]].move;
+            HistoryDfpnPrototype fiveMaterializer;
+            const auto ok = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 1024 * 1024);
+            const auto treeLimit = fiveMaterializer.test_five_materialization(proof.nodes, move, count - 1, 1024 * 1024);
+            const auto memoryLimit = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 0);
+            std::atomic<bool> stopFive{true};
+            const auto stoppedFive = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 1024 * 1024, &stopFive);
+            auto bad = proof.nodes;
+            bad[0].children[0] = bad.size();
+            const auto invalidFive = fiveMaterializer.test_five_materialization(bad, move, count, 1024 * 1024);
+            if (!ok.installed || !ok.witness_ok || ok.witness.size() != 5 || ok.optimal || ok.tree_nodes != count
+                || ok.certificate.status != HistoryMateCertificateExportStatus::Complete
+                || verifier.run(*five, fiveTrace, ok.certificate.nodes, 5, 100000, 16) != HistoryMateCertificateStatus::Verified
+                || verifier.mate_bound() != 5 || treeLimit.installed || treeLimit.tree_nodes != 1
+                || memoryLimit.installed || memoryLimit.tree_nodes != 1 || stoppedFive.installed || stoppedFive.tree_nodes != 1
+                || invalidFive.installed || invalidFive.tree_nodes != 1) return 1;
+        }
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         HistoryDfpnPrototype prototype;
         HistoryMateCertificateExport captured;
         captured.max_nodes = 1000;

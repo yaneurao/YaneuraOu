@@ -24,6 +24,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #error GPS_DFPN_CERTIFICATE_THREE_STUDY requires GPS_DFPN_CERTIFICATE_APPLY_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#error GPS_DFPN_CERTIFICATE_FIVE_STUDY requires GPS_DFPN_CERTIFICATE_THREE_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
 
 #include "bounded_arena.h"
 #include "check_moves.h"
@@ -62,11 +65,12 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     // 調査後に参照する。詰みの検索結果には反映しない。
     struct CertificateStudyStats {
-        std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, confirmed = 0, contradicted = 0;
+        std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0;
         std::size_t three_tree_limit = 0, three_arena_limit = 0;
+        std::size_t five_tree_limit = 0, five_arena_limit = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
     };
     CertificateStudyStats certificate_study_stats() const { return certificate_study_; }
@@ -282,7 +286,21 @@ class HistoryDfpnPrototype {
         const auto key = static_cast<u64>(pos.key());
         if (history.empty() || certificate_stored_histories_.count(key)) return;
         HistoryMateCertificateExport output;
-#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+        // 証明木を取り出し、全応手の経路が5手以内のものだけを候補にする。
+        output.max_nodes = 4096;
+        if (capture_certificate(node, true, output) != HistoryMateCertificateExportStatus::Complete || output.nodes.empty()) return;
+        const auto within = [&](auto&& self, std::size_t index, int remaining) -> bool {
+            if (index >= output.nodes.size() || (stop_ && stop_->load(std::memory_order_relaxed))) return false;
+            const auto& current = output.nodes[index];
+            if (!remaining) return current.children.empty();
+            for (const auto child : current.children)
+                if (!self(self, child, remaining - 1)) return false;
+            return true;
+        };
+        if (!within(within, 0, 5)) return;
+        output.nodes[0].move = Move::none();
+#elif defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         // 最大3手の証明だけを取り出す。玉方の応手はすべて必要。
         for (std::size_t i = 0; i < node.child_count; ++i) {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return;
@@ -329,7 +347,7 @@ class HistoryDfpnPrototype {
         }
         // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
         output.nodes[0].move = Move::none();
-#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         auto budget = std::uint64_t(4096);
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
@@ -413,6 +431,67 @@ class HistoryDfpnPrototype {
         tree_nodes_ += needed;
         return true;
     }
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+    // 再検証済み証明書を単一の領域へ移す。攻方の未収録手は最善性未確定。
+    bool materialize_five_ply(Node& node, const std::vector<HistoryMateCertificateNode>& certificate,
+                              Move expected, BoundedArena& arena) {
+        if (certificate.size() < 2 || certificate.size() > 4096 || certificate[0].move != Move::none()
+            || certificate[0].children.size() != 1) return false;
+        const auto first = certificate[0].children[0];
+        if (first >= certificate.size() || certificate[first].move != expected) return false;
+        std::vector<bool> seen(certificate.size(), false);
+        std::size_t visited = 0;
+        const auto shape = [&](auto&& self, std::size_t index, bool attacking, int remaining) -> bool {
+            if ((stop_ && stop_->load(std::memory_order_relaxed)) || index >= certificate.size() || seen[index]) return false;
+            seen[index] = true;
+            ++visited;
+            const auto& current = certificate[index];
+            if (index && !current.move.is_ok()) return false;
+            if (current.children.empty()) return !attacking;
+            if (!remaining || (attacking && current.children.size() != 1)) return false;
+            for (const auto child : current.children)
+                if (!self(self, child, !attacking, remaining - 1)) return false;
+            return true;
+        };
+        if (!shape(shape, 0, true, 5) || visited != certificate.size()) return false;
+        const auto needed = certificate.size() - 1;
+        if (needed > tree_limit_ - tree_nodes_) {
+            ++certificate_study_.five_tree_limit;
+            return false;
+        }
+        if (needed > std::numeric_limits<std::size_t>::max() / sizeof(Node)) return false;
+        auto* pool = static_cast<Node*>(arena.allocate(needed * sizeof(Node)));
+        if (!pool) {
+            ++certificate_study_.five_arena_limit;
+            return false;
+        }
+        for (std::size_t i = 0; i < needed; ++i) ::new (static_cast<void*>(pool + i)) Node{};
+        Node staged;
+        staged.move = node.move;
+        std::size_t cursor = 0;
+        const auto build = [&](auto&& self, Node& destination, std::size_t index, bool attacking) -> void {
+            const auto& source = certificate[index];
+            if (index) destination.move = source.move;
+            destination.value = {HistoryProofOutcome::Mate, 0, 0};
+            destination.initialized = true;
+            destination.partial_attack = attacking;
+            destination.child_count = source.children.size();
+            if (source.children.empty()) return;
+            destination.children = pool + cursor;
+            cursor += source.children.size();
+            for (std::size_t i = 0; i < source.children.size(); ++i)
+                self(self, destination.children[i], source.children[i], !attacking);
+        };
+        build(build, staged, 0, true);
+        if (cursor != needed || (stop_ && stop_->load(std::memory_order_relaxed))) {
+            arena.release(pool);
+            return false;
+        }
+        node = staged;
+        tree_nodes_ += needed;
+        return true;
+    }
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
    public:
     // 容量境界と最善性の扱いを直接確かめるための試験専用窓口。
     struct ThreeMaterializationTestResult {
@@ -441,6 +520,28 @@ class HistoryDfpnPrototype {
         }
         return result;
     }
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+    ThreeMaterializationTestResult test_five_materialization(
+        const std::vector<HistoryMateCertificateNode>& certificate, Move expected,
+        std::size_t tree_limit, std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
+        ThreeMaterializationTestResult result;
+        tree_limit_ = tree_limit;
+        tree_nodes_ = 1;
+        stop_ = stop;
+        Node root;
+        BoundedArena arena(arena_bytes);
+        result.installed = tree_limit && materialize_five_ply(root, certificate, expected, arena);
+        result.tree_nodes = tree_nodes_;
+        if (result.installed) {
+            result.witness_ok = extract_witness(root, true, result.witness);
+            std::vector<Move> optimal;
+            result.optimal = extract_optimal(root, true, optimal);
+            result.certificate.max_nodes = certificate.size();
+            result.certificate.status = capture_certificate(root, true, result.certificate);
+        }
+        return result;
+    }
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
    private:
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
     static Move preferred_proven_move(const void* ptr) {
@@ -604,6 +705,15 @@ class HistoryDfpnPrototype {
                     ++certificate_study_.applied_three;
                     return VisitStatus::Ready;
                 }
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+                if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_bound == 5
+                    && materialize_five_ply(node, checked_certificate, candidate.proven_move, arena)) {
+                    certificate_pending_.erase(&node);
+                    ++certificate_study_.applied;
+                    ++certificate_study_.applied_five;
+                    return VisitStatus::Ready;
+                }
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
                 if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
 #else
