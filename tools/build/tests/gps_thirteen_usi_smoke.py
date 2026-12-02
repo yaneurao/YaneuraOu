@@ -45,6 +45,24 @@ def main():
     if verifier.verify(moves) != "exact":
         raise RuntimeError("thirteen-ply proof was not independently verified")
     print(f"independently verified nodes: {verifier.nodes}", flush=True)
+    dfpn = subprocess.run([args.reference, "historydfpn13solver", "10000000"],
+                          input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                          check=True, timeout=60)
+    dfpn_fields = dfpn.stdout.rstrip("\n").split("\t")
+    if len(dfpn_fields) != 5 or dfpn_fields[2] != "1" or "status=mate" not in dfpn.stderr:
+        raise RuntimeError(f"thirteen-ply history df-pn failed: {dfpn.stderr}")
+    dfpn_nodes, dfpn_moves = int(dfpn_fields[1]), dfpn_fields[4].split()
+    if len(dfpn_moves) != 13 or (dfpn_moves != moves
+            and HistoryVerifier(sfen, history, 10000000).verify(dfpn_moves) != "exact"):
+        raise RuntimeError(f"history df-pn proof was not independently verified: {dfpn_moves}")
+    if dfpn_nodes < 2:
+        raise RuntimeError("unexpected history df-pn node count")
+    boundary = subprocess.run([args.reference, "historydfpn13solver", str(dfpn_nodes - 1)],
+                              input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                              check=True, timeout=60)
+    if boundary.stdout.rstrip("\n").split("\t")[-1] != "none":
+        raise RuntimeError("history df-pn returned an unverified line at the node limit")
+    print(f"history df-pn: {dfpn_nodes} nodes; independently verified proof preserved", flush=True)
     for hint in ("N*6c", "3c4b"):
         hinted = subprocess.run([args.reference, "historybounded13hint", "10000000"],
                                 input=sfen + "\t" + text + "\t" + hint + "\n",
@@ -183,6 +201,23 @@ def main():
         send("go mate 30000 nodes 10000000 depth 13")
         if read_until("checkmate ")[-1] != guided_usi[-1]:
             raise RuntimeError("guided search failed after stop")
+        send("setoption name SolverType value HistoryDfpnExperimental")
+        send("isready")
+        read_until("readyok")
+        send("position startpos moves " + text)
+        send("go mate 30000 nodes 10000000")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn default eleven-ply limit was not applied")
+        send("go mate 30000 nodes 1 depth 13")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn node limit was not applied")
+        send("go mate 30000 nodes 10000000 depth 13")
+        actual = read_until("checkmate ")
+        if actual[-1].split()[1:] != dfpn_moves:
+            raise RuntimeError(f"history df-pn USI proof differs from the direct proof: {actual[-1]}")
+        send("setoption name SolverType value HistoryGuidedExperimental")
+        send("isready")
+        read_until("readyok")
         board = cshogi.Board()
         for move in history:
             board.push_usi(move)

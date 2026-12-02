@@ -35,7 +35,7 @@ struct HistoryDfpnResult {
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 class HistoryDfpnPrototype {
    public:
-    static constexpr int MaxPlies = 11;
+    static constexpr int MaxPlies = 13;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
