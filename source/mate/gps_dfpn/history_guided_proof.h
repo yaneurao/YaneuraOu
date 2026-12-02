@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <vector>
 
 #include "engine_solver.h"
 #include "history_proof.h"
@@ -17,10 +18,11 @@ namespace YaneuraOu::Mate::GpsDfpn {
 struct HistoryGuidedResult {
     HistoryProofResult proof;
     std::uint64_t gps_nodes = 0;
+    std::size_t line_hint_uses = 0;
 };
 
 // run()は同時に1回だけ呼ぶ。nodes_searched()は別スレッドから呼べる。
-// GPSの結果は合法王手の順序付けにのみ使い、履歴付き探索が最短性を確認する。
+// GPSの手順は生成済み合法手の順序付けにのみ使い、履歴付き探索が最短性を確認する。
 class HistoryGuidedProof {
    public:
     enum class Stage { Gps, Proof };
@@ -51,6 +53,7 @@ class HistoryGuidedProof {
         if (result.proof.history != ReplayHistoryStatus::Complete) return result;
         if (stop.load(std::memory_order_relaxed)) { result.proof.line.status = ProofLineStatus::Stopped; return result; }
         Move hint = Move::none();
+        std::vector<Move> line_hint;
         if (node_limit)
         {
             auto fresh = std::unique_ptr<Position>(new (std::nothrow) Position());
@@ -62,6 +65,10 @@ class HistoryGuidedProof {
                 if (observer) observer(observer_context, Stage::Gps);
                 hint = gps_.mate_dfpn_with_stop(*fresh, std::min<std::uint64_t>(node_limit, 4096), stop);
                 result.gps_nodes = gps_.get_nodes_searched();
+                if (hint.is_ok()) {
+                    line_hint = gps_.get_pv();
+                    if (line_hint.empty() || line_hint.front() != hint) line_hint.clear();
+                }
             }
         }
         gps_nodes_.store(result.gps_nodes, std::memory_order_relaxed);
@@ -71,10 +78,12 @@ class HistoryGuidedProof {
         if (result.gps_nodes > node_limit) { result.proof.line.status = ProofLineStatus::NodeLimit; return result; }
         HistoryBoundedProof proof;
         result.proof.line = proof.run(*root, max_plies, node_limit - result.gps_nodes, history_limit,
-                                      &stop, &trace, true, &proof_nodes_, hint, &result.proof.best_proven, stop_at_first_mate);
+                                      &stop, &trace, true, &proof_nodes_, hint, &result.proof.best_proven, stop_at_first_mate,
+                                      line_hint.empty() ? nullptr : &line_hint);
         result.proof.nodes = proof.nodes_searched();
         result.proof.repetitions_adjudicated = proof.repetitions_adjudicated();
         result.proof.root_hint_used = proof.root_hint_used();
+        result.line_hint_uses = proof.line_hint_uses();
         return result;
     }
 

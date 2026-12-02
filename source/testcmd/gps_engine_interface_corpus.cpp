@@ -150,7 +150,8 @@ int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
     const bool rootHintMode = requestedMode == "historybounded13hint";
-    const bool guidedMode = requestedMode == "historyguided13";
+    const bool guidedMode = requestedMode == "historyguided7" || requestedMode == "historyguided9"
+                         || requestedMode == "historyguided11" || requestedMode == "historyguided13";
     const bool solverHistoryDfpn = requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
     const bool frontierHistoryDfpn = requestedMode == "historydfpn15frontier";
@@ -169,10 +170,10 @@ int main(int argc, char* argv[]) {
     const int boundedPlies = requestedMode == "historybounded15full" || frontierHistoryDfpn ? 15
                            : requestedMode == "historydfpn1" ? 1
                            : requestedMode == "historybounded3full" || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded3gpsbudget" || requestedMode == "historydfpn3" ? 3
-                           : requestedMode == "historybounded7full" || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded7gpsbudget" || requestedMode == "historydfpn7" || requestedMode == "historydfpn7refine" || requestedMode == "historydfpn7solver" ? 7
-                           : requestedMode == "historybounded9full" || requestedMode == "historybounded9gpshint" || requestedMode == "historybounded9gpsbudget" || requestedMode == "historydfpn9" || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn9solver" ? 9
-                           : requestedMode == "historybounded11full" || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded11gpsbudget" || requestedMode == "historydfpn11" || requestedMode == "historydfpn11refine" || requestedMode == "historydfpn11solver" ? 11
-                           : requestedMode == "historybounded13full" || rootHintMode || guidedMode || requestedMode == "historybounded13gpshint" || requestedMode == "historybounded13gpsbudget" || requestedMode == "historydfpn13" || requestedMode == "historydfpn13refine" || requestedMode == "historydfpn13solver" ? 13 : 5;
+                           : requestedMode == "historybounded7full" || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded7gpsbudget" || requestedMode == "historydfpn7" || requestedMode == "historydfpn7refine" || requestedMode == "historydfpn7solver" || requestedMode == "historyguided7" ? 7
+                           : requestedMode == "historybounded9full" || requestedMode == "historybounded9gpshint" || requestedMode == "historybounded9gpsbudget" || requestedMode == "historydfpn9" || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn9solver" || requestedMode == "historyguided9" ? 9
+                           : requestedMode == "historybounded11full" || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded11gpsbudget" || requestedMode == "historydfpn11" || requestedMode == "historydfpn11refine" || requestedMode == "historydfpn11solver" || requestedMode == "historyguided11" ? 11
+                           : requestedMode == "historybounded13full" || rootHintMode || requestedMode == "historyguided13" || requestedMode == "historybounded13gpshint" || requestedMode == "historybounded13gpsbudget" || requestedMode == "historydfpn13" || requestedMode == "historydfpn13refine" || requestedMode == "historydfpn13solver" ? 13 : 5;
     const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full" || requestedMode == "historybounded15full"
@@ -221,7 +222,7 @@ int main(int argc, char* argv[]) {
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
                      "historybounded9full, historybounded11full, historybounded13full, historybounded15full, historybounded13hint, "
-                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided13, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn15frontier\n";
+                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn15frontier\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -544,11 +545,11 @@ int main(int argc, char* argv[]) {
                 guided.alloc(hashMiB);
                 std::atomic<bool> stop{false};
                 const auto result = guided.run(sfen == StartSFEN, sfen, replayedMoves, *proofPos, boundedPlies,
-                                               nodeLimit, fullHistoryLimit, stop);
+                                               nodeLimit, fullHistoryLimit, stop, true);
                 const auto& line = result.proof.line;
                 std::cerr << "line=" << index + 1 << " status=" << proof_line_status_name(line.status)
                           << " gps-nodes=" << result.gps_nodes << " hint-used=" << result.proof.root_hint_used
-                          << " progress=" << guided.nodes_searched() << '\n';
+                          << " progress=" << guided.nodes_searched() << " line-hints=" << result.line_hint_uses << '\n';
                 std::cout << index++ << '\t' << result.proof.nodes << '\t'
                           << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
                               && proofPos->sfen() == before) << '\t'
