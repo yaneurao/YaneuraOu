@@ -432,6 +432,10 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 これに受方応手後の3手探索を併用する場合は、`GPSStaged3Experimental` を指定します。短手数探索の上限は応手ごとに64ノード、受方局面ごとに合計256ノードで、比較用バイナリの `partial3` と同じ設定です。固定ノード数の比較では未確定が増えた局面もあるため、実時間の優劣は未確認です。既定のSolverは変更していません。既存942局面・各5000ノード・深さ50では、USI経由の結果とノード数が `partial3` の直接呼び出しと全局面で一致しました。
 
+リポジトリの `source/testcmd/mate_test_cmd.cpp` にある詰将棋エンジン用13局面でも比較しました。GPS側は総数10万ノード・深さ50・表8 MiB、cshogiのOSL版は各反復5000ノード・深さ50・ハッシュ16 MiBです。通常の段階展開は3局面を詰みとし、cshogiと一致しました。残る10局面は双方とも未確定でした。GPSの表示手順上の王手への応手14手はcshogiでも詰みを確認しましたが、応手後は新しい根として扱います。3手探索併用では2局面が詰み、残る11局面は未確定でした。3手探索併用で未確定だった残る詰み局面は、上限を100万ノードにすると約34万ノードで詰みました。上限の数え方が違い、13局面だけの比較でもあるため、実時間や広い局面集での優劣は判断できません。
+
+上記のうち複数の合駒を伴う局面は、部分展開から全幅への移行と、受方の全応手をたどる証明木の復元を単体テストに追加しています。この復元は記録された攻方の手をたどり、全ての攻め方の中の最短手順を保証するものではありません。
+
 ```sh
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --staged
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --staged

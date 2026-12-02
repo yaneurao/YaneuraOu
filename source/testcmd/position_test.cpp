@@ -2326,6 +2326,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialEmpty.record.proof_disproof.is_checkmate_success()
                     && partialEmpty.partial_defense_empty > 0
                     && pos.key() == partialEmptyKey && pos.sfen() == partialEmptySfen);
+        // 既存の詰将棋エンジン用局面集にある、複数の合駒を含む問題。
+        pos_init("4k4/9/PPPPPPPPP/9/9/9/9/9/9 b B4L2rb4g4s4n9p 1");
+        const auto multiBlockSfen = pos.sfen();
+        const auto multiBlockKey = pos.key();
+        const auto multiBlock = experimental.search(pos, 10000, 50, 100000, nullptr, {}, {}, {}, partialConfig);
+        const auto multiBlockResult = make_engine_result(pos, multiBlock);
+        tester.test("GPS partial defense proves a multi-block mate from the mate engine corpus",
+                    multiBlock.status == ExperimentalStatus::Complete
+                    && multiBlock.record.proof_disproof.is_checkmate_success()
+                    && multiBlock.partial_defense_widened > 0 && multiBlock.partial_defense_empty > 0
+                    && multiBlock.line.status == ProofLineStatus::Complete && multiBlock.line.moves.size() >= 9
+                    && multiBlockResult.status == EngineResultStatus::Mate
+                    && pos.key() == multiBlockKey && pos.sfen() == multiBlockSfen);
         pos_init("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1");
         const auto partialNoMateSfen = pos.sfen();
         const auto partialNoMateKey = pos.key();
