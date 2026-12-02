@@ -3254,6 +3254,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         dagOracleConfig.table_limits.path_twin_bytes = dagOracleMb;
         dagOracleConfig.path_collection = {3 * dagOracleMb / 512, 64};
         dagOracleConfig.record_collection = {4 * dagOracleMb / 512, 64, 10};
+        {
+            auto combinedPos = std::make_unique<Position>();
+            const bool positionSet = !combinedPos->set("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1").has_value();
+            const auto before = combinedPos->sfen();
+            const auto key = combinedPos->key();
+            auto combinedConfig = dagOracleConfig;
+            combinedConfig.short_search = staged_dag_oracle_three_ply_config();
+            ExperimentalSolver combinedSolver;
+            const auto combined = run_engine_search(*combinedPos, combinedSolver, combinedConfig);
+            tester.test("GPS three-ply search combines with grandparent oracle safely",
+                        positionSet && combined.search.nodes <= combinedConfig.nodes_limit
+                        && combined.search.defense_three_ply_proven > 0 && combined.search.grandparent_oracle_proven > 0
+                        && combined.search.record.proof_disproof.is_loop_detection()
+                        && combined.result.status == EngineResultStatus::Unknown
+                        && combinedPos->key() == key && combinedPos->sfen() == before);
+        }
         const auto dagOracle = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS DAG tracing and oracle verification work together",
                     dagOracle.search.status == ExperimentalStatus::Complete

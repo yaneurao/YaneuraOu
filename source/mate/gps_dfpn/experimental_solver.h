@@ -119,6 +119,15 @@ inline ShortSearchConfig staged_three_ply_config() {
     return config;
 }
 
+// 合流追跡・オラクルに、受方応手後の短手数探索を加えた比較用設定。
+inline ShortSearchConfig staged_dag_oracle_three_ply_config() {
+    auto config = staged_dag_oracle_config();
+    config.defense_three_ply = true;
+    config.defense_three_ply_node_limit = 64;
+    config.defense_three_ply_total_limit = 256;
+    return config;
+}
+
 struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
