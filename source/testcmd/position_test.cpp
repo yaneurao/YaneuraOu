@@ -3471,6 +3471,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && full.status == ProofLineStatus::Complete && full.moves == simple.moves
                         && engineResult.status == EngineResultStatus::Mate && engineResult.line == full.moves
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+            const auto shallow = tree.run(*rootPos, table, root, 3, 1000);
+            const auto retried = tree.run(*rootPos, table, root, 3, 1000, nullptr, {false, false, true});
+            const auto retryAttempts = tree.oracle_attempts();
+            const auto retryMoves = tree.oracle_moves();
+            const auto retryNodes = tree.nodes_searched();
+            const auto retryLimited = tree.run(*rootPos, table, root, 3, retryNodes - 1,
+                                                nullptr, {false, false, true});
+            tester.test("GPS proof tree retries a different same-board oracle",
+                        shallow.status == ProofLineStatus::PlyLimit && retried.status == ProofLineStatus::Complete
+                        && retried.moves.size() == 1 && retried.moves.front() == storedRoot.best_move
+                        && retryAttempts > 0 && retryMoves > 0 && retryNodes > 0
+                        && retryLimited.status == ProofLineStatus::NodeLimit
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
             const bool cycleStored = table.store(rootPos->board_key(), root);
             const auto simpleCycle = reconstruct_proof_line(*rootPos, table, root, 20);
             const auto fullCycle = tree.run(*rootPos, table, root, 20, 1000);
@@ -4654,6 +4667,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && oracleTreeMoves > 0 && shallowOracle.status == ProofLineStatus::PlyLimit
                     && limitedOracle.status == ProofLineStatus::NodeLimit && stoppedOracle.status == ProofLineStatus::Stopped
                     && noOracle.status == ProofLineStatus::NodeLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        const auto ordinaryTree = oracleTreeTraversal.run(pos, oracleTree, threeProof.record, 3, 1000);
+        const auto ordinaryNodes = oracleTreeTraversal.nodes_searched();
+        const auto enabledTree = oracleTreeTraversal.run(pos, oracleTree, threeProof.record, 3, 1000,
+                                                          nullptr, {false, false, true});
+        const auto enabledAttempts = oracleTreeTraversal.oracle_attempts();
+        const auto enabledNodes = oracleTreeTraversal.nodes_searched();
+        RecordTable noCandidates(WHITE);
+        const auto missingFallback = oracleTreeTraversal.run(pos, noCandidates, missingRootMove, 3, 1000,
+                                                             nullptr, {false, false, true});
+        const auto missingAttempts = oracleTreeTraversal.oracle_attempts();
+        const auto missingMoves = oracleTreeTraversal.oracle_moves();
+        const auto withoutFallback = oracleTreeTraversal.run(pos, noCandidates, missingRootMove, 3, 1000);
+        tester.test("GPS proof tree oracle leaves valid and unavailable choices unchanged",
+                    ordinaryTree.status == ProofLineStatus::Complete && enabledTree.status == ordinaryTree.status
+                    && enabledTree.moves == ordinaryTree.moves && enabledNodes == ordinaryNodes && enabledAttempts == 0
+                    && missingAttempts > 0 && missingMoves == 0 && missingFallback.status == withoutFallback.status
+                    && missingFallback.moves == withoutFallback.moves
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         OracleProofVerifier threeOracleVerifier;
         const auto verifiedThreeOracle = threeOracleVerifier.verify(pos, oracleTree, 1000, 3);

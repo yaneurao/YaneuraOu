@@ -127,17 +127,26 @@ class ProofTreeTraversal {
             return well_formed_oracle_move(candidate) && type_of(pos.piece_on(candidate.to_sq())) != KING
                 && pos.pseudo_legal(candidate, true) && pos.legal(candidate) && pos.gives_check(candidate);
         };
-        bool valid = valid_check(move);
-        if (config_.proof_oracle_fallback && !valid)
-        {
+        bool oracle_tried = false;
+        const auto oracle_check = [&](Move exclude) {
+            oracle_tried = true;
             ++oracle_attempts_;
             const Record oracle = records_->find_proof_oracle(pos.board_key(), pos.hand_of(BLACK),
                                                                pos.hand_of(WHITE), last_move);
-            if (oracle.proof_disproof.is_checkmate_success() && valid_check(oracle.best_move))
+            if (!oracle.proof_disproof.is_checkmate_success() || oracle.best_move == exclude
+                || !valid_check(oracle.best_move))
+                return Move::none();
+            ++oracle_moves_;
+            return oracle.best_move;
+        };
+        bool valid = valid_check(move);
+        if (config_.proof_oracle_fallback && !valid)
+        {
+            const Move candidate = oracle_check(Move::none());
+            if (candidate.is_ok())
             {
-                move = oracle.best_move;
+                move = candidate;
                 valid = true;
-                ++oracle_moves_;
             }
         }
         if (!valid)
@@ -164,6 +173,23 @@ class ProofTreeTraversal {
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto line = walk(pos, child, ply + 1, move);
         pos.undo_move(move);
+        // 記録の王手が合法でも、その先の証明が不足している場合がある。
+        // 別の候補は同じ残りノード数と深さで、全応手を改めて確認する。
+        if (config_.proof_oracle_fallback && !oracle_tried && line.status != ProofLineStatus::Complete
+            && line.status != ProofLineStatus::NodeLimit && line.status != ProofLineStatus::Stopped)
+        {
+            if (stop_ && stop_->load(std::memory_order_relaxed))
+                return {ProofLineStatus::Stopped, {}};
+            const Move candidate = oracle_check(move);
+            if (candidate.is_ok())
+            {
+                move = candidate;
+                pos.do_move(move);
+                const Record alternate = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                line = walk(pos, alternate, ply + 1, move);
+                pos.undo_move(move);
+            }
+        }
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
         return line;
