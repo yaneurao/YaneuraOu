@@ -182,6 +182,15 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(unchecked_rows[1][3].strip(), "nomate")
         self.assertIn("cycle-root=double-pawn", checked.stderr.splitlines()[1])
         self.assertIn("cycle-attempt=0", checked.stderr.splitlines()[1])
+        proofs = subprocess.run([reference, "partialdagoraclecheckedwitness", "5000", "5000", "5000", "4194304", "256"],
+                                input=data, text=True, capture_output=True, check=True, timeout=30)
+        proof_rows = [line.split("\t") for line in proofs.stdout.splitlines()]
+        self.assertEqual([row[1] for row in proof_rows[:2]], ["nomate", "unknown"])
+        self.assertIsNone(json.loads(proof_rows[1][3]))
+        self.assertIn("cycle-root=double-pawn", proofs.stderr.splitlines()[1])
+        if importlib.util.find_spec("cshogi"):
+            certificate = json.loads(proof_rows[0][3])
+            self.assertEqual(verify_certificate(certificate, reference, require_structural=True), len(certificate["positions"]))
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):

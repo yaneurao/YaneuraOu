@@ -808,6 +808,15 @@ python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv
 
 USI経由と同設定の直接呼び出しを、cshogiテスト由来120局面、前記164局面、人工5000局面で比較しました。結果・表示手順・通常探索のノード数は全件一致しました。人工5000局面の結果は詰み470・不詰3640・未確定890でした。これは接続の確認であり、120局面には前述の構造条件を満たさない8局面が含まれます。既存Solverとの切り替え、詰み・不詰、循環判定、構造チェック、ノード数・深さ制限、停止・時間切れ、ハッシュ変更もスモークテストしています。
 
+同じ人工5000局面で、USIと同じ局面数・遷移数各2万、共有領域8 MiB、途中判定256の設定を使い、通常探索から新たに不詰へ変わった605局面すべての証明を独立検証しました。証明は合計35741局面で、そのうち566件が途中判定によるものです。証明中の全局面について、cshogiとやねうら王の指し手生成、および前述の必要条件チェックを通過しました。この605局面に加え、元から確定した局面も含めてcshogiの探索と双方が確定した4110局面（詰み470・不詰3640）は一致しました。入力した人工局面と検証方法に限った結果です。
+
+```sh
+build/gps-corpus-reference partialdagoracle 5000 < POSITIONS.sfen > before.tsv 2> /dev/null
+build/gps-corpus-reference partialdagoraclechecked 5000 20000 20000 8388608 256 < POSITIONS.sfen > after.tsv 2> /dev/null
+build/gps-corpus-reference partialdagoraclecheckedwitness 5000 20000 20000 8388608 256 < POSITIONS.sfen > witnesses.tsv 2> /dev/null
+python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference --reference-results reference.tsv --require-structural
+```
+
 ```sh
 python3 tools/build/tests/gps_mate_engine_smoke.py build/YaneuraOu-mate --dag-oracle-cycle
 python3 tools/build/tests/gps_mate_corpus_compare.py build/YaneuraOu-mate build/gps-corpus-reference POSITIONS.sfen --dag-oracle-cycle
