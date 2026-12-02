@@ -23,7 +23,8 @@ namespace {
 // Solverの種類(エンジンオプションに使う文字列)
 const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
-                                    "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental"};
+                                    "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
+                                    "GPSPreciseExperimental"};
 }
 
 namespace Search {
@@ -243,6 +244,8 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagOracleTreeExperimental);
         else if (solver_type == solver_list[9])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsDagOracleCycleExperimental);
+        else if (solver_type == solver_list[10])
+            solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsPreciseExperimental);
         else
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 

@@ -18,7 +18,7 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle, DagOracle, DagOracleTree, DagOracleCycle };
+enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle, DagOracle, DagOracleTree, DagOracleCycle, Precise };
 
 // 試験用。詰将棋エンジンのGPSExperimentalから選択できる。
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
@@ -71,7 +71,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         else if (mode_ == ExperimentalEngineMode::Oracle)
             config.short_search = staged_oracle_config();
         else if (mode_ == ExperimentalEngineMode::DagOracle || mode_ == ExperimentalEngineMode::DagOracleTree
-                 || mode_ == ExperimentalEngineMode::DagOracleCycle)
+                 || mode_ == ExperimentalEngineMode::DagOracleCycle || mode_ == ExperimentalEngineMode::Precise)
             config.short_search = staged_dag_oracle_config();
         else
         {
@@ -84,6 +84,18 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.short_search.three_ply_root = true;
             config.short_search.shorten_proof_tree = true;
             config.short_search.proof_tree_five_ply_root = true;
+        }
+        if (mode_ == ExperimentalEngineMode::Precise)
+        {
+            config.proof_tree_node_limit = 3000000;
+            config.short_search.three_ply_root = true;
+            config.short_search.shorten_proof_tree = true;
+            config.short_search.cache_proof_short_mate = true;
+            config.short_search.proof_tree_five_ply_root = true;
+            config.short_search.proof_tree_seven_ply_root = true;
+            config.short_search.proof_tree_nine_ply_root = true;
+            config.short_search.proof_tree_eleven_ply_root = true;
+            config.short_search.proof_tree_require_shortest = true;
         }
         if (mode_ == ExperimentalEngineMode::DagOracleCycle)
             // 両玉がある合法な根を前提とする。構造チェックは必要条件の一部に限る。
@@ -114,7 +126,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         if (result.result.status != EngineResultStatus::Mate || result.result.line.empty())
         {
             if (result.result.status == EngineResultStatus::Unknown)
-                incomplete_reason_ = unknown_reason(result);
+                incomplete_reason_ = unknown_reason(result, mode_ == ExperimentalEngineMode::Precise);
             return Move::none();
         }
         pv_ = std::move(result.result.line);
@@ -145,7 +157,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
-    static const char* unknown_reason(const EngineSearchResult& result) {
+    static const char* unknown_reason(const EngineSearchResult& result, bool require_shortest) {
         switch (result.search.status)
         {
         case ExperimentalStatus::DepthLimit: return "GPS depth limit reached";
@@ -174,7 +186,9 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             case ProofLineStatus::NodeLimit: return "GPS proof reconstruction node limit reached";
             case ProofLineStatus::PlyLimit: return "GPS proof reconstruction depth limit reached";
             case ProofLineStatus::Cycle: return "GPS proof reconstruction encountered repetition";
-            case ProofLineStatus::MissingProof: return "GPS proof reconstruction needs more records";
+            case ProofLineStatus::MissingProof:
+                return require_shortest ? "GPS shortest mate line not verified within 11 plies"
+                                        : "GPS proof reconstruction needs more records";
             case ProofLineStatus::InvalidMove: return "GPS proof reconstruction found an invalid move";
             case ProofLineStatus::Stopped: return nullptr;
             case ProofLineStatus::Complete: return "GPS proof line validation failed";

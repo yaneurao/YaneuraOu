@@ -16,6 +16,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
         raise ValueError("corpus must contain nonempty SFEN lines")
     command = ([reference_path, mode, "5000", "20000", "20000", str(hash_mb * 1024 * 1024), "256"]
                if mode == "partialdagoraclecheckednodes" else
+               [reference_path, mode, "5000", "3000000"] if mode == "partialdagoracletreeelevenstrict" else
                [reference_path, mode, "5000"] if mode != "default" else [reference_path])
     reference_env = dict(os.environ, GPS_CORPUS_HASH_MB=str(hash_mb))
     reference = subprocess.run(command, input="\n".join(corpus) + "\n", env=reference_env,
@@ -24,7 +25,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
         raise RuntimeError("reference returned an invalid number of records")
     oracle_counts = None
-    if mode in ("partialboth", "partialdagoracle", "partialdagoracletree", "partialdagoracletreefive", "partialdagoraclecheckednodes"):
+    if mode in ("partialboth", "partialdagoracle", "partialdagoracletree", "partialdagoracletreefive", "partialdagoracletreeelevenstrict", "partialdagoraclecheckednodes"):
         diagnostics = [line for line in reference.stderr.splitlines() if line.startswith("line=")]
         pattern = re.compile(r"blocking-attempts=(\d+) blocking-proven=(\d+) "
                              r"grandparent-attempts=(\d+) grandparent-proven=(\d+)")
@@ -59,6 +60,7 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
                   "partialboth": "GPSOracleExperimental", "partialdagoracle": "GPSDagOracleExperimental",
                   "partialdagoracletree": "GPSDagOracleTreeExperimental",
                   "partialdagoracletreefive": "GPSDagOracleTreeExperimental",
+                  "partialdagoracletreeelevenstrict": "GPSPreciseExperimental",
                   "partialdagoraclecheckednodes": "GPSDagOracleCycleExperimental"}[mode]
         for option in (f"USI_Hash value {hash_mb}", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
@@ -100,7 +102,8 @@ def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
 if __name__ == "__main__":
     choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag",
                "--oracle": "partialboth", "--dag-oracle": "partialdagoracle",
-               "--dag-oracle-tree": "partialdagoracletreefive", "--dag-oracle-cycle": "partialdagoraclecheckednodes"}
+               "--dag-oracle-tree": "partialdagoracletreefive", "--dag-oracle-cycle": "partialdagoraclecheckednodes",
+               "--precise": "partialdagoracletreeelevenstrict"}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine")
     parser.add_argument("reference")

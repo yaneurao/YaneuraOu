@@ -62,12 +62,24 @@ def main(engine_path, solver="GPSExperimental"):
         result = search(longer)
         if len(result.split()) != 4 or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"expected a three-ply mate line, got {result!r}")
-        if solver == "GPSDagOracleTreeExperimental":
+        if solver in ("GPSDagOracleTreeExperimental", "GPSPreciseExperimental"):
             # 受方の合駒を考慮すると最善手順は5手。
             five = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
             five_line = search(five)
             if len(five_line.split()) != 6 or five_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):
                 raise RuntimeError(f"expected the five-ply defense, got {five_line!r}")
+        if solver == "GPSPreciseExperimental":
+            eleven = "lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87"
+            eleven_line = search(eleven)
+            if len(eleven_line.split()) != 12 or eleven_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+                raise RuntimeError(f"expected an eleven-ply optimal line, got {eleven_line!r}")
+            # 詰みの証明後に復元上限へ到達しても、未確認の手順を返さない。
+            hard = "l2g2b2/7k1/p4p3/4psRp1/1pP6/5n3/PPbSPPN1+p/3P1GP2/L2G1K2L b RS2NLPgs4p 117"
+            send("position sfen " + hard)
+            send("go mate 30000 nodes 100000")
+            hard_result = read_until("checkmate ")
+            if hard_result[-1] != "checkmate none" or "info string GPS proof reconstruction node limit reached" not in hard_result:
+                raise RuntimeError(f"unverified line was not withheld: {hard_result!r}")
         send("setoption name NodesLimit value 1")
         send("position sfen " + mate)
         send("go mate 5000")
@@ -236,7 +248,8 @@ def main(engine_path, solver="GPSExperimental"):
         # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
         for other_solver in ("GPSExperimental", "GPSStagedExperimental",
                              "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
-                             "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental"):
+                             "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
+                             "GPSPreciseExperimental"):
             send("setoption name SolverType value " + other_solver)
             send("isready")
             read_until("readyok")
@@ -276,7 +289,7 @@ if __name__ == "__main__":
     choices = {"--staged": "GPSStagedExperimental", "--staged3": "GPSStaged3Experimental",
                "--dag": "GPSDagExperimental", "--oracle": "GPSOracleExperimental",
                "--dag-oracle": "GPSDagOracleExperimental", "--dag-oracle-tree": "GPSDagOracleTreeExperimental",
-               "--dag-oracle-cycle": "GPSDagOracleCycleExperimental"}
+               "--dag-oracle-cycle": "GPSDagOracleCycleExperimental", "--precise": "GPSPreciseExperimental"}
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in choices):
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree|--dag-oracle-cycle]")
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree|--dag-oracle-cycle|--precise]")
     main(sys.argv[1], choices[sys.argv[2]] if len(sys.argv) == 3 else "GPSExperimental")
