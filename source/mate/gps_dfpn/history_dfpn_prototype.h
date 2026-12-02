@@ -66,6 +66,7 @@ class HistoryDfpnPrototype {
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0;
+        std::size_t three_tree_limit = 0, three_arena_limit = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
     };
     CertificateStudyStats certificate_study_stats() const { return certificate_study_; }
@@ -350,6 +351,7 @@ class HistoryDfpnPrototype {
     // 再検証済みの3手証明を木に移す。攻方の他の候補は未検証として扱う。
     bool materialize_three_ply(Node& node, const std::vector<HistoryMateCertificateNode>& certificate,
                                Move expected, BoundedArena& arena) {
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
         if (certificate.size() < 4 || certificate[0].children.size() != 1) return false;
         const auto defense_index = certificate[0].children[0];
         if (defense_index == 0 || defense_index >= certificate.size()) return false;
@@ -360,6 +362,7 @@ class HistoryDfpnPrototype {
         std::vector<bool> used(certificate.size(), false);
         used[0] = used[defense_index] = true;
         for (const auto attack_index : defense.children) {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
             if (attack_index >= certificate.size() || used[attack_index]) return false;
             used[attack_index] = true;
             const auto& attack = certificate[attack_index];
@@ -370,10 +373,17 @@ class HistoryDfpnPrototype {
             used[leaf_index] = true;
         }
         const auto needed = certificate.size() - 1;
-        if (needed > tree_limit_ - tree_nodes_ || needed > std::numeric_limits<std::size_t>::max() / sizeof(Node))
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
+        if (needed > tree_limit_ - tree_nodes_) {
+            ++certificate_study_.three_tree_limit;
             return false;
+        }
+        if (needed > std::numeric_limits<std::size_t>::max() / sizeof(Node)) return false;
         auto* pool = static_cast<Node*>(arena.allocate(needed * sizeof(Node)));
-        if (!pool) return false;
+        if (!pool) {
+            ++certificate_study_.three_arena_limit;
+            return false;
+        }
         for (std::size_t i = 0; i < needed; ++i) ::new (static_cast<void*>(pool + i)) Node{};
         auto& defense_node = pool[0];
         defense_node.move = defense.move;
@@ -403,6 +413,35 @@ class HistoryDfpnPrototype {
         tree_nodes_ += needed;
         return true;
     }
+   public:
+    // 容量境界と最善性の扱いを直接確かめるための試験専用窓口。
+    struct ThreeMaterializationTestResult {
+        bool installed = false, witness_ok = false, optimal = false;
+        std::size_t tree_nodes = 0;
+        std::vector<Move> witness;
+        HistoryMateCertificateExport certificate;
+    };
+    ThreeMaterializationTestResult test_three_materialization(
+        const std::vector<HistoryMateCertificateNode>& certificate, Move expected,
+        std::size_t tree_limit, std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
+        ThreeMaterializationTestResult result;
+        tree_limit_ = tree_limit;
+        tree_nodes_ = 1;
+        stop_ = stop;
+        Node root;
+        BoundedArena arena(arena_bytes);
+        result.installed = tree_limit && materialize_three_ply(root, certificate, expected, arena);
+        result.tree_nodes = tree_nodes_;
+        if (result.installed) {
+            result.witness_ok = extract_witness(root, true, result.witness);
+            std::vector<Move> optimal;
+            result.optimal = extract_optimal(root, true, optimal);
+            result.certificate.max_nodes = certificate.size();
+            result.certificate.status = capture_certificate(root, true, result.certificate);
+        }
+        return result;
+    }
+   private:
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
     static Move preferred_proven_move(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);

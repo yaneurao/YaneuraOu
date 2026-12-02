@@ -123,6 +123,23 @@ int main(int argc, char** argv) {
             || root.sfen() != original) {
             std::cerr << "mate certificate validation or node limit failed\n"; return 1;
         }
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+        HistoryDfpnPrototype materializer;
+        const auto installed = materializer.test_three_materialization(cert, cert[1].move, 6, 1024 * 1024);
+        const auto treeLimited = materializer.test_three_materialization(cert, cert[1].move, 5, 1024 * 1024);
+        const auto memoryLimited = materializer.test_three_materialization(cert, cert[1].move, 6, 0);
+        std::atomic<bool> stoppedMaterialization{true};
+        const auto stopped = materializer.test_three_materialization(cert, cert[1].move, 6, 1024 * 1024, &stoppedMaterialization);
+        auto malformed = cert;
+        malformed[1].children[0] = malformed.size();
+        const auto invalid = materializer.test_three_materialization(malformed, cert[1].move, 6, 1024 * 1024);
+        if (!installed.installed || !installed.witness_ok || installed.witness.size() != 3 || installed.optimal
+            || installed.tree_nodes != 6 || installed.certificate.status != HistoryMateCertificateExportStatus::Complete
+            || verifier.run(root, trace, installed.certificate.nodes, 3, 100, 16) != HistoryMateCertificateStatus::Verified
+            || treeLimited.installed || treeLimited.tree_nodes != 1 || memoryLimited.installed || memoryLimited.tree_nodes != 1
+            || stopped.installed || stopped.tree_nodes != 1 || invalid.installed || invalid.tree_nodes != 1)
+            return 1;
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         HistoryDfpnPrototype prototype;
         HistoryMateCertificateExport captured;
         captured.max_nodes = 1000;

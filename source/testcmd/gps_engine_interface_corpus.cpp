@@ -375,6 +375,21 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
+    // 履歴付き試験探索の木の境界を再現するための比較用設定。
+    std::size_t historyTreeNodes = 2000000;
+    std::size_t historyTreeBytes = std::numeric_limits<std::size_t>::max();
+    const auto parseHistoryLimit = [](const char* name, std::size_t& result) {
+        const char* value = std::getenv(name);
+        if (!value) return true;
+        const std::string input(value);
+        const auto parsed = std::from_chars(input.data(), input.data() + input.size(), result);
+        return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size();
+    };
+    if (!parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_NODES", historyTreeNodes)
+        || !parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_BYTES", historyTreeBytes)) {
+        std::cerr << "history tree limits must be nonnegative integers\n";
+        return 1;
+    }
     Bitboards::init();
     Attacks::init();
     Position::init();
@@ -660,9 +675,9 @@ int main(int argc, char* argv[]) {
                 HistoryMateCertificateExport certificate;
                 certificate.max_nodes = 100000;
                 const auto result = prototype.run(*proofPos, replayedHistory, boundedPlies, nodeLimit,
-                                                  frontierHistoryDfpn ? 2000000 : 100000,
+                                                  frontierHistoryDfpn ? historyTreeNodes : 100000,
                                                   fullHistoryLimit, nullptr, refineHistoryDfpn, frontierHistoryDfpn,
-                                                  std::numeric_limits<std::size_t>::max(), nullptr, nullptr,
+                                                  historyTreeBytes, nullptr, nullptr,
                                                   certificateHistoryDfpn ? &certificate : nullptr);
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                           << " tree=" << result.tree_nodes << " optimal=" << result.optimal
@@ -698,7 +713,9 @@ int main(int argc, char* argv[]) {
                           << " cert-probe-nodes=" << certStudy.probe_nodes << " cert-store-nodes=" << certStudy.store_nodes
                           << " cert-hit-1=" << certStudy.hit_1 << " cert-hit-3=" << certStudy.hit_3
                           << " cert-hit-5=" << certStudy.hit_5 << " cert-hit-long=" << certStudy.hit_long
-                          << " cert-partial-guard=" << certStudy.partial_optimal_rejections;
+                          << " cert-partial-guard=" << certStudy.partial_optimal_rejections
+                          << " cert-three-tree-limit=" << certStudy.three_tree_limit
+                          << " cert-three-arena-limit=" << certStudy.three_arena_limit;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'
