@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
-from tools.build.tests.gps_cycle_verify_certificate import verify_certificate
+from tools.build.tests.gps_cycle_verify_certificate import verify_certificate, verify_witness_rows
 
 
 class CycleGraphTest(unittest.TestCase):
@@ -80,6 +80,21 @@ class CycleGraphTest(unittest.TestCase):
         with patch("tools.build.tests.gps_cycle_verify_certificate.subprocess.run", return_value=response):
             with self.assertRaisesRegex(ValueError, "checking continuation missing"):
                 verify_certificate(certificate, "reference")
+
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_batch_witness_validation(self):
+        root = "4k4/9/9/9/9/9/9/9/4K4 b - 1"
+        mate = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
+        certificate = {"format": "gps-nomate-graph-v1", "root": root, "positions": [root]}
+        first = "0\tnomate\t1\t" + json.dumps(certificate)
+        second = "1\tunknown\t0\tnull"
+        self.assertEqual(verify_witness_rows([first, second], positions=[root, mate]), (1, 1, 1, 1))
+        for rows, positions in (([first], [root, mate]),
+                                ([first, second.replace("1\t", "2\t", 1)], [root, mate]),
+                                ([first, "1\tunknown\t1\tnull"], [root, mate]),
+                                ([first, second], [mate, root])):
+            with self.assertRaises(ValueError):
+                verify_witness_rows(rows, positions=positions)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):

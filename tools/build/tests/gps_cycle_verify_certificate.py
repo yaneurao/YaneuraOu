@@ -91,11 +91,57 @@ def verify_certificate(certificate, yaneuraou_reference=None):
     return len(states)
 
 
+def verify_witness_rows(lines, yaneuraou_reference=None, positions=None):
+    """Verify cyclegraphwitness TSV; optionally match proved roots to the input corpus."""
+    import cshogi
+
+    if not lines or (positions is not None and len(lines) != len(positions)):
+        raise ValueError("witness and input corpus counts differ or are empty")
+    verified = unknown = early = total_states = 0
+    for index, line in enumerate(lines):
+        fields = line.split("\t")
+        if (len(fields) != 4 or fields[0] != str(index) or fields[1] not in ("nomate", "unknown")
+                or fields[2] not in ("0", "1")):
+            raise ValueError(f"invalid witness record on line {index + 1}")
+        certificate = json.loads(fields[3])
+        expected = None
+        if positions is not None:
+            board = cshogi.Board(positions[index])
+            if not board.is_ok():
+                raise ValueError(f"invalid input position on line {index + 1}")
+            expected = " ".join(board.sfen().split()[:3])
+        if fields[1] == "unknown":
+            if certificate is not None or fields[2] != "0":
+                raise ValueError(f"invalid unknown witness on line {index + 1}")
+            unknown += 1
+            continue
+        if not isinstance(certificate, dict):
+            raise ValueError(f"missing witness on line {index + 1}")
+        total_states += verify_certificate(certificate, yaneuraou_reference)
+        if expected is not None:
+            actual = " ".join(cshogi.Board(certificate["root"]).sfen().split()[:3])
+            if actual != expected:
+                raise ValueError(f"witness root differs from input on line {index + 1}")
+        verified += 1
+        early += fields[2] == "1"
+    return verified, unknown, early, total_states
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("certificate", help="JSON file produced by gps_cycle_certificate.py")
+    parser.add_argument("certificate", help="certificate JSON, or cyclegraphwitness TSV with --batch")
     parser.add_argument("--yaneuraou-reference", help="GPS corpus reference executable")
+    parser.add_argument("--batch", action="store_true", help="verify cyclegraphwitness TSV records")
+    parser.add_argument("--positions", help="input SFEN corpus for checking proved roots (requires --batch)")
     args = parser.parse_args()
+    if args.positions and not args.batch:
+        parser.error("--positions requires --batch")
+    if args.batch:
+        positions = Path(args.positions).read_text(encoding="utf-8").splitlines() if args.positions else None
+        counts = verify_witness_rows(Path(args.certificate).read_text(encoding="utf-8").splitlines(),
+                                     args.yaneuraou_reference, positions)
+        print(f"verified nomate={counts[0]} unknown={counts[1]} early={counts[2]} positions={counts[3]}")
+        return
     certificate = json.loads(Path(args.certificate).read_text(encoding="utf-8"))
     count = verify_certificate(certificate, args.yaneuraou_reference)
     suffix = " cshogi+YaneuraOu" if args.yaneuraou_reference else " cshogi"
