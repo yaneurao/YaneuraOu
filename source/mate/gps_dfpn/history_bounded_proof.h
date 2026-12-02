@@ -14,20 +14,31 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 試験用の全幅探索。4回目の一致は勝敗を決めず未確定にする。
+// 両者が連続王手の場合や、玉方だけが連続王手の場合は未確定とする。
+inline bool fourfold_definitely_not_mate(FourfoldCheck checking, Color attacker) {
+    return checking == FourfoldCheck::Neither
+        || (checking == FourfoldCheck::BlackOnly && attacker == BLACK)
+        || (checking == FourfoldCheck::WhiteOnly && attacker == WHITE);
+}
+
+// 試験用の全幅探索。履歴から確実に詰みでないと判定できない循環は未確定にする。
 // 履歴の切り詰めを検出できないためSolverには接続しない。
 class HistoryBoundedProof {
    public:
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,
                   std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-                  const std::vector<ExactHistoryPosition>* replayed_history = nullptr) {
+                  const std::vector<ExactHistoryPosition>* replayed_history = nullptr,
+                  bool adjudicate_repetition = false) {
         nodes_ = 0;
+        adjudicated_ = 0;
         limit_ = node_limit;
         stop_ = stop;
         exact_history_ = replayed_history != nullptr;
+        adjudicate_ = adjudicate_repetition;
         attack_ = pos.side_to_move();
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
+        if (adjudicate_ && !exact_history_) return {ProofLineStatus::HistoryUnsupported, {}};
         if (max_plies < 0) return {ProofLineStatus::PlyLimit, {}};
         if (pos.square<KING>(~attack_) == SQ_NB) return {ProofLineStatus::InvalidMove, {}};
         const auto initial = exact_history_
@@ -39,6 +50,7 @@ class HistoryBoundedProof {
     }
 
     std::uint64_t nodes_searched() const { return nodes_; }
+    std::uint64_t repetitions_adjudicated() const { return adjudicated_; }
 
    private:
     ProofLine search(Position& pos, int remaining) {
@@ -70,6 +82,13 @@ class HistoryBoundedProof {
                 pos.undo_move(move);
                 if (historyStatus == HistoryStatus::Fourfold)
                 {
+                    if (adjudicate_ && fourfold_definitely_not_mate(exactHistory_.last_fourfold_check(), attack_))
+                    {
+                        ++adjudicated_;
+                        // 玉方が千日手にできれば、指定手数では詰まない。
+                        if (!attacking) return {ProofLineStatus::MissingProof, {}};
+                        continue;
+                    }
                     unresolvedCycle = true;
                     continue;
                 }
@@ -106,10 +125,12 @@ class HistoryBoundedProof {
     RepetitionHistory history_;
     ExactRepetitionHistory exactHistory_;
     bool exact_history_ = false;
+    bool adjudicate_ = false;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0;
     std::uint64_t nodes_ = 0;
+    std::uint64_t adjudicated_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

@@ -3401,6 +3401,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             HistoryBoundedProof proof;
             const auto withHistory = proof.run(*historyPos, 5, 1000000, 16);
             const auto withExactHistory = proof.run(*historyPos, 5, 1000000, 16, nullptr, &trace);
+            const auto adjudicated = proof.run(*historyPos, 5, 1000000, 16, nullptr, &trace, true);
+            const auto adjudicatedCount = proof.repetitions_adjudicated();
+            const auto withoutTrace = proof.run(*historyPos, 5, 1000000, 16, nullptr, nullptr, true);
             const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
             tester.test("GPS bounded proof leaves repeated checking history unresolved",
                         set && legal && fresh && repeated && historyPos->rep_window() == 11
@@ -3408,8 +3411,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && checkType == FourfoldCheck::WhiteOnly
                         && withHistory.status == ProofLineStatus::Cycle && withHistory.moves.empty()
                         && withExactHistory.status == ProofLineStatus::Cycle && withExactHistory.moves.empty()
+                        && adjudicated.status == ProofLineStatus::Complete && adjudicated.moves.size() == 5
+                        && adjudicatedCount > 0 && withoutTrace.status == ProofLineStatus::HistoryUnsupported
                         && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves.size() == 5
                         && historyPos->key() == key && historyPos->sfen() == before);
+        }
+        {
+            tester.test("GPS repetition adjudication leaves defender-only and mutual checks unresolved",
+                        fourfold_definitely_not_mate(FourfoldCheck::Neither, BLACK)
+                        && fourfold_definitely_not_mate(FourfoldCheck::Neither, WHITE)
+                        && fourfold_definitely_not_mate(FourfoldCheck::BlackOnly, BLACK)
+                        && fourfold_definitely_not_mate(FourfoldCheck::WhiteOnly, WHITE)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::BlackOnly, WHITE)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::WhiteOnly, BLACK)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::Both, BLACK)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::Both, WHITE)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::InvalidTrace, BLACK)
+                        && !fourfold_definitely_not_mate(FourfoldCheck::None, WHITE));
         }
         {
             auto historyPos = std::make_unique<Position>();

@@ -6,6 +6,8 @@ import unittest
 
 import cshogi
 
+from tools.build.tests.gps_shortest_five_verify import verify_forced_line
+
 
 REFERENCE = os.environ.get("GPS_GRAPH_REFERENCE")
 
@@ -34,12 +36,21 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         history = "6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f"
         result = self.run_corpus(sfen + "\t" + history)
         exact = self.run_corpus(sfen + "\t" + history, "historybounded5exact")
+        adjudicated = self.run_corpus(sfen + "\t" + history, "historybounded5adjudicate")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("history=11 status=cycle", result.stderr)
         self.assertEqual(result.stdout.split("\t")[-1].strip(), "none")
         self.assertEqual(exact.returncode, 0, exact.stderr)
         self.assertEqual(exact.stdout, result.stdout)
         self.assertIn("history=11 status=cycle", exact.stderr)
+        self.assertEqual(adjudicated.returncode, 0, adjudicated.stderr)
+        self.assertIn("history=11 status=complete", adjudicated.stderr)
+        board = cshogi.Board(sfen)
+        for token in history.split():
+            board.push_usi(token)
+        line = adjudicated.stdout.split("\t")[-1].split()
+        self.assertEqual(len(line), 5)
+        self.assertEqual(verify_forced_line(board.sfen(), line), "exact")
 
     def test_immediate_mate_despite_repeated_check(self):
         sfen = "l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180"
