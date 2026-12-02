@@ -47,6 +47,7 @@
 #include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/engine_solver.h"
+#include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -3269,6 +3270,72 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combined.search.record.proof_disproof.is_loop_detection()
                         && combined.result.status == EngineResultStatus::Unknown
                         && combinedPos->key() == key && combinedPos->sfen() == before);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
+            auto freshPos = std::make_unique<Position>();
+            auto copiedPos = std::make_unique<Position>();
+            const bool set = !historyPos->set_hirate().has_value();
+            const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
+            for (int i = 0; i < 8; ++i)
+                historyPos->do_move(USIEngine::to_move(*historyPos, cycle[i % 4]));
+            const auto rootSfen = historyPos->sfen();
+            const auto rootKey = historyPos->key();
+            const bool freshSet = !freshPos->set(rootSfen).has_value();
+            copiedPos->copy_from(*historyPos);
+            HASH_KEY currentKey, copiedKey, unchanged = rootKey;
+            bool historyKeys = historyPos->mate_history_key(0, currentKey) && currentKey == rootKey
+                            && historyPos->mate_history_key(8, currentKey) && currentKey == rootKey
+                            && !historyPos->mate_history_key(-1, unchanged) && unchanged == rootKey
+                            && !historyPos->mate_history_key(9, unchanged) && unchanged == rootKey;
+            for (int distance = 0; distance <= 8; ++distance)
+                historyKeys &= historyPos->mate_history_key(distance, currentKey)
+                            && copiedPos->mate_history_key(distance, copiedKey) && currentKey == copiedKey;
+            RepetitionHistory path;
+            const auto tooShort = path.start(*historyPos, 7, 4);
+            const auto ready = path.start(*historyPos, 8, 4);
+            bool entered = true;
+            std::vector<Move> moves;
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto move = USIEngine::to_move(*historyPos, cycle[i]);
+                moves.push_back(move);
+                historyPos->do_move(move);
+                const auto status = path.enter(*historyPos);
+                entered &= status == (i == 3 ? HistoryStatus::Fourfold : HistoryStatus::Ready);
+            }
+            const bool repetition = historyPos->is_repetition(0) == REPETITION_DRAW;
+            RepetitionHistory alreadyRepeated;
+            const auto fourfoldAtStart = alreadyRepeated.start(*historyPos, 12, 4);
+            for (int i = 3; i >= 0; --i)
+            {
+                historyPos->undo_move(moves[i]);
+                if (i < 3) entered &= path.leave();
+            }
+            const bool restored = !path.leave() && path.size() == 9 && historyPos->key() == rootKey
+                               && historyPos->sfen() == rootSfen;
+            RepetitionHistory freshPath;
+            const auto freshReady = freshPath.start(*freshPos, 0, 0);
+            const auto pathLimit = freshPath.enter(*freshPos);
+            auto handOne = std::make_unique<Position>();
+            auto handTwo = std::make_unique<Position>();
+            auto oppositeSide = std::make_unique<Position>();
+            const bool handsSet = !handOne->set("4k4/9/9/9/9/9/9/9/4K4 b P 1").has_value()
+                               && !handTwo->set("4k4/9/9/9/9/9/9/9/4K4 b 2P 1").has_value()
+                               && !oppositeSide->set("4k4/9/9/9/9/9/9/9/4K4 w P 1").has_value();
+            RepetitionHistory differentKeys;
+            const auto handsReady = differentKeys.start(*handOne, 0, 4);
+            const auto otherHand = differentKeys.enter(*handTwo);
+            const auto otherSide = differentKeys.enter(*oppositeSide);
+            tester.test("GPS repetition history distinguishes equal SFENs and detects fourth occurrence",
+                        set && freshSet && historyKeys && tooShort == HistoryStatus::HistoryLimit
+                        && ready == HistoryStatus::Ready && entered && repetition && restored
+                        && fourfoldAtStart == HistoryStatus::Fourfold
+                        && freshPos->key() == rootKey && freshPos->rep_window() == 0
+                        && freshReady == HistoryStatus::Ready && pathLimit == HistoryStatus::PathLimit
+                        && handsSet && handOne->key() != handTwo->key() && handOne->key() != oppositeSide->key()
+                        && handsReady == HistoryStatus::Ready && otherHand == HistoryStatus::Ready
+                        && otherSide == HistoryStatus::Ready);
         }
         {
             auto historyPos = std::make_unique<Position>();

@@ -730,6 +730,12 @@ class Position {
 #endif
     // 反復判定で保持履歴を遡れる手数。将棋版は捕獲・歩の移動ではリセットしない。
     int   rep_window() const;
+#if !STOCKFISH
+#if defined(USE_MATE_DFPN)
+    // 保持履歴の局面キーを取得する。0は現在局面、範囲外はfalse。
+    bool mate_history_key(int distance, HASH_KEY& result) const;
+#endif // defined(USE_MATE_DFPN)
+#endif // !STOCKFISH
 #if STOCKFISH
     bool  dtz_is_dtm() const;  // Pawnless && (3-men || 4-men-minors-only)
     // 歩がなく、3駒または小駒のみの4駒の局面。

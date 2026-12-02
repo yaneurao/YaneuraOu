@@ -610,6 +610,15 @@ StateInfo* Position::previous_state(usize distance) const {
     return const_cast<StateInfo*>(&stateInfos[(stateIdx - distance) & (MAX_HIST - 1)]);
 #endif
 }
+
+#if defined(USE_MATE_DFPN)
+bool Position::mate_history_key(int distance, HASH_KEY& result) const {
+    if (distance < 0 || distance > rep_window() || usize(distance) > stateIdx || usize(distance) >= MAX_HIST)
+        return false;
+    result = previous_state(static_cast<usize>(distance))->key();
+    return true;
+}
+#endif // defined(USE_MATE_DFPN)
 #endif
 
 void Position::copy_state_infos(const Position& other) {
