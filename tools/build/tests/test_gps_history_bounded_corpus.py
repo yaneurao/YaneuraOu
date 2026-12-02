@@ -19,6 +19,24 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         return subprocess.run([REFERENCE, mode, "1000000"], input=text + "\n",
                               text=True, capture_output=True, timeout=20)
 
+    def test_full_history_modes_respect_proof_depth(self):
+        sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
+        short = self.run_corpus(sfen, "historybounded3full")
+        full = self.run_corpus(sfen, "historybounded5full")
+        self.assertEqual(short.returncode, 0, short.stderr)
+        self.assertIn("status=missing-proof", short.stderr)
+        self.assertEqual(short.stdout.split("\t")[-1].strip(), "none")
+        self.assertEqual(full.returncode, 0, full.stderr)
+        self.assertIn("status=complete", full.stderr)
+        self.assertEqual(HistoryVerifier(sfen, [], 1000000).verify(full.stdout.split("\t")[-1].split()), "exact")
+        one_ply = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
+        for depth in (7, 9, 11):
+            with self.subTest(depth=depth):
+                result = self.run_corpus(one_ply, f"historybounded{depth}full")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("status=complete", result.stderr)
+                self.assertEqual(HistoryVerifier(one_ply, [], 1000000).verify(result.stdout.split("\t")[-1].split()), "exact")
+
     def test_reversible_history_and_fresh_root(self):
         sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
         fresh = self.run_corpus(sfen)

@@ -132,7 +132,13 @@ const char* cycle_root_status_name(CycleRootStatus status) {
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
-    const bool fullHistoryMode = requestedMode == "historybounded5full";
+    const int boundedPlies = requestedMode == "historybounded3full" ? 3
+                           : requestedMode == "historybounded7full" ? 7
+                           : requestedMode == "historybounded9full" ? 9
+                           : requestedMode == "historybounded11full" ? 11 : 5;
+    const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
+                              || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
+                              || requestedMode == "historybounded11full";
     const bool adjudicateHistoryMode = requestedMode == "historybounded5adjudicate" || fullHistoryMode;
     const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode || adjudicateHistoryMode;
     const bool proofTreeOracleMode = requestedMode == "partialdagoracletreeprooforacle";
@@ -174,6 +180,8 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
+        std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
+                     "historybounded9full, historybounded11full\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -455,7 +463,7 @@ int main(int argc, char* argv[]) {
         if (fullHistoryMode)
         {
             fullHistoryCopy = std::make_unique<Position>();
-            if (!fullHistoryCopy->copy_mate_history_from(*pos, 64, 5))
+            if (!fullHistoryCopy->copy_mate_history_from(*pos, 64, boundedPlies))
             {
                 std::cerr << "full history copy failed at line " << index + 1 << '\n';
                 return 1;
@@ -463,7 +471,8 @@ int main(int argc, char* argv[]) {
             proofPos = fullHistoryCopy.get();
         }
         if (exactHistoryMode
-            && replay_exact_history(sfen, replayedMoves, *proofPos, fullHistoryMode ? 64 : 16, replayedHistory) != ReplayHistoryStatus::Complete)
+            && replay_exact_history(sfen, replayedMoves, *proofPos, fullHistoryMode ? 64 : 16, replayedHistory,
+                                    nullptr, classifyHistoryMode) != ReplayHistoryStatus::Complete)
         {
             std::cerr << "history replay failed at line " << index + 1 << '\n';
             return 1;
@@ -483,7 +492,7 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             HistoryBoundedProof proof;
-            const auto line = proof.run(*proofPos, 5, nodeLimit, fullHistoryMode ? 64 : 16, nullptr,
+            const auto line = proof.run(*proofPos, boundedPlies, nodeLimit, fullHistoryMode ? 64 : 16, nullptr,
                                         exactHistoryMode ? &replayedHistory : nullptr, adjudicateHistoryMode);
             std::cerr << "line=" << index + 1 << " history=" << proofPos->rep_window()
                       << " status=" << proof_line_status_name(line.status);

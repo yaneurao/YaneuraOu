@@ -25,7 +25,8 @@ enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Fourfold, M
 inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const std::vector<Move>& moves,
                                                 const Position& expected, std::size_t history_limit,
                                                 std::vector<ExactHistoryPosition>& output,
-                                                const std::atomic<bool>* stop = nullptr) {
+                                                const std::atomic<bool>* stop = nullptr,
+                                                bool allow_final_fourfold = false) {
     output.clear();
     if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
     if (moves.size() > history_limit || moves.size() >= Position::MAX_HIST) return ReplayHistoryStatus::Limit;
@@ -46,8 +47,9 @@ inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const s
             return ReplayHistoryStatus::InvalidMove;
         position->do_move(move);
         ExactHistoryPosition current(*position);
-        // 千日手成立後の局面は探索の根として受け付けない。
-        if (std::count(trace.begin(), trace.end(), current) >= 3) return ReplayHistoryStatus::Fourfold;
+        // 探索の根では千日手を受け付けない。分類試験だけは最終局面での成立を許す。
+        if (std::count(trace.begin(), trace.end(), current) >= 3
+            && !(allow_final_fourfold && trace.size() == moves.size())) return ReplayHistoryStatus::Fourfold;
         trace.push_back(std::move(current));
     }
     if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;

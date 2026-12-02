@@ -3673,9 +3673,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto firstTwelve = std::vector<Move>(replayCycle.begin(), replayCycle.begin() + 12);
             const auto fourfoldReplay = replay_exact_history(StartSFEN, firstTwelve, *historyPos, 13, replayed);
             const bool fourfoldCleared = replayed.empty();
+            const auto classifyFourfold = replay_exact_history(StartSFEN, firstTwelve, *historyPos, 13, replayed, nullptr, true);
+            const bool classifiedTrace = replayed.size() == 13;
+            const auto classifyAfter = replay_exact_history(StartSFEN, replayCycle, *replayPos, 13, replayed, nullptr, true);
+            const bool afterCleared = replayed.empty();
             const auto afterFourfold = replay_exact_history(StartSFEN, replayCycle, *replayPos, 13, replayed);
             tester.test("GPS replay rejects fourfold and moves after it",
                         replaySet && fourfoldReplay == ReplayHistoryStatus::Fourfold && fourfoldCleared
+                        && classifyFourfold == ReplayHistoryStatus::Complete && classifiedTrace
+                        && classifyAfter == ReplayHistoryStatus::Fourfold && afterCleared
                         && afterFourfold == ReplayHistoryStatus::Fourfold && replayed.empty());
             for (int i = 3; i >= 0; --i)
             {
