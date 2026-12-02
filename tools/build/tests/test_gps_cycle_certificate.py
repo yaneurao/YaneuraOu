@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,30 @@ class CycleGraphTest(unittest.TestCase):
         with patch("tools.build.tests.gps_cycle_verify_certificate.subprocess.run", return_value=response):
             with self.assertRaisesRegex(ValueError, "checking continuation missing"):
                 verify_certificate(certificate, "reference")
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    def test_experimental_cycle_fallback(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        positions = (
+            "k8/9/9/9/9/9/9/9/K8 b PLN 1",  # 根の循環をグラフで不詰と確認。
+            "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",  # 詰みはそのまま。
+            "4k4/9/9/9/9/9/9/9/4K4 b - 1",  # 通常探索の不詰はそのまま。
+        )
+        data = "\n".join(positions) + "\n"
+        baseline = subprocess.run([reference, "partialdagoracle", "5000"], input=data,
+                                  text=True, capture_output=True, check=True, timeout=30)
+        combined = subprocess.run([reference, "partialdagoraclecycle", "5000"], input=data,
+                                  text=True, capture_output=True, check=True, timeout=30)
+        before = [line.split("\t") for line in baseline.stdout.splitlines()]
+        after = [line.split("\t") for line in combined.stdout.splitlines()]
+        self.assertEqual(len(before), len(positions))
+        self.assertEqual(len(after), len(positions))
+        self.assertEqual(before[0][3].strip(), "none")
+        self.assertEqual(after[0][3].strip(), "nomate")
+        self.assertEqual(before[1:], after[1:])
+        self.assertEqual([row[1] for row in before], [row[1] for row in after])
+        self.assertTrue(all(row[2] == "1" for row in after))
+        self.assertIn("cycle-attempt=1 cycle-proven=1", combined.stderr.splitlines()[0])
 
 
 if __name__ == "__main__":
