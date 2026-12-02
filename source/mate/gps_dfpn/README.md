@@ -466,6 +466,10 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 この組み合わせはUSIで `GPSDagOracleExperimental` として選択できます。上記の18局面と人工1000局面では、USIと `partialdagoracle` の直接呼び出しで結果・表示手順・ノード数が一致しました。これは接続の検証であり、詰み・不詰の独立した検証ではありません。
 
+`GPSDagOracleTreeExperimental` は同じ探索後、受方の全応手をたどって最長の表示手順を選びます。復元上限は探索とは別の10万ノードで、USIの探索ノード数には含みません。復元できない場合は未確定を返します。攻方は主に表に記録された手を使うため、全ての攻め手から最短・最長を保証するものではありません。比較用の同じ設定は `partialdagoracletree` です。
+
+人工5000局面・各5000ノードでは、探索ノード数は通常の `partialdagoracle` と全局面で一致し、詰み470局面すべてで全応手をたどる復元が完了しました。手順は通常の復元より93局面で長く、377局面は同じ手数でした。表示手順上の王手への応手1461手はcshogiで確認しましたが、各応手後は新しい根として扱うため、それ以前の手順に依存する循環は検証していません。両機能が働く18局面と人工1000局面でUSI経由と直接呼び出しの結果・表示手順・探索ノード数が一致しました。
+
 `partialdagoraclesmall` はこの組み合わせで各表を64 KiBに制限します。人工5000局面では6局面で合流検出・証明再利用・両表の回収が同時に起きました。cshogiと双方が確定した3447局面（詰み449・不詰2998）は一致し、詰み449局面の表示手順と、その王手への応手797手を確認しました。応手後は新しい根として検証しています。検査付きビルドも同じ5000局面を実行し、通常ビルドと結果・ノード数・診断出力が一致しました。両機能と両表の回収が起き、表容量上限で未確定となる局面を単体テストにも追加しています。
 
 この局面を別スレッドで探索し、進捗を確認してから停止を指示するテストもあります。終了後の表使用量と局面の復元、同じ探索器での再探索結果を確認します。スレッドの実行順によっては停止前に表容量上限へ到達することも許容するため、各回で探索途中の停止が必ず起きることを保証するテストではありません。
@@ -491,9 +495,11 @@ python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --oracle
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --oracle
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag-oracle
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag-oracle
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag-oracle-tree
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag-oracle-tree
 ```
 
-USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、6種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、従来の4設定についてUSI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
+USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、7種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、従来の4設定についてUSI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
 
 `GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。
 

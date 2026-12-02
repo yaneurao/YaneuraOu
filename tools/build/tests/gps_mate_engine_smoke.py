@@ -116,7 +116,7 @@ def main(engine_path, solver="GPSExperimental"):
         # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
         for other_solver in ("GPSExperimental", "GPSStagedExperimental",
                              "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
-                             "GPSDagOracleExperimental"):
+                             "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental"):
             send("setoption name SolverType value " + other_solver)
             send("isready")
             read_until("readyok")
@@ -145,7 +145,7 @@ def main(engine_path, solver="GPSExperimental"):
 if __name__ == "__main__":
     choices = {"--staged": "GPSStagedExperimental", "--staged3": "GPSStaged3Experimental",
                "--dag": "GPSDagExperimental", "--oracle": "GPSOracleExperimental",
-               "--dag-oracle": "GPSDagOracleExperimental"}
+               "--dag-oracle": "GPSDagOracleExperimental", "--dag-oracle-tree": "GPSDagOracleTreeExperimental"}
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in choices):
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle]")
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree]")
     main(sys.argv[1], choices[sys.argv[2]] if len(sys.argv) == 3 else "GPSExperimental")
