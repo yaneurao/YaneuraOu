@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
-from tools.build.tests.gps_cycle_verify_certificate import verify_certificate, verify_witness_rows
+from tools.build.tests.gps_cycle_verify_certificate import structural_problem, verify_certificate, verify_witness_rows
 from tools.build.tests.gps_cycle_fallback_verify import verify_fallback, verify_reference_results
 
 
@@ -52,6 +52,35 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(result, "nomate")
         self.assertLess(states, 20000)
         self.assertGreater(frontier, 0)
+
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_independent_structural_filter_rejects_unreachable_piece_layouts(self):
+        import cshogi
+
+        cases = (
+            ("4k4/9/9/9/9/9/9/9/4K4 b - 1", None),
+            ("+P3k4/9/9/9/9/9/9/9/4K4 b - 1", None),
+            ("4k4/9/9/9/9/9/9/4r4/4K4 b - 1", None),
+            ("4k4/9/9/9/9/9/9/9/9 b - 1", "missing-king"),
+            ("4k4/9/9/9/9/9/9/9/3KK4 b - 1", "extra-king"),
+            ("4k4/9/9/9/4P4/4P4/9/9/4K4 b - 1", "double-pawn"),
+            ("P3k4/9/9/9/9/9/9/9/4K4 b - 1", "dead-piece"),
+            ("4k4/9/9/9/9/9/9/9/p3K4 b - 1", "dead-piece"),
+            ("4k4/9/9/9/9/9/9/9/4K4 b 3R 1", "too-many-pieces"),
+        )
+        for sfen, expected in cases:
+            self.assertEqual(structural_problem(cshogi.Board(sfen)), expected)
+        invalid_root = cases[5][0]
+        certificate = {"format": "gps-nomate-graph-v1", "root": invalid_root, "positions": [invalid_root]}
+        self.assertEqual(verify_certificate(certificate), 1)
+        with self.assertRaisesRegex(ValueError, "double-pawn"):
+            verify_certificate(certificate, require_structural=True)
+        witness = "0\tnomate\t0\t" + json.dumps(certificate)
+        with self.assertRaisesRegex(ValueError, "double-pawn"):
+            verify_witness_rows([witness], positions=[invalid_root], require_structural=True)
+        with self.assertRaisesRegex(ValueError, "double-pawn"):
+            verify_fallback([invalid_root], ["0\t1\t1\tnone"], ["0\t1\t1\tnomate"],
+                            [witness], require_structural=True)
 
     @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
     def test_certificate_can_be_checked_independently(self):

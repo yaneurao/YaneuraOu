@@ -6,7 +6,50 @@ import subprocess
 from pathlib import Path
 
 
-def verify_certificate(certificate, yaneuraou_reference=None):
+def structural_problem(board):
+    """Check necessary board conditions; this does not prove reachability or legality."""
+    import cshogi
+
+    kings = [0, 0]
+    pawns = [set(), set()]
+    counts = [0] * 8
+    for square, piece in enumerate(board.pieces):
+        if not piece:
+            continue
+        color = piece >> 4
+        kind = piece & 15
+        if color not in (cshogi.BLACK, cshogi.WHITE) or not cshogi.BPAWN <= kind <= cshogi.BPROM_ROOK:
+            return "unsupported-piece"
+        if kind == cshogi.BKING:
+            kings[color] += 1
+            continue
+        counts[kind & 7] += 1
+        file, rank = divmod(square, 9)
+        if kind == cshogi.BPAWN:
+            if file in pawns[color]:
+                return "double-pawn"
+            pawns[color].add(file)
+        relative_rank = rank if color == cshogi.BLACK else 8 - rank
+        if (kind in (cshogi.BPAWN, cshogi.BLANCE) and relative_rank == 0
+                or kind == cshogi.BKNIGHT and relative_rank <= 1):
+            return "dead-piece"
+    if not all(kings):
+        return "missing-king"
+    if kings != [1, 1]:
+        return "extra-king"
+    hand_kinds = (cshogi.BPAWN, cshogi.BLANCE, cshogi.BKNIGHT, cshogi.BSILVER,
+                  cshogi.BGOLD, cshogi.BBISHOP, cshogi.BROOK)
+    for hand in board.pieces_in_hand:
+        for kind, count in zip(hand_kinds, hand):
+            counts[kind] += count
+    maximum = (0, 18, 4, 4, 4, 2, 2, 4)
+    if any(counts[kind] > maximum[kind] for kind in range(1, 8)):
+        return "too-many-pieces"
+    # The existing board.is_ok() check rejects the opponent being in check.
+    return None
+
+
+def verify_certificate(certificate, yaneuraou_reference=None, require_structural=False):
     import cshogi
 
     if (not isinstance(certificate, dict) or certificate.get("format") != "gps-nomate-graph-v1"
@@ -29,6 +72,10 @@ def verify_certificate(certificate, yaneuraou_reference=None):
         board.set_sfen(sfen)
         if not board.is_ok():
             raise ValueError("invalid certificate position")
+        if require_structural:
+            problem = structural_problem(board)
+            if problem:
+                raise ValueError(f"certificate position fails structural check: {problem}")
         state = canonical(board)
         if state in states:
             raise ValueError("duplicate certificate position")
@@ -91,7 +138,7 @@ def verify_certificate(certificate, yaneuraou_reference=None):
     return len(states)
 
 
-def verify_witness_rows(lines, yaneuraou_reference=None, positions=None):
+def verify_witness_rows(lines, yaneuraou_reference=None, positions=None, require_structural=False):
     """Verify cyclegraphwitness TSV; optionally match proved roots to the input corpus."""
     import cshogi
 
@@ -117,7 +164,7 @@ def verify_witness_rows(lines, yaneuraou_reference=None, positions=None):
             continue
         if not isinstance(certificate, dict):
             raise ValueError(f"missing witness on line {index + 1}")
-        total_states += verify_certificate(certificate, yaneuraou_reference)
+        total_states += verify_certificate(certificate, yaneuraou_reference, require_structural)
         if expected is not None:
             actual = " ".join(cshogi.Board(certificate["root"]).sfen().split()[:3])
             if actual != expected:
@@ -132,6 +179,7 @@ def main():
     parser.add_argument("certificate", help="certificate JSON, or cyclegraphwitness TSV with --batch")
     parser.add_argument("--yaneuraou-reference", help="GPS corpus reference executable")
     parser.add_argument("--batch", action="store_true", help="verify cyclegraphwitness TSV records")
+    parser.add_argument("--require-structural", action="store_true", help="check necessary board conditions on every proof position")
     parser.add_argument("--positions", help="input SFEN corpus for checking proved roots (requires --batch)")
     args = parser.parse_args()
     if args.positions and not args.batch:
@@ -139,11 +187,11 @@ def main():
     if args.batch:
         positions = Path(args.positions).read_text(encoding="utf-8").splitlines() if args.positions else None
         counts = verify_witness_rows(Path(args.certificate).read_text(encoding="utf-8").splitlines(),
-                                     args.yaneuraou_reference, positions)
+                                     args.yaneuraou_reference, positions, args.require_structural)
         print(f"verified nomate={counts[0]} unknown={counts[1]} early={counts[2]} positions={counts[3]}")
         return
     certificate = json.loads(Path(args.certificate).read_text(encoding="utf-8"))
-    count = verify_certificate(certificate, args.yaneuraou_reference)
+    count = verify_certificate(certificate, args.yaneuraou_reference, args.require_structural)
     suffix = " cshogi+YaneuraOu" if args.yaneuraou_reference else " cshogi"
     print(f"verified nomate positions={count}{suffix}")
 

@@ -796,6 +796,12 @@ build/gps-corpus-reference cyclerootcheck < POSITIONS.sfen
 build/gps-corpus-reference partialdagoraclechecked 5000 5000 5000 4194304 256 < POSITIONS.sfen
 ```
 
+証明の検証プログラムには、cshogiの駒配置と持駒から必要条件を独立に確認する `--require-structural` も追加しました。二歩・行き所のない不成駒・駒数超過・玉の不足や重複などを、証明に含まれる各局面で検査します。相手玉への王手は従来の `is_ok()` でも確認します。この検査も到達可能性や過去の反則を証明するものではありません。人工5000局面の追加判定で不詰となった440局面の証明14000局面と、前記120局面中の追加判定で不詰となった11局面の証明538局面は、いずれもこの検査を通過しました。入力局面についても、人工5000局面、cshogiテスト由来120局面、前記164局面で、独立したPythonの検査結果はやねうら王側の検査と一致しました。
+
+```sh
+python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference --reference-results reference.tsv --require-structural
+```
+
 途中判定の基礎となる有限グラフの計算については、攻方2局面・受方2局面の遷移と未展開局面の組合せ65536通りを単体テストで列挙しています。逆向きの親情報を使わない別の不動点計算と比較し、未展開局面を攻方有利に扱って不詰となった場合は展開後も不詰となることを確かめます。将棋の局面生成そのものを網羅するテストではありません。
 
 任意の `CycleGraphProgress` を渡すと、実行中の局面展開、逆向きの親情報の準備、判定の伝播について、それぞれ処理済み局面数を別スレッドから観測できます。これらは通常探索のノード数には加算されず、開始時にゼロへ戻されます。グラフを使わない場合や開始前に停止した場合もゼロです。進捗を見て停止を指示し、同じ局面で再実行する単体テストがあります。スレッドの実行順によって停止前に完了する場合も許容するため、毎回途中停止が起こることを保証するものではありません。

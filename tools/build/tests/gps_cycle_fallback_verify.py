@@ -9,7 +9,7 @@ else:
     from gps_cycle_verify_certificate import verify_witness_rows
 
 
-def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_reference=None):
+def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_reference=None, require_structural=False):
     if not positions or not (len(positions) == len(baseline) == len(combined) == len(witnesses)):
         raise ValueError("input and output counts differ or are empty")
     newly_proved = 0
@@ -29,7 +29,7 @@ def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_referenc
         if (witness[1] == "nomate") != changed:
             raise ValueError(f"missing or unexpected fallback witness on line {index + 1}")
         newly_proved += changed
-    verified, unknown, early, states = verify_witness_rows(witnesses, yaneuraou_reference, positions)
+    verified, unknown, early, states = verify_witness_rows(witnesses, yaneuraou_reference, positions, require_structural)
     if verified != newly_proved:
         raise ValueError("verified witness count differs from changed results")
     return newly_proved, unknown, early, states
@@ -68,10 +68,12 @@ def main():
     parser.add_argument("witnesses", help="partialdagoraclesharedwitness TSV results")
     parser.add_argument("--yaneuraou-reference", help="GPS corpus reference executable")
     parser.add_argument("--reference-results", help="reference results: 0/1/2 and node count, one per line")
+    parser.add_argument("--require-structural", action="store_true", help="check necessary board conditions on every proof position")
     args = parser.parse_args()
     contents = [Path(path).read_text(encoding="utf-8").splitlines()
                 for path in (args.positions, args.baseline, args.combined, args.witnesses)]
-    changed, unknown, early, states = verify_fallback(*contents, yaneuraou_reference=args.yaneuraou_reference)
+    changed, unknown, early, states = verify_fallback(*contents, yaneuraou_reference=args.yaneuraou_reference,
+                                                     require_structural=args.require_structural)
     print(f"verified changes={changed} without-witness={unknown} early={early} positions={states}")
     if args.reference_results:
         reference = Path(args.reference_results).read_text(encoding="utf-8").splitlines()
