@@ -4,6 +4,7 @@
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/history_record_table.h"
+#include "../mate/gps_dfpn/history_futile_terminal.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -75,6 +76,51 @@ int main(int argc, char** argv) {
     solver.alloc(8);
     Position position;
     position.set("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+    {
+        using namespace Mate::GpsDfpn;
+        // 掲載19手問題の19手目。玉方の6種類の合駒は、王手駒が取ると即詰み。
+        auto tested = std::make_unique<Position>();
+        if (tested->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*tested)};
+        const auto before = tested->sfen();
+        HistoryFutileTerminal probe;
+        if (tested->is_mated()) return 1; // 通常の将棋では合法な合駒がある。
+        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::AllFutile || tested->sfen() != before)
+            return 1;
+        const auto needed = probe.nodes_searched();
+        if (needed < 2 || probe.run(*tested, history, 16, needed - 1) != FutileTerminalStatus::Limit
+            || tested->sfen() != before || probe.run(*tested, history, 16, needed) != FutileTerminalStatus::AllFutile)
+            return 1;
+        std::atomic<bool> stopProbe{true};
+        if (probe.run(*tested, history, 16, 100, &stopProbe) != FutileTerminalStatus::Stopped
+            || probe.nodes_searched() != 0 || tested->sfen() != before) return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        if (probe.run(*tested, invalid, 16, 100) != FutileTerminalStatus::HistoryUnsupported
+            || tested->sfen() != before) return 1;
+        // 同じ局面を根から19手進め、全履歴を残した状態でも確認する。
+        if (tested->set("2k2l3/3Pn4/2Kp5/3B5/2N2b3/p1g6/5+R3/9/9 b LPr3g4s2n2l14p 1")) return 1;
+        history = {ExactHistoryPosition(*tested)};
+        for (const char* token : {"7e6c", "7a8a", "4g8g", "7f8g", "L*8d", "S*8c", "P*8b", "8a9a",
+                                  "P*9b", "8c9b", "8b8a+", "9b8a", "8d8a+", "9a8a", "6c7a+", "8a9b",
+                                  "S*8c", "9b9c", "6d7e"}) {
+            const auto move = USIEngine::to_move(*tested, token);
+            if (!move.is_ok() || !tested->legal(move)) return 1;
+            tested->do_move(move);
+            history.emplace_back(*tested);
+        }
+        if (tested->sfen() != before || probe.run(*tested, history, 32, 100) != FutileTerminalStatus::AllFutile
+            || tested->sfen() != before) return 1;
+        // 8三銀を除くと玉に逃げ道が生じる。合駒だけの終端としては認めない。
+        if (tested->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        history = {ExactHistoryPosition(*tested)};
+        const auto escape = tested->sfen();
+        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::NotProven
+            || tested->sfen() != escape) return 1;
+        if (tested->set("2+N2l3/3Pn4/kSK6/1B7/5b3/p8/1g7/9/9 w P2r3g3s2n3l15p 22")) return 1;
+        history = {ExactHistoryPosition(*tested)};
+        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::AlreadyMated) return 1;
+    }
     {
         using namespace Mate::GpsDfpn;
         auto rootStorage = std::make_unique<Position>();
