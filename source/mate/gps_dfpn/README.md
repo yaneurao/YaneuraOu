@@ -477,7 +477,7 @@ python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag
 ```
 
-USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
+USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、4種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、USI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
 
 `GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。
 

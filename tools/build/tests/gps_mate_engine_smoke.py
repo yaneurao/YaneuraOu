@@ -113,14 +113,17 @@ def main(engine_path, solver="GPSExperimental"):
         result = search(mate)
         if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"search after resizing hash failed: {result!r}")
-        # GPSの試験設定を切り替え、isreadyで再構築する。
-        other_solver = "GPSExperimental" if solver == "GPSStagedExperimental" else "GPSStagedExperimental"
-        send("setoption name SolverType value " + other_solver)
-        send("isready")
-        read_until("readyok")
-        result = search(mate)
-        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
-            raise RuntimeError(f"switching to {other_solver} failed: {result!r}")
+        # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
+        for other_solver in ("GPSExperimental", "GPSStagedExperimental",
+                             "GPSStaged3Experimental", "GPSDagExperimental"):
+            send("setoption name SolverType value " + other_solver)
+            send("isready")
+            read_until("readyok")
+            result = search(mate)
+            if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+                raise RuntimeError(f"switching to {other_solver} failed: {result!r}")
+            if search(nomate) != "checkmate nomate":
+                raise RuntimeError(f"no-mate after switching to {other_solver} failed")
         # 別のSolverへ戻し、isreadyで再構築できることも確認する。
         send("setoption name SolverType value 32bitNodeSolver")
         send("isready")
