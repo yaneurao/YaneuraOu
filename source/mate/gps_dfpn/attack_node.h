@@ -87,6 +87,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         return node;
     }
     node.children.reserve(checks.moves.size());
+    std::optional<std::uint8_t> liberty_mask;
     for (std::size_t i = 0; i < checks.moves.size(); ++i)
     {
         const Move move = checks.moves[i];
@@ -95,7 +96,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             node.children.push_back({move, {}, true});
             continue;
         }
-        auto child = probe_attack_child(pos, move, records, paths);
+        auto child = probe_attack_child(pos, move, records, paths, &liberty_mask);
         if (!child)
         {
             node.status = AttackNodeStatus::Unsupported;

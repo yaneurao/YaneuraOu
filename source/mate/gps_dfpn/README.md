@@ -252,6 +252,8 @@ python3 tools/build/tests/gps_osl_sort_compare.py POSITIONS.sfen build/gps-corpu
 
 王手候補の初期値についても、同じcshogi版の比較用アダプターを使い、玉の移動可能升の盤端補正後マスク、自由度予測、初期証明数・反証数、王手コストを照合できます。人工5000局面の合法な王手15987手と、別の120局面のうち構造条件を通る112局面の590手では、これら5項目はすべて一致しました。局面の構造チェックは到達可能性を保証せず、OSL本体との直接比較でもありません。
 
+攻方の局面展開では、同じ親局面に共通する玉の移動可能升のマスクを最初の未探索子で計算し、その展開中の後続の子へ再利用します。確定済みなどの表記録を使う場合は計算しません。人工5000局面・`NodesLimit=5000` の循環判定付き探索で、変更前後の探索結果、ノード数、診断情報は全件一致しました。
+
 ```sh
 python3 -m tools.build.tests.gps_attack_estimate_compare POSITIONS.sfen build/gps-corpus-reference build/gps-cshogi-sort
 ```

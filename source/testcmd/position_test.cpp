@@ -2172,9 +2172,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        std::optional<std::uint8_t> cachedLiberty;
+        const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
+        const Move nextCheck = make_move_drop(ROOK, SQ_56, BLACK);
+        const auto nextChild = probe_attack_child(pos, nextCheck, gpsRecords, gpsPaths);
+        const auto nextCachedChild = probe_attack_child(pos, nextCheck, gpsRecords, gpsPaths, &cachedLiberty);
         tester.test("GPS child probe initializes frontier and restores position",
                     firstChild && firstChild->record.proof_disproof == ProofDisproof(7, 2)
                     && !firstChild->path && pos.key() == rootKey && pos.sfen() == rootSfen);
+        tester.test("GPS child probe reuses parent liberty mask",
+                    cachedChild && firstChild && cachedLiberty
+                    && *cachedLiberty == king_liberty_mask(pos, BLACK, true)
+                    && cachedChild->record.proof_disproof == firstChild->record.proof_disproof
+                    && cachedChild->proof_cost == firstChild->proof_cost && nextChild && nextCachedChild
+                    && nextCachedChild->record.proof_disproof == nextChild->record.proof_disproof
+                    && nextCachedChild->proof_cost == nextChild->proof_cost && pos.key() == rootKey);
         pos.do_move(checkingDrop);
         Record savedChild(pos.hand_of(BLACK), pos.hand_of(WHITE));
         savedChild.proof_disproof = ProofDisproof::no_checkmate();
@@ -2184,9 +2196,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto& savedPath = gpsPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
         pos.undo_move(checkingDrop);
         const auto knownChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        std::optional<std::uint8_t> unusedLiberty;
+        const auto knownCachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &unusedLiberty);
         tester.test("GPS child probe preserves table result and path",
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
-                    && knownChild->path == &savedPath && pos.key() == rootKey && pos.sfen() == rootSfen);
+                    && knownChild->path == &savedPath && knownCachedChild && !unusedLiberty
+                    && knownCachedChild->record.proof_disproof == knownChild->record.proof_disproof
+                    && pos.key() == rootKey && pos.sfen() == rootSfen);
         const PathEncoding rootPath(BLACK);
         {
             PathTable distancePaths(BLACK);

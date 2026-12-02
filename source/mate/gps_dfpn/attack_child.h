@@ -29,15 +29,16 @@ struct AttackChild {
 // 両表の攻方は現在の手番に一致し、駒の総数は同じ探索であること。
 // 未探索の値(1,1)だけ自由度から初期化する。打歩詰めの変換は子の
 // ローカルな結果に適用し、局面表に保存されたNoEscapeを変更しない。
+// liberty_mask_cacheは同じ親局面の子に限って共有できる。
 inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                                                       const RecordTable& records,
-                                                      const PathTable& paths) {
+                                                      const PathTable& paths,
+                                                      std::optional<std::uint8_t>* liberty_mask_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
     if (pos.square<KING>(~attack) == SQ_NB)
         return std::nullopt;
-    const auto mask = king_liberty_mask(pos, attack, true);
     const auto cost = attack_proof_cost(pos, move);
 
     pos.do_move(move);
@@ -47,6 +48,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
 
     if (child.record.proof_disproof == ProofDisproof::unknown())
     {
+        if (liberty_mask_cache && !*liberty_mask_cache)
+            *liberty_mask_cache = king_liberty_mask(pos, attack, true);
+        const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, attack, true);
         const auto liberty = liberty_proof_estimate(pos, move, mask);
         if (!liberty)
             return std::nullopt;
