@@ -38,7 +38,7 @@ def main():
                   if line.startswith("GPS_HISTORY_CYCLE_INPUT ")]
     count_rows = [line[len("GPS_HISTORY_CYCLE_COUNT "):] for line in result.stdout.splitlines()
                   if line.startswith("GPS_HISTORY_CYCLE_COUNT ")]
-    if len(cycle_rows) != 1 or len(count_rows) != 1:
+    if len(cycle_rows) != 1 or len(count_rows) != 1 or int(count_rows[0]) < 1:
         raise SystemExit("missing checking repetition result")
     history = cycle_rows[0].split()
     if len(history) != 74:

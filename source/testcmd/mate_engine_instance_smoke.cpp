@@ -210,12 +210,14 @@ int main(int argc, char** argv) {
                   << " 7h7i\n";
         std::cout << "GPS_HISTORY_FIVE" << USIEngine::move(mate5.line.moves) << '\n';
         // 連続王手の循環を2回含め、探索中の玉方の応手で4回目となる局面。
-        const auto prefix66 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" B*5e"));
+        const auto gamePrefix66 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" B*5e"));
+        const auto prefix66 = gamePrefix66.substr(0, gamePrefix66.rfind(" N*5d")) + " P*6c";
         const std::string cycle = " 8b7a 6b7c 7a8b 7c6b";
         if (positionCommand(firstEngine, prefix66 + cycle + cycle)) return 1;
         const auto cycleProof = first.run_startpos_history_proof(5, 1000000, 128);
         if (cycleProof.history != ReplayHistoryStatus::Complete
             || cycleProof.line.status != ProofLineStatus::MissingProof || !cycleProof.line.moves.empty()
+            || cycleProof.repetitions_adjudicated == 0
             || prepare(128, 5) != ReplayHistoryStatus::Complete) {
             std::cerr << "startpos checking history proof failed\n";
             return 1;
