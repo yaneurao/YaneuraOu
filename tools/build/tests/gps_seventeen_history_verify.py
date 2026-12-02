@@ -29,27 +29,34 @@ def main():
     parser.add_argument('reference', help='GPS_ENGINE_INTERFACE_CORPUS executable')
     args = parser.parse_args()
     check_pruning()
-    # Derived from the first 98 legal moves of gps_thirteen_history.tsv,
-    # followed by four different legal moves from that position.
-    fixture = Path(__file__).with_name('data') / 'gps_seventeen_history.tsv'
-    row = fixture.read_text(encoding='utf-8').strip()
-    sfen, history = row.split('\t')
-    outputs = []
-    for mode in ('historybounded17full', 'historyguided17'):
-        result = subprocess.run([args.reference, mode, '10000000'], input=row + '\n',
-                                text=True, capture_output=True, check=True, timeout=180)
-        fields = result.stdout.strip().split('\t')
-        if len(fields) != 4 or fields[2] != '1' or len(fields[3].split()) != 17:
-            raise RuntimeError(f'{mode}: incomplete result: {result.stdout} {result.stderr}')
-        outputs.append(fields[3])
-        print(f'{mode}: {fields[1]} nodes', flush=True)
-    if outputs[0] != outputs[1]:
-        raise RuntimeError('bounded and guided searches disagree')
-    verifier = HistoryVerifier(sfen, history.split(), 10000000, prune_longer_attacks=True)
-    verdict = verifier.verify(outputs[0].split())
-    if verdict != 'exact':
-        raise RuntimeError(f'independent verifier: {verdict}, {verifier.nodes} nodes')
-    print(f'independently verified optimal 17-ply line: {verifier.nodes} nodes', flush=True)
+    data = Path(__file__).with_name('data')
+    # The first fixture extends a game history; the second starts at a
+    # problem-set SFEN because any earlier history is unavailable.
+    for name in ('gps_seventeen_history.tsv', 'gps_seventeen_problem_history.tsv',
+                 'gps_seventeen_problem_history_alt.tsv'):
+        row = (data / name).read_text(encoding='utf-8').strip()
+        sfen, history = row.split('\t')
+        for pruning in (False, True):
+            limited = HistoryVerifier(sfen, history.split(), 1, prune_longer_attacks=pruning)
+            if limited.verify(['P*5e'] * 17) != 'unresolved':
+                raise RuntimeError(f'{name}: exhausted verifier must remain unresolved')
+        outputs = []
+        for mode in ('historybounded17full', 'historyguided17'):
+            result = subprocess.run([args.reference, mode, '10000000'], input=row + '\n',
+                                    text=True, capture_output=True, check=True, timeout=180)
+            fields = result.stdout.strip().split('\t')
+            if len(fields) != 4 or fields[2] != '1' or len(fields[3].split()) != 17:
+                raise RuntimeError(f'{name} {mode}: incomplete: {result.stdout} {result.stderr}')
+            outputs.append(fields[3])
+            print(f'{name} {mode}: {fields[1]} nodes', flush=True)
+        if outputs[0] != outputs[1]:
+            raise RuntimeError(f'{name}: bounded and guided searches disagree')
+        verifier = HistoryVerifier(sfen, history.split(), 10000000, prune_longer_attacks=True)
+        verdict = verifier.verify(outputs[0].split())
+        if verdict != 'exact':
+            raise RuntimeError(f'{name}: independent verifier: {verdict}, {verifier.nodes} nodes')
+        print(f'{name}: independently verified optimal line, {verifier.nodes} nodes', flush=True)
+
 
 
 if __name__ == '__main__':
