@@ -159,6 +159,17 @@ def main(engine_path, fixture_path):
         ready = read_until("readyok")
         if not any("does not use USI_Hash" in line for line in ready):
             raise RuntimeError("history df-pn memory limitation was not reported")
+        send("setoption name HistoryDfpnTreeNodes value 1")
+        send("isready")
+        ready = read_until("readyok")
+        if "info string HistoryDfpnTreeNodes = 1" not in ready:
+            raise RuntimeError("history df-pn tree limit was not applied")
+        tiny_tree = search(seven_position)
+        if tiny_tree[-1] != "checkmate none" or "info string history dfpn tree limit reached" not in tiny_tree:
+            raise RuntimeError(f"history df-pn tree limit ignored: {tiny_tree!r}")
+        send("setoption name HistoryDfpnTreeNodes value 100000")
+        send("isready")
+        read_until("readyok")
         result = search(seven_position, "go mate 5000 nodes 1000000")
         moves = result[-1].split()[1:]
         if len(moves) != 7 or HistoryVerifier(cshogi.STARTING_SFEN, seven_history, 1000000).verify(moves) != "exact":

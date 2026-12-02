@@ -338,7 +338,13 @@ class YaneuraOuMateEngine: public Engine {
             sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
         if (assumeSfenRoot)
             sync_cout << "info string SFEN roots are treated as having no prior history" << sync_endl;
-        if (useHistoryDfpn) historyDfpnSolver.alloc(mem);
+        if (useHistoryDfpn)
+        {
+            const auto treeNodes = std::size_t(int(options["HistoryDfpnTreeNodes"]));
+            historyDfpnSolver.set_tree_node_limit(treeNodes);
+            sync_cout << "info string HistoryDfpnTreeNodes = " << treeNodes << sync_endl;
+            historyDfpnSolver.alloc(mem);
+        }
         else if (useHistorySolver) historySolver.alloc(mem);
         else solver.alloc(mem);
 
@@ -364,6 +370,9 @@ class YaneuraOuMateEngine: public Engine {
         options.add("PvInterval", Option(1000, 0, 100000));
 
         options.add("SolverType", Option(solver_list, solver_list[0]));
+
+        // 履歴付き試験探索の木ノード上限。一時領域を含むメモリ使用量の上限ではない。
+        options.add("HistoryDfpnTreeNodes", Option(100000, 1, 10000000));
 
 		// 詰みの手数制限。0を指定すると手数制限なし。
 		// 💡 UCIだと"go mate [手数]"だが、USIでは"go mate [秒数]"なので

@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--nodes", type=int, default=100000)
     parser.add_argument("--hash-mb", type=int, default=8)
+    parser.add_argument("--tree-nodes", type=int, help="history df-pn tree node limit")
     parser.add_argument("--mate-ms", type=int, default=30000)
     parser.add_argument("--watchdog-seconds", type=int, default=300)
     parser.add_argument("--plies", type=int, nargs="+", choices=(3, 5, 7, 9, 11), default=(3, 5, 7, 9, 11))
@@ -27,7 +28,7 @@ def main():
                         default="GPSPreciseExperimental")
     parser.add_argument("--match-depth", action="store_true", help="limit depth to the problem file's length")
     args = parser.parse_args()
-    if min(args.count, args.nodes, args.hash_mb, args.mate_ms, args.watchdog_seconds) < 1:
+    if min(args.count, args.nodes, args.hash_mb, args.mate_ms, args.watchdog_seconds) < 1 or (args.tree_nodes is not None and args.tree_nodes < 1):
         parser.error("limits must be positive")
     process = subprocess.Popen([str(args.engine)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -52,6 +53,8 @@ def main():
         for option in ("NumaPolicy value none", "Threads value 1", f"USI_Hash value {args.hash_mb}",
                        "SolverType value " + args.solver):
             send("setoption name " + option)
+        if args.tree_nodes is not None:
+            send(f"setoption name HistoryDfpnTreeNodes value {args.tree_nodes}")
         send("isready")
         read_until("readyok")
         for plies in args.plies:
