@@ -915,6 +915,8 @@ int main(int argc, char* argv[]) {
                 if (proofTreeSevenMode)
                     std::cerr << " tree-status=" << proof_line_status_name(outcome.search.line.status)
                               << " tree-nodes=" << outcome.search.proof_tree_nodes;
+                if (proofTreeElevenOrderMode)
+                    std::cerr << " tree-descendant-orders=" << outcome.search.proof_tree_descendant_orders;
                 if (dagOracleThreeMode)
                     std::cerr << " three-calls=" << outcome.search.defense_three_ply_calls
                               << " three-proven=" << outcome.search.defense_three_ply_proven

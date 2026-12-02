@@ -22,6 +22,7 @@ class HardElevenProofTest(unittest.TestCase):
         self.assertEqual(len(fields), 4)
         self.assertEqual(fields[0], "0")
         self.assertEqual(fields[2], "1")
+        self.assertRegex(result.stderr, r"tree-descendant-orders=\d+")
         return fields[3].split()
 
     def test_proof_is_verified_or_left_unresolved_at_small_budget(self):

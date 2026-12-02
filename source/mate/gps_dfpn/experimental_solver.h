@@ -148,6 +148,7 @@ struct ExperimentalResult {
     std::uint64_t root_iterations = 0;
     std::uint64_t proof_tree_nodes = 0; // 探索本体のnodesには含まない。
     std::uint64_t proof_tree_cache_hits = 0;
+    std::uint64_t proof_tree_descendant_orders = 0;
     std::uint64_t proof_tree_oracle_attempts = 0, proof_tree_oracle_moves = 0;
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
@@ -327,6 +328,7 @@ class ExperimentalSolver {
                                              short_search_.proof_tree_prefer_proof_move});
                 output.proof_tree_nodes = traversal.nodes_searched();
                 output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
+                output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
                 output.proof_tree_oracle_attempts = traversal.oracle_attempts();
                 output.proof_tree_oracle_moves = traversal.oracle_moves();
             }
