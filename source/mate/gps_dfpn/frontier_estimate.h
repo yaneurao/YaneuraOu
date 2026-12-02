@@ -12,7 +12,7 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // OSLのPureLibertyEstimatorが予測した自由度を受け取り、着手前の
-// 攻防の利きと捕獲駒による補正を加える。自由度の予測自体は未移植。
+// 攻防の利きと捕獲駒による補正を加える。自由度の予測はliberty_estimate.hで行う。
 inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
                                               std::uint32_t liberty_proof) {
     assert(move.is_ok() && liberty_proof > 0 && liberty_proof < ProofDisproof::PROOF_LIMIT - 2);
