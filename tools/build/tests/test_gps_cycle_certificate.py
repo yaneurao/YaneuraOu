@@ -172,20 +172,39 @@ class CycleGraphTest(unittest.TestCase):
             "ln1g4l/1ks6/1pp2pn1p/p2p1+R3/6+R2/P1s3P1P/1P1P2N2/2K6/LN2S3L b B2G3Pbgs4p 1",
             "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",
         )
-        for extra in ([], ["256"]):
-            process = subprocess.run([reference, "cyclegraphwitness", "5000", "5000"] + extra,
-                                     input="\n".join(positions) + "\n", text=True,
-                                     capture_output=True, check=True, timeout=30)
-            rows = [line.split("\t") for line in process.stdout.splitlines()]
-            self.assertEqual([row[1] for row in rows], ["nomate", "unknown"])
-            self.assertEqual(rows[0][2], "1" if extra else "0")
-            certificate = json.loads(rows[0][3])
-            self.assertEqual(certificate["root"], positions[0])
-            self.assertEqual(verify_certificate(certificate, reference), len(certificate["positions"]))
-            self.assertIsNone(json.loads(rows[1][3]))
-            certificate["positions"] = certificate["positions"][:1]
-            with self.assertRaises(ValueError):
-                verify_certificate(certificate, reference)
+        for prefix in (["cyclegraphwitness", "5000", "5000"],
+                       ["cyclegraphsharedwitness", "5000", "5000", "4194304"]):
+            for extra in ([], ["256"]):
+                process = subprocess.run([reference] + prefix + extra,
+                                         input="\n".join(positions) + "\n", text=True,
+                                         capture_output=True, check=True, timeout=30)
+                rows = [line.split("\t") for line in process.stdout.splitlines()]
+                self.assertEqual([row[1] for row in rows], ["nomate", "unknown"])
+                self.assertEqual(rows[0][2], "1" if extra else "0")
+                certificate = json.loads(rows[0][3])
+                self.assertEqual(certificate["root"], positions[0])
+                self.assertEqual(verify_certificate(certificate, reference), len(certificate["positions"]))
+                self.assertIsNone(json.loads(rows[1][3]))
+                certificate["positions"] = certificate["positions"][:1]
+                with self.assertRaises(ValueError):
+                    verify_certificate(certificate, reference)
+        tiny = subprocess.run([reference, "cyclegraphsharedwitness", "5000", "5000", "512", "256"],
+                              input=positions[0] + "\n", text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(tiny.stdout.strip().split("\t")[1:], ["unknown", "0", "null"])
+        # 証明集合用の作業領域が追加で必要なため、判定だけは成功し証明は容量不足となる場合がある。
+        simple = "4k4/9/9/9/9/9/9/9/4K4 b - 1\n"
+        witness_limited = False
+        for budget in range(128, 4097, 32):
+            args = ["100", "100", str(budget)]
+            direct = subprocess.run([reference, "cyclegraphshared"] + args, input=simple, text=True,
+                                    capture_output=True, check=True, timeout=30).stdout.strip().split("\t")
+            with_witness = subprocess.run([reference, "cyclegraphsharedwitness"] + args, input=simple, text=True,
+                                          capture_output=True, check=True, timeout=30).stdout.strip().split("\t")
+            if direct[3] == "nomate" and with_witness[1] == "unknown":
+                self.assertEqual(with_witness[2:], ["0", "null"])
+                witness_limited = True
+                break
+        self.assertTrue(witness_limited)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_experimental_cycle_fallback(self):

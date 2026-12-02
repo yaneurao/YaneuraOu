@@ -25,7 +25,9 @@ template<typename Graph>
 inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
                                                      BoundedArena& arena,
                                                      const std::atomic<bool>* stop = nullptr,
-                                                     CycleGraphProgress* progress = nullptr) {
+                                                     CycleGraphProgress* progress = nullptr,
+                                                     unsigned char* winning_output = nullptr,
+                                                     std::size_t winning_capacity = 0) {
     if (progress)
     {
         progress->indexed.store(0, std::memory_order_relaxed);
@@ -33,7 +35,8 @@ inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
     }
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
-    if (nodes.size() == 0 || !nodes[0].attacking) return {CycleGraphStatus::Invalid};
+    if (nodes.size() == 0 || !nodes[0].attacking || (winning_output && winning_capacity < nodes.size()))
+        return {CycleGraphStatus::Invalid};
     struct Work { std::size_t head, remaining; bool winning; };
     struct Parent { std::size_t index, next; };
     std::size_t edge_count = 0;
@@ -112,6 +115,8 @@ inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
         if (progress) progress->propagated.store(next + 1, std::memory_order_relaxed);
     }
     if (stopped()) return {CycleGraphStatus::Stopped};
+    if (winning_output)
+        for (std::size_t i = 0; i < nodes.size(); ++i) winning_output[i] = work[i].winning;
     return {work[0].winning ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate};
 }
 

@@ -370,14 +370,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const bool witnessPresent = !graphWitness.empty() && graphWitness.front() == earlySfen;
         BoundedArena earlySharedArena(4 * 1024 * 1024);
         CycleGraphProgress earlySharedProgress;
+        std::vector<std::string> sharedWitness;
         const auto sharedEarly = analyze_bounded_cycle_graph(*graphPos, earlySharedArena, 5000, 5000,
-                                                            nullptr, &earlySharedProgress, 256);
+                                                            nullptr, &earlySharedProgress, 256, &sharedWitness);
         tester.test("GPS shared cycle graph proves no mate during expansion",
                     sharedEarly.status == CycleGraphStatus::NoMate && sharedEarly.early_proven
                     && sharedEarly.early_checks > 0 && sharedEarly.expanded < sharedEarly.states
+                    && !sharedWitness.empty() && sharedWitness.front() == earlySfen
                     && earlySharedProgress.expanded.load(std::memory_order_relaxed) == sharedEarly.expanded
                     && earlySharedProgress.indexed.load(std::memory_order_relaxed) == sharedEarly.states
+                    && earlySharedProgress.witness.load(std::memory_order_relaxed) == sharedWitness.size()
                     && graphPos->sfen() == earlySfen);
+        const auto stoppedSharedWitness = analyze_bounded_cycle_graph(*graphPos, earlySharedArena, 5000, 5000,
+                                                                      &stopped, nullptr, 256, &sharedWitness);
+        tester.test("GPS shared cycle witness is cleared after stop",
+                    stoppedSharedWitness.status == CycleGraphStatus::Stopped && sharedWitness.empty());
         tester.test("GPS cycle graph proves no mate before expanding the full graph",
                     earlySet && fullGraph.status == CycleGraphStatus::NoMate
                     && earlyGraph.status == fullGraph.status && earlyGraph.early_proven
