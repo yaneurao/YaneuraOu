@@ -41,6 +41,13 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
+        return mate_dfpn_with_stop(root, nodes_limit, stop);
+    }
+
+    // 複数段階の探索で停止フラグを共有するための試験用入口。
+    // 呼び出し中は外部フラグを有効に保ち、他の探索とこのインスタンスを共有しない。
+    // この入口はdfpn_stop()でなく外部フラグを監視する。
+    Move mate_dfpn_with_stop(const Position& root, u64 nodes_limit, const std::atomic<bool>& external_stop) {
         cycle_progress_.reset();
         progress_.store(0, std::memory_order_relaxed);
         memory_progress_.reset();
@@ -48,7 +55,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         out_of_memory_.store(false, std::memory_order_relaxed);
         incomplete_reason_ = nullptr;
         pv_.clear();
-        if (stop.load(std::memory_order_relaxed))
+        if (external_stop.load(std::memory_order_relaxed))
             return Move::none();
         // 根以前の履歴を伴う千日手判定はGPS df-pnの試験版では未対応。
         // 詰みだけでなく不詰も断定しない。
@@ -126,7 +133,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
         config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
         config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
-        auto result = run_engine_search(*pos, solver_, config, &stop, &progress_, &memory_progress_, &pv_progress_,
+        auto result = run_engine_search(*pos, solver_, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
                                         mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
         pv_progress_.clear();
         if (result.search.status == ExperimentalStatus::TableLimit)

@@ -4493,6 +4493,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && interfaceStopped == Move::none() && engineSolver.get_nodes_searched() == 0
                     && engineSolver.get_pv().empty() && engineSolver.get_current_pv().empty()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        std::atomic<bool> sharedStop{true};
+        const auto sharedStopped = engineSolver.mate_dfpn_with_stop(pos, 10000, sharedStop);
+        const auto stoppedNodes = engineSolver.get_nodes_searched();
+        sharedStop.store(false, std::memory_order_relaxed);
+        const auto sharedMate = engineSolver.mate_dfpn_with_stop(pos, 10000, sharedStop);
+        tester.test("GPS engine solver accepts shared stop and can resume",
+                    sharedStopped == Move::none() && stoppedNodes == 0
+                    && sharedMate == interfaceMate && engineSolver.get_nodes_searched() > 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
 #endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
         std::atomic<bool> resultStop{true};
@@ -5787,6 +5796,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                      || liveResult.status == ExperimentalStatus::Complete)
                     && liveResult.nodes >= 100 && liveNodes.load(std::memory_order_relaxed) == liveResult.nodes
                     && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
+#if defined(USE_MATE_DFPN)
+        ExperimentalEngineSolver sharedStopSolver;
+        sharedStopSolver.alloc(8);
+        std::atomic<bool> sharedLiveStop{false}, sharedLiveDone{false};
+        Move sharedLiveResult = Move::none();
+        std::thread sharedWorker([&] {
+            sharedLiveResult = sharedStopSolver.mate_dfpn_with_stop(pos, 1000000, sharedLiveStop);
+            sharedLiveDone.store(true, std::memory_order_release);
+        });
+        while (sharedStopSolver.get_nodes_searched() < 100 && !sharedLiveDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        sharedLiveStop.store(true, std::memory_order_relaxed);
+        sharedWorker.join();
+        tester.test("GPS engine shared stop interrupts a live search",
+                    sharedLiveResult == Move::none() && sharedStopSolver.get_nodes_searched() >= 100
+                    && sharedStopSolver.get_pv().empty() && pos.key() == deepNoMateKey
+                    && pos.sfen() == deepNoMateSfen);
+#endif // defined(USE_MATE_DFPN)
 #endif // !defined(__EMSCRIPTEN__)
         const auto deepNoMate = experimental.search(pos, 1000000, 50);
         tester.test("GPS experimental solver resolves deeper no-mate",
