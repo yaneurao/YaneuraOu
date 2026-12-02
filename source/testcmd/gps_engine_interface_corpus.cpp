@@ -3,6 +3,7 @@
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
+#include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
 #include "../mate/gps_dfpn/bounded_cycle_analysis.h"
@@ -133,6 +134,7 @@ int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
     const bool rootHintMode = requestedMode == "historybounded13hint";
+    const bool guidedMode = requestedMode == "historyguided13";
     const bool sharedBudgetMode = requestedMode == "historybounded3gpsbudget" || requestedMode == "historybounded5gpsbudget"
                                || requestedMode == "historybounded7gpsbudget" || requestedMode == "historybounded9gpsbudget"
                                || requestedMode == "historybounded11gpsbudget" || requestedMode == "historybounded13gpsbudget";
@@ -143,11 +145,11 @@ int main(int argc, char* argv[]) {
                            : requestedMode == "historybounded7full" || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded7gpsbudget" ? 7
                            : requestedMode == "historybounded9full" || requestedMode == "historybounded9gpshint" || requestedMode == "historybounded9gpsbudget" ? 9
                            : requestedMode == "historybounded11full" || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded11gpsbudget" ? 11
-                           : requestedMode == "historybounded13full" || rootHintMode || requestedMode == "historybounded13gpshint" || requestedMode == "historybounded13gpsbudget" ? 13 : 5;
+                           : requestedMode == "historybounded13full" || rootHintMode || guidedMode || requestedMode == "historybounded13gpshint" || requestedMode == "historybounded13gpsbudget" ? 13 : 5;
     const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full"
-                              || rootHintMode || gpsHintMode;
+                              || rootHintMode || gpsHintMode || guidedMode;
     const std::size_t fullHistoryLimit = 128;
     const bool adjudicateHistoryMode = requestedMode == "historybounded5adjudicate" || fullHistoryMode;
     const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode || adjudicateHistoryMode;
@@ -192,7 +194,7 @@ int main(int argc, char* argv[]) {
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
                      "historybounded9full, historybounded11full, historybounded13full, historybounded13hint, "
-                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget\n";
+                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided13\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -507,6 +509,23 @@ int main(int argc, char* argv[]) {
                           << fourfold_check_name(path.last_fourfold_check()) << '\t'
                           << repetition_status_name(pos->is_repetition(0)) << '\t'
                           << (pos->side_to_move() == BLACK ? "black" : "white") << '\n';
+                continue;
+            }
+            if (guidedMode)
+            {
+                HistoryGuidedProof guided;
+                guided.alloc(hashMiB);
+                std::atomic<bool> stop{false};
+                const auto result = guided.run(sfen == StartSFEN, sfen, replayedMoves, *proofPos, boundedPlies,
+                                               nodeLimit, fullHistoryLimit, stop);
+                const auto& line = result.proof.line;
+                std::cerr << "line=" << index + 1 << " status=" << proof_line_status_name(line.status)
+                          << " gps-nodes=" << result.gps_nodes << " hint-used=" << result.proof.root_hint_used
+                          << " progress=" << guided.nodes_searched() << '\n';
+                std::cout << index++ << '\t' << result.proof.nodes << '\t'
+                          << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
+                              && proofPos->sfen() == before) << '\t'
+                          << (line.status == ProofLineStatus::Complete ? USIEngine::move(line.moves) : "none") << '\n';
                 continue;
             }
             HistoryBoundedProof proof;

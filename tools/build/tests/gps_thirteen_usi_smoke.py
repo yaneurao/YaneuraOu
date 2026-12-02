@@ -72,6 +72,19 @@ def main():
     if gps_moves != moves and HistoryVerifier(sfen, history, 10000000).verify(gps_moves) != "exact":
         raise RuntimeError(f"GPS hint produced an incorrect proof: {gps_moves}")
     print(f"GPS-generated hint: {row[1]} proof nodes; verified proof preserved", flush=True)
+    guided = subprocess.run([args.reference, "historyguided13", "10000000"],
+                            input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                            check=True, timeout=60)
+    row = guided.stdout.rstrip("\n").split("\t")
+    stats = re.search(r"gps-nodes=(\d+) hint-used=1 progress=(\d+)", guided.stderr)
+    if (len(row) != 4 or row[2] != "1" or not stats or int(row[1]) + int(stats[1]) != int(stats[2])
+            or int(stats[2]) > 10000000 or "status=complete" not in guided.stderr):
+        raise RuntimeError(f"guided proof failed: {guided.stderr} {row}")
+    guided_moves = row[3].split()
+    if len(guided_moves) != 13 or (guided_moves != moves
+            and HistoryVerifier(sfen, history, 10000000).verify(guided_moves) != "exact"):
+        raise RuntimeError(f"guided proof was not exact: {guided_moves}")
+    print(f"guided proof: {stats[2]} total nodes; verified proof preserved", flush=True)
     # GPS が候補を返せない場合も、履歴付き探索は候補なしで実行される。
     empty = cshogi.STARTING_SFEN + "\t\n"
     no_hint = subprocess.run([args.reference, "historybounded3full", "50000"], input=empty,
@@ -91,6 +104,15 @@ def main():
                 or int(row[1]) + int(gps_nodes[1]) > limit or row[3] != "none"
                 or "status=node-limit" not in budget.stderr):
             raise RuntimeError(f"shared GPS/proof node budget failed at {limit}: {budget.stderr} {row}")
+        guided = subprocess.run([args.reference, "historyguided13", str(limit)],
+                                input=sfen + "\t" + text + "\n", capture_output=True,
+                                text=True, check=True, timeout=60)
+        row = guided.stdout.rstrip("\n").split("\t")
+        stats = re.search(r"gps-nodes=(\d+) hint-used=[01] progress=(\d+)", guided.stderr)
+        if (len(row) != 4 or row[2] != "1" or row[3] != "none" or not stats
+                or int(row[1]) + int(stats[1]) != int(stats[2]) or int(stats[2]) > limit
+                or "status=node-limit" not in guided.stderr):
+            raise RuntimeError(f"guided node budget failed at {limit}: {guided.stderr} {row}")
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)

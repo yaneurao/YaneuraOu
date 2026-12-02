@@ -22,6 +22,23 @@ struct HistoryProofResult {
     bool root_hint_used = false;
 };
 
+// 再生と照合を、探索や候補手の取得より先に完了させる。
+inline ReplayHistoryStatus prepare_history_proof(
+    bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
+    const Position& source, Position& root, std::size_t history_limit, std::size_t future_states,
+    std::vector<ExactHistoryPosition>& trace, const std::atomic<bool>* stop = nullptr,
+    bool assume_sfen_root = false) {
+    trace.clear();
+    if (!startpos_origin && assume_sfen_root && moves.empty())
+    {
+        if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
+        if (source.rep_window() != 0) return ReplayHistoryStatus::UnsupportedOrigin;
+        if (!root.copy_mate_history_from(source, history_limit, future_states)) return ReplayHistoryStatus::CopyFailure;
+        return replay_exact_history(sfen, moves, root, history_limit, trace, stop);
+    }
+    return prepare_startpos_history(startpos_origin, sfen, moves, source, root, history_limit, future_states, trace, stop);
+}
+
 // 試験専用。未確定や制限到達を不詰の証明として扱わない。
 // assume_sfen_rootは、履歴のないSFENを独立した根として扱う場合にのみ指定する。
 inline HistoryProofResult run_history_proof(
@@ -44,20 +61,8 @@ inline HistoryProofResult run_history_proof(
         return result;
     }
     std::vector<ExactHistoryPosition> trace;
-    if (!startpos_origin && assume_sfen_root && moves.empty())
-    {
-        if (stop && stop->load(std::memory_order_relaxed))
-            result.history = ReplayHistoryStatus::Stopped;
-        else if (source.rep_window() != 0)
-            result.history = ReplayHistoryStatus::UnsupportedOrigin;
-        else if (!root->copy_mate_history_from(source, history_limit, static_cast<std::size_t>(max_plies)))
-            result.history = ReplayHistoryStatus::CopyFailure;
-        else
-            result.history = replay_exact_history(sfen, moves, *root, history_limit, trace, stop);
-    }
-    else
-        result.history = prepare_startpos_history(startpos_origin, sfen, moves, source, *root, history_limit,
-                                                  static_cast<std::size_t>(max_plies), trace, stop);
+    result.history = prepare_history_proof(startpos_origin, sfen, moves, source, *root, history_limit,
+                                           static_cast<std::size_t>(max_plies), trace, stop, assume_sfen_root);
     if (result.history != ReplayHistoryStatus::Complete) return result;
     HistoryBoundedProof proof;
     result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress, root_hint);

@@ -49,6 +49,7 @@
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
+#include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -4501,6 +4502,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS engine solver accepts shared stop and can resume",
                     sharedStopped == Move::none() && stoppedNodes == 0
                     && sharedMate == interfaceMate && engineSolver.get_nodes_searched() > 0
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        HistoryGuidedProof guidedHistory;
+        guidedHistory.alloc(1);
+        std::atomic<bool> guidedHistoryStop{true};
+        const auto guidedHistoryStopped = guidedHistory.run(false, mateSfen, {}, pos, 3, 10000, 16, guidedHistoryStop, true);
+        const auto guidedStoppedNodes = guidedHistory.nodes_searched();
+        guidedHistoryStop.store(false, std::memory_order_relaxed);
+        const auto guidedLimited = guidedHistory.run(false, mateSfen, {}, pos, 3, 1, 16, guidedHistoryStop, true);
+        const auto guidedLimitedNodes = guidedHistory.nodes_searched();
+        const auto guidedNoNodes = guidedHistory.run(false, mateSfen, {}, pos, 3, 0, 16, guidedHistoryStop, true);
+        const auto guidedNoNodesProgress = guidedHistory.nodes_searched();
+        const auto guidedBadOrigin = guidedHistory.run(false, mateSfen, {}, pos, 3, 10000, 16, guidedHistoryStop);
+        const auto guidedBadOriginProgress = guidedHistory.nodes_searched();
+        const auto guidedMate = guidedHistory.run(false, mateSfen, {}, pos, 3, 10000, 16, guidedHistoryStop, true);
+        tester.test("GPS guided history proof honors stop, node limit and restart",
+                    guidedHistoryStopped.proof.history == ReplayHistoryStatus::Stopped && guidedStoppedNodes == 0
+                    && guidedLimited.proof.line.status == ProofLineStatus::NodeLimit && guidedLimitedNodes <= 1
+                    && guidedNoNodes.proof.line.status == ProofLineStatus::NodeLimit && guidedNoNodesProgress == 0
+                    && guidedBadOrigin.proof.history == ReplayHistoryStatus::UnsupportedOrigin && guidedBadOriginProgress == 0
+                    && guidedMate.proof.line.status == ProofLineStatus::Complete && guidedMate.proof.line.moves.size() == 1
+                    && guidedHistory.nodes_searched() == guidedMate.gps_nodes + guidedMate.proof.nodes
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
 #endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);

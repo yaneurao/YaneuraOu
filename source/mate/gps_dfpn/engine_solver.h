@@ -39,6 +39,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
     void set_hash_table(MateHashTable*) override {} // 共通ハッシュには未対応。
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
+    // 次の探索を別スレッドから監視する前に呼ぶ。探索中は呼ばない。
+    void reset_node_progress() { progress_.store(0, std::memory_order_relaxed); }
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         return mate_dfpn_with_stop(root, nodes_limit, stop);
