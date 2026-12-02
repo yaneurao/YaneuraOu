@@ -263,6 +263,21 @@ int main(int argc, char** argv) {
         }
         std::cout << "GPS_HISTORY_SEVEN_INPUT " << history75.substr(std::string("startpos moves ").size()) << '\n';
         std::cout << "GPS_HISTORY_SEVEN" << USIEngine::move(mate7.line.moves) << '\n';
+        // 同じ棋譜の80手目から合法手で分岐した、83手履歴の9手詰め。
+        const auto history83nine = prefix80 + " L*3i 5h6g+ N*9c";
+        if (positionCommand(firstEngine, history83nine)) return 1;
+        const auto shallow9 = first.run_startpos_history_proof(7, 1000000, 128);
+        const auto mate9 = first.run_startpos_history_proof(9, 3000000, 128);
+        if (shallow9.history != ReplayHistoryStatus::Complete
+            || shallow9.line.status != ProofLineStatus::MissingProof || !shallow9.line.moves.empty()
+            || mate9.history != ReplayHistoryStatus::Complete || mate9.line.status != ProofLineStatus::Complete
+            || mate9.line.moves.size() != 9) {
+            std::cerr << "startpos history proof missed nine-ply mate: history=" << int(mate9.history)
+                      << " proof=" << int(mate9.line.status) << " nodes=" << mate9.nodes << '\n';
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_NINE_INPUT " << history83nine.substr(std::string("startpos moves ").size()) << '\n';
+        std::cout << "GPS_HISTORY_NINE" << USIEngine::move(mate9.line.moves) << '\n';
         // 連続王手の循環を2回含め、探索中の玉方の応手で4回目となる局面。
         const auto gamePrefix66 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" B*5e"));
         const auto prefix66 = gamePrefix66.substr(0, gamePrefix66.rfind(" N*5d")) + " P*6c";

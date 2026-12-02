@@ -34,6 +34,11 @@ def main(engine_path, fixture_path):
                        if line.startswith(seven_prefix)]
     if len(seven_histories) != 1:
         raise RuntimeError("missing or duplicate seven-ply fixture")
+    nine_prefix = "GPS_HISTORY_NINE_INPUT "
+    nine_histories = [line[len(nine_prefix):] for line in fixture.stdout.splitlines()
+                      if line.startswith(nine_prefix)]
+    if len(nine_histories) != 1:
+        raise RuntimeError("missing or duplicate nine-ply fixture")
     process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(45, process.kill)
@@ -116,6 +121,14 @@ def main(engine_path, fixture_path):
         if (len(seven_result) != 7
                 or HistoryVerifier(cshogi.STARTING_SFEN, seven_history, 1000000).verify(seven_result) != "exact"):
             raise RuntimeError("seven-ply USI proof was not exact")
+        nine_history = nine_histories[0].split()
+        nine_position = "startpos moves " + " ".join(nine_history)
+        if search(nine_position, "go mate 5000 depth 7")[-1] != "checkmate none":
+            raise RuntimeError("nine-ply mate accepted with depth limit seven")
+        nine_result = search(nine_position)[-1].split()[1:]
+        if (len(nine_result) != 9
+                or HistoryVerifier(cshogi.STARTING_SFEN, nine_history, 1000000).verify(nine_result) != "exact"):
+            raise RuntimeError("nine-ply USI proof was not exact")
         long_history = ["2g2f", "8c8d"] + ["2h2g", "8b8c", "2g2h", "8c8b"] * 32
         if search("startpos moves " + " ".join(long_history))[-1] != "checkmate none":
             raise RuntimeError("history exceeding the supported limit was accepted")
