@@ -17,7 +17,8 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Fourfold, Mismatch, Limit, AllocationFailure, Stopped };
+enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Fourfold, Mismatch, Limit, AllocationFailure, Stopped,
+                                 UnsupportedOrigin, CopyFailure };
 
 // 入力SFENから指定手順を再生し、盤面・手数・保持履歴を期待する根と照合する。
 // SFEN以前の履歴は得られない。失敗時は出力を空にする。
@@ -62,6 +63,25 @@ inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const s
     output = std::move(trace);
     return ReplayHistoryStatus::Complete;
 }
+
+#if defined(USE_MATE_DFPN)
+// USIのstartposからの手順だけを受け付け、探索用の空きと完全な保持履歴を確保する。
+// 由来は呼び出し側で管理する。成功しても他の終局条件は未検証。
+inline ReplayHistoryStatus prepare_startpos_history(bool startpos_origin, const std::string& sfen,
+                                                   const std::vector<Move>& moves, const Position& source,
+                                                   Position& destination, std::size_t history_limit,
+                                                   std::size_t future_states,
+                                                   std::vector<ExactHistoryPosition>& output,
+                                                   const std::atomic<bool>* stop = nullptr) {
+    output.clear();
+    if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
+    if (!startpos_origin || sfen != StartSFEN) return ReplayHistoryStatus::UnsupportedOrigin;
+    if (moves.size() > history_limit || moves.size() >= Position::MAX_HIST) return ReplayHistoryStatus::Limit;
+    if (!destination.copy_mate_history_from(source, history_limit, future_states))
+        return ReplayHistoryStatus::CopyFailure;
+    return replay_exact_history(sfen, moves, destination, history_limit, output, stop);
+}
+#endif // defined(USE_MATE_DFPN)
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 

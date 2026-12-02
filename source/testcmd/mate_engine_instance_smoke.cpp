@@ -102,6 +102,38 @@ int main(int argc, char** argv) {
         std::cerr << "incorrect USI startpos provenance\n";
         return 1;
     }
+    {
+        using namespace Mate::GpsDfpn;
+        auto root = std::make_unique<Position>();
+        std::vector<ExactHistoryPosition> trace;
+        const auto prepare = [&](std::size_t limit, std::size_t future, const std::atomic<bool>* stop = nullptr) {
+            return first.prepare_startpos_history(*root, limit, future, trace, stop);
+        };
+        if (prepare(64, 5) != ReplayHistoryStatus::UnsupportedOrigin || !trace.empty()
+            || positionCommand(firstEngine, "startpos moves 7g7f 3c3d")
+            || prepare(64, 5) != ReplayHistoryStatus::Complete || trace.size() != 3
+            || root->rep_window() != 2 || root->side_to_move() != BLACK
+            || prepare(1, 5) != ReplayHistoryStatus::Limit || !trace.empty()
+            || prepare(64, Position::MAX_HIST) != ReplayHistoryStatus::CopyFailure || !trace.empty()) {
+            std::cerr << "could not prepare startpos history\n";
+            return 1;
+        }
+        std::atomic<bool> stopped{true};
+        if (positionCommand(firstEngine, "startpos moves 2g2f 8c8d 2h2g 8b8c 2g2h 8c8b "
+                                         "2h2g 8b8c 2g2h 8c8b 7g7f 3c3d 6g6f 4c4d "
+                                         "5g5f 5c5d 4g4f 6c6d 3g3f 7c7d 1g1f 1c1d")
+            || prepare(64, 5) != ReplayHistoryStatus::Complete || trace.size() != 23
+            || root->rep_window() != 22
+            || prepare(64, 5, &stopped) != ReplayHistoryStatus::Stopped || !trace.empty()
+            || positionCommand(firstEngine, "startpos moves pass")
+            || prepare(64, 5) != ReplayHistoryStatus::InvalidMove || !trace.empty()
+            || positionCommand(firstEngine, "startpos moves 2g2f 8c8d 2h2g 8b8c 2g2h 8c8b "
+                                            "2h2g 8b8c 2g2h 8c8b 2h2g 8b8c 2g2h 8c8b")
+            || prepare(64, 5) != ReplayHistoryStatus::Fourfold || !trace.empty()) {
+            std::cerr << "invalid startpos history was accepted\n";
+            return 1;
+        }
+    }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");
         set_option(*engine, "Threads", "1");

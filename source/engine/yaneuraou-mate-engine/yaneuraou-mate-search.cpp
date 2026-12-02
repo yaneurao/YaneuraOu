@@ -11,6 +11,7 @@
 #include "../../search.h"
 #include "../../misc.h"
 #include "../../mate/mate.h"
+#include "../../mate/gps_dfpn/replay_history.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 
@@ -194,6 +195,14 @@ class YaneuraOuMateEngine: public Engine {
 
     // 由来だけを示す。null moveや千日手など手順自体の検証は別途必要。
     bool has_startpos_origin() const { return startposOrigin; }
+
+    // 試験用。通常の探索ではまだ使用しない。
+    Mate::GpsDfpn::ReplayHistoryStatus prepare_startpos_history(
+        Position& destination, std::size_t history_limit, std::size_t future_states,
+        std::vector<Mate::GpsDfpn::ExactHistoryPosition>& trace, const std::atomic<bool>* stop = nullptr) const {
+        return Mate::GpsDfpn::prepare_startpos_history(startposOrigin, game_root_sfen, moves_from_game_root,
+                                                       pos, destination, history_limit, future_states, trace, stop);
+    }
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
