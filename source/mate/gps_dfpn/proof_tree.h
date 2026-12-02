@@ -51,7 +51,7 @@ class ProofTreeTraversal {
     std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
 
    private:
-    struct Visit { HASH_KEY board; Hand black; };
+    struct Visit { HASH_KEY board; Hand black, white; Move best_move; };
 
     ProofLine walk(Position& pos, const Record& record, int ply) {
         if (stop_ && stop_->load(std::memory_order_relaxed))
@@ -77,11 +77,13 @@ class ProofTreeTraversal {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto board = pos.board_key();
         const Hand black = pos.hand_of(BLACK);
+        const Hand white = pos.hand_of(WHITE);
+        // 根の記録と表から取得した記録は異なり得る。
         if (std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
-                return v.board == board && v.black == black;
+                return v.board == board && v.black == black && v.white == white && v.best_move == record.best_move;
             }))
             return {ProofLineStatus::Cycle, {}};
-        visited_.push_back({board, black});
+        visited_.push_back({board, black, white, record.best_move});
 
         ProofLine result;
         if (attacking)

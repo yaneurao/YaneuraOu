@@ -3424,6 +3424,48 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && limited.status == ProofLineStatus::PlyLimit && limited.moves.size() == 4
                         && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
         }
+        {
+            auto rootPos = std::make_unique<Position>();
+            const bool positionSet = !rootPos->set("6k1G/4+R3+L/9/6K2/8B/9/9/9/9 b P 5").has_value();
+            const auto original = rootPos->sfen();
+            const auto originalKey = rootPos->key();
+            RecordTable table(BLACK);
+            Record root(rootPos->hand_of(BLACK), rootPos->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            root.best_move = USIEngine::to_move(*rootPos, "1e4b");
+            Record storedRoot = root;
+            storedRoot.best_move = USIEngine::to_move(*rootPos, "1e4b+");
+            bool stored = positionSet && table.store(rootPos->board_key(), storedRoot);
+            std::vector<Move> played;
+            for (const char* token : {"1e4b", "3a3b", "4b1e", "3b3a"})
+            {
+                Move move = USIEngine::to_move(*rootPos, token);
+                if (!move.is_ok() || !rootPos->pseudo_legal(move, true) || !rootPos->legal(move))
+                {
+                    stored = false;
+                    break;
+                }
+                if (!played.empty())
+                {
+                    Record child(rootPos->hand_of(BLACK), rootPos->hand_of(WHITE));
+                    child.proof_disproof = ProofDisproof::checkmate();
+                    child.set_proof_pieces(HAND_ZERO);
+                    if (rootPos->side_to_move() == BLACK) child.best_move = move;
+                    stored = table.store(rootPos->board_key(), child) && stored;
+                }
+                rootPos->do_move(move);
+                played.push_back(move);
+            }
+            while (!played.empty()) { rootPos->undo_move(played.back()); played.pop_back(); }
+            const auto simple = reconstruct_proof_line(*rootPos, table, root, 20);
+            ProofTreeTraversal tree;
+            const auto full = tree.run(*rootPos, table, root, 20, 1000);
+            tester.test("GPS proof reconstruction distinguishes a changed root move",
+                        stored && simple.status == ProofLineStatus::Complete && simple.moves.size() == 5
+                        && full.status == ProofLineStatus::Complete && full.moves == simple.moves
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+        }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
         const Move sentinelOrigin(u32(SQ_55) + (u32(SQ_NB) << 7) + (u32(B_ROOK) << 16));
         bool rejectedSentinels = true;
