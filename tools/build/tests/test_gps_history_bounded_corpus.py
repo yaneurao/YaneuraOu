@@ -7,6 +7,7 @@ import unittest
 import cshogi
 
 from tools.build.tests.gps_shortest_five_verify import verify_forced_line
+from tools.build.tests.gps_verify_history_mate import HistoryVerifier
 
 
 REFERENCE = os.environ.get("GPS_GRAPH_REFERENCE")
@@ -51,6 +52,7 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         line = adjudicated.stdout.split("\t")[-1].split()
         self.assertEqual(len(line), 5)
         self.assertEqual(verify_forced_line(board.sfen(), line), "exact")
+        self.assertEqual(HistoryVerifier(sfen, history.split(), 1000000).verify(line), "exact")
 
     def test_immediate_mate_despite_repeated_check(self):
         sfen = "l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180"
@@ -74,6 +76,30 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         result = self.run_corpus(sfen + "\t9a9a")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid history move", result.stderr)
+
+    def test_full_copy_preserves_twenty_move_history(self):
+        sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
+        history = ("3c4b 8d7c 3b2b 4g5f 4b3c 5f6g 4a3a 6g7h 2i2h 7h8i "
+                   "2h2i 8i7h 3a4a 7h6g 3c4b 6g5f 2b3b 5f4g 4b3c 7c8d")
+        result = self.run_corpus(sfen + "\t" + history, "historybounded5full")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("history=20 status=complete", result.stderr)
+        self.assertIn("copy=full", result.stderr)
+        board = cshogi.Board(sfen)
+        for token in history.split():
+            board.push_usi(token)
+        line = result.stdout.split("\t")[-1].split()
+        self.assertEqual(len(line), 5)
+        self.assertEqual(verify_forced_line(board.sfen(), line), "exact")
+
+        self.assertEqual(HistoryVerifier(sfen, history.split(), 1000000).verify(line), "exact")
+
+    def test_full_copy_rejects_history_above_limit(self):
+        sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
+        history = " ".join("3c2b 5i6i 2b3c 6i5i".split() * 17)
+        result = self.run_corpus(sfen + "\t" + history, "historybounded5full")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("history exceeds limit", result.stderr)
 
     def test_check_history_classification(self):
         sfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115"
