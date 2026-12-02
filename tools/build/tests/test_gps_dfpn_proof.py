@@ -53,6 +53,11 @@ class GpsDfpnProofTest(unittest.TestCase):
             with self.subTest(bits=bits):
                 self.compile_and_run("gps_dfpn_record_table_test.cpp", [f"-DHASH_KEY_BITS={bits}"])
 
+    def test_predecessor(self):
+        for bits in (64, 128, 256):
+            with self.subTest(bits=bits):
+                self.compile_and_run("gps_dfpn_predecessor_test.cpp", [f"-DHASH_KEY_BITS={bits}"])
+
     def test_grouped_contribution(self):
         self.compile_and_run("gps_dfpn_grouped_contribution_test.cpp")
 

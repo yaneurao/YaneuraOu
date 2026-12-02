@@ -2,6 +2,7 @@
 #include "../position.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -27,6 +28,7 @@
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
+#include "../mate/gps_dfpn/predecessor.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -1370,6 +1372,68 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS records preserve previous move capture metadata",
                         previousMoveValid && unknown.last_captured == PIECE_NB
                         && previousPos->key() == originalKey && previousPos->sfen() == originalSfen);
+        }
+        {
+            auto predecessorPos = std::make_unique<Position>();
+            bool predecessorValid = true, sawCapture = false, sawDrop = false, sawPromotion = false;
+            std::size_t examined = 0;
+            for (const char* sfen : {"4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1",
+                                     "k8/9/4R4/9/9/9/9/9/4K4 b G 1",
+                                     "4k4/9/9/9/4+P4/4r4/9/9/K8 w g 1"})
+            {
+                if (predecessorPos->set(sfen).has_value())
+                {
+                    predecessorValid = false;
+                    break;
+                }
+                const auto beforeBoard = predecessorPos->board_key();
+                const std::array<Hand, COLOR_NB> beforeHands{predecessorPos->hand_of(BLACK),
+                                                              predecessorPos->hand_of(WHITE)};
+                const Color beforeTurn = predecessorPos->side_to_move();
+                const auto beforeSfen = predecessorPos->sfen();
+                const auto beforeKey = predecessorPos->key();
+                const auto moves = MoveList<LEGAL_ALL>(*predecessorPos);
+                for (Move move : moves)
+                {
+                    predecessorPos->do_move(move);
+                    Record record(predecessorPos->hand_of(BLACK), predecessorPos->hand_of(WHITE));
+                    record.set_last_move(move, predecessorPos->captured_piece());
+                    sawCapture |= record.last_captured != NO_PIECE;
+                    sawDrop |= move.is_drop();
+                    sawPromotion |= move.is_promote();
+                    const auto previous = predecessor_key(predecessorPos->board_key(), record.stands,
+                                                          predecessorPos->side_to_move(), record);
+                    predecessorValid &= previous && previous->board == beforeBoard
+                                     && previous->stands == beforeHands && previous->turn == beforeTurn;
+                    Record unknown = record;
+                    unknown.last_captured = PIECE_NB;
+                    predecessorValid &= !predecessor_key(predecessorPos->board_key(), record.stands,
+                                                         predecessorPos->side_to_move(), unknown);
+                    predecessorPos->undo_move(move);
+                    predecessorValid &= predecessorPos->key() == beforeKey && predecessorPos->sfen() == beforeSfen;
+                    ++examined;
+                }
+            }
+            tester.test("GPS predecessor keys match legal moves and both hands",
+                        predecessorValid && examined > 100 && sawCapture && sawDrop && sawPromotion);
+            const auto board = predecessorPos->board_key();
+            const std::array<Hand, COLOR_NB> emptyHands{HAND_ZERO, HAND_ZERO};
+            Record invalid;
+            invalid.set_last_move(make_move(SQ_55, SQ_54, B_ROOK), W_PAWN);
+            const bool missingCapture = !predecessor_key(board, emptyHands, WHITE, invalid);
+            invalid.set_last_move(make_move_drop(GOLD, SQ_54, BLACK), W_PAWN);
+            const bool captureOnDrop = !predecessor_key(board, emptyHands, WHITE, invalid);
+            invalid.set_last_move(make_move(SQ_55, SQ_54, B_ROOK), B_PAWN);
+            const bool wrongColor = !predecessor_key(board, emptyHands, WHITE, invalid);
+            invalid.set_last_move(Move(make_move(SQ_55, SQ_54, B_ROOK).to_u32() | MOVE_PROMOTE), NO_PIECE);
+            const bool badPromotion = !predecessor_key(board, emptyHands, WHITE, invalid);
+            auto fullHands = emptyHands;
+            for (int i = 0; i < PIECE_BIT_MASK[GOLD]; ++i)
+                add_hand(fullHands[BLACK], GOLD);
+            invalid.set_last_move(make_move_drop(GOLD, SQ_54, BLACK), NO_PIECE);
+            const bool fullHand = !predecessor_key(board, fullHands, WHITE, invalid);
+            tester.test("GPS predecessor key rejects inconsistent move metadata",
+                        missingCapture && captureOnDrop && wrongColor && badPromotion && fullHand);
         }
         {
             // 同じ盤面・駒総数で手駒構成の異なる二つの証明から、直前手が一致するものを優先する。
