@@ -181,18 +181,20 @@ int main(int argc, char* argv[]) {
     const bool rootHintMode = requestedMode == "historybounded13hint";
     const bool goalAny = requestedMode == "historyproof15any" || requestedMode == "historyproof17any"
                       || requestedMode == "historyguided15any" || requestedMode == "historyguided17any"
-                      || requestedMode == "historydfpn15any" || requestedMode == "historydfpn17any";
+                      || requestedMode == "historydfpn15any" || requestedMode == "historydfpn17any" || requestedMode == "historydfpn19any";
     const bool goalShort = requestedMode == "historyproof15short" || requestedMode == "historyproof17short"
                         || requestedMode == "historyguided15short" || requestedMode == "historyguided17short"
-                        || requestedMode == "historydfpn15short" || requestedMode == "historydfpn17short";
+                        || requestedMode == "historydfpn15short" || requestedMode == "historydfpn17short" || requestedMode == "historydfpn19short";
     const bool goalOptimal = requestedMode == "historyproof15optimal" || requestedMode == "historyproof17optimal"
                           || requestedMode == "historyguided15optimal" || requestedMode == "historyguided17optimal"
-                          || requestedMode == "historydfpn15optimal" || requestedMode == "historydfpn17optimal";
+                          || requestedMode == "historydfpn15optimal" || requestedMode == "historydfpn17optimal" || requestedMode == "historydfpn19optimal";
     const bool goalMode = goalAny || goalShort || goalOptimal;
     const bool goalGuided = requestedMode == "historyguided15any" || requestedMode == "historyguided17any"
                          || requestedMode == "historyguided15short" || requestedMode == "historyguided17short"
                          || requestedMode == "historyguided15optimal" || requestedMode == "historyguided17optimal";
-    const bool goalDfpn = requestedMode == "historydfpn15any" || requestedMode == "historydfpn17any"
+    const bool goalDfpn = requestedMode == "historydfpn19any" || requestedMode == "historydfpn19short"
+                       || requestedMode == "historydfpn19optimal"
+                       || requestedMode == "historydfpn15any" || requestedMode == "historydfpn17any"
                        || requestedMode == "historydfpn15short" || requestedMode == "historydfpn17short"
                        || requestedMode == "historydfpn15optimal" || requestedMode == "historydfpn17optimal";
     const bool guidedMode = requestedMode == "historyguided7" || requestedMode == "historyguided9"
@@ -217,7 +219,7 @@ int main(int argc, char* argv[]) {
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
     const int boundedPlies = requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
-                           || requestedMode == "historybounded19full" ? 19
+                           || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
                            : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
                            || requestedMode == "historydfpn17frontier" || certificateHistoryDfpn
                            || (goalMode && requestedMode.find("17") != std::string::npos) ? 17
