@@ -3470,15 +3470,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child search returns a legal proof line",
                     defenseShortLegal && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         CheckMoves reusedChecks;
+        std::vector<EscapeMoves> reusedEscapes;
         const auto expectedChecks = generate_check_moves(pos);
-        const auto oneBeforeThree = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &reusedChecks);
+        const auto oneBeforeThree = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &reusedChecks, &reusedEscapes);
         const bool reusedChecksMatch = reusedChecks.moves == expectedChecks.moves
                                     && reusedChecks.has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
+        bool reusedEscapesMatch = reusedEscapes.size() == expectedChecks.moves.size();
+        for (std::size_t i = 0; reusedEscapesMatch && i < expectedChecks.moves.size(); ++i)
+        {
+            pos.do_move(expectedChecks.moves[i]);
+            const auto actual = generate_escape_moves(pos);
+            pos.undo_move(expectedChecks.moves[i]);
+            reusedEscapesMatch = reusedEscapes[i].in_check == actual.in_check
+                              && reusedEscapes[i].moves == actual.moves;
+        }
         std::atomic<bool> stoppedBeforeChecks{true};
-        const auto stoppedWithChecks = find_one_ply_mate(pos, 100000, &stoppedBeforeChecks, {}, nullptr, &reusedChecks);
+        const auto stoppedWithChecks = find_one_ply_mate(pos, 100000, &stoppedBeforeChecks, {}, nullptr,
+                                                         &reusedChecks, &reusedEscapes);
         tester.test("GPS three-ply search reuses generated checks from one-ply search",
-                    oneBeforeThree.status == ShortMateStatus::NotFound && reusedChecksMatch
-                    && stoppedWithChecks.status == ShortMateStatus::Stopped && reusedChecks.moves.empty()
+                    oneBeforeThree.status == ShortMateStatus::NotFound && reusedChecksMatch && reusedEscapesMatch
+                    && stoppedWithChecks.status == ShortMateStatus::Stopped && reusedChecks.moves.empty() && reusedEscapes.empty()
                     && !reusedChecks.has_pawn_checkmate && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto threeProof = find_three_ply_mate(pos, 100000);
         std::atomic<std::uint64_t> shortProgress{42};

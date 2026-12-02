@@ -103,14 +103,18 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // 全合法王手を調べ、1手詰めがあれば局面表に使える証明駒を生成する。
 // NotFoundは1手詰めがなかったことだけを表し、一般の不詰ではない。
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
-// generated_checksを指定した場合は最初に消去し、生成した王手を返す。
+// generated_checksとgenerated_escapesを指定した場合は、生成した王手とその応手を返す。
+// 応手は王手と同じ順序。途中で停止した場合や循環を避けた王手には未生成の要素が残る。
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
                                          const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
                                          const PathTable* ancestor_paths = nullptr,
-                                         CheckMoves* generated_checks = nullptr) {
+                                         CheckMoves* generated_checks = nullptr,
+                                         std::vector<EscapeMoves>* generated_escapes = nullptr) {
     ShortMateResult result;
     if (generated_checks)
         *generated_checks = {};
+    if (generated_escapes)
+        generated_escapes->clear();
     const Color attack = pos.side_to_move();
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -135,13 +139,16 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     if (generated_checks)
         *generated_checks = std::move(checks);
     const auto& moves = generated_checks ? generated_checks->moves : checks.moves;
+    if (generated_escapes)
+        generated_escapes->resize(moves.size());
     if (stop && stop->load(std::memory_order_relaxed))
     {
         result.status = ShortMateStatus::Stopped;
         return result;
     }
-    for (Move move : moves)
+    for (std::size_t index = 0; index < moves.size(); ++index)
     {
+        const Move move = moves[index];
         if (stop && stop->load(std::memory_order_relaxed))
         {
             result.status = ShortMateStatus::Stopped;
@@ -162,8 +169,10 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             continue;
         }
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        const auto escapes = generate_escape_moves(pos);
+        auto escapes = generate_escape_moves(pos);
         const bool mate = set_defense_leaf(pos, escapes, child);
+        if (generated_escapes)
+            (*generated_escapes)[index] = std::move(escapes);
         pos.undo_move(move);
         if (stop && stop->load(std::memory_order_relaxed))
         {
@@ -192,7 +201,9 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
                                            const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
                                            const PathTable* ancestor_paths = nullptr) {
     CheckMoves checks;
-    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks);
+    std::vector<EscapeMoves> escapes_by_check;
+    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks,
+                                               &escapes_by_check);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -206,8 +217,9 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     const auto root_board = pos.board_key();
     const Hand root_black = pos.hand_of(BLACK);
-    for (Move check : checks.moves)
+    for (std::size_t check_index = 0; check_index < checks.moves.size(); ++check_index)
     {
+        const Move check = checks.moves[check_index];
         if (stop && stop->load(std::memory_order_relaxed))
         {
             result.status = ShortMateStatus::Stopped;
@@ -227,7 +239,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             pos.undo_move(check);
             continue;
         }
-        const auto escapes = generate_escape_moves(pos);
+        const auto& escapes = escapes_by_check[check_index];
         Record defense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (escapes.moves.size() > MAX_MOVES)
         {
