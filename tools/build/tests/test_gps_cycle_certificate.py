@@ -209,6 +209,31 @@ class CycleGraphTest(unittest.TestCase):
             self.assertEqual(verify_certificate(certificate, reference, require_structural=True), len(certificate["positions"]))
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_cycle_proof_at_combined_node_limit(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        root = "9/K8/9/G8/5B3/9/2k6/9/R8 b P 1"
+        args = ["5000", "20000", "20000", "8388608", "256"]
+
+        def run(mode, arguments):
+            return subprocess.run([reference, mode, *arguments], input=root + "\n", text=True,
+                                  capture_output=True, check=True, timeout=30)
+
+        baseline = run("partialdagoracle", ["5000"])
+        result = run("partialdagoraclecheckednodes", args)
+        witness = run("partialdagoraclecheckednodeswitness", args)
+        self.assertEqual(baseline.stdout.split("\t")[3].strip(), "none")
+        self.assertEqual(result.stdout.split("\t")[1:4], ["5000", "1", "nomate\n"])
+        progress = dict(item.split("=", 1) for item in result.stderr.split() if "=" in item)
+        self.assertEqual(int(progress["cycle-expanded"]) + int(baseline.stdout.split("\t")[1]), 5000)
+        self.assertGreater(int(progress["cycle-states"]), int(progress["cycle-expanded"]))
+        self.assertEqual(progress["cycle-early-proven"], "0")
+        verified, _, _, _ = verify_fallback([root], baseline.stdout.splitlines(), result.stdout.splitlines(),
+                                            witness.stdout.splitlines(), yaneuraou_reference=reference,
+                                            require_structural=True, graph_node_limit=5000)
+        self.assertEqual(verified, 1)
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]
         positions = (
