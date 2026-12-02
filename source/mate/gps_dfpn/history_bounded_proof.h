@@ -3,6 +3,7 @@
 #define GPS_DFPN_HISTORY_BOUNDED_PROOF_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <utility>
@@ -99,11 +100,21 @@ class HistoryBoundedProof {
         // is_mated()は不成を省くが、合法応手が存在するかどうかは変わらない。
         if (remaining == 0)
             return {!attacking && pos.is_mated() ? ProofLineStatus::Complete : ProofLineStatus::MissingProof, {}};
-        std::vector<Move> moves;
+        std::vector<Move> attack_moves;
+        std::array<Move, MAX_MOVES> defense_moves;
+        Move *first, *last;
         if (attacking)
-            moves = generate_check_moves(pos).moves;
+        {
+            attack_moves = generate_check_moves(pos).moves;
+            first = attack_moves.empty() ? defense_moves.data() : attack_moves.data();
+            last = first + attack_moves.size();
+        }
         else
-            for (Move move : MoveList<LEGAL_ALL>(pos)) moves.push_back(move);
+        {
+            const MoveList<LEGAL_ALL> moves(pos);
+            first = defense_moves.data();
+            last = std::copy(moves.begin(), moves.end(), first);
+        }
         const bool has_line_hint = follows_hint && ply < line_hint_->size();
         const bool has_tree_hint = !has_line_hint && tree_node && tree_hint_ && tree_hint_->preferred;
         const Move hint_move = has_line_hint ? (*line_hint_)[ply]
@@ -112,24 +123,25 @@ class HistoryBoundedProof {
         if (hint_move.is_ok())
         {
             // 候補は実際に生成された合法手だけ。前の手が異なれば以降の候補は使わない。
-            const auto hint = std::find(moves.begin(), moves.end(), hint_move);
-            if (hint != moves.end() && hint != moves.begin())
+            const auto hint = std::find(first, last, hint_move);
+            if (hint != last && hint != first)
             {
-                std::rotate(moves.begin(), hint, hint + 1);
+                std::rotate(first, hint, hint + 1);
                 if (ply == 0) root_hint_used_ = true;
                 if (has_line_hint) ++line_hint_uses_;
                 if (has_tree_hint) ++tree_hint_uses_;
             }
         }
-        if (!attacking && moves.empty()) return {ProofLineStatus::Complete, {}};
+        if (!attacking && first == last) return {ProofLineStatus::Complete, {}};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0) return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         ProofLine best{ProofLineStatus::MissingProof, {}};
         // 循環候補の勝敗は決めず、残る候補で結論が出せるか調べる。
         bool unresolvedCycle = false;
-        for (Move move : moves)
+        for (auto it = first; it != last; ++it)
         {
+            const Move move = *it;
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
             const void* child_node = tree_node && tree_hint_ && tree_hint_->child
                                    ? tree_hint_->child(tree_node, move) : nullptr;
