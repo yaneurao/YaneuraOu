@@ -128,6 +128,33 @@ class CycleGraphTest(unittest.TestCase):
                 verify_fallback(positions, before, after, proofs)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    def test_cycle_root_structural_checks_are_an_optional_filter(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        positions = (
+            "k8/9/9/9/9/9/9/9/K8 b PLN 1",
+            "k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1",
+            "P3k4/9/9/9/9/9/9/9/4K4 b - 1",
+            "4k4/9/9/9/9/9/9/9/4K4 b 3R 1",
+        )
+        data = "\n".join(positions) + "\n"
+        check = subprocess.run([reference, "cyclerootcheck"], input=data, text=True,
+                               capture_output=True, check=True, timeout=30)
+        self.assertEqual([line.split("\t")[1:] for line in check.stdout.splitlines()],
+                         [["plausible", "1"], ["double-pawn", "1"], ["dead-piece", "1"], ["too-many-pieces", "1"]])
+        checked = subprocess.run([reference, "partialdagoraclechecked", "5000", "5000", "5000", "4194304", "256"],
+                                 input=data, text=True, capture_output=True, check=True, timeout=30)
+        unchecked = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "4194304", "256"],
+                                   input=data, text=True, capture_output=True, check=True, timeout=30)
+        checked_rows = [line.split("\t") for line in checked.stdout.splitlines()]
+        unchecked_rows = [line.split("\t") for line in unchecked.stdout.splitlines()]
+        self.assertEqual(checked_rows[0], unchecked_rows[0])
+        self.assertEqual(checked_rows[1][1:3], unchecked_rows[1][1:3])
+        self.assertEqual(checked_rows[1][3].strip(), "none")
+        self.assertEqual(unchecked_rows[1][3].strip(), "nomate")
+        self.assertIn("cycle-root=double-pawn", checked.stderr.splitlines()[1])
+        self.assertIn("cycle-attempt=0", checked.stderr.splitlines()[1])
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]
         positions = (

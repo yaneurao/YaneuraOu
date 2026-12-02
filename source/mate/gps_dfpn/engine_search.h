@@ -14,6 +14,7 @@
 #include "engine_result.h"
 #include "cycle_graph.h"
 #include "bounded_cycle_analysis.h"
+#include "cycle_root_check.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -23,6 +24,7 @@ struct CycleFallbackConfig {
     bool assume_legal_root = false; // 呼び出し側が初期局面の合法性を保証する。
     std::size_t early_check_initial = 0; // 0は途中判定なし。
     std::size_t shared_arena_bytes = 0; // 正ならグラフと判定に固定領域を使う。
+    bool require_structural_root = false; // 必要条件のみを検査。合法性の保証は別途必要。
 };
 
 struct EngineSearchConfig {
@@ -44,6 +46,7 @@ struct EngineSearchResult {
     bool cycle_attempted = false;
     CycleGraphResult cycle{};
     bool cycle_shared_limit = false; // 共有領域版の局面数・遷移数・領域のいずれかが上限に達した。
+    CycleRootStatus cycle_root_status = CycleRootStatus::Unchecked;
 };
 
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
@@ -95,6 +98,11 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         && output.search.status == ExperimentalStatus::Complete
         && output.search.record.proof_disproof.is_loop_detection())
     {
+        if (config.cycle_fallback.require_structural_root)
+        {
+            output.cycle_root_status = check_cycle_root_structure(pos);
+            if (output.cycle_root_status != CycleRootStatus::Plausible) return output;
+        }
         output.cycle_attempted = true;
         if (config.cycle_fallback.shared_arena_bytes)
         {

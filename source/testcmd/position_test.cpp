@@ -116,6 +116,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(YANEURAOU_MATE_ENGINE)
     {
         using namespace Mate::GpsDfpn;
+        {
+            auto rootCheckPos = std::make_unique<Position>();
+            const auto check = [&](const char* sfen, CycleRootStatus expected) {
+                return !rootCheckPos->set(sfen).has_value() && check_cycle_root_structure(*rootCheckPos) == expected;
+            };
+            tester.test("GPS cycle root structural checks allow missing material and reject obvious invalidities",
+                        check("4k4/9/9/9/9/9/9/9/4K4 b - 1", CycleRootStatus::Plausible)
+                        && check("+P3k4/9/9/9/9/9/9/9/4K4 b - 1", CycleRootStatus::Plausible)
+                        && check("4k4/9/9/9/9/9/9/4r4/4K4 b - 1", CycleRootStatus::Plausible)
+                        && check("4k4/9/9/9/9/9/9/9/9 b - 1", CycleRootStatus::MissingKing)
+                        && check("4k4/9/9/9/9/9/9/9/3KK4 b - 1", CycleRootStatus::ExtraKing)
+                        && check("4k4/9/9/9/4P4/4P4/9/9/4K4 b - 1", CycleRootStatus::DoublePawn)
+                        && check("P3k4/9/9/9/9/9/9/9/4K4 b - 1", CycleRootStatus::DeadPiece)
+                        && check("4k4/9/9/9/9/9/9/9/p3K4 b - 1", CycleRootStatus::DeadPiece)
+                        && check("4k4/9/9/9/9/9/9/9/4K4 b 3R 1", CycleRootStatus::TooManyPieces)
+                        && check("4k4/4R4/9/9/9/9/9/9/4K4 b - 1", CycleRootStatus::OpponentInCheck));
+        }
         const auto U = UnknownGraphEdge;
         const std::vector<CycleGraphNode> cycle{{true, true, {1}}, {false, true, {0}}};
         const std::vector<CycleGraphNode> optimistic{{true, true, {1}}, {false, true, {U}}};
@@ -548,6 +565,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !unconfirmedSharedFallback.cycle_attempted
                     && unconfirmedSharedFallback.result.status == EngineResultStatus::Unknown
                     && graphPos->sfen() == cycleSfen);
+        fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb, true};
+        const auto checkedSharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        auto doublePawnPos = std::make_unique<Position>();
+        const bool doublePawnSet = !doublePawnPos->set("k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1").has_value();
+        const auto doublePawnSfen = doublePawnPos->sfen();
+        const auto rejectedFallback = run_engine_search(*doublePawnPos, fallbackSolver, fallbackConfig);
+        tester.test("GPS cycle fallback checks root structure before trying the graph",
+                    checkedSharedFallback.cycle_root_status == CycleRootStatus::Plausible
+                    && checkedSharedFallback.cycle_attempted && checkedSharedFallback.result.status == EngineResultStatus::NoMate
+                    && checkedSharedFallback.search.nodes == withoutFallback.search.nodes
+                    && doublePawnSet && rejectedFallback.cycle_root_status == CycleRootStatus::DoublePawn
+                    && !rejectedFallback.cycle_attempted && rejectedFallback.result.status == EngineResultStatus::Unknown
+                    && rejectedFallback.search.record.proof_disproof.is_loop_detection()
+                    && doublePawnPos->sfen() == doublePawnSfen && graphPos->sfen() == cycleSfen);
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> liveSharedStop{false}, liveSharedDone{false};
         CycleGraphProgress liveSharedProgress;

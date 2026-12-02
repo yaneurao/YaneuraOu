@@ -51,11 +51,28 @@ const char* status_name(ExperimentalStatus status) {
     return "unknown";
 }
 
+const char* cycle_root_status_name(CycleRootStatus status) {
+    switch (status)
+    {
+    case CycleRootStatus::Unchecked: return "unchecked";
+    case CycleRootStatus::Plausible: return "plausible";
+    case CycleRootStatus::MissingKing: return "missing-king";
+    case CycleRootStatus::ExtraKing: return "extra-king";
+    case CycleRootStatus::UnsupportedPiece: return "unsupported-piece";
+    case CycleRootStatus::TooManyPieces: return "too-many-pieces";
+    case CycleRootStatus::DoublePawn: return "double-pawn";
+    case CycleRootStatus::DeadPiece: return "dead-piece";
+    case CycleRootStatus::OpponentInCheck: return "opponent-in-check";
+    }
+    return "unknown";
+}
+
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
+    const bool checkedFallback = requestedMode == "partialdagoraclechecked";
     const bool sharedFallbackWitness = requestedMode == "partialdagoraclesharedwitness";
     const bool sharedFallbackProfile = requestedMode == "partialdagoracleprofile";
-    const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness || sharedFallbackProfile;
+    const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness || sharedFallbackProfile || checkedFallback;
     const bool sharedWitness = requestedMode == "cyclegraphsharedwitness";
     const std::string mode = sharedFallback ? "partialdagoraclecycle" : sharedWitness ? "cyclegraphshared" : requestedMode;
     const bool cycleGraphMode = mode == "cyclegraph" || mode == "cyclegraphwitness" || mode == "cyclegraphbounded" || mode == "cyclegraphshared";
@@ -64,7 +81,7 @@ int main(int argc, char* argv[]) {
         || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle")
         || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
-                     && mode != "diagnostic" && !cycleGraphMode && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
+                     && mode != "diagnostic" && !cycleGraphMode && mode != "cyclerootcheck" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
@@ -73,7 +90,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -246,7 +263,7 @@ int main(int argc, char* argv[]) {
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())),
             true, static_cast<std::size_t>(std::min<std::uint64_t>(cycleEarlyCheck, std::numeric_limits<std::size_t>::max())),
-            static_cast<std::size_t>(cycleSharedBytes)}; // 比較用入力は合法な初期局面に限る。
+            static_cast<std::size_t>(cycleSharedBytes), checkedFallback}; // 比較用入力は合法な初期局面に限る。
     std::unique_ptr<BoundedArena> graphWorkArena;
     if (mode == "cyclegraphbounded" || mode == "cyclegraphshared")
         graphWorkArena = std::make_unique<BoundedArena>(static_cast<std::size_t>(graphWorkBytes));
@@ -469,6 +486,12 @@ int main(int argc, char* argv[]) {
             ++index;
             continue;
         }
+        if (mode == "cyclerootcheck")
+        {
+            std::cout << index++ << '\t' << cycle_root_status_name(check_cycle_root_structure(*pos))
+                      << '\t' << (pos->key() == key && pos->sfen() == before) << '\n';
+            continue;
+        }
         if (mode == "cyclegraphshared")
         {
             std::vector<std::string> witness;
@@ -641,6 +664,8 @@ int main(int argc, char* argv[]) {
                               << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges;
                     if (sharedFallback) std::cerr << " cycle-shared-limit=" << outcome.cycle_shared_limit;
                     else std::cerr << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
+                    if (checkedFallback)
+                        std::cerr << " cycle-root=" << cycle_root_status_name(outcome.cycle_root_status);
                     if (sharedFallbackProfile)
                         std::cerr << " cycle-peak-bytes=" << cycleProfile.arena_peak.load(std::memory_order_relaxed)
                                   << " cycle-peak-available=" << cycleProfile.arena_peak_available.load(std::memory_order_relaxed);
