@@ -70,9 +70,12 @@ def main():
                     if line.startswith("info string GPS "):
                         reasons[line[len("info string "):]] += 1
                 if status in ("none", "timeout"):
-                    print(f"mate{plies} line={index + 1} status={status}", flush=True)
+                    explanation = [line[len("info string "):] for line in lines if line.startswith("info string GPS ")]
+                    print(f"mate{plies} line={index + 1} status={status} reasons={explanation}", flush=True)
                 if status not in ("exact", "none", "timeout"):
                     raise RuntimeError(f"mate{plies} line {index + 1}: {status}: {result}")
+                if (index + 1) % 100 == 0:
+                    print(f"mate{plies} progress={index + 1}/{len(positions)}", flush=True)
             print(f"mate{plies} count={len(positions)} results={dict(sorted(counts.items()))} "
                   f"reasons={dict(sorted(reasons.items()))}", flush=True)
         send("quit")
