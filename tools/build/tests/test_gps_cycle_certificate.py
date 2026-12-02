@@ -234,6 +234,29 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(verified, 1)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_cycle_witness_uses_additional_arena_memory(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        root = "2S6/k8/9/B8/1K7/9/9/9/9 b P 1"
+
+        def run(mode, arena_bytes):
+            return subprocess.run([reference, mode, "5000", "20000", "20000", str(arena_bytes), "256"],
+                                  input=root + "\n", text=True, capture_output=True, check=True, timeout=30)
+
+        without_witness = run("partialdagoraclecheckednodes", 1048576)
+        small_witness = run("partialdagoraclecheckednodeswitness", 1048576)
+        large_witness = run("partialdagoraclecheckednodeswitness", 8388608)
+        self.assertEqual(without_witness.stdout.split("\t")[3].strip(), "nomate")
+        self.assertEqual(small_witness.stdout.split("\t")[1:4], ["unknown", "0", "null\n"])
+        self.assertIn("cycle-shared-limit=1", small_witness.stderr)
+        fields = large_witness.stdout.split("\t", 3)
+        self.assertEqual(fields[1], "nomate")
+        certificate = json.loads(fields[3])
+        self.assertEqual(certificate["root"], root)
+        self.assertEqual(verify_certificate(certificate, reference, require_structural=True),
+                         len(certificate["positions"]))
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]
         positions = (
