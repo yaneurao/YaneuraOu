@@ -641,6 +641,21 @@ class FeatureTransformer {
 #if defined(VECTOR)
             update_accumulator_tiled<Packed>(accumulator_of(ancestor).accumulation[c][0],
               accumulator.accumulation[c][0], [&](vec_t* acc, IndexType offset) {
+#if defined(NNUE_FT_PACKED8) && defined(USE_AVX2) && !defined(USE_AVX512) && !defined(NO_PREFETCH)
+                  if constexpr (Packed) {
+                      // 複数列を同時に更新する際、次タイルの各キャッシュラインを先読みする。
+                      if (offset + kTileHeight < HalfDimensions) {
+                          const auto* base = reinterpret_cast<const i8*>(weights);
+                          auto prefetch_tile = [&](IndexType index) {
+                              const auto* next = base + usize(HalfDimensions) * index + offset + kTileHeight;
+                              for (IndexType k = 0; k < kTileHeight; k += CacheLineSize)
+                                  _mm_prefetch(reinterpret_cast<const char*>(next + k), _MM_HINT_T0);
+                          };
+                          for (auto index : removed) prefetch_tile(index);
+                          for (auto index : added) prefetch_tile(index);
+                      }
+                  }
+#endif // defined(NNUE_FT_PACKED8) && defined(USE_AVX2) && !defined(USE_AVX512) && !defined(NO_PREFETCH)
                   for (auto index : removed) sub_weight_from_tile<Packed>(acc, index, offset);
                   for (auto index : added) add_weight_to_tile<Packed>(acc, index, offset);
               });
