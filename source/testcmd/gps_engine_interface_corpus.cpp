@@ -133,12 +133,14 @@ int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
     const bool rootHintMode = requestedMode == "historybounded13hint";
-    const bool gpsHintMode = requestedMode == "historybounded13gpshint";
-    const int boundedPlies = requestedMode == "historybounded3full" ? 3
-                           : requestedMode == "historybounded7full" ? 7
-                           : requestedMode == "historybounded9full" ? 9
-                           : requestedMode == "historybounded11full" ? 11
-                           : requestedMode == "historybounded13full" || rootHintMode || gpsHintMode ? 13 : 5;
+    const bool gpsHintMode = requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
+                          || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
+                          || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
+    const int boundedPlies = requestedMode == "historybounded3full" || requestedMode == "historybounded3gpshint" ? 3
+                           : requestedMode == "historybounded7full" || requestedMode == "historybounded7gpshint" ? 7
+                           : requestedMode == "historybounded9full" || requestedMode == "historybounded9gpshint" ? 9
+                           : requestedMode == "historybounded11full" || requestedMode == "historybounded11gpshint" ? 11
+                           : requestedMode == "historybounded13full" || rootHintMode || requestedMode == "historybounded13gpshint" ? 13 : 5;
     const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full"
@@ -187,7 +189,7 @@ int main(int argc, char* argv[]) {
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
                      "historybounded9full, historybounded11full, historybounded13full, historybounded13hint, "
-                     "historybounded13gpshint\n";
+                     "historybounded{3,5,7,9,11,13}gpshint\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }

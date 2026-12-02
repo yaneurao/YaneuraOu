@@ -72,6 +72,15 @@ def main():
     if gps_moves != moves and HistoryVerifier(sfen, history, 10000000).verify(gps_moves) != "exact":
         raise RuntimeError(f"GPS hint produced an incorrect proof: {gps_moves}")
     print(f"GPS-generated hint: {row[1]} proof nodes; verified proof preserved", flush=True)
+    # GPS が候補を返せない場合も、履歴付き探索は候補なしで実行される。
+    empty = cshogi.STARTING_SFEN + "\t\n"
+    no_hint = subprocess.run([args.reference, "historybounded3full", "50000"], input=empty,
+                             capture_output=True, text=True, check=True, timeout=60)
+    no_gps_move = subprocess.run([args.reference, "historybounded3gpshint", "50000"], input=empty,
+                                 capture_output=True, text=True, check=True, timeout=60)
+    if (no_gps_move.stdout != no_hint.stdout or "status=missing-proof" not in no_gps_move.stderr
+            or "gps-hint=none" not in no_gps_move.stderr or "hint-used=0" not in no_gps_move.stderr):
+        raise RuntimeError(f"GPS no-hint fallback failed: {no_gps_move.stderr}")
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
