@@ -3271,6 +3271,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
         {
+            auto elevenPos = std::make_unique<Position>();
+            const bool positionSet = !elevenPos->set("lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87").has_value();
+            const auto before = elevenPos->sfen();
+            const auto key = elevenPos->key();
+            Record root(elevenPos->hand_of(BLACK), elevenPos->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            RecordTable records(BLACK);
+            ProofTreeTraversal traversal;
+            const ProofTreeConfig precise{true, true, false, true, true, true, true};
+            const auto line = traversal.run(*elevenPos, records, root, 11, 1000000, nullptr, precise);
+            const auto required = traversal.nodes_searched();
+            const auto limited = traversal.run(*elevenPos, records, root, 11, required ? required - 1 : 0, nullptr, precise);
+            std::atomic<bool> stop{true};
+            const auto stopped = traversal.run(*elevenPos, records, root, 11, 1000000, &stop, precise);
+            tester.test("GPS eleven-ply proof checks all defenses and respects limits",
+                        positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 11
+                        && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
+                        && elevenPos->key() == key && elevenPos->sfen() == before);
+        }
+        {
             auto ninePos = std::make_unique<Position>();
             const bool positionSet = !ninePos->set("2r2g1nl/lP4sP1/3pk3p/2P1p1Pp1/3n5/p3P4/3PSPN1P/2sKGpR2/LN3g2L w BS4Pbg 90").has_value();
             const auto before = ninePos->sfen();

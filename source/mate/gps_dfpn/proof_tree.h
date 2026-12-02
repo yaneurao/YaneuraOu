@@ -23,6 +23,7 @@ struct ProofTreeConfig {
     bool prefer_five_ply_root = false; // 試験用。根で5手以内を全幅確認する。
     bool prefer_seven_ply_root = false; // 試験用。根で7手以内を全幅確認する。
     bool prefer_nine_ply_root = false; // 試験用。根で9手以内を全幅確認する。
+    bool prefer_eleven_ply_root = false; // 試験用。根で11手以内を全幅確認する。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -147,6 +148,12 @@ class ProofTreeTraversal {
                         const auto nine_line = mate_in_long(pos, ply, checks, 9);
                         if (nine_line.status != ProofLineStatus::MissingProof)
                             return nine_line;
+                        if (config_.prefer_eleven_ply_root && max_plies_ >= 11)
+                        {
+                            const auto eleven_line = mate_in_long(pos, ply, checks, 11);
+                            if (eleven_line.status != ProofLineStatus::MissingProof)
+                                return eleven_line;
+                        }
                     }
                 }
             }
@@ -287,9 +294,9 @@ class ProofTreeTraversal {
         return {ProofLineStatus::MissingProof, {}};
     }
 
-    // 7手または9手以内の全候補を調べ、受方の最長応手を返す。
+    // 7手・9手・11手以内の全候補を調べ、受方の最長応手を返す。
     ProofLine mate_in_long(Position& pos, int ply, const std::vector<Move>& checks, int plies) {
-        assert(plies == 7 || plies == 9);
+        assert(plies == 7 || plies == 9 || plies == 11);
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() < plies)
             return {ProofLineStatus::PlyLimit, {}};
@@ -323,8 +330,10 @@ class ProofTreeTraversal {
                     reply = mate_in_three(pos, ply + 2, replies);
                     if (reply.status == ProofLineStatus::MissingProof)
                         reply = mate_in_five(pos, ply + 2, replies);
-                    if (plies == 9 && reply.status == ProofLineStatus::MissingProof)
+                    if (plies >= 9 && reply.status == ProofLineStatus::MissingProof)
                         reply = mate_in_long(pos, ply + 2, replies, 7);
+                    if (plies == 11 && reply.status == ProofLineStatus::MissingProof)
+                        reply = mate_in_long(pos, ply + 2, replies, 9);
                 }
                 pos.undo_move(escape);
                 if (reply.status != ProofLineStatus::Complete)
