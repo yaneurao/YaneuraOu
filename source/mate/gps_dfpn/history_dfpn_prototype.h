@@ -26,6 +26,7 @@ struct HistoryDfpnResult {
     bool optimal = false;
     std::vector<Move> optimal_line;
     std::size_t proven_defenses_skipped = 0;
+    std::size_t refuted_attacks_skipped = 0;
 };
 
 // 検証用。局面表の共有やGPSの枝刈りは行わない。
@@ -72,13 +73,15 @@ class HistoryDfpnPrototype {
                 // このrootNodeは同じ根・履歴で作った木。この探索中だけ証明済みの候補と手数上限を使う。
                 // ノード上限は共有し、全幅側で最短性を確定できなければ元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
-                const HistoryProofReuse ordering{&rootNode, preferred_proven_move, proven_child, proven_mate_bound};
+                const HistoryProofReuse ordering{&rootNode, preferred_proven_move, proven_child, proven_mate_bound,
+                                                 refuted_within_depth, max_plies};
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
                                       true, &refinement_progress_, output.witness.front(), nullptr, false,
                                       &output.witness, &ordering);
                 nodes_ += proof.nodes_searched();
                 output.nodes = nodes_;
                 output.proven_defenses_skipped = proof.proven_defenses_skipped();
+                output.refuted_attacks_skipped = proof.refuted_attacks_skipped();
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty())
                 {
                     output.optimal = true;
@@ -121,16 +124,20 @@ class HistoryDfpnPrototype {
     static const void* proven_child(const void* ptr, Move move) {
         const auto& node = *static_cast<const Node*>(ptr);
         for (const auto& child : node.children)
-            if (child.move == move && child.value.outcome == HistoryProofOutcome::Mate) return &child;
+            if (child.move == move && (child.value.outcome == HistoryProofOutcome::Mate
+                                       || child.value.outcome == HistoryProofOutcome::Refuted)) return &child;
         return nullptr;
     }
     static int proven_mate_bound(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);
         return node.bound_plus_one ? int(node.bound_plus_one) - 1 : -1;
     }
+    static bool refuted_within_depth(const void* ptr) {
+        return static_cast<const Node*>(ptr)->value.outcome == HistoryProofOutcome::Refuted;
+    }
     enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
 
-    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}, 0}; }
+    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}, 0, 0}; }
     static HistoryDfpnStatus to_status(VisitStatus status) {
         switch (status)
         {

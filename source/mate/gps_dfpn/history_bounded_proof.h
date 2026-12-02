@@ -17,11 +17,14 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 同一の履歴・同一の指し手列について検証された証明木のみを渡す。
 // mate_boundはその枝の全応手を含む詰み手数の上限。未証明なら負値を返す。
+// refutedは証明木の探索深さ以内では詰まないことを示す。
 struct HistoryProofReuse {
     const void* root = nullptr;
     Move (*preferred)(const void* node) = nullptr;
     const void* (*child)(const void* node, Move move) = nullptr;
     int (*mate_bound)(const void* node) = nullptr;
+    bool (*refuted)(const void* node) = nullptr;
+    int proof_depth = -1;
 };
 
 // 両者が連続王手の場合や、玉方だけが連続王手の場合は未確定とする。
@@ -51,6 +54,7 @@ class HistoryBoundedProof {
         tree_hint_ = tree_hint;
         tree_hint_uses_ = 0;
         proven_defenses_skipped_ = 0;
+        refuted_attacks_skipped_ = 0;
         best_proven_ = best_proven;
         stop_at_first_mate_ = stop_at_first_mate;
         if (best_proven_) best_proven_->clear();
@@ -81,6 +85,7 @@ class HistoryBoundedProof {
     std::size_t line_hint_uses() const { return line_hint_uses_; }
     std::size_t tree_hint_uses() const { return tree_hint_uses_; }
     std::size_t proven_defenses_skipped() const { return proven_defenses_skipped_; }
+    std::size_t refuted_attacks_skipped() const { return refuted_attacks_skipped_; }
 
    private:
     ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
@@ -125,6 +130,16 @@ class HistoryBoundedProof {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
             const void* child_node = tree_node && tree_hint_ && tree_hint_->child
                                    ? tree_hint_->child(tree_node, move) : nullptr;
+            // この攻方候補が同じ履歴で必要手数以内に詰まないと確認済みなら、再探索しない。
+            // 元の証明深さが現在の探索手数以上であることも確認する。
+            if (attacking && exact_history_ && adjudicate_ && child_node && tree_hint_->refuted
+                && tree_hint_->proof_depth > 0 && ply < std::size_t(tree_hint_->proof_depth)
+                && remaining - 1 <= tree_hint_->proof_depth - int(ply) - 1
+                && tree_hint_->refuted(child_node))
+            {
+                ++refuted_attacks_skipped_;
+                continue;
+            }
             // 同一履歴の証明木がこの応手の詰みを保証し、その上限が既知の最長応手以下なら、
             // 最善手順には影響しない。未証明の枝は従来どおり全幅探索する。
             if (!attacking && exact_history_ && adjudicate_ && best.status == ProofLineStatus::Complete
@@ -212,6 +227,7 @@ class HistoryBoundedProof {
     const HistoryProofReuse* tree_hint_ = nullptr;
     std::size_t tree_hint_uses_ = 0;
     std::size_t proven_defenses_skipped_ = 0;
+    std::size_t refuted_attacks_skipped_ = 0;
     bool root_hint_used_ = false;
     std::vector<Move>* best_proven_ = nullptr;
     bool stop_at_first_mate_ = false;

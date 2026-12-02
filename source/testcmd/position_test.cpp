@@ -3904,10 +3904,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     &treeCandidate,
                     [](const void*) { return Move::none(); },
                     [](const void* p, Move) -> const void* { return p; },
-                    [](const void*) { return 0; }};
+                    [](const void*) { return 0; },
+                    [](const void*) { return true; }, 5};
                 HistoryBoundedProof unvalidatedProof;
                 const auto unvalidatedLine = unvalidatedProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, false,
                                                                   nullptr, Move::none(), nullptr, false, nullptr, &unvalidatedOrder);
+                auto shallowOrder = unvalidatedOrder;
+                const Move shallowNodes[]{Move::resign(), Move::none()};
+                shallowOrder.root = shallowNodes;
+                shallowOrder.child = [](const void* p, Move) -> const void* {
+                    const auto* node = static_cast<const Move*>(p);
+                    return *node == Move::resign() ? node + 1 : nullptr;
+                };
+                shallowOrder.mate_bound = nullptr;
+                shallowOrder.proof_depth = 4;
+                HistoryBoundedProof shallowProof;
+                const auto shallowLine = shallowProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
+                                                          nullptr, Move::none(), nullptr, false, nullptr, &shallowOrder);
                 tester.test("GPS history dfpn refinement keeps proof and shares node limit",
                             valid && basic.status == HistoryDfpnStatus::Mate && !basic.optimal
                             && boundary.status == HistoryDfpnStatus::Mate && !boundary.optimal
@@ -3915,6 +3928,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && basicProgress == basic.nodes && boundaryProgress == boundary.nodes
                             && refined.status == HistoryDfpnStatus::Mate && refined.optimal
                             && refined.proven_defenses_skipped > 0
+                            && refined.refuted_attacks_skipped > 0
                             && refined.nodes > basic.nodes && refined.nodes <= 1000000
                             && refinedProgress == refined.nodes && stoppedProgress == 0
                             && stoppedResult.status == HistoryDfpnStatus::Stopped
@@ -3930,6 +3944,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && invalidTreeProof.tree_hint_uses() == 0
                             && unvalidatedLine.status == ProofLineStatus::Complete && unvalidatedLine.moves == exact.moves
                             && unvalidatedProof.proven_defenses_skipped() == 0
+                            && unvalidatedProof.refuted_attacks_skipped() == 0
+                            && shallowLine.status == ProofLineStatus::Complete && shallowLine.moves == exact.moves
+                            && shallowProof.refuted_attacks_skipped() == 0
                             && position->sfen() == sfen);
             }
             {
