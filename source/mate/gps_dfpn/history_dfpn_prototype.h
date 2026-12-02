@@ -72,7 +72,8 @@ class HistoryDfpnPrototype {
                 // 全幅側で最短性を確定できなければ、元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
-                                      true, &refinement_progress_, output.witness.front());
+                                      true, &refinement_progress_, output.witness.front(), nullptr, false,
+                                      &output.witness);
                 nodes_ += proof.nodes_searched();
                 output.nodes = nodes_;
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty())

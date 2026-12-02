@@ -3857,6 +3857,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto stoppedProgress = prototype.nodes_searched();
                 HistoryBoundedProof reference;
                 const auto exact = reference.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true);
+                HistoryBoundedProof hinted;
+                const auto hintedLine = hinted.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
+                                                   nullptr, Move::none(), nullptr, false, &basic.witness);
+                auto invalidHint = basic.witness;
+                if (!invalidHint.empty()) invalidHint[0] = Move::none();
+                HistoryBoundedProof invalidHintProof;
+                const auto invalidHintLine = invalidHintProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
+                                                                  nullptr, Move::none(), nullptr, false, &invalidHint);
                 tester.test("GPS history dfpn refinement keeps proof and shares node limit",
                             valid && basic.status == HistoryDfpnStatus::Mate && !basic.optimal
                             && boundary.status == HistoryDfpnStatus::Mate && !boundary.optimal
@@ -3868,6 +3876,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && stoppedResult.status == HistoryDfpnStatus::Stopped
                             && refined.witness == basic.witness && refined.optimal_line.size() == 5
                             && exact.status == ProofLineStatus::Complete && refined.optimal_line.size() == exact.moves.size()
+                            && hintedLine.status == ProofLineStatus::Complete && hintedLine.moves.size() == exact.moves.size()
+                            && hinted.line_hint_uses() > 0
+                            && invalidHintLine.status == ProofLineStatus::Complete && invalidHintLine.moves == exact.moves
+                            && invalidHintProof.line_hint_uses() == 0
                             && position->sfen() == sfen);
             }
             {
