@@ -85,7 +85,7 @@ struct ShortSearchConfig {
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
-    bool cache_proof_short_mate = false; // 試験用。手順復元中の1手詰めを再利用する。
+    bool cache_proof_short_mate = false; // 試験用。手順復元中の短手数の確定結果を再利用する。
     bool proof_tree_oracle_fallback = false; // 試験用。手順復元で同一盤面の証明候補を使う。
     bool proof_tree_five_ply_root = false; // 試験用。根の5手以内を全幅で確認する。
     bool proof_tree_seven_ply_root = false; // 試験用。根の7手以内を全幅で確認する。

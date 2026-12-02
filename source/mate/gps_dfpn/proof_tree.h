@@ -18,7 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 struct ProofTreeConfig {
     bool prefer_short_mate = false;
-    bool cache_short_mate = false; // 試験用。1手詰めの確定結果だけを再利用する。
+    bool cache_short_mate = false; // 試験用。1手・3手以内の確定結果を再利用する。
     bool proof_oracle_fallback = false; // 試験用。同じ盤面の証明候補を全応手で再確認する。
     bool prefer_five_ply_root = false; // 試験用。根で5手以内を全幅確認する。
     bool prefer_seven_ply_root = false; // 試験用。根で7手以内を全幅確認する。
@@ -34,9 +34,11 @@ class ProofTreeTraversal {
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         nodes_ = 0;
         short_mate_cache_hits_ = 0;
+        three_ply_cache_hits_ = 0;
         oracle_attempts_ = oracle_moves_ = 0;
         visited_.clear();
         short_mate_cache_.clear();
+        three_ply_cache_.clear();
         if (!root.proof_disproof.is_checkmate_success())
             return {};
         records_ = &records;
@@ -53,6 +55,7 @@ class ProofTreeTraversal {
     // このrunでたどった局面と短手数確認のノード数。
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
+    std::uint64_t three_ply_cache_hits() const { return three_ply_cache_hits_; }
     std::uint64_t oracle_attempts() const { return oracle_attempts_; }
     std::uint64_t oracle_moves() const { return oracle_moves_; }
 
@@ -340,6 +343,30 @@ class ProofTreeTraversal {
     // 全合法王手と全合法応手を確認する。打歩詰めは合法王手に含まない。
     // 見つからない場合は3手以内の候補についてだけの結果であり、一般の不詰を意味しない。
     ProofLine mate_in_three(Position& pos, int ply, const std::vector<Move>& checks) {
+        bool use_cache = config_.cache_short_mate && max_plies_ - ply >= 3;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        use_cache = use_cache && pos.remaining_state_capacity() >= 3;
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        const auto key = pos.key();
+        if (use_cache)
+        {
+            const auto it = three_ply_cache_.find(key);
+            if (it != three_ply_cache_.end())
+            {
+                const auto status = take_short_node();
+                if (status != ProofLineStatus::Complete) return {status, {}};
+                ++three_ply_cache_hits_;
+                return it->second;
+            }
+        }
+        auto line = mate_in_three_uncached(pos, ply, checks);
+        if (use_cache && three_ply_cache_.size() < 4096
+            && (line.status == ProofLineStatus::Complete || line.status == ProofLineStatus::MissingProof))
+            three_ply_cache_.emplace(key, line);
+        return line;
+    }
+
+    ProofLine mate_in_three_uncached(Position& pos, int ply, const std::vector<Move>& checks) {
         bool insufficient_depth = false;
         for (Move check : checks)
         {
@@ -498,6 +525,8 @@ class ProofTreeTraversal {
     std::uint64_t limit_ = 0, nodes_ = 0;
     std::vector<Visit> visited_;
     std::unordered_map<HASH_KEY, Move> short_mate_cache_;
+    std::unordered_map<HASH_KEY, ProofLine> three_ply_cache_;
+    std::uint64_t three_ply_cache_hits_ = 0;
     std::uint64_t short_mate_cache_hits_ = 0;
     std::uint64_t oracle_attempts_ = 0, oracle_moves_ = 0;
 };

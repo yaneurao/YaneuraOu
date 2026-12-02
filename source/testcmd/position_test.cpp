@@ -3286,12 +3286,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const ProofTreeConfig cached{true, true, false, true, true};
             const auto cachedLine = traversal.run(*sevenPos, records, root, 7, 1000000, nullptr, cached);
             const auto cacheHits = traversal.short_mate_cache_hits();
+            const auto threeCacheHits = traversal.three_ply_cache_hits();
             const auto limited = traversal.run(*sevenPos, records, root, 7, required ? required - 1 : 0, nullptr, precise);
             std::atomic<bool> stop{true};
             const auto stopped = traversal.run(*sevenPos, records, root, 7, 1000000, &stop, precise);
             tester.test("GPS seven-ply proof checks all defenses and respects limits",
                         positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 7
                         && cachedLine.status == ProofLineStatus::Complete && cachedLine.moves == line.moves && cacheHits > 0
+                        && threeCacheHits > 0
                         && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
                         && sevenPos->key() == key && sevenPos->sfen() == before);
         }
