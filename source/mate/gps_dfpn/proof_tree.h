@@ -51,8 +51,6 @@ class ProofTreeTraversal {
     std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
 
    private:
-    struct Visit { HASH_KEY board; Hand black, white; Move best_move; };
-
     ProofLine walk(Position& pos, const Record& record, int ply) {
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
@@ -75,15 +73,11 @@ class ProofTreeTraversal {
         if (pos.remaining_state_capacity() == 0)
             return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-        const auto board = pos.board_key();
-        const Hand black = pos.hand_of(BLACK);
-        const Hand white = pos.hand_of(WHITE);
         // 根の記録と表から取得した記録は異なり得る。
-        if (std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
-                return v.board == board && v.black == black && v.white == white && v.best_move == record.best_move;
-            }))
+        const auto visit = proof_line_visit(pos, record);
+        if (std::find(visited_.begin(), visited_.end(), visit) != visited_.end())
             return {ProofLineStatus::Cycle, {}};
-        visited_.push_back({board, black, white, record.best_move});
+        visited_.push_back(visit);
 
         ProofLine result;
         if (attacking)
@@ -300,7 +294,7 @@ class ProofTreeTraversal {
     Color attack_ = BLACK;
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;
-    std::vector<Visit> visited_;
+    std::vector<ProofLineVisit> visited_;
     std::unordered_map<HASH_KEY, Move> short_mate_cache_;
     std::uint64_t short_mate_cache_hits_ = 0;
 };

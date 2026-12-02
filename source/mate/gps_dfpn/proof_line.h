@@ -27,6 +27,21 @@ struct ProofLine {
     std::vector<Move> moves;
 };
 
+// 手順復元で同じ選択を繰り返すか調べるための状態。
+struct ProofLineVisit {
+    HASH_KEY board;
+    Hand black, white;
+    Move best_move;
+
+    bool operator==(const ProofLineVisit& other) const {
+        return board == other.board && black == other.black && white == other.white && best_move == other.best_move;
+    }
+};
+
+inline ProofLineVisit proof_line_visit(const Position& pos, const Record& record) {
+    return {pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), record.best_move};
+}
+
 // 表の証明がない攻方局面を、既存の1手詰め検出と全合法応手で確かめる。
 inline Move proof_line_mate_in_one(Position& pos) {
 #if defined(USE_MATE_1PLY)
@@ -68,8 +83,7 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
     }
     const Color attack = pos.side_to_move();
     Record current = root;
-    struct Visit { HASH_KEY board; Hand black, white; Move best_move; };
-    std::vector<Visit> visited;
+    std::vector<ProofLineVisit> visited;
     line.status = ProofLineStatus::MissingProof;
     while (true)
     {
@@ -102,11 +116,8 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 受方の応手選択は表、攻方の指し手はcurrentにも依存する。
         // 根に渡された記録が表と異なることもあるため、指し手も含めて比較する。
-        const Visit visit{pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), current.best_move};
-        if (std::any_of(visited.begin(), visited.end(), [&](const Visit& v) {
-                return v.board == visit.board && v.black == visit.black && v.white == visit.white
-                    && v.best_move == visit.best_move;
-            }))
+        const auto visit = proof_line_visit(pos, current);
+        if (std::find(visited.begin(), visited.end(), visit) != visited.end())
         {
             line.status = ProofLineStatus::Cycle;
             break;

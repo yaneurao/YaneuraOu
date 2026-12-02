@@ -3461,9 +3461,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto simple = reconstruct_proof_line(*rootPos, table, root, 20);
             ProofTreeTraversal tree;
             const auto full = tree.run(*rootPos, table, root, 20, 1000);
+            ExperimentalResult result;
+            result.status = ExperimentalStatus::Complete;
+            result.record = root;
+            result.line = full;
+            const auto engineResult = make_engine_result(*rootPos, result);
             tester.test("GPS proof reconstruction distinguishes a changed root move",
                         stored && simple.status == ProofLineStatus::Complete && simple.moves.size() == 5
                         && full.status == ProofLineStatus::Complete && full.moves == simple.moves
+                        && engineResult.status == EngineResultStatus::Mate && engineResult.line == full.moves
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+            const bool cycleStored = table.store(rootPos->board_key(), root);
+            const auto simpleCycle = reconstruct_proof_line(*rootPos, table, root, 20);
+            const auto fullCycle = tree.run(*rootPos, table, root, 20, 1000);
+            result.line = fullCycle;
+            const auto unknownResult = make_engine_result(*rootPos, result);
+            tester.test("GPS proof reconstruction rejects an unchanged repeated record",
+                        cycleStored && simpleCycle.status == ProofLineStatus::Cycle
+                        && fullCycle.status == ProofLineStatus::Cycle
+                        && unknownResult.status == EngineResultStatus::Unknown
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
         }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
