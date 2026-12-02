@@ -3316,6 +3316,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
             const char* history[] = {"6f7g", "5f7h", "7g6f", "7h5f", "6f7g", "5f7h",
                                      "7g6f", "7h5f", "6f7g", "5f7h", "7g6f"};
+            std::vector<ExactHistoryPosition> trace;
+            trace.emplace_back(*historyPos);
             bool legal = true;
             for (const char* text : history)
             {
@@ -3326,6 +3328,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     break;
                 }
                 historyPos->do_move(move);
+                trace.emplace_back(*historyPos);
             }
             const auto before = historyPos->sfen();
             const auto key = historyPos->key();
@@ -3336,10 +3339,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             historyPos->undo_move(repeatedMove);
             HistoryBoundedProof proof;
             const auto withHistory = proof.run(*historyPos, 5, 1000000, 16);
+            const auto withExactHistory = proof.run(*historyPos, 5, 1000000, 16, nullptr, &trace);
             const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
             tester.test("GPS bounded proof leaves repeated checking history unresolved",
                         set && legal && fresh && repeated && historyPos->rep_window() == 11
                         && withHistory.status == ProofLineStatus::Cycle && withHistory.moves.empty()
+                        && withExactHistory.status == ProofLineStatus::Cycle && withExactHistory.moves.empty()
                         && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves.size() == 5
                         && historyPos->key() == key && historyPos->sfen() == before);
         }
@@ -3349,6 +3354,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool set = !historyPos->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88").has_value();
             const auto originalKey = historyPos->key();
             const char* cycle[] = {"3c2b", "5i6i", "2b3c", "6i5i"};
+            std::vector<ExactHistoryPosition> trace;
+            trace.emplace_back(*historyPos);
             bool legal = true;
             for (const char* text : cycle)
             {
@@ -3359,6 +3366,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     break;
                 }
                 historyPos->do_move(move);
+                trace.emplace_back(*historyPos);
             }
             const auto before = historyPos->sfen();
             const bool fresh = !freshPos->set(before).has_value();
@@ -3366,6 +3374,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto withHistory = proof.run(*historyPos, 5, 1000000, 4);
             const auto required = proof.nodes_searched();
             const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
+            const auto withExactHistory = proof.run(*historyPos, 5, 1000000, 4, nullptr, &trace);
+            auto badTrace = trace;
+            badTrace.back().turn = ~badTrace.back().turn;
+            const auto invalidTrace = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badTrace);
+            auto badPastKey = trace;
+            badPastKey.front().key = trace[1].key;
+            const auto invalidPastKey = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badPastKey);
+            auto colliding = trace.front();
+            colliding.turn = ~colliding.turn; // キーは同じでも手番が違う。
+            auto collidingBoard = trace.front();
+            collidingBoard.board[0] = collidingBoard.board[0] == NO_PIECE ? B_PAWN : NO_PIECE;
+            auto collidingHand = trace.front();
+            collidingHand.black = HAND_ZERO;
             const auto noHistoryRoom = proof.run(*historyPos, 5, 1000000, 3);
             const auto limited = proof.run(*historyPos, 5, required ? required - 1 : 0, 4);
             std::atomic<bool> stop{true};
@@ -3374,6 +3395,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         set && legal && fresh && historyPos->key() == originalKey && historyPos->sfen() == before
                         && withHistory.status == ProofLineStatus::Complete && withHistory.moves.size() == 5
                         && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves == withHistory.moves
+                        && withExactHistory.status == ProofLineStatus::Complete && withExactHistory.moves == withHistory.moves
+                        && invalidTrace.status == ProofLineStatus::HistoryUnsupported
+                        && invalidPastKey.status == ProofLineStatus::HistoryUnsupported
+                        && !(colliding == trace.front()) && !(collidingBoard == trace.front())
+                        && !(collidingHand == trace.front())
                         && noHistoryRoom.status == ProofLineStatus::HistoryUnsupported
                         && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped);
         }

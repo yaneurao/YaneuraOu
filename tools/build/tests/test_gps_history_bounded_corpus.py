@@ -12,17 +12,20 @@ REFERENCE = os.environ.get("GPS_GRAPH_REFERENCE")
 
 @unittest.skipUnless(REFERENCE, "GPS_GRAPH_REFERENCE is not set")
 class HistoryBoundedCorpusTest(unittest.TestCase):
-    def run_corpus(self, text):
-        return subprocess.run([REFERENCE, "historybounded5", "1000000"], input=text + "\n",
+    def run_corpus(self, text, mode="historybounded5"):
+        return subprocess.run([REFERENCE, mode, "1000000"], input=text + "\n",
                               text=True, capture_output=True, timeout=20)
 
     def test_reversible_history_and_fresh_root(self):
         sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
         fresh = self.run_corpus(sfen)
         with_history = self.run_corpus(sfen + "\t3c2b 5i6i 2b3c 6i5i")
+        exact = self.run_corpus(sfen + "\t3c2b 5i6i 2b3c 6i5i", "historybounded5exact")
         self.assertEqual(fresh.returncode, 0, fresh.stderr)
         self.assertEqual(with_history.returncode, 0, with_history.stderr)
+        self.assertEqual(exact.returncode, 0, exact.stderr)
         self.assertEqual(fresh.stdout, with_history.stdout)
+        self.assertEqual(with_history.stdout, exact.stdout)
         self.assertIn("history=0 status=complete", fresh.stderr)
         self.assertIn("history=4 status=complete", with_history.stderr)
 
@@ -30,9 +33,13 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         sfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115"
         history = "6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f"
         result = self.run_corpus(sfen + "\t" + history)
+        exact = self.run_corpus(sfen + "\t" + history, "historybounded5exact")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("history=11 status=cycle", result.stderr)
         self.assertEqual(result.stdout.split("\t")[-1].strip(), "none")
+        self.assertEqual(exact.returncode, 0, exact.stderr)
+        self.assertEqual(exact.stdout, result.stdout)
+        self.assertIn("history=11 status=cycle", exact.stderr)
 
     def test_immediate_mate_despite_repeated_check(self):
         sfen = "l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180"

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "check_moves.h"
+#include "exact_repetition_history.h"
 #include "proof_line.h"
 #include "repetition_history.h"
 
@@ -18,16 +19,20 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class HistoryBoundedProof {
    public:
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,
-                  std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+                  std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+                  const std::vector<ExactHistoryPosition>* replayed_history = nullptr) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
+        exact_history_ = replayed_history != nullptr;
         attack_ = pos.side_to_move();
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
         if (max_plies < 0) return {ProofLineStatus::PlyLimit, {}};
         if (pos.square<KING>(~attack_) == SQ_NB) return {ProofLineStatus::InvalidMove, {}};
-        const auto initial = history_.start(pos, history_limit, static_cast<std::size_t>(max_plies));
+        const auto initial = exact_history_
+                           ? exactHistory_.start(pos, *replayed_history, history_limit, static_cast<std::size_t>(max_plies))
+                           : history_.start(pos, history_limit, static_cast<std::size_t>(max_plies));
         if (initial == HistoryStatus::Fourfold) return {ProofLineStatus::Cycle, {}};
         if (initial != HistoryStatus::Ready) return {ProofLineStatus::HistoryUnsupported, {}};
         return search(pos, max_plies);
@@ -59,7 +64,7 @@ class HistoryBoundedProof {
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
             pos.do_move(move);
-            const auto historyStatus = history_.enter(pos);
+            const auto historyStatus = exact_history_ ? exactHistory_.enter(pos) : history_.enter(pos);
             if (historyStatus != HistoryStatus::Ready)
             {
                 pos.undo_move(move);
@@ -71,7 +76,7 @@ class HistoryBoundedProof {
                 return {ProofLineStatus::HistoryUnsupported, {}};
             }
             auto child = search(pos, remaining - 1);
-            const bool left = history_.leave();
+            const bool left = exact_history_ ? exactHistory_.leave() : history_.leave();
             assert(left);
             (void) left;
             pos.undo_move(move);
@@ -99,6 +104,8 @@ class HistoryBoundedProof {
     }
 
     RepetitionHistory history_;
+    ExactRepetitionHistory exactHistory_;
+    bool exact_history_ = false;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0;
