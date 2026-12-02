@@ -2530,6 +2530,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dagRepeated.status == dagSearch.status && dagRepeated.nodes == dagSearch.nodes
                     && dagRepeated.dag_trace_found == dagSearch.dag_trace_found
                     && pos.key() == dagSearchKey && pos.sfen() == dagSearchSfen);
+        pos_init("9/9/1k1b1g3/gl7/2b6/n1K6/2G6/1S7/r8 w p 1");
+        const auto finalDagSfen = pos.sfen();
+        const auto finalDagKey = pos.key();
+        const auto finalDagSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, dagConfig);
+        tester.test("GPS partial defense traces a selected child before returning",
+                    finalDagSearch.status == ExperimentalStatus::Complete
+                    && finalDagSearch.record.proof_disproof.is_checkmate_success()
+                    && finalDagSearch.dag_final_attempts > 0 && finalDagSearch.dag_final_found > 0
+                    && make_engine_result(pos, finalDagSearch).status == EngineResultStatus::Mate
+                    && pos.key() == finalDagKey && pos.sfen() == finalDagSfen);
         pos_init("9/9/9/6K2/5R3/7k1/4S4/5g3/4S3N b P 1");
         const auto partialNoMateSfen = pos.sfen();
         const auto partialNoMateKey = pos.key();

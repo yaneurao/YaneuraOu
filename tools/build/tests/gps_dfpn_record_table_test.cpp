@@ -115,6 +115,29 @@ int main() {
     assert(cleared.solved == 1 && cleared.dag_moves == 0);
     maskTable.clear();
     assert(maskTable.size() == 0);
+    for (bool useArena : {false, true})
+    {
+        BoundedArena predecessorArena(4096);
+        RecordTable predecessorTable(BLACK, useArena ? &predecessorArena : nullptr);
+        Record current(one, one);
+        current.proof_disproof = ProofDisproof(2, 3);
+        current.node_count = 77;
+        current.solved.set(65);
+        current.dag_moves.set(66);
+        assert(predecessorTable.store(board1, current));
+        const Move last = make_move(SQ_55, SQ_54, B_ROOK);
+        assert(predecessorTable.update_predecessor(board1, one, last, W_PAWN, true));
+        const auto updated = predecessorTable.probe(board1, one, one);
+        assert(updated.proof_disproof == ProofDisproof(2, 3) && updated.node_count == 77
+               && updated.solved.test(65) && updated.dag_moves.test(66) && updated.dag_terminal
+               && updated.last_move == last && updated.last_captured == W_PAWN);
+        assert(!predecessorTable.update_predecessor(board2, one, last, NO_PIECE, false));
+        current.proof_disproof = ProofDisproof::checkmate();
+        current.set_proof_pieces(HAND_ZERO);
+        assert(predecessorTable.store(board1, current));
+        assert(!predecessorTable.update_predecessor(board1, one, last, W_PAWN, true));
+        assert(predecessorTable.probe(board1, one, one).proof_disproof == ProofDisproof::checkmate());
+    }
 #if HASH_KEY_BITS > 64
     assert(bounded.store(high1, proof));
     assert(bounded.probe(high1, one, one).proof_disproof.is_final());

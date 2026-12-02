@@ -194,6 +194,20 @@ class RecordList {
         return false;
     }
 
+    // すでに存在する未確定記録だけを更新する。別経路で進んだ探索結果は上書きしない。
+    bool update_predecessor(Hand black, Move move, Piece captured, bool dag_terminal) {
+        for (Node* entry = records_; entry; entry = entry->next)
+            if (entry->record.stands[BLACK] == black)
+            {
+                if (entry->record.proof_disproof.is_final())
+                    return false;
+                entry->record.set_last_move(move, captured);
+                entry->record.dag_terminal |= dag_terminal;
+                return true;
+            }
+        return false;
+    }
+
     // OSLのestimateNodeCount: 指定手駒の件数、または同一盤面内の最大値。
     std::size_t estimate_node_count(Hand black, bool dominance_max) const {
         std::size_t exact = 0, maximum = 0;

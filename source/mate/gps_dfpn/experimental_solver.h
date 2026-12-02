@@ -124,6 +124,8 @@ struct ExperimentalResult {
     std::uint64_t defense_loop_saves = 0;
     std::uint64_t dag_trace_attempts = 0;
     std::uint64_t dag_trace_found = 0;
+    std::uint64_t dag_final_attempts = 0;
+    std::uint64_t dag_final_found = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -176,6 +178,7 @@ class ExperimentalSolver {
         defense_loop_saves_ = 0;
         dag_frames_.clear();
         dag_trace_attempts_ = dag_trace_found_ = 0;
+        dag_final_attempts_ = dag_final_found_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -260,6 +263,8 @@ class ExperimentalSolver {
         output.defense_loop_saves = defense_loop_saves_;
         output.dag_trace_attempts = dag_trace_attempts_;
         output.dag_trace_found = dag_trace_found_;
+        output.dag_final_attempts = dag_final_attempts_;
+        output.dag_final_found = dag_final_found_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -351,6 +356,38 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Unsupported;
         }
         return ExperimentalStatus::Complete;
+    }
+
+    // 閾値またはノード上限で戻る前に、選択中の子の以前の経路を調べる。
+    template<typename Node>
+    ExperimentalStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, RecordTable& records) {
+        if (!short_search_.osl_dag_tracing)
+            return ExperimentalStatus::Complete;
+        constexpr std::uint32_t FinalDagThreshold = 64;
+        auto& child = node.children[index];
+        const auto value = child.state.record.proof_disproof;
+        if (child.skipped || node.record.solved.test(index) || value.is_final()
+            || !child.state.record.last_move.is_ok() || child.state.record.last_move == child.move
+            || std::max(value.proof(), value.disproof()) < FinalDagThreshold)
+            return ExperimentalStatus::Complete;
+        if (stopped())
+            return ExperimentalStatus::Stopped;
+        pos.do_move(child.move);
+        ++dag_final_attempts_;
+        const auto result = trace_dag_source(pos.board_key(), child.state.record.stands, pos.side_to_move(),
+                                             child.state.record, records, dag_frames_, 0,
+                                             std::min<std::size_t>(1600, depth_limit_));
+        if (result == DagTraceStatus::Found)
+            ++dag_final_found_;
+        if (result != DagTraceStatus::InvalidFrame)
+        {
+            child.state.record.set_last_move(child.move, pos.captured_piece());
+            records.update_predecessor(pos.board_key(), pos.hand_of(BLACK), child.move,
+                                       pos.captured_piece(), child.state.record.dag_terminal);
+        }
+        pos.undo_move(child.move);
+        return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
+                                                       : ExperimentalStatus::Complete;
     }
 
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
@@ -764,6 +801,12 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
+                else if (!value->is_final() && it.selected)
+                {
+                    const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
+                    if (finalDag != ExperimentalStatus::Complete)
+                        return {finalDag, node.record};
+                }
                 if (!save_attack_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
@@ -1051,6 +1094,12 @@ class ExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
+                else if (!value->is_final() && it.selected)
+                {
+                    const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
+                    if (finalDag != ExperimentalStatus::Complete)
+                        return {finalDag, node.record};
+                }
                 if (!save_defense_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
@@ -1124,6 +1173,7 @@ class ExperimentalSolver {
     std::vector<OslHistoryMove> move_history_;
     std::vector<DagTraceFrame> dag_frames_;
     std::uint64_t dag_trace_attempts_ = 0, dag_trace_found_ = 0;
+    std::uint64_t dag_final_attempts_ = 0, dag_final_found_ = 0;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;

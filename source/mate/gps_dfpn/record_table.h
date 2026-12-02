@@ -51,6 +51,18 @@ class RecordTable {
         return list && list->contains(black);
     }
 
+    // 不在や確定済みの記録はそのままにする。新しい記録は作らない。
+    bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
+        auto* list = record_arena_ ? bounded_.find(board) : nullptr;
+        if (!record_arena_)
+        {
+            const auto it = table_.find(board);
+            if (it != table_.end())
+                list = &it->second;
+        }
+        return list && list->update_predecessor(black, move, captured, dag_terminal);
+    }
+
     Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move) const {
         const auto* list = find(board);
         return list ? list->find_proof_oracle(attack_, black, white, last_move) : Record(black, white);
