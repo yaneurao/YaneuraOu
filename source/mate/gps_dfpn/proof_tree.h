@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 struct ProofTreeConfig {
     bool prefer_short_mate = false;
+    bool cache_short_mate = false; // 試験用。1手詰めの確定結果だけを再利用する。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -29,6 +31,7 @@ class ProofTreeTraversal {
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         nodes_ = 0;
         visited_.clear();
+        short_mate_cache_.clear();
         if (!root.proof_disproof.is_checkmate_success())
             return {};
         records_ = &records;
@@ -211,11 +214,28 @@ class ProofTreeTraversal {
         const auto initial_status = take_short_node();
         if (initial_status != ProofLineStatus::Complete)
             return {initial_status, Move::none()};
+        // 一覧が必要なときは候補を生成する。途中停止・上限の結果は保存しない。
+        const bool use_cache = config_.cache_short_mate && !checks_out;
+        const auto key = pos.key();
+        if (use_cache)
+        {
+            const auto it = short_mate_cache_.find(key);
+            if (it != short_mate_cache_.end())
+                return {ProofLineStatus::Complete, it->second};
+        }
+        const auto remember = [&](Move move) {
+            constexpr std::size_t MaxCachedPositions = 4096;
+            if (use_cache && short_mate_cache_.size() < MaxCachedPositions)
+                short_mate_cache_.emplace(key, move);
+        };
         const Move quick = proof_line_mate_in_one(pos);
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, Move::none()};
         if (quick.is_ok())
+        {
+            remember(quick);
             return {ProofLineStatus::Complete, quick};
+        }
         auto checks = generate_check_moves(pos).moves;
         for (Move check : checks)
         {
@@ -225,11 +245,19 @@ class ProofTreeTraversal {
             pos.do_move(check);
             const bool mate = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
             pos.undo_move(check);
+            if (stop_ && stop_->load(std::memory_order_relaxed))
+                return {ProofLineStatus::Stopped, Move::none()};
             if (mate)
+            {
+                remember(check);
                 return {ProofLineStatus::Complete, check};
+            }
         }
+        if (stop_ && stop_->load(std::memory_order_relaxed))
+            return {ProofLineStatus::Stopped, Move::none()};
         if (checks_out)
             *checks_out = std::move(checks);
+        remember(Move::none());
         return {ProofLineStatus::Complete, Move::none()};
     }
 
@@ -266,6 +294,7 @@ class ProofTreeTraversal {
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;
     std::vector<Visit> visited_;
+    std::unordered_map<HASH_KEY, Move> short_mate_cache_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

@@ -85,6 +85,7 @@ struct ShortSearchConfig {
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
+    bool cache_proof_short_mate = false; // 試験用。手順復元中の1手詰めを再利用する。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -300,7 +301,7 @@ class ExperimentalSolver {
             {
                 ProofTreeTraversal traversal;
                 output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
-                                            {short_search_.shorten_proof_tree});
+                                            {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate});
                 output.proof_tree_nodes = traversal.nodes_searched();
             }
             else

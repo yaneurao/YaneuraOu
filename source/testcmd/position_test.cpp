@@ -2648,6 +2648,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dagOracle.search.dag_final_found + dagOracle.search.dag_self_found > 0
                     && dagOracle.search.grandparent_oracle_proven > 0
                     && pos.key() == dagOracleKey && pos.sfen() == dagOracleSfen);
+        {
+            pos_init("GR7/r8/k8/N8/3l5/9/9/9/5K3 b P 1");
+            const auto cacheSfen = pos.sfen();
+            const auto cacheKey = pos.key();
+            auto cacheConfig = dagOracleConfig;
+            cacheConfig.proof_tree_node_limit = 100000;
+            cacheConfig.short_search.shorten_proof_tree = true;
+            const auto withoutCache = run_engine_search(pos, experimental, cacheConfig);
+            cacheConfig.short_search.cache_proof_short_mate = true;
+            const auto withCache = run_engine_search(pos, experimental, cacheConfig);
+            std::atomic<bool> cacheStop{true};
+            const auto stoppedCache = run_engine_search(pos, experimental, cacheConfig, &cacheStop);
+            const auto repeatedCache = run_engine_search(pos, experimental, cacheConfig);
+            tester.test("GPS proof tree reuses completed one-ply checks",
+                        withoutCache.result.status == EngineResultStatus::Mate
+                        && withCache.result.status == withoutCache.result.status
+                        && withCache.result.line == withoutCache.result.line
+                        && withCache.search.nodes == withoutCache.search.nodes
+                        && withCache.search.proof_tree_nodes < withoutCache.search.proof_tree_nodes
+                        && stoppedCache.result.status == EngineResultStatus::Stopped
+                        && repeatedCache.result.line == withCache.result.line
+                        && repeatedCache.search.proof_tree_nodes == withCache.search.proof_tree_nodes
+                        && pos.key() == cacheKey && pos.sfen() == cacheSfen);
+        }
         // 合流と証明再利用が成功した後、両表を回収して容量上限で戻る局面。
         pos_init("Skg1n4/3L5/9/2BR5/9/9/9/8K/9 b P 1");
         const auto dagOracleGcSfen = pos.sfen();
