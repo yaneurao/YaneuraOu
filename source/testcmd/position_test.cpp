@@ -3749,10 +3749,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     position->undo_move(move);
                 }
                 HistoryBoundedProof reference;
+                const auto zero = reference.run(*position, 0, 100000, 0);
+                const auto zeroNodes = reference.nodes_searched();
                 const auto line = reference.run(*position, 1, 100000, 0);
+                const auto requiredNodes = reference.nodes_searched();
+                const auto limited = reference.run(*position, 1, requiredNodes - 1, 0);
                 const auto aggregate = aggregate_history_proof_numbers(true, children);
                 const auto selection = select_history_child(true, children, selectionThreshold);
                 onePlyMatches &= !children.empty() && position->sfen() == original
+                              && zero.status == ProofLineStatus::MissingProof && zero.moves.empty() && zeroNodes == 1
+                              && requiredNodes > 1 && limited.status == ProofLineStatus::NodeLimit && limited.moves.empty()
                               && selection.status == HistorySelectionStatus::Resolved
                               && selection.parent.outcome == aggregate.outcome
                               && ((line.status == ProofLineStatus::Complete && aggregate.outcome == HOutcome::Mate)

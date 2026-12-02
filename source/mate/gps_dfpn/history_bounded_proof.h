@@ -95,6 +95,10 @@ class HistoryBoundedProof {
         if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking && !pos.checkers()) return {ProofLineStatus::InvalidMove, {}};
+        // 残り0手では指し手列は使わない。玉方だけ合法応手の有無を調べる。
+        // is_mated()は不成を省くが、合法応手が存在するかどうかは変わらない。
+        if (remaining == 0)
+            return {!attacking && pos.is_mated() ? ProofLineStatus::Complete : ProofLineStatus::MissingProof, {}};
         std::vector<Move> moves;
         if (attacking)
             moves = generate_check_moves(pos).moves;
@@ -118,7 +122,6 @@ class HistoryBoundedProof {
             }
         }
         if (!attacking && moves.empty()) return {ProofLineStatus::Complete, {}};
-        if (remaining == 0) return {ProofLineStatus::MissingProof, {}};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0) return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
