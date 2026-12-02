@@ -114,6 +114,17 @@ def main(engine_path, fixture_path):
             raise RuntimeError(f"stopped search claimed no mate: {stopped!r}")
         if len(search(position)[-1].split()) != 6:
             raise RuntimeError("search failed after stop")
+        # 実際に5手詰めと確認済みの履歴でも、GPS df-pn側は未対応を明示する。
+        for solver in ("GPSExperimental", "GPSStagedExperimental", "GPSStaged3Experimental",
+                       "GPSDagExperimental", "GPSOracleExperimental", "GPSDagOracleExperimental",
+                       "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental"):
+            send("setoption name SolverType value " + solver)
+            send("isready")
+            read_until("readyok")
+            unknown = search(position)
+            if (unknown[-1] != "checkmate none"
+                    or "info string GPS mate search with prior history is unsupported" not in unknown):
+                raise RuntimeError(f"{solver} accepted unsupported mate history: {unknown!r}")
         send("setoption name SolverType value GPSPreciseExperimental")
         send("isready")
         read_until("readyok")

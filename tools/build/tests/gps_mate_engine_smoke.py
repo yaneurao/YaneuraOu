@@ -259,6 +259,16 @@ def main(engine_path, solver="GPSExperimental"):
             send("setoption name SolverType value " + other_solver)
             send("isready")
             read_until("readyok")
+            send("position startpos moves 7g7f")
+            send("go mate 5000")
+            prior = read_until("checkmate ")
+            reason = ("GPS shortest mate search with prior history is unsupported"
+                      if other_solver == "GPSPreciseExperimental"
+                      else "GPS mate search with prior history is unsupported")
+            infos = [line.split() for line in prior if line.startswith("info time ") and "nodes" in line]
+            if (prior[-1] != "checkmate none" or "info string " + reason not in prior
+                    or not infos or int(infos[-1][infos[-1].index("nodes") + 1]) != 0):
+                raise RuntimeError(f"prior history accepted by {other_solver}: {prior!r}")
             result = search(mate)
             if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
                 raise RuntimeError(f"switching to {other_solver} failed: {result!r}")

@@ -50,11 +50,13 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         if (stop.load(std::memory_order_relaxed))
             return Move::none();
-        // 根以前の履歴を伴う千日手判定は試験的な最短手順探索では未対応。
+        // 根以前の履歴を伴う千日手判定はGPS df-pnの試験版では未対応。
         // 詰みだけでなく不詰も断定しない。
-        if (mode_ == ExperimentalEngineMode::Precise && root.rep_window() != 0)
+        if (root.rep_window() != 0)
         {
-            incomplete_reason_ = "GPS shortest mate search with prior history is unsupported";
+            incomplete_reason_ = mode_ == ExperimentalEngineMode::Precise
+                               ? "GPS shortest mate search with prior history is unsupported"
+                               : "GPS mate search with prior history is unsupported";
             return Move::none();
         }
         // 0は無制限に変換されるため、全領域に正のサイズが必要。
