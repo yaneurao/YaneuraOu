@@ -74,6 +74,7 @@ const char* cycle_root_status_name(CycleRootStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
+    const bool proofTreeOracleMode = requestedMode == "partialdagoracletreeprooforacle";
     const bool countGraphNodes = requestedMode == "partialdagoraclecheckednodes"
                               || requestedMode == "partialdagoraclecheckednodeswitness";
     const bool checkedFallback = requestedMode == "partialdagoraclechecked"
@@ -84,7 +85,8 @@ int main(int argc, char* argv[]) {
     const bool sharedFallbackProfile = requestedMode == "partialdagoracleprofile";
     const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness || sharedFallbackProfile || checkedFallback;
     const bool sharedWitness = requestedMode == "cyclegraphsharedwitness";
-    const std::string mode = sharedFallback ? "partialdagoraclecycle" : sharedWitness ? "cyclegraphshared" : requestedMode;
+    const std::string mode = sharedFallback ? "partialdagoraclecycle" : sharedWitness ? "cyclegraphshared"
+                           : proofTreeOracleMode ? "partialdagoracletree" : requestedMode;
     const bool cycleGraphMode = mode == "cyclegraph" || mode == "cyclegraphwitness" || mode == "cyclegraphbounded" || mode == "cyclegraphshared";
     if ((sharedFallback && argc != 6 && argc != 7) || (mode == "cyclegraphshared" && argc != 5 && argc != 6) || (mode == "cyclegraphbounded" && argc < 5) || argc > 7 || (argc == 7 && !sharedFallback) || (argc == 6 && mode != "partialdagoraclecycle" && mode != "cyclegraphbounded" && mode != "cyclegraphshared")
         || (argc == 5 && !cycleGraphMode && mode != "partialdagoraclecycle")
@@ -100,7 +102,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
+        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -222,6 +224,7 @@ int main(int argc, char* argv[]) {
             config.short_search = mode == "partialboth" ? staged_oracle_config() : staged_dag_oracle_config();
             config.short_search.shorten_proof_tree = mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache";
             config.short_search.cache_proof_short_mate = mode == "partialdagoracletreecache";
+            config.short_search.proof_tree_oracle_fallback = proofTreeOracleMode;
         }
         if (mode == "partialiterate") config.root_iteration.initial_nodes = 256;
         if (mode == "partialsmall" || mode == "partialdagsmall" || mode == "partialdagoraclesmall")
@@ -717,6 +720,9 @@ int main(int argc, char* argv[]) {
                     std::cerr << " cycle-expanded=" << outcome.cycle.expanded
                               << " cycle-early-checks=" << outcome.cycle.early_checks
                               << " cycle-early-proven=" << outcome.cycle.early_proven;
+                if (proofTreeOracleMode)
+                    std::cerr << " tree-oracle-attempts=" << outcome.search.proof_tree_oracle_attempts
+                              << " tree-oracle-moves=" << outcome.search.proof_tree_oracle_moves;
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagtree" || mode == "partial3tree")

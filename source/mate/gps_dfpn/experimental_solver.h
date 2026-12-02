@@ -86,6 +86,7 @@ struct ShortSearchConfig {
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
     bool cache_proof_short_mate = false; // 試験用。手順復元中の1手詰めを再利用する。
+    bool proof_tree_oracle_fallback = false; // 試験用。手順復元で同一盤面の証明候補を使う。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -132,6 +133,7 @@ struct ExperimentalResult {
     std::uint64_t root_iterations = 0;
     std::uint64_t proof_tree_nodes = 0; // 探索本体のnodesには含まない。
     std::uint64_t proof_tree_cache_hits = 0;
+    std::uint64_t proof_tree_oracle_attempts = 0, proof_tree_oracle_moves = 0;
     std::uint64_t short_search_nodes = 0;
     std::uint64_t defense_children_cached = 0;
     std::uint64_t defense_three_ply_calls = 0;
@@ -302,9 +304,12 @@ class ExperimentalSolver {
             {
                 ProofTreeTraversal traversal;
                 output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
-                                            {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate});
+                                            {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
+                                             short_search_.proof_tree_oracle_fallback});
                 output.proof_tree_nodes = traversal.nodes_searched();
                 output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
+                output.proof_tree_oracle_attempts = traversal.oracle_attempts();
+                output.proof_tree_oracle_moves = traversal.oracle_moves();
             }
             else
                 output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);

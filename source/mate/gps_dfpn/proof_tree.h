@@ -19,6 +19,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 struct ProofTreeConfig {
     bool prefer_short_mate = false;
     bool cache_short_mate = false; // 試験用。1手詰めの確定結果だけを再利用する。
+    bool proof_oracle_fallback = false; // 試験用。同じ盤面の証明候補を全応手で再確認する。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -31,6 +32,7 @@ class ProofTreeTraversal {
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         nodes_ = 0;
         short_mate_cache_hits_ = 0;
+        oracle_attempts_ = oracle_moves_ = 0;
         visited_.clear();
         short_mate_cache_.clear();
         if (!root.proof_disproof.is_checkmate_success())
@@ -43,15 +45,23 @@ class ProofTreeTraversal {
         limit_ = node_limit;
         if (max_plies < 0)
             return {ProofLineStatus::PlyLimit, {}};
-        return walk(pos, root, 0);
+        return walk(pos, root, 0, Move::none());
     }
 
     // このrunでたどった局面と短手数確認のノード数。
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
+    std::uint64_t oracle_attempts() const { return oracle_attempts_; }
+    std::uint64_t oracle_moves() const { return oracle_moves_; }
 
    private:
-    ProofLine walk(Position& pos, const Record& record, int ply) {
+    struct Visit {
+        ProofLineVisit state;
+        Move last_move;
+        bool operator==(const Visit& other) const { return state == other.state && last_move == other.last_move; }
+    };
+
+    ProofLine walk(Position& pos, const Record& record, int ply, Move last_move) {
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
         if (nodes_ >= limit_)
@@ -74,21 +84,22 @@ class ProofTreeTraversal {
             return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 根の記録と表から取得した記録は異なり得る。
-        const auto visit = proof_line_visit(pos, record);
+        // オラクル候補の選択は直前手にも依存する。
+        const Visit visit{proof_line_visit(pos, record), config_.proof_oracle_fallback ? last_move : Move::none()};
         if (std::find(visited_.begin(), visited_.end(), visit) != visited_.end())
             return {ProofLineStatus::Cycle, {}};
         visited_.push_back(visit);
 
         ProofLine result;
         if (attacking)
-            result = attack_line(pos, record, ply);
+            result = attack_line(pos, record, ply, last_move);
         else
             result = defense_line(pos, ply);
         visited_.pop_back();
         return result;
     }
 
-    ProofLine attack_line(Position& pos, const Record& record, int ply) {
+    ProofLine attack_line(Position& pos, const Record& record, int ply, Move last_move) {
         bool checked_one = false;
         std::optional<ProofLineStatus> checked_three;
         std::vector<Move> checks;
@@ -112,8 +123,24 @@ class ProofTreeTraversal {
             }
         }
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
-        if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING
-            || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
+        const auto valid_check = [&](Move candidate) {
+            return well_formed_oracle_move(candidate) && type_of(pos.piece_on(candidate.to_sq())) != KING
+                && pos.pseudo_legal(candidate, true) && pos.legal(candidate) && pos.gives_check(candidate);
+        };
+        bool valid = valid_check(move);
+        if (config_.proof_oracle_fallback && !valid)
+        {
+            ++oracle_attempts_;
+            const Record oracle = records_->find_proof_oracle(pos.board_key(), pos.hand_of(BLACK),
+                                                               pos.hand_of(WHITE), last_move);
+            if (oracle.proof_disproof.is_checkmate_success() && valid_check(oracle.best_move))
+            {
+                move = oracle.best_move;
+                valid = true;
+                ++oracle_moves_;
+            }
+        }
+        if (!valid)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed))
                 return {ProofLineStatus::Stopped, {}};
@@ -135,7 +162,7 @@ class ProofTreeTraversal {
         }
         pos.do_move(move);
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
-        auto line = walk(pos, child, ply + 1);
+        auto line = walk(pos, child, ply + 1, move);
         pos.undo_move(move);
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
@@ -277,7 +304,7 @@ class ProofTreeTraversal {
         {
             pos.do_move(move);
             const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
-            auto line = walk(pos, child, ply + 1);
+            auto line = walk(pos, child, ply + 1, move);
             pos.undo_move(move);
             if (line.status != ProofLineStatus::Complete)
                 return line;
@@ -294,9 +321,10 @@ class ProofTreeTraversal {
     Color attack_ = BLACK;
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;
-    std::vector<ProofLineVisit> visited_;
+    std::vector<Visit> visited_;
     std::unordered_map<HASH_KEY, Move> short_mate_cache_;
     std::uint64_t short_mate_cache_hits_ = 0;
+    std::uint64_t oracle_attempts_ = 0, oracle_moves_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

@@ -4632,6 +4632,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             pos.undo_move(check);
         }
+        Record missingRootMove = threeProof.record;
+        missingRootMove.best_move = Move::none();
+        ProofTreeTraversal oracleTreeTraversal;
+        const auto reconstructedOracle = oracleTreeTraversal.run(pos, oracleTree, missingRootMove, 3, 1000,
+                                                                 nullptr, {false, false, true});
+        const auto oracleTreeNodes = oracleTreeTraversal.nodes_searched();
+        const auto oracleTreeMoves = oracleTreeTraversal.oracle_moves();
+        const auto shallowOracle = oracleTreeTraversal.run(pos, oracleTree, missingRootMove, 1, 1000,
+                                                            nullptr, {false, false, true});
+        const auto limitedOracle = oracleTreeTraversal.run(pos, oracleTree, missingRootMove, 3, 1,
+                                                            nullptr, {false, false, true});
+        std::atomic<bool> stopOracleTree{true};
+        const auto stoppedOracle = oracleTreeTraversal.run(pos, oracleTree, missingRootMove, 3, 1000,
+                                                            &stopOracleTree, {false, false, true});
+        const auto noOracle = oracleTreeTraversal.run(pos, oracleTree, missingRootMove, 3, oracleTreeNodes,
+                                                      nullptr, {false, false, false});
+        tester.test("GPS proof tree rechecks same-board oracle when root move is missing",
+                    oracleChildrenStored && reconstructedOracle.status == ProofLineStatus::Complete
+                    && reconstructedOracle.moves.size() == 3 && reconstructedOracle.moves.front() == threeProof.record.best_move
+                    && oracleTreeMoves > 0 && shallowOracle.status == ProofLineStatus::PlyLimit
+                    && limitedOracle.status == ProofLineStatus::NodeLimit && stoppedOracle.status == ProofLineStatus::Stopped
+                    && noOracle.status == ProofLineStatus::NodeLimit
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         OracleProofVerifier threeOracleVerifier;
         const auto verifiedThreeOracle = threeOracleVerifier.verify(pos, oracleTree, 1000, 3);
         const auto missingThreeOracle = threeOracleVerifier.verify(pos, incompleteOracleTree, 1000, 3);
