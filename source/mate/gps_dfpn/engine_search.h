@@ -100,7 +100,8 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         {
             {
                 BoundedArena arena(config.cycle_fallback.shared_arena_bytes,
-                                   cycle_progress ? &cycle_progress->arena_used : nullptr);
+                                   cycle_progress ? &cycle_progress->arena_used : nullptr,
+                                   cycle_progress ? &cycle_progress->arena_peak : nullptr);
                 const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
                                                                 config.cycle_fallback.max_edges, stop, cycle_progress,
                                                                 config.cycle_fallback.early_check_initial, cycle_witness);

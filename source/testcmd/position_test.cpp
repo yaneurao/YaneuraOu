@@ -314,7 +314,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == 1
                                         && sharedGraphProgress.propagated.load(std::memory_order_relaxed) == 0
                                         && sharedGraphProgress.arena_capacity.load(std::memory_order_relaxed) == sharedGraphArena.capacity()
-                                        && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed);
+                                        && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed)
+                                        && !sharedGraphProgress.arena_peak_available.load(std::memory_order_relaxed);
         const auto noGraphMemory = analyze_bounded_cycle_graph(*graphPos, zeroGraphArena, 100, 100);
         const auto sharedStopped = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, &stopped, &sharedGraphProgress);
         tester.test("GPS shared-arena graph handles no mate, memory exhaustion and stop",
@@ -328,14 +329,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sharedGraphUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == original);
         {
             CycleGraphProgress observedProgress;
-            BoundedArena observedArena(1024 * 1024, &observedProgress.arena_used);
+            BoundedArena observedArena(1024 * 1024, &observedProgress.arena_used, &observedProgress.arena_peak);
             void* retained = observedArena.allocate(64);
             const auto retainedUsage = observedProgress.arena_used.load(std::memory_order_relaxed);
             const auto observed = analyze_bounded_cycle_graph(*graphPos, observedArena, 100, 100, nullptr, &observedProgress);
             const bool usagePreserved = retained && retainedUsage > 0
                 && observedProgress.arena_used.load(std::memory_order_relaxed) == retainedUsage
                 && observedProgress.arena_capacity.load(std::memory_order_relaxed) == observedArena.capacity()
-                && observedProgress.arena_usage_available.load(std::memory_order_relaxed);
+                && observedProgress.arena_usage_available.load(std::memory_order_relaxed)
+                && observedProgress.arena_peak_available.load(std::memory_order_relaxed)
+                && observedProgress.arena_peak.load(std::memory_order_relaxed) > retainedUsage
+                && observedProgress.arena_peak.load(std::memory_order_relaxed) <= observedArena.capacity();
             observedArena.release(retained);
             tester.test("GPS shared cycle progress reports arena use and retained allocations",
                         observed.status == CycleGraphStatus::NoMate && usagePreserved
@@ -514,7 +518,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                          && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == sharedFallback.cycle.states
                                          && sharedGraphProgress.arena_used.load(std::memory_order_relaxed) == 0
                                          && sharedGraphProgress.arena_capacity.load(std::memory_order_relaxed) == 0
-                                         && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed);
+                                         && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed)
+                                         && sharedGraphProgress.arena_peak_available.load(std::memory_order_relaxed)
+                                         && sharedGraphProgress.arena_peak.load(std::memory_order_relaxed) > 0
+                                         && sharedGraphProgress.arena_peak.load(std::memory_order_relaxed) <= 4 * mb;
         fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
         const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
                                                          nullptr, nullptr, nullptr, &fallbackWitness);
@@ -544,7 +551,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> liveSharedStop{false}, liveSharedDone{false};
         CycleGraphProgress liveSharedProgress;
-        BoundedArena liveSharedArena(16 * mb, &liveSharedProgress.arena_used);
+        BoundedArena liveSharedArena(16 * mb, &liveSharedProgress.arena_used, &liveSharedProgress.arena_peak);
         BoundedCycleAnalysisResult liveSharedResult;
         std::thread liveSharedWorker([&] {
             liveSharedResult = analyze_bounded_cycle_graph(*graphPos, liveSharedArena, 100000, 100000,
@@ -563,6 +570,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && liveSharedProgress.arena_used.load(std::memory_order_relaxed) == 0
                     && liveSharedProgress.arena_capacity.load(std::memory_order_relaxed) == liveSharedArena.capacity()
                     && liveSharedProgress.arena_usage_available.load(std::memory_order_relaxed)
+                    && liveSharedProgress.arena_peak_available.load(std::memory_order_relaxed)
+                    && liveSharedProgress.arena_peak.load(std::memory_order_relaxed) > 0
+                    && liveSharedProgress.arena_peak.load(std::memory_order_relaxed) <= liveSharedArena.capacity()
                     && graphPos->sfen() == cycleSfen);
         std::atomic<bool> liveGraphStop{false}, liveGraphDone{false};
         CycleGraphProgress liveGraphProgress;

@@ -24,8 +24,8 @@ enum class CycleGraphStatus { NoMate, Unknown, Invalid, Stopped };
 struct CycleGraphProgress {
     std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0}, witness{0};
     // 共有arenaの使用量と容量。外部arenaの場合は観測先を明示的に接続する。
-    std::atomic<std::size_t> arena_used{0}, arena_capacity{0};
-    std::atomic<bool> arena_usage_available{false};
+    std::atomic<std::size_t> arena_used{0}, arena_capacity{0}, arena_peak{0};
+    std::atomic<bool> arena_usage_available{false}, arena_peak_available{false};
     void reset() {
         expanded.store(0, std::memory_order_relaxed);
         indexed.store(0, std::memory_order_relaxed);
@@ -33,7 +33,9 @@ struct CycleGraphProgress {
         witness.store(0, std::memory_order_relaxed);
         arena_used.store(0, std::memory_order_relaxed);
         arena_capacity.store(0, std::memory_order_relaxed);
+        arena_peak.store(0, std::memory_order_relaxed);
         arena_usage_available.store(false, std::memory_order_relaxed);
+        arena_peak_available.store(false, std::memory_order_relaxed);
     }
 };
 

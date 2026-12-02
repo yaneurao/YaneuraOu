@@ -32,7 +32,10 @@ class BoundedArena {
     static_assert(sizeof(Block) % Alignment == 0);
 
    public:
-    explicit BoundedArena(std::size_t bytes, std::atomic<std::size_t>* usage = nullptr) : usage_(usage) {
+    // usageとpeakは別々のatomicを渡す。同一ならusageのみ更新する。
+    explicit BoundedArena(std::size_t bytes, std::atomic<std::size_t>* usage = nullptr,
+                          std::atomic<std::size_t>* peak = nullptr) : usage_(usage), peak_(peak == usage ? nullptr : peak) {
+        if (peak_) peak_->store(0, std::memory_order_relaxed);
         publish_usage();
         bytes -= bytes % Alignment;
         if (bytes < sizeof(Block) + Alignment)
@@ -117,12 +120,16 @@ class BoundedArena {
     std::size_t capacity() const { return capacity_; }
     // arenaの所有スレッドから呼ぶ。進捗の初期化後に現在値を再通知できる。
     void refresh_usage() const { publish_usage(); }
-    bool observes_usage(const std::atomic<std::size_t>* observer) const { return usage_ == observer; }
+    bool observes_usage(const std::atomic<std::size_t>* observer) const { return observer && usage_ == observer; }
+    bool observes_peak(const std::atomic<std::size_t>* observer) const { return observer && peak_ == observer; }
 
    private:
     void publish_usage() const {
         if (usage_)
             usage_->store(used_, std::memory_order_relaxed);
+        // arenaの所有スレッドだけが値を更新し、他のスレッドは読むだけ。
+        if (peak_ && peak_->load(std::memory_order_relaxed) < used_)
+            peak_->store(used_, std::memory_order_relaxed);
     }
     void add_free(Block* block) {
         assert(block->free);
@@ -147,6 +154,7 @@ class BoundedArena {
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
     std::atomic<std::size_t>* usage_ = nullptr;
+    std::atomic<std::size_t>* peak_ = nullptr;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

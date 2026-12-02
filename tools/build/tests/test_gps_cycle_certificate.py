@@ -267,6 +267,16 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(shared_rows[1:], before[1:])
         self.assertEqual([row[1] for row in shared_rows], [row[1] for row in before])
         self.assertIn("cycle-shared-limit=1", shared.stderr.splitlines()[0])
+        profiled = subprocess.run([reference, "partialdagoracleprofile", "5000", "5000", "5000", "4194304"],
+                                  input=data, text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(profiled.stdout, shared.stdout)
+        fields = [dict(item.split("=", 1) for item in line.split() if "=" in item)
+                  for line in profiled.stderr.splitlines()]
+        self.assertEqual(fields[0]["cycle-peak-available"], "1")
+        self.assertGreater(int(fields[0]["cycle-peak-bytes"]), 0)
+        self.assertLessEqual(int(fields[0]["cycle-peak-bytes"]), 4194304)
+        self.assertEqual(fields[1]["cycle-peak-available"], "0")
+        self.assertEqual(fields[1]["cycle-peak-bytes"], "0")
         if importlib.util.find_spec("cshogi"):
             proof = subprocess.run([reference, "partialdagoraclesharedwitness", "5000", "5000", "5000", "4194304"],
                                    input=data, text=True, capture_output=True, check=True, timeout=30)

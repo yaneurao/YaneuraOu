@@ -54,7 +54,8 @@ const char* status_name(ExperimentalStatus status) {
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool sharedFallbackWitness = requestedMode == "partialdagoraclesharedwitness";
-    const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness;
+    const bool sharedFallbackProfile = requestedMode == "partialdagoracleprofile";
+    const bool sharedFallback = requestedMode == "partialdagoracleshared" || sharedFallbackWitness || sharedFallbackProfile;
     const bool sharedWitness = requestedMode == "cyclegraphsharedwitness";
     const std::string mode = sharedFallback ? "partialdagoraclecycle" : sharedWitness ? "cyclegraphshared" : requestedMode;
     const bool cycleGraphMode = mode == "cyclegraph" || mode == "cyclegraphwitness" || mode == "cyclegraphbounded" || mode == "cyclegraphshared";
@@ -72,7 +73,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -589,8 +590,10 @@ int main(int argc, char* argv[]) {
         else
         {
             std::vector<std::string> fallbackWitness;
+            CycleGraphProgress cycleProfile;
             const auto outcome = run_engine_search(*pos, experiment, config, nullptr, nullptr, nullptr,
-                                                   nullptr, nullptr, sharedFallbackWitness ? &fallbackWitness : nullptr);
+                                                   nullptr, sharedFallbackProfile ? &cycleProfile : nullptr,
+                                                   sharedFallbackWitness ? &fallbackWitness : nullptr);
             if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3"
                 || mode == "defense3" || mode == "defense3cap" || mode == "defense3budget" || mode == "defense3small"
                 || mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagoraclecycle" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagoraclesmall" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
@@ -638,6 +641,9 @@ int main(int argc, char* argv[]) {
                               << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges;
                     if (sharedFallback) std::cerr << " cycle-shared-limit=" << outcome.cycle_shared_limit;
                     else std::cerr << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
+                    if (sharedFallbackProfile)
+                        std::cerr << " cycle-peak-bytes=" << cycleProfile.arena_peak.load(std::memory_order_relaxed)
+                                  << " cycle-peak-available=" << cycleProfile.arena_peak_available.load(std::memory_order_relaxed);
                 }
                 if ((mode == "partialdagoraclecycle" && argc == 6 && !sharedFallback)
                     || (sharedFallback && argc == 7))

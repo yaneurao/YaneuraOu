@@ -47,11 +47,11 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
     if (progress)
     {
         progress->arena_capacity.store(arena.capacity(), std::memory_order_relaxed);
-        if (arena.observes_usage(&progress->arena_used))
-        {
-            arena.refresh_usage();
-            progress->arena_usage_available.store(true, std::memory_order_relaxed);
-        }
+        const bool usage = arena.observes_usage(&progress->arena_used);
+        const bool peak = arena.observes_peak(&progress->arena_peak);
+        if (usage || peak) arena.refresh_usage();
+        progress->arena_usage_available.store(usage, std::memory_order_relaxed);
+        progress->arena_peak_available.store(peak, std::memory_order_relaxed);
     }
     auto pos = std::make_unique<Position>();
     BoundedCyclePositions positions(arena, max_states);
