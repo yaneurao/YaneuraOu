@@ -1,0 +1,92 @@
+// Experimental adapter; this bounded full-width search is not GPS df-pn.
+#ifndef GPS_DFPN_HISTORY_SOLVER_H_INCLUDED
+#define GPS_DFPN_HISTORY_SOLVER_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../mate.h"
+#include "pv_progress.h"
+#include "startpos_history_proof.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+#if defined(USE_MATE_DFPN)
+// 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
+// この試験版は5手以内の最短手順のみ返し、不詰は証明しない。
+// 置換表を使わないためallocやhashの設定は適用されない。
+class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
+   public:
+    void set_history(bool origin, std::string sfen, std::vector<Move> moves) {
+        origin_ = origin;
+        sfen_ = std::move(sfen);
+        moves_ = std::move(moves);
+    }
+    void alloc(std::size_t) override {}
+    void alloc_by_nodes_limit(std::size_t) override {}
+    void set_hash_table(MateHashTable*) override {}
+    void set_max_game_ply(int ply) override { max_game_ply_ = ply; }
+
+    Move mate_dfpn(const Position& root, u64 nodes_limit) override {
+        progress_.store(0, std::memory_order_relaxed);
+        out_of_memory_.store(false, std::memory_order_relaxed);
+        pv_.clear();
+        pv_progress_.clear();
+        reason_ = nullptr;
+        int depth = 5;
+        if (max_game_ply_ > 0)
+        {
+            const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
+            if (remaining <= 0) { reason_ = "history proof depth limit reached"; return Move::none(); }
+            depth = static_cast<int>(std::min<std::int64_t>(remaining, depth));
+        }
+        const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
+        auto result = run_startpos_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_);
+        if (result.history == ReplayHistoryStatus::AllocationFailure)
+            out_of_memory_.store(true, std::memory_order_relaxed);
+        if (result.history != ReplayHistoryStatus::Complete)
+        {
+            if (result.history != ReplayHistoryStatus::Stopped)
+                reason_ = "history proof could not validate startpos history";
+            return Move::none();
+        }
+        if (result.line.status != ProofLineStatus::Complete || result.line.moves.empty())
+        {
+            if (result.line.status != ProofLineStatus::Stopped)
+                reason_ = result.line.status == ProofLineStatus::NodeLimit ? "history proof node limit reached"
+                                                                          : "history proof not resolved within depth limit";
+            return Move::none();
+        }
+        pv_ = std::move(result.line.moves);
+        pv_progress_.publish(pv_);
+        return pv_.front();
+    }
+
+    std::vector<Move> get_pv() const override { return pv_; }
+    std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
+    u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
+    int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
+    bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
+    const char* incomplete_reason() const override { return reason_; }
+    int hashfull() const override { return 0; }
+
+   private:
+    bool origin_ = false;
+    std::string sfen_;
+    std::vector<Move> moves_, pv_;
+    int max_game_ply_ = 0;
+    const char* reason_ = nullptr;
+    std::atomic<u64> progress_{0};
+    std::atomic<bool> out_of_memory_{false};
+    PvProgress pv_progress_;
+};
+#endif // defined(USE_MATE_DFPN)
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+
+#endif // GPS_DFPN_HISTORY_SOLVER_H_INCLUDED

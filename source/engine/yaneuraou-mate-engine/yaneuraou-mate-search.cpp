@@ -13,6 +13,7 @@
 #include "../../mate/mate.h"
 #include "../../mate/gps_dfpn/replay_history.h"
 #include "../../mate/gps_dfpn/startpos_history_proof.h"
+#include "../../mate/gps_dfpn/history_solver.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 
@@ -196,6 +197,10 @@ class YaneuraOuMateEngine: public Engine {
 
     // 由来だけを示す。null moveや千日手など手順自体の検証は別途必要。
     bool has_startpos_origin() const { return startposOrigin; }
+
+    void configure_history_solver(Mate::GpsDfpn::HistoryProofSolver& solver) const {
+        solver.set_history(startposOrigin, game_root_sfen, moves_from_game_root);
+    }
 
     // 試験用。通常の探索ではまだ使用しない。
     Mate::GpsDfpn::ReplayHistoryStatus prepare_startpos_history(

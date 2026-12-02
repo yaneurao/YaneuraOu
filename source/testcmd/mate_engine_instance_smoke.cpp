@@ -213,6 +213,37 @@ int main(int argc, char** argv) {
             std::cerr << "startpos history proof missed five-ply mate or ignored limits\n";
             return 1;
         }
+        HistoryProofSolver adapter;
+        first.configure_history_solver(adapter);
+        if (prepare(128, 5) != ReplayHistoryStatus::Complete) return 1;
+        Mate::Dfpn::MateDfpnSolverInterface& interface = adapter;
+        interface.alloc(8);
+        const auto shortMove = interface.mate_dfpn(*root, 1);
+        if (shortMove != Move::none() || interface.get_nodes_searched() != 1
+            || !interface.get_pv().empty() || !interface.incomplete_reason()) {
+            std::cerr << "history solver node limit handling failed\n";
+            return 1;
+        }
+        const auto solved = interface.mate_dfpn(*root, 0);
+        if (solved != mate5.line.moves.front() || interface.get_pv() != mate5.line.moves
+            || interface.get_current_pv() != mate5.line.moves || interface.get_mate_ply() != 5
+            || interface.get_nodes_searched() == 0 || interface.incomplete_reason()) {
+            std::cerr << "history solver proof result failed\n";
+            return 1;
+        }
+        interface.dfpn_stop(true);
+        if (interface.mate_dfpn(*root, 0) != Move::none() || interface.get_nodes_searched() != 0
+            || !interface.get_pv().empty() || !interface.get_current_pv().empty()) {
+            std::cerr << "history solver stop handling failed\n";
+            return 1;
+        }
+        interface.dfpn_stop(false);
+        interface.set_max_game_ply(root->game_ply());
+        if (interface.mate_dfpn(*root, 0) != Move::none() || !interface.incomplete_reason()) return 1;
+        interface.set_max_game_ply(0);
+        adapter.set_history(false, StartSFEN, {});
+        if (interface.mate_dfpn(*root, 0) != Move::none() || !interface.incomplete_reason()
+            || interface.get_nodes_searched() != 0 || !interface.get_pv().empty()) return 1;
         std::cout << "GPS_HISTORY_FIVE_INPUT " << prefix80.substr(std::string("startpos moves ").size())
                   << " 7h7i\n";
         std::cout << "GPS_HISTORY_FIVE" << USIEngine::move(mate5.line.moves) << '\n';
