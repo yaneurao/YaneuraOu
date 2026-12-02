@@ -14,6 +14,7 @@
 
 #include "../mate.h"
 #include "engine_search.h"
+#include "history_proof.h"
 
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -26,7 +27,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
     bool supports_goal(Dfpn::MateGoal goal) const override {
-        return goal == Dfpn::MateGoal::AnyMate
+        return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::PreferShort
             || (goal == Dfpn::MateGoal::OptimalLine && mode_ == ExperimentalEngineMode::Precise);
     }
     explicit ExperimentalEngineSolver(ExperimentalEngineMode mode = ExperimentalEngineMode::Standard) : mode_(mode) {}
@@ -45,7 +46,10 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_hash_table(MateHashTable*) override {} // 共通ハッシュには未対応。
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     // 次の探索を別スレッドから監視する前に呼ぶ。探索中は呼ばない。
-    void reset_node_progress() { progress_.store(0, std::memory_order_relaxed); }
+    void reset_node_progress() {
+        progress_.store(0, std::memory_order_relaxed);
+        refinement_progress_.store(0, std::memory_order_relaxed);
+    }
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         return mate_dfpn_with_stop(root, nodes_limit, stop);
@@ -57,6 +61,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     Move mate_dfpn_with_stop(const Position& root, u64 nodes_limit, const std::atomic<bool>& external_stop) {
         cycle_progress_.reset();
         progress_.store(0, std::memory_order_relaxed);
+        refinement_progress_.store(0, std::memory_order_relaxed);
         memory_progress_.reset();
         pv_progress_.clear();
         out_of_memory_.store(false, std::memory_order_relaxed);
@@ -108,7 +113,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.short_search.shorten_proof_tree = true;
             config.short_search.proof_tree_five_ply_root = true;
         }
-        if (mode_ == ExperimentalEngineMode::Precise)
+        const bool preferShort = config_set_ && config_.goal == Dfpn::MateGoal::PreferShort;
+        if (mode_ == ExperimentalEngineMode::Precise && !preferShort)
         {
             config.proof_tree_node_limit = 3000000;
             config.short_search.three_ply_root = true;
@@ -155,6 +161,27 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         pv_ = std::move(result.result.line);
         pv_progress_.publish(pv_);
+        // 先に得た詰む手を保持したまま、残りの制限で最短手順を確認する。
+        // 元の手順は最長の応手を表すとは限らないため、手順の長さだけで優劣を決めない。
+        if (preferShort && !external_stop.load(std::memory_order_relaxed))
+        {
+            const auto used = get_nodes_searched();
+            if (!nodes_limit || used < nodes_limit)
+            {
+                constexpr int MaxRefinementPlies = 13;
+                const int depth = config.depth_limit ? std::min(config.depth_limit, MaxRefinementPlies)
+                                                     : MaxRefinementPlies;
+                const auto remaining = nodes_limit ? nodes_limit - used : std::numeric_limits<u64>::max();
+                auto refined = run_history_proof(false, root.sfen(), {}, root, depth, remaining, 128,
+                                                 &external_stop, &refinement_progress_, true, pv_.front());
+                if (refined.history == ReplayHistoryStatus::Complete
+                    && refined.line.status == ProofLineStatus::Complete && !refined.line.moves.empty())
+                {
+                    pv_ = std::move(refined.line.moves);
+                    pv_progress_.publish(pv_);
+                }
+            }
+        }
         return pv_.front();
     }
 
@@ -162,9 +189,11 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override {
         const u64 searched = progress_.load(std::memory_order_relaxed);
-        if (mode_ != ExperimentalEngineMode::DagOracleCycle) return searched;
-        const auto expanded = cycle_progress_.expanded.load(std::memory_order_relaxed);
-        return searched + std::min<u64>(expanded, std::numeric_limits<u64>::max() - searched);
+        const auto expanded = mode_ == ExperimentalEngineMode::DagOracleCycle
+                            ? cycle_progress_.expanded.load(std::memory_order_relaxed) : 0;
+        const auto total = searched + std::min<u64>(expanded, std::numeric_limits<u64>::max() - searched);
+        const auto refined = refinement_progress_.load(std::memory_order_relaxed);
+        return total + std::min<u64>(refined, std::numeric_limits<u64>::max() - total);
     }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
@@ -225,6 +254,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
 
     ExperimentalSolver solver_;
     std::atomic<std::uint64_t> progress_{0};
+    std::atomic<std::uint64_t> refinement_progress_{0};
     std::atomic<bool> out_of_memory_{false};
     TableMemoryProgress memory_progress_;
     CycleGraphProgress cycle_progress_;

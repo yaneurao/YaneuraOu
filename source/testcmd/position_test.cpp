@@ -4841,6 +4841,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     sharedStopped == Move::none() && stoppedNodes == 0
                     && sharedMate == interfaceMate && engineSolver.get_nodes_searched() > 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+        Mate::Dfpn::MateConfig preferConfig;
+        preferConfig.max_nodes = interfaceMateNodes;
+        preferConfig.goal = Mate::Dfpn::MateGoal::PreferShort;
+        engineSolver.set_config(preferConfig);
+        const auto preferLimited = engineSolver.mate_dfpn(pos);
+        const auto preferLimitedNodes = engineSolver.get_nodes_searched();
+        preferConfig.max_nodes = 10000;
+        engineSolver.set_config(preferConfig);
+        const auto preferComplete = engineSolver.mate_dfpn(pos);
+        const auto preferNodes = engineSolver.get_nodes_searched();
+        tester.test("GPS prefer-short keeps proven move and shares the node limit",
+                    preferLimited.is_ok() && preferLimitedNodes <= interfaceMateNodes
+                    && preferComplete.is_ok() && engineSolver.get_pv().size() == 1
+                    && preferNodes > interfaceMateNodes && preferNodes <= preferConfig.max_nodes
+                    && !engineSolver.config_error() && pos.key() == mateKey && pos.sfen() == mateSfen);
+        {
+            // 独立した全応手の検証で最短5手と確認した問題。
+            const std::string fiveSfen = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110";
+            auto five = std::make_unique<Position>();
+            const bool valid = !five->set(fiveSfen).has_value();
+            ExperimentalEngineSolver preferFive;
+            preferFive.alloc(8);
+            preferConfig.max_depth = 5;
+            preferConfig.max_nodes = 1000000;
+            preferFive.set_config(preferConfig);
+            const auto move = preferFive.mate_dfpn(*five);
+            tester.test("GPS prefer-short verifies a five-ply optimal line",
+                        valid && move.is_ok() && preferFive.get_pv().size() == 5
+                        && preferFive.get_pv().front() == move && preferFive.get_nodes_searched() <= preferConfig.max_nodes
+                        && five->sfen() == fiveSfen);
+        }
         HistoryGuidedProof guidedHistory;
         guidedHistory.alloc(1);
         std::atomic<bool> guidedHistoryStop{true};
