@@ -9,6 +9,7 @@
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_mate_certificate.h"
+#include "../mate/gps_dfpn/history_certificate_table.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -158,6 +159,9 @@ int main(int argc, char** argv) {
         invalidTrace.back().checked = !invalidTrace.back().checked;
         if (verifier.run(root, invalidTrace, cert, 3, 100, 16) != HistoryMateCertificateStatus::HistoryUnsupported
             || verify(100) != HistoryMateCertificateStatus::Verified) return 1;
+        HistoryCertificateTable repeatedRoot(1, 1000, 1000);
+        const auto cached = repeatedRoot.store(root, trace, captured.nodes, 3, 1000, 16);
+        if (cached.status != HistoryCertificateTableStatus::Stored) return 1;
         const char* cycle[] = {"4b5a", "6f5e", "5a4b", "5e6f"};
         for (int i = 0; i < 12; ++i) {
             const Move move = USIEngine::to_move(root, cycle[i % 4]);
@@ -165,9 +169,11 @@ int main(int argc, char** argv) {
             root.do_move(move);
             trace.emplace_back(root);
             if (i == 7 && (verify(100) != HistoryMateCertificateStatus::Verified
-                || verifier.run(root, trace, captured.nodes, 3, 1000, 16) != HistoryMateCertificateStatus::Verified)) return 1;
+                || verifier.run(root, trace, captured.nodes, 3, 1000, 16) != HistoryMateCertificateStatus::Verified
+                || repeatedRoot.probe(root, trace, 3, 1000, 16).status != HistoryCertificateTableStatus::Hit)) return 1;
         }
-        if (verify(100) != HistoryMateCertificateStatus::Cycle) return 1;
+        if (verify(100) != HistoryMateCertificateStatus::Cycle
+            || repeatedRoot.probe(root, trace, 3, 1000, 16).status != HistoryCertificateTableStatus::Rejected) return 1;
         std::atomic<bool> stop{true};
         if (verifier.run(root, trace, cert, 3, 100, 16, &stop) != HistoryMateCertificateStatus::Stopped) return 1;
     }
@@ -277,6 +283,62 @@ int main(int argc, char** argv) {
             || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
             std::cerr << "exported certificate was not safely revalidated\n"; return 1;
         }
+        HistoryCertificateTable table(2, 180, 178);
+        const Move expected = USIEngine::to_move(*fresh, "5g4h");
+        if (table.store(*fresh, freshTrace, cert, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
+            || table.size() != 0) return 1;
+        const auto stored = table.store(*fresh, freshTrace, cert, 7, 90, 32);
+        if (stored.status != HistoryCertificateTableStatus::Stored || stored.proven_move != expected
+            || stored.verification_nodes != 90 || table.size() != 1 || table.certificate_nodes() != 90
+            || table.certificate_edges() != 89) return 1;
+        auto historicalResult = table.probe(*historical, trace, 7, 1000, 32);
+        if (historicalResult.status != HistoryCertificateTableStatus::Rejected
+            || historicalResult.proven_move != Move::none()) return 1;
+        if (table.probe(*fresh, freshTrace, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
+            || table.probe(*fresh, freshTrace, 5, 90, 32).status != HistoryCertificateTableStatus::Rejected) return 1;
+        auto invalidFreshTrace = freshTrace;
+        invalidFreshTrace.back().checked = !invalidFreshTrace.back().checked;
+        const std::vector<ExactHistoryPosition> otherTrace{ExactHistoryPosition(position)};
+        if (table.probe(*fresh, invalidFreshTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Rejected
+            || table.probe(position, otherTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Miss) return 1;
+        // 保存側の変更が表内の証明書に影響しないことも確認する。
+        const Move saved = cert[1].move;
+        cert[1].move = Move::none();
+        const auto hit = table.probe(*fresh, freshTrace, 7, 90, 32);
+        if (hit.status != HistoryCertificateTableStatus::Hit || hit.proven_move != expected
+            || hit.verification_nodes != 90) return 1;
+        cert[1].move = saved;
+        if (table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Stored
+            || table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity)
+            return 1;
+        if (table.probe(*historical, trace, 7, 1, 32).status != HistoryCertificateTableStatus::NodeLimit
+            || table.probe(*historical, trace, 7, 2, 32).status != HistoryCertificateTableStatus::Rejected) return 1;
+        HistoryMateCertificateExport alternative;
+        alternative.max_nodes = 10000;
+        const auto historicalProof = prototype.run(
+            *historical, trace, 17, 100000, 300000, 32, nullptr, false, true,
+            std::numeric_limits<std::size_t>::max(), nullptr, nullptr, &alternative);
+        if (historicalProof.status != HistoryDfpnStatus::Mate
+            || alternative.status != HistoryMateCertificateExportStatus::Complete) return 1;
+        HistoryCertificateTable alternatives(2, 20000, 20000);
+        if (alternatives.store(*fresh, freshTrace, cert, 7, 10000, 32).status != HistoryCertificateTableStatus::Stored
+            || alternatives.store(*historical, trace, alternative.nodes, 17, 10000, 32).status != HistoryCertificateTableStatus::Stored)
+            return 1;
+        const auto alternateHit = alternatives.probe(*historical, trace, 17, 10000, 32);
+        if (alternateHit.status != HistoryCertificateTableStatus::Hit || !alternateHit.proven_move.is_ok()
+            || alternateHit.proven_move == expected || alternateHit.verification_nodes <= 1) return 1;
+        HistoryCertificateTable nodeLimited(1, 89, 89), edgeLimited(1, 90, 88), rejected(1, 90, 89);
+        if (nodeLimited.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity
+            || edgeLimited.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity
+            || rejected.store(*historical, trace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Rejected
+            || rejected.size() != 0) return 1;
+        std::atomic<bool> stopped{true};
+        if (table.probe(*fresh, freshTrace, 7, 90, 32, &stopped).status != HistoryCertificateTableStatus::Stopped)
+            return 1;
+        table.clear();
+        if (table.size() || table.certificate_nodes() || table.certificate_edges()
+            || table.probe(*fresh, freshTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Miss
+            || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) return 1;
     }
     solver.dfpn_stop(true);
     solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
