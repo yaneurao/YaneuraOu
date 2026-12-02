@@ -104,6 +104,15 @@ def main(engine_path, solver="GPSExperimental"):
             if (cycle_limited[-1] != "checkmate none" or "info string GPS node limit reached" not in cycle_limited
                     or not infos or int(infos[-1][infos[-1].index("nodes") + 1]) > 5000):
                 raise RuntimeError(f"cycle node limit was not enforced: {cycle_limited!r}")
+            # 上限ちょうどの最終判定で不詰を証明できる局面。
+            send("position sfen 9/K8/9/G8/5B3/9/2k6/9/R8 b P 1")
+            send("go mate 5000")
+            boundary = read_until("checkmate ")
+            infos = [line.split() for line in boundary if line.startswith("info time ") and "nodes" in line]
+            if (boundary[-1] != "checkmate nomate" or not infos
+                    or int(infos[-1][infos[-1].index("nodes") + 1]) != 5000
+                    or any(line.startswith("info string GPS ") for line in boundary)):
+                raise RuntimeError(f"cycle proof at node limit failed: {boundary!r}")
             send("setoption name NodesLimit value 0")
             invalid_cycle = "k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1"
             send("position sfen " + invalid_cycle)
