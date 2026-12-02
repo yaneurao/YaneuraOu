@@ -3271,6 +3271,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
         {
+            auto ninePos = std::make_unique<Position>();
+            const bool positionSet = !ninePos->set("2r2g1nl/lP4sP1/3pk3p/2P1p1Pp1/3n5/p3P4/3PSPN1P/2sKGpR2/LN3g2L w BS4Pbg 90").has_value();
+            const auto before = ninePos->sfen();
+            const auto key = ninePos->key();
+            Record root(ninePos->hand_of(BLACK), ninePos->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            RecordTable records(WHITE);
+            ProofTreeTraversal traversal;
+            const ProofTreeConfig precise{true, true, false, true, true, true};
+            const auto line = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, precise);
+            const auto required = traversal.nodes_searched();
+            const auto limited = traversal.run(*ninePos, records, root, 9, required ? required - 1 : 0, nullptr, precise);
+            std::atomic<bool> stop{true};
+            const auto stopped = traversal.run(*ninePos, records, root, 9, 1000000, &stop, precise);
+            tester.test("GPS nine-ply proof checks all defenses and respects limits",
+                        positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 9
+                        && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
+                        && ninePos->key() == key && ninePos->sfen() == before);
+        }
+        {
             auto sevenPos = std::make_unique<Position>();
             const bool positionSet = !sevenPos->set("lnS2R1nl/1p1+S5/1kp1ppp1b/p2p4p/7p1/2rGKP2P/PPNP5/3S+b4/L1G5L b GSgn4p 75").has_value();
             const auto before = sevenPos->sfen();
