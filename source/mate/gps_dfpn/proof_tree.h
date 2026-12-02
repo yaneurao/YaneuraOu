@@ -407,8 +407,9 @@ class ProofTreeTraversal {
         const auto initial_status = take_short_node();
         if (initial_status != ProofLineStatus::Complete)
             return {initial_status, Move::none()};
-        // 一覧が必要なときは候補を生成する。途中停止・上限の結果は保存しない。
-        const bool use_cache = config_.cache_short_mate && !checks_out;
+        // 王手一覧が必要な場合も詰みの有無を再利用し、必要な一覧だけ生成する。
+        // 途中停止・上限の結果は保存しない。
+        const bool use_cache = config_.cache_short_mate;
         const auto key = pos.key();
         if (use_cache)
         {
@@ -416,6 +417,12 @@ class ProofTreeTraversal {
             if (it != short_mate_cache_.end())
             {
                 ++short_mate_cache_hits_;
+                if (checks_out && !it->second.is_ok())
+                {
+                    *checks_out = generate_check_moves(pos).moves;
+                    if (stop_ && stop_->load(std::memory_order_relaxed))
+                        return {ProofLineStatus::Stopped, Move::none()};
+                }
                 return {ProofLineStatus::Complete, it->second};
             }
         }
