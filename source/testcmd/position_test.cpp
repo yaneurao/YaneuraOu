@@ -463,6 +463,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedProgressReset
                     && stoppedFallback.result.status == EngineResultStatus::Stopped && !stoppedFallback.cycle_attempted
                     && graphPos->sfen() == cycleSfen);
+        fallbackConfig.nodes_limit = 5000;
+        fallbackConfig.cycle_fallback = {5000, 5000, true, 0, 4 * mb};
+        const auto sharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
+        const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb};
+        const auto incompatibleFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {5000, 5000, false, 0, 4 * mb};
+        const auto unconfirmedSharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        tester.test("GPS shared cycle fallback respects limits and legal root assumption",
+                    sharedFallback.cycle_attempted && sharedFallback.cycle_shared_limit
+                    && sharedFallback.result.status == EngineResultStatus::NoMate
+                    && sharedFallback.search.nodes == withoutFallback.search.nodes
+                    && tinySharedFallback.cycle_attempted && tinySharedFallback.cycle_shared_limit
+                    && tinySharedFallback.result.status == EngineResultStatus::Unknown
+                    && incompatibleFallback.cycle_attempted && incompatibleFallback.cycle.status == CycleGraphStatus::Invalid
+                    && incompatibleFallback.result.status == EngineResultStatus::Unknown
+                    && !unconfirmedSharedFallback.cycle_attempted
+                    && unconfirmedSharedFallback.result.status == EngineResultStatus::Unknown
+                    && graphPos->sfen() == cycleSfen);
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> liveGraphStop{false}, liveGraphDone{false};
         CycleGraphProgress liveGraphProgress;

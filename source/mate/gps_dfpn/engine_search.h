@@ -11,6 +11,7 @@
 
 #include "engine_result.h"
 #include "cycle_graph.h"
+#include "bounded_cycle_analysis.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -19,6 +20,7 @@ struct CycleFallbackConfig {
     std::size_t max_edges = 0;  // 有効にする場合は正の上限を指定する。
     bool assume_legal_root = false; // 呼び出し側が初期局面の合法性を保証する。
     std::size_t early_check_initial = 0; // 0は途中判定なし。
+    std::size_t shared_arena_bytes = 0; // 正ならグラフと判定に固定領域を使う。途中判定とは併用不可。
 };
 
 struct EngineSearchConfig {
@@ -39,6 +41,7 @@ struct EngineSearchResult {
     EngineResult result;
     bool cycle_attempted = false;
     CycleGraphResult cycle{};
+    bool cycle_shared_limit = false; // 共有領域版の局面数・遷移数・領域のいずれかが上限に達した。
 };
 
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
@@ -87,9 +90,25 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         && output.search.record.proof_disproof.is_loop_detection())
     {
         output.cycle_attempted = true;
-        output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
-                                           config.cycle_fallback.max_edges, cycle_progress,
-                                           config.cycle_fallback.early_check_initial);
+        if (config.cycle_fallback.shared_arena_bytes)
+        {
+            if (config.cycle_fallback.early_check_initial)
+                output.cycle.status = CycleGraphStatus::Invalid; // 共有領域版の途中判定は未対応。
+            else
+            {
+                BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
+                const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
+                                                                config.cycle_fallback.max_edges, stop);
+                output.cycle.status = graph.status;
+                output.cycle.states = graph.states;
+                output.cycle.edges = graph.edges;
+                output.cycle_shared_limit = graph.limit_reached;
+            }
+        }
+        else
+            output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
+                                               config.cycle_fallback.max_edges, cycle_progress,
+                                               config.cycle_fallback.early_check_initial);
         if (output.cycle.status == CycleGraphStatus::Stopped
             || (stop && stop->load(std::memory_order_relaxed)))
             output.result = {EngineResultStatus::Stopped, {}};

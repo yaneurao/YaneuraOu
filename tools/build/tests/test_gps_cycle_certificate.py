@@ -195,6 +195,20 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual([row[1] for row in before], [row[1] for row in after])
         self.assertTrue(all(row[2] == "1" for row in after))
         self.assertIn("cycle-attempt=1 cycle-proven=1", combined.stderr.splitlines()[0])
+        shared = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "4194304"],
+                                input=data, text=True, capture_output=True, check=True, timeout=30)
+        shared_rows = [line.split("\t") for line in shared.stdout.splitlines()]
+        self.assertEqual(shared_rows[0][3].strip(), "nomate")
+        self.assertEqual(shared_rows[1:], before[1:])
+        self.assertEqual([row[1] for row in shared_rows], [row[1] for row in before])
+        self.assertIn("cycle-shared-limit=1", shared.stderr.splitlines()[0])
+        tiny_shared = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "512"],
+                                     input=data, text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(tiny_shared.stdout.splitlines(), baseline.stdout.splitlines())
+        self.assertIn("cycle-shared-limit=1", tiny_shared.stderr.splitlines()[0])
+        bad_shared = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "0"],
+                                    text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(bad_shared.returncode, 0)
         tiny = subprocess.run([reference, "partialdagoraclecycle", "5000", "1", "1"], input=data,
                               text=True, capture_output=True, check=True, timeout=30)
         tiny_rows = [line.split("\t") for line in tiny.stdout.splitlines()]

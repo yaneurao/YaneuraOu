@@ -52,9 +52,11 @@ const char* status_name(ExperimentalStatus status) {
 }
 
 int main(int argc, char* argv[]) {
-    const std::string mode = argc >= 2 ? argv[1] : "default";
+    const std::string requestedMode = argc >= 2 ? argv[1] : "default";
+    const bool sharedFallback = requestedMode == "partialdagoracleshared";
+    const std::string mode = sharedFallback ? "partialdagoraclecycle" : requestedMode;
     const bool cycleGraphMode = mode == "cyclegraph" || mode == "cyclegraphwitness" || mode == "cyclegraphbounded" || mode == "cyclegraphshared";
-    if ((mode == "cyclegraphshared" && argc != 5) || (mode == "cyclegraphbounded" && argc < 5) || argc > 6 || (argc == 6 && mode != "partialdagoraclecycle" && mode != "cyclegraphbounded")
+    if ((sharedFallback && argc != 6) || (mode == "cyclegraphshared" && argc != 5) || (mode == "cyclegraphbounded" && argc < 5) || argc > 6 || (argc == 6 && mode != "partialdagoraclecycle" && mode != "cyclegraphbounded")
         || (argc == 5 && !cycleGraphMode && mode != "partialdagoraclecycle")
         || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle")
         || (mode != "default" && mode != "quick" && mode != "blocking"
@@ -68,7 +70,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracleshared|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -114,7 +116,7 @@ int main(int argc, char* argv[]) {
             }
         }
     }
-    std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000, cycleEarlyCheck = 0;
+    std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000, cycleEarlyCheck = 0, cycleSharedBytes = 0;
     if (mode == "partialdagoraclecycle" && argc >= 4)
     {
         const auto parse_positive = [](const char* text, std::uint64_t& value) {
@@ -123,7 +125,8 @@ int main(int argc, char* argv[]) {
             return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size() && value != 0;
         };
         if (!parse_positive(argv[3], cycleStateLimit) || (argc >= 5 && !parse_positive(argv[4], cycleEdgeLimit))
-            || (argc == 6 && !parse_positive(argv[5], cycleEarlyCheck)))
+            || (argc == 6 && !parse_positive(argv[5], sharedFallback ? cycleSharedBytes : cycleEarlyCheck))
+            || cycleSharedBytes > std::numeric_limits<std::size_t>::max())
         {
             std::cerr << "cycle limits and early-check interval must be positive integers\n";
             return 1;
@@ -238,7 +241,8 @@ int main(int argc, char* argv[]) {
         config.cycle_fallback = {
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())),
-            true, static_cast<std::size_t>(std::min<std::uint64_t>(cycleEarlyCheck, std::numeric_limits<std::size_t>::max()))}; // 比較用入力は合法な初期局面に限る。
+            true, static_cast<std::size_t>(std::min<std::uint64_t>(cycleEarlyCheck, std::numeric_limits<std::size_t>::max())),
+            static_cast<std::size_t>(cycleSharedBytes)}; // 比較用入力は合法な初期局面に限る。
     std::unique_ptr<BoundedArena> graphWorkArena;
     if (mode == "cyclegraphbounded" || mode == "cyclegraphshared")
         graphWorkArena = std::make_unique<BoundedArena>(static_cast<std::size_t>(graphWorkBytes));
@@ -603,11 +607,14 @@ int main(int argc, char* argv[]) {
                               << " grandparent-attempts=" << outcome.search.grandparent_oracle_attempts
                               << " grandparent-proven=" << outcome.search.grandparent_oracle_proven;
                 if (mode == "partialdagoraclecycle")
+                {
                     std::cerr << " cycle-attempt=" << outcome.cycle_attempted
                               << " cycle-proven=" << (outcome.cycle_attempted && outcome.cycle.status == CycleGraphStatus::NoMate)
-                              << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges
-                              << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
-                if (mode == "partialdagoraclecycle" && argc == 6)
+                              << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges;
+                    if (sharedFallback) std::cerr << " cycle-shared-limit=" << outcome.cycle_shared_limit;
+                    else std::cerr << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
+                }
+                if (mode == "partialdagoraclecycle" && argc == 6 && !sharedFallback)
                     std::cerr << " cycle-expanded=" << outcome.cycle.expanded
                               << " cycle-early-checks=" << outcome.cycle.early_checks
                               << " cycle-early-proven=" << outcome.cycle.early_proven;
