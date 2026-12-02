@@ -257,6 +257,22 @@ class CycleGraphTest(unittest.TestCase):
                          len(certificate["positions"]))
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
+    def test_corpus_hash_matches_cycle_arena_setting(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        root = "9/9/9/9/4r4/1K7/1B2l4/9/k8 w p 1\n"
+        def run(hash_mb):
+            env = dict(os.environ, GPS_CORPUS_HASH_MB=str(hash_mb))
+            return subprocess.run([reference, "partialdagoraclecheckednodes", "5000", "20000", "20000",
+                                   str(hash_mb * 1048576), "256"], env=env, input=root, text=True,
+                                  capture_output=True, check=True, timeout=30)
+        self.assertEqual(run(1).stdout.split("\t")[3].strip(), "none")
+        self.assertEqual(run(8).stdout.split("\t")[3].strip(), "nomate")
+        invalid = subprocess.run([reference], env=dict(os.environ, GPS_CORPUS_HASH_MB="0"),
+                                 text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("GPS_CORPUS_HASH_MB", invalid.stderr)
+
+    @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]
         positions = (

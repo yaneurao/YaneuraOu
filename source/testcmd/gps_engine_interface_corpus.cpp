@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -158,24 +159,38 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
+    // 比較用。USIと同じ表容量を指定する。未指定時は従来の8 MiB。
+    std::size_t hashMiB = 8;
+    if (const char* value = std::getenv("GPS_CORPUS_HASH_MB"))
+    {
+        const std::string input(value);
+        const auto parsed = std::from_chars(input.data(), input.data() + input.size(), hashMiB);
+        if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
+            || hashMiB == 0 || hashMiB > 1024)
+        {
+            std::cerr << "GPS_CORPUS_HASH_MB must be between 1 and 1024\n";
+            return 1;
+        }
+    }
     Bitboards::init();
     Attacks::init();
     Position::init();
     Mate::init();
     auto pos = std::make_unique<Position>();
     ExperimentalEngineSolver solver;
-    solver.alloc(8);
+    solver.alloc(hashMiB);
     ExperimentalSolver experiment;
     EngineSearchConfig config;
     config.nodes_limit = nodeLimit;
     config.depth_limit = 50;
-    // GPSExperimentalの8 MiB設定と同じ表上限・回収条件。
-    constexpr std::size_t Unit = 1024 * 1024;
-    config.table_limits.position_record_bytes = Unit * 4;
-    config.table_limits.path_record_bytes = Unit * 3;
-    config.table_limits.path_twin_bytes = Unit;
-    config.path_collection = {config.table_limits.path_record_bytes / 512, 64};
-    config.record_collection = {config.table_limits.position_record_bytes / 512, 64, 10};
+    // ExperimentalEngineSolverと同じ表上限・回収条件。
+    const std::size_t bytes = hashMiB * 1024 * 1024;
+    const std::size_t unit = bytes / 8;
+    config.table_limits.position_record_bytes = unit * 4;
+    config.table_limits.path_record_bytes = unit * 3;
+    config.table_limits.path_twin_bytes = bytes - unit * 7;
+    config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
+    config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
     if (mode == "iterate")
         config.root_iteration.initial_nodes = 256;
     else if (mode == "tree")

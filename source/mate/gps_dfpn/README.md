@@ -830,7 +830,10 @@ python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv
 ```sh
 python3 tools/build/tests/gps_mate_engine_smoke.py build/YaneuraOu-mate --dag-oracle-cycle
 python3 tools/build/tests/gps_mate_corpus_compare.py build/YaneuraOu-mate build/gps-corpus-reference POSITIONS.sfen --dag-oracle-cycle
+python3 tools/build/tests/gps_mate_corpus_compare.py build/YaneuraOu-mate build/gps-corpus-reference POSITIONS.sfen --dag-oracle-cycle --hash-mb 1
 ```
+
+比較ツールの `--hash-mb` はUSIと直接呼び出しの両方に同じ表容量を設定します。循環判定の領域も同じ容量です。省略時は8 MiBで、1〜1024 MiBを指定できます。比較用バイナリを直接呼ぶ場合は、表容量を環境変数 `GPS_CORPUS_HASH_MB` で指定できます。循環判定の領域は従来どおりコマンド引数で別途指定します。
 
 途中判定の基礎となる有限グラフの計算については、攻方2局面・受方2局面の遷移と未展開局面の組合せ65536通りを単体テストで列挙しています。逆向きの親情報を使わない別の不動点計算と比較し、未展開局面を攻方有利に扱って不詰となった場合は展開後も不詰となることを確かめます。将棋の局面生成そのものを網羅するテストではありません。
 

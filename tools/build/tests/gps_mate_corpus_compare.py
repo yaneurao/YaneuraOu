@@ -1,20 +1,24 @@
 """Compare USI and direct GPS solver results on a file of one SFEN per line."""
 
+import argparse
+import os
 import re
 import subprocess
-import sys
 import threading
 from pathlib import Path
 
 
-def main(engine_path, reference_path, corpus_path, mode="default"):
+def main(engine_path, reference_path, corpus_path, mode="default", hash_mb=8):
+    if not 1 <= hash_mb <= 1024:
+        raise ValueError("hash size must be between 1 and 1024 MiB")
     corpus = Path(corpus_path).read_text(encoding="utf-8").splitlines()
     if not corpus or any(not line.strip() for line in corpus):
         raise ValueError("corpus must contain nonempty SFEN lines")
-    command = ([reference_path, mode, "5000", "20000", "20000", "8388608", "256"]
+    command = ([reference_path, mode, "5000", "20000", "20000", str(hash_mb * 1024 * 1024), "256"]
                if mode == "partialdagoraclecheckednodes" else
                [reference_path, mode, "5000"] if mode != "default" else [reference_path])
-    reference = subprocess.run(command, input="\n".join(corpus) + "\n",
+    reference_env = dict(os.environ, GPS_CORPUS_HASH_MB=str(hash_mb))
+    reference = subprocess.run(command, input="\n".join(corpus) + "\n", env=reference_env,
                                text=True, capture_output=True, timeout=120, check=True)
     rows = [line.split("\t") for line in reference.stdout.splitlines()]
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
@@ -55,7 +59,7 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
                   "partialboth": "GPSOracleExperimental", "partialdagoracle": "GPSDagOracleExperimental",
                   "partialdagoracletree": "GPSDagOracleTreeExperimental",
                   "partialdagoraclecheckednodes": "GPSDagOracleCycleExperimental"}[mode]
-        for option in ("USI_Hash value 8", "Threads value 1", "SolverType value " + solver,
+        for option in (f"USI_Hash value {hash_mb}", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
             send("setoption name " + option)
         send("isready")
@@ -96,6 +100,16 @@ if __name__ == "__main__":
     choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag",
                "--oracle": "partialboth", "--dag-oracle": "partialdagoracle",
                "--dag-oracle-tree": "partialdagoracletree", "--dag-oracle-cycle": "partialdagoraclecheckednodes"}
-    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in choices):
-        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3|--dag|--oracle|--dag-oracle|--dag-oracle-tree|--dag-oracle-cycle]")
-    main(*sys.argv[1:4], mode=choices[sys.argv[4]] if len(sys.argv) == 5 else "default")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine")
+    parser.add_argument("reference")
+    parser.add_argument("corpus")
+    parser.add_argument("--hash-mb", type=int, default=8, help="hash size in MiB (1 to 1024; default 8)")
+    modes = parser.add_mutually_exclusive_group()
+    for flag, mode in choices.items():
+        modes.add_argument(flag, dest="mode", action="store_const", const=mode)
+    parser.set_defaults(mode="default")
+    args = parser.parse_args()
+    if not 1 <= args.hash_mb <= 1024:
+        parser.error("--hash-mb must be between 1 and 1024")
+    main(args.engine, args.reference, args.corpus, mode=args.mode, hash_mb=args.hash_mb)
