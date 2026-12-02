@@ -772,6 +772,15 @@ build/gps-corpus-reference partialdagoraclesharedwitness 5000 5000 5000 4194304 
 python3 tools/build/tests/gps_cycle_verify_certificate.py witnesses.tsv --batch --positions POSITIONS.sfen --yaneuraou-reference build/gps-corpus-reference
 ```
 
+`gps_cycle_fallback_verify.py` は、追加判定なしの探索・追加判定ありの探索・その証明出力をまとめて照合します。探索ノード数と局面の復元、元から確定していた結果の維持、未確定から不詰へ変わった全局面に証明があることを確認したうえで、各証明を検証します。人工5000局面・探索5000ノード・グラフ各5000・共有領域4 MiB・途中判定256では、変化した440局面すべての証明を両実装の指し手生成で確認しました。証明の局面数は合計14000で、そのうち416件が途中判定で確定した証明です。これは対象局面と各検証器の範囲に限られます。
+
+```sh
+build/gps-corpus-reference partialdagoracle 5000 < POSITIONS.sfen > before.tsv 2> /dev/null
+build/gps-corpus-reference partialdagoracleshared 5000 5000 5000 4194304 256 < POSITIONS.sfen > after.tsv 2> /dev/null
+build/gps-corpus-reference partialdagoraclesharedwitness 5000 5000 5000 4194304 256 < POSITIONS.sfen > witnesses.tsv 2> /dev/null
+python3 tools/build/tests/gps_cycle_fallback_verify.py POSITIONS.sfen before.tsv after.tsv witnesses.tsv --yaneuraou-reference build/gps-corpus-reference
+```
+
 途中判定の基礎となる有限グラフの計算については、攻方2局面・受方2局面の遷移と未展開局面の組合せ65536通りを単体テストで列挙しています。逆向きの親情報を使わない別の不動点計算と比較し、未展開局面を攻方有利に扱って不詰となった場合は展開後も不詰となることを確かめます。将棋の局面生成そのものを網羅するテストではありません。
 
 任意の `CycleGraphProgress` を渡すと、実行中の局面展開、逆向きの親情報の準備、判定の伝播について、それぞれ処理済み局面数を別スレッドから観測できます。これらは通常探索のノード数には加算されず、開始時にゼロへ戻されます。グラフを使わない場合や開始前に停止した場合もゼロです。進捗を見て停止を指示し、同じ局面で再実行する単体テストがあります。スレッドの実行順によって停止前に完了する場合も許容するため、毎回途中停止が起こることを保証するものではありません。

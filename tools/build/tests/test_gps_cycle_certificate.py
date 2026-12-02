@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
 from tools.build.tests.gps_cycle_verify_certificate import verify_certificate, verify_witness_rows
+from tools.build.tests.gps_cycle_fallback_verify import verify_fallback
 
 
 class CycleGraphTest(unittest.TestCase):
@@ -95,6 +96,27 @@ class CycleGraphTest(unittest.TestCase):
                                 ([first, second], [mate, root])):
             with self.assertRaises(ValueError):
                 verify_witness_rows(rows, positions=positions)
+
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_batch_fallback_verification_rejects_missing_and_unexpected_witnesses(self):
+        root = "4k4/9/9/9/9/9/9/9/4K4 b - 1"
+        positions = [root, root]
+        certificate = {"format": "gps-nomate-graph-v1", "root": root, "positions": [root]}
+        witness = "0\tnomate\t1\t" + json.dumps(certificate)
+        baseline = ["0\t10\t1\tnone", "1\t20\t1\tnomate"]
+        combined = ["0\t10\t1\tnomate", "1\t20\t1\tnomate"]
+        witnesses = [witness, "1\tunknown\t0\tnull"]
+        self.assertEqual(verify_fallback(positions, baseline, combined, witnesses), (1, 1, 1, 1))
+        bad_cases = (
+            (baseline, ["0\t11\t1\tnomate", combined[1]], witnesses),
+            (baseline, ["0\t10\t0\tnomate", combined[1]], witnesses),
+            (baseline, combined, ["0\tunknown\t0\tnull", witnesses[1]]),
+            (baseline, combined, [witness, "1\tnomate\t0\t" + json.dumps(certificate)]),
+            (baseline, [combined[0], "1\t20\t1\tnone"], witnesses),
+        )
+        for before, after, proofs in bad_cases:
+            with self.assertRaises(ValueError):
+                verify_fallback(positions, before, after, proofs)
 
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_cycle_fallback_early_check(self):
