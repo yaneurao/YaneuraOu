@@ -650,6 +650,28 @@ void Position::copy_from(const Position& other) {
     copy_state_infos(other);
 }
 
+#if defined(USE_MATE_DFPN)
+bool Position::copy_mate_history_from(const Position& other, usize history_limit, usize future_states) {
+    const int available = other.rep_window();
+    if (this == &other || available < 0)
+        return false;
+    const usize history = static_cast<usize>(available);
+    if (history > history_limit || history > other.stateIdx || history >= MAX_HIST
+        || future_states >= MAX_HIST - history)
+        return false;
+    std::memcpy(static_cast<void*>(this), &other, offsetof(Position, stateIdx));
+    stateIdx = history;
+    for (usize distance = 0; distance <= history; ++distance)
+    {
+        auto& state = stateInfos[stateIdx - distance];
+        state = *other.previous_state(distance);
+        state.repWindow = std::min(state.repWindow, int(stateIdx - distance));
+    }
+    st = &stateInfos[stateIdx];
+    return true;
+}
+#endif // defined(USE_MATE_DFPN)
+
 void Position::reset_to_root(const Position& root) {
     // copy_from(root) must have prepared the immutable root history once.
     // copy_from(root)で、書き換えないルート以前の履歴を先に準備しておく。

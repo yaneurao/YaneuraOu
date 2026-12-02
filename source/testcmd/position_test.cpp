@@ -3276,6 +3276,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto original = std::make_unique<Position>();
             auto copied = std::make_unique<Position>();
+            auto fullCopy = std::make_unique<Position>();
             const int oldWindow = max_repetition_ply;
             const bool windowSet = original->set_max_repetition_ply(16);
             const bool set = !original->set_hirate().has_value();
@@ -3298,14 +3299,48 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             copied->copy_from(*original);
             const bool truncated = copied->rep_window() < original->rep_window();
+            fullCopy->set_hirate();
+            const auto beforeFailure = fullCopy->sfen();
+            const auto keyBeforeFailure = fullCopy->key();
+            const bool historyLimitRejected = !fullCopy->copy_mate_history_from(*original, 19, MAX_PLY);
+            const bool capacityRejected = !fullCopy->copy_mate_history_from(*original, 32, Position::MAX_HIST);
+            const bool selfRejected = !original->copy_mate_history_from(*original, 32, MAX_PLY);
+            const bool failedUnchanged = fullCopy->sfen() == beforeFailure && fullCopy->key() == keyBeforeFailure;
+            const bool fullCopied = fullCopy->copy_mate_history_from(*original, 32, MAX_PLY);
+            const auto maxFuture = Position::MAX_HIST - 1 - static_cast<usize>(original->rep_window());
+            const bool boundaryAccepted = fullCopy->copy_mate_history_from(*original, 32, maxFuture);
+            const bool overBoundaryRejected = !fullCopy->copy_mate_history_from(*original, 32, maxFuture + 1);
+            bool fullKeysMatch = fullCopied && fullCopy->rep_window() == original->rep_window();
+            for (int distance = 0; distance <= original->rep_window(); ++distance)
+            {
+                HASH_KEY a, b;
+                fullKeysMatch &= original->mate_history_key(distance, a) && fullCopy->mate_history_key(distance, b) && a == b;
+            }
+            Move next = Move::none();
+            for (Move move : MoveList<LEGAL_ALL>(*fullCopy)) { next = move; break; }
+            bool restoredAfterMove = false;
+            if (fullCopied && next.is_ok())
+            {
+                fullCopy->do_move(next);
+                fullCopy->undo_move(next);
+                restoredAfterMove = fullCopy->sfen() == original->sfen()
+                                 && fullCopy->rep_window() == original->rep_window();
+            }
             original->set_max_repetition_ply(oldWindow);
             std::vector<ExactHistoryPosition> replayed;
             const auto originalStatus = replay_exact_history(initialSfen, moves, *original, 32, replayed);
             const bool originalComplete = replayed.size() == moves.size() + 1;
+            const auto fullCopyStatus = replay_exact_history(initialSfen, moves, *fullCopy, 32, replayed);
+            const bool fullCopyComplete = replayed.size() == moves.size() + 1;
             const auto status = replay_exact_history(initialSfen, moves, *copied, 32, replayed);
             tester.test("GPS replay rejects history truncated by Position copy",
                         windowSet && set && legal && moves.size() == std::size(tokens) && truncated
                         && originalStatus == ReplayHistoryStatus::Complete && originalComplete
+                        && historyLimitRejected && capacityRejected && selfRejected && failedUnchanged
+                        && boundaryAccepted && overBoundaryRejected
+                        && fullCopied && fullKeysMatch && fullCopy->sfen() == original->sfen()
+                        && restoredAfterMove
+                        && fullCopyStatus == ReplayHistoryStatus::Complete && fullCopyComplete
                         && status == ReplayHistoryStatus::Mismatch && replayed.empty());
         }
         {

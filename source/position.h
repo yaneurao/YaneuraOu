@@ -773,6 +773,11 @@ class Position {
     void copy_state_infos(const Position& other);
 #if !STOCKFISH
     void copy_from(const Position& other);
+#if defined(USE_MATE_DFPN)
+    // 保持履歴を切り詰めずコピーする。上限・必要な将来手数に収まらない場合は変更せずfalse。
+    // reset_to_root()は通常のcopy_from()用であり、このコピーに対しては使えない。
+    bool copy_mate_history_from(const Position& other, usize history_limit, usize future_states);
+#endif // defined(USE_MATE_DFPN)
     // Used for repeated UCT rollouts after copy_from(), without copying history again.
     // copy_from()後のUCT反復では、履歴を再コピーせず盤面と履歴の位置だけ戻す。
     void reset_to_root(const Position& root);
