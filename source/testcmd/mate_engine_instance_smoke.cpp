@@ -109,6 +109,12 @@ int main(int argc, char** argv) {
         const auto prepare = [&](std::size_t limit, std::size_t future, const std::atomic<bool>* stop = nullptr) {
             return first.prepare_startpos_history(*root, limit, future, trace, stop);
         };
+        auto unsupported = first.run_startpos_history_proof(1, 100, 64);
+        if (unsupported.history != ReplayHistoryStatus::UnsupportedOrigin
+            || unsupported.line.status != ProofLineStatus::HistoryUnsupported || unsupported.nodes != 0) {
+            std::cerr << "unsupported history reached proof search\n";
+            return 1;
+        }
         if (prepare(64, 5) != ReplayHistoryStatus::UnsupportedOrigin || !trace.empty()
             || positionCommand(firstEngine, "startpos moves 7g7f 3c3d")
             || prepare(64, 5) != ReplayHistoryStatus::Complete || trace.size() != 3
@@ -116,6 +122,16 @@ int main(int argc, char** argv) {
             || prepare(1, 5) != ReplayHistoryStatus::Limit || !trace.empty()
             || prepare(64, Position::MAX_HIST) != ReplayHistoryStatus::CopyFailure || !trace.empty()) {
             std::cerr << "could not prepare startpos history\n";
+            return 1;
+        }
+        const auto limited = first.run_startpos_history_proof(1, 0, 64);
+        const auto checked = first.run_startpos_history_proof(1, 1000, 64);
+        const auto tooDeep = first.run_startpos_history_proof(-1, 1000, 64);
+        if (limited.history != ReplayHistoryStatus::Complete || limited.line.status != ProofLineStatus::NodeLimit
+            || limited.nodes != 0 || checked.history != ReplayHistoryStatus::Complete
+            || checked.line.status != ProofLineStatus::MissingProof || checked.nodes == 0
+            || !checked.line.moves.empty() || tooDeep.line.status != ProofLineStatus::PlyLimit) {
+            std::cerr << "history proof search did not respect limits\n";
             return 1;
         }
         std::atomic<bool> stopped{true};
@@ -131,6 +147,33 @@ int main(int argc, char** argv) {
                                             "2h2g 8b8c 2g2h 8c8b 2h2g 8b8c 2g2h 8c8b")
             || prepare(64, 5) != ReplayHistoryStatus::Fourfold || !trace.empty()) {
             std::cerr << "invalid startpos history was accepted\n";
+            return 1;
+        }
+        const auto repeated = first.run_startpos_history_proof(5, 1000, 64);
+        if (repeated.history != ReplayHistoryStatus::Fourfold
+            || repeated.line.status != ProofLineStatus::HistoryUnsupported || repeated.nodes != 0) {
+            std::cerr << "fourfold history reached proof search\n";
+            return 1;
+        }
+        // Floodgate 2026-10-11の82手目から合法手P*3bを指した局面。
+        // cshogiで詰手の合法性・王手・全応手なしを確認した。
+        if (positionCommand(firstEngine, "startpos moves 2g2f 3c3d 7g7f 4c4d 3i4h 3a3b 7i7h 3b4c "
+                                        "2f2e 2b3c 3g3f 9c9d 4i5h 9d9e 5i6h 8b4b 5g5f 5a6b "
+                                        "6h7i 4a5b 4h5g 7a7b 8g8f 4b3b 7h8g 6c6d 6i7h 7c7d "
+                                        "8h7g 8c8d 6g6f 3c5a 2h3h 3b2b 3h2h 2b3b 5g4f 4d4e "
+                                        "4f3g 3d3e 3f3e 3b3e 7i8h 5a1e 2h3h 3e2e P*2f 2e3e "
+                                        "5h6g 3e3b 6f6e 1e3c 6e6d 3c7g+ 8i7g 4e4f 4g4f B*4g "
+                                        "3h3i P*6f 6g6f 4g2i+ 3i2i 3b3g+ B*8b N*5d B*5e 3g3h "
+                                        "2i6i S*5h 6i6h 5d6f 6h6f G*6g 5e1a+ 6b5a 8b9a+ 6g6f "
+                                        "1a6f R*6i L*3i 3h4i P*3b")) {
+            std::cerr << "could not replay Floodgate game\n";
+            return 1;
+        }
+        const auto mate = first.run_startpos_history_proof(1, 100000, 128);
+        if (mate.history != ReplayHistoryStatus::Complete || mate.line.status != ProofLineStatus::Complete
+            || mate.line.moves.size() != 1 || mate.nodes == 0) {
+            std::cerr << "startpos history proof missed one-ply mate: history=" << int(mate.history)
+                      << " proof=" << int(mate.line.status) << " nodes=" << mate.nodes << '\n';
             return 1;
         }
     }

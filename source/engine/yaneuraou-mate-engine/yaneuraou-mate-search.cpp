@@ -12,6 +12,7 @@
 #include "../../misc.h"
 #include "../../mate/mate.h"
 #include "../../mate/gps_dfpn/replay_history.h"
+#include "../../mate/gps_dfpn/startpos_history_proof.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 
@@ -202,6 +203,13 @@ class YaneuraOuMateEngine: public Engine {
         std::vector<Mate::GpsDfpn::ExactHistoryPosition>& trace, const std::atomic<bool>* stop = nullptr) const {
         return Mate::GpsDfpn::prepare_startpos_history(startposOrigin, game_root_sfen, moves_from_game_root,
                                                        pos, destination, history_limit, future_states, trace, stop);
+    }
+
+    Mate::GpsDfpn::StartposHistoryProofResult run_startpos_history_proof(
+        int max_plies, std::uint64_t node_limit, std::size_t history_limit,
+        const std::atomic<bool>* stop = nullptr) const {
+        return Mate::GpsDfpn::run_startpos_history_proof(startposOrigin, game_root_sfen, moves_from_game_root,
+                                                        pos, max_plies, node_limit, history_limit, stop);
     }
 
     void go(LimitsType& limits) override {
