@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -20,6 +21,8 @@ struct BoundedCycleAnalysisResult {
     CycleGraphStatus status = CycleGraphStatus::Unknown;
     std::size_t states = 0, edges = 0;
     bool limit_reached = false;
+    std::size_t expanded = 0, early_checks = 0;
+    bool early_proven = false;
 };
 
 // 試験用。rootの合法性は呼び出し側が保証する。
@@ -28,7 +31,8 @@ struct BoundedCycleAnalysisResult {
 inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& root, BoundedArena& arena,
                                                                std::size_t max_states, std::size_t max_edges,
                                                                const std::atomic<bool>* stop = nullptr,
-                                                               CycleGraphProgress* progress = nullptr) {
+                                                               CycleGraphProgress* progress = nullptr,
+                                                               std::size_t early_check_initial = 0) {
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
@@ -47,6 +51,7 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
         || graph.add_node(true) != BoundedGraphStatus::Added) return limit();
     result.states = 1;
     bool stop_expansion = false;
+    std::size_t next_check = early_check_initial;
     for (std::size_t i = 0; i < graph.size(); ++i)
     {
         if (stopped()) return interrupted();
@@ -100,8 +105,25 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
             ++result.edges;
         }
         if (!graph.finish(i)) return {CycleGraphStatus::Invalid};
-        if (progress) progress->expanded.store(i + 1, std::memory_order_relaxed);
+        result.expanded = i + 1;
+        if (progress) progress->expanded.store(result.expanded, std::memory_order_relaxed);
         if (stop_expansion) break;
+        // 未展開局面を攻方有利としても不詰なら、残りを展開する必要はない。
+        if (next_check && result.expanded >= next_check && result.expanded < graph.size())
+        {
+            ++result.early_checks;
+            const auto solved = solve_cycle_graph_bounded(graph, arena, stop, progress);
+            if (solved.status == CycleGraphStatus::Stopped || stopped()) return interrupted();
+            result.limit_reached |= solved.memory_limit;
+            if (solved.status != CycleGraphStatus::Unknown || solved.memory_limit)
+            {
+                result.status = solved.status;
+                result.early_proven = solved.status == CycleGraphStatus::NoMate;
+                return result;
+            }
+            next_check = next_check > std::numeric_limits<std::size_t>::max() / 2
+                       ? std::numeric_limits<std::size_t>::max() : next_check * 2;
+        }
     }
     const auto solved = solve_cycle_graph_bounded(graph, arena, stop, progress);
     result.status = solved.status;

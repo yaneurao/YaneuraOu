@@ -20,7 +20,7 @@ struct CycleFallbackConfig {
     std::size_t max_edges = 0;  // 有効にする場合は正の上限を指定する。
     bool assume_legal_root = false; // 呼び出し側が初期局面の合法性を保証する。
     std::size_t early_check_initial = 0; // 0は途中判定なし。
-    std::size_t shared_arena_bytes = 0; // 正ならグラフと判定に固定領域を使う。途中判定とは併用不可。
+    std::size_t shared_arena_bytes = 0; // 正ならグラフと判定に固定領域を使う。
 };
 
 struct EngineSearchConfig {
@@ -92,18 +92,17 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         output.cycle_attempted = true;
         if (config.cycle_fallback.shared_arena_bytes)
         {
-            if (config.cycle_fallback.early_check_initial)
-                output.cycle.status = CycleGraphStatus::Invalid; // 共有領域版の途中判定は未対応。
-            else
-            {
-                BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
-                const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
-                                                                config.cycle_fallback.max_edges, stop, cycle_progress);
-                output.cycle.status = graph.status;
-                output.cycle.states = graph.states;
-                output.cycle.edges = graph.edges;
-                output.cycle_shared_limit = graph.limit_reached;
-            }
+            BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
+            const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
+                                                            config.cycle_fallback.max_edges, stop, cycle_progress,
+                                                            config.cycle_fallback.early_check_initial);
+            output.cycle.status = graph.status;
+            output.cycle.states = graph.states;
+            output.cycle.edges = graph.edges;
+            output.cycle.expanded = graph.expanded;
+            output.cycle.early_checks = graph.early_checks;
+            output.cycle.early_proven = graph.early_proven;
+            output.cycle_shared_limit = graph.limit_reached;
         }
         else
             output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,

@@ -368,6 +368,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::vector<std::string> graphWitness;
         const auto earlyGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, &graphProgress, 256, &graphWitness);
         const bool witnessPresent = !graphWitness.empty() && graphWitness.front() == earlySfen;
+        BoundedArena earlySharedArena(4 * 1024 * 1024);
+        CycleGraphProgress earlySharedProgress;
+        const auto sharedEarly = analyze_bounded_cycle_graph(*graphPos, earlySharedArena, 5000, 5000,
+                                                            nullptr, &earlySharedProgress, 256);
+        tester.test("GPS shared cycle graph proves no mate during expansion",
+                    sharedEarly.status == CycleGraphStatus::NoMate && sharedEarly.early_proven
+                    && sharedEarly.early_checks > 0 && sharedEarly.expanded < sharedEarly.states
+                    && earlySharedProgress.expanded.load(std::memory_order_relaxed) == sharedEarly.expanded
+                    && earlySharedProgress.indexed.load(std::memory_order_relaxed) == sharedEarly.states
+                    && graphPos->sfen() == earlySfen);
         tester.test("GPS cycle graph proves no mate before expanding the full graph",
                     earlySet && fullGraph.status == CycleGraphStatus::NoMate
                     && earlyGraph.status == fullGraph.status && earlyGraph.early_proven
@@ -479,7 +489,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
         const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb};
-        const auto incompatibleFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        const auto earlySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         fallbackConfig.cycle_fallback = {5000, 5000, false, 0, 4 * mb};
         const auto unconfirmedSharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         tester.test("GPS shared cycle fallback respects limits and legal root assumption",
@@ -488,8 +498,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sharedFallback.search.nodes == withoutFallback.search.nodes
                     && tinySharedFallback.cycle_attempted && tinySharedFallback.cycle_shared_limit
                     && tinySharedFallback.result.status == EngineResultStatus::Unknown
-                    && incompatibleFallback.cycle_attempted && incompatibleFallback.cycle.status == CycleGraphStatus::Invalid
-                    && incompatibleFallback.result.status == EngineResultStatus::Unknown
+                    && earlySharedFallback.cycle_attempted && earlySharedFallback.cycle.early_checks > 0
+                    && earlySharedFallback.result.status == EngineResultStatus::NoMate
+                    && earlySharedFallback.search.nodes == sharedFallback.search.nodes
                     && !unconfirmedSharedFallback.cycle_attempted
                     && unconfirmedSharedFallback.result.status == EngineResultStatus::Unknown
                     && graphPos->sfen() == cycleSfen);

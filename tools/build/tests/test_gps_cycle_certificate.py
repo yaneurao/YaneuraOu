@@ -144,6 +144,21 @@ class CycleGraphTest(unittest.TestCase):
                                      input=positions[0] + "\n", text=True, capture_output=True,
                                      check=True, timeout=30)
         self.assertEqual(tiny_shared.stdout.strip().split("\t")[3:], ["unknown", "1", "1"])
+        early_shared = subprocess.run([reference, "cyclegraphshared", "5000", "5000", "4194304", "256"],
+                                      input=data, text=True, capture_output=True, check=True, timeout=30)
+        early_shared_rows = [line.split("\t") for line in early_shared.stdout.splitlines()]
+        self.assertEqual([row[3] for row in early_shared_rows], [row[3] for row in shared_rows])
+        self.assertEqual(early_shared_rows[0][8], "1")
+        self.assertLess(int(early_shared_rows[0][6]), int(early_shared_rows[0][1]))
+        shared_search = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "4194304"],
+                                       input=data, text=True, capture_output=True, check=True, timeout=30)
+        early_search = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "4194304", "256"],
+                                      input=data, text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(early_search.stdout, shared_search.stdout)
+        self.assertIn("cycle-early-proven=1", early_search.stderr.splitlines()[0])
+        invalid_early = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "4194304", "0"],
+                                       text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid_early.returncode, 0)
         cycle = "k8/9/9/9/9/9/9/9/K8 b PLN 1"
         frontier = subprocess.run([reference, "cyclegraphshared", "5000", "5000", "4194304"],
                                   input=cycle + "\n", text=True, capture_output=True, check=True, timeout=30)

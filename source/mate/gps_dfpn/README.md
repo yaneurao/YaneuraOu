@@ -744,15 +744,19 @@ build/gps-corpus-reference cyclegraphbounded 5000 5000 1048576 256 < POSITIONS.s
 
 ```sh
 build/gps-corpus-reference cyclegraphshared 5000 5000 4194304 < POSITIONS.sfen
+build/gps-corpus-reference cyclegraphshared 5000 5000 4194304 256 < POSITIONS.sfen
 ```
 
-`run_engine_search` の `CycleFallbackConfig::shared_arena_bytes` に正の値を指定すると、根の循環で未確定になった場合の追加判定に共有領域版を使えます。従来どおり合法な根の保証と、局面数・遷移数の上限指定が必要です。共有領域版は途中判定に未対応のため、`early_check_initial` と同時に指定すると追加判定は無効な設定として扱い、元の未確定を返します。共有領域版でも `CycleGraphProgress` でグラフ進捗を観測でき、`cycle_shared_limit` は上限到達の有無を示します。上限に達しても不詰を証明できる場合があります。固定領域外の一時領域は前述のとおり残ります。USIへの接続はありません。
+`run_engine_search` の `CycleFallbackConfig::shared_arena_bytes` に正の値を指定すると、根の循環で未確定になった場合の追加判定に共有領域版を使えます。従来どおり合法な根の保証と、局面数・遷移数の上限指定が必要です。`early_check_initial` に正の値を指定すると、その数から倍々の間隔で途中判定し、不詰が確定した時点で展開を終了します。途中判定の作業領域が足りない場合は未確定です。共有領域版でも `CycleGraphProgress` でグラフ進捗を観測でき、`cycle_shared_limit` は上限到達の有無を示します。上限に達しても不詰を証明できる場合があります。固定領域外の一時領域は前述のとおり残ります。USIへの接続はありません。
 
 比較用の `partialdagoracleshared` は、通常探索のノード数、グラフの局面数・遷移数、共有領域バイト数を順に指定します。人工5000局面・探索5000ノード・グラフ各5000・共有領域4 MiBでは、追加判定なしで未確定だった440局面が不詰となりました。元の確定結果と探索ノード数は全局面で変わらず、cshogiと双方が確定した3945局面（詰み470・不詰3475）は一致しました。限定された局面集での検証です。
 
 ```sh
 build/gps-corpus-reference partialdagoracleshared 5000 5000 5000 4194304 < POSITIONS.sfen
+build/gps-corpus-reference partialdagoracleshared 5000 5000 5000 4194304 256 < POSITIONS.sfen
 ```
+
+共有領域版で途中判定を256局面から始めると、164局面では途中判定なしと全局面の結論が一致し、116局面が途中で不詰と確定しました。保存局面数の合計は372094から210533に減りました。人工5000局面の通常探索と組み合わせた比較でも、途中判定の有無で全局面の応答・探索ノード数が一致し、416局面が途中で不詰と確定しました。局面数の削減は実時間の優劣を保証しません。
 
 途中判定の基礎となる有限グラフの計算については、攻方2局面・受方2局面の遷移と未展開局面の組合せ65536通りを単体テストで列挙しています。逆向きの親情報を使わない別の不動点計算と比較し、未展開局面を攻方有利に扱って不詰となった場合は展開後も不詰となることを確かめます。将棋の局面生成そのものを網羅するテストではありません。
 
