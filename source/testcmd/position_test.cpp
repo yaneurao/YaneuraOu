@@ -2634,8 +2634,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         EngineSearchConfig dagOracleConfig;
         dagOracleConfig.nodes_limit = 5000;
         dagOracleConfig.depth_limit = 50;
-        dagOracleConfig.short_search = staged_oracle_config();
-        dagOracleConfig.short_search.osl_dag_tracing = true;
+        dagOracleConfig.short_search = staged_dag_oracle_config();
         constexpr std::size_t dagOracleMb = 1024 * 1024;
         dagOracleConfig.table_limits.position_record_bytes = 4 * dagOracleMb;
         dagOracleConfig.table_limits.path_record_bytes = 3 * dagOracleMb;

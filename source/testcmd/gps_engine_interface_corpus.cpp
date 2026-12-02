@@ -118,8 +118,7 @@ int main(int argc, char* argv[]) {
             config.short_search = staged_three_ply_config();
         if (mode == "partialboth" || mode == "partialdagoracle" || mode == "partialdagoraclesmall")
         {
-            config.short_search = staged_oracle_config();
-            config.short_search.osl_dag_tracing = mode == "partialdagoracle" || mode == "partialdagoraclesmall";
+            config.short_search = mode == "partialboth" ? staged_oracle_config() : staged_dag_oracle_config();
         }
         if (mode == "partialiterate") config.root_iteration.initial_nodes = 256;
         if (mode == "partialsmall" || mode == "partialdagsmall" || mode == "partialdagoraclesmall")

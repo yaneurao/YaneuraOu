@@ -18,7 +18,7 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
         raise RuntimeError("reference returned an invalid number of records")
     oracle_counts = None
-    if mode == "partialboth":
+    if mode in ("partialboth", "partialdagoracle"):
         diagnostics = reference.stderr.splitlines()
         pattern = re.compile(r"blocking-attempts=(\d+) blocking-proven=(\d+) "
                              r"grandparent-attempts=(\d+) grandparent-proven=(\d+)")
@@ -50,7 +50,7 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
         read_until("usiok")
         solver = {"default": "GPSExperimental", "partialsearch": "GPSStagedExperimental",
                   "partial3": "GPSStaged3Experimental", "partialdag": "GPSDagExperimental",
-                  "partialboth": "GPSOracleExperimental"}[mode]
+                  "partialboth": "GPSOracleExperimental", "partialdagoracle": "GPSDagOracleExperimental"}[mode]
         for option in ("USI_Hash value 8", "Threads value 1", "SolverType value " + solver,
                        "DepthLimit value 50", "NodesLimit value 5000", "PvInterval value 0"):
             send("setoption name " + option)
@@ -89,7 +89,8 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
 
 
 if __name__ == "__main__":
-    choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag", "--oracle": "partialboth"}
+    choices = {"--staged": "partialsearch", "--staged3": "partial3", "--dag": "partialdag",
+               "--oracle": "partialboth", "--dag-oracle": "partialdagoracle"}
     if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in choices):
-        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3|--dag|--oracle]")
+        raise SystemExit("usage: python gps_mate_corpus_compare.py ENGINE REFERENCE CORPUS [--staged|--staged3|--dag|--oracle|--dag-oracle]")
     main(*sys.argv[1:4], mode=choices[sys.argv[4]] if len(sys.argv) == 5 else "default")

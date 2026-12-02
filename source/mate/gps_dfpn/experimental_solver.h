@@ -99,6 +99,12 @@ inline ShortSearchConfig staged_oracle_config() {
     return config;
 }
 
+inline ShortSearchConfig staged_dag_oracle_config() {
+    auto config = staged_oracle_config();
+    config.osl_dag_tracing = true;
+    return config;
+}
+
 // 試験用Solverと局面集比較で同じ設定を使う。
 inline ShortSearchConfig staged_three_ply_config() {
     ShortSearchConfig config;

@@ -115,7 +115,8 @@ def main(engine_path, solver="GPSExperimental"):
             raise RuntimeError(f"search after resizing hash failed: {result!r}")
         # 各GPS設定を同じプロセスで切り替え、詰み・不詰の両方を確認する。
         for other_solver in ("GPSExperimental", "GPSStagedExperimental",
-                             "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental"):
+                             "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
+                             "GPSDagOracleExperimental"):
             send("setoption name SolverType value " + other_solver)
             send("isready")
             read_until("readyok")
@@ -143,7 +144,8 @@ def main(engine_path, solver="GPSExperimental"):
 
 if __name__ == "__main__":
     choices = {"--staged": "GPSStagedExperimental", "--staged3": "GPSStaged3Experimental",
-               "--dag": "GPSDagExperimental", "--oracle": "GPSOracleExperimental"}
+               "--dag": "GPSDagExperimental", "--oracle": "GPSOracleExperimental",
+               "--dag-oracle": "GPSDagOracleExperimental"}
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in choices):
-        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle]")
+        raise SystemExit("usage: python gps_mate_engine_smoke.py ENGINE [--staged|--staged3|--dag|--oracle|--dag-oracle]")
     main(sys.argv[1], choices[sys.argv[2]] if len(sys.argv) == 3 else "GPSExperimental")

@@ -462,7 +462,9 @@ USIでは `setoption name SolverType value GPSExperimental` を指定し、`isre
 
 合駒と二手前の証明を再検証する試験設定は `GPSOracleExperimental` です。段階的な応手展開と応手後の高速1手詰め確認を併用し、オラクル検証の上限はそれぞれ64ノードです。比較用バイナリの `partialboth` と設定を共有します。USI経由と直接呼び出しを対象120局面と人工1000局面で比較し、結果・表示手順・ノード数がすべて一致しました。この一致はUSI接続の検証であり、証明の独立した検証ではありません。既定のSolverは変更していません。
 
-比較用バイナリの `partialdagoracle` は `partialboth` に合流元追跡を加えます。人工5000局面・各5000ノードでは、合流元の検出と証明再利用が同じ探索で成功した局面は18局面でした。cshogiのOSL版と双方が確定した3505局面（詰み470・不詰3035）は一致し、詰み470局面の表示手順とその王手への応手971手も確認しました。応手後は新しい根として検証するため、それ以前の手順に依存する循環までは確認できません。両方が成功した18局面は検査付きビルドでも実行し、結果・ノード数・診断出力が通常ビルドと一致しました。この組み合わせはUSIの選択肢には追加していません。
+比較用バイナリの `partialdagoracle` は `partialboth` に合流元追跡を加えます。人工5000局面・各5000ノードでは、合流元の検出と証明再利用が同じ探索で成功した局面は18局面でした。cshogiのOSL版と双方が確定した3505局面（詰み470・不詰3035）は一致し、詰み470局面の表示手順とその王手への応手971手も確認しました。応手後は新しい根として検証するため、それ以前の手順に依存する循環までは確認できません。両方が成功した18局面は検査付きビルドでも実行し、結果・ノード数・診断出力が通常ビルドと一致しました。
+
+この組み合わせはUSIで `GPSDagOracleExperimental` として選択できます。上記の18局面と人工1000局面では、USIと `partialdagoracle` の直接呼び出しで結果・表示手順・ノード数が一致しました。これは接続の検証であり、詰み・不詰の独立した検証ではありません。
 
 `partialdagoraclesmall` はこの組み合わせで各表を64 KiBに制限します。人工5000局面では6局面で合流検出・証明再利用・両表の回収が同時に起きました。cshogiと双方が確定した3447局面（詰み449・不詰2998）は一致し、詰み449局面の表示手順と、その王手への応手797手を確認しました。応手後は新しい根として検証しています。検査付きビルドも同じ5000局面を実行し、通常ビルドと結果・ノード数・診断出力が一致しました。両機能と両表の回収が起き、表容量上限で未確定となる局面を単体テストにも追加しています。
 
@@ -487,9 +489,11 @@ python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag
 python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --oracle
 python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --oracle
+python3 tools/build/tests/gps_mate_engine_smoke.py ENGINE --dag-oracle
+python3 tools/build/tests/gps_mate_corpus_compare.py ENGINE build/gps-corpus-reference POSITIONS.sfen --dag-oracle
 ```
 
-USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、5種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、従来の4設定についてUSI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
+USIからの詰み・不詰、停止、時間切れ、ハッシュ変更、既存Solverへの切り替えを確認しました。各GPS試験設定を開始設定とするスモークテストでは、停止と時間切れの後、6種類のGPS試験設定を同じプロセス内で順に選び直し、各設定で詰みと不詰を確認しています。既存942局面では、従来の4設定についてUSI経由の結果と同じ設定の直接呼び出しがノード数・表示手順まで一致しました。
 
 `GPSExperimental` の `hashfull` は、3つの固定表領域で使用中のブロック（管理情報を含む）を `USI_Hash` に対する1000分率で表した概算です。空きブロックの管理情報、探索作業領域や共有の固定表は含みません。探索終了時には表を解放するため0に戻ります。
 

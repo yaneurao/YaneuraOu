@@ -326,6 +326,7 @@ namespace Mate::Dfpn
         GpsStaged3Experimental, // 段階的な応手展開と応手後の3手探索。
         GpsDagExperimental, // 段階的な応手展開と合流元追跡。
         GpsOracleExperimental, // 段階的な応手展開と証明の再検証。
+        GpsDagOracleExperimental, // 段階的な応手展開、合流元追跡と証明の再検証。
 #endif // defined(YANEURAOU_MATE_ENGINE)
 
 		// ガーベジあり
