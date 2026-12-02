@@ -73,7 +73,7 @@ class HistoryDfpnPrototype {
                 // このrootNodeは同じ根・履歴で作った木。この探索中だけ証明済みの候補と手数上限を使う。
                 // ノード上限は共有し、全幅側で最短性を確定できなければ元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
-                const HistoryProofReuse ordering{&rootNode, preferred_proven_move, proven_child, proven_mate_bound,
+                const HistoryProofReuse ordering{&rootNode, preferred_proven_move, proof_child, proven_mate_bound,
                                                  refuted_within_depth, max_plies};
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
                                       true, &refinement_progress_, output.witness.front(), nullptr, false,
@@ -121,11 +121,11 @@ class HistoryDfpnPrototype {
             if (child.value.outcome == HistoryProofOutcome::Mate) return child.move;
         return Move::none();
     }
-    static const void* proven_child(const void* ptr, Move move) {
+    static const void* proof_child(const void* ptr, Move move) {
         const auto& node = *static_cast<const Node*>(ptr);
+        // 未確定の枝も同じ手順なら辿れる。勝敗や手数上限は個々の子の確定状態で判定する。
         for (const auto& child : node.children)
-            if (child.move == move && (child.value.outcome == HistoryProofOutcome::Mate
-                                       || child.value.outcome == HistoryProofOutcome::Refuted)) return &child;
+            if (child.move == move) return &child;
         return nullptr;
     }
     static int proven_mate_bound(const void* ptr) {
