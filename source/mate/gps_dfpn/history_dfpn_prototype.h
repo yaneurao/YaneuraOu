@@ -71,9 +71,10 @@ class HistoryDfpnPrototype {
                 // 履歴とノード上限を共有し、証明済み初手を候補の順序付けにだけ使う。
                 // 全幅側で最短性を確定できなければ、元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
+                const HistoryProofOrdering ordering{&rootNode, preferred_proven_move, proven_child};
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
                                       true, &refinement_progress_, output.witness.front(), nullptr, false,
-                                      &output.witness);
+                                      &output.witness, &ordering);
                 nodes_ += proof.nodes_searched();
                 output.nodes = nodes_;
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty())
@@ -107,6 +108,18 @@ class HistoryDfpnPrototype {
         bool initialized = false;
         std::vector<Node> children;
     };
+    static Move preferred_proven_move(const void* ptr) {
+        const auto& node = *static_cast<const Node*>(ptr);
+        for (const auto& child : node.children)
+            if (child.value.outcome == HistoryProofOutcome::Mate) return child.move;
+        return Move::none();
+    }
+    static const void* proven_child(const void* ptr, Move move) {
+        const auto& node = *static_cast<const Node*>(ptr);
+        for (const auto& child : node.children)
+            if (child.move == move && child.value.outcome == HistoryProofOutcome::Mate) return &child;
+        return nullptr;
+    }
     enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
 
     HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}}; }

@@ -3887,6 +3887,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 HistoryBoundedProof invalidHintProof;
                 const auto invalidHintLine = invalidHintProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
                                                                   nullptr, Move::none(), nullptr, false, &invalidHint);
+                const auto checks = generate_check_moves(*position).moves;
+                Move treeCandidate = checks.size() > 1 ? checks.back() : Move::none();
+                const HistoryProofOrdering treeOrder{
+                    &treeCandidate,
+                    [](const void* p) { return *static_cast<const Move*>(p); },
+                    [](const void*, Move) -> const void* { return nullptr; }};
+                HistoryBoundedProof treeHintProof;
+                const auto treeHintLine = treeHintProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
+                                                            nullptr, Move::none(), nullptr, false, nullptr, &treeOrder);
+                treeCandidate = Move::none();
+                HistoryBoundedProof invalidTreeProof;
+                const auto invalidTreeLine = invalidTreeProof.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true,
+                                                                  nullptr, Move::none(), nullptr, false, nullptr, &treeOrder);
                 tester.test("GPS history dfpn refinement keeps proof and shares node limit",
                             valid && basic.status == HistoryDfpnStatus::Mate && !basic.optimal
                             && boundary.status == HistoryDfpnStatus::Mate && !boundary.optimal
@@ -3902,6 +3915,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && hinted.line_hint_uses() > 0
                             && invalidHintLine.status == ProofLineStatus::Complete && invalidHintLine.moves == exact.moves
                             && invalidHintProof.line_hint_uses() == 0
+                            && checks.size() > 1 && treeHintProof.tree_hint_uses() > 0
+                            && treeHintLine.status == ProofLineStatus::Complete && treeHintLine.moves.size() == exact.moves.size()
+                            && invalidTreeLine.status == ProofLineStatus::Complete && invalidTreeLine.moves == exact.moves
+                            && invalidTreeProof.tree_hint_uses() == 0
                             && position->sfen() == sfen);
             }
             {
