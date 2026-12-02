@@ -205,7 +205,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const bool earlySet = !graphPos->set("ln1g4l/1ks6/1pp2pn1p/p2p1+R3/6+R2/P1s3P1P/1P1P2N2/2K6/LN2S3L b B2G3Pbgs4p 1").has_value();
         const auto earlySfen = graphPos->sfen();
         const auto fullGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000);
-        const auto earlyGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, &graphProgress, 256);
+        std::vector<std::string> graphWitness;
+        const auto earlyGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, &graphProgress, 256, &graphWitness);
+        const bool witnessPresent = !graphWitness.empty() && graphWitness.front() == earlySfen;
         tester.test("GPS cycle graph proves no mate before expanding the full graph",
                     earlySet && fullGraph.status == CycleGraphStatus::NoMate
                     && earlyGraph.status == fullGraph.status && earlyGraph.early_proven
@@ -213,7 +215,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && earlyGraph.expanded < fullGraph.expanded
                     && graphProgress.expanded.load(std::memory_order_relaxed) == earlyGraph.expanded
                     && graphProgress.indexed.load(std::memory_order_relaxed) == earlyGraph.states
-                    && graphPos->sfen() == earlySfen);
+                    && graphPos->sfen() == earlySfen && witnessPresent);
+        const auto witnessStopped = analyze_cycle_graph(*graphPos, 5000, &stopped, 5000, nullptr, 256, &graphWitness);
+        tester.test("GPS cycle graph clears witness on stop",
+                    witnessStopped.status == CycleGraphStatus::Stopped && graphWitness.empty());
         const bool cycleSet = !graphPos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
         const auto cycleSfen = graphPos->sfen();
         EngineSearchConfig fallbackConfig;

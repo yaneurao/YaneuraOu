@@ -111,6 +111,29 @@ class CycleGraphTest(unittest.TestCase):
         invalid_direct = subprocess.run(graph_args + ["0"], text=True, capture_output=True, timeout=30)
         self.assertNotEqual(invalid_direct.returncode, 0)
 
+    @unittest.skipUnless(importlib.util.find_spec("cshogi") and os.environ.get("GPS_GRAPH_REFERENCE"),
+                         "requires cshogi and GPS_GRAPH_REFERENCE")
+    def test_yaneuraou_cycle_witness(self):
+        reference = os.environ["GPS_GRAPH_REFERENCE"]
+        positions = (
+            "ln1g4l/1ks6/1pp2pn1p/p2p1+R3/6+R2/P1s3P1P/1P1P2N2/2K6/LN2S3L b B2G3Pbgs4p 1",
+            "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1",
+        )
+        for extra in ([], ["256"]):
+            process = subprocess.run([reference, "cyclegraphwitness", "5000", "5000"] + extra,
+                                     input="\n".join(positions) + "\n", text=True,
+                                     capture_output=True, check=True, timeout=30)
+            rows = [line.split("\t") for line in process.stdout.splitlines()]
+            self.assertEqual([row[1] for row in rows], ["nomate", "unknown"])
+            self.assertEqual(rows[0][2], "1" if extra else "0")
+            certificate = json.loads(rows[0][3])
+            self.assertEqual(certificate["root"], positions[0])
+            self.assertEqual(verify_certificate(certificate, reference), len(certificate["positions"]))
+            self.assertIsNone(json.loads(rows[1][3]))
+            certificate["positions"] = certificate["positions"][:1]
+            with self.assertRaises(ValueError):
+                verify_certificate(certificate, reference)
+
     @unittest.skipUnless(os.environ.get("GPS_GRAPH_REFERENCE"), "requires GPS_GRAPH_REFERENCE")
     def test_experimental_cycle_fallback(self):
         reference = os.environ["GPS_GRAPH_REFERENCE"]

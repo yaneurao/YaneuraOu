@@ -50,7 +50,9 @@ struct CycleGraphProgress {
 // 非詰みの無限循環は勝ちに含まれない。根は攻方の局面であること。
 inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nodes,
                                            const std::atomic<bool>* stop = nullptr,
-                                           CycleGraphProgress* progress = nullptr) {
+                                           CycleGraphProgress* progress = nullptr,
+                                           std::vector<bool>* winning_output = nullptr) {
+    if (winning_output) winning_output->clear();
     if (progress)
     {
         progress->indexed.store(0, std::memory_order_relaxed);
@@ -104,7 +106,9 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
         }
         if (progress) progress->propagated.store(next + 1, std::memory_order_relaxed);
     }
-    return winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate;
+    const auto status = winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate;
+    if (winning_output) *winning_output = std::move(winning);
+    return status;
 }
 
 // 未展開の指し手は攻方有利に扱う。受方の連続王手の判定は未対応のため、
@@ -117,7 +121,9 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
                                              const std::atomic<bool>* stop = nullptr,
                                              std::size_t max_edges = 0,
                                              CycleGraphProgress* progress = nullptr,
-                                             std::size_t early_check_initial = 0) {
+                                             std::size_t early_check_initial = 0,
+                                             std::vector<std::string>* witness = nullptr) {
+    if (witness) witness->clear();
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
@@ -137,6 +143,38 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
     std::unordered_map<std::string, std::size_t> indices;
     indices.emplace(identity(positions[0]), 0);
     CycleGraphResult result;
+    // 不詰局面から攻方の全王手と受方の反証一手をたどる。
+    // 結果は呼び出し側で独立した指し手生成を使って検証できる。
+    std::vector<bool> winning;
+    const auto make_witness = [&] {
+        if (!witness) return CycleGraphStatus::NoMate;
+        std::vector<bool> included(nodes.size(), false);
+        std::vector<std::size_t> pending{0};
+        included[0] = true;
+        for (std::size_t next = 0; next < pending.size(); ++next)
+        {
+            if (stopped()) return CycleGraphStatus::Stopped;
+            const auto& node = nodes[pending[next]];
+            if (!node.expanded || winning[pending[next]]) return CycleGraphStatus::Invalid;
+            bool has_defense = false;
+            for (auto child : node.children)
+            {
+                if (child == UnknownGraphEdge || winning[child])
+                {
+                    if (node.attacking) return CycleGraphStatus::Invalid;
+                    continue;
+                }
+                has_defense = true;
+                if (!included[child]) { included[child] = true; pending.push_back(child); }
+                if (!node.attacking) break;
+            }
+            if (!node.attacking && !has_defense) return CycleGraphStatus::Invalid;
+        }
+        if (stopped()) return CycleGraphStatus::Stopped;
+        witness->reserve(pending.size());
+        for (auto index : pending) witness->push_back(positions[index]);
+        return CycleGraphStatus::NoMate;
+    };
     std::size_t next_check = early_check_initial;
     const auto interrupted = [&] {
         result.status = CycleGraphStatus::Stopped;
@@ -203,10 +241,12 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         if (next_check && result.expanded >= next_check && result.expanded < positions.size())
         {
             ++result.early_checks;
-            const auto status = solve_cycle_graph(nodes, stop, progress);
+            auto status = solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
             if (status == CycleGraphStatus::Stopped || stopped()) return interrupted();
             if (status != CycleGraphStatus::Unknown)
             {
+                if (status == CycleGraphStatus::NoMate) status = make_witness();
+                if (status == CycleGraphStatus::Stopped) return interrupted();
                 result.status = status;
                 result.states = positions.size();
                 result.frontier += positions.size() - result.expanded;
@@ -218,7 +258,8 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         }
     }
     result.states = positions.size();
-    result.status = solve_cycle_graph(nodes, stop, progress);
+    result.status = solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
+    if (result.status == CycleGraphStatus::NoMate) result.status = make_witness();
     return result;
 }
 
