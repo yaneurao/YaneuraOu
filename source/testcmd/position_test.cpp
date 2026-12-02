@@ -50,6 +50,7 @@
 #include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
 #include "../mate/gps_dfpn/history_guided_proof.h"
+#include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -3597,6 +3598,69 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !same_exact_history_context(trace, differentHand)
                         && !same_exact_history_context(trace, differentOrder)
                         && !same_exact_history_context(emptyContext, emptyContext));
+            HistoryRecordTable historyRecords(1, trace.size());
+            const HistoryRecordTable::Context recordContext{trace, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};
+            Record record(trace.back().black, trace.back().white);
+            record.proof_disproof = ProofDisproof::checkmate();
+            record.solved.set(65);
+            const bool stored = historyRecords.store(recordContext, record);
+            Record recovered;
+            const bool found = historyRecords.probe(recordContext, recovered);
+            recovered.solved.set(66);
+            Record copied;
+            const bool independent = historyRecords.probe(recordContext, copied) && copied.solved.test(65)
+                                  && !copied.solved.test(66);
+            const auto contextFor = [&](const std::vector<ExactHistoryPosition>& history) {
+                return HistoryRecordTable::Context{history, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};
+            };
+            Record untouched;
+            untouched.proof_disproof = ProofDisproof::no_checkmate();
+            const bool distinct = !historyRecords.probe(contextFor(freshContext), untouched)
+                               && !historyRecords.probe(contextFor(differentPastCheck), untouched)
+                               && !historyRecords.probe(contextFor(collidingPast), untouched)
+                               && !historyRecords.probe(contextFor(differentHand), untouched)
+                               && !historyRecords.probe(contextFor(differentOrder), untouched)
+                               && untouched.proof_disproof == ProofDisproof::no_checkmate();
+            auto attackContext = recordContext;
+            attackContext.attacker = WHITE;
+            const bool differentAttack = !historyRecords.probe(attackContext, untouched);
+            auto depthContext = recordContext;
+            depthContext.remaining = 4;
+            const bool differentDepth = !historyRecords.probe(depthContext, untouched);
+            auto plyContext = recordContext;
+            plyContext.game_ply++;
+            const bool differentPly = !historyRecords.probe(plyContext, untouched);
+            auto moveContext = recordContext;
+            moveContext.last_move = Move::null();
+            const bool differentMove = !historyRecords.probe(moveContext, untouched);
+            auto captureContext = recordContext;
+            captureContext.captured = B_PAWN;
+            const bool differentCapture = !historyRecords.probe(captureContext, untouched);
+            auto loopRecord = record;
+            loopRecord.proof_disproof = ProofDisproof::loop_detection();
+            const bool refusedLoop = !historyRecords.store(recordContext, loopRecord);
+            auto busyRecord = record;
+            busyRecord.working_threads = 1;
+            const bool refusedBusy = !historyRecords.store(recordContext, busyRecord);
+            auto wrongStands = record;
+            if (trace.back().black == HAND_ZERO) add_hand(wrongStands.stands[BLACK], PAWN);
+            else wrongStands.stands[BLACK] = HAND_ZERO;
+            const bool refusedHands = !historyRecords.store(recordContext, wrongStands);
+            HistoryRecordTable noEntries(0, trace.size()), shortHistory(1, trace.size() - 1);
+            const bool refusedLimits = !noEntries.store(recordContext, record) && !shortHistory.store(recordContext, record)
+                                    && !historyRecords.probe(contextFor(emptyContext), untouched);
+            const bool full = !historyRecords.store(contextFor(freshContext), record) && historyRecords.size() == 1;
+            auto updatedRecord = record;
+            updatedRecord.proof_disproof = ProofDisproof(2, 3);
+            const bool updated = historyRecords.store(recordContext, updatedRecord) && historyRecords.size() == 1
+                              && historyRecords.probe(recordContext, copied)
+                              && copied.proof_disproof == updatedRecord.proof_disproof;
+            historyRecords.clear();
+            tester.test("GPS history record table isolates complete contexts and bounded records",
+                        stored && found && independent && distinct && differentAttack && differentDepth
+                        && differentPly && differentMove && differentCapture && refusedLoop && refusedBusy
+                        && refusedHands && refusedLimits && full && updated
+                        && historyRecords.size() == 0 && !historyRecords.probe(recordContext, copied));
             const auto rootChecks = generate_check_moves(*freshPos).moves;
             HistoryBoundedProof hintProof;
             const auto hintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,

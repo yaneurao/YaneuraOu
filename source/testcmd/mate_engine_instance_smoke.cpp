@@ -3,6 +3,7 @@
 
 #include "../attacks.h"
 #include "../bitboard.h"
+#include "../mate/gps_dfpn/history_record_table.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -370,6 +371,23 @@ int main(int argc, char** argv) {
         const std::vector<ExactHistoryPosition> freshOnly{ExactHistoryPosition(*root)};
         if (!same_exact_history_context(trace, trace) || same_exact_history_context(trace, freshOnly)) {
             std::cerr << "history-sensitive contexts were confused\n";
+            return 1;
+        }
+        HistoryRecordTable historyTable(2, 128);
+        const HistoryRecordTable::Context priorContext{trace, root->side_to_move(), 5, root->game_ply(),
+                                                        Move::none(), NO_PIECE};
+        const HistoryRecordTable::Context freshContext{freshOnly, root->side_to_move(), 5, root->game_ply(),
+                                                        Move::none(), NO_PIECE};
+        Record priorRecord(root->hand_of(BLACK), root->hand_of(WHITE));
+        priorRecord.proof_disproof = ProofDisproof(4, 7);
+        Record freshRecord(root->hand_of(BLACK), root->hand_of(WHITE));
+        freshRecord.proof_disproof = ProofDisproof(8, 9);
+        Record probed;
+        if (!historyTable.store(priorContext, priorRecord) || historyTable.probe(freshContext, probed)
+            || !historyTable.store(freshContext, freshRecord) || historyTable.size() != 2
+            || !historyTable.probe(priorContext, probed) || probed.proof_disproof != priorRecord.proof_disproof
+            || !historyTable.probe(freshContext, probed) || probed.proof_disproof != freshRecord.proof_disproof) {
+            std::cerr << "history-sensitive record contexts were confused\n";
             return 1;
         }
         const auto historyMate = first.run_startpos_history_proof(5, 1000000, 128);
