@@ -7,6 +7,7 @@
 #include "../mate/gps_dfpn/history_futile_terminal.h"
 #include "../mate/gps_dfpn/virtual_return_position.h"
 #include "../mate/gps_dfpn/virtual_repetition_history.h"
+#include "../mate/gps_dfpn/paired_virtual_history.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -248,6 +249,92 @@ int main(int argc, char** argv) {
             visited.pop_back();
         }
         if (hypothetical->sfen() != *virtualSfen || path.size() != history.size() + 1) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        auto testCycles = [&](const std::string& start, const std::vector<const char*>& prehistory,
+                              const std::vector<const char*>& cycle, int count, PairedHistoryStatus expected) {
+            if (actual->set(start)) return false;
+            std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+            for (const char* token : prehistory) {
+                const Move move = USIEngine::to_move(*actual, token);
+                if (!move.is_ok() || !actual->legal(move)) return false;
+                actual->do_move(move);
+                history.emplace_back(*actual);
+            }
+            const auto before = actual->sfen();
+            const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+            if (!virtualSfen || hypothetical->set(*virtualSfen)) return false;
+            PairedVirtualHistory pair;
+            if (pair.start(*actual, history, *hypothetical, BLACK, PAWN, 32, 16) != PairedHistoryStatus::Ready)
+                return false;
+            const auto realSize = pair.actual_size(), virtualSize = pair.virtual_size();
+            if (pair.can_follow(*actual, *hypothetical, Move::none()) || pair.leave(*actual, *hypothetical)) return false;
+            std::vector<Move> visited;
+            for (int i = 0; i < count; ++i) {
+                const Move move = USIEngine::to_move(*hypothetical, cycle[i % cycle.size()]);
+                if (!move.is_ok() || !pair.can_follow(*actual, *hypothetical, move)) return false;
+                actual->do_move(move);
+                hypothetical->do_move(move);
+                const auto status = pair.enter(*actual, *hypothetical);
+                if (i + 1 == count) {
+                    if (status != expected || pair.actual_size() != realSize + visited.size()
+                        || pair.virtual_size() != virtualSize + visited.size()) return false;
+                    actual->undo_move(move);
+                    hypothetical->undo_move(move);
+                } else {
+                    if (status != PairedHistoryStatus::Ready) return false;
+                    visited.push_back(move);
+                }
+            }
+            while (!visited.empty()) {
+                if (!pair.leave(*actual, *hypothetical)) return false;
+                actual->undo_move(visited.back());
+                hypothetical->undo_move(visited.back());
+                visited.pop_back();
+            }
+            return actual->sfen() == before && hypothetical->sfen() == *virtualSfen
+                && pair.actual_size() == realSize && pair.virtual_size() == virtualSize;
+        };
+        const std::vector<const char*> blackCycle{"1i1h", "9a9b", "1h1i", "9b9a"};
+        const std::vector<const char*> whiteCycle{"9a9b", "1i1h", "9b9a", "1h1i"};
+        if (!testCycles("k8/9/9/9/4R4/9/9/9/8K b P 1", blackCycle, blackCycle, 8,
+                        PairedHistoryStatus::ActualFourfold)
+            || !testCycles("k8/9/9/9/4R4/9/9/9/8K w p 1",
+                           {"P*5d", "5e5d", "9a9b", "5d5f", "9b9a", "5f5e"}, whiteCycle, 8,
+                           PairedHistoryStatus::VirtualFourfold)
+            || !testCycles("k8/9/9/9/4R4/9/9/9/8K b P 1", {}, blackCycle, 12,
+                           PairedHistoryStatus::BothFourfold)) return 1;
+        // 仮想側だけにある歩の合駒は、実局面に対応づけない。
+        if (actual->set("k8/9/9/9/9/9/R8/9/8K w P 1")) return 1;
+        const auto actualSfen = actual->sfen();
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
+        PairedVirtualHistory pair;
+        if (pair.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 4) != PairedHistoryStatus::Ready
+            || pair.can_follow(*actual, *hypothetical, USIEngine::to_move(*hypothetical, "P*9f"))
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen) return 1;
+        const auto realSize = pair.actual_size(), virtualSize = pair.virtual_size();
+        const Move virtualOnly = USIEngine::to_move(*hypothetical, "P*9f");
+        hypothetical->do_move(virtualOnly);
+        if (pair.enter(*actual, *hypothetical) != PairedHistoryStatus::Unmapped
+            || pair.actual_size() != realSize || pair.virtual_size() != virtualSize) return 1;
+        hypothetical->undo_move(virtualOnly);
+        PairedVirtualHistory limited;
+        if (limited.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 0) != PairedHistoryStatus::Ready)
+            return 1;
+        const Move escape = USIEngine::to_move(*hypothetical, "9a8a");
+        if (!limited.can_follow(*actual, *hypothetical, escape)) return 1;
+        actual->do_move(escape);
+        hypothetical->do_move(escape);
+        if (limited.enter(*actual, *hypothetical) != PairedHistoryStatus::Limit
+            || limited.actual_size() != realSize || limited.virtual_size() != virtualSize) return 1;
+        actual->undo_move(escape);
+        hypothetical->undo_move(escape);
+        if (actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

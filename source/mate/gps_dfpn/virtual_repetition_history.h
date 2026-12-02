@@ -57,10 +57,15 @@ class VirtualRepetitionHistory {
         return HistoryStatus::Ready;
     }
 
+    bool current(const Position& pos) const {
+        return initial_size_ && positions_.back() == ExactHistoryPosition(pos)
+            && positions_.back().checked == bool(pos.checkers());
+    }
+    bool can_leave(const Position& pos) const {
+        return initial_size_ && positions_.size() > initial_size_ && current(pos);
+    }
     bool leave(const Position& pos) {
-        if (!initial_size_ || positions_.size() <= initial_size_
-            || !(positions_.back() == ExactHistoryPosition(pos))
-            || positions_.back().checked != bool(pos.checkers())) return false;
+        if (!can_leave(pos)) return false;
         positions_.pop_back();
         return true;
     }

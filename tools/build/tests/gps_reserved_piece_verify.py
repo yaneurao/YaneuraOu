@@ -109,8 +109,18 @@ def main():
     root = hypothetical.sfen().rsplit(' ', 1)[0]
     if root != states[0] or root == states[-1]:
         raise RuntimeError('virtual root does not match earlier real position')
+    shadow = cshogi.Board(actual.sfen())
+    real_states = states.copy()
     states.append(root)
     for index, token in enumerate(('9a9b', '1i1h', '9b9a', '1h1i') * 2):
+        real_move = shadow.move_from_usi(token)
+        if not shadow.is_legal(real_move):
+            raise RuntimeError('illegal actual continuation after capture')
+        shadow.push(real_move)
+        real_current = shadow.sfen().rsplit(' ', 1)[0]
+        if real_states.count(real_current) >= 3:
+            raise RuntimeError('unexpected actual fourth occurrence')
+        real_states.append(real_current)
         move = hypothetical.move_from_usi(token)
         if not hypothetical.is_legal(move):
             raise RuntimeError('illegal virtual continuation after capture')
@@ -120,6 +130,22 @@ def main():
             raise RuntimeError('virtual repetition with actual history mismatch')
         states.append(current)
     print('virtual root matches real history; fourth occurrence detected after two cycles', flush=True)
+    # 互いの初形が実履歴にない場合は、両側とも3周後に4回目となる。
+    real = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
+    virtual = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b p 1')
+    real_states = [real.sfen().rsplit(' ', 1)[0]]
+    virtual_states = [real_states[0], virtual.sfen().rsplit(' ', 1)[0]]
+    for index, token in enumerate(cycle * 3):
+        for board, seen in ((real, real_states), (virtual, virtual_states)):
+            move = board.move_from_usi(token)
+            if not board.is_legal(move):
+                raise RuntimeError('illegal simultaneous repetition continuation')
+            board.push(move)
+            current = board.sfen().rsplit(' ', 1)[0]
+            if (seen.count(current) >= 3) != (index == 11):
+                raise RuntimeError('simultaneous repetition mismatch')
+            seen.append(current)
+    print('both real and virtual positions reach their fourth occurrence together', flush=True)
     gold = cshogi.HAND_PIECE_SYMBOLS.index('g')
     positions = (
         ('l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b GSP2g4p 95', 1, False),
