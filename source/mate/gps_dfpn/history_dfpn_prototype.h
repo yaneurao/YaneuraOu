@@ -25,6 +25,7 @@ struct HistoryDfpnResult {
     // 証明木だけで最短性と全応手を確定できた場合に限って設定する。
     bool optimal = false;
     std::vector<Move> optimal_line;
+    std::size_t proven_defenses_skipped = 0;
 };
 
 // 検証用。局面表の共有やGPSの枝刈りは行わない。
@@ -68,15 +69,16 @@ class HistoryDfpnPrototype {
             if (!output.optimal) output.optimal_line.clear();
             if (refine_optimal && !output.optimal && nodes_ < node_limit_)
             {
-                // 履歴とノード上限を共有し、証明済み初手を候補の順序付けにだけ使う。
-                // 全幅側で最短性を確定できなければ、元の証明手順だけを保持する。
+                // このrootNodeは同じ根・履歴で作った木。この探索中だけ証明済みの候補と手数上限を使う。
+                // ノード上限は共有し、全幅側で最短性を確定できなければ元の証明手順だけを保持する。
                 HistoryBoundedProof proof;
-                const HistoryProofOrdering ordering{&rootNode, preferred_proven_move, proven_child};
+                const HistoryProofReuse ordering{&rootNode, preferred_proven_move, proven_child, proven_mate_bound};
                 auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
                                       true, &refinement_progress_, output.witness.front(), nullptr, false,
                                       &output.witness, &ordering);
                 nodes_ += proof.nodes_searched();
                 output.nodes = nodes_;
+                output.proven_defenses_skipped = proof.proven_defenses_skipped();
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty())
                 {
                     output.optimal = true;
@@ -106,6 +108,8 @@ class HistoryDfpnPrototype {
         Move move = Move::none();
         HistoryProofNumbers value;
         bool initialized = false;
+        // 0は未証明。それ以外は証明木で得た手数上限+1。
+        std::uint8_t bound_plus_one = 0;
         std::vector<Node> children;
     };
     static Move preferred_proven_move(const void* ptr) {
@@ -120,9 +124,13 @@ class HistoryDfpnPrototype {
             if (child.move == move && child.value.outcome == HistoryProofOutcome::Mate) return &child;
         return nullptr;
     }
+    static int proven_mate_bound(const void* ptr) {
+        const auto& node = *static_cast<const Node*>(ptr);
+        return node.bound_plus_one ? int(node.bound_plus_one) - 1 : -1;
+    }
     enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
 
-    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}}; }
+    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}, 0}; }
     static HistoryDfpnStatus to_status(VisitStatus status) {
         switch (status)
         {
@@ -137,13 +145,17 @@ class HistoryDfpnPrototype {
     }
 
     // 証明木の詰みの一例を取り出す。未展開の別解は比較していない。
-    bool extract_witness(const Node& node, bool attacking, std::vector<Move>& output) const {
+    bool extract_witness(Node& node, bool attacking, std::vector<Move>& output) const {
         output.clear();
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
         if (node.value.outcome != HistoryProofOutcome::Mate) return false;
-        if (node.children.empty()) return !attacking && node.initialized;
+        if (node.children.empty()) {
+            if (attacking || !node.initialized) return false;
+            node.bound_plus_one = 1;
+            return true;
+        }
         bool found = false;
-        for (const auto& child : node.children)
+        for (auto& child : node.children)
         {
             if (child.value.outcome != HistoryProofOutcome::Mate)
             {
@@ -157,6 +169,8 @@ class HistoryDfpnPrototype {
                 output = std::move(suffix);
             found = true;
         }
+        if (found && output.size() < std::numeric_limits<std::uint8_t>::max())
+            node.bound_plus_one = static_cast<std::uint8_t>(output.size() + 1);
         return found;
     }
 

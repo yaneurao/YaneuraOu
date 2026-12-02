@@ -15,11 +15,13 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 履歴に対応した証明木を、指し手の順序付けにだけ利用する。
-struct HistoryProofOrdering {
+// 同一の履歴・同一の指し手列について検証された証明木のみを渡す。
+// mate_boundはその枝の全応手を含む詰み手数の上限。未証明なら負値を返す。
+struct HistoryProofReuse {
     const void* root = nullptr;
     Move (*preferred)(const void* node) = nullptr;
     const void* (*child)(const void* node, Move move) = nullptr;
+    int (*mate_bound)(const void* node) = nullptr;
 };
 
 // 両者が連続王手の場合や、玉方だけが連続王手の場合は未確定とする。
@@ -39,7 +41,7 @@ class HistoryBoundedProof {
                   bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr,
                   Move root_hint = Move::none(), std::vector<Move>* best_proven = nullptr,
                   bool stop_at_first_mate = false, const std::vector<Move>* line_hint = nullptr,
-                  const HistoryProofOrdering* tree_hint = nullptr) {
+                  const HistoryProofReuse* tree_hint = nullptr) {
         nodes_ = 0;
         root_plies_ = max_plies;
         root_hint_ = root_hint;
@@ -48,6 +50,7 @@ class HistoryBoundedProof {
         line_hint_uses_ = 0;
         tree_hint_ = tree_hint;
         tree_hint_uses_ = 0;
+        proven_defenses_skipped_ = 0;
         best_proven_ = best_proven;
         stop_at_first_mate_ = stop_at_first_mate;
         if (best_proven_) best_proven_->clear();
@@ -77,6 +80,7 @@ class HistoryBoundedProof {
     bool root_hint_used() const { return root_hint_used_; }
     std::size_t line_hint_uses() const { return line_hint_uses_; }
     std::size_t tree_hint_uses() const { return tree_hint_uses_; }
+    std::size_t proven_defenses_skipped() const { return proven_defenses_skipped_; }
 
    private:
     ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
@@ -119,6 +123,20 @@ class HistoryBoundedProof {
         for (Move move : moves)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
+            const void* child_node = tree_node && tree_hint_ && tree_hint_->child
+                                   ? tree_hint_->child(tree_node, move) : nullptr;
+            // 同一履歴の証明木がこの応手の詰みを保証し、その上限が既知の最長応手以下なら、
+            // 最善手順には影響しない。未証明の枝は従来どおり全幅探索する。
+            if (!attacking && exact_history_ && adjudicate_ && best.status == ProofLineStatus::Complete
+                && child_node && tree_hint_->mate_bound)
+            {
+                const int bound = tree_hint_->mate_bound(child_node);
+                if (bound >= 0 && std::size_t(bound) + 1 <= best.moves.size())
+                {
+                    ++proven_defenses_skipped_;
+                    continue;
+                }
+            }
             pos.do_move(move);
             const auto historyStatus = exact_history_ ? exactHistory_.enter(pos) : history_.enter(pos);
             if (historyStatus != HistoryStatus::Ready)
@@ -145,8 +163,6 @@ class HistoryBoundedProof {
                 // 1手詰めは下で即時返却するため、ここで負にはならない。
                 childRemaining = std::min(childRemaining, static_cast<int>(best.moves.size()) - 2);
             }
-            const void* child_node = tree_node && tree_hint_ && tree_hint_->child
-                                   ? tree_hint_->child(tree_node, move) : nullptr;
             auto child = search(pos, childRemaining, ply + 1, has_line_hint && move == hint_move, child_node);
             const bool left = exact_history_ ? exactHistory_.leave() : history_.leave();
             assert(left);
@@ -193,8 +209,9 @@ class HistoryBoundedProof {
     Move root_hint_ = Move::none();
     const std::vector<Move>* line_hint_ = nullptr;
     std::size_t line_hint_uses_ = 0;
-    const HistoryProofOrdering* tree_hint_ = nullptr;
+    const HistoryProofReuse* tree_hint_ = nullptr;
     std::size_t tree_hint_uses_ = 0;
+    std::size_t proven_defenses_skipped_ = 0;
     bool root_hint_used_ = false;
     std::vector<Move>* best_proven_ = nullptr;
     bool stop_at_first_mate_ = false;

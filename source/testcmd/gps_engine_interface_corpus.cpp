@@ -577,7 +577,8 @@ int main(int argc, char* argv[]) {
                 const auto result = prototype.run(*proofPos, replayedHistory, boundedPlies, nodeLimit, 100000,
                                                   fullHistoryLimit, nullptr, refineHistoryDfpn);
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
-                          << " tree=" << result.tree_nodes << " optimal=" << result.optimal << '\n';
+                          << " tree=" << result.tree_nodes << " optimal=" << result.optimal
+                          << " proven-defenses=" << result.proven_defenses_skipped << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'
                           << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
                               && proofPos->sfen() == before) << '\t'

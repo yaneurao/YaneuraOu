@@ -55,6 +55,7 @@ class PrototypeCertificateTest(unittest.TestCase):
         self.assertLessEqual(int(fields[1]), 100000)
         self.assertIn("status=mate", result.stderr)
         self.assertIn("optimal=1", result.stderr)
+        self.assertRegex(result.stderr, r"proven-defenses=[1-9]\d*")
         self.assertTrue(check_witness(SFEN, fields[3].split(), 5))
         self.assertEqual(HistoryVerifier(SFEN, [], 1000000).verify(fields[4].split()), "exact")
 
