@@ -19,7 +19,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(USE_MATE_DFPN)
 // 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
-// 既定は11手、深さを明示した場合は最大13手まで最短手順を確認する。
+// 既定は11手、深さを明示した場合は最大15手まで最短手順を確認する。
 // 不詰は証明しない。
 // 全幅探索に置換表は使わない。guided時のみGPSの候補取得にhashを使う。
 // assume_sfen_rootは明示的な試験設定であり、SFEN以前の履歴は分からない。
@@ -31,7 +31,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
             || goal == Dfpn::MateGoal::OptimalLine;
     }
     static constexpr int DefaultProofPlies = 11;
-    static constexpr int MaxProofPlies = 13;
+    static constexpr int MaxProofPlies = 15;
     static constexpr std::size_t HistoryLimit = ValidatedHistoryLimit;
     void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
         origin_ = origin;
@@ -55,7 +55,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
-        // 設定された深さが0ならユーザー側の手数制限はないが、試験実装の上限13手は残る。
+        // 設定された深さが0ならユーザー側の手数制限はないが、試験実装の上限15手は残る。
         int depth = config_set_ && !config_.max_depth && !config_.max_game_ply ? MaxProofPlies : DefaultProofPlies;
         if (max_game_ply_ > 0)
         {

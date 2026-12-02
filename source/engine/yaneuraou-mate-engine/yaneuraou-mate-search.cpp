@@ -246,8 +246,8 @@ class YaneuraOuMateEngine: public Engine {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
                 if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
                         pos, Mate::GpsDfpn::ValidatedHistoryLimit,
-                        useFrontier ? Mate::GpsDfpn::HistoryDfpnPrototype::FrontierTestMaxPlies
-                                    : Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies))
+                        std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
+                                 Mate::GpsDfpn::HistoryDfpnPrototype::FrontierTestMaxPlies)))
                     worker.rootPos.copy_from(pos);
                 worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
                 worker.limits = limits;
