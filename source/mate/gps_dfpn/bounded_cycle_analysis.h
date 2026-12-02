@@ -27,7 +27,9 @@ struct BoundedCycleAnalysisResult {
 // 指し手生成などの作業領域はarena外。上限到達後は残る手を攻方有利の未展開にする。
 inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& root, BoundedArena& arena,
                                                                std::size_t max_states, std::size_t max_edges,
-                                                               const std::atomic<bool>* stop = nullptr) {
+                                                               const std::atomic<bool>* stop = nullptr,
+                                                               CycleGraphProgress* progress = nullptr) {
+    if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
     const auto attack = root.side_to_move();
@@ -98,9 +100,10 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
             ++result.edges;
         }
         if (!graph.finish(i)) return {CycleGraphStatus::Invalid};
+        if (progress) progress->expanded.store(i + 1, std::memory_order_relaxed);
         if (stop_expansion) break;
     }
-    const auto solved = solve_cycle_graph_bounded(graph, arena, stop);
+    const auto solved = solve_cycle_graph_bounded(graph, arena, stop, progress);
     result.status = solved.status;
     result.limit_reached |= solved.memory_limit;
     return result;

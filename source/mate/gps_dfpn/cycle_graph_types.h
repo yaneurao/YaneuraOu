@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_CYCLE_GRAPH_TYPES_H_INCLUDED
 #define GPS_DFPN_CYCLE_GRAPH_TYPES_H_INCLUDED
 
+#include <atomic>
 #include <cstddef>
 #include <limits>
 #include <vector>
@@ -18,6 +19,17 @@ struct CycleGraphNode {
 };
 
 enum class CycleGraphStatus { NoMate, Unknown, Invalid, Stopped };
+
+// 進捗は各段階の処理済み局面数。判定を繰り返す場合は直近の判定を示す。
+struct CycleGraphProgress {
+    std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0}, witness{0};
+    void reset() {
+        expanded.store(0, std::memory_order_relaxed);
+        indexed.store(0, std::memory_order_relaxed);
+        propagated.store(0, std::memory_order_relaxed);
+        witness.store(0, std::memory_order_relaxed);
+    }
+};
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // GPS_DFPN_CYCLE_GRAPH_TYPES_H_INCLUDED

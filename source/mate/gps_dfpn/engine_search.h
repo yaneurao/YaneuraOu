@@ -98,7 +98,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             {
                 BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
                 const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
-                                                                config.cycle_fallback.max_edges, stop);
+                                                                config.cycle_fallback.max_edges, stop, cycle_progress);
                 output.cycle.status = graph.status;
                 output.cycle.states = graph.states;
                 output.cycle.edges = graph.edges;

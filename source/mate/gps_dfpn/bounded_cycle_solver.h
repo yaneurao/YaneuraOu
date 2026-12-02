@@ -24,7 +24,13 @@ struct BoundedCycleResult {
 template<typename Graph>
 inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
                                                      BoundedArena& arena,
-                                                     const std::atomic<bool>* stop = nullptr) {
+                                                     const std::atomic<bool>* stop = nullptr,
+                                                     CycleGraphProgress* progress = nullptr) {
+    if (progress)
+    {
+        progress->indexed.store(0, std::memory_order_relaxed);
+        progress->propagated.store(0, std::memory_order_relaxed);
+    }
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
     if (nodes.size() == 0 || !nodes[0].attacking) return {CycleGraphStatus::Invalid};
@@ -71,7 +77,12 @@ inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
     {
         if (stopped()) return {CycleGraphStatus::Stopped};
         const auto& node = nodes[i];
-        if (!node.expanded) { mark(i); continue; }
+        if (!node.expanded)
+        {
+            mark(i);
+            if (progress) progress->indexed.store(i + 1, std::memory_order_relaxed);
+            continue;
+        }
         work[i].remaining = node.children.size();
         for (auto child : node.children)
         {
@@ -86,6 +97,7 @@ inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
             }
         }
         if (!node.attacking && work[i].remaining == 0) mark(i);
+        if (progress) progress->indexed.store(i + 1, std::memory_order_relaxed);
     }
     for (std::size_t next = 0; next < pending_size; ++next)
     {
@@ -97,6 +109,7 @@ inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
             if (nodes[parent].attacking) mark(parent);
             else if (--work[parent].remaining == 0) mark(parent);
         }
+        if (progress) progress->propagated.store(next + 1, std::memory_order_relaxed);
     }
     if (stopped()) return {CycleGraphStatus::Stopped};
     return {work[0].winning ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate};

@@ -27,19 +27,6 @@ struct CycleGraphResult {
     bool work_limit_reached = false;
 };
 
-// 探索中に別スレッドから観測できる、各段階の処理済み局面数。
-// indexedとpropagatedは直近のグラフ判定についての値。
-// 固定領域版の判定ではindexedとpropagatedを更新しない。
-struct CycleGraphProgress {
-    std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0}, witness{0};
-    void reset() {
-        expanded.store(0, std::memory_order_relaxed);
-        indexed.store(0, std::memory_order_relaxed);
-        propagated.store(0, std::memory_order_relaxed);
-        witness.store(0, std::memory_order_relaxed);
-    }
-};
-
 // 未展開の手・局面を攻方の勝ちとして、有限グラフ上の詰み到達可能性を求める。
 // 攻方は一手でも詰ませられれば勝ち、受方は全応手が詰む場合だけ攻方の勝ち。
 // 非詰みの無限循環は勝ちに含まれない。根は攻方の局面であること。
@@ -183,7 +170,7 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
     };
     const auto solve = [&] {
         if (!work_arena) return solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
-        const auto bounded = solve_cycle_graph_bounded(nodes, *work_arena, stop);
+        const auto bounded = solve_cycle_graph_bounded(nodes, *work_arena, stop, progress);
         result.work_limit_reached |= bounded.memory_limit;
         return bounded.status;
     };

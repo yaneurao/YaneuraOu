@@ -308,12 +308,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto graphStopped = analyze_cycle_graph(*graphPos, 10, &stopped, 0, &graphProgress);
         std::atomic<std::size_t> sharedGraphUsage{0};
         BoundedArena sharedGraphArena(1024 * 1024, &sharedGraphUsage), zeroGraphArena(0);
-        const auto sharedGraph = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100);
+        CycleGraphProgress sharedGraphProgress;
+        const auto sharedGraph = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, nullptr, &sharedGraphProgress);
+        const bool sharedGraphProgressOk = sharedGraphProgress.expanded.load(std::memory_order_relaxed) == 1
+                                        && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == 1
+                                        && sharedGraphProgress.propagated.load(std::memory_order_relaxed) == 0;
         const auto noGraphMemory = analyze_bounded_cycle_graph(*graphPos, zeroGraphArena, 100, 100);
-        const auto sharedStopped = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, &stopped);
+        const auto sharedStopped = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, &stopped, &sharedGraphProgress);
         tester.test("GPS shared-arena graph handles no mate, memory exhaustion and stop",
                     sharedGraph.status == CycleGraphStatus::NoMate && !sharedGraph.limit_reached
-                    && sharedGraph.states == 1 && sharedGraph.edges == 0
+                    && sharedGraph.states == 1 && sharedGraph.edges == 0 && sharedGraphProgressOk
+                    && sharedGraphProgress.expanded.load(std::memory_order_relaxed) == 0
+                    && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == 0
+                    && sharedGraphProgress.propagated.load(std::memory_order_relaxed) == 0
                     && noGraphMemory.status == CycleGraphStatus::Unknown && noGraphMemory.limit_reached
                     && sharedStopped.status == CycleGraphStatus::Stopped && !sharedStopped.limit_reached
                     && sharedGraphUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == original);
@@ -465,7 +472,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphPos->sfen() == cycleSfen);
         fallbackConfig.nodes_limit = 5000;
         fallbackConfig.cycle_fallback = {5000, 5000, true, 0, 4 * mb};
-        const auto sharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        const auto sharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
+                                                     nullptr, nullptr, &sharedGraphProgress);
+        const bool sharedFallbackProgress = sharedGraphProgress.expanded.load(std::memory_order_relaxed) == sharedFallback.cycle.states
+                                         && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == sharedFallback.cycle.states;
         fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
         const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb};
@@ -473,7 +483,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         fallbackConfig.cycle_fallback = {5000, 5000, false, 0, 4 * mb};
         const auto unconfirmedSharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         tester.test("GPS shared cycle fallback respects limits and legal root assumption",
-                    sharedFallback.cycle_attempted && sharedFallback.cycle_shared_limit
+                    sharedFallback.cycle_attempted && sharedFallback.cycle_shared_limit && sharedFallbackProgress
                     && sharedFallback.result.status == EngineResultStatus::NoMate
                     && sharedFallback.search.nodes == withoutFallback.search.nodes
                     && tinySharedFallback.cycle_attempted && tinySharedFallback.cycle_shared_limit
@@ -484,6 +494,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && unconfirmedSharedFallback.result.status == EngineResultStatus::Unknown
                     && graphPos->sfen() == cycleSfen);
 #if !defined(__EMSCRIPTEN__)
+        std::atomic<bool> liveSharedStop{false}, liveSharedDone{false};
+        std::atomic<std::size_t> liveSharedUsage{0};
+        BoundedArena liveSharedArena(16 * mb, &liveSharedUsage);
+        CycleGraphProgress liveSharedProgress;
+        BoundedCycleAnalysisResult liveSharedResult;
+        std::thread liveSharedWorker([&] {
+            liveSharedResult = analyze_bounded_cycle_graph(*graphPos, liveSharedArena, 100000, 100000,
+                                                          &liveSharedStop, &liveSharedProgress);
+            liveSharedDone.store(true, std::memory_order_release);
+        });
+        while (liveSharedProgress.expanded.load(std::memory_order_relaxed) < 100
+               && !liveSharedDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        liveSharedStop.store(true, std::memory_order_relaxed);
+        liveSharedWorker.join();
+        tester.test("GPS shared cycle graph exposes progress and releases storage after stop",
+                    liveSharedProgress.expanded.load(std::memory_order_relaxed) >= 100
+                    && (liveSharedResult.status == CycleGraphStatus::Stopped || liveSharedResult.status == CycleGraphStatus::NoMate
+                        || liveSharedResult.status == CycleGraphStatus::Unknown)
+                    && liveSharedUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == cycleSfen);
         std::atomic<bool> liveGraphStop{false}, liveGraphDone{false};
         CycleGraphProgress liveGraphProgress;
         CycleGraphResult liveGraph;
