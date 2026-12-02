@@ -56,6 +56,21 @@ const char* status_name(ExperimentalStatus status) {
     return "unknown";
 }
 
+const char* proof_line_status_name(ProofLineStatus status) {
+    switch (status)
+    {
+    case ProofLineStatus::NotMate: return "not-mate";
+    case ProofLineStatus::Complete: return "complete";
+    case ProofLineStatus::MissingProof: return "missing-proof";
+    case ProofLineStatus::InvalidMove: return "invalid-move";
+    case ProofLineStatus::PlyLimit: return "ply-limit";
+    case ProofLineStatus::NodeLimit: return "node-limit";
+    case ProofLineStatus::Cycle: return "cycle";
+    case ProofLineStatus::Stopped: return "stopped";
+    }
+    return "unknown";
+}
+
 const char* cycle_root_status_name(CycleRootStatus status) {
     switch (status)
     {
@@ -97,7 +112,7 @@ int main(int argc, char* argv[]) {
     if ((dagOracleThreeMode && argc >= 4 && argc != 5)
         || (sharedFallback && argc != 6 && argc != 7) || (mode == "cyclegraphshared" && argc != 5 && argc != 6) || (mode == "cyclegraphbounded" && argc < 5) || argc > 7 || (argc == 7 && !sharedFallback) || (argc == 6 && mode != "partialdagoraclecycle" && mode != "cyclegraphbounded" && mode != "cyclegraphshared")
         || (argc == 5 && !dagOracleThreeMode && !cycleGraphMode && mode != "partialdagoraclecycle")
-        || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle")
+        || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle" && !proofTreeSevenMode)
         || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && !cycleGraphMode && mode != "estimate" && mode != "cyclerootcheck" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
@@ -109,7 +124,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]\n";
+        std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; partialdagoracletreeseven[cache]: nodes [proof-tree-nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -120,6 +135,17 @@ int main(int argc, char* argv[]) {
         if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !nodeLimit)
         {
             std::cerr << "nodes must be a positive integer\n";
+            return 1;
+        }
+    }
+    std::uint64_t proofTreeLimit = 100000;
+    if (proofTreeSevenMode && argc == 4)
+    {
+        const std::string input = argv[3];
+        const auto parsed = std::from_chars(input.data(), input.data() + input.size(), proofTreeLimit);
+        if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !proofTreeLimit)
+        {
+            std::cerr << "proof tree limit must be a positive integer\n";
             return 1;
         }
     }
@@ -249,6 +275,7 @@ int main(int argc, char* argv[]) {
             config.short_search.proof_tree_five_ply_root = proofTreeFiveMode;
             config.short_search.proof_tree_seven_ply_root = proofTreeSevenMode;
             config.short_search.three_ply_root = proofTreeFiveMode;
+            if (proofTreeSevenMode) config.proof_tree_node_limit = proofTreeLimit;
             if (dagOracleThreeMode)
             {
                 config.short_search = staged_dag_oracle_three_ply_config();
@@ -753,6 +780,9 @@ int main(int argc, char* argv[]) {
                 if (proofTreeOracleMode)
                     std::cerr << " tree-oracle-attempts=" << outcome.search.proof_tree_oracle_attempts
                               << " tree-oracle-moves=" << outcome.search.proof_tree_oracle_moves;
+                if (proofTreeSevenMode)
+                    std::cerr << " tree-status=" << proof_line_status_name(outcome.search.line.status)
+                              << " tree-nodes=" << outcome.search.proof_tree_nodes;
                 if (dagOracleThreeMode)
                     std::cerr << " three-calls=" << outcome.search.defense_three_ply_calls
                               << " three-proven=" << outcome.search.defense_three_ply_proven
