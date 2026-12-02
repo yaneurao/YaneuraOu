@@ -51,6 +51,75 @@ def main():
     if 'P*9f' in before or 'P*9f' not in after:
         raise RuntimeError('returned pawn did not change defender moves')
     print('returning a pawn enables the defense P*9f', flush=True)
+    # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
+    cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
+    actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
+    states = [actual_history.sfen().rsplit(' ', 1)[0]]
+    for token in cycle:
+        move = actual_history.move_from_usi(token)
+        if not actual_history.is_legal(move):
+            raise RuntimeError('illegal actual history')
+        actual_history.push(move)
+        states.append(actual_history.sfen().rsplit(' ', 1)[0])
+    hypothetical = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b p 5')
+    states.append(hypothetical.sfen().rsplit(' ', 1)[0])
+    for index in range(12):
+        move = hypothetical.move_from_usi(cycle[index % 4])
+        if not hypothetical.is_legal(move):
+            raise RuntimeError('illegal virtual continuation')
+        hypothetical.push(move)
+        current = hypothetical.sfen().rsplit(' ', 1)[0]
+        if (states.count(current) >= 3) != (index == 11):
+            raise RuntimeError('virtual repetition count mismatch')
+        states.append(current)
+    print('real and virtual histories are distinct; virtual fourth occurrence detected', flush=True)
+    # 同じ続きでも、実際の持駒なら4回目で、仮想の持駒なら3回目の例。
+    real = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
+    real_states = [real.sfen().rsplit(' ', 1)[0]]
+    for token in cycle:
+        move = real.move_from_usi(token)
+        if not real.is_legal(move):
+            raise RuntimeError('illegal real prehistory')
+        real.push(move)
+        real_states.append(real.sfen().rsplit(' ', 1)[0])
+    virtual = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b p 5')
+    virtual_states = [virtual.sfen().rsplit(' ', 1)[0]]
+    for index, token in enumerate(cycle * 2):
+        for board, seen in ((real, real_states), (virtual, virtual_states)):
+            move = board.move_from_usi(token)
+            if not board.is_legal(move):
+                raise RuntimeError('illegal parallel continuation')
+            board.push(move)
+            current = board.sfen().rsplit(' ', 1)[0]
+            prior = seen.count(current)
+            if index == 7 and ((board is real and prior < 3) or (board is virtual and prior >= 3)):
+                raise RuntimeError('parallel repetition difference missing')
+            seen.append(current)
+    print('same continuation: real history repeats before the hypothetical history', flush=True)
+    # 取った歩を戻すと、仮想の根が実履歴の初形に戻る例。
+    actual = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K w p 1')
+    states = [actual.sfen().rsplit(' ', 1)[0]]
+    for token in ('P*5d', '5e5d', '9a9b', '5d5f', '9b9a', '5f5e'):
+        move = actual.move_from_usi(token)
+        if not actual.is_legal(move):
+            raise RuntimeError('illegal actual capture history')
+        actual.push(move)
+        states.append(actual.sfen().rsplit(' ', 1)[0])
+    hypothetical = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K w p 7')
+    root = hypothetical.sfen().rsplit(' ', 1)[0]
+    if root != states[0] or root == states[-1]:
+        raise RuntimeError('virtual root does not match earlier real position')
+    states.append(root)
+    for index, token in enumerate(('9a9b', '1i1h', '9b9a', '1h1i') * 2):
+        move = hypothetical.move_from_usi(token)
+        if not hypothetical.is_legal(move):
+            raise RuntimeError('illegal virtual continuation after capture')
+        hypothetical.push(move)
+        current = hypothetical.sfen().rsplit(' ', 1)[0]
+        if (states.count(current) >= 3) != (index == 7):
+            raise RuntimeError('virtual repetition with actual history mismatch')
+        states.append(current)
+    print('virtual root matches real history; fourth occurrence detected after two cycles', flush=True)
     gold = cshogi.HAND_PIECE_SYMBOLS.index('g')
     positions = (
         ('l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b GSP2g4p 95', 1, False),

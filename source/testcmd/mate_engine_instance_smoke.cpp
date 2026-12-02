@@ -6,6 +6,7 @@
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_futile_terminal.h"
 #include "../mate/gps_dfpn/virtual_return_position.h"
+#include "../mate/gps_dfpn/virtual_repetition_history.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -130,6 +131,123 @@ int main(int argc, char** argv) {
                     }
             }
         }
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/4R4/9/9/9/8K b P 1")) return 1;
+        std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const char* cycle[] = {"1i1h", "9a9b", "1h1i", "9b9a"};
+        for (const char* token : cycle) {
+            const Move move = USIEngine::to_move(*actual, token);
+            if (!move.is_ok() || !actual->legal(move)) return 1;
+            actual->do_move(move);
+            history.emplace_back(*actual);
+        }
+        const auto actualSfen = actual->sfen();
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
+        VirtualRepetitionHistory path;
+        if (path.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 12) != HistoryStatus::Ready
+            || path.size() != history.size() + 1) return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        VirtualRepetitionHistory rejected;
+        if (rejected.start(*actual, invalid, *hypothetical, BLACK, PAWN, 16, 12) != HistoryStatus::InvalidHistory
+            || rejected.start(*actual, history, *actual, BLACK, PAWN, 16, 12) != HistoryStatus::InvalidHistory
+            || rejected.start(*actual, history, *hypothetical, BLACK, PAWN, 3, 12) != HistoryStatus::HistoryLimit)
+            return 1;
+        VirtualRepetitionHistory limited;
+        if (limited.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 0) != HistoryStatus::Ready) return 1;
+        const Move first = USIEngine::to_move(*hypothetical, cycle[0]);
+        hypothetical->do_move(first);
+        if (limited.enter(*hypothetical) != HistoryStatus::PathLimit) return 1;
+        hypothetical->undo_move(first);
+        ExactRepetitionHistory actualPath;
+        if (actualPath.start(*actual, history, 16, 8) != HistoryStatus::Ready) return 1;
+        std::vector<Move> realVisited;
+        std::vector<Move> visited;
+        for (int i = 0; i < 12; ++i) {
+            const Move move = USIEngine::to_move(*hypothetical, cycle[i % 4]);
+            if (!move.is_ok() || !hypothetical->legal(move)) return 1;
+            hypothetical->do_move(move);
+            const auto status = path.enter(*hypothetical);
+            // 同じ着手でも、実際の持駒では先に4回目となることがある。
+            if (i < 8) {
+                const Move realMove = USIEngine::to_move(*actual, cycle[i % 4]);
+                if (!realMove.is_ok() || !actual->legal(realMove)) return 1;
+                actual->do_move(realMove);
+                const auto realStatus = actualPath.enter(*actual);
+                if (i == 7) {
+                    if (realStatus != HistoryStatus::Fourfold || status != HistoryStatus::Ready) return 1;
+                    actual->undo_move(realMove);
+                    while (!realVisited.empty()) {
+                        if (!actualPath.leave()) return 1;
+                        actual->undo_move(realVisited.back());
+                        realVisited.pop_back();
+                    }
+                } else {
+                    if (realStatus != HistoryStatus::Ready) return 1;
+                    realVisited.push_back(realMove);
+                }
+            }
+            if (i == 11) {
+                if (status != HistoryStatus::Fourfold) return 1;
+                hypothetical->undo_move(move);
+            } else {
+                if (status != HistoryStatus::Ready) return 1;
+                visited.push_back(move);
+            }
+        }
+        if (path.leave(*actual)) return 1;
+        while (!visited.empty()) {
+            if (!path.leave(*hypothetical)) return 1;
+            hypothetical->undo_move(visited.back());
+            visited.pop_back();
+        }
+        if (path.size() != history.size() + 1 || hypothetical->sfen() != *virtualSfen
+            || actual->sfen() != actualSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/4R4/9/9/9/8K w p 1")) return 1;
+        std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        for (const char* token : {"P*5d", "5e5d", "9a9b", "5d5f", "9b9a", "5f5e"}) {
+            const Move move = USIEngine::to_move(*actual, token);
+            if (!move.is_ok() || !actual->legal(move)) return 1;
+            actual->do_move(move);
+            history.emplace_back(*actual);
+        }
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!virtualSfen || hypothetical->set(*virtualSfen)
+            || !(history.front() == ExactHistoryPosition(*hypothetical))) return 1;
+        VirtualRepetitionHistory path;
+        if (path.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 8) != HistoryStatus::Ready) return 1;
+        // 仮想の根が実履歴の初形と一致するため、仮想経路を2周すると4回目になる。
+        const char* cycle[] = {"9a9b", "1i1h", "9b9a", "1h1i"};
+        std::vector<Move> visited;
+        for (int i = 0; i < 8; ++i) {
+            const Move move = USIEngine::to_move(*hypothetical, cycle[i % 4]);
+            if (!move.is_ok() || !hypothetical->legal(move)) return 1;
+            hypothetical->do_move(move);
+            const auto status = path.enter(*hypothetical);
+            if (i == 7) {
+                if (status != HistoryStatus::Fourfold) return 1;
+                hypothetical->undo_move(move);
+            } else {
+                if (status != HistoryStatus::Ready) return 1;
+                visited.push_back(move);
+            }
+        }
+        while (!visited.empty()) {
+            if (!path.leave(*hypothetical)) return 1;
+            hypothetical->undo_move(visited.back());
+            visited.pop_back();
+        }
+        if (hypothetical->sfen() != *virtualSfen || path.size() != history.size() + 1) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
