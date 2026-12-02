@@ -267,6 +267,17 @@ class HistoryDfpnPrototype {
         const auto key = static_cast<u64>(pos.key());
         if (history.empty() || certificate_stored_histories_.count(key)) return;
         HistoryMateCertificateExport output;
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        // この試験では1手詰めしか使わない。長い証明木は取り出さない。
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            const auto& child = node.children[i];
+            if (child.value.outcome == HistoryProofOutcome::Mate && child.initialized && !child.child_count) {
+                output.nodes = {{Move::none(), {1}}, {child.move, {}}};
+                break;
+            }
+        }
+        if (output.nodes.empty()) return;
+#else
         output.max_nodes = 4096;
         if (capture_certificate(node, true, output) != HistoryMateCertificateExportStatus::Complete || output.nodes.empty()) {
             ++certificate_study_.store_failed;
@@ -274,6 +285,7 @@ class HistoryDfpnPrototype {
         }
         // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
         output.nodes[0].move = Move::none();
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         auto budget = std::uint64_t(4096);
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
