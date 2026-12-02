@@ -8,6 +8,7 @@
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
+#include "../mate/gps_dfpn/history_mate_certificate.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -74,6 +75,63 @@ int main(int argc, char** argv) {
     Position position;
     position.set("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
     {
+        using namespace Mate::GpsDfpn;
+        auto rootStorage = std::make_unique<Position>();
+        Position& root = *rootStorage;
+        if (root.set("l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 3GSP4p 93")) return 1;
+        std::vector<HistoryMateCertificateNode> cert(6);
+        cert[0].children = {1};
+        cert[1].move = USIEngine::to_move(root, "3a4a");
+        root.do_move(cert[1].move);
+        cert[1].children = {2, 4};
+        cert[2].move = USIEngine::to_move(root, "5b6c");
+        root.do_move(cert[2].move);
+        cert[2].children = {3};
+        cert[3].move = USIEngine::to_move(root, "G*7c");
+        root.undo_move(cert[2].move);
+        cert[4].move = USIEngine::to_move(root, "5b6b");
+        root.do_move(cert[4].move);
+        cert[4].children = {5};
+        cert[5].move = USIEngine::to_move(root, "G*7c");
+        root.undo_move(cert[4].move);
+        root.undo_move(cert[1].move);
+        std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(root)};
+        HistoryMateCertificateVerifier verifier;
+        const auto original = root.sfen();
+        auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
+        if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6
+            || verifier.run(root, trace, cert, 2, 100, 16) != HistoryMateCertificateStatus::PlyLimit
+            || verify(5) != HistoryMateCertificateStatus::NodeLimit || root.sfen() != original) {
+            std::cerr << "mate certificate validation or node limit failed\n"; return 1;
+        }
+        cert[1].children.pop_back();
+        if (verify(100) != HistoryMateCertificateStatus::Invalid) return 1;
+        cert[1].children = {2, 2};
+        if (verify(100) != HistoryMateCertificateStatus::Invalid) return 1;
+        cert[1].children = {2, cert.size()};
+        if (verify(100) != HistoryMateCertificateStatus::Invalid) return 1;
+        cert[1].children = {2, 4};
+        const Move savedAttack = cert[1].move;
+        cert[1].move = Move::none();
+        if (verify(100) != HistoryMateCertificateStatus::Invalid) return 1;
+        cert[1].move = savedAttack;
+        auto invalidTrace = trace;
+        invalidTrace.back().checked = !invalidTrace.back().checked;
+        if (verifier.run(root, invalidTrace, cert, 3, 100, 16) != HistoryMateCertificateStatus::HistoryUnsupported
+            || verify(100) != HistoryMateCertificateStatus::Verified) return 1;
+        const char* cycle[] = {"4b5a", "6f5e", "5a4b", "5e6f"};
+        for (int i = 0; i < 12; ++i) {
+            const Move move = USIEngine::to_move(root, cycle[i % 4]);
+            if (!move.is_ok() || !root.legal(move)) return 1;
+            root.do_move(move);
+            trace.emplace_back(root);
+            if (i == 7 && verify(100) != HistoryMateCertificateStatus::Verified) return 1;
+        }
+        if (verify(100) != HistoryMateCertificateStatus::Cycle) return 1;
+        std::atomic<bool> stop{true};
+        if (verifier.run(root, trace, cert, 3, 100, 16, &stop) != HistoryMateCertificateStatus::Stopped) return 1;
+    }
+    {
         ConfigProbeSolver probe;
         Mate::Dfpn::MateConfig config;
         config.max_nodes = 123;
@@ -118,6 +176,53 @@ int main(int argc, char** argv) {
         config.goal = Mate::Dfpn::MateGoal::AnyMate;
         probe.set_config(config);
         if (probe.mate_dfpn(position) != Move::null() || probe.config_error()) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 同じ局面でも、初手が連続王手となる履歴では証明を再利用できない。
+        auto historical = std::make_unique<Position>();
+        if (historical->set("l+B1g1ks1l/1+P2g4/p3ppng1/3p1b2p/9/2p5P/PG1P5/5+r1K1/LN6L b R2SN3Psn5p 85")) return 1;
+        std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(*historical)};
+        for (const char* token : {"2h2g", "4h5g", "2g2h", "5g4h", "2h2g", "4h5g",
+                                  "2g2h", "5g4h", "2h2g", "4h5g", "2g2h"}) {
+            const Move move = USIEngine::to_move(*historical, token);
+            if (!move.is_ok() || !historical->legal(move)) return 1;
+            historical->do_move(move);
+            trace.emplace_back(*historical);
+        }
+        auto fresh = std::make_unique<Position>();
+        if (fresh->set(historical->sfen())) return 1;
+        const std::string rootSfen = fresh->sfen();
+        const char* tree =
+#include "data/gps_history_certificate.inc"
+        ;
+        std::istringstream input(tree);
+        std::vector<HistoryMateCertificateNode> cert(1);
+        std::vector<std::size_t> parents{0};
+        std::size_t parent;
+        std::string token;
+        while (input >> parent >> token) {
+            if (parent >= cert.size()) return 1;
+            std::vector<Move> path;
+            for (auto index = parent; index; index = parents[index]) path.push_back(cert[index].move);
+            for (auto it = path.rbegin(); it != path.rend(); ++it) fresh->do_move(*it);
+            const Move move = USIEngine::to_move(*fresh, token);
+            if (!move.is_ok() || !fresh->legal(move)) return 1;
+            for (Move old : path) fresh->undo_move(old);
+            cert[parent].children.push_back(cert.size());
+            cert.push_back({move, {}});
+            parents.push_back(parent);
+        }
+        HistoryMateCertificateVerifier verifier;
+        const std::vector<ExactHistoryPosition> freshTrace{ExactHistoryPosition(*fresh)};
+        if (fresh->sfen() != rootSfen || cert.size() != 90
+            || verifier.run(*fresh, freshTrace, cert, 7, 89, 32) != HistoryMateCertificateStatus::NodeLimit
+            || fresh->sfen() != rootSfen
+            || verifier.run(*fresh, freshTrace, cert, 7, 90, 32) != HistoryMateCertificateStatus::Verified
+            || verifier.run(*historical, trace, cert, 7, 1000, 32) != HistoryMateCertificateStatus::Cycle
+            || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
+            std::cerr << "history-sensitive certificate validation failed\n"; return 1;
+        }
     }
     solver.dfpn_stop(true);
     solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
