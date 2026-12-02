@@ -3395,10 +3395,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             ExactRepetitionHistory exactPath;
             const auto status = exactPath.start(*historyPos, trace, 16, 5);
+            // 簡易千日手判定は直近の反復だけを見て連続王手とする。
+            // 正確な履歴判定は最初の周回も見て通常の千日手とする。
+#if defined(ENABLE_QUICK_DRAW)
+            const auto expectedRepetition = REPETITION_LOSE;
+#else
+            const auto expectedRepetition = REPETITION_DRAW;
+#endif
             tester.test("GPS exact history examines every repetition interval for checks",
                         set && legal && status == HistoryStatus::Fourfold
                         && exactPath.last_fourfold_check() == FourfoldCheck::Neither
-                        && historyPos->is_repetition(0) == REPETITION_DRAW);
+                        && historyPos->is_repetition(0) == expectedRepetition);
         }
         {
             auto historyPos = std::make_unique<Position>();
