@@ -447,11 +447,11 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Stopped;
             if (proof.status == OracleVerifyStatus::Proven)
             {
-                proof.record.last_move = child.move;
                 proof.record.node_count = static_cast<std::uint32_t>(
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
+                proof.record.set_last_move(child.move, pos.captured_piece());
                 const bool stored = store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
@@ -518,11 +518,11 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Stopped;
             if (proof.status == OracleVerifyStatus::Proven)
             {
-                proof.record.last_move = child.move;
                 proof.record.node_count = static_cast<std::uint32_t>(
                   std::min<std::uint64_t>(std::max<std::uint64_t>(proof.nodes, 1),
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
+                proof.record.set_last_move(child.move, pos.captured_piece());
                 const bool stored = store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
@@ -599,7 +599,7 @@ class ExperimentalSolver {
                     {
                         add_nodes(1);
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
-                        parent.last_move = incoming_move;
+                        parent.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
                         if (!save_record(pos, records, visit, parent, start, true))
                             return {ExperimentalStatus::TableLimit, parent};
                         return {ExperimentalStatus::Complete, parent};
@@ -628,7 +628,7 @@ class ExperimentalSolver {
             if (short_result.status == ShortMateStatus::Found)
             {
                 Record parent = short_result.record;
-                parent.last_move = incoming_move;
+                parent.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
                 if (!save_record(pos, records, visit, parent, start, true))
                     return {ExperimentalStatus::TableLimit, parent};
                 return {ExperimentalStatus::Complete, parent};
@@ -655,7 +655,7 @@ class ExperimentalSolver {
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
-        node.record.last_move = incoming_move;
+        node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == AttackNodeStatus::Final)
         {
             if (!save_attack_node(pos, records, visit, node, start, true))
@@ -816,7 +816,7 @@ class ExperimentalSolver {
             return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
             return {ExperimentalStatus::Unsupported, node.record};
-        node.record.last_move = incoming_check;
+        node.record.set_last_move(incoming_check, incoming_check.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == DefenseNodeStatus::Final)
         {
             if (!save_defense_node(pos, records, visit, node, start))
@@ -887,7 +887,7 @@ class ExperimentalSolver {
                 bool stored = true;
                 if (short_result.status == ShortMateStatus::Found)
                 {
-                    short_result.record.last_move = child.move;
+                    short_result.record.set_last_move(child.move, pos.captured_piece());
                     if (three_ply && short_result.proof_plies == 3)
                         ++defense_three_ply_proven_;
                     short_result.record.node_count = static_cast<std::uint32_t>(

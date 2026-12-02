@@ -34,6 +34,7 @@ struct RecordBase {
     std::uint8_t need_full_width = 0;
     bool false_branch = false;
     bool dag_terminal = false;
+    Piece last_captured = PIECE_NB; // 直前手で取った駒。PIECE_NBは不明、NO_PIECEは非捕獲。
 };
 
 struct Record : RecordBase {
@@ -50,6 +51,7 @@ struct Record : RecordBase {
         dag_moves.reset();
         last_to = SQ_NB;
         last_move = Move::none();
+        last_captured = PIECE_NB;
         need_full_width = 0;
         false_branch = dag_terminal = false;
     }
@@ -72,7 +74,13 @@ struct Record : RecordBase {
         need_full_width = source.need_full_width;
         false_branch = source.false_branch;
         dag_terminal = source.dag_terminal;
+        last_captured = source.last_captured;
         stands = source.stands;
+    }
+
+    void set_last_move(Move move, Piece captured) {
+        last_move = move;
+        last_captured = move.is_ok() ? captured : PIECE_NB;
     }
 
     void set_proof_pieces(Hand hand) { set_pieces(hand, PiecesType::Proof); }

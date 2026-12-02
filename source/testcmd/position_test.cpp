@@ -6,6 +6,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__)
 #include <thread>
 #endif
@@ -1330,6 +1331,46 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b R 1");
+        {
+            auto previousPos = std::make_unique<Position>();
+            const bool positionReady = !previousPos->set("4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1").has_value();
+            const auto originalSfen = previousPos->sfen();
+            const auto originalKey = previousPos->key();
+            BoundedArena arena(65536);
+            RecordTable ordinary(BLACK), bounded(BLACK, &arena);
+            bool previousMoveValid = positionReady;
+            for (const auto& test : {std::pair<const char*, Piece>{"5f5e", W_PAWN},
+                                     {"5f4f", NO_PIECE}, {"G*4d", NO_PIECE}})
+            {
+                const Move move = USIEngine::to_move(*previousPos, test.first);
+                if (!move.is_ok() || !previousPos->pseudo_legal(move, true) || !previousPos->legal(move))
+                {
+                    previousMoveValid = false;
+                    break;
+                }
+                previousPos->do_move(move);
+                Record value(previousPos->hand_of(BLACK), previousPos->hand_of(WHITE));
+                value.set_last_move(move, previousPos->captured_piece());
+                previousMoveValid &= value.last_captured == test.second
+                                  && ordinary.store(previousPos->board_key(), value)
+                                  && bounded.store(previousPos->board_key(), value);
+                const auto normal = ordinary.probe(previousPos->board_key(), previousPos->hand_of(BLACK),
+                                                   previousPos->hand_of(WHITE));
+                const auto limited = bounded.probe(previousPos->board_key(), previousPos->hand_of(BLACK),
+                                                    previousPos->hand_of(WHITE));
+                Record transferred;
+                transferred.set_from(value);
+                previousMoveValid &= normal.last_move == move && normal.last_captured == test.second
+                                  && limited.last_move == move && limited.last_captured == test.second
+                                  && transferred.last_move == Move::none() && transferred.last_captured == PIECE_NB;
+                previousPos->undo_move(move);
+            }
+            Record unknown;
+            unknown.set_last_move(Move::none(), W_PAWN);
+            tester.test("GPS records preserve previous move capture metadata",
+                        previousMoveValid && unknown.last_captured == PIECE_NB
+                        && previousPos->key() == originalKey && previousPos->sfen() == originalSfen);
+        }
         {
             // 同じ盤面・駒総数で手駒構成の異なる二つの証明から、直前手が一致するものを優先する。
             RecordTable oracleRecords(BLACK);
