@@ -40,6 +40,7 @@ struct HistoryDfpnResult {
 // tree_limitは生成済みの木ノード数、tree_bytesは木の領域の上限。一時領域は含まない。
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 // frontier_testはGPSの自由度による未確定値を使う比較用設定。17手まで試せるが通常ソルバーからは使わない。
+// after_witnessは詰み証明直後の停止を再現する試験用コールバック。
 class HistoryDfpnPrototype {
    public:
     static constexpr int MaxPlies = 13;
@@ -48,7 +49,8 @@ class HistoryDfpnPrototype {
                           std::uint64_t node_limit, std::size_t tree_limit,
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                           bool refine_optimal = false, bool frontier_test = false,
-                          std::size_t tree_bytes = std::numeric_limits<std::size_t>::max()) {
+                          std::size_t tree_bytes = std::numeric_limits<std::size_t>::max(),
+                          void (*after_witness)(void*) = nullptr, void* observer_context = nullptr) {
         nodes_ = 0;
         reset_progress();
         tree_nodes_ = 0;
@@ -86,8 +88,10 @@ class HistoryDfpnPrototype {
             if (!extract_witness(rootNode, true, output.witness) || output.witness.empty())
                 return result(stop_ && stop_->load(std::memory_order_relaxed) ? HistoryDfpnStatus::Stopped
                                                                                : HistoryDfpnStatus::Unsupported);
+            // ここから先に停止しても、詰む初手の証明はすでに完了している。
+            if (after_witness) after_witness(observer_context);
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return output;
             output.optimal = extract_optimal(rootNode, true, output.optimal_line);
-            if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
             if (!output.optimal) output.optimal_line.clear();
             if (refine_optimal && !output.optimal && nodes_ < node_limit_)
             {

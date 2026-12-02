@@ -3914,6 +3914,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 std::atomic<bool> stopped{true};
                 const auto stoppedResult = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0, &stopped, true);
                 const auto stoppedProgress = prototype.nodes_searched();
+                std::atomic<bool> stopAfterProof{false};
+                const auto stopAfterWitness = [](void* context) {
+                    static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
+                };
+                const auto provenThenStopped = prototype.run(
+                    *position, rootTrace, 5, 1000000, 100000, 0, &stopAfterProof, true, false,
+                    std::numeric_limits<std::size_t>::max(), stopAfterWitness, &stopAfterProof);
+                const bool stoppedAfterProof = stopAfterProof.load(std::memory_order_relaxed);
+                stopAfterProof.store(false, std::memory_order_relaxed);
+                const auto afterProofRestart = prototype.run(
+                    *position, rootTrace, 5, 1000000, 100000, 0, &stopAfterProof, true);
+                tester.test("GPS history dfpn keeps proven mate when stopped before refinement",
+                            valid && stoppedAfterProof && provenThenStopped.status == HistoryDfpnStatus::Mate
+                            && provenThenStopped.witness == basic.witness && !provenThenStopped.optimal
+                            && provenThenStopped.optimal_line.empty() && provenThenStopped.nodes == basic.nodes
+                            && afterProofRestart.status == HistoryDfpnStatus::Mate && afterProofRestart.optimal
+                            && afterProofRestart.optimal_line == refined.optimal_line
+                            && position->sfen() == sfen);
                 HistoryBoundedProof reference;
                 const auto exact = reference.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true);
                 HistoryBoundedProof hinted;
