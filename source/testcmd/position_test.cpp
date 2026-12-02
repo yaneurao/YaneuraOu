@@ -3469,6 +3469,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(defenseShort.line.moves[--defenseShortApplied]);
         tester.test("GPS defense child search returns a legal proof line",
                     defenseShortLegal && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        CheckMoves reusedChecks;
+        const auto expectedChecks = generate_check_moves(pos);
+        const auto oneBeforeThree = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &reusedChecks);
+        const bool reusedChecksMatch = reusedChecks.moves == expectedChecks.moves
+                                    && reusedChecks.has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
+        std::atomic<bool> stoppedBeforeChecks{true};
+        const auto stoppedWithChecks = find_one_ply_mate(pos, 100000, &stoppedBeforeChecks, {}, nullptr, &reusedChecks);
+        tester.test("GPS three-ply search reuses generated checks from one-ply search",
+                    oneBeforeThree.status == ShortMateStatus::NotFound && reusedChecksMatch
+                    && stoppedWithChecks.status == ShortMateStatus::Stopped && reusedChecks.moves.empty()
+                    && !reusedChecks.has_pawn_checkmate && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto threeProof = find_three_ply_mate(pos, 100000);
         std::atomic<std::uint64_t> shortProgress{42};
         const auto threeWithProgress = find_three_ply_mate(pos, 100000, nullptr, {&shortProgress, 42});

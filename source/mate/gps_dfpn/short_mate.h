@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <utility>
 
 #include "node_result.h"
 #include "path_table.h"
@@ -102,10 +103,14 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // 全合法王手を調べ、1手詰めがあれば局面表に使える証明駒を生成する。
 // NotFoundは1手詰めがなかったことだけを表し、一般の不詰ではない。
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
+// generated_checksを指定した場合は最初に消去し、生成した王手を返す。
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
                                          const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
-                                         const PathTable* ancestor_paths = nullptr) {
+                                         const PathTable* ancestor_paths = nullptr,
+                                         CheckMoves* generated_checks = nullptr) {
     ShortMateResult result;
+    if (generated_checks)
+        *generated_checks = {};
     const Color attack = pos.side_to_move();
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -126,13 +131,16 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         return result;
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-    const auto checks = generate_check_moves(pos);
+    auto checks = generate_check_moves(pos);
+    if (generated_checks)
+        *generated_checks = std::move(checks);
+    const auto& moves = generated_checks ? generated_checks->moves : checks.moves;
     if (stop && stop->load(std::memory_order_relaxed))
     {
         result.status = ShortMateStatus::Stopped;
         return result;
     }
-    for (Move move : checks.moves)
+    for (Move move : moves)
     {
         if (stop && stop->load(std::memory_order_relaxed))
         {
@@ -183,7 +191,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
                                            const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
                                            const PathTable* ancestor_paths = nullptr) {
-    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths);
+    CheckMoves checks;
+    ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -197,7 +206,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     const auto root_board = pos.board_key();
     const Hand root_black = pos.hand_of(BLACK);
-    for (Move check : generate_check_moves(pos).moves)
+    for (Move check : checks.moves)
     {
         if (stop && stop->load(std::memory_order_relaxed))
         {
