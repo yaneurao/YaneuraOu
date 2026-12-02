@@ -48,6 +48,7 @@
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/repetition_history.h"
+#include "../mate/gps_dfpn/history_bounded_proof.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
 #include "../mate/gps_dfpn/frontier_estimate.h"
@@ -3270,6 +3271,73 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combined.search.record.proof_disproof.is_loop_detection()
                         && combined.result.status == EngineResultStatus::Unknown
                         && combinedPos->key() == key && combinedPos->sfen() == before);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
+            auto freshPos = std::make_unique<Position>();
+            const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
+            const char* history[] = {"6f7g", "5f7h", "7g6f", "7h5f", "6f7g", "5f7h",
+                                     "7g6f", "7h5f", "6f7g", "5f7h", "7g6f"};
+            bool legal = true;
+            for (const char* text : history)
+            {
+                const auto move = USIEngine::to_move(*historyPos, text);
+                if (!move.is_ok() || !historyPos->pseudo_legal(move, true) || !historyPos->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                historyPos->do_move(move);
+            }
+            const auto before = historyPos->sfen();
+            const auto key = historyPos->key();
+            const bool fresh = !freshPos->set(before).has_value();
+            const auto repeatedMove = USIEngine::to_move(*historyPos, "7h5f");
+            historyPos->do_move(repeatedMove);
+            const bool repeated = historyPos->is_repetition(0) != REPETITION_NONE;
+            historyPos->undo_move(repeatedMove);
+            HistoryBoundedProof proof;
+            const auto withHistory = proof.run(*historyPos, 5, 1000000, 16);
+            const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
+            tester.test("GPS bounded proof leaves repeated checking history unresolved",
+                        set && legal && fresh && repeated && historyPos->rep_window() == 11
+                        && withHistory.status == ProofLineStatus::Cycle && withHistory.moves.empty()
+                        && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves.size() == 5
+                        && historyPos->key() == key && historyPos->sfen() == before);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
+            auto freshPos = std::make_unique<Position>();
+            const bool set = !historyPos->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88").has_value();
+            const auto originalKey = historyPos->key();
+            const char* cycle[] = {"3c2b", "5i6i", "2b3c", "6i5i"};
+            bool legal = true;
+            for (const char* text : cycle)
+            {
+                const auto move = USIEngine::to_move(*historyPos, text);
+                if (!move.is_ok() || !historyPos->pseudo_legal(move, true) || !historyPos->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                historyPos->do_move(move);
+            }
+            const auto before = historyPos->sfen();
+            const bool fresh = !freshPos->set(before).has_value();
+            HistoryBoundedProof proof;
+            const auto withHistory = proof.run(*historyPos, 5, 1000000, 4);
+            const auto required = proof.nodes_searched();
+            const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
+            const auto noHistoryRoom = proof.run(*historyPos, 5, 1000000, 3);
+            const auto limited = proof.run(*historyPos, 5, required ? required - 1 : 0, 4);
+            std::atomic<bool> stop{true};
+            const auto stopped = proof.run(*historyPos, 5, 1000000, 4, &stop);
+            tester.test("GPS history-aware bounded proof preserves root and limits",
+                        set && legal && fresh && historyPos->key() == originalKey && historyPos->sfen() == before
+                        && withHistory.status == ProofLineStatus::Complete && withHistory.moves.size() == 5
+                        && withoutHistory.status == ProofLineStatus::Complete && withoutHistory.moves == withHistory.moves
+                        && noHistoryRoom.status == ProofLineStatus::HistoryUnsupported
+                        && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped);
         }
         {
             auto historyPos = std::make_unique<Position>();
