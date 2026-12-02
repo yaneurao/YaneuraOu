@@ -10,6 +10,7 @@
 #include "../mate/gps_dfpn/paired_virtual_history.h"
 #include "../mate/gps_dfpn/paired_virtual_proof.h"
 #include "../mate/gps_dfpn/interposition_continuation.h"
+#include "../mate/gps_dfpn/interposition_baseline.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -546,6 +547,64 @@ int main(int argc, char** argv) {
         const auto movingBlock = USIEngine::to_move(*actual, "7a7b");
         if (!movingBlock.is_ok() || movingBlock.is_drop()
             || continuation.run(*actual, history, movingBlock, false, 0, 1000, 16)
+                   != InterpositionContinuationStatus::VirtualMateWithinBound
+            || actual->sfen() != before) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        InterpositionBaseline baseline;
+        InterpositionContinuation continuation;
+        // 合駒以外に逃れがない。合駒を除けば0手が基準となる。
+        if (actual->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        auto history = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        auto before = actual->sfen();
+        if (baseline.run(*actual, history, 0, 10000, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || baseline.run(*actual, history, 2, 10000, 16) != InterpositionBaselineStatus::NotExactOrdinary
+            || baseline.run(*actual, history, 1, 10000, 16) != InterpositionBaselineStatus::Invalid
+            || baseline.run(*actual, history, 0, 0, 16) != InterpositionBaselineStatus::Limit
+            || baseline.nodes_searched() != 0 || actual->sfen() != before) return 1;
+        std::atomic<bool> stop{true};
+        if (baseline.run(*actual, history, 0, 10000, 16, &stop) != InterpositionBaselineStatus::Stopped
+            || baseline.nodes_searched() != 0 || actual->sfen() != before) return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        if (baseline.run(*actual, invalid, 0, 10000, 16) != InterpositionBaselineStatus::Unknown) return 1;
+        // 問題集5手標本5行目。合駒を除いた玉の逃走には1手で詰みがあり、基準は2手。
+        if (actual->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        auto check = USIEngine::to_move(*actual, "2i3i");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        if (baseline.run(*actual, history, 0, 10000, 16) != InterpositionBaselineStatus::NotExactOrdinary
+            || baseline.run(*actual, history, 2, 10000, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || actual->sfen() != before) return 1;
+        const auto exactNodes = baseline.nodes_searched();
+        if (baseline.run(*actual, history, 2, 10000, 1) != InterpositionBaselineStatus::Unknown
+            || actual->sfen() != before) return 1;
+        const auto needed = exactNodes;
+        if (needed < 2 || baseline.run(*actual, history, 2, needed - 1, 16) != InterpositionBaselineStatus::Limit
+            || actual->sfen() != before || baseline.run(*actual, history, 2, needed, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || baseline.run(*actual, history, 4, 10000, 16) != InterpositionBaselineStatus::NotExactOrdinary) return 1;
+        const Move usefulBlock = USIEngine::to_move(*actual, "B*4i");
+        if (!usefulBlock.is_ok() || continuation.run(*actual, history, usefulBlock, false, 2, 100000, 16, nullptr, true)
+                != InterpositionContinuationStatus::NoVirtualProofWithinBound || actual->sfen() != before) return 1;
+        // 別の標本では、歩合を取って歩を返した後も同じ2手以内に詰む。
+        if (actual->set("6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        check = USIEngine::to_move(*actual, "4h5h");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move pawnBlock = USIEngine::to_move(*actual, "P*6h");
+        if (baseline.run(*actual, history, 0, 100000, 16) != InterpositionBaselineStatus::NotExactOrdinary
+            || baseline.run(*actual, history, 2, 100000, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || baseline.run(*actual, history, 4, 100000, 16) != InterpositionBaselineStatus::NotExactOrdinary
+            || !pawnBlock.is_ok()
+            || continuation.run(*actual, history, pawnBlock, false, 2, 100000, 16, nullptr, true)
                    != InterpositionContinuationStatus::VirtualMateWithinBound
             || actual->sfen() != before) return 1;
     }

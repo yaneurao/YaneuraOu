@@ -180,6 +180,68 @@ def main():
             or not virtual.is_check() or list(virtual.legal_moves)):
         raise RuntimeError('moving-interposition continuation mismatch')
     print('moving silver interposition is captured and returned; virtual position is mated', flush=True)
+    # 合駒以外の全応手を分類し、基準2手と仮想局面の対照を確認する。
+    baseline_cases = (
+        ('l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88',
+         '2i3i', 'B*4i', '3i4i',
+         'l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K+r2L b Br2gs5p 91', None),
+        ('6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110',
+         '4h5h', 'P*6h', '5h6h',
+         '6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K+r4L/L8 b 2BG2N2Pg2s4p 113', 2),
+    )
+    for origin, check_token, block_token, capture_token, virtual_sfen, expected in baseline_cases:
+        board = cshogi.Board(origin)
+        check = board.move_from_usi(check_token)
+        if not board.is_legal(check):
+            raise RuntimeError('illegal baseline checking move')
+        checker = cshogi.move_to(check)
+        attacker = board.turn
+        board.push(check)
+        if not board.is_check():
+            raise RuntimeError('baseline move is not check')
+        king = board.king_square(board.turn)
+        interpositions, other = [], []
+        for move in board.legal_moves:
+            is_king = not cshogi.move_is_drop(move) and cshogi.move_from(move) == king
+            (other if is_king or cshogi.move_to(move) == checker else interpositions).append(move)
+        if not other or block_token not in [cshogi.move_to_usi(move) for move in interpositions]:
+            raise RuntimeError('baseline defense classification mismatch')
+        for move in other:
+            board.push(move)
+            found = False
+            for reply in board.legal_moves:
+                board.push(reply)
+                found |= board.is_check() and not list(board.legal_moves)
+                board.pop()
+                if found:
+                    break
+            board.pop()
+            if not found:
+                raise RuntimeError('non-interposition defense not mated in one')
+        block = board.move_from_usi(block_token)
+        if not board.is_legal(block):
+            raise RuntimeError('illegal baseline interposition')
+        board.push(block)
+        capture = board.move_from_usi(capture_token)
+        if not board.is_legal(capture):
+            raise RuntimeError('illegal checker capture')
+        board.push(capture)
+        virtual = cshogi.Board(virtual_sfen)
+        actual_fields, virtual_fields = board.sfen().split(), virtual.sfen().split()
+        piece = cshogi.move_drop_hand_piece(block)
+        if (actual_fields[:2] != virtual_fields[:2] or actual_fields[3] != virtual_fields[3]
+                or board.pieces_in_hand[attacker][piece] != virtual.pieces_in_hand[attacker][piece] + 1
+                or board.pieces_in_hand[1 - attacker][piece] + 1 != virtual.pieces_in_hand[1 - attacker][piece]):
+            raise RuntimeError('baseline virtual board or hands mismatch')
+        for color in (cshogi.BLACK, cshogi.WHITE):
+            for kind in range(len(cshogi.HAND_PIECE_SYMBOLS)):
+                if kind != piece and board.pieces_in_hand[color][kind] != virtual.pieces_in_hand[color][kind]:
+                    raise RuntimeError('unrelated hand piece changed')
+        verifier = HistoryVerifier(virtual_sfen, [], 100000, prune_longer_attacks=True)
+        verifier.attacker = attacker
+        if verifier.search(2) != expected:
+            raise RuntimeError('baseline virtual continuation disagreement')
+    print('two-ply baselines: one continuation within bound, one outside it', flush=True)
     # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
     cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
     actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
