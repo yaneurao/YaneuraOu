@@ -428,7 +428,7 @@ namespace Mate::Dfpn
 		using MateDfpnSolverInterface::mate_dfpn;
 		MateDfpnSolver(DfpnSolverType t);
 
-		// Solverのtypeをあとから変更する。
+		// Solverのtypeを探索していない時に変更する。停止状態も引き継ぐ。
 		void ChangeSolverType(DfpnSolverType t);
 		void set_config(const MateConfig& config) override {
 			MateDfpnSolverInterface::set_config(config);

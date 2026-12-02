@@ -20,6 +20,9 @@ namespace {
 class ConfigProbeSolver : public Mate::Dfpn::MateDfpnSolverInterface {
    public:
     using MateDfpnSolverInterface::mate_dfpn;
+    bool supports_goal(Mate::Dfpn::MateGoal goal) const override {
+        return goal == Mate::Dfpn::MateGoal::AnyMate || goal == Mate::Dfpn::MateGoal::PreferShort;
+    }
     void alloc(std::size_t) override {}
     void alloc_by_nodes_limit(std::size_t) override {}
     void set_hash_table(Mate::MateHashTable*) override {}
@@ -28,7 +31,7 @@ class ConfigProbeSolver : public Mate::Dfpn::MateDfpnSolverInterface {
         seen_nodes = limit;
         if (wait_for_stop)
             while (!stop.load(std::memory_order_acquire)) std::this_thread::yield();
-        return Move::null();
+        return result;
     }
     std::vector<Move> get_pv() const override { return {}; }
     std::vector<Move> get_current_pv() const override { return {}; }
@@ -39,6 +42,7 @@ class ConfigProbeSolver : public Mate::Dfpn::MateDfpnSolverInterface {
     int horizon = -1;
     u64 seen_nodes = 0;
     bool wait_for_stop = false;
+    Move result = Move::null();
 };
 
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
@@ -99,15 +103,29 @@ int main(int argc, char** argv) {
             return 1;
         }
         probe.dfpn_stop(false);
+        // 制限時間に達して停止しても、証明済みとして返された初手は失わない。
+        config.goal = Mate::Dfpn::MateGoal::PreferShort;
+        probe.set_config(config);
+        probe.result = *MoveList<LEGAL_ALL>(position).begin();
+        if (probe.mate_dfpn(position) != probe.result || probe.config_error()) {
+            std::cerr << "timed mate config discarded a proven move\n";
+            return 1;
+        }
+        probe.dfpn_stop(false);
+        probe.result = Move::null();
         probe.wait_for_stop = false;
         config.max_time_ms = 0;
+        config.goal = Mate::Dfpn::MateGoal::AnyMate;
         probe.set_config(config);
         if (probe.mate_dfpn(position) != Move::null() || probe.config_error()) return 1;
     }
     solver.dfpn_stop(true);
+    solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
+    solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node64bit);
+    solver.alloc(8);
     solver.mate_dfpn(position, 100000);
     if (solver.get_nodes_searched() > 1) {
-        std::cerr << "stopped solver continued searching: " << solver.get_nodes_searched() << '\n';
+        std::cerr << "solver continued searching after a stopped type change: " << solver.get_nodes_searched() << '\n';
         return 1;
     }
     solver.dfpn_stop(false);
@@ -116,8 +134,23 @@ int main(int argc, char** argv) {
         std::cerr << "solver did not resume searching\n";
         return 1;
     }
+    solver.dfpn_stop(true);
+    solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::GpsPreciseExperimental);
+    solver.alloc(8);
+    solver.mate_dfpn(position, 100000);
+    if (solver.get_nodes_searched() > 1) {
+        std::cerr << "GPS solver did not inherit stopped state\n";
+        return 1;
+    }
+    solver.dfpn_stop(false);
+    solver.mate_dfpn(position, 100000);
+    if (solver.get_nodes_searched() <= 1) {
+        std::cerr << "GPS solver did not resume searching\n";
+        return 1;
+    }
 
     // 実際に探索が進んでから別スレッドで停止する。
+    solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node64bit);
     solver.alloc(32);
     if (!solver.get_current_pv().empty()) {
         std::cerr << "reallocated solver retained its previous PV\n";

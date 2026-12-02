@@ -464,7 +464,11 @@ void MateDfpnSolver::ChangeSolverType(DfpnSolverType t) {
         break;
 #endif // defined(YANEURAOU_MATE_ENGINE)
     }
-    if (impl) impl->set_config(config_);
+    if (impl)
+    {
+        impl->set_config(config_);
+        impl->dfpn_stop(stop.load(std::memory_order_acquire));
+    }
 }
 
 }  // namespace Mate::Dfpn
