@@ -3642,6 +3642,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool repetition = historyPos->is_repetition(0) == REPETITION_DRAW;
             RepetitionHistory alreadyRepeated;
             const auto fourfoldAtStart = alreadyRepeated.start(*historyPos, 12, 4);
+            std::vector<Move> replayCycle;
+            auto replayPos = std::make_unique<Position>();
+            const bool replaySet = !replayPos->set_hirate().has_value();
+            for (int i = 0; i < 13; ++i)
+            {
+                const auto move = USIEngine::to_move(*replayPos, cycle[i % 4]);
+                replayCycle.push_back(move);
+                replayPos->do_move(move);
+            }
+            std::vector<ExactHistoryPosition> replayed;
+            auto firstTwelve = std::vector<Move>(replayCycle.begin(), replayCycle.begin() + 12);
+            const auto fourfoldReplay = replay_exact_history(StartSFEN, firstTwelve, *historyPos, 13, replayed);
+            const bool fourfoldCleared = replayed.empty();
+            const auto afterFourfold = replay_exact_history(StartSFEN, replayCycle, *replayPos, 13, replayed);
+            tester.test("GPS replay rejects fourfold and moves after it",
+                        replaySet && fourfoldReplay == ReplayHistoryStatus::Fourfold && fourfoldCleared
+                        && afterFourfold == ReplayHistoryStatus::Fourfold && replayed.empty());
             for (int i = 3; i >= 0; --i)
             {
                 historyPos->undo_move(moves[i]);

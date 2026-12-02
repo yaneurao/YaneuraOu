@@ -2,6 +2,7 @@
 #ifndef GPS_DFPN_REPLAY_HISTORY_H_INCLUDED
 #define GPS_DFPN_REPLAY_HISTORY_H_INCLUDED
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <limits>
@@ -16,7 +17,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Mismatch, Limit, AllocationFailure, Stopped };
+enum class ReplayHistoryStatus { Complete, InvalidSfen, InvalidMove, Fourfold, Mismatch, Limit, AllocationFailure, Stopped };
 
 // 入力SFENから指定手順を再生し、盤面・手数・保持履歴を期待する根と照合する。
 // SFEN以前の履歴は得られない。失敗時は出力を空にする。
@@ -43,7 +44,10 @@ inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const s
             || !position->pseudo_legal(move, true) || !position->legal(move))
             return ReplayHistoryStatus::InvalidMove;
         position->do_move(move);
-        trace.emplace_back(*position);
+        ExactHistoryPosition current(*position);
+        // 千日手成立後の局面は探索の根として受け付けない。
+        if (std::count(trace.begin(), trace.end(), current) >= 3) return ReplayHistoryStatus::Fourfold;
+        trace.push_back(std::move(current));
     }
     if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
     if (expected.rep_window() < 0 || static_cast<std::size_t>(expected.rep_window()) != moves.size()
