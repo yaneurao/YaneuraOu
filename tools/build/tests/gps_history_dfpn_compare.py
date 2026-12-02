@@ -60,15 +60,16 @@ def main():
     parser.add_argument("--playout-count", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261202)
     parser.add_argument("--refine", action="store_true", help="refine proved mates with remaining nodes")
+    parser.add_argument("--plies", type=int, nargs="+", choices=(3, 5, 7, 9), default=(3, 5, 7))
     args = parser.parse_args()
     if min(args.count, args.nodes, args.verify_nodes) < 1 or args.playout_count < 0:
         parser.error("limits must be positive")
-    for plies in (3, 5, 7):
+    for plies in args.plies:
         positions = (args.corpus / f"mate{plies}.sfen").read_text(encoding="utf-8").splitlines()[:args.count]
         if len(positions) != args.count:
             raise ValueError("not enough positions")
         reference = run(args.binary, f"historybounded{plies}full", positions, args.nodes)
-        mode = f"historydfpn{plies}" + ("refine" if args.refine and plies in (5, 7) else "")
+        mode = f"historydfpn{plies}" + ("refine" if args.refine and plies in (5, 7, 9) else "")
         prototype = run(args.binary, mode, positions, args.nodes)
         counts, witness_checks, verified, longer, optimal_count = Counter(), Counter(), 0, 0, 0
         for index, (position, (ref_status, moves, _), (status, prototype_moves, optimal)) in enumerate(zip(positions, reference, prototype)):

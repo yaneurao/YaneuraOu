@@ -167,8 +167,13 @@ def main(engine_path, fixture_path):
             raise RuntimeError("history df-pn node limit ignored")
         if search(seven_position, "go mate 5000 depth 5")[-1] != "checkmate none":
             raise RuntimeError("history df-pn depth limit ignored")
-        if search(nine_position, "go mate 5000 depth 9")[-1] != "checkmate none":
-            raise RuntimeError("history df-pn exceeded its seven-ply capability")
+        if search(nine_position, "go mate 5000 depth 7")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn depth limit ignored for nine-ply mate")
+        nine_dfpn = search(nine_position, "go mate 5000 nodes 1000000 depth 9")[-1].split()[1:]
+        if len(nine_dfpn) != 9 or HistoryVerifier(cshogi.STARTING_SFEN, nine_history, 1000000).verify(nine_dfpn) != "exact":
+            raise RuntimeError("history df-pn nine-ply line was not exact")
+        if search(eleven_position, "go mate 5000 depth 11")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn exceeded its nine-ply capability")
         if search("sfen " + cshogi.STARTING_SFEN)[-1] != "checkmate none":
             raise RuntimeError("history df-pn accepted an unverified SFEN origin")
         if search("startpos moves pass")[-1] != "checkmate none":

@@ -3880,7 +3880,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto smallTree = prototype.run(*position, rootTrace, 1, 1000, 1, 0);
                 std::atomic<bool> stoppedPrototype{true};
                 const auto stoppedResult = prototype.run(*position, rootTrace, 1, 1000, 1000, 0, &stoppedPrototype);
-                const auto tooDeep = prototype.run(*position, rootTrace, 8, 1000, 1000, 0);
+                const auto tooDeep = prototype.run(*position, rootTrace, 10, 1000, 1000, 0);
                 const auto resumed = prototype.run(*position, rootTrace, 1, 1000, 1000, 0);
                 tester.test("GPS history dfpn prototype honors limits stop and restart",
                             set && noNodes.status == HistoryDfpnStatus::NodeLimit && noNodes.nodes == 0

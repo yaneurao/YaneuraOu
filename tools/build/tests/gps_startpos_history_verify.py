@@ -14,7 +14,7 @@ except ImportError:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
-    parser.add_argument("--dfpn-binary", help="compare the seven-ply history with the df-pn prototype")
+    parser.add_argument("--dfpn-binary", help="compare seven- and nine-ply histories with the df-pn prototype")
     args = parser.parse_args()
     result = subprocess.run([args.binary], check=True, text=True, capture_output=True, timeout=120)
     for input_key, proof_key, history_length, mate_length in (
@@ -37,16 +37,16 @@ def main():
             raise SystemExit(f"startpos history proof was {status}: {lines[0]}")
         print(f"startpos history: {history_length} plies, exact {mate_length}-ply proof: "
               f"{lines[0]}, verified nodes: {verifier.nodes}")
-        if args.dfpn_binary and mate_length == 7:
+        if args.dfpn_binary and mate_length in (7, 9):
             row = cshogi.STARTING_SFEN + "\t" + " ".join(history) + "\n"
-            found = subprocess.run([args.dfpn_binary, "historydfpn7", "1000000"], input=row,
+            found = subprocess.run([args.dfpn_binary, f"historydfpn{mate_length}", "1000000"], input=row,
                                    check=True, text=True, capture_output=True, timeout=120)
             fields = found.stdout.rstrip("\n").split("\t")
             if len(fields) != 5 or fields[2] != "1" or "status=mate" not in found.stderr:
-                raise SystemExit("history df-pn did not prove the seven-ply fixture")
+                raise SystemExit(f"history df-pn did not prove the {mate_length}-ply fixture")
             witness = fields[3].split()
             verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
-            if not witness or len(witness) > 7:
+            if not witness or len(witness) > mate_length:
                 raise SystemExit("invalid history df-pn witness")
             board = cshogi.Board(verifier.board.sfen())
             for index, token in enumerate(witness):
@@ -62,15 +62,15 @@ def main():
             if not verifier.board.is_legal(move):
                 raise SystemExit("illegal history df-pn first move")
             verifier.push(move)
-            forced = verifier.search(6)
+            forced = verifier.search(mate_length - 1)
             if not verifier.board.is_check() or forced is UNKNOWN or forced is None:
                 raise SystemExit("history df-pn first move was not independently proved")
             if fields[4] != "none":
                 verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
                 if verifier.verify(fields[4].split()) != "exact":
                     raise SystemExit("history df-pn optimal line was not independently verified")
-            print(f"startpos history: df-pn first move verified in seven-ply fixture: {witness[0]}")
-            refined = subprocess.run([args.dfpn_binary, "historydfpn7refine", "1000000"], input=row,
+            print(f"startpos history: df-pn first move verified in {mate_length}-ply fixture: {witness[0]}")
+            refined = subprocess.run([args.dfpn_binary, f"historydfpn{mate_length}refine", "1000000"], input=row,
                                      check=True, text=True, capture_output=True, timeout=120)
             refined_fields = refined.stdout.rstrip("\n").split("\t")
             if (len(refined_fields) != 5 or refined_fields[2] != "1" or int(refined_fields[1]) > 1000000
@@ -80,7 +80,7 @@ def main():
             if verifier.verify(refined_fields[4].split()) != "exact":
                 raise SystemExit("refined history df-pn line was not independently verified")
             print(f"startpos history: df-pn refined optimal line independently verified: {refined_fields[4]}")
-            solver = subprocess.run([args.dfpn_binary, "historydfpn7solver", "1000000"], input=row,
+            solver = subprocess.run([args.dfpn_binary, f"historydfpn{mate_length}solver", "1000000"], input=row,
                                     check=True, text=True, capture_output=True, timeout=120)
             solver_fields = solver.stdout.rstrip("\n").split("\t")
             if (len(solver_fields) != 5 or solver_fields[2] != "1" or int(solver_fields[1]) > 1000000
