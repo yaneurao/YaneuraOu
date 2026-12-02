@@ -3571,6 +3571,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             collidingBoard.board[0] = collidingBoard.board[0] == NO_PIECE ? B_PAWN : NO_PIECE;
             auto collidingHand = trace.front();
             collidingHand.black = HAND_ZERO;
+            auto differentPastCheck = trace;
+            differentPastCheck.front().checked = !differentPastCheck.front().checked;
+            auto collidingPast = trace;
+            collidingPast.front().board[0] = collidingPast.front().board[0] == NO_PIECE ? B_PAWN : NO_PIECE;
+            auto differentHand = trace;
+            differentHand.front().black = HAND_ZERO;
+            auto differentOrder = trace;
+            std::swap(differentOrder[0], differentOrder[1]);
+            const std::vector<ExactHistoryPosition> freshContext{ExactHistoryPosition(*freshPos)};
+            const std::vector<ExactHistoryPosition> emptyContext;
+            tester.test("GPS full history context compares order, board, hands and checks",
+                        same_exact_history_context(trace, trace)
+                        && !same_exact_history_context(trace, freshContext)
+                        && !same_exact_history_context(trace, differentPastCheck)
+                        && !same_exact_history_context(trace, collidingPast)
+                        && !same_exact_history_context(trace, differentHand)
+                        && !same_exact_history_context(trace, differentOrder)
+                        && !same_exact_history_context(emptyContext, emptyContext));
             const auto noHistoryRoom = proof.run(*historyPos, 5, 1000000, 3);
             const auto limited = proof.run(*historyPos, 5, required ? required - 1 : 0, 4);
             std::atomic<bool> stop{true};

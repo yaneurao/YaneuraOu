@@ -291,6 +291,12 @@ int main(int argc, char** argv) {
         const std::string checkCycle = " 3a2b 4b3c 2b3a 3c4b";
         const std::string history118 = prefix107 + checkCycle + checkCycle + " 3a2b 4b3c 2b3a";
         if (positionCommand(firstEngine, history118)) return 1;
+        if (prepare(128, 5) != ReplayHistoryStatus::Complete) return 1;
+        const std::vector<ExactHistoryPosition> freshOnly{ExactHistoryPosition(*root)};
+        if (!same_exact_history_context(trace, trace) || same_exact_history_context(trace, freshOnly)) {
+            std::cerr << "history-sensitive contexts were confused\n";
+            return 1;
+        }
         const auto historyMate = first.run_startpos_history_proof(5, 1000000, 128);
         if (historyMate.history != ReplayHistoryStatus::Complete
             || historyMate.line.status != ProofLineStatus::Complete || historyMate.line.moves.size() != 1

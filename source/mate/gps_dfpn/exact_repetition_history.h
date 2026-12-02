@@ -31,6 +31,17 @@ struct ExactHistoryPosition {
     }
 };
 
+// 局面の反復判定ではcheckedを比較しないが、履歴文脈では各手の王手状態も比較する。
+// 完全に再生・検証済みの履歴だけに使う。探索条件や攻方の一致は別途必要。
+inline bool same_exact_history_context(const std::vector<ExactHistoryPosition>& left,
+                                       const std::vector<ExactHistoryPosition>& right) {
+    if (left.empty() || left.size() != right.size()) return false;
+    for (std::size_t index = 0; index < left.size(); ++index)
+        if (!(left[index] == right[index]) || left[index].checked != right[index].checked)
+            return false;
+    return true;
+}
+
 // 当事者の勝敗は判定せず、4回目の一致の間に各側が王手を継続したかを記録する。
 enum class FourfoldCheck { None, Neither, BlackOnly, WhiteOnly, Both, InvalidTrace };
 
