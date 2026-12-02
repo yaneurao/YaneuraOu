@@ -94,6 +94,32 @@ const char* history_dfpn_status_name(HistoryDfpnStatus status) {
     return "unsupported";
 }
 
+const char* certificate_export_name(HistoryMateCertificateExportStatus status) {
+    switch (status)
+    {
+    case HistoryMateCertificateExportStatus::NotAvailable: return "unavailable";
+    case HistoryMateCertificateExportStatus::Complete: return "complete";
+    case HistoryMateCertificateExportStatus::NodeLimit: return "node-limit";
+    case HistoryMateCertificateExportStatus::Stopped: return "stopped";
+    case HistoryMateCertificateExportStatus::Invalid: return "invalid";
+    }
+    return "invalid";
+}
+
+const char* certificate_validation_name(HistoryMateCertificateStatus status) {
+    switch (status)
+    {
+    case HistoryMateCertificateStatus::Verified: return "verified";
+    case HistoryMateCertificateStatus::Invalid: return "invalid";
+    case HistoryMateCertificateStatus::Cycle: return "cycle";
+    case HistoryMateCertificateStatus::HistoryUnsupported: return "history-unsupported";
+    case HistoryMateCertificateStatus::PlyLimit: return "ply-limit";
+    case HistoryMateCertificateStatus::NodeLimit: return "node-limit";
+    case HistoryMateCertificateStatus::Stopped: return "stopped";
+    }
+    return "invalid";
+}
+
 const char* fourfold_check_name(FourfoldCheck check) {
     switch (check)
     {
@@ -174,7 +200,9 @@ int main(int argc, char* argv[]) {
                          || requestedMode == "historyguided15" || requestedMode == "historyguided17";
     const bool solverHistoryDfpn = requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
-    const bool frontierHistoryDfpn = requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier";
+    const bool certificateHistoryDfpn = requestedMode == "historydfpn17certificate";
+    const bool frontierHistoryDfpn = requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+                                  || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
                                  || requestedMode == "historydfpn13refine" || frontierHistoryDfpn;
@@ -188,7 +216,7 @@ int main(int argc, char* argv[]) {
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
     const int boundedPlies = requestedMode == "historybounded17full" || requestedMode == "historyguided17"
-                           || requestedMode == "historydfpn17frontier"
+                           || requestedMode == "historydfpn17frontier" || certificateHistoryDfpn
                            || (goalMode && requestedMode.find("17") != std::string::npos) ? 17
                            : requestedMode == "historybounded15full" || requestedMode == "historyguided15" || frontierHistoryDfpn || goalMode ? 15
                            : requestedMode == "historydfpn1" ? 1
@@ -245,7 +273,7 @@ int main(int argc, char* argv[]) {
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
                      "historybounded9full, historybounded11full, historybounded13full, historybounded15full, historybounded17full, historybounded13hint, "
-                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13,15,17}, history{proof,guided,dfpn}15{any,short,optimal}, history{proof,guided,dfpn}17{any,short,optimal}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn{15,17}frontier\n";
+                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13,15,17}, history{proof,guided,dfpn}15{any,short,optimal}, history{proof,guided,dfpn}17{any,short,optimal}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn{15,17}frontier, historydfpn17certificate\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -629,13 +657,28 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 HistoryDfpnPrototype prototype;
+                HistoryMateCertificateExport certificate;
+                certificate.max_nodes = 100000;
                 const auto result = prototype.run(*proofPos, replayedHistory, boundedPlies, nodeLimit,
                                                   frontierHistoryDfpn ? 2000000 : 100000,
-                                                  fullHistoryLimit, nullptr, refineHistoryDfpn, frontierHistoryDfpn);
+                                                  fullHistoryLimit, nullptr, refineHistoryDfpn, frontierHistoryDfpn,
+                                                  std::numeric_limits<std::size_t>::max(), nullptr, nullptr,
+                                                  certificateHistoryDfpn ? &certificate : nullptr);
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                           << " tree=" << result.tree_nodes << " optimal=" << result.optimal
                           << " proven-defenses=" << result.proven_defenses_skipped
                           << " refuted-attacks=" << result.refuted_attacks_skipped;
+                if (certificateHistoryDfpn)
+                {
+                    HistoryMateCertificateVerifier verifier;
+                    const char* validation = "not-attempted";
+                    if (certificate.status == HistoryMateCertificateExportStatus::Complete)
+                        validation = certificate_validation_name(verifier.run(
+                            *proofPos, replayedHistory, certificate.nodes, boundedPlies, 100000, fullHistoryLimit));
+                    std::cerr << " certificate-export=" << certificate_export_name(certificate.status)
+                              << " certificate-verify=" << validation
+                              << " certificate-nodes=" << verifier.nodes_searched();
+                }
 #if defined(GPS_DFPN_REUSE_STUDY)
                 const auto study = prototype.reuse_study_stats();
                 std::cerr << " study-unique=" << study.unique << " study-repeated=" << study.repeated
