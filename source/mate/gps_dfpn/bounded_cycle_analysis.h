@@ -24,7 +24,7 @@ struct BoundedCycleAnalysisResult {
 
 // 試験用。rootの合法性は呼び出し側が保証する。
 // 局面索引、グラフ、判定用配列はarenaを共有。Position、SFENの一時文字列、
-// 指し手生成などの作業領域はarena外。上限到達時は判定を保留して未確定を返す。
+// 指し手生成などの作業領域はarena外。上限到達後は残る手を攻方有利の未展開にする。
 inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& root, BoundedArena& arena,
                                                                std::size_t max_states, std::size_t max_edges,
                                                                const std::atomic<bool>* stop = nullptr) {
@@ -44,6 +44,7 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
     if (positions.get_or_insert(root.sfen()).status != CyclePositionStatus::Inserted
         || graph.add_node(true) != BoundedGraphStatus::Added) return limit();
     result.states = 1;
+    bool stop_expansion = false;
     for (std::size_t i = 0; i < graph.size(); ++i)
     {
         if (stopped()) return interrupted();
@@ -56,30 +57,52 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
         for (Move move : moves)
         {
             if (stopped()) return interrupted();
-            if (result.edges >= max_edges) return limit();
+            if (result.edges >= max_edges)
+            {
+                result.limit_reached = true;
+                graph.mark_frontier(i);
+                break;
+            }
             pos->do_move(move);
             std::size_t child = UnknownGraphEdge;
             if (attacking || !pos->checkers())
             {
                 const auto found = positions.get_or_insert(pos->sfen());
-                if (found.status == CyclePositionStatus::Limit) { pos->undo_move(move); return limit(); }
+                if (found.status == CyclePositionStatus::Limit)
+                {
+                    pos->undo_move(move);
+                    result.limit_reached = true;
+                    graph.mark_frontier(i);
+                    break;
+                }
                 if (found.status == CyclePositionStatus::Invalid) { pos->undo_move(move); return {CycleGraphStatus::Invalid}; }
                 child = found.index;
                 if (found.status == CyclePositionStatus::Inserted)
                 {
-                    if (graph.add_node(!attacking) != BoundedGraphStatus::Added) { pos->undo_move(move); return limit(); }
+                    if (graph.add_node(!attacking) != BoundedGraphStatus::Added)
+                    {
+                        pos->undo_move(move);
+                        result.limit_reached = true;
+                        graph.mark_frontier(i);
+                        // 局面索引とグラフの数が異なるため、残りは未展開のままとする。
+                        stop_expansion = true;
+                        break;
+                    }
                     ++result.states;
                 }
             }
             pos->undo_move(move);
-            if (graph.add_edge(i, child) != BoundedGraphStatus::Added) return limit();
+            const auto added = graph.add_edge(i, child);
+            if (added == BoundedGraphStatus::Limit) { result.limit_reached = true; break; }
+            if (added != BoundedGraphStatus::Added) return {CycleGraphStatus::Invalid};
             ++result.edges;
         }
         if (!graph.finish(i)) return {CycleGraphStatus::Invalid};
+        if (stop_expansion) break;
     }
     const auto solved = solve_cycle_graph_bounded(graph, arena, stop);
     result.status = solved.status;
-    result.limit_reached = solved.memory_limit;
+    result.limit_reached |= solved.memory_limit;
     return result;
 }
 

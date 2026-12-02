@@ -144,6 +144,10 @@ class CycleGraphTest(unittest.TestCase):
                                      input=positions[0] + "\n", text=True, capture_output=True,
                                      check=True, timeout=30)
         self.assertEqual(tiny_shared.stdout.strip().split("\t")[3:], ["unknown", "1", "1"])
+        cycle = "k8/9/9/9/9/9/9/9/K8 b PLN 1"
+        frontier = subprocess.run([reference, "cyclegraphshared", "5000", "5000", "4194304"],
+                                  input=cycle + "\n", text=True, capture_output=True, check=True, timeout=30)
+        self.assertEqual(frontier.stdout.strip().split("\t")[3:], ["nomate", "1", "1"])
 
     @unittest.skipUnless(importlib.util.find_spec("cshogi") and os.environ.get("GPS_GRAPH_REFERENCE"),
                          "requires cshogi and GPS_GRAPH_REFERENCE")

@@ -410,6 +410,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     witnessStopped.status == CycleGraphStatus::Stopped && graphWitness.empty());
         const bool cycleSet = !graphPos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
         const auto cycleSfen = graphPos->sfen();
+        BoundedArena frontierArena(4 * 1024 * 1024);
+        const auto sharedFrontier = analyze_bounded_cycle_graph(*graphPos, frontierArena, 5000, 5000);
+        tester.test("GPS shared-arena graph proves no mate despite an edge limit",
+                    cycleSet && sharedFrontier.status == CycleGraphStatus::NoMate && sharedFrontier.limit_reached
+                    && sharedFrontier.edges == 5000 && graphPos->sfen() == cycleSfen);
         EngineSearchConfig fallbackConfig;
         fallbackConfig.nodes_limit = 5000;
         fallbackConfig.depth_limit = 50;
