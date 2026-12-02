@@ -109,6 +109,8 @@ class ExactRepetitionHistory {
     }
 
     std::size_t size() const { return positions_.size(); }
+    // 参照はenter()/leave()/start()で内容が変化する。呼び出し側は保持しない。
+    const std::vector<ExactHistoryPosition>& positions() const { return positions_; }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
 
    private:

@@ -1,0 +1,84 @@
+// Experimental connection between the exact path and the history-scoped record table.
+#ifndef GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED
+#define GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED
+
+#include <cstdint>
+
+#include "history_record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// replay_exact_history等で検証済みの履歴を使い、同一探索中だけ記録を保持する。
+// enter()がReadyのときだけleave()する。いずれも対応するdo_move()/undo_move()の間に呼ぶ。
+// 現局面の照合だけでは同一局面に至る別経路を区別できないため、経路との同期は呼び出し側が保証する。
+// まだGPS df-pnには接続しない。探索設定や残り手数等の意味は呼び出し側が固定する。
+class HistorySearchContext {
+   public:
+    HistorySearchContext(std::size_t max_records, std::size_t max_context)
+        : records_(max_records, max_context) {}
+
+    HistoryStatus start(const Position& root, const std::vector<ExactHistoryPosition>& replayed,
+                        Color attacker, std::size_t history_limit, std::size_t path_limit) {
+        records_.clear();
+        active_ = false;
+        last_fourfold_ = FourfoldCheck::None;
+        if (attacker != BLACK && attacker != WHITE) return HistoryStatus::InvalidHistory;
+        const auto status = path_.start(root, replayed, history_limit, path_limit);
+        if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
+        if (status == HistoryStatus::Ready)
+        {
+            attacker_ = attacker;
+            root_ply_ = root.game_ply();
+            root_size_ = path_.size();
+            active_ = true;
+        }
+        return status;
+    }
+
+    HistoryStatus enter(const Position& pos) {
+        last_fourfold_ = FourfoldCheck::None;
+        if (!active_ || std::int64_t(pos.game_ply()) != std::int64_t(root_ply_)
+                                                          + std::int64_t(path_.size() - root_size_) + 1)
+            return HistoryStatus::InvalidHistory;
+        const auto status = path_.enter(pos);
+        if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
+        return status;
+    }
+    bool leave(const Position& pos) {
+        if (!current(pos) || !path_.leave()) return false;
+        last_fourfold_ = FourfoldCheck::None;
+        return true;
+    }
+    FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
+    std::size_t path_size() const { return active_ ? path_.size() : 0; }
+    std::size_t record_count() const { return records_.size(); }
+
+    bool store(const Position& pos, int remaining, Move incoming, Piece captured, const Record& record) {
+        if (!current(pos)) return false;
+        return records_.store({path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured}, record);
+    }
+    bool probe(const Position& pos, int remaining, Move incoming, Piece captured, Record& record) const {
+        if (!current(pos)) return false;
+        return records_.probe({path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured}, record);
+    }
+
+   private:
+    bool current(const Position& pos) const {
+        if (!active_ || path_.positions().empty()) return false;
+        const auto& last = path_.positions().back();
+        return std::int64_t(pos.game_ply()) == std::int64_t(root_ply_)
+                                                   + std::int64_t(path_.size() - root_size_)
+            && last == ExactHistoryPosition(pos) && last.checked == bool(pos.checkers());
+    }
+
+    ExactRepetitionHistory path_;
+    HistoryRecordTable records_;
+    Color attacker_ = BLACK;
+    int root_ply_ = 0;
+    std::size_t root_size_ = 0;
+    FourfoldCheck last_fourfold_ = FourfoldCheck::None;
+    bool active_ = false;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED

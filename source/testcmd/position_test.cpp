@@ -51,6 +51,7 @@
 #include "../mate/gps_dfpn/history_bounded_proof.h"
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_record_table.h"
+#include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -3397,6 +3398,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             ExactRepetitionHistory exactPath;
             const auto status = exactPath.start(*historyPos, trace, 16, 5);
+            HistorySearchContext terminalContext(1, 32);
+            const auto terminalStatus = terminalContext.start(*historyPos, trace, BLACK, 16, 5);
             // 簡易千日手判定は直近の反復だけを見て連続王手とする。
             // 正確な履歴判定は最初の周回も見て通常の千日手とする。
 #if defined(ENABLE_QUICK_DRAW)
@@ -3407,6 +3410,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS exact history examines every repetition interval for checks",
                         set && legal && status == HistoryStatus::Fourfold
                         && exactPath.last_fourfold_check() == FourfoldCheck::Neither
+                        && terminalStatus == HistoryStatus::Fourfold
+                        && terminalContext.last_fourfold_check() == FourfoldCheck::Neither
+                        && terminalContext.path_size() == 0 && terminalContext.record_count() == 0
                         && historyPos->is_repetition(0) == expectedRepetition);
         }
         {
@@ -3661,6 +3667,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && differentPly && differentMove && differentCapture && refusedLoop && refusedBusy
                         && refusedHands && refusedLimits && full && updated
                         && historyRecords.size() == 0 && !historyRecords.probe(recordContext, copied));
+            HistorySearchContext scopedHistory(2, trace.size() + 1);
+            const auto started = scopedHistory.start(*historyPos, trace, historyPos->side_to_move(), 4, 1);
+            const bool rootStored = scopedHistory.store(*historyPos, 5, Move::none(), NO_PIECE, record);
+            const MoveList<LEGAL_ALL> legalMoves(*historyPos);
+            const Move visitMove = legalMoves.size() ? *legalMoves.begin() : Move::none();
+            bool visitChecks = false;
+            if (visitMove.is_ok())
+            {
+                const auto captured = historyPos->piece_on(visitMove.to_sq());
+                historyPos->do_move(visitMove);
+                const bool rejectedUnentered = !scopedHistory.probe(*historyPos, 5, Move::none(), NO_PIECE, copied)
+                                             && !scopedHistory.leave(*historyPos);
+                const auto entered = scopedHistory.enter(*historyPos);
+                Record childRecord(historyPos->hand_of(BLACK), historyPos->hand_of(WHITE));
+                childRecord.proof_disproof = ProofDisproof(4, 5);
+                const bool childStored = scopedHistory.store(*historyPos, 4, visitMove, captured, childRecord);
+                const bool childFound = scopedHistory.probe(*historyPos, 4, visitMove, captured, copied)
+                                     && copied.proof_disproof == childRecord.proof_disproof;
+                const bool rejectedDuplicate = scopedHistory.enter(*historyPos) == HistoryStatus::InvalidHistory;
+                const bool left = scopedHistory.leave(*historyPos);
+                const bool rejectedAfterLeave = !scopedHistory.probe(*historyPos, 4, visitMove, captured, copied);
+                historyPos->undo_move(visitMove);
+                visitChecks = rejectedUnentered && entered == HistoryStatus::Ready && childStored && childFound
+                           && rejectedDuplicate && left && rejectedAfterLeave
+                           && scopedHistory.probe(*historyPos, 5, Move::none(), NO_PIECE, copied)
+                           && copied.proof_disproof == record.proof_disproof;
+            }
+            tester.test("GPS history search context tracks entered positions and isolates records",
+                        started == HistoryStatus::Ready && rootStored && visitChecks && scopedHistory.record_count() == 2
+                        && historyPos->sfen() == before && historyPos->key() == originalKey);
             const auto rootChecks = generate_check_moves(*freshPos).moves;
             HistoryBoundedProof hintProof;
             const auto hintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,

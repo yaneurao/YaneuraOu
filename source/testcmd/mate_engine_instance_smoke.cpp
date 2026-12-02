@@ -4,6 +4,7 @@
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/history_record_table.h"
+#include "../mate/gps_dfpn/history_search_context.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -338,6 +339,14 @@ int main(int argc, char** argv) {
         }
         ExactRepetitionHistory path;
         bool validCycle = path.start(*root, trace, 128, 5) == HistoryStatus::Ready;
+        HistorySearchContext scoped(8, 134);
+        validCycle &= scoped.start(*root, trace, BLACK, 128, 5) == HistoryStatus::Ready;
+        Record rootRecord(root->hand_of(BLACK), root->hand_of(WHITE)), lookedUp;
+        rootRecord.proof_disproof = ProofDisproof(2, 3);
+        validCycle &= scoped.store(*root, 5, Move::none(), NO_PIECE, rootRecord)
+                   && scoped.probe(*root, 5, Move::none(), NO_PIECE, lookedUp)
+                   && lookedUp.proof_disproof == rootRecord.proof_disproof;
+        std::vector<Move> playedCycle;
         for (const char* token : {"8b7a", "6b7c", "7a8b", "7c6b"}) {
             const auto move = USIEngine::to_move(*root, token);
             if (!move.is_ok() || !root->pseudo_legal(move, true) || !root->legal(move)) {
@@ -345,13 +354,50 @@ int main(int argc, char** argv) {
                 break;
             }
             root->do_move(move);
+            playedCycle.push_back(move);
             const auto status = path.enter(*root);
+            const auto scopedStatus = scoped.enter(*root);
+            validCycle &= scopedStatus == status;
             if (std::string(token) == "7c6b")
+            {
                 validCycle &= status == HistoryStatus::Fourfold
                            && path.last_fourfold_check() == FourfoldCheck::BlackOnly
-                           && fourfold_definitely_not_mate(path.last_fourfold_check(), BLACK);
+                           && fourfold_definitely_not_mate(path.last_fourfold_check(), BLACK)
+                           && scoped.last_fourfold_check() == FourfoldCheck::BlackOnly
+                           && !scoped.store(*root, 1, move, NO_PIECE, rootRecord)
+                           && !scoped.probe(*root, 1, move, NO_PIECE, lookedUp)
+                           && !scoped.leave(*root);
+            }
             else
-                validCycle &= status == HistoryStatus::Ready;
+            {
+                Record childRecord(root->hand_of(BLACK), root->hand_of(WHITE));
+                childRecord.proof_disproof = ProofDisproof(3, 5);
+                const auto remaining = 5 - static_cast<int>(playedCycle.size());
+                validCycle &= status == HistoryStatus::Ready
+                           && !scoped.probe(*root, 5, Move::none(), NO_PIECE, lookedUp)
+                           && scoped.store(*root, remaining, move, NO_PIECE, childRecord)
+                           && scoped.probe(*root, remaining, move, NO_PIECE, lookedUp)
+                           && lookedUp.proof_disproof == childRecord.proof_disproof;
+            }
+        }
+        if (playedCycle.size() == 4)
+        {
+            root->undo_move(playedCycle.back());
+            playedCycle.pop_back();
+            validCycle &= scoped.enter(*root) == HistoryStatus::InvalidHistory
+                       && scoped.last_fourfold_check() == FourfoldCheck::None;
+            while (!playedCycle.empty())
+            {
+                validCycle &= scoped.leave(*root);
+                root->undo_move(playedCycle.back());
+                playedCycle.pop_back();
+            }
+            validCycle &= scoped.probe(*root, 5, Move::none(), NO_PIECE, lookedUp)
+                       && lookedUp.proof_disproof == rootRecord.proof_disproof;
+            const std::vector<ExactHistoryPosition> freshOnlyForReset{ExactHistoryPosition(*root)};
+            // 実履歴を持つ根に履歴なしのトレースを渡すと拒否し、既存の記録も消す。
+            validCycle &= scoped.start(*root, freshOnlyForReset, BLACK, 128, 5) != HistoryStatus::Ready
+                       && scoped.record_count() == 0 && !scoped.probe(*root, 5, Move::none(), NO_PIECE, lookedUp);
         }
         if (!validCycle) {
             std::cerr << "startpos checking history classification failed\n";
