@@ -149,10 +149,10 @@ class YaneuraOuMateWorker: public Generic::Worker {
         {
             if (solver.is_out_of_memory())
                 sync_cout << "info string Out Of Memory." << sync_endl;
-            else if (nodes_limit && solver.get_nodes_searched() >= nodes_limit)
-                sync_cout << "info string Exceeded NodesLimit." << sync_endl;
             else if (const char* reason = solver.incomplete_reason())
                 sync_cout << "info string " << reason << sync_endl;
+            else if (nodes_limit && solver.get_nodes_searched() >= nodes_limit)
+                sync_cout << "info string Exceeded NodesLimit." << sync_endl;
 
             sync_cout << "checkmate none" << sync_endl;  // 不明
         }

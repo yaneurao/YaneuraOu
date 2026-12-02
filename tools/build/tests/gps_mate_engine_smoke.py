@@ -63,8 +63,13 @@ def main(engine_path, solver="GPSExperimental"):
         if len(result.split()) != 4 or result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"expected a three-ply mate line, got {result!r}")
         send("setoption name NodesLimit value 1")
-        if search(mate) != "checkmate none":
+        send("position sfen " + mate)
+        send("go mate 5000")
+        node_limited = read_until("checkmate ")
+        if node_limited[-1] != "checkmate none":
             raise RuntimeError("node limit must return unknown")
+        if "info string GPS node limit reached" not in node_limited:
+            raise RuntimeError(f"node limit reason missing: {node_limited!r}")
         send("setoption name NodesLimit value 0")
         send("setoption name DepthLimit value 1")
         send("position sfen " + longer)
