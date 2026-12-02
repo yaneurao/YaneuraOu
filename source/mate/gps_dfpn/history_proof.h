@@ -19,6 +19,7 @@ struct HistoryProofResult {
     ProofLine line{ProofLineStatus::HistoryUnsupported, {}};
     std::uint64_t nodes = 0;
     std::uint64_t repetitions_adjudicated = 0;
+    bool root_hint_used = false;
 };
 
 // 試験専用。未確定や制限到達を不詰の証明として扱わない。
@@ -27,7 +28,8 @@ inline HistoryProofResult run_history_proof(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-    std::atomic<std::uint64_t>* progress = nullptr, bool assume_sfen_root = false) {
+    std::atomic<std::uint64_t>* progress = nullptr, bool assume_sfen_root = false,
+    Move root_hint = Move::none()) {
     HistoryProofResult result;
     if (progress) progress->store(0, std::memory_order_relaxed);
     if (max_plies < 0)
@@ -58,9 +60,10 @@ inline HistoryProofResult run_history_proof(
                                                   static_cast<std::size_t>(max_plies), trace, stop);
     if (result.history != ReplayHistoryStatus::Complete) return result;
     HistoryBoundedProof proof;
-    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress);
+    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress, root_hint);
     result.nodes = proof.nodes_searched();
     result.repetitions_adjudicated = proof.repetitions_adjudicated();
+    result.root_hint_used = proof.root_hint_used();
     return result;
 }
 #endif // defined(USE_MATE_DFPN)

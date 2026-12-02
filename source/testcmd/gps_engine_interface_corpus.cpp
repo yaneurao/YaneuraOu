@@ -132,14 +132,17 @@ const char* cycle_root_status_name(CycleRootStatus status) {
 int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
+    const bool rootHintMode = requestedMode == "historybounded13hint";
+    const bool gpsHintMode = requestedMode == "historybounded13gpshint";
     const int boundedPlies = requestedMode == "historybounded3full" ? 3
                            : requestedMode == "historybounded7full" ? 7
                            : requestedMode == "historybounded9full" ? 9
                            : requestedMode == "historybounded11full" ? 11
-                           : requestedMode == "historybounded13full" ? 13 : 5;
+                           : requestedMode == "historybounded13full" || rootHintMode || gpsHintMode ? 13 : 5;
     const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
-                              || requestedMode == "historybounded11full" || requestedMode == "historybounded13full";
+                              || requestedMode == "historybounded11full" || requestedMode == "historybounded13full"
+                              || rootHintMode || gpsHintMode;
     const std::size_t fullHistoryLimit = 128;
     const bool adjudicateHistoryMode = requestedMode == "historybounded5adjudicate" || fullHistoryMode;
     const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode || adjudicateHistoryMode;
@@ -183,7 +186,8 @@ int main(int argc, char* argv[]) {
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
-                     "historybounded9full, historybounded11full, historybounded13full\n";
+                     "historybounded9full, historybounded11full, historybounded13full, historybounded13hint, "
+                     "historybounded13gpshint\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -421,7 +425,7 @@ int main(int argc, char* argv[]) {
     std::size_t treeCachePositions = 0;
     while (std::getline(std::cin, sfen))
     {
-        std::string moves_text;
+        std::string moves_text, hint_text;
         if (mode == "estimate" || mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap"
             || (mode == "historybounded5" && sfen.find('\t') != std::string::npos))
         {
@@ -430,6 +434,13 @@ int main(int argc, char* argv[]) {
                 return 1;
             moves_text = sfen.substr(tab + 1);
             sfen.resize(tab);
+            if (rootHintMode)
+            {
+                const auto hintTab = moves_text.find('\t');
+                if (hintTab == std::string::npos) return 1;
+                hint_text = moves_text.substr(hintTab + 1);
+                moves_text.resize(hintTab);
+            }
         }
         if (pos->set(sfen).has_value())
         {
@@ -494,12 +505,27 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             HistoryBoundedProof proof;
+            Move hint = rootHintMode && !hint_text.empty() ? USIEngine::to_move(*proofPos, hint_text) : Move::none();
+            u64 hintNodes = 0;
+            if (gpsHintMode)
+            {
+                // 履歴を消した局面で得たGPSの手は、証明に使わず順序付けの参考に限る。
+                auto freshRoot = std::make_unique<Position>();
+                if (freshRoot->set(proofPos->sfen()).has_value()) return 1;
+                ExperimentalEngineSolver gps;
+                gps.alloc(hashMiB);
+                hint = gps.mate_dfpn(*freshRoot, 4096);
+                hintNodes = gps.get_nodes_searched();
+            }
             const auto line = proof.run(*proofPos, boundedPlies, nodeLimit, fullHistoryMode ? fullHistoryLimit : 16, nullptr,
-                                        exactHistoryMode ? &replayedHistory : nullptr, adjudicateHistoryMode);
+                                        exactHistoryMode ? &replayedHistory : nullptr, adjudicateHistoryMode, nullptr, hint);
             std::cerr << "line=" << index + 1 << " history=" << proofPos->rep_window()
                       << " status=" << proof_line_status_name(line.status);
             if (adjudicateHistoryMode) std::cerr << " adjudicated=" << proof.repetitions_adjudicated();
             if (fullHistoryMode) std::cerr << " copy=full";
+            if (rootHintMode) std::cerr << " hint-used=" << proof.root_hint_used();
+            if (gpsHintMode) std::cerr << " gps-hint=" << (hint.is_ok() ? USIEngine::move(hint) : "none")
+                                       << " gps-nodes=" << hintNodes << " hint-used=" << proof.root_hint_used();
             std::cerr << '\n';
             std::cout << index++ << '\t' << proof.nodes_searched() << '\t'
                       << (pos->key() == key && pos->sfen() == before

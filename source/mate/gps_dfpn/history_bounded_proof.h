@@ -2,6 +2,7 @@
 #ifndef GPS_DFPN_HISTORY_BOUNDED_PROOF_H_INCLUDED
 #define GPS_DFPN_HISTORY_BOUNDED_PROOF_H_INCLUDED
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <utility>
@@ -28,8 +29,12 @@ class HistoryBoundedProof {
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,
                   std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                   const std::vector<ExactHistoryPosition>* replayed_history = nullptr,
-                  bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr) {
+                  bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr,
+                  Move root_hint = Move::none()) {
         nodes_ = 0;
+        root_plies_ = max_plies;
+        root_hint_ = root_hint;
+        root_hint_used_ = false;
         progress_ = progress;
         if (progress_) progress_->store(0, std::memory_order_relaxed);
         adjudicated_ = 0;
@@ -53,6 +58,7 @@ class HistoryBoundedProof {
 
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t repetitions_adjudicated() const { return adjudicated_; }
+    bool root_hint_used() const { return root_hint_used_; }
 
    private:
     ProofLine search(Position& pos, int remaining) {
@@ -67,6 +73,16 @@ class HistoryBoundedProof {
             moves = generate_check_moves(pos).moves;
         else
             for (Move move : MoveList<LEGAL_ALL>(pos)) moves.push_back(move);
+        if (attacking && remaining == root_plies_ && root_hint_.is_ok())
+        {
+            // 根で実際に生成された合法王手の順序だけを変える。
+            const auto hint = std::find(moves.begin(), moves.end(), root_hint_);
+            if (hint != moves.end() && hint != moves.begin())
+            {
+                std::rotate(moves.begin(), hint, hint + 1);
+                root_hint_used_ = true;
+            }
+        }
         if (!attacking && moves.empty()) return {ProofLineStatus::Complete, {}};
         if (remaining == 0) return {ProofLineStatus::MissingProof, {}};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -97,7 +113,14 @@ class HistoryBoundedProof {
                 }
                 return {ProofLineStatus::HistoryUnsupported, {}};
             }
-            auto child = search(pos, remaining - 1);
+            int childRemaining = remaining - 1;
+            if (attacking && best.status == ProofLineStatus::Complete)
+            {
+                // 同じ長さの別解は不要。既に得た手順より短い詰みだけを探す。
+                // 1手詰めは下で即時返却するため、ここで負にはならない。
+                childRemaining = std::min(childRemaining, static_cast<int>(best.moves.size()) - 2);
+            }
+            auto child = search(pos, childRemaining);
             const bool left = exact_history_ ? exactHistory_.leave() : history_.leave();
             assert(left);
             (void) left;
@@ -132,6 +155,9 @@ class HistoryBoundedProof {
     const std::atomic<bool>* stop_ = nullptr;
     std::atomic<std::uint64_t>* progress_ = nullptr;
     Color attack_ = BLACK;
+    int root_plies_ = 0;
+    Move root_hint_ = Move::none();
+    bool root_hint_used_ = false;
     std::uint64_t limit_ = 0;
     std::uint64_t nodes_ = 0;
     std::uint64_t adjudicated_ = 0;

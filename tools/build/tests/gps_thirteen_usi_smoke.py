@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import subprocess
 import threading
 
@@ -44,6 +45,33 @@ def main():
     if verifier.verify(moves) != "exact":
         raise RuntimeError("thirteen-ply proof was not independently verified")
     print(f"independently verified nodes: {verifier.nodes}", flush=True)
+    for hint in ("N*6c", "3c4b"):
+        hinted = subprocess.run([args.reference, "historybounded13hint", "10000000"],
+                                input=sfen + "\t" + text + "\t" + hint + "\n",
+                                capture_output=True, text=True, check=True, timeout=60)
+        row = hinted.stdout.rstrip("\n").split("\t")
+        if len(row) != 4 or row[0] != "0" or row[2] != "1" or "hint-used=1" not in hinted.stderr:
+            raise RuntimeError(f"root hint was not applied: {hinted.stderr}")
+        result = row[3].split()
+        if len(result) != 13:
+            raise RuntimeError(f"root hint did not produce a 13-ply proof: {result}")
+        if result != moves and HistoryVerifier(sfen, history, 10000000).verify(result) != "exact":
+            raise RuntimeError(f"root hint produced an incorrect proof: {result}")
+        print(f"hint {hint}: {row[1]} nodes; verified proof preserved", flush=True)
+    gps_hint = subprocess.run([args.reference, "historybounded13gpshint", "10000000"],
+                              input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                              check=True, timeout=60)
+    row = gps_hint.stdout.rstrip("\n").split("\t")
+    gps_nodes = re.search(r"\bgps-nodes=(\d+)\b", gps_hint.stderr)
+    if (len(row) != 4 or row[0] != "0" or row[2] != "1" or "gps-hint=N*6c" not in gps_hint.stderr
+            or "hint-used=1" not in gps_hint.stderr or not gps_nodes or int(gps_nodes.group(1)) > 4096):
+        raise RuntimeError(f"GPS hint was not applied: {gps_hint.stderr}")
+    gps_moves = row[3].split()
+    if len(gps_moves) != 13:
+        raise RuntimeError(f"GPS hint did not produce a 13-ply proof: {gps_moves}")
+    if gps_moves != moves and HistoryVerifier(sfen, history, 10000000).verify(gps_moves) != "exact":
+        raise RuntimeError(f"GPS hint produced an incorrect proof: {gps_moves}")
+    print(f"GPS-generated hint: {row[1]} proof nodes; verified proof preserved", flush=True)
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)

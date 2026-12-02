@@ -3589,6 +3589,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !same_exact_history_context(trace, differentHand)
                         && !same_exact_history_context(trace, differentOrder)
                         && !same_exact_history_context(emptyContext, emptyContext));
+            const auto rootChecks = generate_check_moves(*freshPos).moves;
+            HistoryBoundedProof hintProof;
+            const auto hintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,
+                                                nullptr, rootChecks.size() > 1 ? rootChecks[1] : Move::none());
+            const bool usedHint = hintProof.root_hint_used();
+            const auto noHintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,
+                                                  nullptr, Move::null());
+            tester.test("GPS history proof treats root hint as ordering only",
+                        rootChecks.size() > 1 && usedHint && !hintProof.root_hint_used()
+                        && hintLine.status == ProofLineStatus::Complete && hintLine.moves.size() == 5
+                        && noHintLine.status == ProofLineStatus::Complete && noHintLine.moves.size() == 5
+                        && freshPos->sfen() == before);
             const auto noHistoryRoom = proof.run(*historyPos, 5, 1000000, 3);
             const auto limited = proof.run(*historyPos, 5, required ? required - 1 : 0, 4);
             std::atomic<bool> stop{true};
