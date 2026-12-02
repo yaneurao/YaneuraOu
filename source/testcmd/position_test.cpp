@@ -396,6 +396,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sharedGraphUsage.load(std::memory_order_relaxed) == 0);
         const auto limitedGraph = analyze_cycle_graph(*graphPos, 1);
         const auto edgeLimitedGraph = analyze_cycle_graph(*graphPos, 100, nullptr, 1);
+        const auto sharedExpandedLimit = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 1000, 1000,
+                                                                      nullptr, nullptr, 0, nullptr, 1);
+        const auto graphExpandedLimit = analyze_cycle_graph(*graphPos, 1000, nullptr, 1000, nullptr, 0, nullptr, nullptr, 1);
+        tester.test("GPS cycle expansion limit keeps discovered states optimistic",
+                    sharedExpandedLimit.status == CycleGraphStatus::Unknown && sharedExpandedLimit.limit_reached
+                    && sharedExpandedLimit.expanded == 1 && sharedExpandedLimit.states > 1
+                    && graphExpandedLimit.status == CycleGraphStatus::Unknown && graphExpandedLimit.expanded == 1
+                    && graphExpandedLimit.states > 1 && graphExpandedLimit.frontier > 0
+                    && sharedGraphUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == mateSfen);
         tester.test("GPS cycle graph keeps an unexpanded mate unknown",
                     mateSet && limitedGraph.status == CycleGraphStatus::Unknown && limitedGraph.states == 1
                     && limitedGraph.frontier > 0 && edgeLimitedGraph.status == CycleGraphStatus::Unknown
@@ -587,7 +596,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto limitedCycleNodes = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         const bool nodeBudgetOk = limitedCycleNodes.cycle_attempted
                                && limitedCycleNodes.nodes_with_cycle() <= fallbackConfig.nodes_limit
-                               && limitedCycleNodes.cycle.states <= fallbackConfig.nodes_limit - limitedCycleNodes.search.nodes
+                               && limitedCycleNodes.cycle.states > limitedCycleNodes.cycle.expanded
+                               && limitedCycleNodes.cycle.expanded <= fallbackConfig.nodes_limit - limitedCycleNodes.search.nodes
                                && limitedCycleNodes.nodes_with_cycle() == limitedCycleNodes.search.nodes + limitedCycleNodes.cycle.expanded;
         fallbackConfig.nodes_limit = withoutFallback.search.nodes;
         const auto noCycleBudget = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);

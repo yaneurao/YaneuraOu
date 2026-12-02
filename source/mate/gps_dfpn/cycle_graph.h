@@ -100,13 +100,15 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
 // 目安の上限。到達後も各局面につき一つの未展開の印を追加する場合がある。
 // どちらも総メモリのバイト数上限ではない。max_edgesが0なら遷移数を制限しない。
 // work_arenaは判定作業領域のみを制限する。証明集合との併用は未対応。
+// max_expandedが0なら、max_statesとは別の展開数上限を設けない。
 inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
                                              const std::atomic<bool>* stop = nullptr,
                                              std::size_t max_edges = 0,
                                              CycleGraphProgress* progress = nullptr,
                                              std::size_t early_check_initial = 0,
                                              std::vector<std::string>* witness = nullptr,
-                                             BoundedArena* work_arena = nullptr) {
+                                             BoundedArena* work_arena = nullptr,
+                                             std::size_t max_expanded = 0) {
     if (witness) witness->clear();
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
@@ -236,6 +238,11 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         nodes[i].children = std::move(children);
         result.expanded = i + 1;
         if (progress) progress->expanded.store(i + 1, std::memory_order_relaxed);
+        if (max_expanded && result.expanded >= max_expanded && result.expanded < positions.size())
+        {
+            result.frontier += positions.size() - result.expanded;
+            break;
+        }
         // 未展開局面を攻方の勝ちと仮定しても不詰なら、残りの展開は不要。
         if (next_check && result.expanded >= next_check && result.expanded < positions.size())
         {

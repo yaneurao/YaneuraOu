@@ -111,7 +111,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             output.cycle_root_status = check_cycle_root_structure(pos);
             if (output.cycle_root_status != CycleRootStatus::Plausible) return output;
         }
-        auto max_cycle_states = config.cycle_fallback.max_states;
+        std::size_t max_cycle_expanded = 0; // 0は追加の展開数上限なし。
         if (config.cycle_fallback.include_graph_nodes_in_limit && config.nodes_limit)
         {
             if (output.search.nodes >= config.nodes_limit)
@@ -120,7 +120,8 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                 return output;
             }
             const auto remaining = config.nodes_limit - output.search.nodes;
-            max_cycle_states = static_cast<std::size_t>(std::min<std::uint64_t>(max_cycle_states, remaining));
+            max_cycle_expanded = static_cast<std::size_t>(
+                std::min<std::uint64_t>(config.cycle_fallback.max_states, remaining));
         }
         output.cycle_attempted = true;
         if (config.cycle_fallback.shared_arena_bytes)
@@ -129,9 +130,9 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                 BoundedArena arena(config.cycle_fallback.shared_arena_bytes,
                                    cycle_progress ? &cycle_progress->arena_used : nullptr,
                                    cycle_progress ? &cycle_progress->arena_peak : nullptr);
-                const auto graph = analyze_bounded_cycle_graph(pos, arena, max_cycle_states,
+                const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
                                                                 config.cycle_fallback.max_edges, stop, cycle_progress,
-                                                                config.cycle_fallback.early_check_initial, cycle_witness);
+                                                                config.cycle_fallback.early_check_initial, cycle_witness, max_cycle_expanded);
                 output.cycle.status = graph.status;
                 output.cycle.states = graph.states;
                 output.cycle.edges = graph.edges;
@@ -147,9 +148,10 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             }
         }
         else
-            output.cycle = analyze_cycle_graph(pos, max_cycle_states, stop,
+            output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
                                                config.cycle_fallback.max_edges, cycle_progress,
-                                               config.cycle_fallback.early_check_initial, cycle_witness);
+                                               config.cycle_fallback.early_check_initial, cycle_witness, nullptr,
+                                               max_cycle_expanded);
         if (output.cycle.status == CycleGraphStatus::Stopped
             || (stop && stop->load(std::memory_order_relaxed)))
         {

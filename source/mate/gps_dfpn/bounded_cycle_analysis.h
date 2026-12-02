@@ -29,12 +29,14 @@ struct BoundedCycleAnalysisResult {
 // 試験用。rootの合法性は呼び出し側が保証する。
 // 局面索引、グラフ、判定用配列はarenaを共有。Position、SFENの一時文字列、
 // 指し手生成などの作業領域はarena外。上限到達後は残る手を攻方有利の未展開にする。
+// max_expandedが0なら、max_statesとは別の展開数上限を設けない。
 inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& root, BoundedArena& arena,
                                                                std::size_t max_states, std::size_t max_edges,
                                                                const std::atomic<bool>* stop = nullptr,
                                                                CycleGraphProgress* progress = nullptr,
                                                                std::size_t early_check_initial = 0,
-                                                               std::vector<std::string>* witness = nullptr) {
+                                                               std::vector<std::string>* witness = nullptr,
+                                                               std::size_t max_expanded = 0) {
     if (witness) witness->clear();
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
@@ -176,6 +178,11 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
         result.expanded = i + 1;
         if (progress) progress->expanded.store(result.expanded, std::memory_order_relaxed);
         if (stop_expansion) break;
+        if (max_expanded && result.expanded >= max_expanded && result.expanded < graph.size())
+        {
+            result.limit_reached = true;
+            break; // 発見済みだが未展開の局面は攻方有利に扱う。
+        }
         // 未展開局面を攻方有利としても不詰なら、残りを展開する必要はない。
         if (next_check && result.expanded >= next_check && result.expanded < graph.size())
         {

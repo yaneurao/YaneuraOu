@@ -196,6 +196,8 @@ class CycleGraphTest(unittest.TestCase):
         self.assertTrue(all(int(row[1]) <= 5000 and row[2] == "1" for row in budget_rows))
         self.assertEqual((budget_rows[0][1], budget_rows[0][3].strip()), ("5000", "none"))
         self.assertIn(f"cycle-expanded={5000 - int(unchecked_rows[0][1])}", bounded_nodes.stderr.splitlines()[0])
+        progress = dict(item.split("=", 1) for item in bounded_nodes.stderr.splitlines()[0].split() if "=" in item)
+        self.assertGreater(int(progress["cycle-states"]), int(progress["cycle-expanded"]))
         proofs = subprocess.run([reference, "partialdagoraclecheckedwitness", "5000", "5000", "5000", "4194304", "256"],
                                 input=data, text=True, capture_output=True, check=True, timeout=30)
         proof_rows = [line.split("\t") for line in proofs.stdout.splitlines()]
