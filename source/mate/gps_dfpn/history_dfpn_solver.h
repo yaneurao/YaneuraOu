@@ -24,6 +24,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 全探索経路に独立の木を使う。木ノード数の制限はメモリのバイト数制限ではない。
 class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
    public:
+    static constexpr std::size_t HistoryLimit = 512;
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
     bool supports_goal(Dfpn::MateGoal goal) const override {
         return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::PreferShort
@@ -99,7 +100,6 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     int hashfull() const override { return 0; }
 
    private:
-    static constexpr std::size_t HistoryLimit = 128;
     HistoryDfpnPrototype prototype_;
     PvProgress pv_progress_;
     bool origin_ = false, assume_sfen_root_ = false;

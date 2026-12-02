@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import cshogi
 
@@ -192,6 +193,28 @@ def main(engine_path, fixture_path):
             raise RuntimeError("history df-pn accepted an unverified SFEN origin")
         if search("startpos moves pass")[-1] != "checkmate none":
             raise RuntimeError("history df-pn accepted a null move history")
+        data = Path(__file__).resolve().parent / "data"
+        long_mate = (data / "gps_startpos_259.moves").read_text(encoding="utf-8").split()
+        if len(long_mate) != 259:
+            raise RuntimeError("unexpected long-mate fixture length")
+        long_result = search("startpos moves " + " ".join(long_mate), "go mate 5000 nodes 10000 depth 1")
+        long_line = long_result[-1].split()[1:]
+        if len(long_line) != 1 or HistoryVerifier(cshogi.STARTING_SFEN, long_mate, 1000000).verify(long_line) != "exact":
+            raise RuntimeError(f"history df-pn did not prove the long-history mate: {long_result!r}")
+        boundary_history = (data / "gps_startpos_513.moves").read_text(encoding="utf-8").split()
+        if len(boundary_history) != 513:
+            raise RuntimeError("unexpected history-boundary fixture length")
+        # 4回目の同一局面がない合法履歴で、上限そのものと上限超過を確認する。
+        HistoryVerifier(cshogi.STARTING_SFEN, boundary_history, 1000)
+        at_limit = search("startpos moves " + " ".join(boundary_history[:512]), "go mate 5000 nodes 1 depth 1")
+        at_limit_info = [line.split() for line in at_limit if line.startswith("info time ") and "nodes" in line]
+        if (not at_limit_info or int(at_limit_info[-1][at_limit_info[-1].index("nodes") + 1]) != 1
+                or any("could not validate input history" in line for line in at_limit)):
+            raise RuntimeError(f"history df-pn rejected the 512-ply boundary: {at_limit!r}")
+        over_limit = search("startpos moves " + " ".join(boundary_history), "go mate 5000 nodes 1 depth 1")
+        if (over_limit[-1] != "checkmate none"
+                or "info string history dfpn could not validate input history" not in over_limit):
+            raise RuntimeError(f"history df-pn accepted history beyond its limit: {over_limit!r}")
         send("position " + seven_position)
         send("go mate infinite")
         send("stop")
