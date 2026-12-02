@@ -21,6 +21,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#error GPS_DFPN_CERTIFICATE_THREE_STUDY requires GPS_DFPN_CERTIFICATE_APPLY_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 
 #include "bounded_arena.h"
 #include "check_moves.h"
@@ -59,9 +62,10 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     // 調査後に参照する。詰みの検索結果には反映しない。
     struct CertificateStudyStats {
-        std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, confirmed = 0, contradicted = 0;
+        std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
+        std::size_t partial_optimal_rejections = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
     };
     CertificateStudyStats certificate_study_stats() const { return certificate_study_; }
@@ -188,7 +192,7 @@ class HistoryDfpnPrototype {
     HistoryCertificateTable certificate_table_{1024, 100000, 100000};
     std::unordered_map<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
     std::unordered_set<const void*> certificate_pending_;
-    CertificateStudyStats certificate_study_;
+    mutable CertificateStudyStats certificate_study_;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
     struct ReuseStudyEntry { ExactHistoryPosition position; int remaining; };
@@ -199,6 +203,10 @@ class HistoryDfpnPrototype {
         Move move = Move::none();
         HistoryProofNumbers value;
         bool initialized = false;
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+        // 証明手以外は保存していないため、3手以上の最短性は未確定。
+        bool partial_attack = false;
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         // 0は未証明。それ以外は証明木で得た手数上限+1。
         std::uint8_t bound_plus_one = 0;
         Node* children = nullptr;
@@ -233,7 +241,8 @@ class HistoryDfpnPrototype {
     }
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     HistoryCertificateTableResult study_probe_certificate(Position& pos, const HistorySearchContext& context,
-                                                         int remaining, const Node& node) {
+                                                         int remaining, const Node& node,
+                                                         std::vector<HistoryMateCertificateNode>* certificate = nullptr) {
         const auto& history = context.study_history();
         if (history.empty()) return {};
         ++certificate_study_.probes;
@@ -241,7 +250,7 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
-        const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_);
+        const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate);
         certificate_study_.probe_nodes += result.verification_nodes;
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         nodes_ += result.verification_nodes;
@@ -272,7 +281,36 @@ class HistoryDfpnPrototype {
         const auto key = static_cast<u64>(pos.key());
         if (history.empty() || certificate_stored_histories_.count(key)) return;
         HistoryMateCertificateExport output;
-#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+        // 最大3手の証明だけを取り出す。玉方の応手はすべて必要。
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return;
+            const auto& defense = node.children[i];
+            if (defense.value.outcome != HistoryProofOutcome::Mate || !defense.initialized) continue;
+            output.nodes = {{Move::none(), {1}}, {defense.move, {}}};
+            bool complete = true;
+            for (std::size_t j = 0; j < defense.child_count; ++j) {
+                const auto& attack = defense.children[j];
+                const Node* mate = nullptr;
+                if (attack.value.outcome == HistoryProofOutcome::Mate && attack.initialized)
+                    for (std::size_t k = 0; k < attack.child_count; ++k) {
+                        const auto& child = attack.children[k];
+                        if (child.value.outcome == HistoryProofOutcome::Mate && child.initialized && !child.child_count) {
+                            mate = &child;
+                            break;
+                        }
+                    }
+                if (!mate || output.nodes.size() > 4094) { complete = false; break; }
+                const auto child_index = output.nodes.size();
+                output.nodes[1].children.push_back(child_index);
+                output.nodes.push_back({attack.move, {child_index + 1}});
+                output.nodes.push_back({mate->move, {}});
+            }
+            if (complete) break;
+            output.nodes.clear();
+        }
+        if (output.nodes.empty()) return;
+#elif defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         // この試験では1手詰めしか使わない。長い証明木は取り出さない。
         for (std::size_t i = 0; i < node.child_count; ++i) {
             const auto& child = node.children[i];
@@ -290,7 +328,7 @@ class HistoryDfpnPrototype {
         }
         // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
         output.nodes[0].move = Move::none();
-#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         auto budget = std::uint64_t(4096);
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
@@ -308,6 +346,64 @@ class HistoryDfpnPrototype {
             ++certificate_study_.store_failed;
     }
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+    // 再検証済みの3手証明を木に移す。攻方の他の候補は未検証として扱う。
+    bool materialize_three_ply(Node& node, const std::vector<HistoryMateCertificateNode>& certificate,
+                               Move expected, BoundedArena& arena) {
+        if (certificate.size() < 4 || certificate[0].children.size() != 1) return false;
+        const auto defense_index = certificate[0].children[0];
+        if (defense_index == 0 || defense_index >= certificate.size()) return false;
+        const auto& defense = certificate[defense_index];
+        const auto count = defense.children.size();
+        if (defense.move != expected || count == 0 || count > (certificate.size() - 2) / 2
+            || certificate.size() != 2 + 2 * count) return false;
+        std::vector<bool> used(certificate.size(), false);
+        used[0] = used[defense_index] = true;
+        for (const auto attack_index : defense.children) {
+            if (attack_index >= certificate.size() || used[attack_index]) return false;
+            used[attack_index] = true;
+            const auto& attack = certificate[attack_index];
+            if (!attack.move.is_ok() || attack.children.size() != 1) return false;
+            const auto leaf_index = attack.children[0];
+            if (leaf_index >= certificate.size() || used[leaf_index] || !certificate[leaf_index].move.is_ok()
+                || !certificate[leaf_index].children.empty()) return false;
+            used[leaf_index] = true;
+        }
+        const auto needed = certificate.size() - 1;
+        if (needed > tree_limit_ - tree_nodes_ || needed > std::numeric_limits<std::size_t>::max() / sizeof(Node))
+            return false;
+        auto* pool = static_cast<Node*>(arena.allocate(needed * sizeof(Node)));
+        if (!pool) return false;
+        for (std::size_t i = 0; i < needed; ++i) ::new (static_cast<void*>(pool + i)) Node{};
+        auto& defense_node = pool[0];
+        defense_node.move = defense.move;
+        defense_node.value = {HistoryProofOutcome::Mate, 0, 0};
+        defense_node.initialized = true;
+        defense_node.children = pool + 1;
+        defense_node.child_count = count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& attack = certificate[defense.children[i]];
+            auto& attack_node = pool[1 + i];
+            auto& leaf_node = pool[1 + count + i];
+            attack_node.move = attack.move;
+            attack_node.value = {HistoryProofOutcome::Mate, 0, 0};
+            attack_node.initialized = true;
+            attack_node.partial_attack = true;
+            attack_node.children = &leaf_node;
+            attack_node.child_count = 1;
+            leaf_node.move = certificate[attack.children[0]].move;
+            leaf_node.value = {HistoryProofOutcome::Mate, 0, 0};
+            leaf_node.initialized = true;
+        }
+        node.value = {HistoryProofOutcome::Mate, 0, 0};
+        node.initialized = true;
+        node.partial_attack = true;
+        node.children = &defense_node;
+        node.child_count = 1;
+        tree_nodes_ += needed;
+        return true;
+    }
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
     static Move preferred_proven_move(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);
         for (std::size_t i = 0; i < node.child_count; ++i) {
@@ -415,6 +511,12 @@ class HistoryDfpnPrototype {
             found = true;
             if (attacking && output.size() == 1) return true;
         }
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+        if (attacking && node.partial_attack) {
+            ++certificate_study_.partial_optimal_rejections;
+            return false;
+        }
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         return found && !unresolved;
     }
 
@@ -429,7 +531,12 @@ class HistoryDfpnPrototype {
         {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
             if (attacking) {
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+                std::vector<HistoryMateCertificateNode> checked_certificate;
+                const auto candidate = study_probe_certificate(pos, context, remaining, node, &checked_certificate);
+#else
                 const auto candidate = study_probe_certificate(pos, context, remaining, node);
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
                 if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
                 if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_in_one
@@ -450,6 +557,15 @@ class HistoryDfpnPrototype {
                         return VisitStatus::Ready;
                     }
                 }
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+                if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_bound == 3
+                    && materialize_three_ply(node, checked_certificate, candidate.proven_move, arena)) {
+                    certificate_pending_.erase(&node);
+                    ++certificate_study_.applied;
+                    ++certificate_study_.applied_three;
+                    return VisitStatus::Ready;
+                }
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
                 if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
 #else
                 (void) candidate;

@@ -324,9 +324,16 @@ int main(int argc, char** argv) {
         // 保存側の変更が表内の証明書に影響しないことも確認する。
         const Move saved = cert[1].move;
         cert[1].move = Move::none();
-        const auto hit = table.probe(*fresh, freshTrace, 7, 90, 32);
+        std::vector<HistoryMateCertificateNode> copied;
+        const auto hit = table.probe(*fresh, freshTrace, 7, 90, 32, nullptr, &copied);
         if (hit.status != HistoryCertificateTableStatus::Hit || hit.proven_move != expected
-            || hit.mate_bound != 7 || hit.verification_nodes != 90) return 1;
+            || hit.mate_bound != 7 || hit.verification_nodes != 90 || copied.size() != 90) return 1;
+        if (table.probe(*fresh, freshTrace, 7, 89, 32, nullptr, &copied).status != HistoryCertificateTableStatus::NodeLimit
+            || !copied.empty()) return 1;
+        if (table.probe(*fresh, freshTrace, 7, 90, 32, nullptr, &copied).status != HistoryCertificateTableStatus::Hit
+            || copied.size() != 90) return 1;
+        if (table.probe(*historical, trace, 7, 1000, 32, nullptr, &copied).status != HistoryCertificateTableStatus::Rejected
+            || !copied.empty()) return 1;
         cert[1].move = saved;
         if (table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Stored
             || table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity)

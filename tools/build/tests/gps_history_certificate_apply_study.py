@@ -22,7 +22,7 @@ def compare(experimental, reference, rows, limit):
     plain, reuse = outputs
     counts = [Counter(), Counter()]
     optimal = [0, 0]
-    applied = 0
+    applied = applied_three = guard = 0
     for index, (row, before, after, oldlog, newlog) in enumerate(zip(
             rows, plain.stdout.splitlines(), reuse.stdout.splitlines(), plain.stderr.splitlines(), reuse.stderr.splitlines())):
         fields = [before.split('\t'), after.split('\t')]
@@ -38,16 +38,21 @@ def compare(experimental, reference, rows, limit):
             optimal[group] += 'optimal=1' in (oldlog, newlog)[group]
         if set(states) == {'mate', 'refuted-within-depth'}:
             raise RuntimeError(f'line {index + 1}: contradictory search outcomes')
-        match = re.search(r'\bcert-hits=(\d+).*?\bcert-applied=(\d+)', newlog)
-        if not match or int(match[2]) > int(match[1]):
+        match = re.search(r'\bcert-hits=(\d+).*?\bcert-applied=(\d+) cert-applied-three=(\d+)', newlog)
+        if not match or int(match[2]) > int(match[1]) or int(match[3]) > int(match[2]):
             raise RuntimeError(f'line {index + 1}: invalid reuse statistics')
         applied += int(match[2])
+        applied_three += int(match[3])
+        guard_match = re.search(r'\bcert-partial-guard=(\d+)', newlog)
+        if not guard_match:
+            raise RuntimeError(f'line {index + 1}: missing optimality guard statistics')
+        guard += int(guard_match[1])
         if states[1] == 'mate':
             sfen, history = row.split('\t')
             root = HistoryVerifier(sfen, history.split(), 1).board.sfen()
             if not check_witness(root, fields[1][3].split(), 17):
                 raise RuntimeError(f'line {index + 1}: illegal or nonmating witness')
-    return counts, optimal, applied
+    return counts, optimal, applied, applied_three, guard
 
 
 def main():
@@ -58,16 +63,19 @@ def main():
     parser.add_argument('--count', type=int, default=100)
     parser.add_argument('--nodes', type=int, default=100000)
     parser.add_argument('--require-applied', action='store_true', help='require at least one actual reuse')
+    parser.add_argument('--require-three', action='store_true', help='require three-ply reuse and its optimality guard')
     args = parser.parse_args()
     if min(args.count, args.nodes) < 1:
         parser.error('limits must be positive')
-    total_applied = 0
+    total_applied = total_three = total_guard = 0
     def report(name, rows):
-        nonlocal total_applied
-        counts, optimal, applied = compare(args.experimental, args.reference, rows, args.nodes)
+        nonlocal total_applied, total_three, total_guard
+        counts, optimal, applied, applied_three, guard = compare(args.experimental, args.reference, rows, args.nodes)
         total_applied += applied
+        total_three += applied_three
+        total_guard += guard
         print(f'{name}: baseline={dict(sorted(counts[0].items()))} reuse={dict(sorted(counts[1].items()))} '
-              f'optimal={optimal[0]}/{optimal[1]} applied={applied}', flush=True)
+              f'optimal={optimal[0]}/{optimal[1]} applied={applied} applied-three={applied_three} guard={guard}', flush=True)
     for depth in (7, 9, 11):
         positions = (args.corpus / f'mate{depth}.sfen').read_text().splitlines()[:args.count]
         if len(positions) != args.count:
@@ -80,6 +88,8 @@ def main():
         report(name, rows)
     if args.require_applied and not total_applied:
         raise RuntimeError('no certificate was actually reused')
+    if args.require_three and (not total_three or not total_guard):
+        raise RuntimeError('no three-ply certificate reuse or optimality guard was exercised')
 
 
 if __name__ == '__main__':
