@@ -177,7 +177,7 @@ int main(int argc, char* argv[]) {
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full" || requestedMode == "historybounded15full"
                               || rootHintMode || gpsHintMode || guidedMode || historyDfpnMode;
-    const std::size_t fullHistoryLimit = 128;
+    const std::size_t fullHistoryLimit = ValidatedHistoryLimit;
     const bool adjudicateHistoryMode = requestedMode == "historybounded5adjudicate" || fullHistoryMode;
     const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode || adjudicateHistoryMode;
     const bool proofTreeOracleMode = requestedMode == "partialdagoracletreeprooforacle";
