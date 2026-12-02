@@ -9,6 +9,7 @@
 #include "../mate/gps_dfpn/virtual_repetition_history.h"
 #include "../mate/gps_dfpn/paired_virtual_history.h"
 #include "../mate/gps_dfpn/paired_virtual_proof.h"
+#include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -467,6 +468,86 @@ int main(int argc, char** argv) {
             || actual->sfen() != before || hypothetical->sfen() != virtualBefore
             || proof.run(*actual, *hypothetical, history, WHITE, LANCE, 4, lanceNodes, 16, nullptr, true) != PairedProofStatus::Mate
             || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        InterpositionContinuation continuation;
+        // 19手目の歩合を同角で取り、その歩を玉方へ返しても通常の詰み。
+        if (actual->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        auto history = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        auto before = actual->sfen();
+        const auto defense = USIEngine::to_move(*actual, "P*8d");
+        if (!defense.is_ok() || continuation.run(*actual, history, defense, false, 0, 100, 16)
+                                != InterpositionContinuationStatus::VirtualMateWithinBound
+            || actual->sfen() != before) return 1;
+        const auto needed = continuation.nodes_searched();
+        if (needed < 4 || continuation.run(*actual, history, defense, false, 0, needed - 1, 16)
+                              != InterpositionContinuationStatus::Limit
+            || actual->sfen() != before
+            || continuation.run(*actual, history, defense, false, 0, needed, 16)
+                              != InterpositionContinuationStatus::VirtualMateWithinBound
+            || continuation.run(*actual, history, defense, true, 0, 100, 16) != InterpositionContinuationStatus::Invalid
+            || actual->sfen() != before) return 1;
+        std::atomic<bool> stop{true};
+        if (continuation.run(*actual, history, defense, false, 0, 100, 16, &stop)
+                != InterpositionContinuationStatus::Stopped || continuation.nodes_searched() != 0) return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        if (continuation.run(*actual, invalid, defense, false, 0, 100, 16) != InterpositionContinuationStatus::Unknown
+            || continuation.run(*actual, history, Move::none(), false, 0, 100, 16) != InterpositionContinuationStatus::Invalid
+            || actual->sfen() != before) return 1;
+        // 問題集の5手詰め。歩合を取って歩を返した後、通常の詰みにはさらに2手かかる。
+        if (actual->set("lK1g1k1nl/g2+Bs1g2/2nSps1p1/pN6p/1+r7/P3P2GP/2PP1P3/6L2/+n5+r2 w 6Pbsl2p 114")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto check = USIEngine::to_move(*actual, "8e8d");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto pawnBlock = USIEngine::to_move(*actual, "P*8c");
+        if (!pawnBlock.is_ok()
+            || continuation.run(*actual, history, pawnBlock, false, 0, 10000, 16)
+                   != InterpositionContinuationStatus::NoVirtualProofWithinBound
+            || continuation.run(*actual, history, pawnBlock, false, 2, 10000, 16, nullptr, true)
+                   != InterpositionContinuationStatus::VirtualMateWithinBound
+            || actual->sfen() != before) return 1;
+        const auto twoPlyNodes = continuation.nodes_searched();
+        if (twoPlyNodes < 4
+            || continuation.run(*actual, history, pawnBlock, false, 2, twoPlyNodes - 1, 16, nullptr, true)
+                   != InterpositionContinuationStatus::Limit
+            || actual->sfen() != before
+            || continuation.run(*actual, history, pawnBlock, false, 2, twoPlyNodes, 16, nullptr, true)
+                   != InterpositionContinuationStatus::VirtualMateWithinBound
+            || actual->sfen() != before) return 1;
+        // 別の5手標本。角合を取る香は、成れば詰み、不成なら玉が逃げられる。
+        if (actual->set("+P5k1l/2+R6/p2npggp1/3K1pL1p/3BP2P1/P1S1r3P/2PP1P1S1/3GGL3/9 b S3NL5Pbs 151")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto lanceCheck = USIEngine::to_move(*actual, "3d3c");
+        if (!lanceCheck.is_ok() || !actual->legal(lanceCheck) || !actual->gives_check(lanceCheck)) return 1;
+        actual->do_move(lanceCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto bishopBlock = USIEngine::to_move(*actual, "B*3b");
+        if (!bishopBlock.is_ok()
+            || continuation.run(*actual, history, bishopBlock, true, 0, 1000, 16)
+                   != InterpositionContinuationStatus::VirtualMateWithinBound
+            || continuation.run(*actual, history, bishopBlock, false, 0, 1000, 16)
+                   != InterpositionContinuationStatus::NoVirtualProofWithinBound
+            || actual->sfen() != before) return 1;
+        // 盤上の銀を動かして合駒にする例。取った銀を玉方の持駒として返す。
+        if (actual->set("lns4nl/1k1g3R1/p1pSG4/1S3pp1p/9/1PP3P2/P2PPP2P/6S2/1+b1GKG1NL b 4Prbnlp 55")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto dragonCheck = USIEngine::to_move(*actual, "2b6b+");
+        if (!dragonCheck.is_ok() || !actual->legal(dragonCheck) || !actual->gives_check(dragonCheck)) return 1;
+        actual->do_move(dragonCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto movingBlock = USIEngine::to_move(*actual, "7a7b");
+        if (!movingBlock.is_ok() || movingBlock.is_drop()
+            || continuation.run(*actual, history, movingBlock, false, 0, 1000, 16)
+                   != InterpositionContinuationStatus::VirtualMateWithinBound
+            || actual->sfen() != before) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

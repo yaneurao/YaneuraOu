@@ -114,6 +114,72 @@ def main():
     if verifier.search(4) != 4:
         raise RuntimeError('virtual lance defenses not independently proven')
     print(f'two virtual-only lance defenses verified within four plies ({verifier.nodes} nodes)', flush=True)
+    # 実際の歩合と王手駒による捕獲を再生し、取った歩を返した仮想局面を検証する。
+    actual = cshogi.Board(origin)
+    for token in ('8e8d', 'P*8c', '8d8c'):
+        move = actual.move_from_usi(token)
+        if not actual.is_legal(move):
+            raise RuntimeError(f'illegal interposition continuation: {token}')
+        actual.push(move)
+    returned_sfen = ('lK1g1k1nl/g2+Bs1g2/1+rnSps1p1/p7p/9/P3P2GP/'
+                     '2PP1P3/6L2/+n5+r2 b 6Pbsnl2p 117')
+    returned = cshogi.Board(returned_sfen)
+    actual_fields, returned_fields = actual.sfen().split(), returned.sfen().split()
+    if (actual_fields[:2] != returned_fields[:2] or actual_fields[3] != returned_fields[3]
+            or actual.pieces_in_hand[cshogi.WHITE][0] != returned.pieces_in_hand[cshogi.WHITE][0] + 1
+            or actual.pieces_in_hand[cshogi.BLACK][0] + 1 != returned.pieces_in_hand[cshogi.BLACK][0]):
+        raise RuntimeError('returned-pawn virtual position mismatch')
+    verifier = HistoryVerifier(returned_sfen, [], 10000, prune_longer_attacks=True)
+    verifier.attacker = cshogi.WHITE
+    if verifier.search(0) is not None:
+        raise RuntimeError('returned-pawn position should not yet be mated')
+    verifier = HistoryVerifier(returned_sfen, [], 10000, prune_longer_attacks=True)
+    verifier.attacker = cshogi.WHITE
+    if verifier.search(2) != 2:
+        raise RuntimeError('returned-pawn continuation not independently verified')
+    print(f'captured interposition returned: virtual continuation mates in two ({verifier.nodes} nodes)', flush=True)
+    # 成・不成で玉方の応手が変わる、問題集の別の局面。
+    promotion_origin = ('+P5k1l/2+R6/p2npggp1/3K1pL1p/3BP2P1/'
+                        'P1S1r3P/2PP1P1S1/3GGL3/9 b S3NL5Pbs 151')
+    for capture, placed, should_mate in (('3c3b+', '+L', True), ('3c3b', 'L', False)):
+        actual = cshogi.Board(promotion_origin)
+        for token in ('3d3c', 'B*3b', capture):
+            move = actual.move_from_usi(token)
+            if not actual.is_legal(move):
+                raise RuntimeError(f'illegal promotion fixture move: {token}')
+            actual.push(move)
+        virtual_sfen = ('+P5k1l/2+R3' + placed + '2/p2npg1p1/3K1p2p/3BP2P1/'
+                        'P1S1r3P/2PP1P1S1/3GGL3/9 w GS3NL5Pbs 154')
+        virtual = cshogi.Board(virtual_sfen)
+        actual_fields, virtual_fields = actual.sfen().split(), virtual.sfen().split()
+        bishop = cshogi.HAND_PIECE_SYMBOLS.index('b')
+        if (actual_fields[:2] != virtual_fields[:2] or actual_fields[3] != virtual_fields[3]
+                or actual.pieces_in_hand[cshogi.BLACK][bishop] != virtual.pieces_in_hand[cshogi.BLACK][bishop] + 1
+                or actual.pieces_in_hand[cshogi.WHITE][bishop] + 1 != virtual.pieces_in_hand[cshogi.WHITE][bishop]):
+            raise RuntimeError('bishop-return virtual position mismatch')
+        if (virtual.is_check() and not list(virtual.legal_moves)) != should_mate:
+            raise RuntimeError('promotion and non-promotion classification mismatch')
+    print('capturing the bishop: promotion mates, non-promotion permits king escapes', flush=True)
+    # 持駒の打ち合だけでなく、盤上の銀を動かした合駒も検証する。
+    moving_origin = ('lns4nl/1k1g3R1/p1pSG4/1S3pp1p/9/1PP3P2/'
+                     'P2PPP2P/6S2/1+b1GKG1NL b 4Prbnlp 55')
+    actual = cshogi.Board(moving_origin)
+    for token in ('2b6b+', '7a7b', '6b7b'):
+        move = actual.move_from_usi(token)
+        if not actual.is_legal(move):
+            raise RuntimeError(f'illegal moving interposition: {token}')
+        actual.push(move)
+    virtual_sfen = ('ln5nl/1k+R6/p1pSG4/1S3pp1p/9/1PP3P2/'
+                    'P2PPP2P/6S2/1+b1GKG1NL w G4Prbsnlp 58')
+    virtual = cshogi.Board(virtual_sfen)
+    actual_fields, virtual_fields = actual.sfen().split(), virtual.sfen().split()
+    silver = cshogi.HAND_PIECE_SYMBOLS.index('s')
+    if (actual_fields[:2] != virtual_fields[:2] or actual_fields[3] != virtual_fields[3]
+            or actual.pieces_in_hand[cshogi.BLACK][silver] != virtual.pieces_in_hand[cshogi.BLACK][silver] + 1
+            or actual.pieces_in_hand[cshogi.WHITE][silver] + 1 != virtual.pieces_in_hand[cshogi.WHITE][silver]
+            or not virtual.is_check() or list(virtual.legal_moves)):
+        raise RuntimeError('moving-interposition continuation mismatch')
+    print('moving silver interposition is captured and returned; virtual position is mated', flush=True)
     # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
     cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
     actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')
