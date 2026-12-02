@@ -5,6 +5,7 @@
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_futile_terminal.h"
+#include "../mate/gps_dfpn/virtual_return_position.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -76,6 +77,60 @@ int main(int argc, char** argv) {
     solver.alloc(8);
     Position position;
     position.set("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/9/9/R8/9/8K w P 1")) return 1;
+        const auto before = actual->sfen();
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!virtualSfen || *virtualSfen != "k8/9/9/9/9/9/R8/9/8K w p 1"
+            || hypothetical->set(*virtualSfen) || actual->sfen() != before
+            || hypothetical->board_key() != actual->board_key()
+            || hypothetical->side_to_move() != actual->side_to_move()
+            || hypothetical->game_ply() != actual->game_ply()
+            || hand_count(actual->hand_of(BLACK), PAWN) != 1 || hand_count(actual->hand_of(WHITE), PAWN) != 0
+            || hand_count(hypothetical->hand_of(BLACK), PAWN) != 0 || hand_count(hypothetical->hand_of(WHITE), PAWN) != 1)
+            return 1;
+        // 返した歩を玉方が打てる。予約するだけではこの応手を調べられない。
+        const Move block = USIEngine::to_move(*hypothetical, "P*9f");
+        const MoveList<LEGAL_ALL> virtualMoves(*hypothetical);
+        const MoveList<LEGAL_ALL> actualMoves(*actual);
+        if (!block.is_ok() || std::find(virtualMoves.begin(), virtualMoves.end(), block) == virtualMoves.end()
+            || std::find(actualMoves.begin(), actualMoves.end(), block) != actualMoves.end()
+            || virtual_return_sfen(*actual, WHITE, PAWN) || virtual_return_sfen(*actual, BLACK, KING)
+            || actual->sfen() != before) return 1;
+        // 実局面の履歴を仮想局面の履歴として使い回すことはできない。
+        const std::vector<ExactHistoryPosition> actualHistory{ExactHistoryPosition(*actual)};
+        HistorySearchContext wrongHistory(0, 0);
+        if (ExactHistoryPosition(*actual) == ExactHistoryPosition(*hypothetical)
+            || wrongHistory.start(*hypothetical, actualHistory, BLACK, 16, 2) == HistoryStatus::Ready)
+            return 1;
+        // 同種が複数ある場合も、移すのはちょうど1枚。
+        if (actual->set("k8/9/9/9/9/9/R8/9/8K w 3P2p 42")) return 1;
+        const auto multiple = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!multiple || *multiple != "k8/9/9/9/9/9/R8/9/8K w 2P3p 42"
+            || actual->sfen() != "k8/9/9/9/9/9/R8/9/8K w 3P2p 42") return 1;
+        // 両色・全駒種でちょうど1枚ずつ移し、残る駒数や手番を維持する。
+        for (const Color owner : {BLACK, WHITE}) {
+            const std::string allHands = owner == BLACK ? "2R2B4G4S4N4L18P" : "2r2b4g4s4n4l18p";
+            if (actual->set("k8/9/9/9/9/9/9/9/8K b " + allHands + " 42")) return 1;
+            const auto original = actual->sfen();
+            for (const PieceType piece : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK}) {
+                const auto adjusted = virtual_return_sfen(*actual, owner, piece);
+                if (!adjusted || hypothetical->set(*adjusted) || actual->sfen() != original
+                    || hypothetical->board_key() != actual->board_key()
+                    || hypothetical->side_to_move() != actual->side_to_move()
+                    || hypothetical->game_ply() != actual->game_ply()) return 1;
+                for (const Color color : {BLACK, WHITE})
+                    for (const PieceType type : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK}) {
+                        const int expected = hand_count(actual->hand_of(color), type)
+                                           + (type == piece ? (color == owner ? -1 : 1) : 0);
+                        if (hand_count(hypothetical->hand_of(color), type) != expected) return 1;
+                    }
+            }
+        }
+    }
     {
         using namespace Mate::GpsDfpn;
         // 掲載19手問題の19手目。玉方の6種類の合駒は、王手駒が取ると即詰み。

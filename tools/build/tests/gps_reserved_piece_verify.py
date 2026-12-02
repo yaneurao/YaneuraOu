@@ -41,6 +41,16 @@ def mate_with_reserved_piece(sfen, depth, reserved):
 
 
 def main():
+    # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
+    actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
+    returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')
+    if not actual.is_ok() or not returned.is_ok():
+        raise RuntimeError('invalid returned-piece fixture')
+    before = {cshogi.move_to_usi(move) for move in actual.legal_moves}
+    after = {cshogi.move_to_usi(move) for move in returned.legal_moves}
+    if 'P*9f' in before or 'P*9f' not in after:
+        raise RuntimeError('returned pawn did not change defender moves')
+    print('returning a pawn enables the defense P*9f', flush=True)
     gold = cshogi.HAND_PIECE_SYMBOLS.index('g')
     positions = (
         ('l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b GSP2g4p 95', 1, False),
