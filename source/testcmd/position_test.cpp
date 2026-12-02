@@ -35,6 +35,7 @@
 #include "../mate/gps_dfpn/bounded_cycle_solver.h"
 #include "../mate/gps_dfpn/bounded_cycle_positions.h"
 #include "../mate/gps_dfpn/bounded_cycle_graph.h"
+#include "../mate/gps_dfpn/bounded_cycle_analysis.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -305,6 +306,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto graphExpanded = graphProgress.expanded.load(std::memory_order_relaxed);
         const auto graphIndexed = graphProgress.indexed.load(std::memory_order_relaxed);
         const auto graphStopped = analyze_cycle_graph(*graphPos, 10, &stopped, 0, &graphProgress);
+        std::atomic<std::size_t> sharedGraphUsage{0};
+        BoundedArena sharedGraphArena(1024 * 1024, &sharedGraphUsage), zeroGraphArena(0);
+        const auto sharedGraph = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100);
+        const auto noGraphMemory = analyze_bounded_cycle_graph(*graphPos, zeroGraphArena, 100, 100);
+        const auto sharedStopped = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, &stopped);
+        tester.test("GPS shared-arena graph handles no mate, memory exhaustion and stop",
+                    sharedGraph.status == CycleGraphStatus::NoMate && !sharedGraph.limit_reached
+                    && sharedGraph.states == 1 && sharedGraph.edges == 0
+                    && noGraphMemory.status == CycleGraphStatus::Unknown && noGraphMemory.limit_reached
+                    && sharedStopped.status == CycleGraphStatus::Stopped && !sharedStopped.limit_reached
+                    && sharedGraphUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == original);
         tester.test("GPS cycle graph analyzes and restores a no-check position",
                     graphSet && graph.status == CycleGraphStatus::NoMate && graph.states == 1
                     && graph.frontier == 0 && graphExpanded == 1 && graphIndexed == 1
@@ -328,6 +340,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && same.status == CyclePositionStatus::Existing && same.index == 0
                         && realPositions.position(0) == original && realPositions.position(1) == mateSfen);
         }
+        const auto sharedMate = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 1000, 1000);
+        const auto sharedStateLimit = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 1, 1000);
+        const auto sharedEdgeLimit = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 1000, 1);
+        tester.test("GPS shared-arena graph never reports a mate position as no mate",
+                    sharedMate.status == CycleGraphStatus::Unknown && graphPos->sfen() == mateSfen
+                    && sharedStateLimit.status == CycleGraphStatus::Unknown && sharedStateLimit.limit_reached
+                    && sharedEdgeLimit.status == CycleGraphStatus::Unknown && sharedEdgeLimit.limit_reached
+                    && sharedGraphUsage.load(std::memory_order_relaxed) == 0);
         const auto limitedGraph = analyze_cycle_graph(*graphPos, 1);
         const auto edgeLimitedGraph = analyze_cycle_graph(*graphPos, 100, nullptr, 1);
         tester.test("GPS cycle graph keeps an unexpanded mate unknown",

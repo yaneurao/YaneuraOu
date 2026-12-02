@@ -134,6 +134,16 @@ class CycleGraphTest(unittest.TestCase):
                               input=positions[0] + "\n", text=True, capture_output=True, check=True, timeout=30)
         tiny_row = tiny.stdout.strip().split("\t")
         self.assertEqual((tiny_row[4], tiny_row[10]), ("unknown", "1"))
+        shared = subprocess.run([reference, "cyclegraphshared", "5000", "5000", "4194304"],
+                                input=data, text=True, capture_output=True, check=True, timeout=30)
+        shared_rows = [line.split("\t") for line in shared.stdout.splitlines()]
+        self.assertEqual(len(shared_rows), len(positions))
+        self.assertTrue(all(row[4] == "1" for row in shared_rows))
+        self.assertEqual(shared_rows[1][3], "unknown")
+        tiny_shared = subprocess.run([reference, "cyclegraphshared", "5000", "5000", "512"],
+                                     input=positions[0] + "\n", text=True, capture_output=True,
+                                     check=True, timeout=30)
+        self.assertEqual(tiny_shared.stdout.strip().split("\t")[3:], ["unknown", "1", "1"])
 
     @unittest.skipUnless(importlib.util.find_spec("cshogi") and os.environ.get("GPS_GRAPH_REFERENCE"),
                          "requires cshogi and GPS_GRAPH_REFERENCE")
