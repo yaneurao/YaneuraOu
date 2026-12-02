@@ -4,6 +4,7 @@
 #ifndef GPS_DFPN_PROOF_LINE_H_INCLUDED
 #define GPS_DFPN_PROOF_LINE_H_INCLUDED
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <limits>
@@ -52,6 +53,7 @@ inline Move proof_line_mate_in_one(Position& pos) {
 // 証明済みの局面をたどる簡易版。受方は表に詰みと記録された合法応手を選ぶ。
 // OSLの最長手順を求める処理や証明オラクルは未移植。取り出せない場合は
 // 不完全な読み筋として返し、詰みまで到達した場合だけCompleteにする。
+// 同じ局面と記録された指し手を再訪したらCycleで打ち切る。
 // 呼び出し前後で局面は同じ状態になる。
 inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& records,
                                         const Record& root, int max_plies,
@@ -66,6 +68,8 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
     }
     const Color attack = pos.side_to_move();
     Record current = root;
+    struct Visit { HASH_KEY board; Hand black, white; Move best_move; };
+    std::vector<Visit> visited;
     line.status = ProofLineStatus::MissingProof;
     while (true)
     {
@@ -96,6 +100,18 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
             break;
         }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        // 受方の応手選択は表、攻方の指し手はcurrentにも依存する。
+        // 根に渡された記録が表と異なることもあるため、指し手も含めて比較する。
+        const Visit visit{pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), current.best_move};
+        if (std::any_of(visited.begin(), visited.end(), [&](const Visit& v) {
+                return v.board == visit.board && v.black == visit.black && v.white == visit.white
+                    && v.best_move == visit.best_move;
+            }))
+        {
+            line.status = ProofLineStatus::Cycle;
+            break;
+        }
+        visited.push_back(visit);
         Move move = Move::none();
         Move verified_reply = Move::none();
         if (pos.side_to_move() == attack)

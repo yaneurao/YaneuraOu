@@ -3389,6 +3389,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !noMateInterface.is_out_of_memory() && noMateInterface.get_nodes_searched() > 0
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
 #endif // defined(USE_MATE_DFPN)
+        {
+            auto cyclePos = std::make_unique<Position>();
+            const bool positionSet = !cyclePos->set("9/9/k8/9/9/K1b6/9/b8/9 w P 7").has_value();
+            const auto cycleSfen = cyclePos->sfen();
+            const auto cycleKey = cyclePos->key();
+            RecordTable cycleRecords(WHITE);
+            const char* tokens[] = {"7f8g", "9f8e", "8g7f", "8e9f"};
+            std::vector<Move> played;
+            bool stored = positionSet;
+            for (const char* token : tokens)
+            {
+                const Move move = USIEngine::to_move(*cyclePos, token);
+                if (!move.is_ok() || !cyclePos->pseudo_legal(move, true) || !cyclePos->legal(move))
+                {
+                    stored = false;
+                    break;
+                }
+                Record record(cyclePos->hand_of(BLACK), cyclePos->hand_of(WHITE));
+                record.proof_disproof = ProofDisproof::checkmate();
+                record.set_proof_pieces(HAND_ZERO);
+                if (cyclePos->side_to_move() == WHITE) record.best_move = move;
+                stored = cycleRecords.store(cyclePos->board_key(), record) && stored;
+                cyclePos->do_move(move);
+                played.push_back(move);
+            }
+            while (!played.empty()) { cyclePos->undo_move(played.back()); played.pop_back(); }
+            const auto root = cycleRecords.probe(cyclePos->board_key(), cyclePos->hand_of(BLACK),
+                                                 cyclePos->hand_of(WHITE));
+            const auto line = reconstruct_proof_line(*cyclePos, cycleRecords, root, 50);
+            const auto limited = reconstruct_proof_line(*cyclePos, cycleRecords, root, 4);
+            tester.test("GPS simple proof line detects repeated records",
+                        stored && line.status == ProofLineStatus::Cycle && line.moves.size() == 4
+                        && limited.status == ProofLineStatus::PlyLimit && limited.moves.size() == 4
+                        && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
+        }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
         const Move sentinelOrigin(u32(SQ_55) + (u32(SQ_NB) << 7) + (u32(B_ROOK) << 16));
         bool rejectedSentinels = true;
