@@ -6,14 +6,15 @@ import subprocess
 import cshogi
 
 try:
-    from .gps_verify_history_mate import HistoryVerifier
+    from .gps_verify_history_mate import HistoryVerifier, UNKNOWN
 except ImportError:
-    from gps_verify_history_mate import HistoryVerifier
+    from gps_verify_history_mate import HistoryVerifier, UNKNOWN
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
+    parser.add_argument("--dfpn-binary", help="compare the seven-ply history with the df-pn prototype")
     args = parser.parse_args()
     result = subprocess.run([args.binary], check=True, text=True, capture_output=True, timeout=120)
     for input_key, proof_key, history_length, mate_length in (
@@ -36,6 +37,39 @@ def main():
             raise SystemExit(f"startpos history proof was {status}: {lines[0]}")
         print(f"startpos history: {history_length} plies, exact {mate_length}-ply proof: "
               f"{lines[0]}, verified nodes: {verifier.nodes}")
+        if args.dfpn_binary and mate_length == 7:
+            row = cshogi.STARTING_SFEN + "\t" + " ".join(history) + "\n"
+            found = subprocess.run([args.dfpn_binary, "historydfpn7", "1000000"], input=row,
+                                   check=True, text=True, capture_output=True, timeout=120)
+            fields = found.stdout.rstrip("\n").split("\t")
+            if len(fields) != 5 or fields[2] != "1" or "status=mate" not in found.stderr:
+                raise SystemExit("history df-pn did not prove the seven-ply fixture")
+            witness = fields[3].split()
+            verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+            if not witness or len(witness) > 7:
+                raise SystemExit("invalid history df-pn witness")
+            board = cshogi.Board(verifier.board.sfen())
+            for index, token in enumerate(witness):
+                move = board.move_from_usi(token)
+                if not board.is_legal(move):
+                    raise SystemExit("illegal history df-pn witness")
+                board.push(move)
+                if index % 2 == 0 and not board.is_check():
+                    raise SystemExit("history df-pn witness misses a check")
+            if not board.is_check() or list(board.legal_moves):
+                raise SystemExit("history df-pn witness does not end in mate")
+            move = verifier.board.move_from_usi(witness[0])
+            if not verifier.board.is_legal(move):
+                raise SystemExit("illegal history df-pn first move")
+            verifier.push(move)
+            forced = verifier.search(6)
+            if not verifier.board.is_check() or forced is UNKNOWN or forced is None:
+                raise SystemExit("history df-pn first move was not independently proved")
+            if fields[4] != "none":
+                verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+                if verifier.verify(fields[4].split()) != "exact":
+                    raise SystemExit("history df-pn optimal line was not independently verified")
+            print(f"startpos history: df-pn first move verified in seven-ply fixture: {witness[0]}")
 
     cycle_rows = [line[len("GPS_HISTORY_CYCLE_INPUT "):] for line in result.stdout.splitlines()
                   if line.startswith("GPS_HISTORY_CYCLE_INPUT ")]

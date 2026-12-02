@@ -62,7 +62,7 @@ def main():
     args = parser.parse_args()
     if min(args.count, args.nodes, args.verify_nodes) < 1 or args.playout_count < 0:
         parser.error("limits must be positive")
-    for plies in (3, 5):
+    for plies in (3, 5, 7):
         positions = (args.corpus / f"mate{plies}.sfen").read_text(encoding="utf-8").splitlines()[:args.count]
         if len(positions) != args.count:
             raise ValueError("not enough positions")
@@ -73,6 +73,11 @@ def main():
             if status == "mate":
                 if not check_witness(position, prototype_moves, plies):
                     raise ValueError(f"invalid prototype witness at line {index + 1}: {prototype_moves}")
+                verifier = HistoryVerifier(position, [], args.verify_nodes)
+                verifier.push(legal_move(verifier.board, prototype_moves[0]))
+                forced = verifier.search(plies - 1)
+                if forced is UNKNOWN or forced is None:
+                    raise ValueError(f"prototype first move not independently verified at line {index + 1}")
                 check = HistoryVerifier(position, [], args.verify_nodes).verify(prototype_moves)
                 if check not in ("exact", "not-optimal"):
                     raise ValueError(f"prototype witness verification was {check} at line {index + 1}")
@@ -97,7 +102,9 @@ def main():
                 if status == "mate":
                     raise ValueError(f"prototype found a mate absent from full-width search at line {index + 1}")
             elif status in ("mate", "refuted-within-depth"):
-                raise ValueError(f"reference unresolved for prototype result at line {index + 1}")
+                independent = HistoryVerifier(position, [], args.verify_nodes).search(plies)
+                if independent is UNKNOWN or (status == "mate") != (independent is not None):
+                    raise ValueError(f"reference unresolved and independent result differs at line {index + 1}")
             if status not in ("mate", "refuted-within-depth", "unknown", "node-limit", "tree-limit"):
                 raise ValueError(f"unexpected prototype status {status} at line {index + 1}")
             counts[status] += 1

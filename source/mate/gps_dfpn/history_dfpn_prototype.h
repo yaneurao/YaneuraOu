@@ -31,7 +31,7 @@ struct HistoryDfpnResult {
 // tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
 class HistoryDfpnPrototype {
    public:
-    static constexpr int MaxPlies = 5;
+    static constexpr int MaxPlies = 7;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
