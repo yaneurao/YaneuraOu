@@ -5,6 +5,7 @@
 #define GPS_DFPN_DAG_SOURCE_H_INCLUDED
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <vector>
 
@@ -12,6 +13,34 @@
 #include "record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+// 探索中の子配列を複製せずに、指し手だけを参照する。
+// 配列はこのビューより長く生存し、要素数と順序を変えないこと。
+class DagMoveView {
+   public:
+    DagMoveView() = default;
+    static DagMoveView from_moves(const std::vector<Move>& moves) {
+        return DagMoveView(&moves, moves.size(), [](const void* p, std::size_t i) {
+                    return (*static_cast<const std::vector<Move>*>(p))[i];
+                });
+    }
+    template<typename Child>
+    static DagMoveView from_children(const std::vector<Child>& children) {
+        return DagMoveView(&children, children.size(), [](const void* p, std::size_t i) {
+                    return (*static_cast<const std::vector<Child>*>(p))[i].move;
+                });
+    }
+    bool valid() const { return data_ && at_; }
+    std::size_t size() const { return size_; }
+    Move operator[](std::size_t index) const { assert(valid() && index < size_); return at_(data_, index); }
+
+   private:
+    using Getter = Move (*)(const void*, std::size_t);
+    DagMoveView(const void* data, std::size_t size, Getter at) : data_(data), size_(size), at_(at) {}
+    const void* data_ = nullptr;
+    std::size_t size_ = 0;
+    Getter at_ = nullptr;
+};
 
 // 探索中の局面。先頭から現在の局面まで並べる。
 // movesはrecordの印と同じ順序、incoming_moveは一つ前の局面から進めた手。
@@ -21,7 +50,7 @@ struct DagTraceFrame {
     Hand black;
     Move incoming_move;
     Record* record;
-    const std::vector<Move>* moves;
+    DagMoveView moves;
 };
 
 enum class DagTraceStatus { Found, NotFound, MissingPredecessor, InvalidFrame };
@@ -57,13 +86,14 @@ inline DagTraceStatus trace_dag_source(const HASH_KEY& board, std::array<Hand, C
             const auto& ancestor = frames[static_cast<std::size_t>(i)];
             if (ancestor.board != previous->board || ancestor.black != previous->stands[BLACK])
                 continue;
-            if (!ancestor.record || !ancestor.moves || ancestor.moves->size() > MAX_MOVES)
+            if (!ancestor.record || !ancestor.moves.valid() || ancestor.moves.size() > MAX_MOVES)
                 return DagTraceStatus::InvalidFrame;
             const Move path_move = frames[static_cast<std::size_t>(i) + 1].incoming_move;
             if (!well_formed_oracle_move(path_move) || color_of(path_move.moved_after_piece()) != previous->turn)
                 return DagTraceStatus::InvalidFrame;
-            for (std::size_t j = 0; j < ancestor.moves->size(); ++j)
-                if ((*ancestor.moves)[j] == path_move || (*ancestor.moves)[j] == record.last_move)
+            for (std::size_t j = 0; j < ancestor.moves.size(); ++j)
+                if (const Move move = ancestor.moves[j];
+                    move == path_move || move == record.last_move)
                     ancestor.record->dag_moves.set(j);
             terminal.dag_terminal = true;
             return DagTraceStatus::Found;

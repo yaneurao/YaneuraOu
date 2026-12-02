@@ -1456,8 +1456,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::vector<Move> ancestorMoves(66, Move::none());
             ancestorMoves[0] = pathMove;
             ancestorMoves[65] = recorded;
-            std::vector<DagTraceFrame> frames(6, {HASH_KEY(0), HAND_ZERO, Move::none(), nullptr, nullptr});
-            frames[0] = {rootBoard, rootBlack, Move::none(), &ancestor, &ancestorMoves};
+            std::vector<DagTraceFrame> frames(6, {HASH_KEY(0), HAND_ZERO, Move::none(), nullptr, {}});
+            frames[0] = {rootBoard, rootBlack, Move::none(), &ancestor, DagMoveView::from_moves(ancestorMoves)};
             frames[1].incoming_move = pathMove;
             if (dagValid)
             {

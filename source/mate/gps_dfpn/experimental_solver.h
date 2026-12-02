@@ -312,7 +312,7 @@ class ExperimentalSolver {
         int depth = 0;
     };
 
-    // nodeとmovesは再帰中も生存する。停止・上限など全ての戻り方で祖先を外す。
+    // nodeの子配列は再帰中も生存する。停止・上限など全ての戻り方で祖先を外す。
     class DagFrameVisit {
        public:
         template<typename Node>
@@ -320,17 +320,14 @@ class ExperimentalSolver {
                       Node& node, Move incoming) : frames_(enabled ? &frames : nullptr) {
             if (!frames_)
                 return;
-            moves_.reserve(node.children.size());
-            for (const auto& child : node.children)
-                moves_.push_back(child.move);
-            frames_->push_back({pos.board_key(), pos.hand_of(BLACK), incoming, &node.record, &moves_});
+            frames_->push_back({pos.board_key(), pos.hand_of(BLACK), incoming, &node.record,
+                                DagMoveView::from_children(node.children)});
         }
         ~DagFrameVisit() { if (frames_) frames_->pop_back(); }
         DagFrameVisit(const DagFrameVisit&) = delete;
         DagFrameVisit& operator=(const DagFrameVisit&) = delete;
        private:
         std::vector<DagTraceFrame>* frames_;
-        std::vector<Move> moves_;
     };
 
     template<typename Node>
