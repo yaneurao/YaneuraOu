@@ -12,30 +12,24 @@
 #include <utility>
 #include <vector>
 
+#include "bounded_cycle_solver.h"
 #include "check_moves.h"
 #include "escape_moves.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-inline constexpr std::size_t UnknownGraphEdge = std::numeric_limits<std::size_t>::max();
-
-struct CycleGraphNode {
-    bool attacking = false;
-    bool expanded = false;
-    std::vector<std::size_t> children;
-};
-
-enum class CycleGraphStatus { NoMate, Unknown, Invalid, Stopped };
 struct CycleGraphResult {
     CycleGraphStatus status = CycleGraphStatus::Unknown;
     std::size_t states = 0, frontier = 0, edges = 0;
     bool edge_limit_reached = false;
     std::size_t expanded = 0, early_checks = 0;
     bool early_proven = false;
+    bool work_limit_reached = false;
 };
 
 // 探索中に別スレッドから観測できる、各段階の処理済み局面数。
 // indexedとpropagatedは直近のグラフ判定についての値。
+// 固定領域版の判定ではindexedとpropagatedを更新しない。
 struct CycleGraphProgress {
     std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0}, witness{0};
     void reset() {
@@ -118,16 +112,20 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
 // max_statesは局面数、max_edgesは保存する既知の遷移と未展開の印を合わせた
 // 目安の上限。到達後も各局面につき一つの未展開の印を追加する場合がある。
 // どちらも総メモリのバイト数上限ではない。max_edgesが0なら遷移数を制限しない。
+// work_arenaは判定作業領域のみを制限する。証明集合との併用は未対応。
 inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
                                              const std::atomic<bool>* stop = nullptr,
                                              std::size_t max_edges = 0,
                                              CycleGraphProgress* progress = nullptr,
                                              std::size_t early_check_initial = 0,
-                                             std::vector<std::string>* witness = nullptr) {
+                                             std::vector<std::string>* witness = nullptr,
+                                             BoundedArena* work_arena = nullptr) {
     if (witness) witness->clear();
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
+    // 固定領域版はまだ証明集合の出力に対応しない。
+    if (witness && work_arena) return {CycleGraphStatus::Invalid};
     const Color attack = root.side_to_move();
     const Square defender_king = root.square<KING>(~attack);
     if (!max_states || root.square<KING>(attack) == SQ_NB || defender_king == SQ_NB
@@ -182,6 +180,12 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         if (stopped()) return CycleGraphStatus::Stopped;
         *witness = std::move(collected);
         return CycleGraphStatus::NoMate;
+    };
+    const auto solve = [&] {
+        if (!work_arena) return solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
+        const auto bounded = solve_cycle_graph_bounded(nodes, *work_arena, stop);
+        result.work_limit_reached |= bounded.memory_limit;
+        return bounded.status;
     };
     std::size_t next_check = early_check_initial;
     const auto interrupted = [&] {
@@ -249,9 +253,9 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         if (next_check && result.expanded >= next_check && result.expanded < positions.size())
         {
             ++result.early_checks;
-            auto status = solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
+            auto status = solve();
             if (status == CycleGraphStatus::Stopped || stopped()) return interrupted();
-            if (status != CycleGraphStatus::Unknown)
+            if (status != CycleGraphStatus::Unknown || result.work_limit_reached)
             {
                 if (status == CycleGraphStatus::NoMate) status = make_witness();
                 if (status == CycleGraphStatus::Stopped) return interrupted();
@@ -266,7 +270,7 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         }
     }
     result.states = positions.size();
-    result.status = solve_cycle_graph(nodes, stop, progress, witness ? &winning : nullptr);
+    result.status = solve();
     if (result.status == CycleGraphStatus::NoMate) result.status = make_witness();
     return result;
 }

@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "bounded_arena.h"
-#include "cycle_graph.h"
+#include "cycle_graph_types.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 

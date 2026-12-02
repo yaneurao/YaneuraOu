@@ -248,6 +248,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphProgress.indexed.load(std::memory_order_relaxed) == earlyGraph.states
                     && graphProgress.witness.load(std::memory_order_relaxed) == graphWitness.size()
                     && graphPos->sfen() == earlySfen && witnessPresent);
+        BoundedArena graphWorkArena(1024 * 1024), smallWorkArena(256);
+        const auto boundedReal = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256, nullptr, &graphWorkArena);
+        const auto limitedReal = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256, nullptr, &smallWorkArena);
+        const auto unsupportedWitness = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256,
+                                                            &graphWitness, &graphWorkArena);
+        tester.test("GPS bounded cycle work matches real graph and stops on limit",
+                    boundedReal.status == earlyGraph.status && boundedReal.early_proven == earlyGraph.early_proven
+                    && boundedReal.states == earlyGraph.states && boundedReal.edges == earlyGraph.edges
+                    && !boundedReal.work_limit_reached && limitedReal.status == CycleGraphStatus::Unknown
+                    && limitedReal.work_limit_reached && unsupportedWitness.status == CycleGraphStatus::Invalid
+                    && graphWitness.empty() && graphPos->sfen() == earlySfen);
+        // 後続の停止テストに使う、完全な証明集合を再生成する。
+        const auto earlyWitnessAgain = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, nullptr, 256, &graphWitness);
+        tester.test("GPS cycle witness can be regenerated after unsupported request",
+                    earlyWitnessAgain.status == CycleGraphStatus::NoMate && graphWitness.size() > 1);
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> witnessStop{false}, witnessDone{false};
         CycleGraphProgress witnessProgress;

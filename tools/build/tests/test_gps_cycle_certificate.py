@@ -125,6 +125,15 @@ class CycleGraphTest(unittest.TestCase):
         self.assertTrue(all(row[5] == "1" and len(row) == 10 for row in rows))
         invalid_direct = subprocess.run(graph_args + ["0"], text=True, capture_output=True, timeout=30)
         self.assertNotEqual(invalid_direct.returncode, 0)
+        bounded = subprocess.run([reference, "cyclegraphbounded", "5000", "5000", "1048576", "256"],
+                                 input=data, text=True, capture_output=True, check=True, timeout=30)
+        bounded_rows = [line.split("\t") for line in bounded.stdout.splitlines()]
+        self.assertEqual([row[:10] for row in bounded_rows], rows)
+        self.assertTrue(all(row[10] == "0" for row in bounded_rows))
+        tiny = subprocess.run([reference, "cyclegraphbounded", "5000", "5000", "256", "256"],
+                              input=positions[0] + "\n", text=True, capture_output=True, check=True, timeout=30)
+        tiny_row = tiny.stdout.strip().split("\t")
+        self.assertEqual((tiny_row[4], tiny_row[10]), ("unknown", "1"))
 
     @unittest.skipUnless(importlib.util.find_spec("cshogi") and os.environ.get("GPS_GRAPH_REFERENCE"),
                          "requires cshogi and GPS_GRAPH_REFERENCE")
