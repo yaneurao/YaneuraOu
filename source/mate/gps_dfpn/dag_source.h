@@ -1,0 +1,72 @@
+// DAG source tracing for the experimental GPS df-pn port.
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, Dfpn::findDagSource.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_DAG_SOURCE_H_INCLUDED
+#define GPS_DFPN_DAG_SOURCE_H_INCLUDED
+
+#include <algorithm>
+#include <cstddef>
+#include <vector>
+
+#include "predecessor.h"
+#include "record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 探索中の局面。先頭から現在の局面まで並べる。
+// movesはrecordの印と同じ順序、incoming_moveは一つ前の局面から進めた手。
+// 参照先は追跡が終わるまで有効に保つ。
+struct DagTraceFrame {
+    HASH_KEY board;
+    Hand black;
+    Move incoming_move;
+    Record* record;
+    const std::vector<Move>* moves;
+};
+
+enum class DagTraceStatus { Found, NotFound, MissingPredecessor, InvalidFrame };
+
+// 記録された直前手を戻し、探索中の同じ盤面・先手の手駒と一致する祖先を探す。
+// 一致した場合、現在の経路と記録された経路の手に印を付ける。
+// offsetは元実装と同じく祖先を調べ始める深さの基準に使い、戻す手数は変えない。
+// 表や盤面の整合性は検証しない。十分な履歴がなければ印を変更しない。
+inline DagTraceStatus trace_dag_source(const HASH_KEY& board, std::array<Hand, COLOR_NB> stands,
+                                       Color turn, Record& terminal, const RecordTable& records,
+                                       const std::vector<DagTraceFrame>& frames, std::size_t offset,
+                                       std::size_t max_steps) {
+    if (frames.empty() || offset >= max_steps)
+        return DagTraceStatus::NotFound;
+    if (frames.size() > std::size_t(MAX_PLY) + 1)
+        return DagTraceStatus::InvalidFrame;
+    auto current = PredecessorKey{board, stands, turn};
+    Record record = terminal;
+    const auto active_depth = static_cast<std::ptrdiff_t>(frames.size() - 1);
+    for (std::size_t step = offset; step < max_steps; ++step)
+    {
+        const auto previous = predecessor_key(current.board, current.stands, current.turn, record);
+        if (!previous)
+            return DagTraceStatus::MissingPredecessor;
+        for (std::ptrdiff_t i = active_depth - 4 - static_cast<std::ptrdiff_t>(step % 2); i >= 0; i -= 2)
+        {
+            const auto& ancestor = frames[static_cast<std::size_t>(i)];
+            if (ancestor.board != previous->board || ancestor.black != previous->stands[BLACK])
+                continue;
+            if (!ancestor.record || !ancestor.moves || ancestor.moves->size() > MAX_MOVES)
+                return DagTraceStatus::InvalidFrame;
+            const Move path_move = frames[static_cast<std::size_t>(i) + 1].incoming_move;
+            if (!well_formed_oracle_move(path_move) || color_of(path_move.moved_after_piece()) != previous->turn)
+                return DagTraceStatus::InvalidFrame;
+            for (std::size_t j = 0; j < ancestor.moves->size(); ++j)
+                if ((*ancestor.moves)[j] == path_move || (*ancestor.moves)[j] == record.last_move)
+                    ancestor.record->dag_moves.set(j);
+            terminal.dag_terminal = true;
+            return DagTraceStatus::Found;
+        }
+        current = *previous;
+        record = records.probe(current.board, current.stands[BLACK], current.stands[WHITE]);
+    }
+    return DagTraceStatus::NotFound;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_DAG_SOURCE_H_INCLUDED

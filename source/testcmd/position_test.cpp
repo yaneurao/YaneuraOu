@@ -29,6 +29,7 @@
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
 #include "../mate/gps_dfpn/predecessor.h"
+#include "../mate/gps_dfpn/dag_source.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -1434,6 +1435,71 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool fullHand = !predecessor_key(board, fullHands, WHITE, invalid);
             tester.test("GPS predecessor key rejects inconsistent move metadata",
                         missingCapture && captureOnDrop && wrongColor && badPromotion && fullHand);
+        }
+        {
+            auto dagPos = std::make_unique<Position>();
+            bool dagValid = !dagPos->set("4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1").has_value();
+            const auto rootBoard = dagPos->board_key();
+            const auto rootBlack = dagPos->hand_of(BLACK);
+            const auto rootSfen = dagPos->sfen();
+            const auto rootKey = dagPos->key();
+            const Move recorded = USIEngine::to_move(*dagPos, "5f5e");
+            const Move pathMove = USIEngine::to_move(*dagPos, "5f4f");
+            dagValid &= recorded.is_ok() && pathMove.is_ok() && dagPos->legal(recorded) && dagPos->legal(pathMove);
+            RecordTable dagRecords(BLACK);
+            Record ancestor;
+            std::vector<Move> ancestorMoves(66, Move::none());
+            ancestorMoves[0] = pathMove;
+            ancestorMoves[65] = recorded;
+            std::vector<DagTraceFrame> frames(6, {HASH_KEY(0), HAND_ZERO, Move::none(), nullptr, nullptr});
+            frames[0] = {rootBoard, rootBlack, Move::none(), &ancestor, &ancestorMoves};
+            frames[1].incoming_move = pathMove;
+            if (dagValid)
+            {
+                dagPos->do_move(recorded);
+                Record intermediate(dagPos->hand_of(BLACK), dagPos->hand_of(WHITE));
+                intermediate.set_last_move(recorded, dagPos->captured_piece());
+                dagValid &= dagRecords.store(dagPos->board_key(), intermediate);
+                const Move reply = USIEngine::to_move(*dagPos, "5a4a");
+                dagValid &= reply.is_ok() && dagPos->legal(reply);
+                if (dagValid)
+                {
+                    dagPos->do_move(reply);
+                    Record terminal(dagPos->hand_of(BLACK), dagPos->hand_of(WHITE));
+                    terminal.set_last_move(reply, dagPos->captured_piece());
+                    const auto found = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                        dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
+                    dagValid &= found == DagTraceStatus::Found && terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 2 && ancestor.dag_moves.test(0)
+                             && ancestor.dag_moves.test(65);
+                    ancestor.dag_moves.reset();
+                    terminal.dag_terminal = false;
+                    const auto capped = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                         dagPos->side_to_move(), terminal, dagRecords, frames, 0, 1);
+                    dagValid &= capped == DagTraceStatus::NotFound && !terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 0;
+                    auto missing = terminal;
+                    missing.last_captured = PIECE_NB;
+                    const auto noMetadata = trace_dag_source(dagPos->board_key(), missing.stands,
+                                                             dagPos->side_to_move(), missing, dagRecords, frames, 0, 2);
+                    dagValid &= noMetadata == DagTraceStatus::MissingPredecessor && !missing.dag_terminal
+                             && ancestor.dag_moves.count() == 0;
+                    frames[0].record = nullptr;
+                    const auto badFrame = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                           dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
+                    dagValid &= badFrame == DagTraceStatus::InvalidFrame && !terminal.dag_terminal;
+                    frames[0].record = &ancestor;
+                    frames[1].incoming_move = Move::none();
+                    const auto badPath = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                          dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
+                    dagValid &= badPath == DagTraceStatus::InvalidFrame && !terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 0;
+                    dagPos->undo_move(reply);
+                }
+                dagPos->undo_move(recorded);
+            }
+            tester.test("GPS DAG trace follows recorded predecessors and marks both moves",
+                        dagValid && dagPos->key() == rootKey && dagPos->sfen() == rootSfen);
         }
         {
             // 同じ盤面・駒総数で手駒構成の異なる二つの証明から、直前手が一致するものを優先する。
