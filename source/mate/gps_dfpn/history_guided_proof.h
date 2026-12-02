@@ -27,14 +27,19 @@ class HistoryGuidedProof {
     // 試験用の通知。探索スレッド上で呼ぶため、通常の探索ではnullptrにする。
     using StageObserver = void (*)(void*, Stage);
     void alloc(std::size_t size_mb) { gps_.alloc(size_mb); }
+    void alloc_by_nodes_limit(std::size_t nodes) { gps_.alloc_by_nodes_limit(nodes); }
+    // 探索中には呼ばない。
+    void reset_progress() {
+        phase_.store(0, std::memory_order_release);
+        proof_nodes_.store(0, std::memory_order_relaxed);
+        gps_nodes_.store(0, std::memory_order_relaxed);
+    }
 
     HistoryGuidedResult run(bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
                             const Position& source, int max_plies, std::uint64_t node_limit,
                             std::size_t history_limit, const std::atomic<bool>& stop,
                             bool assume_sfen_root = false, StageObserver observer = nullptr, void* observer_context = nullptr) {
-        phase_.store(0, std::memory_order_release);
-        proof_nodes_.store(0, std::memory_order_relaxed);
-        gps_nodes_.store(0, std::memory_order_relaxed);
+        reset_progress();
         HistoryGuidedResult result;
         if (max_plies < 0) { result.proof.line.status = ProofLineStatus::PlyLimit; return result; }
         auto root = std::unique_ptr<Position>(new (std::nothrow) Position());

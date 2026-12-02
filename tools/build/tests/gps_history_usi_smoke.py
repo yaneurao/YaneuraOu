@@ -199,6 +199,28 @@ def main(engine_path, fixture_path):
         if (strict[-1] != "checkmate none"
                 or "info string history proof could not validate startpos history" not in strict):
             raise RuntimeError("strict mode did not reject SFEN root after switch")
+        send("setoption name SolverType value HistoryGuidedExperimental")
+        send("isready")
+        ready = read_until("readyok")
+        if "info string USI_Hash is used for GPS move ordering" not in ready:
+            raise RuntimeError("guided hash use was not announced")
+        guided_moves = search(position, "go mate 5000 depth 5")[-1].split()[1:]
+        if len(guided_moves) != 5 or HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000).verify(guided_moves) != "exact":
+            raise RuntimeError("guided startpos proof was not exact")
+        if search("sfen " + five_sfen, "go mate 5000 depth 5")[-1] != "checkmate none":
+            raise RuntimeError("guided strict mode accepted an SFEN root")
+        if search("startpos moves pass", "go mate 5000 depth 5")[-1] != "checkmate none":
+            raise RuntimeError("guided mode accepted null history")
+        send("setoption name SolverType value HistoryGuidedSfenExperimental")
+        send("isready")
+        ready = read_until("readyok")
+        if "info string SFEN roots are treated as having no prior history" not in ready:
+            raise RuntimeError("guided SFEN root assumption was not announced")
+        sfen_moves = search("sfen " + five_sfen, "go mate 5000 depth 5")[-1].split()[1:]
+        if len(sfen_moves) != 5 or HistoryVerifier(five_sfen, [], 1000000).verify(sfen_moves) != "exact":
+            raise RuntimeError("guided SFEN proof was not exact")
+        if search("sfen " + five_sfen + " moves 3c2b", "go mate 5000 depth 5")[-1] != "checkmate none":
+            raise RuntimeError("guided SFEN mode accepted prior moves")
         send("quit")
         if process.wait(timeout=5):
             raise RuntimeError("engine exited with error")

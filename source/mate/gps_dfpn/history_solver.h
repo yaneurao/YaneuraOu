@@ -1,4 +1,4 @@
-// Experimental adapter; this bounded full-width search is not GPS df-pn.
+// Experimental adapter for history-aware full-width proof, optionally ordered by GPS.
 #ifndef GPS_DFPN_HISTORY_SOLVER_H_INCLUDED
 #define GPS_DFPN_HISTORY_SOLVER_H_INCLUDED
 
@@ -13,6 +13,7 @@
 #include "../mate.h"
 #include "pv_progress.h"
 #include "history_proof.h"
+#include "history_guided_proof.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -20,7 +21,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
 // 既定は11手、深さを明示した場合は最大13手まで最短手順を確認する。
 // 不詰は証明しない。
-// 置換表を使わないためallocやhashの設定は適用されない。
+// 全幅探索に置換表は使わない。guided時のみGPSの候補取得にhashを使う。
 // assume_sfen_rootは明示的な試験設定であり、SFEN以前の履歴は分からない。
 class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    public:
@@ -32,13 +33,18 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         sfen_ = std::move(sfen);
         moves_ = std::move(moves);
     }
-    void alloc(std::size_t) override {}
-    void alloc_by_nodes_limit(std::size_t) override {}
+    // 探索中に設定を変更しない。GPSは候補手の順序付けだけに使う。
+    void set_guided(bool enabled) { guided_ = enabled; }
+    void alloc(std::size_t size_mb) override { if (guided_) guided_proof_.alloc(size_mb); }
+    void alloc_by_nodes_limit(std::size_t nodes) override {
+        if (guided_) guided_proof_.alloc_by_nodes_limit(nodes);
+    }
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int ply) override { max_game_ply_ = ply; }
 
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         progress_.store(0, std::memory_order_relaxed);
+        if (guided_) guided_proof_.reset_progress();
         out_of_memory_.store(false, std::memory_order_relaxed);
         pv_.clear();
         pv_progress_.clear();
@@ -51,8 +57,10 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
             depth = static_cast<int>(std::min<std::int64_t>(remaining, MaxProofPlies));
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
-        auto result = run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,
-                                        assume_sfen_root_);
+        auto result = guided_ ? guided_proof_.run(origin_, sfen_, moves_, root, depth, limit, 128, stop,
+                                                  assume_sfen_root_).proof
+                              : run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,
+                                                  assume_sfen_root_);
         if (result.history == ReplayHistoryStatus::AllocationFailure)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.history != ReplayHistoryStatus::Complete)
@@ -76,7 +84,9 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
 
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
-    u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
+    u64 get_nodes_searched() const override {
+        return guided_ ? guided_proof_.nodes_searched() : progress_.load(std::memory_order_relaxed);
+    }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return reason_; }
@@ -85,6 +95,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    private:
     bool origin_ = false;
     bool assume_sfen_root_ = false;
+    bool guided_ = false;
     std::string sfen_;
     std::vector<Move> moves_, pv_;
     int max_game_ply_ = 0;
@@ -92,6 +103,7 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
     std::atomic<u64> progress_{0};
     std::atomic<bool> out_of_memory_{false};
     PvProgress pv_progress_;
+    HistoryGuidedProof guided_proof_;
 };
 #endif // defined(USE_MATE_DFPN)
 

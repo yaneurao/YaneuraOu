@@ -80,6 +80,7 @@ def main():
     if (len(row) != 4 or row[2] != "1" or not stats or int(row[1]) + int(stats[1]) != int(stats[2])
             or int(stats[2]) > 10000000 or "status=complete" not in guided.stderr):
         raise RuntimeError(f"guided proof failed: {guided.stderr} {row}")
+    guided_total = int(stats[2])
     guided_moves = row[3].split()
     if len(guided_moves) != 13 or (guided_moves != moves
             and HistoryVerifier(sfen, history, 10000000).verify(guided_moves) != "exact"):
@@ -151,6 +152,52 @@ def main():
         result = read_until("checkmate ")
         if result[-1].split()[1:] != moves:
             raise RuntimeError(f"USI proof differs from the independently verified direct proof: {result[-1]}")
+        send("setoption name SolverType value HistoryGuidedExperimental")
+        send("isready")
+        read_until("readyok")
+        send("position startpos moves " + text)
+        send("go mate 30000 nodes 10000000")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("guided default eleven-ply limit was not applied")
+        send("go mate 30000 nodes 1 depth 13")
+        limited = read_until("checkmate ")
+        if limited[-1] != "checkmate none" or "info string history proof node limit reached" not in limited:
+            raise RuntimeError(f"guided USI node limit failed: {limited}")
+        send("go mate 30000 nodes 10000000 depth 13")
+        guided_usi = read_until("checkmate ")
+        if guided_usi[-1].split()[1:] != guided_moves:
+            raise RuntimeError(f"guided USI proof differs from direct proof: {guided_usi[-1]}")
+        info = [line.split() for line in guided_usi if line.startswith("info time ") and "nodes" in line]
+        total = int(info[-1][info[-1].index("nodes") + 1]) if info else 0
+        if total != guided_total:
+            raise RuntimeError(f"guided USI node count differs: {guided_usi}")
+        for node_limit, expected in ((total, guided_usi[-1]), (total - 1, "checkmate none")):
+            send(f"go mate 30000 nodes {node_limit} depth 13")
+            boundary = read_until("checkmate ")
+            if boundary[-1] != expected:
+                raise RuntimeError(f"guided USI budget boundary {node_limit}: {boundary}")
+        send("go mate infinite depth 13")
+        send("stop")
+        if read_until("checkmate ")[-1] == "checkmate nomate":
+            raise RuntimeError("guided stopped search claimed no mate")
+        send("go mate 30000 nodes 10000000 depth 13")
+        if read_until("checkmate ")[-1] != guided_usi[-1]:
+            raise RuntimeError("guided search failed after stop")
+        board = cshogi.Board()
+        for move in history:
+            board.push_usi(move)
+        send("position sfen " + board.sfen())
+        send("go mate 30000 depth 13")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("guided solver accepted arbitrary SFEN history")
+        send("setoption name SolverType value HistoryGuidedSfenExperimental")
+        send("isready")
+        read_until("readyok")
+        send("position sfen " + board.sfen())
+        send("go mate 30000 nodes 10000000 depth 13")
+        sfen_result = read_until("checkmate ")[-1].split()[1:]
+        if len(sfen_result) != 13 or HistoryVerifier(board.sfen(), [], 10000000).verify(sfen_result) != "exact":
+            raise RuntimeError(f"guided SFEN proof was not independently verified: {sfen_result}")
         send("quit")
         if process.wait(timeout=5):
             raise RuntimeError("engine exited with error")

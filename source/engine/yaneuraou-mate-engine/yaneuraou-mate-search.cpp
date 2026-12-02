@@ -28,7 +28,8 @@ namespace {
 const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
-                                    "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental"};
+                                    "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental",
+                                    "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental"};
 }
 
 namespace Search {
@@ -286,8 +287,10 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
-        assumeSfenRoot = solver_type == solver_list[12];
-        useHistorySolver = solver_type == solver_list[11] || assumeSfenRoot;
+        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14];
+        const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
+        useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided;
+        historySolver.set_guided(useGuided);
         useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
@@ -315,8 +318,10 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 
         u64 mem = options["USI_Hash"];
-        if (useHistorySolver)
+        if (useHistorySolver && !useGuided)
             sync_cout << "info string " << solver_type << " does not use USI_Hash" << sync_endl;
+        else if (useGuided)
+            sync_cout << "info string USI_Hash is used for GPS move ordering" << sync_endl;
         else
             sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
         if (assumeSfenRoot)
