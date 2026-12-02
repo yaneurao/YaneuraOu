@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
         }
         // Floodgate 2026-10-11の82手目から合法手P*3bを指した局面。
         // cshogiで詰手の合法性・王手・全応手なしを確認した。
-        if (positionCommand(firstEngine, "startpos moves 2g2f 3c3d 7g7f 4c4d 3i4h 3a3b 7i7h 3b4c "
+        const std::string floodgatePrefix = "startpos moves 2g2f 3c3d 7g7f 4c4d 3i4h 3a3b 7i7h 3b4c "
                                         "2f2e 2b3c 3g3f 9c9d 4i5h 9d9e 5i6h 8b4b 5g5f 5a6b "
                                         "6h7i 4a5b 4h5g 7a7b 8g8f 4b3b 7h8g 6c6d 6i7h 7c7d "
                                         "8h7g 8c8d 6g6f 3c5a 2h3h 3b2b 3h2h 2b3b 5g4f 4d4e "
@@ -165,7 +165,8 @@ int main(int argc, char** argv) {
                                         "5h6g 3e3b 6f6e 1e3c 6e6d 3c7g+ 8i7g 4e4f 4g4f B*4g "
                                         "3h3i P*6f 6g6f 4g2i+ 3i2i 3b3g+ B*8b N*5d B*5e 3g3h "
                                         "2i6i S*5h 6i6h 5d6f 6h6f G*6g 5e1a+ 6b5a 8b9a+ 6g6f "
-                                        "1a6f R*6i L*3i 3h4i P*3b")) {
+                                        "1a6f R*6i L*3i 3h4i";
+        if (positionCommand(firstEngine, floodgatePrefix + " P*3b")) {
             std::cerr << "could not replay Floodgate game\n";
             return 1;
         }
@@ -176,6 +177,19 @@ int main(int argc, char** argv) {
                       << " proof=" << int(mate.line.status) << " nodes=" << mate.nodes << '\n';
             return 1;
         }
+        if (positionCommand(firstEngine, floodgatePrefix + " 7h7i")) return 1;
+        const auto tooShallow = first.run_startpos_history_proof(1, 100000, 128);
+        const auto mate3 = first.run_startpos_history_proof(3, 100000, 128);
+        if (tooShallow.history != ReplayHistoryStatus::Complete
+            || tooShallow.line.status != ProofLineStatus::MissingProof || !tooShallow.line.moves.empty()
+            || mate3.history != ReplayHistoryStatus::Complete || mate3.line.status != ProofLineStatus::Complete
+            || mate3.line.moves.size() != 3 || mate3.nodes == 0) {
+            std::cerr << "startpos history proof missed three-ply mate\n";
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_INPUT " << floodgatePrefix.substr(std::string("startpos moves ").size())
+                  << " 7h7i\n";
+        std::cout << "GPS_HISTORY_THREE" << USIEngine::move(mate3.line.moves) << '\n';
     }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");
