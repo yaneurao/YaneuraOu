@@ -83,6 +83,14 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "0\tfourfold\twhite-only\twin\tblack")
 
+    def test_mixed_check_history_is_draw(self):
+        sfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114"
+        history = "2b1a 3g2g 1a2b 2g3g 7h5f 6f7g 5f7h 7g6f 7h5f 6f7g 5f7h 7g6f"
+        result = subprocess.run([REFERENCE, "historyclassify"], input=sfen + "\t" + history + "\n",
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "0\tfourfold\tneither\tdraw\twhite")
+
 
 if __name__ == "__main__":
     unittest.main()
