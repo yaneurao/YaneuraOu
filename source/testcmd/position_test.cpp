@@ -2666,9 +2666,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && withCache.result.status == withoutCache.result.status
                         && withCache.result.line == withoutCache.result.line
                         && withCache.search.nodes == withoutCache.search.nodes
+                        && withoutCache.search.proof_tree_cache_hits == 0
+                        && withCache.search.proof_tree_cache_hits > 0
                         && withCache.search.proof_tree_nodes < withoutCache.search.proof_tree_nodes
                         && stoppedCache.result.status == EngineResultStatus::Stopped
                         && repeatedCache.result.line == withCache.result.line
+                        && repeatedCache.search.proof_tree_cache_hits == withCache.search.proof_tree_cache_hits
                         && repeatedCache.search.proof_tree_nodes == withCache.search.proof_tree_nodes
                         && pos.key() == cacheKey && pos.sfen() == cacheSfen);
         }

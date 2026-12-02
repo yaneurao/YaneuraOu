@@ -30,6 +30,7 @@ class ProofTreeTraversal {
                   int max_plies, std::uint64_t node_limit,
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         nodes_ = 0;
+        short_mate_cache_hits_ = 0;
         visited_.clear();
         short_mate_cache_.clear();
         if (!root.proof_disproof.is_checkmate_success())
@@ -47,6 +48,7 @@ class ProofTreeTraversal {
 
     // このrunでたどった局面と短手数確認のノード数。
     std::uint64_t nodes_searched() const { return nodes_; }
+    std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
 
    private:
     struct Visit { HASH_KEY board; Hand black; };
@@ -221,7 +223,10 @@ class ProofTreeTraversal {
         {
             const auto it = short_mate_cache_.find(key);
             if (it != short_mate_cache_.end())
+            {
+                ++short_mate_cache_hits_;
                 return {ProofLineStatus::Complete, it->second};
+            }
         }
         const auto remember = [&](Move move) {
             constexpr std::size_t MaxCachedPositions = 4096;
@@ -295,6 +300,7 @@ class ProofTreeTraversal {
     std::uint64_t limit_ = 0, nodes_ = 0;
     std::vector<Visit> visited_;
     std::unordered_map<HASH_KEY, Move> short_mate_cache_;
+    std::uint64_t short_mate_cache_hits_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

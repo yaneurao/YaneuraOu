@@ -183,7 +183,8 @@ int main(int argc, char* argv[]) {
     }
     std::string sfen;
     std::size_t index = 0, treeMates = 0, treeComplete = 0;
-    std::uint64_t treeNodes = 0, maxTreeNodes = 0;
+    std::uint64_t treeNodes = 0, maxTreeNodes = 0, treeCacheHits = 0;
+    std::size_t treeCachePositions = 0;
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
@@ -486,6 +487,9 @@ int main(int argc, char* argv[]) {
                 const auto count = outcome.search.proof_tree_nodes;
                 treeNodes += std::min(count, std::numeric_limits<std::uint64_t>::max() - treeNodes);
                 maxTreeNodes = std::max(maxTreeNodes, count);
+                const auto hits = outcome.search.proof_tree_cache_hits;
+                treeCacheHits += std::min(hits, std::numeric_limits<std::uint64_t>::max() - treeCacheHits);
+                treeCachePositions += hits != 0;
             }
             result = outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
                    : outcome.result.status == EngineResultStatus::NoMate ? "nomate" : "none";
@@ -495,6 +499,11 @@ int main(int argc, char* argv[]) {
                   << (pos->key() == key && pos->sfen() == before) << '\t' << result << '\n';
     }
     if (mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagtree" || mode == "partial3tree")
+    {
         std::cerr << "proof-tree mates=" << treeMates << " complete=" << treeComplete
-                  << " nodes=" << treeNodes << " max-nodes=" << maxTreeNodes << '\n';
+                  << " nodes=" << treeNodes << " max-nodes=" << maxTreeNodes;
+        if (mode == "partialdagoracletreecache")
+            std::cerr << " cache-hits=" << treeCacheHits << " cache-positions=" << treeCachePositions;
+        std::cerr << '\n';
+    }
 }
