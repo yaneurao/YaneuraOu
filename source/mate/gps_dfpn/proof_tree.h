@@ -90,10 +90,11 @@ class ProofTreeTraversal {
     ProofLine attack_line(Position& pos, const Record& record, int ply) {
         bool checked_one = false;
         std::optional<ProofLineStatus> checked_three;
+        std::vector<Move> checks;
         if (config_.prefer_short_mate)
         {
             // OSLの手順復元と同じく、記録された手より短い詰みを優先する。
-            const auto [one_status, one_move] = mate_in_one(pos);
+            const auto [one_status, one_move] = mate_in_one(pos, &checks);
             if (one_status != ProofLineStatus::Complete)
                 return {one_status, {}};
             if (one_move.is_ok())
@@ -101,7 +102,7 @@ class ProofTreeTraversal {
             checked_one = true;
             if (max_plies_ - ply >= 3)
             {
-                auto short_line = mate_in_three(pos, ply);
+                auto short_line = mate_in_three(pos, ply, checks);
                 if (short_line.status == ProofLineStatus::Complete
                     || short_line.status == ProofLineStatus::NodeLimit
                     || short_line.status == ProofLineStatus::Stopped)
@@ -119,14 +120,14 @@ class ProofTreeTraversal {
             // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
             if (!checked_one)
             {
-                const auto [one_status, one_move] = mate_in_one(pos);
+                const auto [one_status, one_move] = mate_in_one(pos, &checks);
                 if (one_status != ProofLineStatus::Complete)
                     return {one_status, {}};
                 if (one_move.is_ok())
                     return {ProofLineStatus::Complete, {one_move}};
             }
             // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
-            auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply);
+            auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply, checks);
             if (short_line.status != ProofLineStatus::MissingProof)
                 return short_line;
             return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
@@ -142,9 +143,9 @@ class ProofTreeTraversal {
 
     // 全合法王手と全合法応手を確認する。打歩詰めは合法王手に含まない。
     // 見つからない場合は3手以内の候補についてだけの結果であり、一般の不詰を意味しない。
-    ProofLine mate_in_three(Position& pos, int ply) {
+    ProofLine mate_in_three(Position& pos, int ply, const std::vector<Move>& checks) {
         bool insufficient_depth = false;
-        for (Move check : generate_check_moves(pos).moves)
+        for (Move check : checks)
         {
             const auto status = take_short_node();
             if (status != ProofLineStatus::Complete)
@@ -206,7 +207,7 @@ class ProofTreeTraversal {
         return {insufficient_depth ? ProofLineStatus::PlyLimit : ProofLineStatus::MissingProof, {}};
     }
 
-    std::pair<ProofLineStatus, Move> mate_in_one(Position& pos) {
+    std::pair<ProofLineStatus, Move> mate_in_one(Position& pos, std::vector<Move>* checks_out = nullptr) {
         const auto initial_status = take_short_node();
         if (initial_status != ProofLineStatus::Complete)
             return {initial_status, Move::none()};
@@ -215,7 +216,8 @@ class ProofTreeTraversal {
             return {ProofLineStatus::Stopped, Move::none()};
         if (quick.is_ok())
             return {ProofLineStatus::Complete, quick};
-        for (Move check : generate_check_moves(pos).moves)
+        auto checks = generate_check_moves(pos).moves;
+        for (Move check : checks)
         {
             const auto status = take_short_node();
             if (status != ProofLineStatus::Complete)
@@ -226,6 +228,8 @@ class ProofTreeTraversal {
             if (mate)
                 return {ProofLineStatus::Complete, check};
         }
+        if (checks_out)
+            *checks_out = std::move(checks);
         return {ProofLineStatus::Complete, Move::none()};
     }
 
