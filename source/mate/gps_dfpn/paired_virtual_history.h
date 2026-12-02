@@ -22,6 +22,7 @@ class PairedVirtualHistory {
                               const Position& hypothetical, Color attacker, PieceType captured,
                               std::size_t history_limit, std::size_t path_limit) {
         active_ = false;
+        detached_depth_ = 0;
         attacker_ = attacker;
         captured_ = captured;
         const auto real = actual_.start(actual, history, history_limit, path_limit);
@@ -35,15 +36,40 @@ class PairedVirtualHistory {
     }
 
     bool can_follow(const Position& actual, const Position& hypothetical, Move move) const {
-        if (!active_ || !current_actual(actual) || !virtual_.current(hypothetical) || !same_transfer(actual, hypothetical))
+        if (!active_ || detached_depth_ || !current_actual(actual) || !virtual_.current(hypothetical)
+            || !same_transfer(actual, hypothetical))
             return false;
         const MoveList<LEGAL_ALL> actual_moves(actual), virtual_moves(hypothetical);
         return std::find(actual_moves.begin(), actual_moves.end(), move) != actual_moves.end()
             && std::find(virtual_moves.begin(), virtual_moves.end(), move) != virtual_moves.end();
     }
 
+    // A virtual-only defense has no corresponding actual move. The caller
+    // checks this before entering a detached branch and makes the move only there.
+    bool can_detach_defense(const Position& actual, const Position& hypothetical, Move move) const {
+        if (!active_ || detached_depth_ || hypothetical.side_to_move() == attacker_
+            || !current_actual(actual) || !virtual_.current(hypothetical) || !same_transfer(actual, hypothetical))
+            return false;
+        const MoveList<LEGAL_ALL> actual_moves(actual), virtual_moves(hypothetical);
+        return std::find(virtual_moves.begin(), virtual_moves.end(), move) != virtual_moves.end()
+            && std::find(actual_moves.begin(), actual_moves.end(), move) == actual_moves.end();
+    }
+    // On failure no state is appended. Call only after checking the first
+    // virtual-only defense, or after a legal move within that detached branch.
+    HistoryStatus enter_detached(const Position& hypothetical) {
+        if (!active_) return HistoryStatus::InvalidHistory;
+        const auto status = virtual_.enter(hypothetical);
+        if (status == HistoryStatus::Ready) ++detached_depth_;
+        return status;
+    }
+    bool leave_detached(const Position& hypothetical) {
+        if (!active_ || !detached_depth_ || !virtual_.leave(hypothetical)) return false;
+        --detached_depth_;
+        return true;
+    }
+
     PairedHistoryStatus enter(const Position& actual, const Position& hypothetical) {
-        if (!active_) return PairedHistoryStatus::Invalid;
+        if (!active_ || detached_depth_) return PairedHistoryStatus::Invalid;
         if (!same_transfer(actual, hypothetical)) return PairedHistoryStatus::Unmapped;
         HASH_KEY previous;
         if (!actual.mate_history_key(1, previous) || actual_.positions().empty()
@@ -64,7 +90,7 @@ class PairedVirtualHistory {
     }
 
     bool leave(const Position& actual, const Position& hypothetical) {
-        if (!active_ || actual_.size() <= initial_actual_size_ || !current_actual(actual)
+        if (!active_ || detached_depth_ || actual_.size() <= initial_actual_size_ || !current_actual(actual)
             || !virtual_.can_leave(hypothetical) || !same_transfer(actual, hypothetical)) return false;
         if (!actual_.leave() || !virtual_.leave(hypothetical)) { active_ = false; return false; }
         return true;
@@ -90,7 +116,7 @@ class PairedVirtualHistory {
 
     ExactRepetitionHistory actual_;
     VirtualRepetitionHistory virtual_;
-    std::size_t initial_actual_size_ = 0;
+    std::size_t initial_actual_size_ = 0, detached_depth_ = 0;
     Color attacker_ = BLACK;
     PieceType captured_ = NO_PIECE_TYPE;
     bool active_ = false;

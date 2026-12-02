@@ -67,6 +67,53 @@ def main():
             [cshogi.move_to_usi(move) for move in hypothetical.legal_moves] != ['P*8d']):
         raise RuntimeError('unexpected virtual-only defense fixture')
     print('P*8d exists only in the virtual position', flush=True)
+    block = hypothetical.move_from_usi('P*8d')
+    hypothetical.push(block)
+    capture = hypothetical.move_from_usi('7e8d')
+    if not hypothetical.is_legal(capture):
+        raise RuntimeError('virtual interposition cannot be captured')
+    hypothetical.push(capture)
+    if not hypothetical.is_check() or list(hypothetical.legal_moves):
+        raise RuntimeError('virtual-only defense does not lead to immediate mate')
+    print('virtual-only defense P*8d is followed by 7e8d and ordinary checkmate', flush=True)
+    # 仮想側だけの歩合の後、人工的な合法手の循環で4回目を検出する。
+    detached = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')
+    states = [detached.sfen().rsplit(' ', 1)[0]]
+    move = detached.move_from_usi('P*9f')
+    if not detached.is_legal(move):
+        raise RuntimeError('illegal virtual-only pawn drop')
+    detached.push(move)
+    states.append(detached.sfen().rsplit(' ', 1)[0])
+    for index, token in enumerate(('1i1h', '9a8a', '1h1i', '8a9a') * 3):
+        move = detached.move_from_usi(token)
+        if not detached.is_legal(move):
+            raise RuntimeError('illegal detached continuation')
+        detached.push(move)
+        current = detached.sfen().rsplit(' ', 1)[0]
+        if (states.count(current) >= 3) != (index == 11):
+            raise RuntimeError('detached repetition mismatch')
+        states.append(current)
+    print('detached virtual continuation detects a fourth occurrence', flush=True)
+    # 問題集の5手詰めから1手進め、返した香による仮想側だけの2応手を含めて検証。
+    origin = ('lK1g1k1nl/g2+Bs1g2/2nSps1p1/pN6p/1+r7/P3P2GP/'
+              '2PP1P3/6L2/+n5+r2 w 6Pbsl2p 114')
+    actual = cshogi.Board(origin)
+    first = actual.move_from_usi('8e8d')
+    if not actual.is_legal(first):
+        raise RuntimeError('illegal one-move history')
+    actual.push(first)
+    virtual_sfen = ('lK1g1k1nl/g2+Bs1g2/2nSps1p1/p+r6p/9/P3P2GP/'
+                    '2PP1P3/6L2/+n5+r2 b L6Pbsn2p 115')
+    virtual = cshogi.Board(virtual_sfen)
+    actual_moves = {cshogi.move_to_usi(move) for move in actual.legal_moves}
+    virtual_moves = {cshogi.move_to_usi(move) for move in virtual.legal_moves}
+    if virtual_moves - actual_moves != {'L*8b', 'L*8c'}:
+        raise RuntimeError('unexpected virtual-only lance defenses')
+    verifier = HistoryVerifier(virtual_sfen, [], 100000, prune_longer_attacks=True)
+    verifier.attacker = cshogi.WHITE
+    if verifier.search(4) != 4:
+        raise RuntimeError('virtual lance defenses not independently proven')
+    print(f'two virtual-only lance defenses verified within four plies ({verifier.nodes} nodes)', flush=True)
     # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
     cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
     actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')

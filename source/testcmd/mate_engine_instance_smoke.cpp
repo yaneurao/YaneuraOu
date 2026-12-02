@@ -324,9 +324,59 @@ int main(int argc, char** argv) {
         if (pair.enter(*actual, *hypothetical) != PairedHistoryStatus::Unmapped
             || pair.actual_size() != realSize || pair.virtual_size() != virtualSize) return 1;
         hypothetical->undo_move(virtualOnly);
+        if (!pair.can_detach_defense(*actual, *hypothetical, virtualOnly)) return 1;
+        hypothetical->do_move(virtualOnly);
+        if (pair.enter_detached(*hypothetical) != HistoryStatus::Ready || pair.actual_size() != realSize
+            || pair.virtual_size() != virtualSize + 1 || actual->sfen() != actualSfen) return 1;
+        const Move capture = USIEngine::to_move(*hypothetical, "9g9f");
+        if (!capture.is_ok() || !hypothetical->legal(capture)
+            || pair.can_follow(*actual, *hypothetical, capture)) return 1;
+        hypothetical->do_move(capture);
+        if (pair.enter_detached(*hypothetical) != HistoryStatus::Ready
+            || pair.actual_size() != realSize || pair.virtual_size() != virtualSize + 2) return 1;
+        if (!pair.leave_detached(*hypothetical)) return 1;
+        hypothetical->undo_move(capture);
+        if (!pair.leave_detached(*hypothetical)) return 1;
+        hypothetical->undo_move(virtualOnly);
+        if (pair.actual_size() != realSize || pair.virtual_size() != virtualSize
+            || pair.leave_detached(*hypothetical) || actual->sfen() != actualSfen
+            || hypothetical->sfen() != *virtualSfen) return 1;
+        // 仮想側だけの合駒の後に同じ局面を4回生じさせる人工的な合法手の列。
+        PairedVirtualHistory detachedCycle;
+        if (detachedCycle.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 13) != PairedHistoryStatus::Ready
+            || !detachedCycle.can_detach_defense(*actual, *hypothetical, virtualOnly)) return 1;
+        hypothetical->do_move(virtualOnly);
+        if (detachedCycle.enter_detached(*hypothetical) != HistoryStatus::Ready) return 1;
+        std::vector<Move> detachedMoves{virtualOnly};
+        const char* virtualCycle[] = {"1i1h", "9a8a", "1h1i", "8a9a"};
+        for (int i = 0; i < 12; ++i) {
+            const Move move = USIEngine::to_move(*hypothetical, virtualCycle[i % 4]);
+            if (!move.is_ok() || !hypothetical->legal(move)) return 1;
+            hypothetical->do_move(move);
+            const auto status = detachedCycle.enter_detached(*hypothetical);
+            if (i == 11) {
+                if (status != HistoryStatus::Fourfold) return 1;
+                hypothetical->undo_move(move);
+            } else {
+                if (status != HistoryStatus::Ready) return 1;
+                detachedMoves.push_back(move);
+            }
+        }
+        while (!detachedMoves.empty()) {
+            if (!detachedCycle.leave_detached(*hypothetical)) return 1;
+            hypothetical->undo_move(detachedMoves.back());
+            detachedMoves.pop_back();
+        }
+        if (detachedCycle.actual_size() != realSize || detachedCycle.virtual_size() != virtualSize
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen
+            || !detachedCycle.can_follow(*actual, *hypothetical, USIEngine::to_move(*hypothetical, "9a8a"))) return 1;
         PairedVirtualHistory limited;
-        if (limited.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 0) != PairedHistoryStatus::Ready)
-            return 1;
+        if (limited.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 0) != PairedHistoryStatus::Ready
+            || !limited.can_detach_defense(*actual, *hypothetical, virtualOnly)) return 1;
+        hypothetical->do_move(virtualOnly);
+        if (limited.enter_detached(*hypothetical) != HistoryStatus::PathLimit
+            || limited.actual_size() != realSize || limited.virtual_size() != virtualSize) return 1;
+        hypothetical->undo_move(virtualOnly);
         const Move escape = USIEngine::to_move(*hypothetical, "9a8a");
         if (!limited.can_follow(*actual, *hypothetical, escape)) return 1;
         actual->do_move(escape);
@@ -382,6 +432,40 @@ int main(int argc, char** argv) {
         history = {ExactHistoryPosition(*actual)};
         before = actual->sfen(); virtualBefore = hypothetical->sfen();
         if (proof.run(*actual, *hypothetical, history, BLACK, PAWN, 2, 1000, 16) != PairedProofStatus::Unknown
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
+        // 仮想側だけの歩合を別枝で試すと、同角で直ちに詰む。
+        if (proof.run(*actual, *hypothetical, history, BLACK, PAWN, 2, 1000, 16, nullptr, true) != PairedProofStatus::Mate
+            || proof.detached_branches() != 1 || actual->sfen() != before || hypothetical->sfen() != virtualBefore)
+            return 1;
+        const auto detachedNodes = proof.nodes_searched();
+        if (detachedNodes < 3
+            || proof.run(*actual, *hypothetical, history, BLACK, PAWN, 2, detachedNodes - 1, 16, nullptr, true) != PairedProofStatus::Limit
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore
+            || proof.run(*actual, *hypothetical, history, BLACK, PAWN, 2, detachedNodes, 16, nullptr, true) != PairedProofStatus::Mate)
+            return 1;
+        // 問題集からの合法な1手の履歴。香を返すと、玉方に実側にはない2通りの合駒が増える。
+        if (actual->set("lK1g1k1nl/g2+Bs1g2/2nSps1p1/pN6p/1+r7/P3P2GP/2PP1P3/6L2/+n5+r2 w 6Pbsl2p 114")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move check = USIEngine::to_move(*actual, "8e8d");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        const auto returned = virtual_return_sfen(*actual, WHITE, LANCE);
+        if (!returned || hypothetical->set(*returned)) return 1;
+        before = actual->sfen(); virtualBefore = hypothetical->sfen();
+        const auto conservative = proof.run(*actual, *hypothetical, history, WHITE, LANCE, 4, 100000, 16);
+        const auto detached = proof.run(*actual, *hypothetical, history, WHITE, LANCE, 4, 100000, 16, nullptr, true);
+        if (conservative != PairedProofStatus::Unknown || detached != PairedProofStatus::Mate
+            || proof.detached_branches() < 2 || actual->sfen() != before || hypothetical->sfen() != virtualBefore) {
+            std::cerr << "paired lance " << int(conservative) << " " << int(detached) << " branches "
+                      << proof.detached_branches() << " nodes " << proof.nodes_searched() << '\n';
+            return 1;
+        }
+        const auto lanceNodes = proof.nodes_searched();
+        if (lanceNodes < 2
+            || proof.run(*actual, *hypothetical, history, WHITE, LANCE, 4, lanceNodes - 1, 16, nullptr, true) != PairedProofStatus::Limit
+            || actual->sfen() != before || hypothetical->sfen() != virtualBefore
+            || proof.run(*actual, *hypothetical, history, WHITE, LANCE, 4, lanceNodes, 16, nullptr, true) != PairedProofStatus::Mate
             || actual->sfen() != before || hypothetical->sfen() != virtualBefore) return 1;
     }
     {
