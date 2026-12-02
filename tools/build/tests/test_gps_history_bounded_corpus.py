@@ -114,7 +114,7 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
 
     def test_full_copy_rejects_history_above_limit(self):
         sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"
-        history = " ".join("3c2b 5i6i 2b3c 6i5i".split() * 17)
+        history = " ".join("3c2b 5i6i 2b3c 6i5i".split() * 33)
         result = self.run_corpus(sfen + "\t" + history, "historybounded5full")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("history exceeds limit", result.stderr)

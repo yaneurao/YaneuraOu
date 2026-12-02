@@ -18,12 +18,14 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(USE_MATE_DFPN)
 // 設定とget_pv()/incomplete_reason()の参照は探索していない時に限る。
-// この試験版は11手以内の最短手順のみ返し、不詰は証明しない。
+// 既定は11手、深さを明示した場合は最大13手まで最短手順を確認する。
+// 不詰は証明しない。
 // 置換表を使わないためallocやhashの設定は適用されない。
 // assume_sfen_rootは明示的な試験設定であり、SFEN以前の履歴は分からない。
 class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    static constexpr int MaxProofPlies = 11;
+    static constexpr int DefaultProofPlies = 11;
+    static constexpr int MaxProofPlies = 13;
     void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
         origin_ = origin;
         assume_sfen_root_ = assume_sfen_root;
@@ -41,12 +43,12 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
-        int depth = MaxProofPlies;
+        int depth = DefaultProofPlies;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
             if (remaining <= 0) { reason_ = "history proof depth limit reached"; return Move::none(); }
-            depth = static_cast<int>(std::min<std::int64_t>(remaining, depth));
+            depth = static_cast<int>(std::min<std::int64_t>(remaining, MaxProofPlies));
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
         auto result = run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,

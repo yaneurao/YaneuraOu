@@ -1,0 +1,97 @@
+"""Verify a 13-ply mate with a complete, legally replayed game history."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import threading
+
+import cshogi
+
+try:
+    from .gps_verify_history_mate import HistoryVerifier
+except ImportError:
+    from gps_verify_history_mate import HistoryVerifier
+
+
+FIXTURE = Path(__file__).with_name("data") / "gps_thirteen_history.tsv"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine")
+    parser.add_argument("reference")
+    args = parser.parse_args()
+    sfen, text = FIXTURE.read_text(encoding="utf-8").strip().split("\t")
+    history = text.split()
+    if sfen != cshogi.STARTING_SFEN or len(history) != 100:
+        raise ValueError("unexpected thirteen-ply history fixture")
+    shallow = subprocess.run([args.reference, "historybounded11full", "10000000"],
+                             input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                             check=True, timeout=60)
+    if shallow.stdout.split("\t")[-1].strip() != "none" or "status=missing-proof" not in shallow.stderr:
+        raise RuntimeError("thirteen-ply fixture resolved with an eleven-ply limit")
+    reference = subprocess.run([args.reference, "historybounded13full", "10000000"],
+                               input=sfen + "\t" + text + "\n", capture_output=True, text=True,
+                               check=True, timeout=60)
+    fields = reference.stdout.rstrip("\n").split("\t")
+    if len(fields) != 4 or fields[0] != "0" or fields[2] != "1":
+        raise RuntimeError("invalid direct proof result")
+    nodes, moves = int(fields[1]), fields[3].split()
+    if len(moves) != 13:
+        raise RuntimeError(f"expected thirteen-ply proof: {fields[3]}")
+    print(f"direct proof: {nodes} nodes; checking every defense independently", flush=True)
+    verifier = HistoryVerifier(sfen, history, 10000000)
+    if verifier.verify(moves) != "exact":
+        raise RuntimeError("thirteen-ply proof was not independently verified")
+    print(f"independently verified nodes: {verifier.nodes}", flush=True)
+
+    process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, bufsize=1)
+    watchdog = threading.Timer(120, process.kill)
+    watchdog.start()
+
+    def send(command):
+        process.stdin.write(command + "\n")
+        process.stdin.flush()
+
+    def read_until(prefix):
+        lines = []
+        for line in process.stdout:
+            lines.append(line.rstrip())
+            if line.startswith(prefix):
+                return lines
+        raise RuntimeError(f"engine exited waiting for {prefix}: {lines[-8:]}")
+
+    try:
+        send("usi")
+        read_until("usiok")
+        for option in ("NumaPolicy value none", "Threads value 1", "USI_Hash value 8",
+                       "SolverType value HistoryProofExperimental"):
+            send("setoption name " + option)
+        send("isready")
+        read_until("readyok")
+        send("position startpos moves " + text)
+        send("go mate 30000 nodes 10000000")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("default eleven-ply limit was not applied")
+        send("go mate 30000 nodes 1 depth 13")
+        limited = read_until("checkmate ")
+        if limited[-1] != "checkmate none" or "info string history proof node limit reached" not in limited:
+            raise RuntimeError("thirteen-ply node limit was not applied")
+        send("go mate 30000 nodes 10000000 depth 13")
+        result = read_until("checkmate ")
+        if result[-1].split()[1:] != moves:
+            raise RuntimeError(f"USI proof differs from the independently verified direct proof: {result[-1]}")
+        send("quit")
+        if process.wait(timeout=5):
+            raise RuntimeError("engine exited with error")
+        print("thirteen-ply USI proof and default/node limits passed", flush=True)
+    finally:
+        watchdog.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+if __name__ == "__main__":
+    main()

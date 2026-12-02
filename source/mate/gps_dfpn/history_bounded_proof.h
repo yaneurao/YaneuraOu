@@ -22,7 +22,7 @@ inline bool fourfold_definitely_not_mate(FourfoldCheck checking, Color attacker)
 }
 
 // 試験用の全幅探索。履歴から確実に詰みでないと判定できない循環は未確定にする。
-// 履歴の切り詰めを検出できないためSolverには接続しない。
+// 履歴の切り詰めを検出できないため、Solverから呼ぶときは事前に履歴を再生・検証する。
 class HistoryBoundedProof {
    public:
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,

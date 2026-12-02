@@ -21,6 +21,17 @@ class VerifyHistoryMateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             HistoryVerifier(SFEN, HISTORY * 3, 1000000)
 
+    def test_fresh_root_continuous_check_reaches_fourfold_at_ply_twelve(self):
+        sfen = "ln1g3nl/1Bskg4/3pps1pp/1ppP5/p8/1PPGPP1P1/PSN3+r1P/1KG6/L6RL b B3Psn 67"
+        verifier = HistoryVerifier(sfen, [], 1000000)
+        for index, token in enumerate(["8b7a", "6b7c", "7a8b", "7c6b"] * 3):
+            move = verifier.board.move_from_usi(token)
+            self.assertTrue(verifier.board.is_legal(move))
+            verifier.push(move)
+            if index % 2 == 0:
+                self.assertTrue(verifier.board.is_check())
+            self.assertEqual(verifier.fourfold(), "not-mate" if index == 11 else None)
+
 
 if __name__ == "__main__":
     unittest.main()

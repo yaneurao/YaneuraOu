@@ -3715,6 +3715,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && otherSide == HistoryStatus::Ready);
         }
         {
+            // 履歴のない根からでも、王手と応手の12手で4回目に達する。
+            auto root = std::make_unique<Position>();
+            const bool set = !root->set("ln1g3nl/1Bskg4/3pps1pp/1ppP5/p8/1PPGPP1P1/PSN3+r1P/1KG6/L6RL b B3Psn 67").has_value();
+            const auto initial = root->sfen();
+            std::vector<ExactHistoryPosition> initialTrace{ExactHistoryPosition(*root)};
+            ExactRepetitionHistory path;
+            bool valid = path.start(*root, initialTrace, 0, 13) == HistoryStatus::Ready;
+            const char* cycle[] = {"8b7a", "6b7c", "7a8b", "7c6b"};
+            std::vector<Move> played;
+            for (int i = 0; i < 12 && valid; ++i)
+            {
+                const auto move = USIEngine::to_move(*root, cycle[i % 4]);
+                if (!move.is_ok() || !root->pseudo_legal(move, true) || !root->legal(move)) { valid = false; break; }
+                root->do_move(move);
+                played.push_back(move);
+                if (i % 2 == 0) valid &= bool(root->checkers());
+                const auto status = path.enter(*root);
+                valid &= status == (i == 11 ? HistoryStatus::Fourfold : HistoryStatus::Ready);
+            }
+            const auto check = path.last_fourfold_check();
+            while (!played.empty()) { root->undo_move(played.back()); played.pop_back(); }
+            tester.test("GPS fresh root detects continuous-check repetition at ply twelve",
+                        set && valid && check == FourfoldCheck::BlackOnly && root->sfen() == initial);
+        }
+        {
             auto historyPos = std::make_unique<Position>();
             const bool positionSet = !historyPos->set_hirate().has_value();
             const auto move = USIEngine::to_move(*historyPos, "7g7f");
