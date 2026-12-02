@@ -4021,6 +4021,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fallbackPly3.status == ProofLineStatus::Complete && fallbackPly3.moves.size() == 3
                     && fallbackStopped.status == ProofLineStatus::Stopped && fallbackStopped.moves.empty()
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+        const auto quickTreeSfen = pos.sfen();
+        const auto quickTreeKey = pos.key();
+        Record quickTreeRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        quickTreeRoot.proof_disproof = ProofDisproof::checkmate();
+        RecordTable quickTreeRecords(BLACK);
+        ProofTreeTraversal quickTree;
+        const auto quickTreeLimited = quickTree.run(pos, quickTreeRecords, quickTreeRoot, 5, 1);
+        const auto quickTreeLimitedNodes = quickTree.nodes_searched();
+        const auto quickTreeComplete = quickTree.run(pos, quickTreeRecords, quickTreeRoot, 5, 5000);
+        const auto quickTreeNodes = quickTree.nodes_searched();
+        bool quickTreeCandidate = true;
+#if defined(USE_MATE_1PLY)
+        quickTreeCandidate = proof_line_mate_in_one(pos).is_ok();
+#endif // defined(USE_MATE_1PLY)
+        tester.test("GPS proof tree counts quick mate check against its node limit",
+                    quickTreeLimited.status == ProofLineStatus::NodeLimit && quickTreeLimitedNodes == 1
+                    && quickTreeComplete.status == ProofLineStatus::Complete && quickTreeComplete.moves.size() == 1
+                    && quickTreeNodes >= 2 && quickTreeCandidate
+                    && pos.key() == quickTreeKey && pos.sfen() == quickTreeSfen);
+        pos_init(fallbackSfen);
         Record missingRoot = fallbackRoot.record;
         missingRoot.best_move = Move::none();
         ProofTreeTraversal shortTree;

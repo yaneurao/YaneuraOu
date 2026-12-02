@@ -110,20 +110,16 @@ class ProofTreeTraversal {
         {
             const bool had_move = move.is_ok();
             // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
-            move = proof_line_mate_in_one(pos);
-            if (!move.is_ok())
-            {
-                // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
-                const auto [one_status, one_move] = mate_in_one(pos, false);
-                if (one_status != ProofLineStatus::Complete)
-                    return {one_status, {}};
-                if (one_move.is_ok())
-                    return {ProofLineStatus::Complete, {one_move}};
-                auto short_line = mate_in_three(pos, ply);
-                if (short_line.status != ProofLineStatus::MissingProof)
-                    return short_line;
-                return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
-            }
+            const auto [one_status, one_move] = mate_in_one(pos);
+            if (one_status != ProofLineStatus::Complete)
+                return {one_status, {}};
+            if (one_move.is_ok())
+                return {ProofLineStatus::Complete, {one_move}};
+            // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
+            auto short_line = mate_in_three(pos, ply);
+            if (short_line.status != ProofLineStatus::MissingProof)
+                return short_line;
+            return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
         }
         pos.do_move(move);
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -200,18 +196,15 @@ class ProofTreeTraversal {
         return {insufficient_depth ? ProofLineStatus::PlyLimit : ProofLineStatus::MissingProof, {}};
     }
 
-    std::pair<ProofLineStatus, Move> mate_in_one(Position& pos, bool try_quick = true) {
-        if (try_quick)
-        {
-            const auto initial_status = take_short_node();
-            if (initial_status != ProofLineStatus::Complete)
-                return {initial_status, Move::none()};
-            const Move quick = proof_line_mate_in_one(pos);
-            if (stop_ && stop_->load(std::memory_order_relaxed))
-                return {ProofLineStatus::Stopped, Move::none()};
-            if (quick.is_ok())
-                return {ProofLineStatus::Complete, quick};
-        }
+    std::pair<ProofLineStatus, Move> mate_in_one(Position& pos) {
+        const auto initial_status = take_short_node();
+        if (initial_status != ProofLineStatus::Complete)
+            return {initial_status, Move::none()};
+        const Move quick = proof_line_mate_in_one(pos);
+        if (stop_ && stop_->load(std::memory_order_relaxed))
+            return {ProofLineStatus::Stopped, Move::none()};
+        if (quick.is_ok())
+            return {ProofLineStatus::Complete, quick};
         for (Move check : generate_check_moves(pos).moves)
         {
             const auto status = take_short_node();
