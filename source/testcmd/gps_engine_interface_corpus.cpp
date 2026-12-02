@@ -209,6 +209,11 @@ int main(int argc, char* argv[]) {
         if (mode == "grandparent" || mode == "both")
             config.short_search.grandparent_oracle_node_limit = 64;
     }
+    if (mode == "partialdagoraclecycle")
+        config.cycle_fallback = {
+            static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
+            static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())),
+            true}; // 比較用入力は合法な初期局面に限る。
     std::string sfen;
     std::size_t index = 0, treeMates = 0, treeComplete = 0;
     std::uint64_t treeNodes = 0, maxTreeNodes = 0, treeCacheHits = 0;
@@ -496,16 +501,6 @@ int main(int argc, char* argv[]) {
         else
         {
             const auto outcome = run_engine_search(*pos, experiment, config);
-            CycleGraphResult cycleFallback;
-            const bool cycleAttempted = mode == "partialdagoraclecycle"
-                                     && outcome.result.status == EngineResultStatus::Unknown
-                                     && outcome.search.status == ExperimentalStatus::Complete
-                                     && outcome.search.record.proof_disproof.is_loop_detection();
-            if (cycleAttempted)
-                cycleFallback = analyze_cycle_graph(*pos,
-                    static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
-                    nullptr,
-                    static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())));
             if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3"
                 || mode == "defense3" || mode == "defense3cap" || mode == "defense3budget" || mode == "defense3small"
                 || mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagoraclecycle" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagoraclesmall" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
@@ -547,10 +542,10 @@ int main(int argc, char* argv[]) {
                               << " grandparent-attempts=" << outcome.search.grandparent_oracle_attempts
                               << " grandparent-proven=" << outcome.search.grandparent_oracle_proven;
                 if (mode == "partialdagoraclecycle")
-                    std::cerr << " cycle-attempt=" << cycleAttempted
-                              << " cycle-proven=" << (cycleAttempted && cycleFallback.status == CycleGraphStatus::NoMate)
-                              << " cycle-states=" << cycleFallback.states << " cycle-edges=" << cycleFallback.edges
-                              << " cycle-edge-limit=" << cycleFallback.edge_limit_reached;
+                    std::cerr << " cycle-attempt=" << outcome.cycle_attempted
+                              << " cycle-proven=" << (outcome.cycle_attempted && outcome.cycle.status == CycleGraphStatus::NoMate)
+                              << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges
+                              << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagtree" || mode == "partial3tree")
@@ -567,8 +562,7 @@ int main(int argc, char* argv[]) {
                 treeCacheHits += std::min(hits, std::numeric_limits<std::uint64_t>::max() - treeCacheHits);
                 treeCachePositions += hits != 0;
             }
-            result = cycleAttempted && cycleFallback.status == CycleGraphStatus::NoMate ? "nomate"
-                   : outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
+            result = outcome.result.status == EngineResultStatus::Mate ? USIEngine::move(outcome.result.line)
                    : outcome.result.status == EngineResultStatus::NoMate ? "nomate" : "none";
             nodes = outcome.search.nodes;
         }

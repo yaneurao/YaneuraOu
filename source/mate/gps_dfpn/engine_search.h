@@ -10,8 +10,15 @@
 #include <utility>
 
 #include "engine_result.h"
+#include "cycle_graph.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+struct CycleFallbackConfig {
+    std::size_t max_states = 0; // 0は無効。
+    std::size_t max_edges = 0;  // 有効にする場合は正の上限を指定する。
+    bool assume_legal_root = false; // 呼び出し側が初期局面の合法性を保証する。
+};
 
 struct EngineSearchConfig {
     // エンジンの設定と同じく、0は上限なし。深さは初期局面からの手数。
@@ -23,11 +30,14 @@ struct EngineSearchConfig {
     TableLimits table_limits{};
     ShortSearchConfig short_search{};
     RootIterationConfig root_iteration{};
+    CycleFallbackConfig cycle_fallback{};
 };
 
 struct EngineSearchResult {
     ExperimentalResult search;
     EngineResult result;
+    bool cycle_attempted = false;
+    CycleGraphResult cycle{};
 };
 
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
@@ -66,7 +76,22 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                                 config.table_limits, config.short_search, progress_nodes, memory_progress, pv_progress,
                                 config.root_iteration);
     auto result = make_engine_result(pos, search, stop);
-    return {std::move(search), std::move(result)};
+    EngineSearchResult output{std::move(search), std::move(result)};
+    if (config.cycle_fallback.assume_legal_root && config.cycle_fallback.max_states
+        && config.cycle_fallback.max_edges && output.result.status == EngineResultStatus::Unknown
+        && output.search.status == ExperimentalStatus::Complete
+        && output.search.record.proof_disproof.is_loop_detection())
+    {
+        output.cycle_attempted = true;
+        output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
+                                           config.cycle_fallback.max_edges);
+        if (output.cycle.status == CycleGraphStatus::Stopped
+            || (stop && stop->load(std::memory_order_relaxed)))
+            output.result = {EngineResultStatus::Stopped, {}};
+        else if (output.cycle.status == CycleGraphStatus::NoMate)
+            output.result = {EngineResultStatus::NoMate, {}};
+    }
+    return output;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

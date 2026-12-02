@@ -142,6 +142,46 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedGraph.frontier > 0 && edgeLimitedGraph.status == CycleGraphStatus::Unknown
                     && edgeLimitedGraph.edge_limit_reached && edgeLimitedGraph.edges <= edgeLimitedGraph.states + 1
                     && graphPos->sfen() == mateSfen);
+        const bool cycleSet = !graphPos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
+        const auto cycleSfen = graphPos->sfen();
+        EngineSearchConfig fallbackConfig;
+        fallbackConfig.nodes_limit = 5000;
+        fallbackConfig.depth_limit = 50;
+        fallbackConfig.short_search = staged_dag_oracle_config();
+        constexpr std::size_t mb = 1024 * 1024;
+        fallbackConfig.table_limits.position_record_bytes = 4 * mb;
+        fallbackConfig.table_limits.path_record_bytes = 3 * mb;
+        fallbackConfig.table_limits.path_twin_bytes = mb;
+        fallbackConfig.path_collection = {3 * mb / 512, 64};
+        fallbackConfig.record_collection = {4 * mb / 512, 64, 10};
+        ExperimentalSolver fallbackSolver;
+        const auto withoutFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {20000, 20000, false};
+        const auto unconfirmedRoot = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {20000, 0, true};
+        const auto missingEdgeLimit = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {0, 20000, true};
+        const auto missingStateLimit = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        fallbackConfig.cycle_fallback = {20000, 20000, false};
+        fallbackConfig.cycle_fallback.assume_legal_root = true;
+        std::atomic<std::uint64_t> fallbackProgress{0};
+        const auto withFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, &fallbackProgress);
+        fallbackConfig.nodes_limit = 1;
+        const auto limitedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        const auto stoppedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, &stopped);
+        tester.test("GPS cycle fallback requires a legal-root assumption and completed root loop",
+                    cycleSet && withoutFallback.result.status == EngineResultStatus::Unknown
+                    && !withoutFallback.cycle_attempted && !unconfirmedRoot.cycle_attempted
+                    && unconfirmedRoot.result.status == EngineResultStatus::Unknown
+                    && !missingEdgeLimit.cycle_attempted && missingEdgeLimit.result.status == EngineResultStatus::Unknown
+                    && !missingStateLimit.cycle_attempted && missingStateLimit.result.status == EngineResultStatus::Unknown
+                    && withFallback.cycle_attempted && withFallback.cycle.status == CycleGraphStatus::NoMate
+                    && withFallback.result.status == EngineResultStatus::NoMate
+                    && withFallback.search.nodes == withoutFallback.search.nodes
+                    && fallbackProgress.load(std::memory_order_relaxed) == withFallback.search.nodes
+                    && limitedFallback.result.status == EngineResultStatus::Unknown && !limitedFallback.cycle_attempted
+                    && stoppedFallback.result.status == EngineResultStatus::Stopped && !stoppedFallback.cycle_attempted
+                    && graphPos->sfen() == cycleSfen);
     }
 #endif // defined(YANEURAOU_MATE_ENGINE)
 
