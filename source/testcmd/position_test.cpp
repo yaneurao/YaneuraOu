@@ -118,20 +118,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const std::vector<CycleGraphNode> refuted{{true, true, {1}}, {false, true, {U, 2}}, {true, true, {}}};
         const std::vector<CycleGraphNode> invalid{{true, true, {1}}, {true, true, {}}};
         std::atomic<bool> stopped{true};
+        CycleGraphProgress graphProgress;
+        const auto solvedOptimistic = solve_cycle_graph(optimistic, nullptr, &graphProgress);
+        const auto indexedOptimistic = graphProgress.indexed.load(std::memory_order_relaxed);
+        const auto propagatedOptimistic = graphProgress.propagated.load(std::memory_order_relaxed);
         tester.test("GPS cycle graph handles loops, unknown moves and stop",
                     solve_cycle_graph(cycle) == CycleGraphStatus::NoMate
-                    && solve_cycle_graph(optimistic) == CycleGraphStatus::Unknown
+                    && solvedOptimistic == CycleGraphStatus::Unknown
+                    && indexedOptimistic == optimistic.size() && propagatedOptimistic == optimistic.size()
                     && solve_cycle_graph(refuted) == CycleGraphStatus::NoMate
                     && solve_cycle_graph(invalid) == CycleGraphStatus::Invalid
                     && solve_cycle_graph(cycle, &stopped) == CycleGraphStatus::Stopped);
         auto graphPos = std::make_unique<Position>();
         const bool graphSet = !graphPos->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
         const auto original = graphPos->sfen();
-        const auto graph = analyze_cycle_graph(*graphPos, 10);
-        const auto graphStopped = analyze_cycle_graph(*graphPos, 10, &stopped);
+        const auto graph = analyze_cycle_graph(*graphPos, 10, nullptr, 0, &graphProgress);
+        const auto graphExpanded = graphProgress.expanded.load(std::memory_order_relaxed);
+        const auto graphIndexed = graphProgress.indexed.load(std::memory_order_relaxed);
+        const auto graphStopped = analyze_cycle_graph(*graphPos, 10, &stopped, 0, &graphProgress);
         tester.test("GPS cycle graph analyzes and restores a no-check position",
                     graphSet && graph.status == CycleGraphStatus::NoMate && graph.states == 1
-                    && graph.frontier == 0 && graphStopped.status == CycleGraphStatus::Stopped
+                    && graph.frontier == 0 && graphExpanded == 1 && graphIndexed == 1
+                    && graphStopped.status == CycleGraphStatus::Stopped
+                    && graphProgress.expanded.load(std::memory_order_relaxed) == 0
+                    && graphProgress.indexed.load(std::memory_order_relaxed) == 0
+                    && graphProgress.propagated.load(std::memory_order_relaxed) == 0
                     && graphPos->sfen() == original);
         const bool mateSet = !graphPos->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
         const auto mateSfen = graphPos->sfen();
@@ -165,10 +176,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         fallbackConfig.cycle_fallback = {20000, 20000, false};
         fallbackConfig.cycle_fallback.assume_legal_root = true;
         std::atomic<std::uint64_t> fallbackProgress{0};
-        const auto withFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, &fallbackProgress);
+        const auto withFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, &fallbackProgress,
+                                                    nullptr, nullptr, &graphProgress);
+        const auto fallbackExpanded = graphProgress.expanded.load(std::memory_order_relaxed);
+        const auto fallbackIndexed = graphProgress.indexed.load(std::memory_order_relaxed);
         fallbackConfig.nodes_limit = 1;
-        const auto limitedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
-        const auto stoppedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, &stopped);
+        const auto limitedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
+                                                       nullptr, nullptr, &graphProgress);
+        const bool limitedProgressReset = graphProgress.expanded.load(std::memory_order_relaxed) == 0
+                                       && graphProgress.indexed.load(std::memory_order_relaxed) == 0
+                                       && graphProgress.propagated.load(std::memory_order_relaxed) == 0;
+        const auto stoppedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, &stopped, nullptr,
+                                                       nullptr, nullptr, &graphProgress);
         tester.test("GPS cycle fallback requires a legal-root assumption and completed root loop",
                     cycleSet && withoutFallback.result.status == EngineResultStatus::Unknown
                     && !withoutFallback.cycle_attempted && !unconfirmedRoot.cycle_attempted
@@ -177,11 +196,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !missingStateLimit.cycle_attempted && missingStateLimit.result.status == EngineResultStatus::Unknown
                     && withFallback.cycle_attempted && withFallback.cycle.status == CycleGraphStatus::NoMate
                     && withFallback.result.status == EngineResultStatus::NoMate
+                    && fallbackExpanded == withFallback.cycle.states && fallbackIndexed == withFallback.cycle.states
                     && withFallback.search.nodes == withoutFallback.search.nodes
                     && fallbackProgress.load(std::memory_order_relaxed) == withFallback.search.nodes
                     && limitedFallback.result.status == EngineResultStatus::Unknown && !limitedFallback.cycle_attempted
+                    && limitedProgressReset
                     && stoppedFallback.result.status == EngineResultStatus::Stopped && !stoppedFallback.cycle_attempted
                     && graphPos->sfen() == cycleSfen);
+#if !defined(__EMSCRIPTEN__)
+        std::atomic<bool> liveGraphStop{false}, liveGraphDone{false};
+        CycleGraphProgress liveGraphProgress;
+        CycleGraphResult liveGraph;
+        std::thread liveGraphWorker([&] {
+            liveGraph = analyze_cycle_graph(*graphPos, 100000, &liveGraphStop, 100000, &liveGraphProgress);
+            liveGraphDone.store(true, std::memory_order_release);
+        });
+        while (liveGraphProgress.expanded.load(std::memory_order_relaxed) < 100
+               && !liveGraphDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        liveGraphStop.store(true, std::memory_order_relaxed);
+        liveGraphWorker.join();
+        const auto liveExpanded = liveGraphProgress.expanded.load(std::memory_order_relaxed);
+        const auto liveIndexed = liveGraphProgress.indexed.load(std::memory_order_relaxed);
+        const auto livePropagated = liveGraphProgress.propagated.load(std::memory_order_relaxed);
+        const auto restartedGraph = analyze_cycle_graph(*graphPos, 1000, nullptr, 1000, &liveGraphProgress);
+        const auto referenceGraph = analyze_cycle_graph(*graphPos, 1000, nullptr, 1000);
+        tester.test("GPS cycle graph live progress, stop and restart",
+                    (liveGraph.status == CycleGraphStatus::Stopped || liveGraph.status == CycleGraphStatus::NoMate
+                     || liveGraph.status == CycleGraphStatus::Unknown)
+                    && liveExpanded >= 100 && liveIndexed <= liveExpanded && livePropagated <= liveIndexed
+                    && restartedGraph.status == referenceGraph.status && restartedGraph.states == referenceGraph.states
+                    && restartedGraph.edges == referenceGraph.edges
+                    && liveGraphProgress.expanded.load(std::memory_order_relaxed) == restartedGraph.states
+                    && liveGraphProgress.indexed.load(std::memory_order_relaxed) == restartedGraph.states
+                    && graphPos->sfen() == cycleSfen);
+#endif // !defined(__EMSCRIPTEN__)
     }
 #endif // defined(YANEURAOU_MATE_ENGINE)
 

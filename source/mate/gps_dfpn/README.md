@@ -712,6 +712,10 @@ python3 tools/build/tests/gps_cycle_graph_compare.py POSITIONS.sfen build/gps-co
 
 この追加判定は `run_engine_search` の `CycleFallbackConfig` からも試せます。既定は無効で、呼び出し側が `assume_legal_root` を指定し、局面数と遷移数の両方に正の上限を与えた場合だけ有効です。探索が完了し、根の循環によって未確定になった場合にのみ実行します。グラフが不詰を示したときはエンジン向け結果を不詰にしますが、探索記録自体は循環のまま保持し、証明駒を作りません。グラフ探索の局面数や停止は `EngineSearchResult::cycle` で確認できます。停止時は不詰へ変換せず、停止を返します。比較用バイナリもこの共通入口を使います。
 
+任意の `CycleGraphProgress` を渡すと、実行中の局面展開、逆向きの親情報の準備、判定の伝播について、それぞれ処理済み局面数を別スレッドから観測できます。これらは通常探索のノード数には加算されず、開始時にゼロへ戻されます。グラフを使わない場合や開始前に停止した場合もゼロです。進捗を見て停止を指示し、同じ局面で再実行する単体テストがあります。スレッドの実行順によって停止前に完了する場合も許容するため、毎回途中停止が起こることを保証するものではありません。
+
+進捗追加前後で比較用164局面の結果・通常探索ノード数・診断出力は一致しました。通常ビルドと検査付きビルドの単体テストでも進捗、停止、再実行を確認しています。
+
 ```sh
 build/gps-corpus-reference partialdagoraclecycle 5000 < POSITIONS.sfen
 build/gps-corpus-reference partialdagoraclecycle 5000 5000 5000 < POSITIONS.sfen

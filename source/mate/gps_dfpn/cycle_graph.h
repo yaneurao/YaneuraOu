@@ -32,11 +32,27 @@ struct CycleGraphResult {
     bool edge_limit_reached = false;
 };
 
+// 探索中に別スレッドから観測できる、各段階の処理済み局面数。
+struct CycleGraphProgress {
+    std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0};
+    void reset() {
+        expanded.store(0, std::memory_order_relaxed);
+        indexed.store(0, std::memory_order_relaxed);
+        propagated.store(0, std::memory_order_relaxed);
+    }
+};
+
 // 未展開の手・局面を攻方の勝ちとして、有限グラフ上の詰み到達可能性を求める。
 // 攻方は一手でも詰ませられれば勝ち、受方は全応手が詰む場合だけ攻方の勝ち。
 // 非詰みの無限循環は勝ちに含まれない。根は攻方の局面であること。
 inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nodes,
-                                           const std::atomic<bool>* stop = nullptr) {
+                                           const std::atomic<bool>* stop = nullptr,
+                                           CycleGraphProgress* progress = nullptr) {
+    if (progress)
+    {
+        progress->indexed.store(0, std::memory_order_relaxed);
+        progress->propagated.store(0, std::memory_order_relaxed);
+    }
     if (nodes.empty() || !nodes[0].attacking)
         return CycleGraphStatus::Invalid;
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
@@ -54,6 +70,7 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
         {
             if (!node.children.empty()) return CycleGraphStatus::Invalid;
             mark(i);
+            if (progress) progress->indexed.store(i + 1, std::memory_order_relaxed);
             continue;
         }
         remaining[i] = node.children.size();
@@ -71,6 +88,7 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
             }
         }
         if (!node.attacking && remaining[i] == 0) mark(i);
+        if (progress) progress->indexed.store(i + 1, std::memory_order_relaxed);
     }
     for (std::size_t next = 0; next < pending.size(); ++next)
     {
@@ -81,6 +99,7 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
             if (nodes[parent].attacking) mark(parent);
             else if (--remaining[parent] == 0) mark(parent);
         }
+        if (progress) progress->propagated.store(next + 1, std::memory_order_relaxed);
     }
     return winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate;
 }
@@ -93,7 +112,9 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
 // どちらも総メモリのバイト数上限ではない。max_edgesが0なら遷移数を制限しない。
 inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
                                              const std::atomic<bool>* stop = nullptr,
-                                             std::size_t max_edges = 0) {
+                                             std::size_t max_edges = 0,
+                                             CycleGraphProgress* progress = nullptr) {
+    if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
     const Color attack = root.side_to_move();
@@ -166,9 +187,10 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         result.edges += children.size();
         nodes[i].expanded = true;
         nodes[i].children = std::move(children);
+        if (progress) progress->expanded.store(i + 1, std::memory_order_relaxed);
     }
     result.states = positions.size();
-    result.status = solve_cycle_graph(nodes, stop);
+    result.status = solve_cycle_graph(nodes, stop, progress);
     return result;
 }
 

@@ -42,13 +42,16 @@ struct EngineSearchResult {
 
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
 // posとsolverは呼び出し終了まで他スレッドから操作しない。
-// stopとprogress_nodesは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
+// stopと各progressは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
 inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
                                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
                                              TableMemoryProgress* memory_progress = nullptr,
-                                             PvProgress* pv_progress = nullptr) {
+                                             PvProgress* pv_progress = nullptr,
+                                             CycleGraphProgress* cycle_progress = nullptr) {
+    if (cycle_progress)
+        cycle_progress->reset();
     if (pv_progress)
         pv_progress->clear();
     if (memory_progress)
@@ -84,7 +87,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
     {
         output.cycle_attempted = true;
         output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
-                                           config.cycle_fallback.max_edges);
+                                           config.cycle_fallback.max_edges, cycle_progress);
         if (output.cycle.status == CycleGraphStatus::Stopped
             || (stop && stop->load(std::memory_order_relaxed)))
             output.result = {EngineResultStatus::Stopped, {}};
