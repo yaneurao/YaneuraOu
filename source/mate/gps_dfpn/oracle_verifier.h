@@ -24,6 +24,7 @@ struct OracleVerifierConfig {
     bool one_ply_fallback = false;
     const PathTable* ancestor_paths = nullptr;
     NodeProgress progress = {};
+    Move source_last_move = Move::none(); // 証明元の根へ進めた手。
 };
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
@@ -72,7 +73,7 @@ class OracleProofVerifier {
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
-        auto result = walk(pos, Move::none(), 0);
+        auto result = walk(pos, config_.source_last_move, 0);
         return {result.status, result.record, nodes_, std::move(result.line)};
     }
 

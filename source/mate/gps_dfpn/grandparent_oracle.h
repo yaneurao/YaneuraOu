@@ -67,6 +67,7 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
         return {OracleVerifyStatus::Incomplete, initial, 0};
     current.do_move(shared_escape);
     OracleProofVerifier verifier;
+    config.source_last_move = shared_escape;
     auto result = verifier.verify_guided(current, *oracle_pos, records, node_limit, depth_limit, stop, config);
     current.undo_move(shared_escape);
     return result;

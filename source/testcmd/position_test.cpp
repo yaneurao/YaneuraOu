@@ -2065,16 +2065,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         bool blocksLegal = pos.checkers() && pos.pseudo_legal(goldBlock, true) && pos.legal(goldBlock)
                         && pos.pseudo_legal(silverBlock, true) && pos.legal(silverBlock);
         RecordTable blockingTable(WHITE);
+        RecordTable blockingPriorityTable(WHITE);
         if (blocksLegal)
         {
             pos.do_move(goldBlock);
             const auto sourceMate = find_one_ply_mate(pos, 10000);
             blocksLegal &= sourceMate.status == ShortMateStatus::Found;
             if (sourceMate.status == ShortMateStatus::Found)
+            {
                 blocksLegal &= blockingTable.store(pos.board_key(), sourceMate.record);
+                Record matching = sourceMate.record;
+                matching.last_move = goldBlock;
+                Record other = matching;
+                sub_hand(other.stands[BLACK], SILVER);
+                add_hand(other.stands[WHITE], SILVER);
+                other.last_move = Move::none();
+                other.best_move = Move::none();
+                blocksLegal &= blockingPriorityTable.store(pos.board_key(), matching)
+                            && blockingPriorityTable.store(pos.board_key(), other);
+            }
             pos.undo_move(goldBlock);
         }
         const auto blockProof = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3);
+        const auto blockPriorityProof = verify_blocking_oracle(pos, goldBlock, silverBlock,
+                                                               blockingPriorityTable, 1000, 3);
         const auto blockNodes = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 0, 3,
                                                         nullptr, {true});
         const auto blockDepth = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 0,
@@ -2115,6 +2129,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && blockSame.status == OracleVerifyStatus::Incomplete
                     && blockStopped.status == OracleVerifyStatus::Stopped
                     && pos.key() == blockingKey && pos.sfen() == blockingSfen);
+        tester.test("GPS blocking oracle uses source move to select proof",
+                    blocksLegal && blockPriorityProof.status == OracleVerifyStatus::Proven
+                    && blockPriorityProof.line == blockProof.line
+                    && pos.key() == blockingKey && pos.sfen() == blockingSfen);
         auto gp = std::make_unique<Position>();
         gp->set("4k4/9/9/9/4r4/9/5g3/3P1P3/3LKL3 b GS 1");
         const auto gpSfen = gp->sfen();
@@ -2124,6 +2142,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const Move gpRecapture = make_move(SQ_55, SQ_57, W_ROOK);
         const Move gpSharedEscape = make_move_drop(SILVER, SQ_58, BLACK);
         RecordTable gpTable(WHITE);
+        RecordTable gpPriorityTable(WHITE);
         bool gpSourceValid = gp->checkers() && gp->pseudo_legal(gpSharedEscape, true) && gp->legal(gpSharedEscape)
                           && gp->pseudo_legal(gpDefense, true) && gp->legal(gpDefense);
         if (gpSourceValid)
@@ -2144,6 +2163,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     set_checkmate_attack(source, WHITE, leaf, oracleRookCheck, captured);
                     gpSourceValid &= gpTable.store(gp->board_key(), source);
+                    source.last_move = gpSharedEscape;
+                    Record other = source;
+                    sub_hand(other.stands[BLACK], GOLD);
+                    add_hand(other.stands[WHITE], GOLD);
+                    other.last_move = Move::none();
+                    other.best_move = Move::none();
+                    gpSourceValid &= gpPriorityTable.store(gp->board_key(), source)
+                                  && gpPriorityTable.store(gp->board_key(), other);
                 }
             }
             gp->undo_move(gpSharedEscape);
@@ -2162,6 +2189,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto gpCurrentKey = gpCurrent->key();
         const auto gpProof = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
                                                        gpRecapture, gpSharedEscape, gpTable, 1000, 3);
+        const auto gpPriorityProof = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
+                                                               gpRecapture, gpSharedEscape, gpPriorityTable, 1000, 3);
         const auto gpNodes = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
                                                        gpRecapture, gpSharedEscape, gpTable, 0, 3);
         const auto gpWrong = verify_grandparent_oracle(*gpCurrent, *gp, make_move(SQ_53, SQ_54, W_ROOK),
@@ -2234,6 +2263,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && gpDifferent->key() == gpDifferentKey && gpDifferent->sfen() == gpDifferentSfen
                     && gpWrong.status == OracleVerifyStatus::Incomplete
                     && gpStopped.status == OracleVerifyStatus::Stopped
+                    && gp->key() == gpKey && gp->sfen() == gpSfen
+                    && gpCurrent->key() == gpCurrentKey && gpCurrent->sfen() == gpCurrentSfen);
+        tester.test("GPS grandparent oracle uses source move to select proof",
+                    gpSourceValid && gpPriorityProof.status == OracleVerifyStatus::Proven
+                    && gpPriorityProof.line == gpProof.line
                     && gp->key() == gpKey && gp->sfen() == gpSfen
                     && gpCurrent->key() == gpCurrentKey && gpCurrent->sfen() == gpCurrentSfen);
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");

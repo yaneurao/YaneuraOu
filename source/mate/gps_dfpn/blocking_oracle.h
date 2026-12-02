@@ -44,6 +44,7 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
         return {OracleVerifyStatus::Incomplete, initial, 0};
     pos.do_move(target_move);
     OracleProofVerifier verifier;
+    config.source_last_move = source_move;
     auto result = verifier.verify_guided(pos, *oracle_pos, records, node_limit, depth_limit, stop, config);
     pos.undo_move(target_move);
     return result;
