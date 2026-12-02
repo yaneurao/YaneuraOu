@@ -3788,6 +3788,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS history dfpn prototype matches bounded short positions", prototypeMatches);
             {
+                const std::string sfen = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110";
+                auto position = std::make_unique<Position>();
+                const bool valid = !position->set(sfen).has_value();
+                const std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*position)};
+                HistoryDfpnPrototype prototype;
+                const auto basic = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0);
+                const auto boundary = prototype.run(*position, rootTrace, 5, basic.nodes, 100000, 0, nullptr, true);
+                const auto refined = prototype.run(*position, rootTrace, 5, 1000000, 100000, 0, nullptr, true);
+                HistoryBoundedProof reference;
+                const auto exact = reference.run(*position, 5, 1000000, 0, nullptr, &rootTrace, true);
+                tester.test("GPS history dfpn refinement keeps proof and shares node limit",
+                            valid && basic.status == HistoryDfpnStatus::Mate && !basic.optimal
+                            && boundary.status == HistoryDfpnStatus::Mate && !boundary.optimal
+                            && boundary.witness == basic.witness && boundary.nodes == basic.nodes
+                            && refined.status == HistoryDfpnStatus::Mate && refined.optimal
+                            && refined.nodes > basic.nodes && refined.nodes <= 1000000
+                            && refined.witness == basic.witness && refined.optimal_line.size() == 5
+                            && exact.status == ProofLineStatus::Complete && refined.optimal_line.size() == exact.moves.size()
+                            && position->sfen() == sfen);
+            }
+            {
                 auto position = std::make_unique<Position>();
                 const bool set = !position->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
                 const std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*position)};

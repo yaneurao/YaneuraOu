@@ -46,6 +46,18 @@ class PrototypeCertificateTest(unittest.TestCase):
         else:
             self.assertIn("optimal=0", log)
 
+    def test_refinement_confirms_the_five_ply_optimal_line(self):
+        result = subprocess.run([REFERENCE, "historydfpn5refine", "100000"], input=SFEN + "\t\n",
+                                text=True, capture_output=True, check=True, timeout=20)
+        fields = result.stdout.rstrip("\n").split("\t")
+        self.assertEqual(len(fields), 5)
+        self.assertEqual(fields[2], "1")
+        self.assertLessEqual(int(fields[1]), 100000)
+        self.assertIn("status=mate", result.stderr)
+        self.assertIn("optimal=1", result.stderr)
+        self.assertTrue(check_witness(SFEN, fields[3].split(), 5))
+        self.assertEqual(HistoryVerifier(SFEN, [], 1000000).verify(fields[4].split()), "exact")
+
     def test_one_ply_is_certified_and_limit_returns_no_line(self):
         sfen = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
         log, witness, optimal = self.run_prototype(sfen, 1, 100000)

@@ -26,15 +26,17 @@ struct HistoryDfpnResult {
     std::vector<Move> optimal_line;
 };
 
-// 検証用。局面表の共有・GPSの枝刈り・最短手順の復元は行わない。
+// 検証用。局面表の共有やGPSの枝刈りは行わない。
 // 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
 // tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
+// refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 class HistoryDfpnPrototype {
    public:
     static constexpr int MaxPlies = 7;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
-                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+                          bool refine_optimal = false) {
         nodes_ = 0;
         tree_nodes_ = 0;
         node_limit_ = node_limit;
@@ -62,6 +64,21 @@ class HistoryDfpnPrototype {
             output.optimal = extract_optimal(rootNode, true, output.optimal_line);
             if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
             if (!output.optimal) output.optimal_line.clear();
+            if (refine_optimal && !output.optimal && nodes_ < node_limit_)
+            {
+                // 履歴とノード上限を共有し、証明済み初手を候補の順序付けにだけ使う。
+                // 全幅側で最短性を確定できなければ、元の証明手順だけを保持する。
+                HistoryBoundedProof proof;
+                auto line = proof.run(root, max_plies, node_limit_ - nodes_, history_limit, stop_, &trace,
+                                      true, nullptr, output.witness.front());
+                nodes_ += proof.nodes_searched();
+                output.nodes = nodes_;
+                if (line.status == ProofLineStatus::Complete && !line.moves.empty())
+                {
+                    output.optimal = true;
+                    output.optimal_line = std::move(line.moves);
+                }
+            }
             return output;
         }
         if (rootNode.value.outcome == HistoryProofOutcome::Refuted) return result(HistoryDfpnStatus::RefutedWithinDepth);

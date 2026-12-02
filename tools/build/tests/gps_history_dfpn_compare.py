@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--verify-nodes", type=int, default=1000000)
     parser.add_argument("--playout-count", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument("--refine", action="store_true", help="refine proved mates with remaining nodes")
     args = parser.parse_args()
     if min(args.count, args.nodes, args.verify_nodes) < 1 or args.playout_count < 0:
         parser.error("limits must be positive")
@@ -67,7 +68,8 @@ def main():
         if len(positions) != args.count:
             raise ValueError("not enough positions")
         reference = run(args.binary, f"historybounded{plies}full", positions, args.nodes)
-        prototype = run(args.binary, f"historydfpn{plies}", positions, args.nodes)
+        mode = f"historydfpn{plies}" + ("refine" if args.refine and plies in (5, 7) else "")
+        prototype = run(args.binary, mode, positions, args.nodes)
         counts, witness_checks, verified, longer, optimal_count = Counter(), Counter(), 0, 0, 0
         for index, (position, (ref_status, moves, _), (status, prototype_moves, optimal)) in enumerate(zip(positions, reference, prototype)):
             if status == "mate":
