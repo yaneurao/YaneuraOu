@@ -209,6 +209,41 @@ int main(int argc, char** argv) {
         std::cout << "GPS_HISTORY_FIVE_INPUT " << prefix80.substr(std::string("startpos moves ").size())
                   << " 7h7i\n";
         std::cout << "GPS_HISTORY_FIVE" << USIEngine::move(mate5.line.moves) << '\n';
+        // 連続王手の循環を2回含め、探索中の玉方の応手で4回目となる局面。
+        const auto prefix66 = floodgatePrefix.substr(0, floodgatePrefix.rfind(" B*5e"));
+        const std::string cycle = " 8b7a 6b7c 7a8b 7c6b";
+        if (positionCommand(firstEngine, prefix66 + cycle + cycle)) return 1;
+        const auto cycleProof = first.run_startpos_history_proof(5, 1000000, 128);
+        if (cycleProof.history != ReplayHistoryStatus::Complete
+            || cycleProof.line.status != ProofLineStatus::MissingProof || !cycleProof.line.moves.empty()
+            || prepare(128, 5) != ReplayHistoryStatus::Complete) {
+            std::cerr << "startpos checking history proof failed\n";
+            return 1;
+        }
+        ExactRepetitionHistory path;
+        bool validCycle = path.start(*root, trace, 128, 5) == HistoryStatus::Ready;
+        for (const char* token : {"8b7a", "6b7c", "7a8b", "7c6b"}) {
+            const auto move = USIEngine::to_move(*root, token);
+            if (!move.is_ok() || !root->pseudo_legal(move, true) || !root->legal(move)) {
+                validCycle = false;
+                break;
+            }
+            root->do_move(move);
+            const auto status = path.enter(*root);
+            if (std::string(token) == "7c6b")
+                validCycle &= status == HistoryStatus::Fourfold
+                           && path.last_fourfold_check() == FourfoldCheck::BlackOnly
+                           && fourfold_definitely_not_mate(path.last_fourfold_check(), BLACK);
+            else
+                validCycle &= status == HistoryStatus::Ready;
+        }
+        if (!validCycle) {
+            std::cerr << "startpos checking history classification failed\n";
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_CYCLE_INPUT " << prefix66.substr(std::string("startpos moves ").size())
+                  << cycle << cycle << '\n';
+        std::cout << "GPS_HISTORY_CYCLE_COUNT " << cycleProof.repetitions_adjudicated << '\n';
     }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");

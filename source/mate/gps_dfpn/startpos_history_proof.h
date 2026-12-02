@@ -18,6 +18,7 @@ struct StartposHistoryProofResult {
     ReplayHistoryStatus history = ReplayHistoryStatus::UnsupportedOrigin;
     ProofLine line{ProofLineStatus::HistoryUnsupported, {}};
     std::uint64_t nodes = 0;
+    std::uint64_t repetitions_adjudicated = 0;
 };
 
 // 試験専用。未確定や制限到達を不詰の証明として扱わない。
@@ -44,6 +45,7 @@ inline StartposHistoryProofResult run_startpos_history_proof(
     HistoryBoundedProof proof;
     result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true);
     result.nodes = proof.nodes_searched();
+    result.repetitions_adjudicated = proof.repetitions_adjudicated();
     return result;
 }
 #endif // defined(USE_MATE_DFPN)

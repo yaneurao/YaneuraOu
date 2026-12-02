@@ -34,6 +34,45 @@ def main():
         print(f"startpos history: {history_length} plies, exact {mate_length}-ply proof: "
               f"{lines[0]}, verified nodes: {verifier.nodes}")
 
+    cycle_rows = [line[len("GPS_HISTORY_CYCLE_INPUT "):] for line in result.stdout.splitlines()
+                  if line.startswith("GPS_HISTORY_CYCLE_INPUT ")]
+    count_rows = [line[len("GPS_HISTORY_CYCLE_COUNT "):] for line in result.stdout.splitlines()
+                  if line.startswith("GPS_HISTORY_CYCLE_COUNT ")]
+    if len(cycle_rows) != 1 or len(count_rows) != 1:
+        raise SystemExit("missing checking repetition result")
+    history = cycle_rows[0].split()
+    if len(history) != 74:
+        raise SystemExit("unexpected checking repetition history length")
+    verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
+    fresh = HistoryVerifier(verifier.board.sfen(), [], 1000000)
+    if verifier.search(5) is not None or fresh.search(5) is not None:
+        raise SystemExit("checking repetition root differs from independently verified result")
+    for index, token in enumerate(("8b7a", "6b7c", "7a8b", "7c6b")):
+        move = verifier.board.move_from_usi(token)
+        if not verifier.board.is_legal(move):
+            raise SystemExit("checking repetition contains an illegal move")
+        verifier.push(move)
+        fresh_move = fresh.board.move_from_usi(token)
+        if not fresh.board.is_legal(fresh_move):
+            raise SystemExit("checking repetition is illegal in fresh history")
+        fresh.push(fresh_move)
+        if fresh.fourfold() is not None:
+            raise SystemExit("fresh history unexpectedly reaches repetition")
+        if index in (0, 2) and not verifier.board.is_check():
+            raise SystemExit("attacker failed to give check during cycle")
+        if index < 3 and verifier.fourfold() is not None:
+            raise SystemExit("unexpected early repetition")
+    if verifier.fourfold() != "not-mate" or fresh.fourfold() is not None:
+        raise SystemExit("checking repetition classification differs")
+    positions = [i for i, state in enumerate(verifier.states) if state[0] == verifier.states[-1][0]]
+    interval = verifier.states[positions[-4] + 1:]
+    if not all(checked for _, turn, checked in interval if turn == cshogi.WHITE):
+        raise SystemExit("black did not check continuously")
+    if all(checked for _, turn, checked in interval if turn == cshogi.BLACK):
+        raise SystemExit("white also checked continuously")
+    print(f"startpos history: 74 plies, checking repetition independently classified; "
+          f"search adjudications: {count_rows[0]}")
+
 
 if __name__ == "__main__":
     main()
