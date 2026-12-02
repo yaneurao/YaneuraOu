@@ -335,7 +335,7 @@ int main(int argc, char* argv[]) {
             config.short_search.proof_tree_nine_ply_root = proofTreeNineMode;
             config.short_search.proof_tree_eleven_ply_root = proofTreeElevenMode;
             config.short_search.proof_tree_require_shortest = proofTreeElevenStrictMode;
-            config.short_search.proof_tree_prefer_root_proof = proofTreeElevenOrderMode;
+            config.short_search.proof_tree_prefer_proof_move = proofTreeElevenOrderMode;
             config.short_search.three_ply_root = proofTreeFiveMode;
             if (proofTreeSevenMode) config.proof_tree_node_limit = proofTreeLimit;
             if (dagOracleThreeMode)

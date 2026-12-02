@@ -25,7 +25,7 @@ struct ProofTreeConfig {
     bool prefer_nine_ply_root = false; // 試験用。根で9手以内を全幅確認する。
     bool prefer_eleven_ply_root = false; // 試験用。根で11手以内を全幅確認する。
     bool require_shortest_root = false; // 試験用。最短手順を確認できなければ未確定とする。
-    bool prefer_root_proof_move = false; // 試験用。根の証明手を先に確認する。
+    bool prefer_proof_move_order = false; // 試験用。表の証明手を候補の先頭に置く。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -39,6 +39,7 @@ class ProofTreeTraversal {
         nodes_ = 0;
         short_mate_cache_hits_ = 0;
         three_ply_cache_hits_ = 0;
+        descendant_proof_orders_ = 0;
         oracle_attempts_ = oracle_moves_ = 0;
         visited_.clear();
         short_mate_cache_.clear();
@@ -66,6 +67,7 @@ class ProofTreeTraversal {
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t short_mate_cache_hits() const { return short_mate_cache_hits_; }
     std::uint64_t three_ply_cache_hits() const { return three_ply_cache_hits_; }
+    std::uint64_t descendant_proof_orders() const { return descendant_proof_orders_; }
     std::uint64_t oracle_attempts() const { return oracle_attempts_; }
     std::uint64_t oracle_moves() const { return oracle_moves_; }
 
@@ -126,7 +128,7 @@ class ProofTreeTraversal {
                 return {one_status, {}};
             if (one_move.is_ok())
                 return {ProofLineStatus::Complete, {one_move}};
-            if (ply == 0 && config_.prefer_root_proof_move)
+            if (ply == 0 && config_.prefer_proof_move_order)
             {
                 // 証明手も候補の順序に使うだけで、より短い詰みと全応手を省略しない。
                 const auto it = std::find(checks.begin(), checks.end(), record.best_move);
@@ -284,7 +286,10 @@ class ProofTreeTraversal {
                 else if (one_move.is_ok())
                     reply = {ProofLineStatus::Complete, {one_move}};
                 else
+                {
+                    order_descendant_proof(pos, replies);
                     reply = mate_in_three(pos, ply + 2, replies);
+                }
                 pos.undo_move(escape);
                 if (reply.status == ProofLineStatus::NodeLimit || reply.status == ProofLineStatus::Stopped
                     || reply.status == ProofLineStatus::PlyLimit)
@@ -343,6 +348,7 @@ class ProofTreeTraversal {
                     reply = {ProofLineStatus::Complete, {one_move}};
                 else
                 {
+                    order_descendant_proof(pos, replies);
                     reply = mate_in_three(pos, ply + 2, replies);
                     if (reply.status == ProofLineStatus::MissingProof)
                         reply = mate_in_five(pos, ply + 2, replies);
@@ -535,6 +541,20 @@ class ProofTreeTraversal {
         return ProofLineStatus::Complete;
     }
 
+    void order_descendant_proof(const Position& pos, std::vector<Move>& checks) {
+        // 証明手は順序の参考にするだけ。王手候補に含まれるときのみ先頭へ移す。
+        if (!config_.prefer_proof_move_order || checks.size() < 2
+            || !records_->contains(pos.board_key(), pos.hand_of(BLACK))) return;
+        const Record record = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (!record.proof_disproof.is_checkmate_success()) return;
+        const auto it = std::find(checks.begin(), checks.end(), record.best_move);
+        if (it != checks.end() && it != checks.begin())
+        {
+            std::rotate(checks.begin(), it, it + 1);
+            ++descendant_proof_orders_;
+        }
+    }
+
     ProofLine defense_line(Position& pos, int ply) {
         ProofLine longest{ProofLineStatus::Complete, {}};
         for (Move move : MoveList<LEGAL_ALL>(pos))
@@ -562,6 +582,7 @@ class ProofTreeTraversal {
     std::unordered_map<HASH_KEY, Move> short_mate_cache_;
     std::unordered_map<HASH_KEY, ProofLine> three_ply_cache_;
     std::uint64_t three_ply_cache_hits_ = 0;
+    std::uint64_t descendant_proof_orders_ = 0;
     std::uint64_t short_mate_cache_hits_ = 0;
     std::uint64_t oracle_attempts_ = 0, oracle_moves_ = 0;
 };

@@ -3786,6 +3786,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto orderedLine = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, ordered);
             root.best_move = Move::null();
             const auto invalidCandidate = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, ordered);
+            bool storedDescendant = false;
+            if (line.moves.size() >= 2)
+            {
+                ninePos->do_move(line.moves[0]);
+                ninePos->do_move(line.moves[1]);
+                const auto checks = generate_check_moves(*ninePos).moves;
+                if (checks.size() >= 2)
+                {
+                    Record hint(ninePos->hand_of(BLACK), ninePos->hand_of(WHITE));
+                    hint.proof_disproof = ProofDisproof::checkmate();
+                    hint.set_proof_pieces(HAND_ZERO);
+                    hint.best_move = checks.back();
+                    storedDescendant = records.store(ninePos->board_key(), hint);
+                }
+                ninePos->undo_move(line.moves[1]);
+                ninePos->undo_move(line.moves[0]);
+            }
+            const auto descendantLine = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, ordered);
+            const auto descendantOrders = traversal.descendant_proof_orders();
             auto noTreeConfig = dagOracleConfig;
             noTreeConfig.proof_tree_node_limit = 0;
             noTreeConfig.short_search.proof_tree_require_shortest = true;
@@ -3800,6 +3819,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && verified.status == ProofLineStatus::Complete && verified.moves == line.moves
                         && orderedLine.status == ProofLineStatus::Complete && orderedLine.moves.size() == 9
                         && orderedLine.moves.front() == preferred
+                        && storedDescendant && descendantOrders > 0
+                        && descendantLine.status == ProofLineStatus::Complete && descendantLine.moves.size() == 9
                         && invalidCandidate.status == ProofLineStatus::Complete && invalidCandidate.moves == line.moves
                         && noTree.search.record.proof_disproof.is_checkmate_success()
                         && noTree.result.status == EngineResultStatus::Unknown
