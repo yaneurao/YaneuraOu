@@ -207,6 +207,15 @@ def main(engine_path, fixture_path):
         guided_moves = search(position, "go mate 5000 depth 5")[-1].split()[1:]
         if len(guided_moves) != 5 or HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000).verify(guided_moves) != "exact":
             raise RuntimeError("guided startpos proof was not exact")
+        guided_cycle = search("startpos moves " + " ".join(cycle_history), "go mate 5000 depth 5")
+        if guided_cycle[-1] != "checkmate none":
+            raise RuntimeError(f"guided cycle was not unknown: {guided_cycle}")
+        guided_sensitive = search("startpos moves " + " ".join(sensitive_history), "go mate 5000 depth 5")[-1].split()[1:]
+        if (len(guided_sensitive) != 1
+                or HistoryVerifier(cshogi.STARTING_SFEN, sensitive_history, 1000000).verify(guided_sensitive) != "exact"):
+            raise RuntimeError("guided history-sensitive proof was not exact")
+        if search("startpos moves " + " ".join(long_history), "go mate 5000 depth 5")[-1] != "checkmate none":
+            raise RuntimeError("guided mode accepted history beyond its limit")
         if search("sfen " + five_sfen, "go mate 5000 depth 5")[-1] != "checkmate none":
             raise RuntimeError("guided strict mode accepted an SFEN root")
         if search("startpos moves pass", "go mate 5000 depth 5")[-1] != "checkmate none":
@@ -221,6 +230,34 @@ def main(engine_path, fixture_path):
             raise RuntimeError("guided SFEN proof was not exact")
         if search("sfen " + five_sfen + " moves 3c2b", "go mate 5000 depth 5")[-1] != "checkmate none":
             raise RuntimeError("guided SFEN mode accepted prior moves")
+        # 問題集の11手局面。13手上限では、GPSの4096ノードの後も探索が続く。
+        hard_sfen = "l+P2kgs1l/3g5/p1n1pp2p/2pp5/7nP/P3BS3/2PPPP+p2/1G3G3/LNS1K1P1L w RSPrbn2p 62"
+        send("setoption name PvInterval value 1")
+        send("position sfen " + hard_sfen)
+        send("go mate infinite depth 13")
+        live = read_until("info time ")[-1].split()
+        live_nodes = int(live[live.index("nodes") + 1])
+        if live_nodes <= 4096:
+            raise RuntimeError(f"guided history-stage progress was not observed: {live}")
+        send("stop")
+        stopped = read_until("checkmate ")
+        if stopped[-1] != "checkmate none":
+            line = stopped[-1].split()[1:]
+            if (stopped[-1] in ("checkmate nomate", "checkmate timeout")
+                    or HistoryVerifier(hard_sfen, [], 10000000).verify(line) != "exact"):
+                raise RuntimeError(f"invalid guided live-stop result: {stopped}")
+        info = [line.split() for line in stopped if line.startswith("info time ") and "nodes" in line]
+        final_nodes = int(info[-1][info[-1].index("nodes") + 1]) if info else -1
+        if final_nodes < live_nodes:
+            raise RuntimeError(f"guided progress decreased after stop: {live_nodes} -> {final_nodes}")
+        after_stop = search("sfen " + five_sfen, "go mate 5000 depth 5")[-1].split()[1:]
+        if len(after_stop) != 5 or HistoryVerifier(five_sfen, [], 1000000).verify(after_stop) != "exact":
+            raise RuntimeError("guided SFEN search failed after live stop")
+        timed = search("sfen " + hard_sfen, "go mate 1 depth 13")
+        if timed[-1] not in ("checkmate timeout", "checkmate none"):
+            if (timed[-1] == "checkmate nomate"
+                    or HistoryVerifier(hard_sfen, [], 10000000).verify(timed[-1].split()[1:]) != "exact"):
+                raise RuntimeError(f"invalid guided time-limited result: {timed}")
         send("quit")
         if process.wait(timeout=5):
             raise RuntimeError("engine exited with error")

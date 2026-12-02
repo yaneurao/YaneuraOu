@@ -238,6 +238,34 @@ int main(int argc, char** argv) {
             return 1;
         }
         interface.dfpn_stop(false);
+        adapter.set_guided(true);
+        interface.alloc(8);
+        if (interface.mate_dfpn(*root, 1) != Move::none() || interface.get_nodes_searched() > 1
+            || !interface.get_pv().empty() || !interface.incomplete_reason()) {
+            std::cerr << "guided history solver ignored its shared node limit\n";
+            return 1;
+        }
+        const auto guidedMove = interface.mate_dfpn(*root, 1000000);
+        if (!guidedMove.is_ok() || interface.get_pv().size() != 5 || interface.get_pv().front() != guidedMove
+            || interface.get_nodes_searched() == 0 || interface.get_nodes_searched() > 1000000
+            || interface.incomplete_reason()) {
+            std::cerr << "guided history solver proof failed\n";
+            return 1;
+        }
+        interface.dfpn_stop(true);
+        if (interface.mate_dfpn(*root, 1000000) != Move::none() || interface.get_nodes_searched() != 0
+            || !interface.get_pv().empty()) {
+            std::cerr << "guided history solver did not reset after stop\n";
+            return 1;
+        }
+        interface.dfpn_stop(false);
+        interface.set_max_game_ply(root->game_ply() - 1);
+        if (interface.mate_dfpn(*root, 1000000) != Move::none() || interface.get_nodes_searched() != 0
+            || !interface.incomplete_reason()) {
+            std::cerr << "guided history solver did not reset after a depth limit\n";
+            return 1;
+        }
+        adapter.set_guided(false);
         interface.set_max_game_ply(root->game_ply());
         if (interface.mate_dfpn(*root, 0) != Move::none() || !interface.incomplete_reason()) return 1;
         interface.set_max_game_ply(0);
