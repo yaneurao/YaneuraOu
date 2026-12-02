@@ -3652,15 +3652,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && attackSelected.child_threshold == ProofDisproof(6, 27)
                         && defenseSelected.status == HistorySelectionStatus::Selected && defenseSelected.index == 1
                         && defenseSelected.child_threshold == ProofDisproof(18, 8)
-                        && attackBlocked.status == HistorySelectionStatus::Blocked && !attackBlocked.parent.expandable
-                        && attackBlocked.index == std::numeric_limits<std::size_t>::max()
-                        && defenseBlocked.status == HistorySelectionStatus::Blocked && !defenseBlocked.parent.expandable
-                        && defenseBlocked.index == std::numeric_limits<std::size_t>::max()
+                        && attackBlocked.status == HistorySelectionStatus::Selected && attackBlocked.parent.expandable
+                        && attackBlocked.index == 1
+                        && defenseBlocked.status == HistorySelectionStatus::Selected && defenseBlocked.parent.expandable
+                        && defenseBlocked.index == 1
                         && attackTieSelected.status == HistorySelectionStatus::Selected && attackTieSelected.index == 1
                         && attackTieSelected.parent.expandable
                         && defenseTieSelected.status == HistorySelectionStatus::Selected && defenseTieSelected.index == 1
                         && defenseTieSelected.parent.expandable
                         && select_history_child(true, {attackBlocked.parent, hUnknownA}, selectionThreshold).status
+                            == HistorySelectionStatus::Selected
+                        && select_history_child(true, {cycleBoth, cycleBoth}, selectionThreshold).status
                             == HistorySelectionStatus::Blocked
                         && select_history_child(true, {cycleBoth, hMate}, selectionThreshold).status == HistorySelectionStatus::Resolved
                         && select_history_child(false, {cycleBoth, hRefuted}, selectionThreshold).status == HistorySelectionStatus::Resolved
@@ -3668,6 +3670,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && select_history_child(false, {hUnknownA}, ProofDisproof(20, 7)).status == HistorySelectionStatus::Threshold
                         && select_history_child(true, {badUnknown}, selectionThreshold).status == HistorySelectionStatus::Invalid
                         && select_history_child(true, {}, selectionThreshold).status == HistorySelectionStatus::Invalid);
+            {
+                std::vector<HistoryProofNumbers> attack{cycleBoth, hUnknownA};
+                std::vector<HistoryProofNumbers> defense{cycleBoth, hUnknownA};
+                const auto attackChoice = select_history_child(true, attack, selectionThreshold);
+                const auto defenseChoice = select_history_child(false, defense, selectionThreshold);
+                bool alternatives = attackChoice.status == HistorySelectionStatus::Selected && attackChoice.index == 1
+                                 && defenseChoice.status == HistorySelectionStatus::Selected && defenseChoice.index == 1;
+                if (alternatives)
+                {
+                    attack[attackChoice.index] = hMate;
+                    defense[defenseChoice.index] = hRefuted;
+                    alternatives &= aggregate_history_proof_numbers(true, attack).outcome == HOutcome::Mate
+                                 && aggregate_history_proof_numbers(false, defense).outcome == HOutcome::Refuted;
+                    attack[attackChoice.index] = hRefuted;
+                    defense[defenseChoice.index] = hMate;
+                    alternatives &= select_history_child(true, attack, selectionThreshold).status == HistorySelectionStatus::Blocked
+                                 && select_history_child(false, defense, selectionThreshold).status == HistorySelectionStatus::Blocked;
+                }
+                tester.test("GPS history selection explores alternatives without resolving unknown cycles", alternatives);
+            }
             const std::vector<HistoryProofNumbers> selectionCases{cycleBoth, attackTie, defenseTie, hUnknownA, hMate, hRefuted};
             bool selectionInvariants = true;
             for (bool attacking : {false, true})
@@ -3700,7 +3722,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                 && selected.child_threshold.proof() <= selectionThreshold.proof()
                                                 && selected.child_threshold.disproof() <= selectionThreshold.disproof();
                             for (const auto& other : children)
-                                if (other.outcome == HOutcome::Unknown)
+                                if (other.outcome == HOutcome::Unknown && other.expandable)
                                     selectionInvariants &= attacking ? child.proof <= other.proof : child.disproof <= other.disproof;
                         }
             tester.test("GPS history selection maintains bounds across child combinations", selectionInvariants);

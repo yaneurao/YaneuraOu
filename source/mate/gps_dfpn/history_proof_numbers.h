@@ -36,7 +36,7 @@ inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
     constexpr std::uint32_t maxProof = ProofDisproof::PROOF_LIMIT - 1;
     constexpr std::uint32_t maxDisproof = ProofDisproof::DISPROOF_LIMIT - 1;
     bool anyMate = false, anyRefuted = false, anyUnknown = false;
-    bool proofExpandable = false, disproofExpandable = false;
+    bool anyExpandable = false;
     std::uint32_t minProof = maxProof, minDisproof = maxDisproof;
     std::uint64_t sumProof = 0, sumDisproof = 0;
     for (const auto& child : children)
@@ -48,10 +48,7 @@ inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
             || child.proof > maxProof || child.disproof > maxDisproof)
             return {HistoryProofOutcome::Invalid, 0, 0};
         anyUnknown = true;
-        if (child.proof < minProof) proofExpandable = child.expandable;
-        else if (child.proof == minProof) proofExpandable |= child.expandable;
-        if (child.disproof < minDisproof) disproofExpandable = child.expandable;
-        else if (child.disproof == minDisproof) disproofExpandable |= child.expandable;
+        anyExpandable |= child.expandable;
         minProof = std::min(minProof, child.proof);
         minDisproof = std::min(minDisproof, child.disproof);
         sumProof = std::min<std::uint64_t>(maxProof, sumProof + child.proof);
@@ -64,7 +61,7 @@ inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
     return {HistoryProofOutcome::Unknown,
             attacking ? minProof : static_cast<std::uint32_t>(sumProof),
             attacking ? static_cast<std::uint32_t>(sumDisproof) : minDisproof,
-            attacking ? proofExpandable : disproofExpandable};
+            anyExpandable};
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
