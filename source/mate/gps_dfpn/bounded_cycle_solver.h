@@ -21,19 +21,21 @@ struct BoundedCycleResult {
 
 // 判定の作業領域だけをarena内に確保する試作。入力グラフの領域は含まない。
 // 容量不足なら確定結果を返さず、作業領域を解放してmemory_limitを立てる。
-inline BoundedCycleResult solve_cycle_graph_bounded(const std::vector<CycleGraphNode>& nodes,
+template<typename Graph>
+inline BoundedCycleResult solve_cycle_graph_bounded(const Graph& nodes,
                                                      BoundedArena& arena,
                                                      const std::atomic<bool>* stop = nullptr) {
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
-    if (nodes.empty() || !nodes[0].attacking) return {CycleGraphStatus::Invalid};
+    if (nodes.size() == 0 || !nodes[0].attacking) return {CycleGraphStatus::Invalid};
     struct Work { std::size_t head, remaining; bool winning; };
     struct Parent { std::size_t index, next; };
     std::size_t edge_count = 0;
-    for (const auto& node : nodes)
+    for (std::size_t i = 0; i < nodes.size(); ++i)
     {
+        const auto& node = nodes[i];
         if (stopped()) return {CycleGraphStatus::Stopped};
-        if (!node.expanded && !node.children.empty()) return {CycleGraphStatus::Invalid};
+        if (!node.expanded && node.children.size() != 0) return {CycleGraphStatus::Invalid};
         for (auto child : node.children)
         {
             if (child == UnknownGraphEdge) continue;

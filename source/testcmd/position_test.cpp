@@ -34,6 +34,7 @@
 #include "../mate/gps_dfpn/cycle_graph.h"
 #include "../mate/gps_dfpn/bounded_cycle_solver.h"
 #include "../mate/gps_dfpn/bounded_cycle_positions.h"
+#include "../mate/gps_dfpn/bounded_cycle_graph.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -136,6 +137,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         bool graphExhaustive = true;
         std::atomic<std::size_t> graphArenaUsage{0};
         BoundedArena graphArena(4096, &graphArenaUsage), tinyGraphArena(0);
+        std::atomic<std::size_t> graphStorageUsage{0};
+        BoundedArena graphStorage(4096, &graphStorageUsage);
         for (unsigned edges = 0; edges < (1u << 12) && graphExhaustive; ++edges)
         {
             std::vector<CycleGraphNode> complete(4);
@@ -178,7 +181,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 } while (changed);
                 const auto status = solve_cycle_graph(partial);
                 const auto bounded = solve_cycle_graph_bounded(partial, graphArena);
-                graphExhaustive = !bounded.memory_limit && bounded.status == status
+                {
+                    BoundedCycleGraph stored(graphStorage, partial.size());
+                    for (const auto& node : partial)
+                        graphExhaustive &= stored.add_node(node.attacking) == BoundedGraphStatus::Added;
+                    if (graphExhaustive)
+                        for (std::size_t i = 0; i < partial.size(); ++i)
+                        {
+                            for (auto child : partial[i].children)
+                                graphExhaustive &= stored.add_edge(i, child) == BoundedGraphStatus::Added;
+                            if (partial[i].expanded) graphExhaustive &= stored.finish(i);
+                        }
+                    if (graphExhaustive)
+                    {
+                        const auto storedResult = solve_cycle_graph_bounded(stored, graphArena);
+                        graphExhaustive &= !storedResult.memory_limit && storedResult.status == status;
+                    }
+                }
+                graphExhaustive &= graphStorageUsage.load(std::memory_order_relaxed) == 0;
+                graphExhaustive &= !bounded.memory_limit && bounded.status == status
                                && graphArenaUsage.load(std::memory_order_relaxed) == 0
                                && status == (winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate)
                                && (status != CycleGraphStatus::NoMate || completeStatus == CycleGraphStatus::NoMate);
@@ -209,6 +230,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS bounded cycle solver agrees on larger graph and rejects small arena",
                     !largeBounded.memory_limit && largeBounded.status == solve_cycle_graph(largeGraph)
                     && insufficientGraph.memory_limit && insufficientGraph.status == CycleGraphStatus::Unknown);
+        {
+            std::atomic<std::size_t> sharedUsage{0};
+            BoundedArena storageArena(4096, &sharedUsage);
+            BoundedCycleGraph graph(storageArena, 2);
+            bool valid = graph.add_node(true) == BoundedGraphStatus::Added
+                      && graph.add_node(false) == BoundedGraphStatus::Added
+                      && graph.add_node(true) == BoundedGraphStatus::Limit
+                      && graph.add_edge(0, 0) == BoundedGraphStatus::Invalid;
+            for (int i = 0; i < 20; ++i) valid &= graph.add_edge(0, 1) == BoundedGraphStatus::Added;
+            valid &= graph.add_edge(1, 0) == BoundedGraphStatus::Added
+                  && graph.mark_frontier(0) && graph.finish(0) && graph.finish(1)
+                  && !graph.finish(0) && graph[0].children.size() == 21;
+            const auto beforeSolve = sharedUsage.load(std::memory_order_relaxed);
+            const auto solved = solve_cycle_graph_bounded(graph, storageArena);
+            tester.test("GPS bounded graph retains edges and treats frontier as optimistic",
+                        valid && !solved.memory_limit && solved.status == CycleGraphStatus::Unknown
+                        && sharedUsage.load(std::memory_order_relaxed) == beforeSolve);
+        }
+        {
+            BoundedArena limitedStorage(1024), solverArena(4096);
+            BoundedCycleGraph graph(limitedStorage, 2);
+            bool valid = graph.add_node(true) == BoundedGraphStatus::Added
+                      && graph.add_node(false) == BoundedGraphStatus::Added;
+            valid &= graph.add_edge(1, 0) == BoundedGraphStatus::Added && graph.finish(1);
+            BoundedGraphStatus added = BoundedGraphStatus::Added;
+            for (int i = 0; i < 100 && added == BoundedGraphStatus::Added; ++i) added = graph.add_edge(0, 1);
+            valid &= added == BoundedGraphStatus::Limit && graph.finish(0);
+            const auto solved = solve_cycle_graph_bounded(graph, solverArena);
+            tester.test("GPS bounded graph keeps frontier when edge storage is exhausted",
+                        valid && !solved.memory_limit && solved.status == CycleGraphStatus::Unknown);
+        }
         std::atomic<std::size_t> positionArenaUsage{0};
         bool boundedPositionsOk = true;
         {
