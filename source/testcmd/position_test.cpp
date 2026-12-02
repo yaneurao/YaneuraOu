@@ -3304,11 +3304,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const ProofTreeConfig precise{true, true, false, true, true, true};
             const auto line = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, precise);
             const auto required = traversal.nodes_searched();
+            const ProofTreeConfig strictFive{true, true, false, true, false, false, false, true};
+            const auto unverified = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, strictFive);
+            const ProofTreeConfig strictNine{true, true, false, true, true, true, false, true};
+            const auto verified = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, strictNine);
+            auto noTreeConfig = dagOracleConfig;
+            noTreeConfig.proof_tree_node_limit = 0;
+            noTreeConfig.short_search.proof_tree_require_shortest = true;
+            ExperimentalSolver noTreeSolver;
+            const auto noTree = run_engine_search(*ninePos, noTreeSolver, noTreeConfig);
             const auto limited = traversal.run(*ninePos, records, root, 9, required ? required - 1 : 0, nullptr, precise);
             std::atomic<bool> stop{true};
             const auto stopped = traversal.run(*ninePos, records, root, 9, 1000000, &stop, precise);
             tester.test("GPS nine-ply proof checks all defenses and respects limits",
                         positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 9
+                        && unverified.status == ProofLineStatus::MissingProof && unverified.moves.empty()
+                        && verified.status == ProofLineStatus::Complete && verified.moves == line.moves
+                        && noTree.search.record.proof_disproof.is_checkmate_success()
+                        && noTree.result.status == EngineResultStatus::Unknown
                         && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
                         && ninePos->key() == key && ninePos->sfen() == before);
         }

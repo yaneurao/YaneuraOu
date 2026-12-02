@@ -24,6 +24,7 @@ struct ProofTreeConfig {
     bool prefer_seven_ply_root = false; // 試験用。根で7手以内を全幅確認する。
     bool prefer_nine_ply_root = false; // 試験用。根で9手以内を全幅確認する。
     bool prefer_eleven_ply_root = false; // 試験用。根で11手以内を全幅確認する。
+    bool require_shortest_root = false; // 試験用。最短手順を確認できなければ未確定とする。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -158,6 +159,8 @@ class ProofTreeTraversal {
                 }
             }
         }
+        if (ply == 0 && config_.require_shortest_root)
+            return {ProofLineStatus::MissingProof, {}};
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
         const auto valid_check = [&](Move candidate) {
             return well_formed_oracle_move(candidate) && type_of(pos.piece_on(candidate.to_sq())) != KING
