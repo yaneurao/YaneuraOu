@@ -57,12 +57,12 @@ int main(int argc, char* argv[]) {
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
-                     && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialdag" && mode != "partialdagtree" && mode != "partialdagsmall" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
+                     && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialdag" && mode != "partialdagoracle" && mode != "partialdagtree" && mode != "partialdagsmall" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
                      && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -109,15 +109,18 @@ int main(int argc, char* argv[]) {
         config.short_search.osl_history_order = true;
         config.root_iteration.initial_nodes = 256;
     }
-    else if (mode == "partialsearch" || mode == "partialdag" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
+    else if (mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
     {
         config.short_search.osl_partial_defense = true;
-        if (mode == "partialdag" || mode == "partialdagtree" || mode == "partialdagsmall") config.short_search.osl_dag_tracing = true;
+        if (mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagtree" || mode == "partialdagsmall") config.short_search.osl_dag_tracing = true;
         if (mode == "partialtree" || mode == "partialdagtree" || mode == "partial3tree") config.proof_tree_node_limit = 100000;
         if (mode == "partial3" || mode == "partial3tree")
             config.short_search = staged_three_ply_config();
-        if (mode == "partialboth")
+        if (mode == "partialboth" || mode == "partialdagoracle")
+        {
             config.short_search = staged_oracle_config();
+            config.short_search.osl_dag_tracing = mode == "partialdagoracle";
+        }
         if (mode == "partialiterate") config.root_iteration.initial_nodes = 256;
         if (mode == "partialsmall" || mode == "partialdagsmall")
         {
@@ -432,7 +435,7 @@ int main(int argc, char* argv[]) {
             const auto outcome = run_engine_search(*pos, experiment, config);
             if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3"
                 || mode == "defense3" || mode == "defense3cap" || mode == "defense3budget" || mode == "defense3small"
-                || mode == "partialsearch" || mode == "partialdag" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
+                || mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
             {
                 const auto value = outcome.search.record.proof_disproof;
                 std::cerr << "line=" << index + 1 << " status=" << status_name(outcome.search.status)
@@ -449,11 +452,11 @@ int main(int argc, char* argv[]) {
                               << " three-proven=" << outcome.search.defense_three_ply_proven
                               << " three-capped=" << outcome.search.defense_three_ply_capped
                               << " three-total-capped=" << outcome.search.defense_three_ply_total_capped;
-                if (mode == "partialsearch" || mode == "partialdag" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
+                if (mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")
                     std::cerr << " partial=" << outcome.search.partial_defense_nodes
                               << " widened=" << outcome.search.partial_defense_widened
                               << " empty=" << outcome.search.partial_defense_empty;
-                if (mode == "partialdag" || mode == "partialdagtree" || mode == "partialdagsmall")
+                if (mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagtree" || mode == "partialdagsmall")
                     std::cerr << " dag-attempts=" << outcome.search.dag_trace_attempts
                               << " dag-found=" << outcome.search.dag_trace_found
                               << " dag-final-attempts=" << outcome.search.dag_final_attempts
@@ -465,7 +468,7 @@ int main(int argc, char* argv[]) {
                               << " three-proven=" << outcome.search.defense_three_ply_proven
                               << " three-capped=" << outcome.search.defense_three_ply_capped
                               << " three-total-capped=" << outcome.search.defense_three_ply_total_capped;
-                if (mode == "partialboth")
+                if (mode == "partialboth" || mode == "partialdagoracle")
                     std::cerr << " blocking-attempts=" << outcome.search.blocking_oracle_attempts
                               << " blocking-proven=" << outcome.search.blocking_oracle_proven
                               << " grandparent-attempts=" << outcome.search.grandparent_oracle_attempts

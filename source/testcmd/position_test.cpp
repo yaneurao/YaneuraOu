@@ -2627,6 +2627,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialOracle.blocking_oracle_proven > 0 && partialOracle.grandparent_oracle_proven > 0
                     && partialOracleResult.status == EngineResultStatus::Mate
                     && pos.key() == partialOracleKey && pos.sfen() == partialOracleSfen);
+        // 合流検出と二手前の証明再利用が同じ探索中に起きる局面。
+        pos_init("9/7L1/8S/7N1/5L2k/K7g/8R/6B2/9 b P 1");
+        const auto dagOracleSfen = pos.sfen();
+        const auto dagOracleKey = pos.key();
+        EngineSearchConfig dagOracleConfig;
+        dagOracleConfig.nodes_limit = 5000;
+        dagOracleConfig.depth_limit = 50;
+        dagOracleConfig.short_search = staged_oracle_config();
+        dagOracleConfig.short_search.osl_dag_tracing = true;
+        constexpr std::size_t dagOracleMb = 1024 * 1024;
+        dagOracleConfig.table_limits.position_record_bytes = 4 * dagOracleMb;
+        dagOracleConfig.table_limits.path_record_bytes = 3 * dagOracleMb;
+        dagOracleConfig.table_limits.path_twin_bytes = dagOracleMb;
+        dagOracleConfig.path_collection = {3 * dagOracleMb / 512, 64};
+        dagOracleConfig.record_collection = {4 * dagOracleMb / 512, 64, 10};
+        const auto dagOracle = run_engine_search(pos, experimental, dagOracleConfig);
+        tester.test("GPS DAG tracing and oracle verification work together",
+                    dagOracle.search.status == ExperimentalStatus::Complete
+                    && dagOracle.result.status == EngineResultStatus::Mate
+                    && dagOracle.search.dag_final_found + dagOracle.search.dag_self_found > 0
+                    && dagOracle.search.grandparent_oracle_proven > 0
+                    && pos.key() == dagOracleKey && pos.sfen() == dagOracleSfen);
         pos_init("9/9/9/9/9/4K4/6p2/4k1G1R/R8 b p 1");
         const auto partialThreeSfen = pos.sfen();
         const auto partialThreeKey = pos.key();
