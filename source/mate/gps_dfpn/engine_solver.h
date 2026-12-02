@@ -45,6 +45,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         memory_progress_.reset();
         pv_progress_.clear();
         out_of_memory_.store(false, std::memory_order_relaxed);
+        incomplete_reason_ = nullptr;
         pv_.clear();
         if (stop.load(std::memory_order_relaxed))
             return Move::none();
@@ -81,7 +82,10 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         {
             const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
             if (remaining <= 0)
+            {
+                incomplete_reason_ = "GPS depth limit reached";
                 return Move::none();
+            }
             config.depth_limit = static_cast<int>(std::min<std::int64_t>(remaining, MAX_PLY - 1));
         }
         // 表用領域は合計で設定バイト数を超えない。探索作業領域や共有の固定表は別。
@@ -97,7 +101,11 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         if (result.result.status == EngineResultStatus::NoMate)
             return Move::null();
         if (result.result.status != EngineResultStatus::Mate || result.result.line.empty())
+        {
+            if (result.result.status == EngineResultStatus::Unknown)
+                incomplete_reason_ = unknown_reason(result);
             return Move::none();
+        }
         pv_ = std::move(result.result.line);
         pv_progress_.publish(pv_);
         return pv_.front();
@@ -108,6 +116,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
+    const char* incomplete_reason() const override { return incomplete_reason_; }
     int hashfull() const override {
         if (!table_bytes_)
             return 0;
@@ -119,6 +128,36 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
+    static const char* unknown_reason(const EngineSearchResult& result) {
+        switch (result.search.status)
+        {
+        case ExperimentalStatus::DepthLimit: return "GPS depth limit reached";
+        case ExperimentalStatus::NodeLimit: return "GPS node limit reached";
+        case ExperimentalStatus::TableLimit: return "GPS table limit reached";
+        case ExperimentalStatus::Threshold: return "GPS proof threshold reached";
+        case ExperimentalStatus::Unsupported: return "GPS position or search condition unsupported";
+        case ExperimentalStatus::Stopped: return nullptr;
+        case ExperimentalStatus::Complete: break;
+        }
+        if (result.search.record.proof_disproof.is_loop_detection())
+            return "GPS repetition requires further analysis";
+        if (result.search.record.proof_disproof.is_checkmate_success())
+        {
+            switch (result.search.line.status)
+            {
+            case ProofLineStatus::NodeLimit: return "GPS proof reconstruction node limit reached";
+            case ProofLineStatus::PlyLimit: return "GPS proof reconstruction depth limit reached";
+            case ProofLineStatus::Cycle: return "GPS proof reconstruction encountered repetition";
+            case ProofLineStatus::MissingProof: return "GPS proof reconstruction needs more records";
+            case ProofLineStatus::InvalidMove: return "GPS proof reconstruction found an invalid move";
+            case ProofLineStatus::Stopped: return nullptr;
+            case ProofLineStatus::Complete: return "GPS proof line validation failed";
+            case ProofLineStatus::NotMate: break;
+            }
+        }
+        return "GPS result is not conclusive";
+    }
+
     ExperimentalSolver solver_;
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
@@ -127,6 +166,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::size_t table_bytes_ = 0;
     ExperimentalEngineMode mode_;
     int max_game_ply_ = 0;
+    const char* incomplete_reason_ = nullptr; // 探索終了後のみ読む。文字列は静的に生存する。
     std::vector<Move> pv_;
 };
 

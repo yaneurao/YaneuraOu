@@ -293,6 +293,9 @@ namespace Mate::Dfpn
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
 		virtual bool is_out_of_memory() const= 0;
 
+		// 探索完了後に取得する未確定の理由。理由を持たないSolverはnullptrを返す。
+		virtual const char* incomplete_reason() const { return nullptr; }
+
 		// hash使用率を1000分率で返す。
 		virtual int hashfull() const = 0;
 
@@ -387,6 +390,8 @@ namespace Mate::Dfpn
 
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
 		bool is_out_of_memory() const override { return impl->is_out_of_memory(); }
+
+		const char* incomplete_reason() const override { return impl->incomplete_reason(); }
 
 		// hash使用率を1000分率で返す。
 		int hashfull() const override { return impl->hashfull(); }

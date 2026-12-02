@@ -67,9 +67,27 @@ def main(engine_path, solver="GPSExperimental"):
             raise RuntimeError("node limit must return unknown")
         send("setoption name NodesLimit value 0")
         send("setoption name DepthLimit value 1")
-        if search(longer) != "checkmate none":
+        send("position sfen " + longer)
+        send("go mate 5000")
+        limited = read_until("checkmate ")
+        if limited[-1] != "checkmate none":
             raise RuntimeError("depth limit must return unknown")
+        if "info string GPS depth limit reached" not in limited:
+            raise RuntimeError(f"depth limit reason missing: {limited!r}")
         send("setoption name DepthLimit value 0")
+        send("position sfen " + mate)
+        send("go mate 5000")
+        resumed = read_until("checkmate ")
+        if resumed[-1] in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"search after depth limit failed: {resumed[-1]!r}")
+        if any(line.startswith("info string GPS ") for line in resumed):
+            raise RuntimeError("stale incomplete reason after a successful search")
+        send("position sfen 9/9/k8/9/K8/2b6/9/b8/9 w p 1")
+        send("go mate 5000")
+        repeated = read_until("checkmate ")
+        if (repeated[-1] != "checkmate none"
+                or "info string GPS repetition requires further analysis" not in repeated):
+            raise RuntimeError(f"repetition reason missing: {repeated!r}")
         send("position sfen " + longer)
         send("go mate infinite")
         send("stop")
