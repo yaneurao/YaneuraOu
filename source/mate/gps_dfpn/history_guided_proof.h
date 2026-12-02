@@ -23,12 +23,15 @@ struct HistoryGuidedResult {
 // GPSの結果は合法王手の順序付けにのみ使い、履歴付き探索が最短性を確認する。
 class HistoryGuidedProof {
    public:
+    enum class Stage { Gps, Proof };
+    // 試験用の通知。探索スレッド上で呼ぶため、通常の探索ではnullptrにする。
+    using StageObserver = void (*)(void*, Stage);
     void alloc(std::size_t size_mb) { gps_.alloc(size_mb); }
 
     HistoryGuidedResult run(bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
                             const Position& source, int max_plies, std::uint64_t node_limit,
                             std::size_t history_limit, const std::atomic<bool>& stop,
-                            bool assume_sfen_root = false) {
+                            bool assume_sfen_root = false, StageObserver observer = nullptr, void* observer_context = nullptr) {
         phase_.store(0, std::memory_order_release);
         proof_nodes_.store(0, std::memory_order_relaxed);
         gps_nodes_.store(0, std::memory_order_relaxed);
@@ -50,12 +53,14 @@ class HistoryGuidedProof {
             {
                 gps_.reset_node_progress();
                 phase_.store(1, std::memory_order_release);
+                if (observer) observer(observer_context, Stage::Gps);
                 hint = gps_.mate_dfpn_with_stop(*fresh, std::min<std::uint64_t>(node_limit, 4096), stop);
                 result.gps_nodes = gps_.get_nodes_searched();
             }
         }
         gps_nodes_.store(result.gps_nodes, std::memory_order_relaxed);
         phase_.store(2, std::memory_order_release);
+        if (observer) observer(observer_context, Stage::Proof);
         if (stop.load(std::memory_order_relaxed)) { result.proof.line.status = ProofLineStatus::Stopped; return result; }
         if (result.gps_nodes > node_limit) { result.proof.line.status = ProofLineStatus::NodeLimit; return result; }
         HistoryBoundedProof proof;

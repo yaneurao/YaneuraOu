@@ -4524,6 +4524,72 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && guidedMate.proof.line.status == ProofLineStatus::Complete && guidedMate.proof.line.moves.size() == 1
                     && guidedHistory.nodes_searched() == guidedMate.gps_nodes + guidedMate.proof.nodes
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+#if !defined(__EMSCRIPTEN__)
+        struct GuidedGate {
+            HistoryGuidedProof::Stage target;
+            std::atomic<bool> reached{false}, release{false};
+        };
+        const auto guidedObserver = [](void* context, HistoryGuidedProof::Stage stage) {
+            auto& gate = *static_cast<GuidedGate*>(context);
+            if (stage != gate.target) return;
+            gate.reached.store(true, std::memory_order_release);
+            while (!gate.release.load(std::memory_order_acquire)) std::this_thread::yield();
+        };
+        for (auto stage : {HistoryGuidedProof::Stage::Gps, HistoryGuidedProof::Stage::Proof})
+        {
+            GuidedGate gate{stage};
+            std::atomic<bool> stopAtBoundary{false}, doneAtBoundary{false};
+            HistoryGuidedResult boundaryResult;
+            std::thread boundaryWorker([&] {
+                boundaryResult = guidedHistory.run(false, mateSfen, {}, pos, 3, 10000, 16, stopAtBoundary,
+                                                   true, guidedObserver, &gate);
+                doneAtBoundary.store(true, std::memory_order_release);
+            });
+            while (!gate.reached.load(std::memory_order_acquire) && !doneAtBoundary.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            const auto boundaryNodes = guidedHistory.nodes_searched();
+            stopAtBoundary.store(true, std::memory_order_relaxed);
+            gate.release.store(true, std::memory_order_release);
+            boundaryWorker.join();
+            tester.test(stage == HistoryGuidedProof::Stage::Gps ? "GPS guided proof stops before GPS stage"
+                                                                : "GPS guided proof stops before history stage",
+                        gate.reached.load(std::memory_order_acquire)
+                        && boundaryResult.proof.line.status == ProofLineStatus::Stopped
+                        && boundaryResult.proof.nodes == 0 && boundaryResult.proof.line.moves.empty()
+                        && boundaryNodes == boundaryResult.gps_nodes
+                        && guidedHistory.nodes_searched() == boundaryResult.gps_nodes
+                        && pos.key() == mateKey && pos.sfen() == mateSfen);
+        }
+        {
+            const std::string liveSfen = "3gk2n1/3pg4/2+B2sSpp/2pPp4/p8/1PP1P+b1P1/PSN5P/1K2s1+R2/L1G2+rL1L b NL4Pgnp 101";
+            auto livePosition = std::make_unique<Position>();
+            const bool liveSet = !livePosition->set(liveSfen).has_value();
+            GuidedGate gate{HistoryGuidedProof::Stage::Proof};
+            std::atomic<bool> liveGuidedStop{false}, liveGuidedDone{false};
+            HistoryGuidedResult liveGuidedResult;
+            std::thread guidedWorker([&] {
+                liveGuidedResult = guidedHistory.run(false, liveSfen, {}, *livePosition, 13, 10000000, 128,
+                                                      liveGuidedStop, true, guidedObserver, &gate);
+                liveGuidedDone.store(true, std::memory_order_release);
+            });
+            while (!gate.reached.load(std::memory_order_acquire) && !liveGuidedDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            const auto gpsProgress = guidedHistory.nodes_searched();
+            gate.release.store(true, std::memory_order_release);
+            while (guidedHistory.nodes_searched() < gpsProgress + 100 && !liveGuidedDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            const auto observed = guidedHistory.nodes_searched();
+            liveGuidedStop.store(true, std::memory_order_relaxed);
+            guidedWorker.join();
+            tester.test("GPS guided proof publishes history-stage progress and handles live stop",
+                        liveSet && gate.reached.load(std::memory_order_acquire) && gpsProgress > 0
+                        && observed >= gpsProgress + 100 && observed <= guidedHistory.nodes_searched()
+                        && guidedHistory.nodes_searched() == liveGuidedResult.gps_nodes + liveGuidedResult.proof.nodes
+                        && (liveGuidedResult.proof.line.status == ProofLineStatus::Stopped
+                            || liveGuidedResult.proof.line.status == ProofLineStatus::Complete)
+                        && livePosition->sfen() == liveSfen);
+        }
+#endif // !defined(__EMSCRIPTEN__)
 #endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
         std::atomic<bool> resultStop{true};
