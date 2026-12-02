@@ -121,6 +121,56 @@ int main(int argc, char** argv) {
         history = {ExactHistoryPosition(*tested)};
         if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::AlreadyMated) return 1;
     }
+#if defined(GPS_DFPN_RESERVE_STUDY)
+    {
+        using namespace Mate::GpsDfpn;
+        auto tested = std::make_unique<Position>();
+        const auto run = [&](PieceType reserved, std::uint64_t limit, int depth = 1) {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*tested)};
+            HistoryBoundedProof proof;
+            return proof.run(*tested, depth, limit, 16, nullptr, &history, true, nullptr,
+                             Move::none(), nullptr, false, nullptr, nullptr, reserved);
+        };
+        // 1手詰めの唯一の手はG*7c。1枚しかない金を予約すると使えない。
+        if (tested->set("l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b GSP2g4p 95")) return 1;
+        const auto before = tested->sfen();
+        const auto free = run(NO_PIECE_TYPE, 1000);
+        const auto held = run(GOLD, 1000);
+        if (free.status != ProofLineStatus::Complete || free.moves.size() != 1
+            || USIEngine::move(free.moves.front()) != "G*7c" || held.status != ProofLineStatus::MissingProof
+            || tested->sfen() != before) return 1;
+        // 同種2枚なら1枚を予約したまま、残る1枚を使える。
+        if (tested->set("l4+R2l/5S3/p2k1pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 2GSPg4p 95")) return 1;
+        const auto two = tested->sfen();
+        const auto spare = run(GOLD, 1000);
+        if (spare.status != ProofLineStatus::Complete || spare.moves.size() != 1
+            || USIEngine::move(spare.moves.front()) != "G*7c" || tested->sfen() != two
+            || run(GOLD, 1).status != ProofLineStatus::NodeLimit) return 1;
+        // 予約なし探索の記録は使えない。全候補を不詰とする模擬記録があっても詰みを得る。
+        const std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(*tested)};
+        HistoryProofReuse unrelated;
+        unrelated.root = &unrelated;
+        unrelated.child = [](const void* node, Move) { return node; };
+        unrelated.refuted = [](const void*) { return true; };
+        unrelated.proof_depth = 1;
+        HistoryBoundedProof isolated;
+        const auto noReuse = isolated.run(*tested, 1, 1000, 16, nullptr, &trace, true, nullptr,
+                                          Move::none(), nullptr, false, nullptr, &unrelated, GOLD);
+        if (noReuse.status != ProofLineStatus::Complete || noReuse.moves.size() != 1
+            || isolated.refuted_attacks_skipped() != 0 || tested->sfen() != two) return 1;
+        // 持っていない駒や持駒にならない駒は予約できない。
+        if (run(ROOK, 1000).status != ProofLineStatus::HistoryUnsupported
+            || run(KING, 1000).status != ProofLineStatus::HistoryUnsupported
+            || tested->sfen() != two) return 1;
+        // 問題集の5手詰め。金2枚を途中で使うため、1枚残す条件では5手以内に詰まない。
+        if (tested->set("ln1g4l/1r2P4/p2p2kPP/2p6/1p2NP2p/2P4b1/PP1P+p2s1/KS2+r4/LNg5L w SPb2gsn3p 114")) return 1;
+        const auto five = tested->sfen();
+        const auto ordinary = run(NO_PIECE_TYPE, 100000, 5);
+        const auto reserved = run(GOLD, 100000, 5);
+        if (ordinary.status != ProofLineStatus::Complete || ordinary.moves.size() != 5
+            || reserved.status != ProofLineStatus::MissingProof || tested->sfen() != five) return 1;
+    }
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
     {
         using namespace Mate::GpsDfpn;
         auto rootStorage = std::make_unique<Position>();

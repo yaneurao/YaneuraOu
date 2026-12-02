@@ -45,7 +45,11 @@ class HistoryBoundedProof {
                   bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr,
                   Move root_hint = Move::none(), std::vector<Move>* best_proven = nullptr,
                   bool stop_at_first_mate = false, const std::vector<Move>* line_hint = nullptr,
-                  const HistoryProofReuse* tree_hint = nullptr) {
+                  const HistoryProofReuse* tree_hint = nullptr
+#if defined(GPS_DFPN_RESERVE_STUDY)
+                  , PieceType reserved_piece = NO_PIECE_TYPE
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
+                  ) {
         nodes_ = 0;
         root_plies_ = max_plies;
         root_hint_ = root_hint;
@@ -53,6 +57,11 @@ class HistoryBoundedProof {
         line_hint_ = line_hint;
         line_hint_uses_ = 0;
         tree_hint_ = tree_hint;
+#if defined(GPS_DFPN_RESERVE_STUDY)
+        reserved_piece_ = reserved_piece;
+        // 通常探索の証明木が予約中の駒を消費する可能性があるため、結果の省略に使わない。
+        if (reserved_piece_ != NO_PIECE_TYPE) tree_hint_ = nullptr;
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
         tree_hint_uses_ = 0;
         proven_defenses_skipped_ = 0;
         refuted_attacks_skipped_ = 0;
@@ -67,6 +76,11 @@ class HistoryBoundedProof {
         exact_history_ = replayed_history != nullptr;
         adjudicate_ = adjudicate_repetition;
         attack_ = pos.side_to_move();
+#if defined(GPS_DFPN_RESERVE_STUDY)
+        if (reserved_piece_ != NO_PIECE_TYPE
+            && (reserved_piece_ < PAWN || reserved_piece_ > GOLD || !hand_count(pos.hand_of(attack_), reserved_piece_)))
+            return {ProofLineStatus::HistoryUnsupported, {}};
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
         if (adjudicate_ && !exact_history_) return {ProofLineStatus::HistoryUnsupported, {}};
@@ -143,6 +157,12 @@ class HistoryBoundedProof {
         {
             const Move move = *it;
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
+#if defined(GPS_DFPN_RESERVE_STUDY)
+            // 予約した合駒を1枚残せる場合だけ、同種の駒を打つ。
+            if (attacking && reserved_piece_ != NO_PIECE_TYPE && move.is_drop()
+                && move.move_dropped_piece() == reserved_piece_
+                && hand_count(pos.hand_of(attack_), reserved_piece_) <= 1) continue;
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
             const void* child_node = tree_node && tree_hint_ && tree_hint_->child
                                    ? tree_hint_->child(tree_node, move) : nullptr;
             // この攻方候補が同じ履歴で必要手数以内に詰まないと確認済みなら、再探索しない。
@@ -228,6 +248,9 @@ class HistoryBoundedProof {
         return unresolvedCycle ? ProofLine{ProofLineStatus::Cycle, {}} : best;
     }
 
+#if defined(GPS_DFPN_RESERVE_STUDY)
+    PieceType reserved_piece_ = NO_PIECE_TYPE;
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
     RepetitionHistory history_;
     ExactRepetitionHistory exactHistory_;
     bool exact_history_ = false;
