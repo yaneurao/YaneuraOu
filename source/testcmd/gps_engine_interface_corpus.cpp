@@ -685,6 +685,15 @@ int main(int argc, char* argv[]) {
                           << " study-same-depth=" << study.same_depth << " study-collisions=" << study.collisions
                           << " study-omitted=" << study.omitted;
 #endif // defined(GPS_DFPN_REUSE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+                const auto certStudy = prototype.certificate_study_stats();
+                std::cerr << " cert-probes=" << certStudy.probes << " cert-hits=" << certStudy.hits
+                          << " cert-different-history=" << certStudy.different_history
+                          << " cert-confirmed=" << certStudy.confirmed << " cert-contradicted=" << certStudy.contradicted
+                          << " cert-rejected=" << certStudy.rejected << " cert-limited=" << certStudy.limited
+                          << " cert-stored=" << certStudy.stored << " cert-store-failed=" << certStudy.store_failed
+                          << " cert-probe-nodes=" << certStudy.probe_nodes << " cert-store-nodes=" << certStudy.store_nodes;
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'
                           << (pos->key() == key && pos->sfen() == before && proofPos->key() == key

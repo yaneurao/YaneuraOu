@@ -52,6 +52,10 @@ class HistorySearchContext {
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    // 調査用。着手・巻き戻しを挟んで参照を保持しない。
+    const std::vector<ExactHistoryPosition>& study_history() const { return path_.positions(); }
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 
     bool store(const Position& pos, int remaining, Move incoming, Piece captured, const Record& record) {
         if (!current(pos)) return false;

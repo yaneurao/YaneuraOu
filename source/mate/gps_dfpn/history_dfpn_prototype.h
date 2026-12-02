@@ -11,9 +11,13 @@
 #include <utility>
 #include <vector>
 
-#if defined(GPS_DFPN_REUSE_STUDY)
+#if defined(GPS_DFPN_REUSE_STUDY) || defined(GPS_DFPN_CERTIFICATE_STUDY)
 #include <unordered_map>
-#endif // defined(GPS_DFPN_REUSE_STUDY)
+#endif // defined(GPS_DFPN_REUSE_STUDY) || defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+#include <unordered_set>
+#include "history_certificate_table.h"
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 
 #include "bounded_arena.h"
 #include "check_moves.h"
@@ -49,6 +53,15 @@ struct HistoryDfpnResult {
 // certificateは任意の試験用出力。証明木の保存数は探索ノード上限やUSI_Hashとは別。
 class HistoryDfpnPrototype {
    public:
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    // 調査後に参照する。詰みの検索結果には反映しない。
+    struct CertificateStudyStats {
+        std::size_t probes = 0, hits = 0, different_history = 0, confirmed = 0, contradicted = 0;
+        std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
+        std::uint64_t probe_nodes = 0, store_nodes = 0;
+    };
+    CertificateStudyStats certificate_study_stats() const { return certificate_study_; }
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
     // 調査専用・探索後に参照する。履歴は照合しないため、証明の共有には使えない。
     struct ReuseStudyStats {
@@ -67,6 +80,12 @@ class HistoryDfpnPrototype {
                           std::size_t tree_bytes = std::numeric_limits<std::size_t>::max(),
                           void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
                           HistoryMateCertificateExport* certificate = nullptr) {
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+        certificate_table_.clear();
+        certificate_stored_histories_.clear();
+        certificate_pending_.clear();
+        certificate_study_ = {};
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
         if (certificate) {
             certificate->nodes.clear();
             certificate->status = HistoryMateCertificateExportStatus::NotAvailable;
@@ -161,6 +180,12 @@ class HistoryDfpnPrototype {
     }
 
    private:
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    HistoryCertificateTable certificate_table_{1024, 100000, 100000};
+    std::unordered_map<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
+    std::unordered_set<const void*> certificate_pending_;
+    CertificateStudyStats certificate_study_;
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
     struct ReuseStudyEntry { ExactHistoryPosition position; int remaining; };
     std::unordered_map<u64, ReuseStudyEntry> study_seen_;
@@ -202,6 +227,49 @@ class HistoryDfpnPrototype {
         }
         return found ? Status::Complete : Status::Invalid;
     }
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    void study_probe_certificate(Position& pos, const HistorySearchContext& context, int remaining, const Node& node) {
+        const auto& history = context.study_history();
+        if (history.empty()) return;
+        ++certificate_study_.probes;
+        const auto result = certificate_table_.probe(pos, history, remaining, 4096, history.size() - 1, stop_);
+        certificate_study_.probe_nodes += result.verification_nodes;
+        if (result.status == HistoryCertificateTableStatus::Hit) {
+            ++certificate_study_.hits;
+            certificate_pending_.insert(&node);
+            const auto stored = certificate_stored_histories_.find(static_cast<u64>(pos.key()));
+            if (stored != certificate_stored_histories_.end() && !same_exact_history_context(stored->second, history))
+                ++certificate_study_.different_history;
+        }
+        else if (result.status == HistoryCertificateTableStatus::Rejected) ++certificate_study_.rejected;
+        else if (result.status == HistoryCertificateTableStatus::NodeLimit) ++certificate_study_.limited;
+    }
+    void study_resolved_certificate(const Node& node) {
+        if (!certificate_pending_.erase(&node)) return;
+        if (node.value.outcome == HistoryProofOutcome::Mate) ++certificate_study_.confirmed;
+        else ++certificate_study_.contradicted;
+    }
+    void study_store_certificate(Position& pos, const HistorySearchContext& context, int remaining, const Node& node) {
+        const auto& history = context.study_history();
+        const auto key = static_cast<u64>(pos.key());
+        if (history.empty() || certificate_stored_histories_.count(key)) return;
+        HistoryMateCertificateExport output;
+        output.max_nodes = 4096;
+        if (capture_certificate(node, true, output) != HistoryMateCertificateExportStatus::Complete || output.nodes.empty()) {
+            ++certificate_study_.store_failed;
+            return;
+        }
+        // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
+        output.nodes[0].move = Move::none();
+        const auto result = certificate_table_.store(pos, history, output.nodes, remaining, 4096, history.size() - 1, stop_);
+        certificate_study_.store_nodes += result.verification_nodes;
+        if (result.status == HistoryCertificateTableStatus::Stored) {
+            certificate_stored_histories_.emplace(key, history);
+            ++certificate_study_.stored;
+        } else
+            ++certificate_study_.store_failed;
+    }
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
     static Move preferred_proven_move(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);
         for (std::size_t i = 0; i < node.child_count; ++i) {
@@ -321,6 +389,9 @@ class HistoryDfpnPrototype {
         if (!attacking && !pos.checkers()) return VisitStatus::Unsupported;
         if (!node.initialized)
         {
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+            if (attacking) study_probe_certificate(pos, context, remaining, node);
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
             // 下位キーは候補の索引のみ。盤面・手駒・手番も照合する。
             const auto study_key = static_cast<u64>(pos.key());
@@ -390,7 +461,16 @@ class HistoryDfpnPrototype {
             const auto selected = select_history_child(attacking, values, threshold);
             node.value = selected.parent;
             if (selected.status == HistorySelectionStatus::Resolved || selected.status == HistorySelectionStatus::Threshold
-                || selected.status == HistorySelectionStatus::Blocked) return VisitStatus::Ready;
+                || selected.status == HistorySelectionStatus::Blocked) {
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+                if (attacking && selected.status == HistorySelectionStatus::Resolved) {
+                    study_resolved_certificate(node);
+                    if (node.value.outcome == HistoryProofOutcome::Mate)
+                        study_store_certificate(pos, context, remaining, node);
+                }
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
+                return VisitStatus::Ready;
+            }
             if (selected.status != HistorySelectionStatus::Selected) return VisitStatus::Unsupported;
             Node& child = node.children[selected.index];
             const auto previous = child.value;
