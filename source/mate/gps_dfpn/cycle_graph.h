@@ -1,0 +1,165 @@
+// Experimental conservative no-mate graph analysis for GPS df-pn.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_CYCLE_GRAPH_H_INCLUDED
+#define GPS_DFPN_CYCLE_GRAPH_H_INCLUDED
+
+#include <atomic>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "check_moves.h"
+#include "escape_moves.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+inline constexpr std::size_t UnknownGraphEdge = std::numeric_limits<std::size_t>::max();
+
+struct CycleGraphNode {
+    bool attacking = false;
+    bool expanded = false;
+    std::vector<std::size_t> children;
+};
+
+enum class CycleGraphStatus { NoMate, Unknown, Invalid, Stopped };
+struct CycleGraphResult {
+    CycleGraphStatus status = CycleGraphStatus::Unknown;
+    std::size_t states = 0, frontier = 0, edges = 0;
+};
+
+// 未展開の手・局面を攻方の勝ちとして、有限グラフ上の詰み到達可能性を求める。
+// 攻方は一手でも詰ませられれば勝ち、受方は全応手が詰む場合だけ攻方の勝ち。
+// 非詰みの無限循環は勝ちに含まれない。根は攻方の局面であること。
+inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nodes,
+                                           const std::atomic<bool>* stop = nullptr) {
+    if (nodes.empty() || !nodes[0].attacking)
+        return CycleGraphStatus::Invalid;
+    const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
+    std::vector<std::vector<std::size_t>> parents(nodes.size());
+    std::vector<std::size_t> remaining(nodes.size(), 0), pending;
+    std::vector<bool> winning(nodes.size(), false);
+    const auto mark = [&](std::size_t i) {
+        if (!winning[i]) { winning[i] = true; pending.push_back(i); }
+    };
+    for (std::size_t i = 0; i < nodes.size(); ++i)
+    {
+        if (stopped()) return CycleGraphStatus::Stopped;
+        const auto& node = nodes[i];
+        if (!node.expanded)
+        {
+            if (!node.children.empty()) return CycleGraphStatus::Invalid;
+            mark(i);
+            continue;
+        }
+        remaining[i] = node.children.size();
+        for (auto child : node.children)
+        {
+            if (child == UnknownGraphEdge)
+            {
+                if (node.attacking) mark(i); else --remaining[i];
+            }
+            else
+            {
+                if (child >= nodes.size() || nodes[child].attacking == node.attacking)
+                    return CycleGraphStatus::Invalid;
+                parents[child].push_back(i);
+            }
+        }
+        if (!node.attacking && remaining[i] == 0) mark(i);
+    }
+    for (std::size_t next = 0; next < pending.size(); ++next)
+    {
+        if (stopped()) return CycleGraphStatus::Stopped;
+        for (auto parent : parents[pending[next]])
+        {
+            if (winning[parent]) continue;
+            if (nodes[parent].attacking) mark(parent);
+            else if (--remaining[parent] == 0) mark(parent);
+        }
+    }
+    return winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate;
+}
+
+// 未展開の指し手は攻方有利に扱う。受方の連続王手の判定は未対応のため、
+// 受方が王手を返す手も未展開とする。外部の局面履歴は使用しない。
+// 試験用。rootは合法な初期局面であることを呼び出し側が保証する。
+// max_statesは局面数の上限であり、総メモリのバイト数ではない。
+inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
+                                             const std::atomic<bool>* stop = nullptr) {
+    const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
+    if (stopped()) return {CycleGraphStatus::Stopped};
+    const Color attack = root.side_to_move();
+    const Square defender_king = root.square<KING>(~attack);
+    if (!max_states || root.square<KING>(attack) == SQ_NB || defender_king == SQ_NB
+        || root.effected_to(attack, defender_king))
+        return {CycleGraphStatus::Invalid};
+    auto pos = std::make_unique<Position>();
+    const auto identity = [](const std::string& sfen) {
+        const auto last = sfen.rfind(' ');
+        return last == std::string::npos ? sfen : sfen.substr(0, last);
+    };
+    std::vector<std::string> positions{root.sfen()};
+    std::vector<CycleGraphNode> nodes(1);
+    nodes[0].attacking = true;
+    std::unordered_map<std::string, std::size_t> indices;
+    indices.emplace(identity(positions[0]), 0);
+    CycleGraphResult result;
+    for (std::size_t i = 0; i < positions.size(); ++i)
+    {
+        if (stopped()) return {CycleGraphStatus::Stopped, positions.size(), result.frontier, result.edges};
+        if (pos->set(positions[i]).has_value()) return {CycleGraphStatus::Invalid};
+        const bool attacking = pos->side_to_move() == attack;
+        const auto checks = attacking ? generate_check_moves(*pos) : CheckMoves{};
+        const auto escapes = attacking ? EscapeMoves{false, {}} : generate_escape_moves(*pos);
+        if (!attacking && !escapes.in_check) return {CycleGraphStatus::Invalid};
+        const auto& moves = attacking ? checks.moves : escapes.moves;
+        std::vector<std::size_t> children;
+        bool frontier = false;
+        for (Move move : moves)
+        {
+            if (stopped()) return {CycleGraphStatus::Stopped, positions.size(), result.frontier, result.edges};
+            pos->do_move(move);
+            if (!attacking && pos->checkers())
+            {
+                children.push_back(UnknownGraphEdge);
+                frontier = true;
+                pos->undo_move(move);
+                continue;
+            }
+            auto next_sfen = pos->sfen();
+            auto next_key = identity(next_sfen);
+            const auto it = indices.find(next_key);
+            std::size_t child;
+            if (it != indices.end())
+                child = it->second;
+            else if (positions.size() >= max_states)
+            {
+                child = UnknownGraphEdge;
+                frontier = true;
+            }
+            else
+            {
+                child = positions.size();
+                indices.emplace(std::move(next_key), child);
+                positions.push_back(std::move(next_sfen));
+                nodes.push_back({!attacking, false, {}});
+            }
+            children.push_back(child);
+            pos->undo_move(move);
+        }
+        result.frontier += frontier;
+        result.edges += children.size();
+        nodes[i].expanded = true;
+        nodes[i].children = std::move(children);
+    }
+    result.states = positions.size();
+    result.status = solve_cycle_graph(nodes, stop);
+    return result;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_CYCLE_GRAPH_H_INCLUDED

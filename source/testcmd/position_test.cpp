@@ -31,6 +31,7 @@
 #include "../mate/gps_dfpn/record_move_order.h"
 #include "../mate/gps_dfpn/predecessor.h"
 #include "../mate/gps_dfpn/dag_source.h"
+#include "../mate/gps_dfpn/cycle_graph.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -107,6 +108,39 @@ namespace {
 
 void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     auto section1 = tester.section("Position");
+
+#if defined(YANEURAOU_MATE_ENGINE)
+    {
+        using namespace Mate::GpsDfpn;
+        const auto U = UnknownGraphEdge;
+        const std::vector<CycleGraphNode> cycle{{true, true, {1}}, {false, true, {0}}};
+        const std::vector<CycleGraphNode> optimistic{{true, true, {1}}, {false, true, {U}}};
+        const std::vector<CycleGraphNode> refuted{{true, true, {1}}, {false, true, {U, 2}}, {true, true, {}}};
+        const std::vector<CycleGraphNode> invalid{{true, true, {1}}, {true, true, {}}};
+        std::atomic<bool> stopped{true};
+        tester.test("GPS cycle graph handles loops, unknown moves and stop",
+                    solve_cycle_graph(cycle) == CycleGraphStatus::NoMate
+                    && solve_cycle_graph(optimistic) == CycleGraphStatus::Unknown
+                    && solve_cycle_graph(refuted) == CycleGraphStatus::NoMate
+                    && solve_cycle_graph(invalid) == CycleGraphStatus::Invalid
+                    && solve_cycle_graph(cycle, &stopped) == CycleGraphStatus::Stopped);
+        auto graphPos = std::make_unique<Position>();
+        const bool graphSet = !graphPos->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+        const auto original = graphPos->sfen();
+        const auto graph = analyze_cycle_graph(*graphPos, 10);
+        const auto graphStopped = analyze_cycle_graph(*graphPos, 10, &stopped);
+        tester.test("GPS cycle graph analyzes and restores a no-check position",
+                    graphSet && graph.status == CycleGraphStatus::NoMate && graph.states == 1
+                    && graph.frontier == 0 && graphStopped.status == CycleGraphStatus::Stopped
+                    && graphPos->sfen() == original);
+        const bool mateSet = !graphPos->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
+        const auto mateSfen = graphPos->sfen();
+        const auto limitedGraph = analyze_cycle_graph(*graphPos, 1);
+        tester.test("GPS cycle graph keeps an unexpanded mate unknown",
+                    mateSet && limitedGraph.status == CycleGraphStatus::Unknown && limitedGraph.states == 1
+                    && limitedGraph.frontier > 0 && graphPos->sfen() == mateSfen);
+    }
+#endif // defined(YANEURAOU_MATE_ENGINE)
 
     {
         auto section = tester.section("StateInfo ring");
