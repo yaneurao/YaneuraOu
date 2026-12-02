@@ -70,7 +70,18 @@ def main(engine_path, solver="GPSExperimental"):
             raise RuntimeError("node limit must return unknown")
         if "info string GPS node limit reached" not in node_limited:
             raise RuntimeError(f"node limit reason missing: {node_limited!r}")
+        # goの指定は対応するオプションより優先される。
+        send("position sfen " + mate)
+        send("go mate 5000 nodes 100")
+        overridden = read_until("checkmate ")
+        if overridden[-1] in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"go nodes did not override NodesLimit: {overridden!r}")
         send("setoption name NodesLimit value 0")
+        send("position sfen " + mate)
+        send("go mate 5000 nodes 1")
+        command_limited = read_until("checkmate ")
+        if command_limited[-1] != "checkmate none" or "info string GPS node limit reached" not in command_limited:
+            raise RuntimeError(f"go nodes limit was not applied: {command_limited!r}")
         send("setoption name DepthLimit value 1")
         send("position sfen " + longer)
         send("go mate 5000")
@@ -79,7 +90,18 @@ def main(engine_path, solver="GPSExperimental"):
             raise RuntimeError("depth limit must return unknown")
         if "info string GPS depth limit reached" not in limited:
             raise RuntimeError(f"depth limit reason missing: {limited!r}")
+        send("position sfen " + longer)
+        send("go mate 5000 depth 50")
+        depth_overridden = read_until("checkmate ")
+        if depth_overridden[-1] in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"go depth did not override DepthLimit: {depth_overridden!r}")
         send("setoption name DepthLimit value 0")
+        send("position sfen " + longer)
+        send("go mate 5000 depth 1")
+        depth_command_limited = read_until("checkmate ")
+        if (depth_command_limited[-1] != "checkmate none"
+                or "info string GPS depth limit reached" not in depth_command_limited):
+            raise RuntimeError(f"go depth limit was not applied: {depth_command_limited!r}")
         send("position sfen " + mate)
         send("go mate 5000")
         resumed = read_until("checkmate ")
@@ -223,6 +245,16 @@ def main(engine_path, solver="GPSExperimental"):
         read_until("readyok")
         if search(nomate) != "checkmate nomate":
             raise RuntimeError("switching back to the existing solver failed")
+        send("setoption name NodesLimit value 1")
+        send("position sfen " + longer)
+        send("go mate 5000 nodes 1000")
+        old_solver_overridden = read_until("checkmate ")
+        if old_solver_overridden[-1] in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"existing solver ignored go nodes: {old_solver_overridden!r}")
+        send("position sfen " + longer)
+        send("go mate 5000 nodes 1")
+        if read_until("checkmate ")[-1] != "checkmate none":
+            raise RuntimeError("existing solver did not honor go nodes limit")
         send("quit")
         if process.wait(timeout=5) != 0:
             raise RuntimeError(f"engine exited with {process.returncode}")

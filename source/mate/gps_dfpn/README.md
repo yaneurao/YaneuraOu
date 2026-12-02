@@ -517,6 +517,8 @@ USIスモークテストでは各GPS試験Solverの深さ・ノード上限と�
 
 USIでは `setoption name SolverType value GPSExperimental` を指定し、`isready` で反映します。`USI_Hash` は3種類の探索表用領域に分配し、探索作業領域や固定表は含みません。現状は単一スレッド探索で、`Threads` を増やしても並列探索にはなりません。
 
+詰将棋エンジンの `go` コマンドで `nodes` または `depth` を指定した場合は、その値を `NodesLimit`・`DepthLimit` オプションより優先します。GPSの試験Solverと既存の32bit Solverでノード数の指定・上書きを確認しています。
+
 段階的な応手展開を試す場合は、`setoption name SolverType value GPSStagedExperimental` と指定し、`isready` で反映します。こちらは駒番号を使った王手・応手の順序と部分展開を有効にします。`GPSExperimental` と既定のSolverの設定は変わりません。どちらも移植途中の単一スレッド探索です。
 
 段階的な応手展開と試験用の合流元追跡を組み合わせる場合は、`setoption name SolverType value GPSDagExperimental` を指定し、`isready` で反映します。これは比較用バイナリの `partialdag` と同じ設定です。既存942局面・各5000ノード・深さ50では、USI経由と直接呼び出しの結果・ノード数が全局面で一致しました。既定のSolverや他の試験設定は変更していません。

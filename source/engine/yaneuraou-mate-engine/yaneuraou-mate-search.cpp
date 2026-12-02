@@ -66,10 +66,10 @@ class YaneuraOuMateWorker: public Generic::Worker {
         atomic<Move> move = Move::resign();
 
         // 探索ノード数制限
-        u64 nodes_limit = options["NodesLimit"];
+        u64 nodes_limit = limits.nodes;
 
 		// 探索深さ制限
-        int depth_limit = int(options["DepthLimit"]);
+        int depth_limit = int(limits.depth);
         if (depth_limit == 0)
 			// 探索深さの制限なし。
             solver.set_max_game_ply(0);
