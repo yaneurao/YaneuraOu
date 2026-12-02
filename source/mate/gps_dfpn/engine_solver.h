@@ -96,6 +96,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             config.short_search.proof_tree_nine_ply_root = true;
             config.short_search.proof_tree_eleven_ply_root = true;
             config.short_search.proof_tree_require_shortest = true;
+            config.short_search.proof_tree_prefer_root_proof = true;
         }
         if (mode_ == ExperimentalEngineMode::DagOracleCycle)
             // 両玉がある合法な根を前提とする。構造チェックは必要条件の一部に限る。

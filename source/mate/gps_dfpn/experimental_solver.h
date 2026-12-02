@@ -92,6 +92,7 @@ struct ShortSearchConfig {
     bool proof_tree_nine_ply_root = false; // 試験用。根の9手以内を全幅で確認する。
     bool proof_tree_eleven_ply_root = false; // 試験用。根の11手以内を全幅で確認する。
     bool proof_tree_require_shortest = false; // 試験用。最短と確認できない手順は返さない。
+    bool proof_tree_prefer_root_proof = false; // 試験用。根の証明手を先に調べる。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -322,7 +323,8 @@ class ExperimentalSolver {
                                              short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
                                              short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
                                              short_search_.proof_tree_eleven_ply_root,
-                                             short_search_.proof_tree_require_shortest});
+                                             short_search_.proof_tree_require_shortest,
+                                             short_search_.proof_tree_prefer_root_proof});
                 output.proof_tree_nodes = traversal.nodes_searched();
                 output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
                 output.proof_tree_oracle_attempts = traversal.oracle_attempts();

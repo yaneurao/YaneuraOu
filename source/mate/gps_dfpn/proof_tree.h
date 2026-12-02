@@ -25,6 +25,7 @@ struct ProofTreeConfig {
     bool prefer_nine_ply_root = false; // 試験用。根で9手以内を全幅確認する。
     bool prefer_eleven_ply_root = false; // 試験用。根で11手以内を全幅確認する。
     bool require_shortest_root = false; // 試験用。最短手順を確認できなければ未確定とする。
+    bool prefer_root_proof_move = false; // 試験用。根の証明手を先に確認する。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -119,6 +120,12 @@ class ProofTreeTraversal {
                 return {one_status, {}};
             if (one_move.is_ok())
                 return {ProofLineStatus::Complete, {one_move}};
+            if (ply == 0 && config_.prefer_root_proof_move)
+            {
+                // 証明手も候補の順序に使うだけで、より短い詰みと全応手を省略しない。
+                const auto it = std::find(checks.begin(), checks.end(), record.best_move);
+                if (it != checks.end()) std::rotate(checks.begin(), it, it + 1);
+            }
             checked_one = true;
             if (max_plies_ - ply >= 3)
             {

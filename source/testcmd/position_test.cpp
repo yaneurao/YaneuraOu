@@ -3308,6 +3308,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto unverified = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, strictFive);
             const ProofTreeConfig strictNine{true, true, false, true, true, true, false, true};
             const auto verified = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, strictNine);
+            const auto preferred = USIEngine::to_move(*ninePos, "B*7i");
+            root.best_move = preferred;
+            const ProofTreeConfig ordered{true, true, false, true, true, true, false, true, true};
+            const auto orderedLine = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, ordered);
+            root.best_move = Move::null();
+            const auto invalidCandidate = traversal.run(*ninePos, records, root, 9, 1000000, nullptr, ordered);
             auto noTreeConfig = dagOracleConfig;
             noTreeConfig.proof_tree_node_limit = 0;
             noTreeConfig.short_search.proof_tree_require_shortest = true;
@@ -3320,6 +3326,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 9
                         && unverified.status == ProofLineStatus::MissingProof && unverified.moves.empty()
                         && verified.status == ProofLineStatus::Complete && verified.moves == line.moves
+                        && orderedLine.status == ProofLineStatus::Complete && orderedLine.moves.size() == 9
+                        && orderedLine.moves.front() == preferred
+                        && invalidCandidate.status == ProofLineStatus::Complete && invalidCandidate.moves == line.moves
                         && noTree.search.record.proof_disproof.is_checkmate_success()
                         && noTree.result.status == EngineResultStatus::Unknown
                         && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped

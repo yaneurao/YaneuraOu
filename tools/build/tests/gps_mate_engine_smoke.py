@@ -74,7 +74,7 @@ def main(engine_path, solver="GPSExperimental"):
             if len(eleven_line.split()) != 12 or eleven_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):
                 raise RuntimeError(f"expected an eleven-ply optimal line, got {eleven_line!r}")
             # 詰みの証明後に復元上限へ到達しても、未確認の手順を返さない。
-            hard = "l2g2b2/7k1/p4p3/4psRp1/1pP6/5n3/PPbSPPN1+p/3P1GP2/L2G1K2L b RS2NLPgs4p 117"
+            hard = "l2gk3l/5sg2/3p1pn2/p3n2pp/1+r7/PB2SP1gP/2KP2N2/5S3/L3P2+rL w Pbgsn7p 102"
             send("position sfen " + hard)
             send("go mate 30000 nodes 100000")
             hard_result = read_until("checkmate ")
