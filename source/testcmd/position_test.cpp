@@ -129,6 +129,55 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && solve_cycle_graph(refuted) == CycleGraphStatus::NoMate
                     && solve_cycle_graph(invalid) == CycleGraphStatus::Invalid
                     && solve_cycle_graph(cycle, &stopped) == CycleGraphStatus::Stopped);
+        // 2攻方局面・2受方局面の全ての遷移集合と、各局面が未展開の組合せ。
+        // 逆辺を使わない単純な不動点計算と比較し、途中不詰の単調性も確かめる。
+        bool graphExhaustive = true;
+        for (unsigned edges = 0; edges < (1u << 12) && graphExhaustive; ++edges)
+        {
+            std::vector<CycleGraphNode> complete(4);
+            for (unsigned i = 0; i < 4; ++i)
+            {
+                complete[i].attacking = i < 2;
+                complete[i].expanded = true;
+                const unsigned bits = (edges >> (3 * i)) & 7;
+                if (bits & 1) complete[i].children.push_back(i < 2 ? 2 : 0);
+                if (bits & 2) complete[i].children.push_back(i < 2 ? 3 : 1);
+                if (bits & 4) complete[i].children.push_back(U);
+            }
+            const auto completeStatus = solve_cycle_graph(complete);
+            for (unsigned expanded = 0; expanded < 16 && graphExhaustive; ++expanded)
+            {
+                auto partial = complete;
+                for (unsigned i = 0; i < 4; ++i)
+                    if (!(expanded & (1u << i)))
+                    {
+                        partial[i].expanded = false;
+                        partial[i].children.clear();
+                    }
+                bool winning[4] = {};
+                bool changed;
+                do
+                {
+                    changed = false;
+                    for (unsigned i = 0; i < 4; ++i)
+                    {
+                        bool canWin = !partial[i].expanded || !partial[i].attacking;
+                        if (partial[i].expanded)
+                            for (auto child : partial[i].children)
+                            {
+                                const bool childWins = child == U || winning[child];
+                                if (partial[i].attacking) canWin |= childWins;
+                                else canWin &= childWins;
+                            }
+                        if (canWin && !winning[i]) { winning[i] = true; changed = true; }
+                    }
+                } while (changed);
+                const auto status = solve_cycle_graph(partial);
+                graphExhaustive = status == (winning[0] ? CycleGraphStatus::Unknown : CycleGraphStatus::NoMate)
+                               && (status != CycleGraphStatus::NoMate || completeStatus == CycleGraphStatus::NoMate);
+            }
+        }
+        tester.test("GPS cycle graph agrees with exhaustive partial-graph fixed points", graphExhaustive);
         auto graphPos = std::make_unique<Position>();
         const bool graphSet = !graphPos->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
         const auto original = graphPos->sfen();
