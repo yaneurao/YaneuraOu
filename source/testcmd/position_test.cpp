@@ -33,6 +33,7 @@
 #include "../mate/gps_dfpn/dag_source.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
 #include "../mate/gps_dfpn/bounded_cycle_solver.h"
+#include "../mate/gps_dfpn/bounded_cycle_positions.h"
 #include "../mate/gps_dfpn/escape_moves.h"
 #include "../mate/gps_dfpn/terminal.h"
 #include "../mate/gps_dfpn/short_mate.h"
@@ -208,6 +209,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS bounded cycle solver agrees on larger graph and rejects small arena",
                     !largeBounded.memory_limit && largeBounded.status == solve_cycle_graph(largeGraph)
                     && insufficientGraph.memory_limit && insufficientGraph.status == CycleGraphStatus::Unknown);
+        std::atomic<std::size_t> positionArenaUsage{0};
+        bool boundedPositionsOk = true;
+        {
+            BoundedArena positionArena(16384, &positionArenaUsage);
+            {
+                BoundedCyclePositions positions(positionArena, 100);
+                for (std::size_t i = 0; i < 100; ++i)
+                {
+                    const auto sfen = std::to_string(i) + "/board b P 1";
+                    const auto added = positions.get_or_insert(sfen);
+                    const auto existing = positions.get_or_insert(std::to_string(i) + "/board b P 93");
+                    boundedPositionsOk &= added.status == CyclePositionStatus::Inserted && added.index == i
+                                       && existing.status == CyclePositionStatus::Existing && existing.index == i
+                                       && positions.position(i) == sfen;
+                }
+                boundedPositionsOk &= positions.size() == 100 && positions.position(100).empty()
+                                   && positions.get_or_insert("different b - 1").status == CyclePositionStatus::Limit
+                                   && positions.get_or_insert("0/board b P 2").status == CyclePositionStatus::Existing
+                                   && positions.get_or_insert("missing-move-number").status == CyclePositionStatus::Invalid;
+            }
+            boundedPositionsOk &= positionArenaUsage.load(std::memory_order_relaxed) == 0;
+            BoundedCyclePositions tinyPositions(positionArena, 10000);
+            for (std::size_t i = 0; i < 10000; ++i)
+            {
+                const auto value = std::to_string(i) + "/board b P 1";
+                const auto added = tinyPositions.get_or_insert(value);
+                if (added.status == CyclePositionStatus::Limit)
+                {
+                    boundedPositionsOk &= tinyPositions.size() == i
+                                       && tinyPositions.get_or_insert("0/board b P 7").status == CyclePositionStatus::Existing;
+                    break;
+                }
+                boundedPositionsOk &= added.status == CyclePositionStatus::Inserted && added.index == i;
+            }
+        }
+        tester.test("GPS bounded position index preserves identities and handles capacity", boundedPositionsOk
+                    && positionArenaUsage.load(std::memory_order_relaxed) == 0);
         auto graphPos = std::make_unique<Position>();
         const bool graphSet = !graphPos->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
         const auto original = graphPos->sfen();
@@ -226,6 +264,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphPos->sfen() == original);
         const bool mateSet = !graphPos->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
         const auto mateSfen = graphPos->sfen();
+        {
+            BoundedArena realPositionArena(4096);
+            BoundedCyclePositions realPositions(realPositionArena, 2);
+            const auto first = realPositions.get_or_insert(original);
+            const auto second = realPositions.get_or_insert(mateSfen);
+            const auto same = realPositions.get_or_insert(original.substr(0, original.rfind(' ')) + " 121");
+            tester.test("GPS bounded position index handles real SFEN and changed move number",
+                        first.status == CyclePositionStatus::Inserted && first.index == 0
+                        && second.status == CyclePositionStatus::Inserted && second.index == 1
+                        && same.status == CyclePositionStatus::Existing && same.index == 0
+                        && realPositions.position(0) == original && realPositions.position(1) == mateSfen);
+        }
         const auto limitedGraph = analyze_cycle_graph(*graphPos, 1);
         const auto edgeLimitedGraph = analyze_cycle_graph(*graphPos, 100, nullptr, 1);
         tester.test("GPS cycle graph keeps an unexpanded mate unknown",
