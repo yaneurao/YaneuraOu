@@ -136,9 +136,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const bool mateSet = !graphPos->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
         const auto mateSfen = graphPos->sfen();
         const auto limitedGraph = analyze_cycle_graph(*graphPos, 1);
+        const auto edgeLimitedGraph = analyze_cycle_graph(*graphPos, 100, nullptr, 1);
         tester.test("GPS cycle graph keeps an unexpanded mate unknown",
                     mateSet && limitedGraph.status == CycleGraphStatus::Unknown && limitedGraph.states == 1
-                    && limitedGraph.frontier > 0 && graphPos->sfen() == mateSfen);
+                    && limitedGraph.frontier > 0 && edgeLimitedGraph.status == CycleGraphStatus::Unknown
+                    && edgeLimitedGraph.edge_limit_reached && edgeLimitedGraph.edges <= edgeLimitedGraph.states + 1
+                    && graphPos->sfen() == mateSfen);
     }
 #endif // defined(YANEURAOU_MATE_ENGINE)
 

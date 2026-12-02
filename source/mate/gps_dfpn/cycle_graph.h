@@ -29,6 +29,7 @@ enum class CycleGraphStatus { NoMate, Unknown, Invalid, Stopped };
 struct CycleGraphResult {
     CycleGraphStatus status = CycleGraphStatus::Unknown;
     std::size_t states = 0, frontier = 0, edges = 0;
+    bool edge_limit_reached = false;
 };
 
 // 未展開の手・局面を攻方の勝ちとして、有限グラフ上の詰み到達可能性を求める。
@@ -87,9 +88,12 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
 // 未展開の指し手は攻方有利に扱う。受方の連続王手の判定は未対応のため、
 // 受方が王手を返す手も未展開とする。外部の局面履歴は使用しない。
 // 試験用。rootは合法な初期局面であることを呼び出し側が保証する。
-// max_statesは局面数の上限であり、総メモリのバイト数ではない。
+// max_statesは局面数、max_edgesは保存する既知の遷移と未展開の印を合わせた
+// 目安の上限。到達後も各局面につき一つの未展開の印を追加する場合がある。
+// どちらも総メモリのバイト数上限ではない。max_edgesが0なら遷移数を制限しない。
 inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
-                                             const std::atomic<bool>* stop = nullptr) {
+                                             const std::atomic<bool>* stop = nullptr,
+                                             std::size_t max_edges = 0) {
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
     const Color attack = root.side_to_move();
@@ -122,6 +126,13 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         for (Move move : moves)
         {
             if (stopped()) return {CycleGraphStatus::Stopped, positions.size(), result.frontier, result.edges};
+            if (max_edges && (result.edges >= max_edges || children.size() >= max_edges - result.edges))
+            {
+                children.push_back(UnknownGraphEdge);
+                frontier = true;
+                result.edge_limit_reached = true;
+                break;
+            }
             pos->do_move(move);
             if (!attacking && pos->checkers())
             {
