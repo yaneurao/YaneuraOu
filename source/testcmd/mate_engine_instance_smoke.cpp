@@ -6,6 +6,7 @@
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
+#include "../mate/gps_dfpn/history_child_selection.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -363,6 +364,7 @@ int main(int argc, char** argv) {
             {
                 const auto boundedCycle = history_fourfold_numbers(scoped.last_fourfold_check(), BLACK);
                 const auto unknownAlternative = HistoryProofNumbers{};
+                const auto cycleSelection = select_history_child(true, {boundedCycle, unknownAlternative}, ProofDisproof(20, 30));
                 validCycle &= status == HistoryStatus::Fourfold
                            && path.last_fourfold_check() == FourfoldCheck::BlackOnly
                            && fourfold_definitely_not_mate(path.last_fourfold_check(), BLACK)
@@ -372,6 +374,7 @@ int main(int argc, char** argv) {
                                 == HistoryProofOutcome::Unknown
                            && aggregate_history_proof_numbers(false, {boundedCycle, unknownAlternative}).outcome
                                 == HistoryProofOutcome::Refuted
+                           && cycleSelection.status == HistorySelectionStatus::Selected && cycleSelection.index == 1
                            && !scoped.store(*root, 1, move, NO_PIECE, rootRecord)
                            && !scoped.probe(*root, 1, move, NO_PIECE, lookedUp)
                            && !scoped.leave(*root);
