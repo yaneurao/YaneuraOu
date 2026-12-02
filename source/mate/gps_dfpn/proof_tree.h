@@ -45,6 +45,12 @@ class ProofTreeTraversal {
         three_ply_cache_.clear();
         if (!root.proof_disproof.is_checkmate_success())
             return {};
+        if (stop && stop->load(std::memory_order_relaxed))
+            return {ProofLineStatus::Stopped, {}};
+        // 短手数の全幅確認とそのキャッシュは根以前の履歴を考慮しない。
+        // 最短手順を保証する設定では、履歴付きの根を未対応とする。
+        if (config.require_shortest_root && pos.rep_window() != 0)
+            return {ProofLineStatus::HistoryUnsupported, {}};
         records_ = &records;
         stop_ = stop;
         config_ = config;

@@ -67,6 +67,7 @@ const char* proof_line_status_name(ProofLineStatus status) {
     case ProofLineStatus::NodeLimit: return "node-limit";
     case ProofLineStatus::Cycle: return "cycle";
     case ProofLineStatus::Stopped: return "stopped";
+    case ProofLineStatus::HistoryUnsupported: return "history-unsupported";
     }
     return "unknown";
 }

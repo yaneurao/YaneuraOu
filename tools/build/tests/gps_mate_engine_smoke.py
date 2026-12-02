@@ -69,6 +69,12 @@ def main(engine_path, solver="GPSExperimental"):
             if len(five_line.split()) != 6 or five_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):
                 raise RuntimeError(f"expected the five-ply defense, got {five_line!r}")
         if solver == "GPSPreciseExperimental":
+            send("position startpos moves 7g7f")
+            send("go mate 5000")
+            history_result = read_until("checkmate ")
+            if (history_result[-1] != "checkmate none"
+                    or "info string GPS shortest mate search with prior history is unsupported" not in history_result):
+                raise RuntimeError(f"prior history was not rejected: {history_result!r}")
             eleven = "lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87"
             eleven_line = search(eleven)
             if len(eleven_line.split()) != 12 or eleven_line in ("checkmate none", "checkmate nomate", "checkmate timeout"):

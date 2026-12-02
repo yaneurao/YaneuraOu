@@ -82,6 +82,8 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
                 {EngineResultStatus::Stopped, {}}};
     if (config.depth_limit < 0)
         return {{ExperimentalStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+    if (config.short_search.proof_tree_require_shortest && pos.rep_window() != 0)
+        return {{ExperimentalStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
 
     int max_depth = MAX_PLY - 1;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)

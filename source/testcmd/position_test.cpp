@@ -3271,6 +3271,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
         {
+            auto historyPos = std::make_unique<Position>();
+            const bool positionSet = !historyPos->set_hirate().has_value();
+            const auto move = USIEngine::to_move(*historyPos, "7g7f");
+            historyPos->do_move(move);
+            const auto before = historyPos->sfen();
+            const auto key = historyPos->key();
+            Record root(historyPos->hand_of(BLACK), historyPos->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            RecordTable records(WHITE);
+            ProofTreeTraversal traversal;
+            const ProofTreeConfig strict{true, true, false, true, true, true, true, true};
+            const auto line = traversal.run(*historyPos, records, root, 11, 100000, nullptr, strict);
+            std::atomic<bool> stopHistory{true};
+            const auto stopped = traversal.run(*historyPos, records, root, 11, 100000, &stopHistory, strict);
+            auto searchConfig = dagOracleConfig;
+            searchConfig.short_search.proof_tree_require_shortest = true;
+            ExperimentalSolver historySolver;
+            const auto search = run_engine_search(*historyPos, historySolver, searchConfig);
+            tester.test("GPS precise proof rejects prior history without altering the position",
+                        positionSet && move.is_ok() && historyPos->rep_window() > 0
+                        && line.status == ProofLineStatus::HistoryUnsupported && line.moves.empty()
+                        && stopped.status == ProofLineStatus::Stopped
+                        && search.search.status == ExperimentalStatus::Unsupported
+                        && search.search.nodes == 0 && search.result.status == EngineResultStatus::Unknown
+                        && historyPos->key() == key && historyPos->sfen() == before);
+        }
+        {
             auto elevenPos = std::make_unique<Position>();
             const bool positionSet = !elevenPos->set("lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87").has_value();
             const auto before = elevenPos->sfen();

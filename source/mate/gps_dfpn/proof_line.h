@@ -21,7 +21,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit, NodeLimit, Cycle, Stopped };
+enum class ProofLineStatus { NotMate, Complete, MissingProof, InvalidMove, PlyLimit, NodeLimit, Cycle, Stopped, HistoryUnsupported };
 struct ProofLine {
     ProofLineStatus status = ProofLineStatus::NotMate;
     std::vector<Move> moves;

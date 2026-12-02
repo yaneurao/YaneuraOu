@@ -50,6 +50,13 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         if (stop.load(std::memory_order_relaxed))
             return Move::none();
+        // 根以前の履歴を伴う千日手判定は試験的な最短手順探索では未対応。
+        // 詰みだけでなく不詰も断定しない。
+        if (mode_ == ExperimentalEngineMode::Precise && root.rep_window() != 0)
+        {
+            incomplete_reason_ = "GPS shortest mate search with prior history is unsupported";
+            return Move::none();
+        }
         // 0は無制限に変換されるため、全領域に正のサイズが必要。
         const std::size_t unit = table_bytes_ / 8;
         if (!unit)
@@ -187,6 +194,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             case ProofLineStatus::NodeLimit: return "GPS proof reconstruction node limit reached";
             case ProofLineStatus::PlyLimit: return "GPS proof reconstruction depth limit reached";
             case ProofLineStatus::Cycle: return "GPS proof reconstruction encountered repetition";
+            case ProofLineStatus::HistoryUnsupported: return "GPS shortest mate search with prior history is unsupported";
             case ProofLineStatus::MissingProof:
                 return require_shortest ? "GPS shortest mate line not verified within 11 plies"
                                         : "GPS proof reconstruction needs more records";
