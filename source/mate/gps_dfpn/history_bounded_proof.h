@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "check_moves.h"
@@ -52,6 +53,8 @@ class HistoryBoundedProof {
         if (pos.remaining_state_capacity() == 0) return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         ProofLine best{ProofLineStatus::MissingProof, {}};
+        // 循環候補の勝敗は決めず、残る候補で結論が出せるか調べる。
+        bool unresolvedCycle = false;
         for (Move move : moves)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
@@ -60,18 +63,28 @@ class HistoryBoundedProof {
             if (historyStatus != HistoryStatus::Ready)
             {
                 pos.undo_move(move);
-                return {historyStatus == HistoryStatus::Fourfold ? ProofLineStatus::Cycle
-                                                                  : ProofLineStatus::HistoryUnsupported, {}};
+                if (historyStatus == HistoryStatus::Fourfold)
+                {
+                    unresolvedCycle = true;
+                    continue;
+                }
+                return {ProofLineStatus::HistoryUnsupported, {}};
             }
             auto child = search(pos, remaining - 1);
             const bool left = history_.leave();
             assert(left);
             (void) left;
             pos.undo_move(move);
+            if (child.status == ProofLineStatus::Cycle)
+            {
+                unresolvedCycle = true;
+                continue;
+            }
             if (child.status != ProofLineStatus::Complete && child.status != ProofLineStatus::MissingProof)
                 return child;
             if (child.status == ProofLineStatus::MissingProof)
             {
+                // 玉方に残り手数では詰まない応手があれば、他の未確定応手は不要。
                 if (!attacking) return child;
                 continue;
             }
@@ -79,8 +92,10 @@ class HistoryBoundedProof {
             if (best.status != ProofLineStatus::Complete
                 || (attacking ? child.moves.size() < best.moves.size() : child.moves.size() > best.moves.size()))
                 best = std::move(child);
+            // 1手より短い詰みはないため、他の未確定候補を待たずに最短と確定できる。
+            if (attacking && best.moves.size() == 1) return best;
         }
-        return best;
+        return unresolvedCycle ? ProofLine{ProofLineStatus::Cycle, {}} : best;
     }
 
     RepetitionHistory history_;

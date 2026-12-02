@@ -3274,6 +3274,44 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             auto historyPos = std::make_unique<Position>();
+            const bool set = !historyPos->set("l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180").has_value();
+            const char* history[] = {"3a4b", "3c4c", "4b3a", "4c3c", "3a4b", "3c4c",
+                                     "4b3a", "4c3c", "3a4b", "3c4c", "4b3a"};
+            bool legal = true;
+            for (const char* text : history)
+            {
+                const auto move = USIEngine::to_move(*historyPos, text);
+                if (!move.is_ok() || !historyPos->pseudo_legal(move, true) || !historyPos->legal(move))
+                {
+                    legal = false;
+                    break;
+                }
+                historyPos->do_move(move);
+            }
+            const auto before = historyPos->sfen();
+            const auto key = historyPos->key();
+            RepetitionHistory path;
+            const auto ready = path.start(*historyPos, 16, 5);
+            const auto checkingCycle = USIEngine::to_move(*historyPos, "4c3c");
+            historyPos->do_move(checkingCycle);
+            const auto fourfold = path.enter(*historyPos);
+            historyPos->undo_move(checkingCycle);
+            HistoryBoundedProof proof;
+            const auto line = proof.run(*historyPos, 5, 1000000, 16);
+            bool terminal = false;
+            if (line.status == ProofLineStatus::Complete && line.moves.size() == 1)
+            {
+                historyPos->do_move(line.moves.front());
+                terminal = historyPos->checkers() && MoveList<LEGAL_ALL>(*historyPos).size() == 0;
+                historyPos->undo_move(line.moves.front());
+            }
+            tester.test("GPS bounded proof finds immediate mate despite another repeated checking move",
+                        set && legal && ready == HistoryStatus::Ready && fourfold == HistoryStatus::Fourfold
+                        && line.status == ProofLineStatus::Complete && line.moves.size() == 1 && terminal
+                        && historyPos->key() == key && historyPos->sfen() == before);
+        }
+        {
+            auto historyPos = std::make_unique<Position>();
             auto freshPos = std::make_unique<Position>();
             const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
             const char* history[] = {"6f7g", "5f7h", "7g6f", "7h5f", "6f7g", "5f7h",

@@ -4,6 +4,8 @@ import os
 import subprocess
 import unittest
 
+import cshogi
+
 
 REFERENCE = os.environ.get("GPS_GRAPH_REFERENCE")
 
@@ -31,6 +33,23 @@ class HistoryBoundedCorpusTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("history=11 status=cycle", result.stderr)
         self.assertEqual(result.stdout.split("\t")[-1].strip(), "none")
+
+    def test_immediate_mate_despite_repeated_check(self):
+        sfen = "l4pknl/3g3g1/6Rpp/p1BpG1P2/1pp5P/Ps3Sp2/1g5K1/9/+s7L w 3Prbs3nl4p 180"
+        history = "3a4b 3c4c 4b3a 4c3c 3a4b 3c4c 4b3a 4c3c 3a4b 3c4c 4b3a"
+        result = self.run_corpus(sfen + "\t" + history)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("history=11 status=complete", result.stderr)
+        moves = result.stdout.split("\t")[-1].split()
+        self.assertEqual(len(moves), 1)
+        board = cshogi.Board(sfen)
+        for token in history.split():
+            board.push_usi(token)
+        move = board.move_from_usi(moves[0])
+        self.assertTrue(board.is_legal(move))
+        board.push(move)
+        self.assertTrue(board.is_check())
+        self.assertFalse(list(board.legal_moves))
 
     def test_illegal_history_is_rejected(self):
         sfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"

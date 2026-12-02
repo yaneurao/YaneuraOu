@@ -4,7 +4,7 @@ import unittest
 
 import cshogi
 
-from tools.build.tests.gps_history_cycle_corpus import find_cycle
+from tools.build.tests.gps_history_cycle_corpus import checking_history_input, find_cycle
 
 
 class HistoryCycleCorpusTest(unittest.TestCase):
@@ -20,6 +20,24 @@ class HistoryCycleCorpusTest(unittest.TestCase):
             self.assertTrue(board.is_legal(move))
             board.push(move)
         self.assertEqual(board.sfen().rsplit(" ", 1)[0], before)
+
+    def test_generated_checking_history_reaches_fourth_occurrence(self):
+        sfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114"
+        cycle = find_cycle(sfen, checking=True)
+        self.assertIsNotNone(cycle)
+        initial, history = checking_history_input(sfen, cycle)
+        self.assertEqual(len(history), 11)
+        board = cshogi.Board(initial)
+        repeated = board.sfen().rsplit(" ", 1)[0]
+        count = 1
+        for token in history + [cycle[0]]:
+            move = board.move_from_usi(token)
+            self.assertTrue(board.is_legal(move))
+            board.push(move)
+            if board.sfen().rsplit(" ", 1)[0] == repeated:
+                count += 1
+        self.assertEqual(count, 4)
+        self.assertTrue(board.is_check())
 
 
 if __name__ == "__main__":
