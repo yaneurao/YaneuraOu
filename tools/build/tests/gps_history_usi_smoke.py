@@ -232,6 +232,15 @@ def main(engine_path, fixture_path):
         result = search("sfen " + root)[-1].split()[1:]
         if len(result) != 7 or HistoryVerifier(root, [], 1000000).verify(result) != "exact":
             raise RuntimeError("history df-pn SFEN root proof was not exact")
+        history_sfen = "lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87"
+        history_moves = ["P*1d", "3b4c"]
+        sfen_with_moves = search("sfen " + history_sfen + " moves " + " ".join(history_moves), "go mate 5000 depth 5")[-1].split()[1:]
+        if len(sfen_with_moves) != 5 or HistoryVerifier(history_sfen, history_moves, 1000000).verify(sfen_with_moves) != "exact":
+            raise RuntimeError("history df-pn SFEN with moves proof was not independently verified")
+        sfen_cycle = search("sfen " + cshogi.STARTING_SFEN + " moves " + " ".join(long_history))
+        if (sfen_cycle[-1] != "checkmate none"
+                or "info string history dfpn could not validate input history" not in sfen_cycle):
+            raise RuntimeError("history df-pn SFEN mode accepted a fourfold history")
         # 実際に5手詰めと確認済みの履歴でも、GPS df-pn側は未対応を明示する。
         for solver in ("GPSExperimental", "GPSStagedExperimental", "GPSStaged3Experimental",
                        "GPSDagExperimental", "GPSOracleExperimental", "GPSDagOracleExperimental",
@@ -264,10 +273,13 @@ def main(engine_path, fixture_path):
         sfen_moves = search("sfen " + five_sfen, "go mate 5000 depth 5")[-1].split()[1:]
         if len(sfen_moves) != 5 or HistoryVerifier(five_sfen, [], 1000000).verify(sfen_moves) != "exact":
             raise RuntimeError("SFEN-root proof was not exact")
-        sfen_with_moves = search("sfen " + five_sfen + " moves 3c2b", "go mate 5000 depth 5")
-        if (sfen_with_moves[-1] != "checkmate none"
-                or "info string history proof could not validate input history" not in sfen_with_moves):
-            raise RuntimeError("SFEN with prior moves was accepted")
+        sfen_with_moves = search("sfen " + history_sfen + " moves " + " ".join(history_moves), "go mate 5000 depth 5")[-1].split()[1:]
+        if len(sfen_with_moves) != 5 or HistoryVerifier(history_sfen, history_moves, 1000000).verify(sfen_with_moves) != "exact":
+            raise RuntimeError("SFEN with moves proof was not independently verified")
+        sfen_cycle = search("sfen " + cshogi.STARTING_SFEN + " moves " + " ".join(long_history))
+        if (sfen_cycle[-1] != "checkmate none"
+                or "info string history proof could not validate input history" not in sfen_cycle):
+            raise RuntimeError("history proof SFEN mode accepted a fourfold history")
         resumed = search(position)[-1].split()[1:]
         if len(resumed) != 5 or HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000).verify(resumed) != "exact":
             raise RuntimeError("startpos history failed in SFEN-root mode")
@@ -307,8 +319,13 @@ def main(engine_path, fixture_path):
         sfen_moves = search("sfen " + five_sfen, "go mate 5000 depth 5")[-1].split()[1:]
         if len(sfen_moves) != 5 or HistoryVerifier(five_sfen, [], 1000000).verify(sfen_moves) != "exact":
             raise RuntimeError("guided SFEN proof was not exact")
-        if search("sfen " + five_sfen + " moves 3c2b", "go mate 5000 depth 5")[-1] != "checkmate none":
-            raise RuntimeError("guided SFEN mode accepted prior moves")
+        guided_sfen_moves = search("sfen " + history_sfen + " moves " + " ".join(history_moves), "go mate 5000 depth 5")[-1].split()[1:]
+        if len(guided_sfen_moves) != 5 or HistoryVerifier(history_sfen, history_moves, 1000000).verify(guided_sfen_moves) != "exact":
+            raise RuntimeError("guided SFEN with moves proof was not independently verified")
+        sfen_cycle = search("sfen " + cshogi.STARTING_SFEN + " moves " + " ".join(long_history))
+        if (sfen_cycle[-1] != "checkmate none"
+                or "info string history proof could not validate input history" not in sfen_cycle):
+            raise RuntimeError("guided SFEN mode accepted a fourfold history")
         # 問題集の11手局面。13手上限では、GPSの4096ノードの後も探索が続く。
         hard_sfen = "l+P2kgs1l/3g5/p1n1pp2p/2pp5/7nP/P3BS3/2PPPP+p2/1G3G3/LNS1K1P1L w RSPrbn2p 62"
         send("setoption name PvInterval value 1")

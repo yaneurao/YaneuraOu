@@ -33,10 +33,10 @@ inline ReplayHistoryStatus prepare_history_proof(
     std::vector<ExactHistoryPosition>& trace, const std::atomic<bool>* stop = nullptr,
     bool assume_sfen_root = false) {
     trace.clear();
-    if (!startpos_origin && assume_sfen_root && moves.empty())
+    if (!startpos_origin && assume_sfen_root)
     {
         if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
-        if (source.rep_window() != 0) return ReplayHistoryStatus::UnsupportedOrigin;
+        if (moves.size() > history_limit || moves.size() >= Position::MAX_HIST) return ReplayHistoryStatus::Limit;
         if (!root.copy_mate_history_from(source, history_limit, future_states)) return ReplayHistoryStatus::CopyFailure;
         return replay_exact_history(sfen, moves, root, history_limit, trace, stop);
     }
@@ -44,7 +44,7 @@ inline ReplayHistoryStatus prepare_history_proof(
 }
 
 // 試験専用。未確定や制限到達を不詰の証明として扱わない。
-// assume_sfen_rootは、履歴のないSFENを独立した根として扱う場合にのみ指定する。
+// assume_sfen_rootは、初期SFENより前の履歴がないと明示的に仮定する場合に指定する。
 inline HistoryProofResult run_history_proof(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, std::uint64_t node_limit,

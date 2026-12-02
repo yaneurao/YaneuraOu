@@ -631,6 +631,27 @@ int main(int argc, char** argv) {
             std::cerr << "SFEN root with retained history was accepted\n";
             return 1;
         }
+        // 明示されたSFEN以降の指し手を再生し、欠落・null move・偽の由来を拒否する。
+        const std::string historySfen = "lnR4n1/4gkg+L1/p+L4pp1/4p4/3G3P1/4P1Pn1/PP1P1PN1+B/2+s2GS1p/L3K2Rb b 2S6P 87";
+        if (root->set(historySfen).has_value()) return 1;
+        std::vector<Move> sfenMoves;
+        for (const auto token : {"P*1d", "3b4c"}) {
+            const auto move = USIEngine::to_move(*root, token);
+            if (!move.is_ok() || !root->pseudo_legal(move, true) || !root->legal(move)) return 1;
+            sfenMoves.push_back(move);
+            root->do_move(move);
+        }
+        auto replayRoot = std::make_unique<Position>();
+        std::vector<ExactHistoryPosition> sfenTrace;
+        if (prepare_history_proof(false, historySfen, sfenMoves, *root, *replayRoot, 128, 5, sfenTrace, nullptr, true)
+                != ReplayHistoryStatus::Complete || sfenTrace.size() != 3
+            || prepare_history_proof(false, historySfen, sfenMoves, *root, *replayRoot, 128, 5, sfenTrace, nullptr, false)
+                != ReplayHistoryStatus::UnsupportedOrigin
+            || prepare_history_proof(false, historySfen, {}, *root, *replayRoot, 128, 5, sfenTrace, nullptr, true)
+                != ReplayHistoryStatus::Mismatch) return 1;
+        sfenMoves[1] = Move::null();
+        if (prepare_history_proof(false, historySfen, sfenMoves, *root, *replayRoot, 128, 5, sfenTrace, nullptr, true)
+                != ReplayHistoryStatus::InvalidMove) return 1;
     }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");

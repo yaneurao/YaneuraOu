@@ -111,8 +111,19 @@ def main():
         if search("go mate 30000 nodes 1000000 depth 15")[-1] != "checkmate none":
             raise RuntimeError("frontier startpos mode accepted a SFEN origin")
         ready("HistoryDfpnFrontierSfenExperimental")
-        if search("go mate 30000 nodes 1000000 depth 15")[-1] != "checkmate none":
-            raise RuntimeError("frontier SFEN mode accepted an SFEN with moves")
+        with_history = search("go mate 30000 nodes 1000000 depth 15")[-1].split()[1:]
+        if len(with_history) != 15 or HistoryVerifier(other_sfen, other_moves.split(), 10000000).verify(with_history) != "exact":
+            raise RuntimeError("frontier SFEN with moves was not independently verified")
+        send("position sfen " + cshogi.STARTING_SFEN + " moves " + " ".join(long_history[:512]))
+        boundary = search("go mate 30000 nodes 1000 depth 15")
+        if (boundary[-1] != "checkmate none"
+                or "info string history dfpn not resolved within depth limit" not in boundary):
+            raise RuntimeError(f"512-ply SFEN history was not searched: {boundary}")
+        send("position sfen " + cshogi.STARTING_SFEN + " moves " + " ".join(long_history))
+        over_limit = search("go mate 30000 nodes 1000 depth 15")
+        if (over_limit[-1] != "checkmate none"
+                or "info string history dfpn could not validate input history" not in over_limit):
+            raise RuntimeError(f"513-ply SFEN history was not rejected: {over_limit}")
         board = cshogi.Board(other_sfen)
         for move in other_moves.split():
             board.push_usi(move)
