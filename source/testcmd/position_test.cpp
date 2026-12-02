@@ -1499,6 +1499,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                           dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
                     dagValid &= badPath == DagTraceStatus::InvalidFrame && !terminal.dag_terminal
                              && ancestor.dag_moves.count() == 0;
+                    frames[1].incoming_move = pathMove;
+                    frames[0].moves = {};
+                    const auto missingMoves = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                               dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
+                    dagValid &= missingMoves == DagTraceStatus::InvalidFrame && !terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 0;
+                    std::vector<Move> tooManyMoves(MAX_MOVES + 1, pathMove);
+                    frames[0].moves = DagMoveView::from_moves(tooManyMoves);
+                    const auto oversized = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                            dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
+                    dagValid &= oversized == DagTraceStatus::InvalidFrame && !terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 0;
                     dagPos->undo_move(reply);
                 }
                 dagPos->undo_move(recorded);
