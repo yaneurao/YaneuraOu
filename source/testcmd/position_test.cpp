@@ -7,6 +7,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__)
 #include <thread>
@@ -68,6 +69,19 @@ using namespace Attacks;
 // ----------------------------------
 
 namespace {
+#if defined(YANEURAOU_MATE_ENGINE)
+    template<typename T, typename = void> struct CanViewMoves : std::false_type {};
+    template<typename T> struct CanViewMoves<T, std::void_t<decltype(Mate::GpsDfpn::DagMoveView::from_moves(std::declval<T>()))>> : std::true_type {};
+    template<typename T, typename = void> struct CanViewChildren : std::false_type {};
+    template<typename T> struct CanViewChildren<T, std::void_t<decltype(Mate::GpsDfpn::DagMoveView::from_children(std::declval<T>()))>> : std::true_type {};
+    struct DagViewTestChild { Move move; };
+    using DagTestMoves = std::vector<Move>;
+    using DagTestChildren = std::vector<DagViewTestChild>;
+    static_assert(CanViewMoves<DagTestMoves&>::value && CanViewMoves<const DagTestMoves&>::value);
+    static_assert(!CanViewMoves<DagTestMoves&&>::value && !CanViewMoves<const DagTestMoves&&>::value);
+    static_assert(CanViewChildren<DagTestChildren&>::value && CanViewChildren<const DagTestChildren&>::value);
+    static_assert(!CanViewChildren<DagTestChildren&&>::value && !CanViewChildren<const DagTestChildren&&>::value);
+#endif
 	// performance test
 	// ある局面から、全合法手を生成して depth深さまで辿り、局面数がいくらあったかを返す。
 	u64 perft(Position& pos, Depth depth)

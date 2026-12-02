@@ -24,12 +24,18 @@ class DagMoveView {
                     return (*static_cast<const std::vector<Move>*>(p))[i];
                 });
     }
+    static DagMoveView from_moves(std::vector<Move>&&) = delete;
+    static DagMoveView from_moves(const std::vector<Move>&&) = delete;
     template<typename Child>
     static DagMoveView from_children(const std::vector<Child>& children) {
         return DagMoveView(&children, children.size(), [](const void* p, std::size_t i) {
                     return (*static_cast<const std::vector<Child>*>(p))[i].move;
                 });
     }
+    template<typename Child>
+    static DagMoveView from_children(std::vector<Child>&&) = delete;
+    template<typename Child>
+    static DagMoveView from_children(const std::vector<Child>&&) = delete;
     bool valid() const { return data_ && at_; }
     std::size_t size() const { return size_; }
     Move operator[](std::size_t index) const { assert(valid() && index < size_); return at_(data_, index); }
