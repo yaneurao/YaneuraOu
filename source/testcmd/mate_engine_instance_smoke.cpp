@@ -234,6 +234,30 @@ int main(int argc, char** argv) {
                                         "3h3i P*6f 6g6f 4g2i+ 3i2i 3b3g+ B*8b N*5d B*5e 3g3h "
                                         "2i6i S*5h 6i6h 5d6f 6h6f G*6g 5e1a+ 6b5a 8b9a+ 6g6f "
                                         "1a6f R*6i L*3i 3h4i";
+        // 線形走査と索引の境界を、同じインスタンスを再初期化して行き来する。
+        ExactRepetitionHistory boundaryPath;
+        for (const int length : {63, 64, 63}) {
+            std::istringstream moves(floodgatePrefix);
+            std::string word, prefix, next;
+            moves >> word >> word;  // startpos moves
+            for (int i = 0; i < length; ++i) {
+                moves >> word;
+                prefix += " " + word;
+            }
+            moves >> next;
+            if (positionCommand(firstEngine, "startpos moves" + prefix)
+                || prepare(128, 5) != ReplayHistoryStatus::Complete
+                || boundaryPath.start(*root, trace, 128, 5) != HistoryStatus::Ready) return 1;
+            const auto move = USIEngine::to_move(*root, next);
+            if (!move.is_ok()) return 1;
+            root->do_move(move);
+            const auto expected = std::count(trace.begin(), trace.end(), ExactHistoryPosition(*root)) >= 3
+                                    ? HistoryStatus::Fourfold : HistoryStatus::Ready;
+            const auto actual = boundaryPath.enter(*root);
+            if (actual != expected || (actual == HistoryStatus::Ready && !boundaryPath.leave())) return 1;
+            root->undo_move(move);
+            if (boundaryPath.positions().size() != trace.size()) return 1;
+        }
         if (positionCommand(firstEngine, floodgatePrefix + " P*3b")) {
             std::cerr << "could not replay Floodgate game\n";
             return 1;
@@ -449,6 +473,13 @@ int main(int argc, char** argv) {
         bool validCycle = path.start(*root, trace, 128, 5) == HistoryStatus::Ready;
         HistorySearchContext scoped(8, 134);
         validCycle &= scoped.start(*root, trace, BLACK, 128, 5) == HistoryStatus::Ready;
+        // 同じキーを持つ別盤面を模擬し、長い履歴の索引でも局面を厳密に照合する。
+        auto collisionTrace = trace;
+        if (collisionTrace.size() != 75) return 1;
+        validCycle &= collisionTrace[66] == collisionTrace.back();
+        collisionTrace[66].board[0] = collisionTrace[66].board[0] == NO_PIECE ? B_PAWN : NO_PIECE;
+        ExactRepetitionHistory collisionPath;
+        validCycle &= collisionPath.start(*root, collisionTrace, 128, 5) == HistoryStatus::Ready;
         Record rootRecord(root->hand_of(BLACK), root->hand_of(WHITE)), lookedUp;
         rootRecord.proof_disproof = ProofDisproof(2, 3);
         validCycle &= scoped.store(*root, 5, Move::none(), NO_PIECE, rootRecord)
@@ -465,6 +496,8 @@ int main(int argc, char** argv) {
             playedCycle.push_back(move);
             const auto status = path.enter(*root);
             const auto scopedStatus = scoped.enter(*root);
+            const auto collisionStatus = collisionPath.enter(*root);
+            validCycle &= collisionStatus == HistoryStatus::Ready;
             validCycle &= scopedStatus == status;
             if (std::string(token) == "7c6b")
             {
@@ -483,7 +516,8 @@ int main(int argc, char** argv) {
                            && cycleSelection.status == HistorySelectionStatus::Selected && cycleSelection.index == 1
                            && !scoped.store(*root, 1, move, NO_PIECE, rootRecord)
                            && !scoped.probe(*root, 1, move, NO_PIECE, lookedUp)
-                           && !scoped.leave(*root);
+                           && !scoped.leave(*root)
+                           && collisionPath.leave();
             }
             else
             {
@@ -506,6 +540,7 @@ int main(int argc, char** argv) {
             while (!playedCycle.empty())
             {
                 validCycle &= scoped.leave(*root);
+                validCycle &= collisionPath.leave();
                 root->undo_move(playedCycle.back());
                 playedCycle.pop_back();
             }

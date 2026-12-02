@@ -3373,12 +3373,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             ExactRepetitionHistory exactPath;
             const auto ready = exactPath.start(*historyPos, trace, 16, 5);
+            // 同じキーでも盤面が異なる履歴を人工的に作り、キーだけで一致させない。
+            auto collisionTrace = trace;
+            collisionTrace.front().board[0] = collisionTrace.front().board[0] == NO_PIECE ? B_PAWN : NO_PIECE;
+            ExactRepetitionHistory collisionPath;
+            const auto collisionReady = collisionPath.start(*historyPos, collisionTrace, 16, 5);
             const auto move = USIEngine::to_move(*historyPos, "3b5d");
             if (move.is_ok()) historyPos->do_move(move);
             const auto status = move.is_ok() ? exactPath.enter(*historyPos) : HistoryStatus::InvalidHistory;
+            const auto collisionStatus = move.is_ok() ? collisionPath.enter(*historyPos) : HistoryStatus::InvalidHistory;
+            const bool collisionLeft = collisionStatus == HistoryStatus::Ready && collisionPath.leave();
             tester.test("GPS exact history identifies black's continuous checking",
                         set && flipped && legal && ready == HistoryStatus::Ready && move.is_ok()
                         && status == HistoryStatus::Fourfold
+                        && collisionReady == HistoryStatus::Ready && collisionStatus == HistoryStatus::Ready && collisionLeft
                         && exactPath.last_fourfold_check() == FourfoldCheck::BlackOnly
                         && historyPos->is_repetition(0) == REPETITION_WIN);
         }
