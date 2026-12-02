@@ -15,6 +15,7 @@
 #include "blocking_oracle.h"
 #include "child_update.h"
 #include "defense_iteration.h"
+#include "dag_source.h"
 #include "grandparent_oracle.h"
 #include "node_visit.h"
 #include "osl_check_raw_order.h"
@@ -83,6 +84,7 @@ struct ShortSearchConfig {
     bool osl_move_order = false; // 試験用。各searchで固定する。
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
+    bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
 };
 
 // 試験用Solverと局面集比較で同じ設定を使う。
@@ -120,6 +122,8 @@ struct ExperimentalResult {
     std::uint64_t partial_defense_widened = 0;
     std::uint64_t partial_defense_empty = 0;
     std::uint64_t defense_loop_saves = 0;
+    std::uint64_t dag_trace_attempts = 0;
+    std::uint64_t dag_trace_found = 0;
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
@@ -170,6 +174,8 @@ class ExperimentalSolver {
         defense_three_ply_total_capped_ = 0;
         partial_defense_nodes_ = partial_defense_widened_ = partial_defense_empty_ = 0;
         defense_loop_saves_ = 0;
+        dag_frames_.clear();
+        dag_trace_attempts_ = dag_trace_found_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
         record_collection_ = record_collection;
@@ -252,6 +258,8 @@ class ExperimentalSolver {
         output.partial_defense_widened = partial_defense_widened_;
         output.partial_defense_empty = partial_defense_empty_;
         output.defense_loop_saves = defense_loop_saves_;
+        output.dag_trace_attempts = dag_trace_attempts_;
+        output.dag_trace_found = dag_trace_found_;
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
@@ -293,6 +301,57 @@ class ExperimentalSolver {
         Move defense = Move::none();
         int depth = 0;
     };
+
+    // nodeとmovesは再帰中も生存する。停止・上限など全ての戻り方で祖先を外す。
+    class DagFrameVisit {
+       public:
+        template<typename Node>
+        DagFrameVisit(std::vector<DagTraceFrame>& frames, bool enabled, const Position& pos,
+                      Node& node, Move incoming) : frames_(enabled ? &frames : nullptr) {
+            if (!frames_)
+                return;
+            moves_.reserve(node.children.size());
+            for (const auto& child : node.children)
+                moves_.push_back(child.move);
+            frames_->push_back({pos.board_key(), pos.hand_of(BLACK), incoming, &node.record, &moves_});
+        }
+        ~DagFrameVisit() { if (frames_) frames_->pop_back(); }
+        DagFrameVisit(const DagFrameVisit&) = delete;
+        DagFrameVisit& operator=(const DagFrameVisit&) = delete;
+       private:
+        std::vector<DagTraceFrame>* frames_;
+        std::vector<Move> moves_;
+    };
+
+    template<typename Node>
+    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const RecordTable& records) {
+        if (!short_search_.osl_dag_tracing)
+            return ExperimentalStatus::Complete;
+        constexpr std::uint32_t InitialDagThreshold = 256;
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+        {
+            auto& child = node.children[i];
+            const auto value = child.state.record.proof_disproof;
+            if (child.skipped || node.record.solved.test(i) || value.is_final()
+                || child.state.record.node_count == 0 || !child.state.record.last_move.is_ok()
+                || child.state.record.last_move == child.move
+                || std::max(value.proof(), value.disproof()) < InitialDagThreshold)
+                continue;
+            if (stopped())
+                return ExperimentalStatus::Stopped;
+            pos.do_move(child.move);
+            ++dag_trace_attempts_;
+            const auto result = trace_dag_source(pos.board_key(), child.state.record.stands, pos.side_to_move(),
+                                                 child.state.record, records, dag_frames_, 0,
+                                                 std::min<std::size_t>(1600, depth_limit_));
+            pos.undo_move(child.move);
+            if (result == DagTraceStatus::Found)
+                ++dag_trace_found_;
+            else if (result == DagTraceStatus::InvalidFrame)
+                return ExperimentalStatus::Unsupported;
+        }
+        return ExperimentalStatus::Complete;
+    }
 
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
 
@@ -662,6 +721,10 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
+        DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_move);
+        const auto dagStatus = trace_dag_children(pos, node, records);
+        if (dagStatus != ExperimentalStatus::Complete)
+            return {dagStatus, node.record};
         std::uint64_t average_sum = 0, average_count = 0;
         for (const auto& child : node.children)
             if (!child.skipped && !child.state.record.proof_disproof.is_final()
@@ -823,6 +886,10 @@ class ExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
+        DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_check);
+        const auto dagStatus = trace_dag_children(pos, node, records);
+        if (dagStatus != ExperimentalStatus::Complete)
+            return {dagStatus, node.record};
         const auto grandparent_result = simulate_grandparent(pos, node, incoming_check, grandparent,
                                                               records, paths, depth);
         if (grandparent_result != ExperimentalStatus::Complete)
@@ -1055,6 +1122,8 @@ class ExperimentalSolver {
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;
     std::vector<OslHistoryMove> move_history_;
+    std::vector<DagTraceFrame> dag_frames_;
+    std::uint64_t dag_trace_attempts_ = 0, dag_trace_found_ = 0;
     std::uint64_t short_search_nodes_ = 0;
     std::uint64_t defense_children_cached_ = 0;
     std::uint64_t defense_three_ply_calls_ = 0;
