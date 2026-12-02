@@ -368,7 +368,8 @@ int main(int argc, char* argv[]) {
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
-        if (mode == "estimate" || mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
+        if (mode == "estimate" || mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap"
+            || (mode == "historybounded5" && sfen.find('\t') != std::string::npos))
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -381,12 +382,35 @@ int main(int argc, char* argv[]) {
             std::cerr << "Invalid SFEN at line " << index + 1 << '\n';
             return 1;
         }
+        if (mode == "historybounded5" && !moves_text.empty())
+        {
+            std::istringstream moves(moves_text);
+            std::string text;
+            int count = 0;
+            while (moves >> text)
+            {
+                if (++count > 16)
+                {
+                    std::cerr << "history exceeds 16 moves at line " << index + 1 << '\n';
+                    return 1;
+                }
+                const auto move = USIEngine::to_move(*pos, text);
+                if (!move.is_ok() || !pos->pseudo_legal(move, true) || !pos->legal(move))
+                {
+                    std::cerr << "invalid history move at line " << index + 1 << '\n';
+                    return 1;
+                }
+                pos->do_move(move);
+            }
+        }
         const auto key = pos->key();
         const auto before = pos->sfen();
         if (mode == "historybounded5")
         {
             HistoryBoundedProof proof;
-            const auto line = proof.run(*pos, 5, nodeLimit, 0);
+            const auto line = proof.run(*pos, 5, nodeLimit, 16);
+            std::cerr << "line=" << index + 1 << " history=" << pos->rep_window()
+                      << " status=" << proof_line_status_name(line.status) << '\n';
             std::cout << index++ << '\t' << proof.nodes_searched() << '\t'
                       << (pos->key() == key && pos->sfen() == before) << '\t'
                       << (line.status == ProofLineStatus::Complete ? USIEngine::move(line.moves) : "none") << '\n';
