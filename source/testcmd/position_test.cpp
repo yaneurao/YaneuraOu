@@ -54,6 +54,7 @@
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
+#include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -3726,6 +3727,59 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                   || (line.status == ProofLineStatus::MissingProof && aggregate.outcome == HOutcome::Refuted));
             }
             tester.test("GPS history proof numbers match bounded one-ply positions", onePlyMatches);
+            bool prototypeMatches = true;
+            struct PrototypeCase { const char* sfen; int plies; };
+            for (const auto& c : {PrototypeCase{"4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1", 1},
+                                  PrototypeCase{"4k4/9/9/9/9/9/9/9/4K4 b R 1", 1},
+                                  PrototypeCase{"3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1", 3},
+                                  PrototypeCase{"l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88", 5}})
+            {
+                auto position = std::make_unique<Position>();
+                if (position->set(c.sfen).has_value()) { prototypeMatches = false; continue; }
+                const auto original = position->sfen();
+                const auto originalKey = position->key();
+                const std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*position)};
+                HistoryBoundedProof reference;
+                const auto line = reference.run(*position, c.plies, 1000000, 0, nullptr, &rootTrace, true);
+                HistoryDfpnPrototype prototype;
+                const auto found = prototype.run(*position, rootTrace, c.plies, 1000000, 1000000, 0);
+                prototypeMatches &= position->sfen() == original && position->key() == originalKey
+                                 && ((line.status == ProofLineStatus::Complete && found.status == HistoryDfpnStatus::Mate)
+                                     || (line.status == ProofLineStatus::MissingProof
+                                         && found.status == HistoryDfpnStatus::RefutedWithinDepth));
+                if (found.nodes > 1 && found.tree_nodes > 1)
+                {
+                    const auto nodeBoundary = prototype.run(*position, rootTrace, c.plies, found.nodes - 1, 1000000, 0);
+                    const auto treeBoundary = prototype.run(*position, rootTrace, c.plies, 1000000, found.tree_nodes - 1, 0);
+                    prototypeMatches &= nodeBoundary.status == HistoryDfpnStatus::NodeLimit
+                                     && nodeBoundary.nodes <= found.nodes - 1
+                                     && treeBoundary.status == HistoryDfpnStatus::TreeLimit
+                                     && treeBoundary.tree_nodes <= found.tree_nodes - 1
+                                     && position->sfen() == original && position->key() == originalKey;
+                }
+            }
+            tester.test("GPS history dfpn prototype matches bounded short positions", prototypeMatches);
+            {
+                auto position = std::make_unique<Position>();
+                const bool set = !position->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
+                const std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*position)};
+                HistoryDfpnPrototype prototype;
+                const auto noNodes = prototype.run(*position, rootTrace, 1, 0, 1000, 0);
+                const auto noTree = prototype.run(*position, rootTrace, 1, 1000, 0, 0);
+                const auto smallTree = prototype.run(*position, rootTrace, 1, 1000, 1, 0);
+                std::atomic<bool> stoppedPrototype{true};
+                const auto stoppedResult = prototype.run(*position, rootTrace, 1, 1000, 1000, 0, &stoppedPrototype);
+                const auto tooDeep = prototype.run(*position, rootTrace, 6, 1000, 1000, 0);
+                const auto resumed = prototype.run(*position, rootTrace, 1, 1000, 1000, 0);
+                tester.test("GPS history dfpn prototype honors limits stop and restart",
+                            set && noNodes.status == HistoryDfpnStatus::NodeLimit && noNodes.nodes == 0
+                            && noTree.status == HistoryDfpnStatus::TreeLimit && noTree.tree_nodes == 0
+                            && smallTree.status == HistoryDfpnStatus::TreeLimit && smallTree.tree_nodes <= 1
+                            && stoppedResult.status == HistoryDfpnStatus::Stopped && stoppedResult.nodes == 0
+                            && tooDeep.status == HistoryDfpnStatus::Unsupported
+                            && resumed.status == HistoryDfpnStatus::Mate && resumed.nodes <= 1000
+                            && position->sfen() == "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+            }
             HistoryRecordTable historyRecords(1, trace.size());
             const HistoryRecordTable::Context recordContext{trace, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};
             Record record(trace.back().black, trace.back().white);

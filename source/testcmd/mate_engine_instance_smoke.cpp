@@ -7,6 +7,7 @@
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
+#include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -339,6 +340,19 @@ int main(int argc, char** argv) {
             std::cerr << "startpos checking history proof failed\n";
             return 1;
         }
+        const auto cycleSfen = root->sfen();
+        const auto cycleKey = root->key();
+        HistoryDfpnPrototype cyclePrototype;
+        const auto cyclePrototypeResult = cyclePrototype.run(*root, trace, 5, 1000000, 1000000, 128);
+        if (cyclePrototypeResult.status != HistoryDfpnStatus::RefutedWithinDepth
+            || cyclePrototypeResult.nodes > 1000000 || cyclePrototypeResult.tree_nodes > 1000000
+            || root->sfen() != cycleSfen || root->key() != cycleKey) {
+            std::cerr << "history dfpn prototype produced an invalid checking-cycle result: "
+                      << int(cyclePrototypeResult.status) << '\n';
+            return 1;
+        }
+        std::cout << "GPS_HISTORY_DFPN_CYCLE " << int(cyclePrototypeResult.status)
+                  << ' ' << cyclePrototypeResult.nodes << ' ' << cyclePrototypeResult.tree_nodes << '\n';
         ExactRepetitionHistory path;
         bool validCycle = path.start(*root, trace, 128, 5) == HistoryStatus::Ready;
         HistorySearchContext scoped(8, 134);
@@ -454,6 +468,13 @@ int main(int argc, char** argv) {
             std::cerr << "history-sensitive checking move was not adjudicated: history=" << int(historyMate.history)
                       << " proof=" << int(historyMate.line.status) << " length=" << historyMate.line.moves.size()
                       << " count=" << historyMate.repetitions_adjudicated << '\n';
+            return 1;
+        }
+        HistoryDfpnPrototype sensitivePrototype;
+        const auto sensitiveResult = sensitivePrototype.run(*root, trace, 1, 100000, 100000, 128);
+        if (sensitiveResult.status != HistoryDfpnStatus::Mate || sensitiveResult.nodes > 100000
+            || sensitiveResult.tree_nodes > 100000) {
+            std::cerr << "history dfpn prototype missed history-sensitive mate: " << int(sensitiveResult.status) << '\n';
             return 1;
         }
         std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';

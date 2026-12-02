@@ -1,0 +1,155 @@
+// Short-depth experimental history-aware proof-number search; not the GPS engine solver.
+#ifndef GPS_DFPN_HISTORY_DFPN_PROTOTYPE_H_INCLUDED
+#define GPS_DFPN_HISTORY_DFPN_PROTOTYPE_H_INCLUDED
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include "check_moves.h"
+#include "history_child_selection.h"
+#include "history_search_context.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class HistoryDfpnStatus { Mate, RefutedWithinDepth, Unknown, NodeLimit, TreeLimit, Stopped, Unsupported };
+struct HistoryDfpnResult {
+    HistoryDfpnStatus status = HistoryDfpnStatus::Unsupported;
+    std::uint64_t nodes = 0;
+    std::size_t tree_nodes = 0;
+};
+
+// 検証用。局面表の共有・GPSの枝刈り・詰み手順の復元は行わない。
+// 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
+// tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
+class HistoryDfpnPrototype {
+   public:
+    static constexpr int MaxPlies = 5;
+    HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
+                          std::uint64_t node_limit, std::size_t tree_limit,
+                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+        nodes_ = 0;
+        tree_nodes_ = 0;
+        node_limit_ = node_limit;
+        tree_limit_ = tree_limit;
+        stop_ = stop;
+        attacker_ = root.side_to_move();
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
+        if (max_plies < 0 || max_plies > MaxPlies || root.square<KING>(~attacker_) == SQ_NB)
+            return result(HistoryDfpnStatus::Unsupported);
+        if (!tree_limit_) return result(HistoryDfpnStatus::TreeLimit);
+        HistorySearchContext context(0, 0);
+        if (context.start(root, trace, attacker_, history_limit, static_cast<std::size_t>(max_plies)) != HistoryStatus::Ready)
+            return result(HistoryDfpnStatus::Unsupported);
+        Node rootNode;
+        tree_nodes_ = 1;
+        const auto status = visit(root, context, rootNode, max_plies,
+                                  ProofDisproof(RootProofThreshold, RootDisproofThreshold));
+        if (status != VisitStatus::Ready) return result(to_status(status));
+        if (rootNode.value.outcome == HistoryProofOutcome::Mate) return result(HistoryDfpnStatus::Mate);
+        if (rootNode.value.outcome == HistoryProofOutcome::Refuted) return result(HistoryDfpnStatus::RefutedWithinDepth);
+        return result(HistoryDfpnStatus::Unknown);
+    }
+
+   private:
+    struct Node {
+        Move move = Move::none();
+        HistoryProofNumbers value;
+        bool initialized = false;
+        std::vector<Node> children;
+    };
+    enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
+
+    HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_}; }
+    static HistoryDfpnStatus to_status(VisitStatus status) {
+        switch (status)
+        {
+        case VisitStatus::NodeLimit: return HistoryDfpnStatus::NodeLimit;
+        case VisitStatus::TreeLimit: return HistoryDfpnStatus::TreeLimit;
+        case VisitStatus::Stopped: return HistoryDfpnStatus::Stopped;
+        default: return HistoryDfpnStatus::Unsupported;
+        }
+    }
+    static bool same_value(const HistoryProofNumbers& a, const HistoryProofNumbers& b) {
+        return a.outcome == b.outcome && a.proof == b.proof && a.disproof == b.disproof && a.expandable == b.expandable;
+    }
+
+    VisitStatus visit(Position& pos, HistorySearchContext& context, Node& node, int remaining, ProofDisproof threshold) {
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
+        if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
+        ++nodes_;
+        const bool attacking = pos.side_to_move() == attacker_;
+        if (!attacking && !pos.checkers()) return VisitStatus::Unsupported;
+        if (!node.initialized)
+        {
+            std::vector<Move> moves;
+            if (attacking) moves = generate_check_moves(pos).moves;
+            else for (Move move : MoveList<LEGAL_ALL>(pos)) moves.push_back(move);
+            if (!attacking && moves.empty())
+            {
+                node.value = {HistoryProofOutcome::Mate, 0, 0};
+                node.initialized = true;
+                return VisitStatus::Ready;
+            }
+            if (remaining == 0 || moves.empty())
+            {
+                node.value = {HistoryProofOutcome::Refuted, 0, 0};
+                node.initialized = true;
+                return VisitStatus::Ready;
+            }
+            if (moves.size() > tree_limit_ - tree_nodes_) return VisitStatus::TreeLimit;
+            node.children.reserve(moves.size());
+            for (Move move : moves)
+            {
+                node.children.emplace_back();
+                node.children.back().move = move;
+            }
+            tree_nodes_ += moves.size();
+            node.initialized = true;
+        }
+        if (node.value.outcome != HistoryProofOutcome::Unknown) return VisitStatus::Ready;
+        while (true)
+        {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
+            std::vector<HistoryProofNumbers> values;
+            values.reserve(node.children.size());
+            for (const auto& child : node.children) values.push_back(child.value);
+            const auto selected = select_history_child(attacking, values, threshold);
+            node.value = selected.parent;
+            if (selected.status == HistorySelectionStatus::Resolved || selected.status == HistorySelectionStatus::Threshold
+                || selected.status == HistorySelectionStatus::Blocked) return VisitStatus::Ready;
+            if (selected.status != HistorySelectionStatus::Selected) return VisitStatus::Unsupported;
+            Node& child = node.children[selected.index];
+            const auto previous = child.value;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+            if (!pos.remaining_state_capacity()) return VisitStatus::Unsupported;
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+            pos.do_move(child.move);
+            const auto entered = context.enter(pos);
+            VisitStatus childStatus = VisitStatus::Ready;
+            if (entered == HistoryStatus::Fourfold)
+                child.value = history_fourfold_numbers(context.last_fourfold_check(), attacker_);
+            else if (entered == HistoryStatus::Ready)
+            {
+                childStatus = visit(pos, context, child, remaining - 1, selected.child_threshold);
+                if (!context.leave(pos)) childStatus = VisitStatus::Unsupported;
+            }
+            else
+                childStatus = VisitStatus::Unsupported;
+            pos.undo_move(child.move);
+            if (childStatus != VisitStatus::Ready) return childStatus;
+            // 同じ閾値で進展しない場合は循環せず未確定で戻る。
+            if (same_value(previous, child.value)) return VisitStatus::Ready;
+        }
+    }
+
+    Color attacker_ = BLACK;
+    std::uint64_t nodes_ = 0, node_limit_ = 0;
+    std::size_t tree_nodes_ = 0, tree_limit_ = 0;
+    const std::atomic<bool>* stop_ = nullptr;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_HISTORY_DFPN_PROTOTYPE_H_INCLUDED
