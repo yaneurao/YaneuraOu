@@ -52,7 +52,9 @@ const char* status_name(ExperimentalStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
-    if (argc > 4 || (argc == 4 && mode != "cyclegraph") || (mode != "default" && mode != "quick" && mode != "blocking"
+    if (argc > 5 || (argc == 5 && mode != "partialdagoraclecycle")
+        || (argc == 4 && mode != "cyclegraph" && mode != "partialdagoraclecycle")
+        || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
@@ -63,7 +65,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit | cycle-states [cycle-edges]]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -78,13 +80,27 @@ int main(int argc, char* argv[]) {
         }
     }
     std::uint64_t edgeLimit = 0;
-    if (argc == 4)
+    if (argc == 4 && mode == "cyclegraph")
     {
         const std::string input = argv[3];
         const auto parsed = std::from_chars(input.data(), input.data() + input.size(), edgeLimit);
         if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !edgeLimit)
         {
             std::cerr << "edge limit must be a positive integer\n";
+            return 1;
+        }
+    }
+    std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000;
+    if (mode == "partialdagoraclecycle" && argc >= 4)
+    {
+        const auto parse_positive = [](const char* text, std::uint64_t& value) {
+            const std::string input(text);
+            const auto parsed = std::from_chars(input.data(), input.data() + input.size(), value);
+            return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size() && value != 0;
+        };
+        if (!parse_positive(argv[3], cycleStateLimit) || (argc == 5 && !parse_positive(argv[4], cycleEdgeLimit)))
+        {
+            std::cerr << "cycle state and edge limits must be positive integers\n";
             return 1;
         }
     }
@@ -486,7 +502,10 @@ int main(int argc, char* argv[]) {
                                      && outcome.search.status == ExperimentalStatus::Complete
                                      && outcome.search.record.proof_disproof.is_loop_detection();
             if (cycleAttempted)
-                cycleFallback = analyze_cycle_graph(*pos, 20000, nullptr, 20000);
+                cycleFallback = analyze_cycle_graph(*pos,
+                    static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
+                    nullptr,
+                    static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())));
             if (mode == "diagnostic" || mode == "tiny" || mode == "small" || mode == "root3"
                 || mode == "defense3" || mode == "defense3cap" || mode == "defense3budget" || mode == "defense3small"
                 || mode == "partialsearch" || mode == "partialdag" || mode == "partialdagoracle" || mode == "partialdagoraclecycle" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagoraclesmall" || mode == "partialdagtree" || mode == "partialdagsmall" || mode == "partialiterate" || mode == "partialsmall" || mode == "partialboth" || mode == "partialtree" || mode == "partial3" || mode == "partial3tree")

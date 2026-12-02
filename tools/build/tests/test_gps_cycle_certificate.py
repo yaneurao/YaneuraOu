@@ -104,6 +104,22 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual([row[1] for row in before], [row[1] for row in after])
         self.assertTrue(all(row[2] == "1" for row in after))
         self.assertIn("cycle-attempt=1 cycle-proven=1", combined.stderr.splitlines()[0])
+        tiny = subprocess.run([reference, "partialdagoraclecycle", "5000", "1", "1"], input=data,
+                              text=True, capture_output=True, check=True, timeout=30)
+        tiny_rows = [line.split("\t") for line in tiny.stdout.splitlines()]
+        self.assertEqual(tiny_rows[0][3].strip(), "none")
+        self.assertEqual(tiny_rows[1:], before[1:])
+        self.assertIn("cycle-attempt=1 cycle-proven=0", tiny.stderr.splitlines()[0])
+        invalid = subprocess.run([reference, "partialdagoraclecycle", "5000", "0", "1"],
+                                 text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid.returncode, 0)
+        invalid_mode = subprocess.run([reference, "partialdagoracle", "5000", "1"],
+                                      text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(invalid_mode.returncode, 0)
+        graph = subprocess.run([reference, "cyclegraph", "100", "1"], input=positions[1] + "\n",
+                               text=True, capture_output=True, check=True, timeout=30)
+        graph_fields = graph.stdout.strip().split("\t")
+        self.assertEqual(graph_fields[4:], ["unknown", "1", "1"])
 
 
 if __name__ == "__main__":
