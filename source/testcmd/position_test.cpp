@@ -4041,6 +4041,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && quickTreeComplete.status == ProofLineStatus::Complete && quickTreeComplete.moves.size() == 1
                     && quickTreeNodes >= 2 && quickTreeCandidate
                     && pos.key() == quickTreeKey && pos.sfen() == quickTreeSfen);
+        // 記録の手がない場合、短手数優先の事前確認を繰り返さない。
+        {
+            pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+            const auto noShortSfen = pos.sfen();
+            const auto noShortKey = pos.key();
+            Record noShortRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            noShortRoot.proof_disproof = ProofDisproof::checkmate(); // 欠損した記録の再現用。
+            RecordTable noShortRecords(BLACK);
+            ProofTreeTraversal noShortTree;
+            const auto noShortDefault = noShortTree.run(pos, noShortRecords, noShortRoot, 5, 100);
+            const auto noShortDefaultNodes = noShortTree.nodes_searched();
+            const auto noShortPreferred = noShortTree.run(pos, noShortRecords, noShortRoot, 5, 100, nullptr, {true});
+            const auto noShortPreferredNodes = noShortTree.nodes_searched();
+            tester.test("GPS proof tree does not repeat a missing short-mate search",
+                        noShortDefault.status == ProofLineStatus::MissingProof
+                        && noShortPreferred.status == noShortDefault.status
+                        && noShortPreferredNodes == noShortDefaultNodes
+                        && pos.key() == noShortKey && pos.sfen() == noShortSfen);
+        }
         pos_init(fallbackSfen);
         Record missingRoot = fallbackRoot.record;
         missingRoot.best_move = Move::none();

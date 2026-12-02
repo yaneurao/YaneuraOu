@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -87,6 +88,8 @@ class ProofTreeTraversal {
     }
 
     ProofLine attack_line(Position& pos, const Record& record, int ply) {
+        bool checked_one = false;
+        std::optional<ProofLineStatus> checked_three;
         if (config_.prefer_short_mate)
         {
             // OSLの手順復元と同じく、記録された手より短い詰みを優先する。
@@ -95,6 +98,7 @@ class ProofTreeTraversal {
                 return {one_status, {}};
             if (one_move.is_ok())
                 return {ProofLineStatus::Complete, {one_move}};
+            checked_one = true;
             if (max_plies_ - ply >= 3)
             {
                 auto short_line = mate_in_three(pos, ply);
@@ -102,21 +106,27 @@ class ProofTreeTraversal {
                     || short_line.status == ProofLineStatus::NodeLimit
                     || short_line.status == ProofLineStatus::Stopped)
                     return short_line;
+                checked_three = short_line.status;
             }
         }
         Move move = record.proof_disproof.is_checkmate_success() ? record.best_move : Move::none();
         if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING
             || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
         {
+            if (stop_ && stop_->load(std::memory_order_relaxed))
+                return {ProofLineStatus::Stopped, {}};
             const bool had_move = move.is_ok();
             // 証明や有効な指し手がない場合、全応手を確認した1手詰めを使う。
-            const auto [one_status, one_move] = mate_in_one(pos);
-            if (one_status != ProofLineStatus::Complete)
-                return {one_status, {}};
-            if (one_move.is_ok())
-                return {ProofLineStatus::Complete, {one_move}};
+            if (!checked_one)
+            {
+                const auto [one_status, one_move] = mate_in_one(pos);
+                if (one_status != ProofLineStatus::Complete)
+                    return {one_status, {}};
+                if (one_move.is_ok())
+                    return {ProofLineStatus::Complete, {one_move}};
+            }
             // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
-            auto short_line = mate_in_three(pos, ply);
+            auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply);
             if (short_line.status != ProofLineStatus::MissingProof)
                 return short_line;
             return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
