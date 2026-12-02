@@ -253,11 +253,12 @@ class HistoryDfpnPrototype {
             node.initialized = true;
         }
         if (node.value.outcome != HistoryProofOutcome::Unknown) return VisitStatus::Ready;
+        std::vector<HistoryProofNumbers> values;
+        values.reserve(node.children.size());
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
-            std::vector<HistoryProofNumbers> values;
-            values.reserve(node.children.size());
+            values.clear();
             for (const auto& child : node.children) values.push_back(child.value);
             const auto selected = select_history_child(attacking, values, threshold);
             node.value = selected.parent;
