@@ -3271,6 +3271,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && combinedPos->key() == key && combinedPos->sfen() == before);
         }
         {
+            auto sevenPos = std::make_unique<Position>();
+            const bool positionSet = !sevenPos->set("lnS2R1nl/1p1+S5/1kp1ppp1b/p2p4p/7p1/2rGKP2P/PPNP5/3S+b4/L1G5L b GSgn4p 75").has_value();
+            const auto before = sevenPos->sfen();
+            const auto key = sevenPos->key();
+            Record root(sevenPos->hand_of(BLACK), sevenPos->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            RecordTable records(BLACK);
+            ProofTreeTraversal traversal;
+            const ProofTreeConfig precise{true, false, false, true, true};
+            const auto line = traversal.run(*sevenPos, records, root, 7, 1000000, nullptr, precise);
+            const auto required = traversal.nodes_searched();
+            const auto limited = traversal.run(*sevenPos, records, root, 7, required ? required - 1 : 0, nullptr, precise);
+            std::atomic<bool> stop{true};
+            const auto stopped = traversal.run(*sevenPos, records, root, 7, 1000000, &stop, precise);
+            tester.test("GPS seven-ply proof checks all defenses and respects limits",
+                        positionSet && line.status == ProofLineStatus::Complete && line.moves.size() == 7
+                        && limited.status == ProofLineStatus::NodeLimit && stopped.status == ProofLineStatus::Stopped
+                        && sevenPos->key() == key && sevenPos->sfen() == before);
+        }
+        {
             auto fivePos = std::make_unique<Position>();
             const bool positionSet = !fivePos->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88").has_value();
             const auto before = fivePos->sfen();

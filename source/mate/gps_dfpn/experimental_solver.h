@@ -88,6 +88,7 @@ struct ShortSearchConfig {
     bool cache_proof_short_mate = false; // 試験用。手順復元中の1手詰めを再利用する。
     bool proof_tree_oracle_fallback = false; // 試験用。手順復元で同一盤面の証明候補を使う。
     bool proof_tree_five_ply_root = false; // 試験用。根の5手以内を全幅で確認する。
+    bool proof_tree_seven_ply_root = false; // 試験用。根の7手以内を全幅で確認する。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -315,7 +316,8 @@ class ExperimentalSolver {
                 ProofTreeTraversal traversal;
                 output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
                                             {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
-                                             short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root});
+                                             short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
+                                             short_search_.proof_tree_seven_ply_root});
                 output.proof_tree_nodes = traversal.nodes_searched();
                 output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
                 output.proof_tree_oracle_attempts = traversal.oracle_attempts();
