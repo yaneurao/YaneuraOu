@@ -25,8 +25,10 @@ struct StartposHistoryProofResult {
 inline StartposHistoryProofResult run_startpos_history_proof(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, std::uint64_t node_limit,
-    std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+    std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+    std::atomic<std::uint64_t>* progress = nullptr) {
     StartposHistoryProofResult result;
+    if (progress) progress->store(0, std::memory_order_relaxed);
     if (max_plies < 0)
     {
         result.line.status = ProofLineStatus::PlyLimit;
@@ -43,7 +45,7 @@ inline StartposHistoryProofResult run_startpos_history_proof(
                                                static_cast<std::size_t>(max_plies), trace, stop);
     if (result.history != ReplayHistoryStatus::Complete) return result;
     HistoryBoundedProof proof;
-    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true);
+    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress);
     result.nodes = proof.nodes_searched();
     result.repetitions_adjudicated = proof.repetitions_adjudicated();
     return result;

@@ -207,9 +207,9 @@ class YaneuraOuMateEngine: public Engine {
 
     Mate::GpsDfpn::StartposHistoryProofResult run_startpos_history_proof(
         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
-        const std::atomic<bool>* stop = nullptr) const {
+        const std::atomic<bool>* stop = nullptr, std::atomic<std::uint64_t>* progress = nullptr) const {
         return Mate::GpsDfpn::run_startpos_history_proof(startposOrigin, game_root_sfen, moves_from_game_root,
-                                                        pos, max_plies, node_limit, history_limit, stop);
+                                                        pos, max_plies, node_limit, history_limit, stop, progress);
     }
 
     void go(LimitsType& limits) override {

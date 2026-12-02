@@ -124,13 +124,17 @@ int main(int argc, char** argv) {
             std::cerr << "could not prepare startpos history\n";
             return 1;
         }
-        const auto limited = first.run_startpos_history_proof(1, 0, 64);
-        const auto checked = first.run_startpos_history_proof(1, 1000, 64);
+        std::atomic<std::uint64_t> progress{999};
+        const auto limited = first.run_startpos_history_proof(1, 0, 64, nullptr, &progress);
+        const auto limitedProgress = progress.load();
+        const auto checked = first.run_startpos_history_proof(1, 1000, 64, nullptr, &progress);
+        const auto checkedProgress = progress.load();
         const auto tooDeep = first.run_startpos_history_proof(-1, 1000, 64);
         if (limited.history != ReplayHistoryStatus::Complete || limited.line.status != ProofLineStatus::NodeLimit
-            || limited.nodes != 0 || checked.history != ReplayHistoryStatus::Complete
+            || limited.nodes != 0 || limitedProgress != 0 || checked.history != ReplayHistoryStatus::Complete
             || checked.line.status != ProofLineStatus::MissingProof || checked.nodes == 0
-            || !checked.line.moves.empty() || tooDeep.line.status != ProofLineStatus::PlyLimit) {
+            || checkedProgress != checked.nodes || !checked.line.moves.empty()
+            || tooDeep.line.status != ProofLineStatus::PlyLimit) {
             std::cerr << "history proof search did not respect limits\n";
             return 1;
         }
@@ -194,14 +198,17 @@ int main(int argc, char** argv) {
         if (positionCommand(firstEngine, prefix80 + " 7h7i")) return 1;
         const auto budget5 = first.run_startpos_history_proof(5, 1, 128);
         const auto shallow5 = first.run_startpos_history_proof(3, 100000, 128);
-        const auto mate5 = first.run_startpos_history_proof(5, 1000000, 128);
-        const auto stopped5 = first.run_startpos_history_proof(5, 1000000, 128, &stopped);
+        const auto mate5 = first.run_startpos_history_proof(5, 1000000, 128, nullptr, &progress);
+        const auto mate5Progress = progress.load();
+        const auto stopped5 = first.run_startpos_history_proof(5, 1000000, 128, &stopped, &progress);
         if (budget5.history != ReplayHistoryStatus::Complete || budget5.line.status != ProofLineStatus::NodeLimit
             || budget5.nodes != 1 || !budget5.line.moves.empty()
             || shallow5.history != ReplayHistoryStatus::Complete || shallow5.line.status != ProofLineStatus::MissingProof
             || !shallow5.line.moves.empty() || mate5.history != ReplayHistoryStatus::Complete
             || mate5.line.status != ProofLineStatus::Complete || mate5.line.moves.size() != 5
+            || mate5Progress != mate5.nodes || mate5Progress == 0
             || stopped5.history != ReplayHistoryStatus::Stopped || stopped5.nodes != 0
+            || progress.load() != 0
             || !stopped5.line.moves.empty()) {
             std::cerr << "startpos history proof missed five-ply mate or ignored limits\n";
             return 1;

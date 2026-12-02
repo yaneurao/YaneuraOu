@@ -28,8 +28,10 @@ class HistoryBoundedProof {
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,
                   std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                   const std::vector<ExactHistoryPosition>* replayed_history = nullptr,
-                  bool adjudicate_repetition = false) {
+                  bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr) {
         nodes_ = 0;
+        progress_ = progress;
+        if (progress_) progress_->store(0, std::memory_order_relaxed);
         adjudicated_ = 0;
         limit_ = node_limit;
         stop_ = stop;
@@ -57,6 +59,7 @@ class HistoryBoundedProof {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
         if (nodes_ >= limit_) return {ProofLineStatus::NodeLimit, {}};
         ++nodes_;
+        if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking && !pos.checkers()) return {ProofLineStatus::InvalidMove, {}};
         std::vector<Move> moves;
@@ -127,6 +130,7 @@ class HistoryBoundedProof {
     bool exact_history_ = false;
     bool adjudicate_ = false;
     const std::atomic<bool>* stop_ = nullptr;
+    std::atomic<std::uint64_t>* progress_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0;
     std::uint64_t nodes_ = 0;
