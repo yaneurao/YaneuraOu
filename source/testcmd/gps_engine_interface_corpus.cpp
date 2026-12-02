@@ -86,6 +86,8 @@ const char* history_dfpn_status_name(HistoryDfpnStatus status) {
     case HistoryDfpnStatus::Unknown: return "unknown";
     case HistoryDfpnStatus::NodeLimit: return "node-limit";
     case HistoryDfpnStatus::TreeLimit: return "tree-limit";
+    case HistoryDfpnStatus::MemoryLimit: return "memory-limit";
+    case HistoryDfpnStatus::AllocationFailure: return "allocation-failure";
     case HistoryDfpnStatus::Stopped: return "stopped";
     case HistoryDfpnStatus::Unsupported: return "unsupported";
     }

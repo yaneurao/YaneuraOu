@@ -6,19 +6,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "bounded_arena.h"
 #include "check_moves.h"
+#include "frontier_estimate.h"
 #include "history_child_selection.h"
 #include "history_search_context.h"
-#include "frontier_estimate.h"
 #include "king_liberty.h"
 #include "liberty_estimate.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class HistoryDfpnStatus { Mate, RefutedWithinDepth, Unknown, NodeLimit, TreeLimit, Stopped, Unsupported };
+enum class HistoryDfpnStatus { Mate, RefutedWithinDepth, Unknown, NodeLimit, TreeLimit, MemoryLimit, AllocationFailure, Stopped, Unsupported };
 struct HistoryDfpnResult {
     HistoryDfpnStatus status = HistoryDfpnStatus::Unsupported;
     std::uint64_t nodes = 0;
@@ -34,7 +37,7 @@ struct HistoryDfpnResult {
 
 // 検証用。局面表の共有やGPSの枝刈りは行わない。
 // 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
-// tree_limitは生成済みの木ノード数の上限であり、一時領域を含むメモリ上限ではない。
+// tree_limitは生成済みの木ノード数、tree_bytesは木の領域の上限。一時領域は含まない。
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 // frontier_testはGPSの自由度による未確定値を使う比較用設定。15手まで試せるが通常ソルバーからは使わない。
 class HistoryDfpnPrototype {
@@ -44,7 +47,8 @@ class HistoryDfpnPrototype {
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-                          bool refine_optimal = false, bool frontier_test = false) {
+                          bool refine_optimal = false, bool frontier_test = false,
+                          std::size_t tree_bytes = std::numeric_limits<std::size_t>::max()) {
         nodes_ = 0;
         reset_progress();
         tree_nodes_ = 0;
@@ -61,9 +65,19 @@ class HistoryDfpnPrototype {
         HistorySearchContext context(0, 0);
         if (context.start(root, trace, attacker_, history_limit, static_cast<std::size_t>(max_plies)) != HistoryStatus::Ready)
             return result(HistoryDfpnStatus::Unsupported);
-        Node rootNode;
         tree_nodes_ = 1;
-        const auto status = visit(root, context, rootNode, max_plies,
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return result(HistoryDfpnStatus::Stopped);
+        if (!node_limit_) return result(HistoryDfpnStatus::NodeLimit);
+        // 1ノードごとに別割り当てを行う最悪の場合を上限とし、無用に巨大な領域を確保しない。
+        constexpr auto perNode = sizeof(Node) + BoundedArena::max_allocation_overhead();
+        const auto maxBytes = std::numeric_limits<std::size_t>::max();
+        const auto autoBytes = tree_limit > maxBytes / perNode ? maxBytes : tree_limit * perNode;
+        const auto arenaBytes = std::min(tree_bytes, autoBytes);
+        BoundedArena arena(arenaBytes);
+        if (arenaBytes >= BoundedArena::minimum_capacity() && !arena.capacity())
+            return result(HistoryDfpnStatus::AllocationFailure);
+        Node rootNode;
+        const auto status = visit(root, context, arena, rootNode, max_plies,
                                   ProofDisproof(RootProofThreshold, RootDisproofThreshold));
         if (status != VisitStatus::Ready) return result(to_status(status));
         if (rootNode.value.outcome == HistoryProofOutcome::Mate)
@@ -120,19 +134,26 @@ class HistoryDfpnPrototype {
         bool initialized = false;
         // 0は未証明。それ以外は証明木で得た手数上限+1。
         std::uint8_t bound_plus_one = 0;
-        std::vector<Node> children;
+        Node* children = nullptr;
+        std::size_t child_count = 0;
     };
+    static_assert(std::is_trivially_destructible_v<Node>);
+    static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
     static Move preferred_proven_move(const void* ptr) {
         const auto& node = *static_cast<const Node*>(ptr);
-        for (const auto& child : node.children)
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            const auto& child = node.children[i];
             if (child.value.outcome == HistoryProofOutcome::Mate) return child.move;
+        }
         return Move::none();
     }
     static const void* proof_child(const void* ptr, Move move) {
         const auto& node = *static_cast<const Node*>(ptr);
         // 未確定の枝も同じ手順なら辿れる。勝敗や手数上限は個々の子の確定状態で判定する。
-        for (const auto& child : node.children)
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            const auto& child = node.children[i];
             if (child.move == move) return &child;
+        }
         return nullptr;
     }
     static int proven_mate_bound(const void* ptr) {
@@ -142,7 +163,7 @@ class HistoryDfpnPrototype {
     static bool refuted_within_depth(const void* ptr) {
         return static_cast<const Node*>(ptr)->value.outcome == HistoryProofOutcome::Refuted;
     }
-    enum class VisitStatus { Ready, NodeLimit, TreeLimit, Stopped, Unsupported };
+    enum class VisitStatus { Ready, NodeLimit, TreeLimit, MemoryLimit, Stopped, Unsupported };
 
     HistoryDfpnResult result(HistoryDfpnStatus status) const { return {status, nodes_, tree_nodes_, {}, false, {}, 0, 0}; }
     static HistoryDfpnStatus to_status(VisitStatus status) {
@@ -150,6 +171,7 @@ class HistoryDfpnPrototype {
         {
         case VisitStatus::NodeLimit: return HistoryDfpnStatus::NodeLimit;
         case VisitStatus::TreeLimit: return HistoryDfpnStatus::TreeLimit;
+        case VisitStatus::MemoryLimit: return HistoryDfpnStatus::MemoryLimit;
         case VisitStatus::Stopped: return HistoryDfpnStatus::Stopped;
         default: return HistoryDfpnStatus::Unsupported;
         }
@@ -163,14 +185,15 @@ class HistoryDfpnPrototype {
         output.clear();
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
         if (node.value.outcome != HistoryProofOutcome::Mate) return false;
-        if (node.children.empty()) {
+        if (!node.child_count) {
             if (attacking || !node.initialized) return false;
             node.bound_plus_one = 1;
             return true;
         }
         bool found = false;
-        for (auto& child : node.children)
+        for (std::size_t i = 0; i < node.child_count; ++i)
         {
+            auto& child = node.children[i];
             if (child.value.outcome != HistoryProofOutcome::Mate)
             {
                 if (!attacking) return false;
@@ -194,10 +217,11 @@ class HistoryDfpnPrototype {
         output.clear();
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
         if (node.value.outcome != HistoryProofOutcome::Mate) return false;
-        if (node.children.empty()) return !attacking && node.initialized;
+        if (!node.child_count) return !attacking && node.initialized;
         bool found = false, unresolved = false;
-        for (const auto& child : node.children)
+        for (std::size_t i = 0; i < node.child_count; ++i)
         {
+            const auto& child = node.children[i];
             if (child.value.outcome == HistoryProofOutcome::Refuted)
             {
                 if (!attacking) return false;
@@ -225,7 +249,7 @@ class HistoryDfpnPrototype {
         return found && !unresolved;
     }
 
-    VisitStatus visit(Position& pos, HistorySearchContext& context, Node& node, int remaining, ProofDisproof threshold) {
+    VisitStatus visit(Position& pos, HistorySearchContext& context, BoundedArena& arena, Node& node, int remaining, ProofDisproof threshold) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
         if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
         ++nodes_;
@@ -250,19 +274,24 @@ class HistoryDfpnPrototype {
                 return VisitStatus::Ready;
             }
             if (moves.size() > tree_limit_ - tree_nodes_) return VisitStatus::TreeLimit;
-            node.children.reserve(moves.size());
+            if (moves.size() > std::numeric_limits<std::size_t>::max() / sizeof(Node)) return VisitStatus::MemoryLimit;
+            auto* children = static_cast<Node*>(arena.allocate(moves.size() * sizeof(Node)));
+            if (!children) return VisitStatus::MemoryLimit;
+            node.children = children;
+            node.child_count = moves.size();
             const bool estimate = frontier_test_ && attacking && remaining >= 3;
             const auto liberty_mask = estimate ? king_liberty_mask(pos, attacker_, true) : 0;
-            for (Move move : moves)
+            for (std::size_t i = 0; i < moves.size(); ++i)
             {
-                node.children.emplace_back();
-                node.children.back().move = move;
+                const auto move = moves[i];
+                ::new (static_cast<void*>(children + i)) Node{};
+                children[i].move = move;
                 if (estimate)
                     if (const auto liberty = liberty_proof_estimate(pos, move, liberty_mask))
                     {
                         const auto numbers = attack_frontier_estimate(pos, move, *liberty);
-                        node.children.back().value.proof = numbers.proof();
-                        node.children.back().value.disproof = numbers.disproof();
+                        children[i].value.proof = numbers.proof();
+                        children[i].value.disproof = numbers.disproof();
                     }
             }
             tree_nodes_ += moves.size();
@@ -270,12 +299,12 @@ class HistoryDfpnPrototype {
         }
         if (node.value.outcome != HistoryProofOutcome::Unknown) return VisitStatus::Ready;
         std::vector<HistoryProofNumbers> values;
-        values.reserve(node.children.size());
+        values.reserve(node.child_count);
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
             values.clear();
-            for (const auto& child : node.children) values.push_back(child.value);
+            for (std::size_t i = 0; i < node.child_count; ++i) values.push_back(node.children[i].value);
             const auto selected = select_history_child(attacking, values, threshold);
             node.value = selected.parent;
             if (selected.status == HistorySelectionStatus::Resolved || selected.status == HistorySelectionStatus::Threshold
@@ -293,7 +322,7 @@ class HistoryDfpnPrototype {
                 child.value = history_fourfold_numbers(context.last_fourfold_check(), attacker_);
             else if (entered == HistoryStatus::Ready)
             {
-                childStatus = visit(pos, context, child, remaining - 1, selected.child_threshold);
+                childStatus = visit(pos, context, arena, child, remaining - 1, selected.child_threshold);
                 if (!context.leave(pos)) childStatus = VisitStatus::Unsupported;
             }
             else

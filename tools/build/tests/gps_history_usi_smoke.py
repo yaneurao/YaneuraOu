@@ -158,8 +158,8 @@ def main(engine_path, fixture_path):
         send("setoption name SolverType value HistoryDfpnExperimental")
         send("isready")
         ready = read_until("readyok")
-        if not any("does not use USI_Hash" in line for line in ready):
-            raise RuntimeError("history df-pn memory limitation was not reported")
+        if "info string USI_Hash limits history dfpn tree memory" not in ready:
+            raise RuntimeError("history df-pn tree memory limit was not reported")
         send("setoption name HistoryDfpnTreeNodes value 1")
         send("isready")
         ready = read_until("readyok")

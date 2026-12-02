@@ -337,7 +337,9 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 
         u64 mem = options["USI_Hash"];
-        if (useHistorySolver && !useGuided)
+        if (useHistoryDfpn)
+            sync_cout << "info string USI_Hash limits history dfpn tree memory" << sync_endl;
+        else if (useHistorySolver && !useGuided)
             sync_cout << "info string " << solver_type << " does not use USI_Hash" << sync_endl;
         else if (useGuided)
             sync_cout << "info string USI_Hash is used for GPS move ordering" << sync_endl;

@@ -21,7 +21,7 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 試験用。設定・完了後のPV参照は探索中に行わない。
-// 全探索経路に独立の木を使う。木ノード数の制限はメモリのバイト数制限ではない。
+// 全探索経路に独立の木を使う。バイト数制限は木の領域だけで、一時領域を含まない。
 class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
    public:
     static constexpr std::size_t HistoryLimit = ValidatedHistoryLimit;
@@ -39,9 +39,16 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     void set_tree_node_limit(std::size_t limit) { tree_limit_ = limit; }
     // 比較試験用。探索していないときに設定する。
     void set_frontier_test(bool enabled) { frontier_test_ = enabled; }
-    // USI_Hashなどによるバイト数の管理は未対応。明示的な木ノード数を使用する。
-    void alloc(std::size_t) override {}
-    void alloc_by_nodes_limit(std::size_t limit) override { tree_limit_ = limit; }
+    // 木の領域はUSI_Hashなどのバイト数と木ノード数の双方で制限する。
+    void alloc(std::size_t size_mb) override {
+        constexpr std::size_t MiB = 1024 * 1024;
+        tree_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MiB
+                    ? std::numeric_limits<std::size_t>::max() : size_mb * MiB;
+    }
+    void alloc_by_nodes_limit(std::size_t limit) override {
+        tree_limit_ = limit;
+        tree_bytes_ = std::numeric_limits<std::size_t>::max();
+    }
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int ply) override { max_game_ply_ = ply; }
 
@@ -73,11 +80,13 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
         const auto goal = config_set_ ? config_.goal : Dfpn::MateGoal::AnyMate;
         auto result = prototype_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit, &stop,
-                                     goal != Dfpn::MateGoal::AnyMate, frontier_test_);
+                                     goal != Dfpn::MateGoal::AnyMate, frontier_test_, tree_bytes_);
         if (result.status != HistoryDfpnStatus::Mate)
         {
             if (result.status == HistoryDfpnStatus::NodeLimit) reason_ = "history dfpn node limit reached";
             else if (result.status == HistoryDfpnStatus::TreeLimit) reason_ = "history dfpn tree limit reached";
+            else if (result.status == HistoryDfpnStatus::MemoryLimit) reason_ = "history dfpn tree memory limit reached";
+            else if (result.status == HistoryDfpnStatus::AllocationFailure) out_of_memory_ = true;
             else if (result.status != HistoryDfpnStatus::Stopped) reason_ = "history dfpn not resolved within depth limit";
             // RefutedWithinDepthは手数内で詰まないだけで、将棋全体の不詰ではない。
             return Move::none();
@@ -109,6 +118,7 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     std::string sfen_;
     std::vector<Move> moves_, pv_;
     std::size_t tree_limit_ = 100000;
+    std::size_t tree_bytes_ = std::numeric_limits<std::size_t>::max();
     int max_game_ply_ = 0;
     const char* reason_ = nullptr;
 };

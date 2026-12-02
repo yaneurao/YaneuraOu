@@ -3845,6 +3845,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto optimal = adapter.mate_dfpn(*position);
                 const auto optimalPv = adapter.get_pv();
                 const auto optimalNodes = adapter.get_nodes_searched();
+                adapter.alloc(0);
+                const auto memoryLimited = adapter.mate_dfpn(*position);
+                const bool memoryReason = adapter.incomplete_reason()
+                                       && std::string(adapter.incomplete_reason()) == "history dfpn tree memory limit reached"
+                                       && !adapter.is_out_of_memory() && adapter.get_pv().empty();
+                adapter.alloc_by_nodes_limit(100000);
+                const auto nodesAllocated = adapter.mate_dfpn(*position);
+                adapter.alloc(8);
                 adapter.set_frontier_test(true);
                 config.goal = Mate::Dfpn::MateGoal::AnyMate;
                 adapter.set_config(config);
@@ -3876,6 +3884,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             valid && any.is_ok() && !anyPv.empty() && anyPv.front() == any && anyNodes > 0
                             && preferred.is_ok() && preferredNodes == anyNodes
                             && limited == Move::none() && limitedReason && optimal.is_ok()
+                            && memoryLimited == Move::none() && memoryReason && nodesAllocated.is_ok()
                             && frontierAny.is_ok() && frontierShort.is_ok() && frontierOptimal.is_ok()
                             && frontierPv.size() == 5 && frontierPv.front() == frontierOptimal
                             && optimalPv.size() == 5 && optimalPv.front() == optimal && optimalNodes <= config.max_nodes
@@ -3979,16 +3988,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto noNodes = prototype.run(*position, rootTrace, 1, 0, 1000, 0);
                 const auto noTree = prototype.run(*position, rootTrace, 1, 1000, 0, 0);
                 const auto smallTree = prototype.run(*position, rootTrace, 1, 1000, 1, 0);
+                const auto smallMemory = prototype.run(*position, rootTrace, 1, 1000, 1000, 0,
+                                                       nullptr, false, false, 1);
                 std::atomic<bool> stoppedPrototype{true};
                 const auto stoppedResult = prototype.run(*position, rootTrace, 1, 1000, 1000, 0, &stoppedPrototype);
                 const auto tooDeep = prototype.run(*position, rootTrace, 14, 1000, 1000, 0);
                 const auto frontier = prototype.run(*position, rootTrace, 15, 1000, 1000, 0, nullptr, false, true);
                 const auto tooDeepAgain = prototype.run(*position, rootTrace, 14, 1000, 1000, 0);
                 const auto resumed = prototype.run(*position, rootTrace, 1, 1000, 1000, 0);
+                std::size_t lower = 0, upper = 8192;
+                bool memoryBoundary = true;
+                while (lower < upper) {
+                    const auto middle = lower + (upper - lower) / 2;
+                    const auto trial = prototype.run(*position, rootTrace, 1, 1000, 1000, 0,
+                                                     nullptr, false, false, middle);
+                    if (trial.status == HistoryDfpnStatus::Mate) upper = middle;
+                    else if (trial.status == HistoryDfpnStatus::MemoryLimit) lower = middle + 1;
+                    else { memoryBoundary = false; break; }
+                }
+                const auto atMemory = prototype.run(*position, rootTrace, 1, 1000, 1000, 0,
+                                                    nullptr, false, false, upper);
+                const auto belowMemory = prototype.run(*position, rootTrace, 1, 1000, 1000, 0,
+                                                       nullptr, false, false, upper ? upper - 1 : 0);
+                memoryBoundary &= upper > 0 && upper < 8192 && atMemory.status == HistoryDfpnStatus::Mate
+                               && belowMemory.status == HistoryDfpnStatus::MemoryLimit
+                               && atMemory.witness == resumed.witness && atMemory.nodes == resumed.nodes;
                 tester.test("GPS history dfpn prototype honors limits stop and restart",
                             set && noNodes.status == HistoryDfpnStatus::NodeLimit && noNodes.nodes == 0
                             && noTree.status == HistoryDfpnStatus::TreeLimit && noTree.tree_nodes == 0
                             && smallTree.status == HistoryDfpnStatus::TreeLimit && smallTree.tree_nodes <= 1
+                            && smallMemory.status == HistoryDfpnStatus::MemoryLimit && smallMemory.witness.empty()
+                            && memoryBoundary
                             && stoppedResult.status == HistoryDfpnStatus::Stopped && stoppedResult.nodes == 0
                             && tooDeep.status == HistoryDfpnStatus::Unsupported
                             && tooDeepAgain.status == HistoryDfpnStatus::Unsupported

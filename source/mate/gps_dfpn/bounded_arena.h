@@ -32,6 +32,11 @@ class BoundedArena {
     static_assert(sizeof(Block) % Alignment == 0);
 
    public:
+    // 各割り当てで必要となる管理領域と整列の最大追加バイト数。
+    static constexpr std::size_t max_allocation_overhead() { return sizeof(Block) + Alignment - 1; }
+    static constexpr std::size_t minimum_capacity() { return sizeof(Block) + Alignment; }
+    static constexpr std::size_t allocation_alignment() { return Alignment; }
+
     // usageとpeakは別々のatomicを渡す。同一ならusageのみ更新する。
     explicit BoundedArena(std::size_t bytes, std::atomic<std::size_t>* usage = nullptr,
                           std::atomic<std::size_t>* peak = nullptr) : usage_(usage), peak_(peak == usage ? nullptr : peak) {
