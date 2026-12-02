@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct HistoryCertificateTableResult {
     HistoryCertificateTableStatus status = HistoryCertificateTableStatus::Miss;
     std::uint64_t verification_nodes = 0;
     Move proven_move = Move::none();
+    bool mate_in_one = false;
 };
 
 // 同一探索内・単一スレッド用。格納も取得も現在の履歴で全応手を再検証する。
@@ -45,28 +47,36 @@ class HistoryCertificateTable {
         const auto status = map_status(checked);
         if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
         const Move move = certificate[certificate[0].children[0]].move;
+        const bool mate_in_one = certificate[certificate[0].children[0]].children.empty();
+        const auto slot = static_cast<u64>(root.key());
+        index_[slot].push_back(entries_.size());
         entries_.push_back({ExactHistoryPosition(root), certificate});
         nodes_ += certificate.size();
         edges_ += edges;
-        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), move};
+        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), move, mate_in_one};
     }
 
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr) const {
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
+        const auto found = index_.find(static_cast<u64>(root.key()));
+        if (found == index_.end()) return {HistoryCertificateTableStatus::Miss};
         const ExactHistoryPosition position(root);
         bool rejected = false;
         std::uint64_t used = 0;
-        for (const auto& entry : entries_) {
+        for (const auto entry_index : found->second) {
+            const auto& entry = entries_[entry_index];
             if (!(entry.position == position) || entry.position.checked != position.checked) continue;
             HistoryMateCertificateVerifier verifier;
             const auto checked = verifier.run(root, trace, entry.certificate, max_plies, node_limit - used,
                                               history_limit, stop);
             used += verifier.nodes_searched();
             const auto status = map_status(checked);
-            if (status == HistoryCertificateTableStatus::Hit)
-                return {status, used, entry.certificate[entry.certificate[0].children[0]].move};
+            if (status == HistoryCertificateTableStatus::Hit) {
+                const auto& child = entry.certificate[entry.certificate[0].children[0]];
+                return {status, used, child.move, child.children.empty()};
+            }
             if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)
                 return {status, used};
             rejected = true;
@@ -74,7 +84,7 @@ class HistoryCertificateTable {
         return {rejected ? HistoryCertificateTableStatus::Rejected : HistoryCertificateTableStatus::Miss, used};
     }
 
-    void clear() { entries_.clear(); nodes_ = edges_ = 0; }
+    void clear() { entries_.clear(); index_.clear(); nodes_ = edges_ = 0; }
     std::size_t size() const { return entries_.size(); }
     std::size_t certificate_nodes() const { return nodes_; }
     std::size_t certificate_edges() const { return edges_; }
@@ -89,6 +99,8 @@ class HistoryCertificateTable {
     }
     std::size_t max_entries_, max_nodes_, max_edges_, nodes_ = 0, edges_ = 0;
     std::vector<Entry> entries_;
+    // 下位キーは候補絞り込みだけに使い、同じキーの候補は保存順に検証する。
+    std::unordered_map<u64, std::vector<std::size_t>> index_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

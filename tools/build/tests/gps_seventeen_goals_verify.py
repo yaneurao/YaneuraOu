@@ -14,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", help="GPS_ENGINE_INTERFACE_CORPUS executable")
     parser.add_argument("--dfpn-only", action="store_true")
+    parser.add_argument("--budget-dependent-order", action="store_true",
+                        help="accept an independently verified proof below the unlimited-run node count")
     args = parser.parse_args()
     cases = (Path(__file__).with_name("data") / "gps_seventeen_history.tsv").read_text(encoding="utf-8").splitlines()
     if len(cases) != 1:
@@ -69,7 +71,9 @@ def main():
         check_mate(any_line)
         _, before = run(prefix + "any", any_nodes - 1)
         if before != ["none"]:
-            raise RuntimeError(f"{prefix}: result before first proof")
+            if not args.budget_dependent_order:
+                raise RuntimeError(f"{prefix}: result before first proof")
+            check_mate(before)
         _, any_boundary = run(prefix + "any", any_nodes)
         if any_boundary != any_line:
             raise RuntimeError(f"{prefix}: first-proof boundary changed")

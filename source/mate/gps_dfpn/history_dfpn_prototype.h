@@ -18,6 +18,9 @@
 #include <unordered_set>
 #include "history_certificate_table.h"
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 
 #include "bounded_arena.h"
 #include "check_moves.h"
@@ -56,7 +59,7 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     // 調査後に参照する。詰みの検索結果には反映しない。
     struct CertificateStudyStats {
-        std::size_t probes = 0, hits = 0, different_history = 0, confirmed = 0, contradicted = 0;
+        std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
     };
@@ -228,12 +231,21 @@ class HistoryDfpnPrototype {
         return found ? Status::Complete : Status::Invalid;
     }
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
-    void study_probe_certificate(Position& pos, const HistorySearchContext& context, int remaining, const Node& node) {
+    HistoryCertificateTableResult study_probe_certificate(Position& pos, const HistorySearchContext& context,
+                                                         int remaining, const Node& node) {
         const auto& history = context.study_history();
-        if (history.empty()) return;
+        if (history.empty()) return {};
         ++certificate_study_.probes;
-        const auto result = certificate_table_.probe(pos, history, remaining, 4096, history.size() - 1, stop_);
+        auto budget = std::uint64_t(4096);
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        budget = std::min(budget, node_limit_ - nodes_);
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_);
         certificate_study_.probe_nodes += result.verification_nodes;
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        nodes_ += result.verification_nodes;
+        search_progress_.store(nodes_, std::memory_order_relaxed);
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Hit) {
             ++certificate_study_.hits;
             certificate_pending_.insert(&node);
@@ -243,6 +255,7 @@ class HistoryDfpnPrototype {
         }
         else if (result.status == HistoryCertificateTableStatus::Rejected) ++certificate_study_.rejected;
         else if (result.status == HistoryCertificateTableStatus::NodeLimit) ++certificate_study_.limited;
+        return result;
     }
     void study_resolved_certificate(const Node& node) {
         if (!certificate_pending_.erase(&node)) return;
@@ -261,8 +274,16 @@ class HistoryDfpnPrototype {
         }
         // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
         output.nodes[0].move = Move::none();
-        const auto result = certificate_table_.store(pos, history, output.nodes, remaining, 4096, history.size() - 1, stop_);
+        auto budget = std::uint64_t(4096);
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        budget = std::min(budget, node_limit_ - nodes_);
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        const auto result = certificate_table_.store(pos, history, output.nodes, remaining, budget, history.size() - 1, stop_);
         certificate_study_.store_nodes += result.verification_nodes;
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+        nodes_ += result.verification_nodes;
+        search_progress_.store(nodes_, std::memory_order_relaxed);
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Stored) {
             certificate_stored_histories_.emplace(key, history);
             ++certificate_study_.stored;
@@ -390,7 +411,33 @@ class HistoryDfpnPrototype {
         if (!node.initialized)
         {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
-            if (attacking) study_probe_certificate(pos, context, remaining, node);
+            if (attacking) {
+                const auto candidate = study_probe_certificate(pos, context, remaining, node);
+#if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+                if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
+                if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_in_one
+                    && tree_nodes_ < tree_limit_) {
+                    auto* child = static_cast<Node*>(arena.allocate(sizeof(Node)));
+                    if (child) {
+                        ::new (static_cast<void*>(child)) Node{};
+                        child->move = candidate.proven_move;
+                        child->value = {HistoryProofOutcome::Mate, 0, 0};
+                        child->initialized = true;
+                        node.children = child;
+                        node.child_count = 1;
+                        node.value = {HistoryProofOutcome::Mate, 0, 0};
+                        node.initialized = true;
+                        ++tree_nodes_;
+                        certificate_pending_.erase(&node);
+                        ++certificate_study_.applied;
+                        return VisitStatus::Ready;
+                    }
+                }
+                if (nodes_ >= node_limit_) return VisitStatus::NodeLimit;
+#else
+                (void) candidate;
+#endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+            }
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
             // 下位キーは候補の索引のみ。盤面・手駒・手番も照合する。

@@ -689,6 +689,7 @@ int main(int argc, char* argv[]) {
                 const auto certStudy = prototype.certificate_study_stats();
                 std::cerr << " cert-probes=" << certStudy.probes << " cert-hits=" << certStudy.hits
                           << " cert-different-history=" << certStudy.different_history
+                          << " cert-applied=" << certStudy.applied
                           << " cert-confirmed=" << certStudy.confirmed << " cert-contradicted=" << certStudy.contradicted
                           << " cert-rejected=" << certStudy.rejected << " cert-limited=" << certStudy.limited
                           << " cert-stored=" << certStudy.stored << " cert-store-failed=" << certStudy.store_failed

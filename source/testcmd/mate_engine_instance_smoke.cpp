@@ -98,6 +98,22 @@ int main(int argc, char** argv) {
         root.undo_move(cert[1].move);
         std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(root)};
         HistoryMateCertificateVerifier verifier;
+        root.do_move(cert[1].move);
+        trace.emplace_back(root);
+        root.do_move(cert[2].move);
+        trace.emplace_back(root);
+        std::vector<HistoryMateCertificateNode> onePly(2);
+        onePly[0].children = {1};
+        onePly[1].move = USIEngine::to_move(root, "G*7c");
+        HistoryCertificateTable onePlyTable(1, 2, 1);
+        const auto oneStored = onePlyTable.store(root, trace, onePly, 1, 2, 16);
+        const auto oneHit = onePlyTable.probe(root, trace, 1, 2, 16);
+        if (oneStored.status != HistoryCertificateTableStatus::Stored || !oneStored.mate_in_one
+            || oneHit.status != HistoryCertificateTableStatus::Hit || !oneHit.mate_in_one
+            || oneHit.proven_move != onePly[1].move) return 1;
+        root.undo_move(cert[2].move);
+        root.undo_move(cert[1].move);
+        trace.erase(trace.begin() + 1, trace.end());
         const auto original = root.sfen();
         auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
         if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6
@@ -289,7 +305,7 @@ int main(int argc, char** argv) {
             || table.size() != 0) return 1;
         const auto stored = table.store(*fresh, freshTrace, cert, 7, 90, 32);
         if (stored.status != HistoryCertificateTableStatus::Stored || stored.proven_move != expected
-            || stored.verification_nodes != 90 || table.size() != 1 || table.certificate_nodes() != 90
+            || stored.mate_in_one || stored.verification_nodes != 90 || table.size() != 1 || table.certificate_nodes() != 90
             || table.certificate_edges() != 89) return 1;
         auto historicalResult = table.probe(*historical, trace, 7, 1000, 32);
         if (historicalResult.status != HistoryCertificateTableStatus::Rejected

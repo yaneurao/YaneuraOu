@@ -6,7 +6,7 @@ import re
 import subprocess
 
 
-PATTERN = (r' cert-probes=(\d+) cert-hits=(\d+) cert-different-history=(\d+) cert-confirmed=(\d+) cert-contradicted=(\d+)'
+PATTERN = (r' cert-probes=(\d+) cert-hits=(\d+) cert-different-history=(\d+) cert-applied=(\d+) cert-confirmed=(\d+) cert-contradicted=(\d+)'
            r' cert-rejected=(\d+) cert-limited=(\d+)'
            r' cert-stored=(\d+) cert-store-failed=(\d+) cert-probe-nodes=(\d+) cert-store-nodes=(\d+)')
 
@@ -22,11 +22,11 @@ def compare(instrumented, reference, rows, nodes):
     if (plain.stdout != study.stdout or plain.stderr != re.sub(PATTERN, '', study.stderr)
             or len(stats) != len(rows)):
         raise RuntimeError('study changed search results, node counts or status')
-    for probes, hits, different, confirmed, contradicted, rejected, limited, stored, failed, probe_nodes, store_nodes in stats:
-        if (different > hits or confirmed + contradicted > hits or contradicted
+    for probes, hits, different, applied, confirmed, contradicted, rejected, limited, stored, failed, probe_nodes, store_nodes in stats:
+        if (different > hits or applied + confirmed + contradicted > hits or contradicted
                 or hits + rejected + limited > probes or stored > 1024):
             raise RuntimeError('invalid study statistics')
-    return tuple(sum(row[i] for row in stats) for i in range(11))
+    return tuple(sum(row[i] for row in stats) for i in range(12))
 
 
 def main():
@@ -41,9 +41,9 @@ def main():
         parser.error('limits must be positive')
     def report(name, rows):
         x = compare(args.instrumented, args.reference, rows, args.nodes)
-        print(f'{name}: probes={x[0]} hits={x[1]} different-history={x[2]} confirmed={x[3]} '
-              f'pending={x[1] - x[3] - x[4]} rejected={x[5]} limited={x[6]} '
-              f'stored={x[7]} store-failed={x[8]} probe-nodes={x[9]} store-nodes={x[10]}', flush=True)
+        print(f'{name}: probes={x[0]} hits={x[1]} different-history={x[2]} applied={x[3]} confirmed={x[4]} '
+              f'pending={x[1] - x[3] - x[4] - x[5]} rejected={x[6]} limited={x[7]} '
+              f'stored={x[8]} store-failed={x[9]} probe-nodes={x[10]} store-nodes={x[11]}', flush=True)
     for depth in (7, 9, 11):
         positions = (args.corpus / f'mate{depth}.sfen').read_text().splitlines()[:args.count]
         if len(positions) != args.count:
