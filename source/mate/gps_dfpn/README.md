@@ -829,6 +829,8 @@ python3 tools/build/tests/gps_mate_corpus_compare.py build/YaneuraOu-mate build/
 build/gps-corpus-reference partialdagoracleprofile 5000 5000 5000 4194304 256 < POSITIONS.sfen
 ```
 
+探索入口では、根の構造チェックで循環判定を見送る場合も、通常探索で標本として保存された古い経路を消去します。共有領域版に切り替わった後の進捗を見て停止し、経路が空であること、領域の解放、同じ探索器で再探索できることをテストしています。スレッドの実行順によっては停止より先に判定が完了する場合も許容します。
+
 進捗追加前後で比較用164局面の結果・通常探索ノード数・診断出力は一致しました。通常ビルドと検査付きビルドの単体テストでも進捗、停止、再実行を確認しています。
 
 ```sh

@@ -5,6 +5,7 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -570,7 +571,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto doublePawnPos = std::make_unique<Position>();
         const bool doublePawnSet = !doublePawnPos->set("k8/9/9/9/9/4P4/4P4/9/K8 b PLN 1").has_value();
         const auto doublePawnSfen = doublePawnPos->sfen();
-        const auto rejectedFallback = run_engine_search(*doublePawnPos, fallbackSolver, fallbackConfig);
+        PvProgress rejectedPv(1);
+        const auto rejectedFallback = run_engine_search(*doublePawnPos, fallbackSolver, fallbackConfig,
+                                                       nullptr, nullptr, nullptr, &rejectedPv);
         tester.test("GPS cycle fallback checks root structure before trying the graph",
                     checkedSharedFallback.cycle_root_status == CycleRootStatus::Plausible
                     && checkedSharedFallback.cycle_attempted && checkedSharedFallback.result.status == EngineResultStatus::NoMate
@@ -578,8 +581,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && doublePawnSet && rejectedFallback.cycle_root_status == CycleRootStatus::DoublePawn
                     && !rejectedFallback.cycle_attempted && rejectedFallback.result.status == EngineResultStatus::Unknown
                     && rejectedFallback.search.record.proof_disproof.is_loop_detection()
+                    && rejectedPv.snapshot().empty()
                     && doublePawnPos->sfen() == doublePawnSfen && graphPos->sfen() == cycleSfen);
 #if !defined(__EMSCRIPTEN__)
+        std::atomic<bool> boundaryStop{false}, boundaryDone{false};
+        CycleGraphProgress boundaryProgress;
+        PvProgress boundaryPv(1);
+        ExperimentalSolver boundarySolver;
+        std::optional<EngineSearchResult> boundaryResult;
+        std::vector<std::string> boundaryWitness;
+        std::thread boundaryWorker([&] {
+            boundaryResult = run_engine_search(*graphPos, boundarySolver, fallbackConfig, &boundaryStop, nullptr,
+                                               nullptr, &boundaryPv, &boundaryProgress, &boundaryWitness);
+            boundaryDone.store(true, std::memory_order_release);
+        });
+        while (boundaryProgress.expanded.load(std::memory_order_relaxed) < 100
+               && !boundaryDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        const auto boundaryExpanded = boundaryProgress.expanded.load(std::memory_order_relaxed);
+        const bool boundaryPvEmpty = boundaryPv.snapshot().empty();
+        boundaryStop.store(true, std::memory_order_relaxed);
+        boundaryWorker.join();
+        const bool stopResultOk = boundaryResult && boundaryResult->cycle_attempted
+            && ((boundaryResult->result.status == EngineResultStatus::Stopped && boundaryWitness.empty())
+                || (boundaryResult->result.status == EngineResultStatus::NoMate && !boundaryWitness.empty()));
+        const bool boundaryReleased = boundaryProgress.arena_used.load(std::memory_order_relaxed) == 0
+                                   && boundaryProgress.arena_capacity.load(std::memory_order_relaxed) == 0;
+        boundaryStop.store(false, std::memory_order_relaxed);
+        const auto boundaryRestart = run_engine_search(*graphPos, boundarySolver, fallbackConfig, &boundaryStop);
+        tester.test("GPS cycle fallback clears PV, stops and restarts after graph progress",
+                    boundaryExpanded >= 100 && boundaryPvEmpty && stopResultOk && boundaryReleased
+                    && boundaryRestart.result.status == EngineResultStatus::NoMate && graphPos->sfen() == cycleSfen);
         std::atomic<bool> liveSharedStop{false}, liveSharedDone{false};
         CycleGraphProgress liveSharedProgress;
         BoundedArena liveSharedArena(16 * mb, &liveSharedProgress.arena_used, &liveSharedProgress.arena_peak);

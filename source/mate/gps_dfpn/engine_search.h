@@ -98,13 +98,14 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         && output.search.status == ExperimentalStatus::Complete
         && output.search.record.proof_disproof.is_loop_detection())
     {
+        // 循環判定を行わない場合も、未確定となった探索の古い経路を残さない。
+        if (pv_progress) pv_progress->clear();
         if (config.cycle_fallback.require_structural_root)
         {
             output.cycle_root_status = check_cycle_root_structure(pos);
             if (output.cycle_root_status != CycleRootStatus::Plausible) return output;
         }
         output.cycle_attempted = true;
-        if (pv_progress) pv_progress->clear(); // 循環グラフの判定中は古い探索経路を表示しない。
         if (config.cycle_fallback.shared_arena_bytes)
         {
             {
