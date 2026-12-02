@@ -52,7 +52,7 @@ const char* status_name(ExperimentalStatus status) {
 
 int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
-    if (argc > 5 || (argc == 5 && mode != "partialdagoraclecycle")
+    if (argc > 6 || (argc >= 5 && mode != "partialdagoraclecycle")
         || (argc == 4 && mode != "cyclegraph" && mode != "partialdagoraclecycle")
         || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
@@ -65,7 +65,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit | cycle-states [cycle-edges]]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|cyclegraph|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoraclecycle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit | cycle-states [cycle-edges [early-check]]]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -90,7 +90,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
     }
-    std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000;
+    std::uint64_t cycleStateLimit = 20000, cycleEdgeLimit = 20000, cycleEarlyCheck = 0;
     if (mode == "partialdagoraclecycle" && argc >= 4)
     {
         const auto parse_positive = [](const char* text, std::uint64_t& value) {
@@ -98,9 +98,10 @@ int main(int argc, char* argv[]) {
             const auto parsed = std::from_chars(input.data(), input.data() + input.size(), value);
             return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size() && value != 0;
         };
-        if (!parse_positive(argv[3], cycleStateLimit) || (argc == 5 && !parse_positive(argv[4], cycleEdgeLimit)))
+        if (!parse_positive(argv[3], cycleStateLimit) || (argc >= 5 && !parse_positive(argv[4], cycleEdgeLimit))
+            || (argc == 6 && !parse_positive(argv[5], cycleEarlyCheck)))
         {
-            std::cerr << "cycle state and edge limits must be positive integers\n";
+            std::cerr << "cycle limits and early-check interval must be positive integers\n";
             return 1;
         }
     }
@@ -213,7 +214,7 @@ int main(int argc, char* argv[]) {
         config.cycle_fallback = {
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleStateLimit, std::numeric_limits<std::size_t>::max())),
             static_cast<std::size_t>(std::min<std::uint64_t>(cycleEdgeLimit, std::numeric_limits<std::size_t>::max())),
-            true}; // 比較用入力は合法な初期局面に限る。
+            true, static_cast<std::size_t>(std::min<std::uint64_t>(cycleEarlyCheck, std::numeric_limits<std::size_t>::max()))}; // 比較用入力は合法な初期局面に限る。
     std::string sfen;
     std::size_t index = 0, treeMates = 0, treeComplete = 0;
     std::uint64_t treeNodes = 0, maxTreeNodes = 0, treeCacheHits = 0;
@@ -546,6 +547,10 @@ int main(int argc, char* argv[]) {
                               << " cycle-proven=" << (outcome.cycle_attempted && outcome.cycle.status == CycleGraphStatus::NoMate)
                               << " cycle-states=" << outcome.cycle.states << " cycle-edges=" << outcome.cycle.edges
                               << " cycle-edge-limit=" << outcome.cycle.edge_limit_reached;
+                if (mode == "partialdagoraclecycle" && argc == 6)
+                    std::cerr << " cycle-expanded=" << outcome.cycle.expanded
+                              << " cycle-early-checks=" << outcome.cycle.early_checks
+                              << " cycle-early-proven=" << outcome.cycle.early_proven;
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagtree" || mode == "partial3tree")

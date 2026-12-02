@@ -153,6 +153,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedGraph.frontier > 0 && edgeLimitedGraph.status == CycleGraphStatus::Unknown
                     && edgeLimitedGraph.edge_limit_reached && edgeLimitedGraph.edges <= edgeLimitedGraph.states + 1
                     && graphPos->sfen() == mateSfen);
+        const bool earlySet = !graphPos->set("ln1g4l/1ks6/1pp2pn1p/p2p1+R3/6+R2/P1s3P1P/1P1P2N2/2K6/LN2S3L b B2G3Pbgs4p 1").has_value();
+        const auto earlySfen = graphPos->sfen();
+        const auto fullGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000);
+        const auto earlyGraph = analyze_cycle_graph(*graphPos, 5000, nullptr, 5000, &graphProgress, 256);
+        tester.test("GPS cycle graph proves no mate before expanding the full graph",
+                    earlySet && fullGraph.status == CycleGraphStatus::NoMate
+                    && earlyGraph.status == fullGraph.status && earlyGraph.early_proven
+                    && earlyGraph.early_checks > 0 && earlyGraph.expanded < earlyGraph.states
+                    && earlyGraph.expanded < fullGraph.expanded
+                    && graphProgress.expanded.load(std::memory_order_relaxed) == earlyGraph.expanded
+                    && graphProgress.indexed.load(std::memory_order_relaxed) == earlyGraph.states
+                    && graphPos->sfen() == earlySfen);
         const bool cycleSet = !graphPos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
         const auto cycleSfen = graphPos->sfen();
         EngineSearchConfig fallbackConfig;

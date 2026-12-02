@@ -30,9 +30,12 @@ struct CycleGraphResult {
     CycleGraphStatus status = CycleGraphStatus::Unknown;
     std::size_t states = 0, frontier = 0, edges = 0;
     bool edge_limit_reached = false;
+    std::size_t expanded = 0, early_checks = 0;
+    bool early_proven = false;
 };
 
 // 探索中に別スレッドから観測できる、各段階の処理済み局面数。
+// indexedとpropagatedは直近のグラフ判定についての値。
 struct CycleGraphProgress {
     std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0};
     void reset() {
@@ -113,7 +116,8 @@ inline CycleGraphStatus solve_cycle_graph(const std::vector<CycleGraphNode>& nod
 inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t max_states,
                                              const std::atomic<bool>* stop = nullptr,
                                              std::size_t max_edges = 0,
-                                             CycleGraphProgress* progress = nullptr) {
+                                             CycleGraphProgress* progress = nullptr,
+                                             std::size_t early_check_initial = 0) {
     if (progress) progress->reset();
     const auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (stopped()) return {CycleGraphStatus::Stopped};
@@ -133,9 +137,15 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
     std::unordered_map<std::string, std::size_t> indices;
     indices.emplace(identity(positions[0]), 0);
     CycleGraphResult result;
+    std::size_t next_check = early_check_initial;
+    const auto interrupted = [&] {
+        result.status = CycleGraphStatus::Stopped;
+        result.states = positions.size();
+        return result;
+    };
     for (std::size_t i = 0; i < positions.size(); ++i)
     {
-        if (stopped()) return {CycleGraphStatus::Stopped, positions.size(), result.frontier, result.edges};
+        if (stopped()) return interrupted();
         if (pos->set(positions[i]).has_value()) return {CycleGraphStatus::Invalid};
         const bool attacking = pos->side_to_move() == attack;
         const auto checks = attacking ? generate_check_moves(*pos) : CheckMoves{};
@@ -146,7 +156,7 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         bool frontier = false;
         for (Move move : moves)
         {
-            if (stopped()) return {CycleGraphStatus::Stopped, positions.size(), result.frontier, result.edges};
+            if (stopped()) return interrupted();
             if (max_edges && (result.edges >= max_edges || children.size() >= max_edges - result.edges))
             {
                 children.push_back(UnknownGraphEdge);
@@ -187,7 +197,25 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
         result.edges += children.size();
         nodes[i].expanded = true;
         nodes[i].children = std::move(children);
+        result.expanded = i + 1;
         if (progress) progress->expanded.store(i + 1, std::memory_order_relaxed);
+        // 未展開局面を攻方の勝ちと仮定しても不詰なら、残りの展開は不要。
+        if (next_check && result.expanded >= next_check && result.expanded < positions.size())
+        {
+            ++result.early_checks;
+            const auto status = solve_cycle_graph(nodes, stop, progress);
+            if (status == CycleGraphStatus::Stopped || stopped()) return interrupted();
+            if (status != CycleGraphStatus::Unknown)
+            {
+                result.status = status;
+                result.states = positions.size();
+                result.frontier += positions.size() - result.expanded;
+                result.early_proven = status == CycleGraphStatus::NoMate;
+                return result;
+            }
+            next_check = next_check > std::numeric_limits<std::size_t>::max() / 2
+                       ? std::numeric_limits<std::size_t>::max() : next_check * 2;
+        }
     }
     result.states = positions.size();
     result.status = solve_cycle_graph(nodes, stop, progress);

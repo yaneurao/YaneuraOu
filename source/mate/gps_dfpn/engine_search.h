@@ -18,6 +18,7 @@ struct CycleFallbackConfig {
     std::size_t max_states = 0; // 0は無効。
     std::size_t max_edges = 0;  // 有効にする場合は正の上限を指定する。
     bool assume_legal_root = false; // 呼び出し側が初期局面の合法性を保証する。
+    std::size_t early_check_initial = 0; // 0は途中判定なし。
 };
 
 struct EngineSearchConfig {
@@ -87,7 +88,8 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
     {
         output.cycle_attempted = true;
         output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
-                                           config.cycle_fallback.max_edges, cycle_progress);
+                                           config.cycle_fallback.max_edges, cycle_progress,
+                                           config.cycle_fallback.early_check_initial);
         if (output.cycle.status == CycleGraphStatus::Stopped
             || (stop && stop->load(std::memory_order_relaxed)))
             output.result = {EngineResultStatus::Stopped, {}};
