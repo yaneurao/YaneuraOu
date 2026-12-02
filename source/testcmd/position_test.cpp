@@ -4045,11 +4045,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     position->do_move(move);
                 }
                 const auto before = position->sfen();
-                for (bool guided : {false, true}) {
-                    HistoryProofSolver adapter;
-                    adapter.set_guided(guided);
+                for (int mode : {0, 1, 2}) {
+                    HistoryProofSolver proofAdapter;
+                    HistoryDfpnSolver dfpnAdapter;
+                    proofAdapter.set_guided(mode == 1);
+                    proofAdapter.set_history(false, initial, moves, true);
+                    dfpnAdapter.set_frontier_test(true);
+                    dfpnAdapter.set_tree_node_limit(2000000);
+                    dfpnAdapter.set_history(false, initial, moves, true);
+                    Mate::Dfpn::MateDfpnSolverInterface& adapter = mode == 2
+                        ? static_cast<Mate::Dfpn::MateDfpnSolverInterface&>(dfpnAdapter)
+                        : static_cast<Mate::Dfpn::MateDfpnSolverInterface&>(proofAdapter);
                     adapter.alloc(8);
-                    adapter.set_history(false, initial, moves, true);
                     Mate::Dfpn::MateConfig config;
                     config.max_depth = 15;
                     config.max_nodes = 1000000;
@@ -4075,8 +4082,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     adapter.set_config(config);
                     const auto optimal = adapter.mate_dfpn(*position);
                     const auto optimalPv = adapter.get_pv();
-                    tester.test(guided ? "GPS guided 15-ply goals honor budget and stop"
-                                       : "GPS history 15-ply goals honor budget and stop",
+                    tester.test(mode == 2 ? "GPS history dfpn 15-ply goals honor budget and stop"
+                                : mode == 1 ? "GPS guided 15-ply goals honor budget and stop"
+                                            : "GPS history 15-ply goals honor budget and stop",
                                 valid && first.is_ok() && firstNodes > 1 && preferred == first
                                 && !preferredPv.empty() && preferredPv.front() == first && preferredNodes <= firstNodes
                                 && limited == Move::none() && limitedReason && stopped == Move::none() && stoppedClean

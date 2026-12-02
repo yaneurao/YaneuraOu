@@ -56,7 +56,7 @@ def main():
                 raise RuntimeError("first move not independently proven to mate")
             verified_moves.add(line[0])
 
-    for prefix in ("historyproof15", "historyguided15"):
+    for prefix in ("historyproof15", "historyguided15", "historydfpn15"):
         any_nodes, any_line = run(prefix + "any", 1000000)
         if any_line == ["none"] or any_nodes <= 1:
             raise RuntimeError(f"{prefix}: no proven mate")
