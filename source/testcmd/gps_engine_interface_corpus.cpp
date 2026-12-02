@@ -53,7 +53,7 @@ int main(int argc, char* argv[]) {
     const std::string mode = argc >= 2 ? argv[1] : "default";
     if (argc > 3 || (mode != "default" && mode != "quick" && mode != "blocking"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
-                     && mode != "diagnostic" && mode != "checks" && mode != "escapes" && mode != "tiny"
+                     && mode != "diagnostic" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
@@ -62,7 +62,7 @@ int main(int argc, char* argv[]) {
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
-        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
+        std::cerr << "usage: gps-corpus-reference [default|quick|blocking|grandparent|both|iterate|tree|diagnostic|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracletree|partialdagoracletreeshort|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes]\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -167,7 +167,7 @@ int main(int argc, char* argv[]) {
         config.path_collection = {bytes / 512, 64};
         config.record_collection = {bytes / 512, 64, 10};
     }
-    else if (mode != "default" && mode != "diagnostic" && mode != "checks" && mode != "escapes"
+    else if (mode != "default" && mode != "diagnostic" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
              && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
@@ -188,7 +188,7 @@ int main(int argc, char* argv[]) {
     while (std::getline(std::cin, sfen))
     {
         std::string moves_text;
-        if (mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
+        if (mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap")
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -398,6 +398,25 @@ int main(int argc, char* argv[]) {
             }
             std::cout << '\n';
             ++index;
+            continue;
+        }
+        if (mode == "graphmoves")
+        {
+            if (moves_text != "A" && moves_text != "D")
+                return 1;
+            const bool checked = bool(pos->checkers());
+            const auto moves = moves_text == "A" ? generate_check_moves(*pos).moves
+                                                  : generate_escape_moves(*pos).moves;
+            std::ostringstream transitions;
+            for (Move move : moves)
+            {
+                const auto usi = USIEngine::move(move);
+                pos->do_move(move);
+                transitions << '\t' << usi << ';' << bool(pos->checkers()) << ';' << pos->sfen();
+                pos->undo_move(move);
+            }
+            std::cout << index++ << '\t' << checked << '\t'
+                      << (pos->key() == key && pos->sfen() == before) << transitions.str() << '\n';
             continue;
         }
         if (mode == "checks" || mode == "oslsort")

@@ -2,9 +2,12 @@
 
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
 from tools.build.tests.gps_cycle_verify_certificate import verify_certificate
@@ -57,6 +60,9 @@ class CycleGraphTest(unittest.TestCase):
             self.assertEqual(check_position(repetition, 20000, output)[0], "nomate")
             certificate = json.loads(output.read_text(encoding="utf-8"))
             self.assertGreater(verify_certificate(certificate), 1)
+            reference = os.environ.get("GPS_GRAPH_REFERENCE")
+            if reference:
+                self.assertEqual(verify_certificate(certificate, reference), len(certificate["positions"]))
             original = output.read_text(encoding="utf-8")
             self.assertEqual(check_position(mate, 1, output)[0], "unknown")
             self.assertEqual(output.read_text(encoding="utf-8"), original)
@@ -64,6 +70,15 @@ class CycleGraphTest(unittest.TestCase):
             certificate["root"] = mate
             with self.assertRaises(ValueError):
                 verify_certificate(certificate)
+
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_yaneuraou_reference_rejects_missing_transition(self):
+        root = "4k4/9/9/9/9/9/9/9/4K4 b - 1"
+        certificate = {"format": "gps-nomate-graph-v1", "root": root, "positions": [root]}
+        response = SimpleNamespace(stdout="0\t0\t1\t5i5h;1;4k4/9/9/9/9/9/9/4K4/9 w - 2\n")
+        with patch("tools.build.tests.gps_cycle_verify_certificate.subprocess.run", return_value=response):
+            with self.assertRaisesRegex(ValueError, "checking continuation missing"):
+                verify_certificate(certificate, "reference")
 
 
 if __name__ == "__main__":
