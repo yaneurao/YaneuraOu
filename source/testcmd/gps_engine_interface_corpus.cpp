@@ -635,7 +635,14 @@ int main(int argc, char* argv[]) {
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                           << " tree=" << result.tree_nodes << " optimal=" << result.optimal
                           << " proven-defenses=" << result.proven_defenses_skipped
-                          << " refuted-attacks=" << result.refuted_attacks_skipped << '\n';
+                          << " refuted-attacks=" << result.refuted_attacks_skipped;
+#if defined(GPS_DFPN_REUSE_STUDY)
+                const auto study = prototype.reuse_study_stats();
+                std::cerr << " study-unique=" << study.unique << " study-repeated=" << study.repeated
+                          << " study-same-depth=" << study.same_depth << " study-collisions=" << study.collisions
+                          << " study-omitted=" << study.omitted;
+#endif // defined(GPS_DFPN_REUSE_STUDY)
+                std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'
                           << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
                               && proofPos->sfen() == before) << '\t'

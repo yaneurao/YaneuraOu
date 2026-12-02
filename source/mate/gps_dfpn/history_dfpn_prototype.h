@@ -11,6 +11,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(GPS_DFPN_REUSE_STUDY)
+#include <unordered_map>
+#endif // defined(GPS_DFPN_REUSE_STUDY)
+
 #include "bounded_arena.h"
 #include "check_moves.h"
 #include "frontier_estimate.h"
@@ -43,6 +47,15 @@ struct HistoryDfpnResult {
 // after_witnessは詰み証明直後の停止を再現する試験用コールバック。
 class HistoryDfpnPrototype {
    public:
+#if defined(GPS_DFPN_REUSE_STUDY)
+    // 調査専用・探索後に参照する。履歴は照合しないため、証明の共有には使えない。
+    struct ReuseStudyStats {
+        std::size_t unique = 0, repeated = 0, same_depth = 0, collisions = 0, omitted = 0;
+    };
+    ReuseStudyStats reuse_study_stats() const {
+        return {study_seen_.size(), study_repeated_, study_same_depth_, study_collisions_, study_omitted_};
+    }
+#endif // defined(GPS_DFPN_REUSE_STUDY)
     static constexpr int MaxPlies = 13;
     static constexpr int FrontierTestMaxPlies = 17;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
@@ -51,6 +64,10 @@ class HistoryDfpnPrototype {
                           bool refine_optimal = false, bool frontier_test = false,
                           std::size_t tree_bytes = std::numeric_limits<std::size_t>::max(),
                           void (*after_witness)(void*) = nullptr, void* observer_context = nullptr) {
+#if defined(GPS_DFPN_REUSE_STUDY)
+        study_seen_.clear();
+        study_repeated_ = study_same_depth_ = study_collisions_ = study_omitted_ = 0;
+#endif // defined(GPS_DFPN_REUSE_STUDY)
         nodes_ = 0;
         reset_progress();
         tree_nodes_ = 0;
@@ -132,6 +149,11 @@ class HistoryDfpnPrototype {
     }
 
    private:
+#if defined(GPS_DFPN_REUSE_STUDY)
+    struct ReuseStudyEntry { ExactHistoryPosition position; int remaining; };
+    std::unordered_map<u64, ReuseStudyEntry> study_seen_;
+    std::size_t study_repeated_ = 0, study_same_depth_ = 0, study_collisions_ = 0, study_omitted_ = 0;
+#endif // defined(GPS_DFPN_REUSE_STUDY)
     struct Node {
         Move move = Move::none();
         HistoryProofNumbers value;
@@ -262,6 +284,25 @@ class HistoryDfpnPrototype {
         if (!attacking && !pos.checkers()) return VisitStatus::Unsupported;
         if (!node.initialized)
         {
+#if defined(GPS_DFPN_REUSE_STUDY)
+            // 下位キーは候補の索引のみ。盤面・手駒・手番も照合する。
+            const auto study_key = static_cast<u64>(pos.key());
+            const auto found = study_seen_.find(study_key);
+            if (found == study_seen_.end())
+            {
+                if (study_seen_.size() < 100000)
+                    study_seen_.emplace(study_key, ReuseStudyEntry{ExactHistoryPosition(pos), remaining});
+                else
+                    ++study_omitted_;
+            }
+            else if (found->second.position == ExactHistoryPosition(pos))
+            {
+                ++study_repeated_;
+                if (found->second.remaining == remaining) ++study_same_depth_;
+            }
+            else
+                ++study_collisions_;
+#endif // defined(GPS_DFPN_REUSE_STUDY)
             std::vector<Move> moves;
             if (attacking) moves = generate_check_moves(pos).moves;
             else for (Move move : MoveList<LEGAL_ALL>(pos)) moves.push_back(move);
