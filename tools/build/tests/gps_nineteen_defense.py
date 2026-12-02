@@ -28,6 +28,34 @@ def main():
             raise RuntimeError(f'{mode}: unexpected result: {result.stdout} {result.stderr}')
         print(f'{mode}: {expected}, {fields[1]} nodes', flush=True)
 
+    # 21手の一例の19手目では、合駒がなければ詰むが、合法な合駒が6種類ある。
+    # いずれも直後に取って詰む。これは特定の手順の観察であり、作意の断定ではない。
+    prefix = ('7e6c 7a8a 4g8g 7f8g L*8d S*8c P*8b 8a9a P*9b 8c9b '
+              '8b8a+ 9b8a 8d8a+ 9a8a 6c7a+ 8a9b S*8c 9b9c 6d7e').split()
+    path = HistoryVerifier(position, [], 1)
+    for index, token in enumerate(prefix):
+        move = legal_move(path.board, token)
+        if move is None:
+            raise RuntimeError(f'illegal prefix move: {token}')
+        path.push(move)
+        if (index % 2 == 0 and not path.board.is_check()) or path.fourfold() is not None:
+            raise RuntimeError(f'non-check or repetition in prefix: {token}')
+    replies = list(path.board.legal_moves)
+    if {cshogi.move_to_usi(move) for move in replies} != {
+            'R*8d', 'G*8d', 'S*8d', 'L*8d', 'P*8d', 'N*8d'}:
+        raise RuntimeError('unexpected 19th-ply defenses')
+    for reply in replies:
+        path.push(reply)
+        capture = legal_move(path.board, '7e8d')
+        if capture is None:
+            raise RuntimeError('cannot capture interposed piece')
+        path.push(capture)
+        if path.fourfold() is not None or not path.board.is_check() or list(path.board.legal_moves):
+            raise RuntimeError('capturing the interposed piece does not mate')
+        path.pop()
+        path.pop()
+    print('19th-ply check: all six legal interpositions are captured for mate', flush=True)
+
     # cshogi df-pnの手順は証明済み最善手順とは扱わず、合法な詰みの一例だけを検証する。
     board = cshogi.Board(position)
     engine = cshogi.DfPn()
