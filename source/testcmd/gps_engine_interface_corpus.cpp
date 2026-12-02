@@ -200,8 +200,9 @@ int main(int argc, char* argv[]) {
                          || requestedMode == "historyguided15" || requestedMode == "historyguided17";
     const bool solverHistoryDfpn = requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
-    const bool certificateHistoryDfpn = requestedMode == "historydfpn17certificate";
-    const bool frontierHistoryDfpn = requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+    const bool certificateHistoryDfpn = requestedMode == "historydfpn17certificate"
+                                     || requestedMode == "historydfpn19certificate";
+    const bool frontierHistoryDfpn = requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
@@ -215,7 +216,9 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = requestedMode == "historybounded17full" || requestedMode == "historyguided17"
+    const int boundedPlies = requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
+                           || requestedMode == "historybounded19full" ? 19
+                           : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
                            || requestedMode == "historydfpn17frontier" || certificateHistoryDfpn
                            || (goalMode && requestedMode.find("17") != std::string::npos) ? 17
                            : requestedMode == "historybounded15full" || requestedMode == "historyguided15" || frontierHistoryDfpn || goalMode ? 15
@@ -225,7 +228,7 @@ int main(int argc, char* argv[]) {
                            : requestedMode == "historybounded9full" || requestedMode == "historybounded9gpshint" || requestedMode == "historybounded9gpsbudget" || requestedMode == "historydfpn9" || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn9solver" || requestedMode == "historyguided9" ? 9
                            : requestedMode == "historybounded11full" || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded11gpsbudget" || requestedMode == "historydfpn11" || requestedMode == "historydfpn11refine" || requestedMode == "historydfpn11solver" || requestedMode == "historyguided11" ? 11
                            : requestedMode == "historybounded13full" || rootHintMode || requestedMode == "historyguided13" || requestedMode == "historybounded13gpshint" || requestedMode == "historybounded13gpsbudget" || requestedMode == "historydfpn13" || requestedMode == "historydfpn13refine" || requestedMode == "historydfpn13solver" ? 13 : 5;
-    const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
+    const bool fullHistoryMode = requestedMode == "historybounded19full" || requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full" || requestedMode == "historybounded15full" || requestedMode == "historybounded17full"
                               || rootHintMode || gpsHintMode || guidedMode || historyDfpnMode || goalMode;
