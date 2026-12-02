@@ -16,13 +16,14 @@ UNKNOWN = object()
 
 
 class HistoryVerifier:
-    def __init__(self, sfen, history, node_limit):
+    def __init__(self, sfen, history, node_limit, *, prune_longer_attacks=False):
         self.board = cshogi.Board(sfen)
         if not self.board.is_ok():
             raise ValueError("invalid starting position")
         self.states = [self.snapshot()]
         self.node_limit = node_limit
         self.nodes = 0
+        self.prune_longer_attacks = prune_longer_attacks
         for token in history:
             move = legal_move(self.board, token)
             if move is None:
@@ -81,8 +82,13 @@ class HistoryVerifier:
                 self.pop()
                 continue
             repetition = self.fourfold()
+            # Once an attack is known, only a strictly shorter one can improve it.
+            # Defenses still examine every legal reply at the requested depth.
+            child_depth = remaining - 1
+            if self.prune_longer_attacks and attacking and best is not None:
+                child_depth = min(child_depth, best - 2)
             child = (UNKNOWN if repetition is UNKNOWN else None if repetition == "not-mate"
-                     else self.search(remaining - 1))
+                     else self.search(child_depth))
             self.pop()
             if child is UNKNOWN:
                 unresolved = True
