@@ -154,6 +154,14 @@ public:
     //      投了・宣言勝ちは指し手列に含められない。null moveは王手中を除き指定できる。
     virtual std::optional<PositionSetError> set_position(const std::string& sfen, const std::vector<std::string>& moves) = 0;
 
+#if !STOCKFISH
+    // USIのstartposを区別する必要があるエンジンはoverrideできる。
+    // 既定では従来どおり平手のSFENとして設定する。
+    virtual std::optional<PositionSetError> set_position_from_startpos(const std::vector<std::string>& moves) {
+        return set_position(StartSFEN, moves);
+    }
+#endif // !STOCKFISH
+
     // modifiers
 
 	// NumaConfigをエンジンオプションの"NumaPolicy"から設定する。

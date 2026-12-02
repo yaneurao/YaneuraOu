@@ -1170,8 +1170,9 @@ std::optional<PositionSetError> USIEngine::set_position(IEngine& engine, std::is
 	std::string token, sfen;
 
     is >> token;
+    const bool fromStartpos = token == "startpos";
 
-    if (token == "startpos")
+    if (fromStartpos)
     {
         // 初期局面として初期局面のFEN形式の入力が与えられたとみなして処理する。
         sfen = StartSFEN;
@@ -1198,7 +1199,7 @@ std::optional<PositionSetError> USIEngine::set_position(IEngine& engine, std::is
     while (is >> token)
         moves.push_back(token);
 
-    return engine.set_position(sfen, moves);
+    return fromStartpos ? engine.set_position_from_startpos(moves) : engine.set_position(sfen, moves);
 }
 
 void USIEngine::position(std::istringstream& is) {

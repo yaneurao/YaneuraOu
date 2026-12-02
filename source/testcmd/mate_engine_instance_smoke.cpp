@@ -84,6 +84,24 @@ int main(int argc, char** argv) {
     USIEngine firstUsi(first), secondUsi(second);
     IEngine& firstEngine = first;
     IEngine& secondEngine = second;
+    const auto positionCommand = [](IEngine& engine, const std::string& command) {
+        std::istringstream input(command);
+        return USIEngine::set_position(engine, input);
+    };
+    if (first.has_startpos_origin() || second.has_startpos_origin()
+        || positionCommand(firstEngine, "startpos moves 7g7f 3c3d") || !first.has_startpos_origin()
+        || second.has_startpos_origin()
+        || positionCommand(secondEngine, "startpos moves 2g2f") || !second.has_startpos_origin()
+        || positionCommand(firstEngine, "sfen " + StartSFEN) || first.has_startpos_origin()
+        || !second.has_startpos_origin()
+        || positionCommand(firstEngine, "startpos") || !first.has_startpos_origin()
+        || !positionCommand(firstEngine, "startpos moves invalid") || first.has_startpos_origin()
+        || positionCommand(firstEngine, "startpos") || firstEngine.flip() || first.has_startpos_origin()
+        || positionCommand(firstEngine, "startpos") || firstEngine.set_position(StartSFEN, {})
+        || first.has_startpos_origin()) {
+        std::cerr << "incorrect USI startpos provenance\n";
+        return 1;
+    }
     for (auto* engine : {&firstEngine, &secondEngine}) {
         set_option(*engine, "NumaPolicy", "none");
         set_option(*engine, "Threads", "1");

@@ -174,6 +174,27 @@ class YaneuraOuMateEngine: public Engine {
    public:
     ~YaneuraOuMateEngine() override { stop(); mateThreads.shutdown(); }
 
+    std::optional<PositionSetError> set_position(const std::string& sfen,
+                                                  const std::vector<std::string>& moves) override {
+        startposOrigin = false;
+        return Engine::set_position(sfen, moves);
+    }
+
+    std::optional<PositionSetError> set_position_from_startpos(const std::vector<std::string>& moves) override {
+        startposOrigin = false;
+        auto error = Engine::set_position(StartSFEN, moves);
+        if (!error) startposOrigin = true;
+        return error;
+    }
+
+    std::optional<PositionSetError> flip() override {
+        startposOrigin = false;
+        return Engine::flip();
+    }
+
+    // 由来だけを示す。null moveや千日手など手順自体の検証は別途必要。
+    bool has_startpos_origin() const { return startposOrigin; }
+
     void go(LimitsType& limits) override {
         wait_for_search_finished();
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
@@ -207,6 +228,7 @@ class YaneuraOuMateEngine: public Engine {
     }
 
    private:
+    bool startposOrigin = false;
     // Workerより先に生成し、Workerを破棄した後まで保持する。
     MateDfpnSolver solver{DfpnSolverType::None};
     std::mutex completionMutex;
