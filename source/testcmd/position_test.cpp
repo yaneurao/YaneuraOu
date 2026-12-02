@@ -2649,6 +2649,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dagOracle.search.dag_final_found + dagOracle.search.dag_self_found > 0
                     && dagOracle.search.grandparent_oracle_proven > 0
                     && pos.key() == dagOracleKey && pos.sfen() == dagOracleSfen);
+        // 合流と証明再利用が成功した後、両表を回収して容量上限で戻る局面。
+        pos_init("Skg1n4/3L5/9/2BR5/9/9/9/8K/9 b P 1");
+        const auto dagOracleGcSfen = pos.sfen();
+        const auto dagOracleGcKey = pos.key();
+        dagOracleConfig.table_limits.position_record_bytes = 65536;
+        dagOracleConfig.table_limits.path_record_bytes = 65536;
+        dagOracleConfig.table_limits.path_twin_bytes = 65536;
+        dagOracleConfig.path_collection = {128, 64};
+        dagOracleConfig.record_collection = {128, 64, 10};
+        const auto dagOracleGc = run_engine_search(pos, experimental, dagOracleConfig);
+        tester.test("GPS DAG tracing and oracle verification survive table collection",
+                    dagOracleGc.search.status == ExperimentalStatus::TableLimit
+                    && dagOracleGc.result.status == EngineResultStatus::Unknown
+                    && dagOracleGc.search.dag_final_found > 0
+                    && dagOracleGc.search.grandparent_oracle_proven > 0
+                    && dagOracleGc.search.path_records_collected > 0 && dagOracleGc.search.records_collected > 0
+                    && pos.key() == dagOracleGcKey && pos.sfen() == dagOracleGcSfen);
         pos_init("9/9/9/9/9/4K4/6p2/4k1G1R/R8 b p 1");
         const auto partialThreeSfen = pos.sfen();
         const auto partialThreeKey = pos.key();
