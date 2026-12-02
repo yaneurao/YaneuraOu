@@ -1,5 +1,6 @@
 """Compare USI and direct GPS solver results on a file of one SFEN per line."""
 
+import re
 import subprocess
 import sys
 import threading
@@ -16,6 +17,15 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
     rows = [line.split("\t") for line in reference.stdout.splitlines()]
     if len(rows) != len(corpus) or any(len(row) != 4 for row in rows):
         raise RuntimeError("reference returned an invalid number of records")
+    oracle_counts = None
+    if mode == "partialboth":
+        diagnostics = reference.stderr.splitlines()
+        pattern = re.compile(r"blocking-attempts=(\d+) blocking-proven=(\d+) "
+                             r"grandparent-attempts=(\d+) grandparent-proven=(\d+)")
+        matches = [pattern.search(line) for line in diagnostics]
+        if len(matches) != len(corpus) or any(match is None for match in matches):
+            raise RuntimeError("reference returned invalid oracle diagnostics")
+        oracle_counts = [tuple(map(int, match.groups())) for match in matches]
     process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(120, process.kill)
@@ -71,6 +81,11 @@ def main(engine_path, reference_path, corpus_path, mode="default"):
             process.kill()
             process.wait()
     print(f"{len(corpus)} positions matched: {categories}")
+    if oracle_counts is not None:
+        blocking = sum(counts[1] for counts in oracle_counts)
+        grandparent = sum(counts[3] for counts in oracle_counts)
+        print(f"oracle proven: blocking={blocking}, grandparent={grandparent}; "
+              f"positions with either={sum(bool(counts[1] or counts[3]) for counts in oracle_counts)}")
 
 
 if __name__ == "__main__":
