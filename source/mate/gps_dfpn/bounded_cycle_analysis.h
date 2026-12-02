@@ -44,6 +44,15 @@ inline BoundedCycleAnalysisResult analyze_bounded_cycle_graph(const Position& ro
     if (!max_states || !max_edges || root.square<KING>(attack) == SQ_NB || defender_king == SQ_NB
         || root.effected_to(attack, defender_king))
         return {CycleGraphStatus::Invalid};
+    if (progress)
+    {
+        progress->arena_capacity.store(arena.capacity(), std::memory_order_relaxed);
+        if (arena.observes_usage(&progress->arena_used))
+        {
+            arena.refresh_usage();
+            progress->arena_usage_available.store(true, std::memory_order_relaxed);
+        }
+    }
     auto pos = std::make_unique<Position>();
     BoundedCyclePositions positions(arena, max_states);
     BoundedCycleGraph graph(arena, max_states);

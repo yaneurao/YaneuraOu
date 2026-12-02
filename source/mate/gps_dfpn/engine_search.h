@@ -98,17 +98,25 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         output.cycle_attempted = true;
         if (config.cycle_fallback.shared_arena_bytes)
         {
-            BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
-            const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
-                                                            config.cycle_fallback.max_edges, stop, cycle_progress,
-                                                            config.cycle_fallback.early_check_initial, cycle_witness);
-            output.cycle.status = graph.status;
-            output.cycle.states = graph.states;
-            output.cycle.edges = graph.edges;
-            output.cycle.expanded = graph.expanded;
-            output.cycle.early_checks = graph.early_checks;
-            output.cycle.early_proven = graph.early_proven;
-            output.cycle_shared_limit = graph.limit_reached;
+            {
+                BoundedArena arena(config.cycle_fallback.shared_arena_bytes,
+                                   cycle_progress ? &cycle_progress->arena_used : nullptr);
+                const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
+                                                                config.cycle_fallback.max_edges, stop, cycle_progress,
+                                                                config.cycle_fallback.early_check_initial, cycle_witness);
+                output.cycle.status = graph.status;
+                output.cycle.states = graph.states;
+                output.cycle.edges = graph.edges;
+                output.cycle.expanded = graph.expanded;
+                output.cycle.early_checks = graph.early_checks;
+                output.cycle.early_proven = graph.early_proven;
+                output.cycle_shared_limit = graph.limit_reached;
+            }
+            if (cycle_progress)
+            {
+                cycle_progress->arena_capacity.store(0, std::memory_order_relaxed);
+                cycle_progress->arena_usage_available.store(false, std::memory_order_relaxed);
+            }
         }
         else
             output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,

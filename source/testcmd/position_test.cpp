@@ -312,7 +312,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto sharedGraph = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, nullptr, &sharedGraphProgress);
         const bool sharedGraphProgressOk = sharedGraphProgress.expanded.load(std::memory_order_relaxed) == 1
                                         && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == 1
-                                        && sharedGraphProgress.propagated.load(std::memory_order_relaxed) == 0;
+                                        && sharedGraphProgress.propagated.load(std::memory_order_relaxed) == 0
+                                        && sharedGraphProgress.arena_capacity.load(std::memory_order_relaxed) == sharedGraphArena.capacity()
+                                        && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed);
         const auto noGraphMemory = analyze_bounded_cycle_graph(*graphPos, zeroGraphArena, 100, 100);
         const auto sharedStopped = analyze_bounded_cycle_graph(*graphPos, sharedGraphArena, 100, 100, &stopped, &sharedGraphProgress);
         tester.test("GPS shared-arena graph handles no mate, memory exhaustion and stop",
@@ -324,6 +326,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && noGraphMemory.status == CycleGraphStatus::Unknown && noGraphMemory.limit_reached
                     && sharedStopped.status == CycleGraphStatus::Stopped && !sharedStopped.limit_reached
                     && sharedGraphUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == original);
+        {
+            CycleGraphProgress observedProgress;
+            BoundedArena observedArena(1024 * 1024, &observedProgress.arena_used);
+            void* retained = observedArena.allocate(64);
+            const auto retainedUsage = observedProgress.arena_used.load(std::memory_order_relaxed);
+            const auto observed = analyze_bounded_cycle_graph(*graphPos, observedArena, 100, 100, nullptr, &observedProgress);
+            const bool usagePreserved = retained && retainedUsage > 0
+                && observedProgress.arena_used.load(std::memory_order_relaxed) == retainedUsage
+                && observedProgress.arena_capacity.load(std::memory_order_relaxed) == observedArena.capacity()
+                && observedProgress.arena_usage_available.load(std::memory_order_relaxed);
+            observedArena.release(retained);
+            tester.test("GPS shared cycle progress reports arena use and retained allocations",
+                        observed.status == CycleGraphStatus::NoMate && usagePreserved
+                        && observedProgress.arena_used.load(std::memory_order_relaxed) == 0);
+        }
         tester.test("GPS cycle graph analyzes and restores a no-check position",
                     graphSet && graph.status == CycleGraphStatus::NoMate && graph.states == 1
                     && graph.frontier == 0 && graphExpanded == 1 && graphIndexed == 1
@@ -494,7 +511,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                      nullptr, nullptr, &sharedGraphProgress, &fallbackWitness);
         const bool sharedFallbackWitnessOk = !fallbackWitness.empty() && fallbackWitness.front() == cycleSfen;
         const bool sharedFallbackProgress = sharedGraphProgress.expanded.load(std::memory_order_relaxed) == sharedFallback.cycle.states
-                                         && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == sharedFallback.cycle.states;
+                                         && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == sharedFallback.cycle.states
+                                         && sharedGraphProgress.arena_used.load(std::memory_order_relaxed) == 0
+                                         && sharedGraphProgress.arena_capacity.load(std::memory_order_relaxed) == 0
+                                         && !sharedGraphProgress.arena_usage_available.load(std::memory_order_relaxed);
         fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
         const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
                                                          nullptr, nullptr, nullptr, &fallbackWitness);
@@ -523,9 +543,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphPos->sfen() == cycleSfen);
 #if !defined(__EMSCRIPTEN__)
         std::atomic<bool> liveSharedStop{false}, liveSharedDone{false};
-        std::atomic<std::size_t> liveSharedUsage{0};
-        BoundedArena liveSharedArena(16 * mb, &liveSharedUsage);
         CycleGraphProgress liveSharedProgress;
+        BoundedArena liveSharedArena(16 * mb, &liveSharedProgress.arena_used);
         BoundedCycleAnalysisResult liveSharedResult;
         std::thread liveSharedWorker([&] {
             liveSharedResult = analyze_bounded_cycle_graph(*graphPos, liveSharedArena, 100000, 100000,
@@ -541,7 +560,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     liveSharedProgress.expanded.load(std::memory_order_relaxed) >= 100
                     && (liveSharedResult.status == CycleGraphStatus::Stopped || liveSharedResult.status == CycleGraphStatus::NoMate
                         || liveSharedResult.status == CycleGraphStatus::Unknown)
-                    && liveSharedUsage.load(std::memory_order_relaxed) == 0 && graphPos->sfen() == cycleSfen);
+                    && liveSharedProgress.arena_used.load(std::memory_order_relaxed) == 0
+                    && liveSharedProgress.arena_capacity.load(std::memory_order_relaxed) == liveSharedArena.capacity()
+                    && liveSharedProgress.arena_usage_available.load(std::memory_order_relaxed)
+                    && graphPos->sfen() == cycleSfen);
         std::atomic<bool> liveGraphStop{false}, liveGraphDone{false};
         CycleGraphProgress liveGraphProgress;
         CycleGraphResult liveGraph;

@@ -115,9 +115,12 @@ class BoundedArena {
     }
 
     std::size_t capacity() const { return capacity_; }
+    // arenaの所有スレッドから呼ぶ。進捗の初期化後に現在値を再通知できる。
+    void refresh_usage() const { publish_usage(); }
+    bool observes_usage(const std::atomic<std::size_t>* observer) const { return usage_ == observer; }
 
    private:
-    void publish_usage() {
+    void publish_usage() const {
         if (usage_)
             usage_->store(used_, std::memory_order_relaxed);
     }
