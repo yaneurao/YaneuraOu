@@ -52,6 +52,8 @@ def main():
                 raise ValueError(f"{verification} proof at {plies}-ply line {index + 1}: {fields[3]}")
             if len(moves) != plies:
                 checks[f"length-{len(moves)}"] += 1
+                print(f"mate{plies} line={index + 1} expected={plies} returned={len(moves)} "
+                      f"sfen={position} moves={fields[3].strip()}", flush=True)
         print(f"mate{plies} count={len(positions)} "
               f"search={dict(sorted(counts.items()))} verification={dict(sorted(checks.items()))}", flush=True)
 

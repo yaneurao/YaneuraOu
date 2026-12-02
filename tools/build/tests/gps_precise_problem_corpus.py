@@ -64,6 +64,8 @@ def main():
                 counts[status] += 1
                 if status == "exact" and len(result.split()) != plies:
                     counts[f"length-{len(result.split())}"] += 1
+                    print(f"mate{plies} line={index + 1} expected={plies} returned={len(result.split())} "
+                          f"sfen={sfen} moves={result}", flush=True)
                 for line in lines:
                     if line.startswith("info string GPS "):
                         reasons[line[len("info string "):]] += 1
