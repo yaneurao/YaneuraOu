@@ -27,14 +27,14 @@ namespace {
 const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
-                                    "GPSPreciseExperimental"};
+                                    "GPSPreciseExperimental", "HistoryProofExperimental"};
 }
 
 namespace Search {
 
 class YaneuraOuMateWorker: public Generic::Worker {
    public:
-    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolver& solver,
+    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolverInterface& solver,
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv), index(index) {}
 
@@ -48,7 +48,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
    private:
     Generic::ThreadPool& threads;
     OptionsMap& options;
-    MateDfpnSolver& solver;
+    MateDfpnSolverInterface& solver;
     std::mutex& completionMutex;
     std::condition_variable& completionCv;
     std::size_t index;
@@ -219,10 +219,12 @@ class YaneuraOuMateEngine: public Engine {
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
+        if (useHistorySolver) configure_history_solver(historySolver);
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                worker.rootPos.copy_from(pos);
+                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(pos, 128, 5))
+                    worker.rootPos.copy_from(pos);
                 worker.limits = limits;
             });
         mateThreads.wait_for_search_finished();
@@ -253,6 +255,8 @@ class YaneuraOuMateEngine: public Engine {
     bool startposOrigin = false;
     // Workerより先に生成し、Workerを破棄した後まで保持する。
     MateDfpnSolver solver{DfpnSolverType::None};
+    Mate::GpsDfpn::HistoryProofSolver historySolver;
+    bool useHistorySolver = false;
     std::mutex completionMutex;
     std::condition_variable completionCv;
     Generic::ThreadPool mateThreads;
@@ -268,6 +272,7 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
+        useHistorySolver = solver_type == solver_list[11];
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
         else if (solver_type == solver_list[1])
@@ -294,9 +299,12 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 
         u64 mem = options["USI_Hash"];
-        sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]"
-                  << sync_endl;
-        solver.alloc(mem);
+        if (useHistorySolver)
+            sync_cout << "info string HistoryProofExperimental does not use USI_Hash" << sync_endl;
+        else
+            sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
+        if (useHistorySolver) historySolver.alloc(mem);
+        else solver.alloc(mem);
 
         // Engine classのisready()でスレッド数の反映処理などがあるので、そちらに委譲してやる。
         Engine::isready();
@@ -344,7 +352,10 @@ class YaneuraOuMateEngine: public Engine {
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
-            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, solver, completionMutex, completionCv, i);
+            MateDfpnSolverInterface& selected = useHistorySolver
+                ? static_cast<MateDfpnSolverInterface&>(historySolver)
+                : static_cast<MateDfpnSolverInterface&>(solver);
+            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv, i);
         });
     }
 };
