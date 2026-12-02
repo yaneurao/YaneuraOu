@@ -37,11 +37,12 @@ struct CycleGraphResult {
 // 探索中に別スレッドから観測できる、各段階の処理済み局面数。
 // indexedとpropagatedは直近のグラフ判定についての値。
 struct CycleGraphProgress {
-    std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0};
+    std::atomic<std::size_t> expanded{0}, indexed{0}, propagated{0}, witness{0};
     void reset() {
         expanded.store(0, std::memory_order_relaxed);
         indexed.store(0, std::memory_order_relaxed);
         propagated.store(0, std::memory_order_relaxed);
+        witness.store(0, std::memory_order_relaxed);
     }
 };
 
@@ -169,10 +170,17 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
                 if (!node.attacking) break;
             }
             if (!node.attacking && !has_defense) return CycleGraphStatus::Invalid;
+            if (progress) progress->witness.store(next + 1, std::memory_order_relaxed);
+        }
+        std::vector<std::string> collected;
+        collected.reserve(pending.size());
+        for (auto index : pending)
+        {
+            if (stopped()) return CycleGraphStatus::Stopped;
+            collected.push_back(positions[index]);
         }
         if (stopped()) return CycleGraphStatus::Stopped;
-        witness->reserve(pending.size());
-        for (auto index : pending) witness->push_back(positions[index]);
+        *witness = std::move(collected);
         return CycleGraphStatus::NoMate;
     };
     std::size_t next_check = early_check_initial;

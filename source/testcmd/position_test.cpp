@@ -192,6 +192,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphProgress.expanded.load(std::memory_order_relaxed) == 0
                     && graphProgress.indexed.load(std::memory_order_relaxed) == 0
                     && graphProgress.propagated.load(std::memory_order_relaxed) == 0
+                    && graphProgress.witness.load(std::memory_order_relaxed) == 0
                     && graphPos->sfen() == original);
         const bool mateSet = !graphPos->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
         const auto mateSfen = graphPos->sfen();
@@ -215,7 +216,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && earlyGraph.expanded < fullGraph.expanded
                     && graphProgress.expanded.load(std::memory_order_relaxed) == earlyGraph.expanded
                     && graphProgress.indexed.load(std::memory_order_relaxed) == earlyGraph.states
+                    && graphProgress.witness.load(std::memory_order_relaxed) == graphWitness.size()
                     && graphPos->sfen() == earlySfen && witnessPresent);
+#if !defined(__EMSCRIPTEN__)
+        std::atomic<bool> witnessStop{false}, witnessDone{false};
+        CycleGraphProgress witnessProgress;
+        CycleGraphResult liveWitnessResult;
+        std::vector<std::string> liveWitness;
+        std::thread witnessWorker([&] {
+            liveWitnessResult = analyze_cycle_graph(*graphPos, 5000, &witnessStop, 5000, &witnessProgress, 256, &liveWitness);
+            witnessDone.store(true, std::memory_order_release);
+        });
+        while (!witnessProgress.witness.load(std::memory_order_relaxed)
+               && !witnessDone.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        witnessStop.store(true, std::memory_order_relaxed);
+        witnessWorker.join();
+        tester.test("GPS cycle witness stop keeps only complete results",
+                    witnessProgress.witness.load(std::memory_order_relaxed) > 0
+                    && ((liveWitnessResult.status == CycleGraphStatus::Stopped && liveWitness.empty())
+                        || (liveWitnessResult.status == CycleGraphStatus::NoMate && liveWitness == graphWitness))
+                    && graphPos->sfen() == earlySfen);
+#endif // !defined(__EMSCRIPTEN__)
         const auto witnessStopped = analyze_cycle_graph(*graphPos, 5000, &stopped, 5000, nullptr, 256, &graphWitness);
         tester.test("GPS cycle graph clears witness on stop",
                     witnessStopped.status == CycleGraphStatus::Stopped && graphWitness.empty());
