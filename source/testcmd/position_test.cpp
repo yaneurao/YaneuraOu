@@ -4029,6 +4029,61 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 if (verifiedPreferFallback) break;
             }
             tester.test("GPS mate config preserves proven move at prefer-short node limit", verifiedPreferFallback);
+            {
+                // 問題集由来のSFENから2手進めた15手詰め。最善性は別実装でも検証する。
+                const std::string initial = "ln5+S+R/3rg4/3kbs+B2/pLplp1n2/1p1p3S1/PPN1P4/3+pg+pP+p1/6S2/5GKN1 w GL4P2p 126";
+                auto position = std::make_unique<Position>();
+                bool valid = !position->set(initial).has_value();
+                std::vector<Move> moves;
+                for (const auto token : {"2g1g", "L*1d"}) {
+                    const auto move = USIEngine::to_move(*position, token);
+                    if (!move.is_ok() || !position->pseudo_legal(move, true) || !position->legal(move)) {
+                        valid = false;
+                        break;
+                    }
+                    moves.push_back(move);
+                    position->do_move(move);
+                }
+                const auto before = position->sfen();
+                for (bool guided : {false, true}) {
+                    HistoryProofSolver adapter;
+                    adapter.set_guided(guided);
+                    adapter.alloc(8);
+                    adapter.set_history(false, initial, moves, true);
+                    Mate::Dfpn::MateConfig config;
+                    config.max_depth = 15;
+                    config.max_nodes = 1000000;
+                    config.goal = Mate::Dfpn::MateGoal::AnyMate;
+                    adapter.set_config(config);
+                    const auto first = adapter.mate_dfpn(*position);
+                    const auto firstNodes = adapter.get_nodes_searched();
+                    config.max_nodes = firstNodes;
+                    config.goal = Mate::Dfpn::MateGoal::PreferShort;
+                    adapter.set_config(config);
+                    const auto preferred = adapter.mate_dfpn(*position);
+                    const auto preferredPv = adapter.get_pv();
+                    const auto preferredNodes = adapter.get_nodes_searched();
+                    config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                    adapter.set_config(config);
+                    const auto limited = adapter.mate_dfpn(*position);
+                    const bool limitedReason = adapter.incomplete_reason() != nullptr;
+                    adapter.dfpn_stop(true);
+                    const auto stopped = adapter.mate_dfpn(*position);
+                    const bool stoppedClean = adapter.get_pv().empty() && adapter.get_nodes_searched() == 0;
+                    adapter.dfpn_stop(false);
+                    config.max_nodes = 1000000;
+                    adapter.set_config(config);
+                    const auto optimal = adapter.mate_dfpn(*position);
+                    const auto optimalPv = adapter.get_pv();
+                    tester.test(guided ? "GPS guided 15-ply goals honor budget and stop"
+                                       : "GPS history 15-ply goals honor budget and stop",
+                                valid && first.is_ok() && firstNodes > 1 && preferred == first
+                                && !preferredPv.empty() && preferredPv.front() == first && preferredNodes <= firstNodes
+                                && limited == Move::none() && limitedReason && stopped == Move::none() && stoppedClean
+                                && optimal.is_ok() && optimalPv.size() == 15 && optimalPv.front() == optimal
+                                && adapter.get_nodes_searched() <= config.max_nodes && position->sfen() == before);
+                }
+            }
 #endif // defined(USE_MATE_DFPN)
             HistoryRecordTable historyRecords(1, trace.size());
             const HistoryRecordTable::Context recordContext{trace, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};

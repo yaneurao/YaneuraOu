@@ -4,6 +4,7 @@
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
 #include "../mate/gps_dfpn/history_guided_proof.h"
+#include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
@@ -150,6 +151,12 @@ int main(int argc, char* argv[]) {
     const std::string requestedMode = argc >= 2 ? argv[1] : "default";
     const bool classifyHistoryMode = requestedMode == "historyclassify";
     const bool rootHintMode = requestedMode == "historybounded13hint";
+    const bool goalAny = requestedMode == "historyproof15any" || requestedMode == "historyguided15any";
+    const bool goalShort = requestedMode == "historyproof15short" || requestedMode == "historyguided15short";
+    const bool goalOptimal = requestedMode == "historyproof15optimal" || requestedMode == "historyguided15optimal";
+    const bool goalMode = goalAny || goalShort || goalOptimal;
+    const bool goalGuided = requestedMode == "historyguided15any" || requestedMode == "historyguided15short"
+                         || requestedMode == "historyguided15optimal";
     const bool guidedMode = requestedMode == "historyguided7" || requestedMode == "historyguided9"
                          || requestedMode == "historyguided11" || requestedMode == "historyguided13"
                          || requestedMode == "historyguided15";
@@ -168,7 +175,7 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = requestedMode == "historybounded15full" || requestedMode == "historyguided15" || frontierHistoryDfpn ? 15
+    const int boundedPlies = requestedMode == "historybounded15full" || requestedMode == "historyguided15" || frontierHistoryDfpn || goalMode ? 15
                            : requestedMode == "historydfpn1" ? 1
                            : requestedMode == "historybounded3full" || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded3gpsbudget" || requestedMode == "historydfpn3" ? 3
                            : requestedMode == "historybounded7full" || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded7gpsbudget" || requestedMode == "historydfpn7" || requestedMode == "historydfpn7refine" || requestedMode == "historydfpn7solver" || requestedMode == "historyguided7" ? 7
@@ -178,7 +185,7 @@ int main(int argc, char* argv[]) {
     const bool fullHistoryMode = requestedMode == "historybounded5full" || requestedMode == "historybounded3full"
                               || requestedMode == "historybounded7full" || requestedMode == "historybounded9full"
                               || requestedMode == "historybounded11full" || requestedMode == "historybounded13full" || requestedMode == "historybounded15full"
-                              || rootHintMode || gpsHintMode || guidedMode || historyDfpnMode;
+                              || rootHintMode || gpsHintMode || guidedMode || historyDfpnMode || goalMode;
     const std::size_t fullHistoryLimit = ValidatedHistoryLimit;
     const bool adjudicateHistoryMode = requestedMode == "historybounded5adjudicate" || fullHistoryMode;
     const bool exactHistoryMode = requestedMode == "historybounded5exact" || classifyHistoryMode || adjudicateHistoryMode;
@@ -223,7 +230,7 @@ int main(int argc, char* argv[]) {
     {
         std::cerr << "history full proof modes: historybounded3full, historybounded5full, historybounded7full, "
                      "historybounded9full, historybounded11full, historybounded13full, historybounded15full, historybounded13hint, "
-                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13,15}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn15frontier\n";
+                     "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13,15}, history{proof,guided}15{any,short,optimal}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn15frontier\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         return 1;
     }
@@ -530,6 +537,27 @@ int main(int argc, char* argv[]) {
         const auto before = pos->sfen();
         if (mode == "historybounded5")
         {
+            if (goalMode)
+            {
+                HistoryProofSolver adapter;
+                adapter.set_guided(goalGuided);
+                adapter.alloc(hashMiB);
+                adapter.set_history(sfen == StartSFEN, sfen, replayedMoves, true);
+                Mate::Dfpn::MateConfig goalConfig;
+                goalConfig.max_nodes = nodeLimit;
+                goalConfig.max_depth = boundedPlies;
+                goalConfig.goal = goalAny ? Mate::Dfpn::MateGoal::AnyMate
+                                : goalShort ? Mate::Dfpn::MateGoal::PreferShort : Mate::Dfpn::MateGoal::OptimalLine;
+                adapter.set_config(goalConfig);
+                const auto move = adapter.mate_dfpn(*proofPos);
+                const auto pv = adapter.get_pv();
+                std::cerr << "line=" << index + 1 << " status=" << (move.is_ok() ? "mate" : "unknown") << '\n';
+                std::cout << index++ << '\t' << adapter.get_nodes_searched() << '\t'
+                          << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
+                              && proofPos->sfen() == before) << '\t'
+                          << (move.is_ok() ? USIEngine::move(pv) : "none") << '\n';
+                continue;
+            }
             if (classifyHistoryMode)
             {
                 ExactRepetitionHistory path;
