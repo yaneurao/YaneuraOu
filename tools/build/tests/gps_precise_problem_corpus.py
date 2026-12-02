@@ -22,7 +22,8 @@ def main():
     parser.add_argument("--mate-ms", type=int, default=30000)
     parser.add_argument("--watchdog-seconds", type=int, default=300)
     parser.add_argument("--plies", type=int, nargs="+", choices=(3, 5, 7, 9, 11), default=(3, 5, 7, 9, 11))
-    parser.add_argument("--solver", choices=("GPSPreciseExperimental", "HistoryProofSfenExperimental"),
+    parser.add_argument("--solver", choices=("GPSPreciseExperimental", "HistoryProofSfenExperimental",
+                                             "HistoryDfpnSfenExperimental"),
                         default="GPSPreciseExperimental")
     parser.add_argument("--match-depth", action="store_true", help="limit depth to the problem file's length")
     args = parser.parse_args()
@@ -71,11 +72,11 @@ def main():
                     print(f"mate{plies} line={index + 1} expected={plies} returned={len(result.split())} "
                           f"sfen={sfen} moves={result}", flush=True)
                 for line in lines:
-                    if line.startswith(("info string GPS ", "info string history proof ")):
+                    if line.startswith(("info string GPS ", "info string history proof ", "info string history dfpn ")):
                         reasons[line[len("info string "):]] += 1
                 if status in ("none", "timeout"):
                     explanation = [line[len("info string "):] for line in lines
-                                   if line.startswith(("info string GPS ", "info string history proof "))]
+                                   if line.startswith(("info string GPS ", "info string history proof ", "info string history dfpn "))]
                     print(f"mate{plies} line={index + 1} status={status} reasons={explanation}", flush=True)
                 if status not in ("exact", "none", "timeout"):
                     raise RuntimeError(f"mate{plies} line {index + 1}: {status}: {result}")

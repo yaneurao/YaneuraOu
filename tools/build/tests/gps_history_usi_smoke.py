@@ -153,6 +153,43 @@ def main(engine_path, fixture_path):
             raise RuntimeError(f"stopped search claimed no mate: {stopped!r}")
         if len(search(position)[-1].split()) != 6:
             raise RuntimeError("search failed after stop")
+        # 履歴付き証明数探索を同じUSI経路から試す。最善手順だけを出力する。
+        send("setoption name SolverType value HistoryDfpnExperimental")
+        send("isready")
+        ready = read_until("readyok")
+        if not any("does not use USI_Hash" in line for line in ready):
+            raise RuntimeError("history df-pn memory limitation was not reported")
+        result = search(seven_position, "go mate 5000 nodes 1000000")
+        moves = result[-1].split()[1:]
+        if len(moves) != 7 or HistoryVerifier(cshogi.STARTING_SFEN, seven_history, 1000000).verify(moves) != "exact":
+            raise RuntimeError(f"history df-pn returned an invalid optimal line: {result!r}")
+        if search(seven_position, "go mate 5000 nodes 1")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn node limit ignored")
+        if search(seven_position, "go mate 5000 depth 5")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn depth limit ignored")
+        if search(nine_position, "go mate 5000 depth 9")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn exceeded its seven-ply capability")
+        if search("sfen " + cshogi.STARTING_SFEN)[-1] != "checkmate none":
+            raise RuntimeError("history df-pn accepted an unverified SFEN origin")
+        if search("startpos moves pass")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn accepted a null move history")
+        send("position " + seven_position)
+        send("go mate infinite")
+        send("stop")
+        if read_until("checkmate ")[-1] == "checkmate nomate":
+            raise RuntimeError("stopped history df-pn claimed no mate")
+        resumed = search(seven_position)[-1].split()[1:]
+        if len(resumed) != 7 or HistoryVerifier(cshogi.STARTING_SFEN, seven_history, 1000000).verify(resumed) != "exact":
+            raise RuntimeError("history df-pn failed to resume after stop")
+        send("setoption name SolverType value HistoryDfpnSfenExperimental")
+        send("isready")
+        ready = read_until("readyok")
+        if not any("SFEN roots are treated as having no prior history" in line for line in ready):
+            raise RuntimeError("history df-pn SFEN assumption was not reported")
+        root = HistoryVerifier(cshogi.STARTING_SFEN, seven_history, 1000000).board.sfen()
+        result = search("sfen " + root)[-1].split()[1:]
+        if len(result) != 7 or HistoryVerifier(root, [], 1000000).verify(result) != "exact":
+            raise RuntimeError("history df-pn SFEN root proof was not exact")
         # 実際に5手詰めと確認済みの履歴でも、GPS df-pn側は未対応を明示する。
         for solver in ("GPSExperimental", "GPSStagedExperimental", "GPSStaged3Experimental",
                        "GPSDagExperimental", "GPSOracleExperimental", "GPSDagOracleExperimental",

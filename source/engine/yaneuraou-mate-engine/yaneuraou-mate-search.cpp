@@ -15,6 +15,7 @@
 #include "../../mate/gps_dfpn/replay_history.h"
 #include "../../mate/gps_dfpn/history_proof.h"
 #include "../../mate/gps_dfpn/history_solver.h"
+#include "../../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
 
@@ -29,7 +30,8 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
                                     "GPSPreciseExperimental", "HistoryProofExperimental", "HistoryProofSfenExperimental",
-                                    "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental"};
+                                    "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental",
+                                    "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental"};
 }
 
 namespace Search {
@@ -212,7 +214,8 @@ class YaneuraOuMateEngine: public Engine {
     // 由来だけを示す。null moveや千日手など手順自体の検証は別途必要。
     bool has_startpos_origin() const { return startposOrigin; }
 
-    void configure_history_solver(Mate::GpsDfpn::HistoryProofSolver& solver, bool assumeSfenRoot = false) const {
+    template<typename Solver>
+    void configure_history_solver(Solver& solver, bool assumeSfenRoot = false) const {
         solver.set_history(startposOrigin, game_root_sfen, moves_from_game_root, assumeSfenRoot);
     }
 
@@ -233,7 +236,8 @@ class YaneuraOuMateEngine: public Engine {
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
-        if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
+        if (useHistoryDfpn) configure_history_solver(historyDfpnSolver, assumeSfenRoot);
+        else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = useGpsSolver
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
         for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
@@ -274,7 +278,9 @@ class YaneuraOuMateEngine: public Engine {
     // Workerより先に生成し、Workerを破棄した後まで保持する。
     MateDfpnSolver solver{DfpnSolverType::None};
     Mate::GpsDfpn::HistoryProofSolver historySolver;
+    Mate::GpsDfpn::HistoryDfpnSolver historyDfpnSolver;
     bool useHistorySolver = false;
+    bool useHistoryDfpn = false;
     bool assumeSfenRoot = false;
     bool useGpsSolver = false;
     std::mutex completionMutex;
@@ -292,9 +298,10 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
-        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14];
+        assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14] || solver_type == solver_list[16];
         const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
-        useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided;
+        useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16];
+        useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided || useHistoryDfpn;
         historySolver.set_guided(useGuided);
         useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
@@ -331,7 +338,8 @@ class YaneuraOuMateEngine: public Engine {
             sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
         if (assumeSfenRoot)
             sync_cout << "info string SFEN roots are treated as having no prior history" << sync_endl;
-        if (useHistorySolver) historySolver.alloc(mem);
+        if (useHistoryDfpn) historyDfpnSolver.alloc(mem);
+        else if (useHistorySolver) historySolver.alloc(mem);
         else solver.alloc(mem);
 
         // Engine classのisready()でスレッド数の反映処理などがあるので、そちらに委譲してやる。
@@ -380,7 +388,9 @@ class YaneuraOuMateEngine: public Engine {
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
-            MateDfpnSolverInterface& selected = useHistorySolver
+            MateDfpnSolverInterface& selected = useHistoryDfpn
+                ? static_cast<MateDfpnSolverInterface&>(historyDfpnSolver)
+                : useHistorySolver
                 ? static_cast<MateDfpnSolverInterface&>(historySolver)
                 : static_cast<MateDfpnSolverInterface&>(solver);
             const auto goal = useHistorySolver ? MateGoal::OptimalLine : MateGoal::AnyMate;
