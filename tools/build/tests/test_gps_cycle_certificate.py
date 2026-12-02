@@ -1,9 +1,13 @@
 """Tests for conservative cycle-certificate graph analysis."""
 
 import importlib.util
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
+from tools.build.tests.gps_cycle_verify_certificate import verify_certificate
 
 
 class CycleGraphTest(unittest.TestCase):
@@ -43,6 +47,23 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(result, "nomate")
         self.assertLess(states, 20000)
         self.assertGreater(frontier, 0)
+
+    @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
+    def test_certificate_can_be_checked_independently(self):
+        repetition = "9/9/k8/9/K8/2b6/9/b8/9 w p 1"
+        mate = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "certificate.json"
+            self.assertEqual(check_position(repetition, 20000, output)[0], "nomate")
+            certificate = json.loads(output.read_text(encoding="utf-8"))
+            self.assertGreater(verify_certificate(certificate), 1)
+            original = output.read_text(encoding="utf-8")
+            self.assertEqual(check_position(mate, 1, output)[0], "unknown")
+            self.assertEqual(output.read_text(encoding="utf-8"), original)
+            certificate["positions"] = [mate]
+            certificate["root"] = mate
+            with self.assertRaises(ValueError):
+                verify_certificate(certificate)
 
 
 if __name__ == "__main__":

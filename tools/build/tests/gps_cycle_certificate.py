@@ -9,12 +9,14 @@ edges, because this tool does not adjudicate continuous checking by the defender
 """
 
 import argparse
+import json
 from collections import deque
+from pathlib import Path
 
 UNKNOWN = -1  # 未展開の手は攻方が詰ませられると仮定する。
 
 
-def possibly_mate(turns, children, attacker):
+def possible_mate_nodes(turns, children, attacker):
     """Least fixed point of possible mates; None or UNKNOWN is optimistic."""
     if not turns or len(turns) != len(children):
         raise ValueError("invalid graph")
@@ -56,10 +58,41 @@ def possibly_mate(turns, children, attacker):
                 if remaining[parent] == 0:
                     winning[parent] = True
                     pending.append(parent)
-    return winning[0]
+    return winning
 
 
-def check_position(sfen, max_states):
+def possibly_mate(turns, children, attacker):
+    return possible_mate_nodes(turns, children, attacker)[0]
+
+
+def no_mate_certificate(positions, turns, children, attacker, winning):
+    """Retain every attack and one refuting defense at each reachable node."""
+    if winning[0]:
+        raise ValueError("root is not proved no-mate")
+    pending = deque([0])
+    retained = {0}
+    while pending:
+        node = pending.popleft()
+        moves = children[node]
+        if moves is None:
+            raise ValueError("unexpanded certificate position")
+        if turns[node] == attacker:
+            selected = moves
+        else:
+            selected = next(([child] for child in moves if child != UNKNOWN and not winning[child]), None)
+            if selected is None:
+                raise ValueError("no refuting defense")
+        for child in selected:
+            if child == UNKNOWN or winning[child]:
+                raise ValueError("unproved certificate continuation")
+            if child not in retained:
+                retained.add(child)
+                pending.append(child)
+    return {"format": "gps-nomate-graph-v1", "root": positions[0],
+            "positions": [positions[i] for i in sorted(retained)]}
+
+
+def check_position(sfen, max_states, certificate_path=None):
     import cshogi
 
     if max_states < 1:
@@ -112,7 +145,11 @@ def check_position(sfen, max_states):
         children[node] = moves
         edge_count += len(moves)
     frontier = sum(moves is None or UNKNOWN in moves for moves in children)
-    result = "unknown" if possibly_mate(turns, children, attacker) else "nomate"
+    winning = possible_mate_nodes(turns, children, attacker)
+    result = "unknown" if winning[0] else "nomate"
+    if certificate_path is not None and result == "nomate":
+        certificate = no_mate_certificate(positions, turns, children, attacker, winning)
+        Path(certificate_path).write_text(json.dumps(certificate, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result, len(positions), frontier, edge_count
 
 
@@ -120,9 +157,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sfen", help="root SFEN, quoted as one argument")
     parser.add_argument("--max-states", type=int, default=20000)
+    parser.add_argument("--write-certificate", help="write a no-mate certificate as JSON")
     args = parser.parse_args()
-    result, states, frontier, edges = check_position(args.sfen, args.max_states)
+    result, states, frontier, edges = check_position(args.sfen, args.max_states, args.write_certificate)
     print(f"result={result} states={states} frontier={frontier} edges={edges}")
+    if args.write_certificate:
+        print(f"certificate={args.write_certificate}" if result == "nomate" else "certificate=not-written")
 
 
 if __name__ == "__main__":
