@@ -7,7 +7,9 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "engine_result.h"
 #include "cycle_graph.h"
@@ -47,13 +49,17 @@ struct EngineSearchResult {
 // 試験用の接続境界。GPSExperimentalアダプターからも利用する。
 // posとsolverは呼び出し終了まで他スレッドから操作しない。
 // stopと各progressは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
+// cycle_witnessは呼び出し中に操作せず、グラフが不詰を証明した場合にのみ出力する。
 inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
                                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
                                              TableMemoryProgress* memory_progress = nullptr,
                                              PvProgress* pv_progress = nullptr,
-                                             CycleGraphProgress* cycle_progress = nullptr) {
+                                             CycleGraphProgress* cycle_progress = nullptr,
+                                             std::vector<std::string>* cycle_witness = nullptr) {
+    if (cycle_witness)
+        cycle_witness->clear();
     if (cycle_progress)
         cycle_progress->reset();
     if (pv_progress)
@@ -95,7 +101,7 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
             BoundedArena arena(config.cycle_fallback.shared_arena_bytes);
             const auto graph = analyze_bounded_cycle_graph(pos, arena, config.cycle_fallback.max_states,
                                                             config.cycle_fallback.max_edges, stop, cycle_progress,
-                                                            config.cycle_fallback.early_check_initial);
+                                                            config.cycle_fallback.early_check_initial, cycle_witness);
             output.cycle.status = graph.status;
             output.cycle.states = graph.states;
             output.cycle.edges = graph.edges;
@@ -107,10 +113,13 @@ inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& s
         else
             output.cycle = analyze_cycle_graph(pos, config.cycle_fallback.max_states, stop,
                                                config.cycle_fallback.max_edges, cycle_progress,
-                                               config.cycle_fallback.early_check_initial);
+                                               config.cycle_fallback.early_check_initial, cycle_witness);
         if (output.cycle.status == CycleGraphStatus::Stopped
             || (stop && stop->load(std::memory_order_relaxed)))
+        {
+            if (cycle_witness) cycle_witness->clear();
             output.result = {EngineResultStatus::Stopped, {}};
+        }
         else if (output.cycle.status == CycleGraphStatus::NoMate)
             output.result = {EngineResultStatus::NoMate, {}};
     }

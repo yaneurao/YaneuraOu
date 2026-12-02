@@ -489,18 +489,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphPos->sfen() == cycleSfen);
         fallbackConfig.nodes_limit = 5000;
         fallbackConfig.cycle_fallback = {5000, 5000, true, 0, 4 * mb};
+        std::vector<std::string> fallbackWitness;
         const auto sharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
-                                                     nullptr, nullptr, &sharedGraphProgress);
+                                                     nullptr, nullptr, &sharedGraphProgress, &fallbackWitness);
+        const bool sharedFallbackWitnessOk = !fallbackWitness.empty() && fallbackWitness.front() == cycleSfen;
         const bool sharedFallbackProgress = sharedGraphProgress.expanded.load(std::memory_order_relaxed) == sharedFallback.cycle.states
                                          && sharedGraphProgress.indexed.load(std::memory_order_relaxed) == sharedFallback.cycle.states;
         fallbackConfig.cycle_fallback.shared_arena_bytes = 512;
-        const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
+        const auto tinySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, nullptr, nullptr,
+                                                         nullptr, nullptr, nullptr, &fallbackWitness);
+        const bool tinyWitnessEmpty = fallbackWitness.empty();
+        fallbackWitness.push_back("old witness");
+        const auto stoppedFallbackWitness = run_engine_search(*graphPos, fallbackSolver, fallbackConfig, &stopped, nullptr,
+                                                           nullptr, nullptr, nullptr, &fallbackWitness);
+        const bool stoppedWitnessEmpty = fallbackWitness.empty();
         fallbackConfig.cycle_fallback = {5000, 5000, true, 256, 4 * mb};
         const auto earlySharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         fallbackConfig.cycle_fallback = {5000, 5000, false, 0, 4 * mb};
         const auto unconfirmedSharedFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         tester.test("GPS shared cycle fallback respects limits and legal root assumption",
                     sharedFallback.cycle_attempted && sharedFallback.cycle_shared_limit && sharedFallbackProgress
+                    && sharedFallbackWitnessOk && tinyWitnessEmpty && stoppedWitnessEmpty
+                    && stoppedFallbackWitness.result.status == EngineResultStatus::Stopped
                     && sharedFallback.result.status == EngineResultStatus::NoMate
                     && sharedFallback.search.nodes == withoutFallback.search.nodes
                     && tinySharedFallback.cycle_attempted && tinySharedFallback.cycle_shared_limit

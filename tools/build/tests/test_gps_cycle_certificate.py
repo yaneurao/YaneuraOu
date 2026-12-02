@@ -236,6 +236,17 @@ class CycleGraphTest(unittest.TestCase):
         self.assertEqual(shared_rows[1:], before[1:])
         self.assertEqual([row[1] for row in shared_rows], [row[1] for row in before])
         self.assertIn("cycle-shared-limit=1", shared.stderr.splitlines()[0])
+        if importlib.util.find_spec("cshogi"):
+            proof = subprocess.run([reference, "partialdagoraclesharedwitness", "5000", "5000", "5000", "4194304"],
+                                   input=data, text=True, capture_output=True, check=True, timeout=30)
+            proof_rows = [line.split("\t") for line in proof.stdout.splitlines()]
+            self.assertEqual([row[1] for row in proof_rows], ["nomate", "unknown", "unknown"])
+            cert = json.loads(proof_rows[0][3])
+            self.assertEqual(verify_certificate(cert, reference), len(cert["positions"]))
+            self.assertTrue(all(json.loads(row[3]) is None for row in proof_rows[1:]))
+            tiny_proof = subprocess.run([reference, "partialdagoraclesharedwitness", "5000", "5000", "5000", "512"],
+                                        input=positions[0] + "\n", text=True, capture_output=True, check=True, timeout=30)
+            self.assertEqual(tiny_proof.stdout.strip().split("\t")[1:], ["unknown", "0", "null"])
         tiny_shared = subprocess.run([reference, "partialdagoracleshared", "5000", "5000", "5000", "512"],
                                      input=data, text=True, capture_output=True, check=True, timeout=30)
         self.assertEqual(tiny_shared.stdout.splitlines(), baseline.stdout.splitlines())
