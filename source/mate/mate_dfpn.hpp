@@ -427,6 +427,7 @@ namespace Mate::Dfpn32
 	class MateDfpnPn : public Mate::Dfpn::MateDfpnSolverInterface
 	{
 	public:
+		using MateDfpnSolverInterface::mate_dfpn;
 		// このクラスで扱うノード型
 		typedef Node<NodeCountType,MoveOrdering> NodeType;
 
@@ -487,7 +488,9 @@ namespace Mate::Dfpn32
 			auto& pos = *const_cast<Position*>(&pos_);
 
 			nodes_searched = 0;
-			this->nodes_limit = (NodeCountType)nodes_limit;
+			// 狭いカウンター型でも大きな指定値が0へ丸まって無制限にならないようにする。
+			this->nodes_limit = static_cast<NodeCountType>(
+			  std::min<u64>(nodes_limit, std::numeric_limits<NodeCountType>::max()));
 			bestmove = Move::none();
 
 			{

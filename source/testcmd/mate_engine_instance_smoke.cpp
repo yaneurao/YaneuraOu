@@ -17,6 +17,30 @@
 using namespace YaneuraOu;
 
 namespace {
+class ConfigProbeSolver : public Mate::Dfpn::MateDfpnSolverInterface {
+   public:
+    using MateDfpnSolverInterface::mate_dfpn;
+    void alloc(std::size_t) override {}
+    void alloc_by_nodes_limit(std::size_t) override {}
+    void set_hash_table(Mate::MateHashTable*) override {}
+    void set_max_game_ply(int value) override { horizon = value; }
+    Move mate_dfpn(const Position&, u64 limit) override {
+        seen_nodes = limit;
+        if (wait_for_stop)
+            while (!stop.load(std::memory_order_acquire)) std::this_thread::yield();
+        return Move::null();
+    }
+    std::vector<Move> get_pv() const override { return {}; }
+    std::vector<Move> get_current_pv() const override { return {}; }
+    u64 get_nodes_searched() const override { return 0; }
+    int get_mate_ply() const override { return 0; }
+    bool is_out_of_memory() const override { return false; }
+    int hashfull() const override { return 0; }
+    int horizon = -1;
+    u64 seen_nodes = 0;
+    bool wait_for_stop = false;
+};
+
 void set_option(IEngine& engine, const std::string& name, const std::string& value) {
     std::istringstream args("name " + name + " value " + value);
     engine.get_options().setoption(args);
@@ -45,6 +69,41 @@ int main(int argc, char** argv) {
     solver.alloc(8);
     Position position;
     position.set("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
+    {
+        ConfigProbeSolver probe;
+        Mate::Dfpn::MateConfig config;
+        config.max_nodes = 123;
+        config.max_depth = 5;
+        config.max_game_ply = position.game_ply() + 2;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::null() || probe.seen_nodes != 123
+            || probe.horizon != position.game_ply() + 2 || probe.config_error()) {
+            std::cerr << "mate config did not apply node and depth limits\n";
+            return 1;
+        }
+        config.max_game_ply = 0;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::null() || probe.horizon != position.game_ply() + 4) return 1;
+        config.max_depth = 0;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::null() || probe.horizon != 0) return 1;
+        config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::none() || !probe.config_error()) return 1;
+        config.goal = Mate::Dfpn::MateGoal::AnyMate;
+        config.max_time_ms = 5;
+        probe.wait_for_stop = true;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::none() || !probe.config_error()) {
+            std::cerr << "timed mate config did not stop safely\n";
+            return 1;
+        }
+        probe.dfpn_stop(false);
+        probe.wait_for_stop = false;
+        config.max_time_ms = 0;
+        probe.set_config(config);
+        if (probe.mate_dfpn(position) != Move::null() || probe.config_error()) return 1;
+    }
     solver.dfpn_stop(true);
     solver.mate_dfpn(position, 100000);
     if (solver.get_nodes_searched() > 1) {
@@ -243,6 +302,38 @@ int main(int argc, char** argv) {
             return 1;
         }
         interface.dfpn_stop(false);
+        Mate::Dfpn::MateConfig mateConfig;
+        mateConfig.max_nodes = 1000000;
+        mateConfig.max_depth = 5;
+        mateConfig.goal = Mate::Dfpn::MateGoal::AnyMate;
+        interface.set_config(mateConfig);
+        const auto anyMove = interface.mate_dfpn(*root);
+        const auto anyNodes = interface.get_nodes_searched();
+        if (!anyMove.is_ok() || interface.get_pv().empty() || !anyNodes) {
+            std::cerr << "mate config any-mate search failed\n";
+            return 1;
+        }
+        mateConfig.max_nodes = anyNodes;
+        mateConfig.goal = Mate::Dfpn::MateGoal::PreferShort;
+        interface.set_config(mateConfig);
+        const auto preferredMove = interface.mate_dfpn(*root);
+        if (!preferredMove.is_ok() || interface.get_pv().empty() || interface.get_nodes_searched() > anyNodes) {
+            std::cerr << "mate config did not retain a proven move\n";
+            return 1;
+        }
+        const auto preferredPv = interface.get_pv();
+        mateConfig.goal = Mate::Dfpn::MateGoal::OptimalLine;
+        interface.set_config(mateConfig);
+        const auto optimalAtBoundary = interface.mate_dfpn(*root);
+        if (optimalAtBoundary == Move::none())
+            std::cout << "GPS_HISTORY_PREFER_INPUT " << prefix80.substr(std::string("startpos moves ").size()) << " 7h7i\n"
+                      << "GPS_HISTORY_PREFER_LINE" << USIEngine::move(preferredPv) << '\n';
+        mateConfig.max_nodes = 1000000;
+        interface.set_config(mateConfig);
+        if (!interface.mate_dfpn(*root).is_ok() || interface.get_pv().size() != 5) {
+            std::cerr << "mate config optimal-line search failed\n";
+            return 1;
+        }
         adapter.set_guided(true);
         interface.alloc(8);
         if (interface.mate_dfpn(*root, 1) != Move::none() || interface.get_nodes_searched() > 1

@@ -28,7 +28,7 @@ namespace dlshogi {
 		dfpn.alloc_by_nodes_limit((size_t)(nodes * 8));
 		nodes_limit = nodes;
 		// 最大探索深さ。これを超えると引き分けだから不詰扱い。
-		dfpn.set_max_game_ply(dl_searcher->search_options.max_moves_to_draw);
+		// 対局手数の上限は、実際の探索時にMateConfigへ設定する。
 	}
 
 	// uct_nodeからPVを辿り、詰み探索をしていない局面を見つけたらdf-pnで詰探索を1回行う。
@@ -71,8 +71,11 @@ namespace dlshogi {
 			Node::mtx_dfpn.unlock();
 
 			// 詰みの場合、ノードを更新
-            dfpn.set_max_game_ply(horizon);
-            Move mate_move = dfpn.mate_dfpn(pos, nodes_limit);
+            Mate::Dfpn::MateConfig config;
+            config.max_nodes = nodes_limit;
+            config.max_game_ply = horizon;
+            dfpn.set_config(config);
+            Move mate_move = dfpn.mate_dfpn(pos);
 			if (mate_move.is_ok()) {
 				// 詰みを発見した。
 
@@ -217,8 +220,11 @@ namespace dlshogi {
 			Node::mtx_dfpn.unlock();
 
 			// 詰みの場合、ノードを更新
-            dfpn.set_max_game_ply(horizon);
-            Move mate_move = dfpn.mate_dfpn(pos, nodes_limit);
+            Mate::Dfpn::MateConfig config;
+            config.max_nodes = nodes_limit;
+            config.max_game_ply = horizon;
+            dfpn.set_config(config);
+            Move mate_move = dfpn.mate_dfpn(pos);
 			if (is_ok(mate_move)) {
 				// 詰みを発見した。
 

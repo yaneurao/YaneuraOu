@@ -55,6 +55,7 @@
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
+#include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -3809,6 +3810,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && stoppedResult.witness.empty()
                             && position->sfen() == "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
             }
+#if defined(USE_MATE_DFPN)
+            bool verifiedPreferFallback = false;
+            for (const auto& caseSfen : {"6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110",
+                                         "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"})
+            {
+                auto position = std::make_unique<Position>();
+                if (position->set(caseSfen).has_value()) continue;
+                HistoryProofSolver adapter;
+                adapter.set_history(false, caseSfen, {}, true);
+                Mate::Dfpn::MateConfig config;
+                config.max_depth = 5;
+                config.max_nodes = 1000000;
+                config.goal = Mate::Dfpn::MateGoal::AnyMate;
+                adapter.set_config(config);
+                const auto first = adapter.mate_dfpn(*position);
+                const auto firstNodes = adapter.get_nodes_searched();
+                if (!first.is_ok() || !firstNodes) continue;
+                config.max_nodes = firstNodes;
+                config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                adapter.set_config(config);
+                const auto exact = adapter.mate_dfpn(*position);
+                if (exact.is_ok()) continue;
+                config.goal = Mate::Dfpn::MateGoal::PreferShort;
+                adapter.set_config(config);
+                const auto preferred = adapter.mate_dfpn(*position);
+                verifiedPreferFallback = preferred.is_ok() && !adapter.get_pv().empty()
+                                      && adapter.get_pv().front() == preferred
+                                      && adapter.get_nodes_searched() <= firstNodes;
+                if (verifiedPreferFallback) break;
+            }
+            tester.test("GPS mate config preserves proven move at prefer-short node limit", verifiedPreferFallback);
+#endif // defined(USE_MATE_DFPN)
             HistoryRecordTable historyRecords(1, trace.size());
             const HistoryRecordTable::Context recordContext{trace, BLACK, 5, historyPos->game_ply(), Move::none(), NO_PIECE};
             Record record(trace.back().black, trace.back().white);

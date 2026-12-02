@@ -261,10 +261,6 @@ public:
 	// ※　SetLimits()が"go"に対してしか呼び出されていないからmax_moves_to_drawは未確定なのでここで設定するわけにはいかない。
 	void InitMateSearcher(const SearchOptions& options);
 
-	// "go"に対して探索を開始する時に呼び出す。
-	// "go"に対してしかmax_moves_to_drawは未確定なので、それが確定してから呼び出す。
-	void SetMateSearcher(const SearchOptions& options);
-
 	// 初期化時に呼び出す。
 	// policy_value_batch_maxsize と同数のダミーデータを作成し、推論を行う。
 	void DummyForward();

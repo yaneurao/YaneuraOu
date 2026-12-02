@@ -327,17 +327,6 @@ void UctSearcher::InitMateSearcher(const SearchOptions& options)
 	mate_solver.alloc(1);
 }
 
-// "go"に対して探索を開始する時に呼び出す。
-// "go"に対してしかmax_moves_to_drawは未確定なので、それが確定してから呼び出す。
-void UctSearcher::SetMateSearcher(const SearchOptions& options)
-{
-	// -- leaf nodeでdf-pn solverを用いる時
-
-	// 引き分けの手数の設定
-	mate_solver.set_max_game_ply(options.max_moves_to_draw);
-
-}
-
 // 初期化時に呼び出す。
 // policy_value_batch_maxsize と同数のダミーデータを作成し、推論を行う。
 // ORT-TensorRT では、 最大バッチサイズ(policy_value_batch_maxsize) と 最小バッチサイズ(1) で
@@ -440,10 +429,6 @@ void UctSearcher::ParallelUctSearchStart(const Position& rootPos)
 {
 	// このスレッドとGPUとを紐付ける。
 	grp->set_device();
-
-	// 詰み探索部の"go"コマンド時の初期化
-	auto& options = grp->get_dlsearcher()->search_options;
-	SetMateSearcher(options);
 
 	// 並列探索の開始
 	ParallelUctSearch(rootPos);
@@ -718,8 +703,11 @@ float UctSearcher::UctSearch(Position* pos, ChildNode* parent , Node* current, N
 
 					// Move::none()(詰み不明) , Move::null()(不詰)ではない 。これらはis_ok(m) == false
 					const int horizon = ds->search_limits.game_ply + MAX_PLY - 1;
-                    mate_solver.set_max_game_ply(std::min(options.max_moves_to_draw, horizon));
-                    Move mate_move = mate_solver.mate_dfpn(*pos, options.leaf_dfpn_nodes_limit);
+                    Mate::Dfpn::MateConfig config;
+                    config.max_nodes = options.leaf_dfpn_nodes_limit;
+                    config.max_game_ply = std::min(options.max_moves_to_draw, horizon);
+                    mate_solver.set_config(config);
+                    Move mate_move = mate_solver.mate_dfpn(*pos);
 					if (mate_move == Move::null())
 					{
 						// 不詰を証明したので、このnodeでは詰み探索をしたことを記録しておく。

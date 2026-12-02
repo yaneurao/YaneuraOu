@@ -24,6 +24,11 @@ enum class ExperimentalEngineMode { Standard, Staged, StagedThree, Dag, Oracle, 
 // 設定・完了後のPV参照は探索中に行わない。進捗、停止とhashfullは別スレッドから呼べる。
 class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
    public:
+    using Dfpn::MateDfpnSolverInterface::mate_dfpn;
+    bool supports_goal(Dfpn::MateGoal goal) const override {
+        return goal == Dfpn::MateGoal::AnyMate
+            || (goal == Dfpn::MateGoal::OptimalLine && mode_ == ExperimentalEngineMode::Precise);
+    }
     explicit ExperimentalEngineSolver(ExperimentalEngineMode mode = ExperimentalEngineMode::Standard) : mode_(mode) {}
     // 表用のバイト数を設定し、実際の領域は各探索で確保する。
     void alloc(std::size_t size_mb) override {

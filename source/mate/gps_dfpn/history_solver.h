@@ -25,6 +25,11 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // assume_sfen_rootは明示的な試験設定であり、SFEN以前の履歴は分からない。
 class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
    public:
+    using Dfpn::MateDfpnSolverInterface::mate_dfpn;
+    bool supports_goal(Dfpn::MateGoal goal) const override {
+        return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::PreferShort
+            || goal == Dfpn::MateGoal::OptimalLine;
+    }
     static constexpr int DefaultProofPlies = 11;
     static constexpr int MaxProofPlies = 13;
     void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
@@ -49,7 +54,8 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
-        int depth = DefaultProofPlies;
+        // 設定された深さが0ならユーザー側の手数制限はないが、試験実装の上限13手は残る。
+        int depth = config_set_ && !config_.max_depth && !config_.max_game_ply ? MaxProofPlies : DefaultProofPlies;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
@@ -57,10 +63,11 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
             depth = static_cast<int>(std::min<std::int64_t>(remaining, MaxProofPlies));
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
+        const bool firstMate = config_set_ && config_.goal == Dfpn::MateGoal::AnyMate;
         auto result = guided_ ? guided_proof_.run(origin_, sfen_, moves_, root, depth, limit, 128, stop,
-                                                  assume_sfen_root_).proof
+                                                  assume_sfen_root_, nullptr, nullptr, firstMate).proof
                               : run_history_proof(origin_, sfen_, moves_, root, depth, limit, 128, &stop, &progress_,
-                                                  assume_sfen_root_);
+                                                  assume_sfen_root_, Move::none(), firstMate);
         if (result.history == ReplayHistoryStatus::AllocationFailure)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.history != ReplayHistoryStatus::Complete)
@@ -72,6 +79,15 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if (result.line.status != ProofLineStatus::Complete || result.line.moves.empty())
         {
+            const auto status = result.line.status;
+            if (config_.goal == Dfpn::MateGoal::PreferShort && !result.best_proven.empty()
+                && (status == ProofLineStatus::Stopped || status == ProofLineStatus::NodeLimit
+                    || status == ProofLineStatus::PlyLimit || status == ProofLineStatus::Cycle))
+            {
+                pv_ = std::move(result.best_proven);
+                pv_progress_.publish(pv_);
+                return pv_.front();
+            }
             if (result.line.status != ProofLineStatus::Stopped)
                 reason_ = result.line.status == ProofLineStatus::NodeLimit ? "history proof node limit reached"
                                                                           : "history proof not resolved within depth limit";

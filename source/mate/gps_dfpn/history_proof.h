@@ -20,6 +20,7 @@ struct HistoryProofResult {
     std::uint64_t nodes = 0;
     std::uint64_t repetitions_adjudicated = 0;
     bool root_hint_used = false;
+    std::vector<Move> best_proven;
 };
 
 // 再生と照合を、探索や候補手の取得より先に完了させる。
@@ -46,7 +47,7 @@ inline HistoryProofResult run_history_proof(
     const Position& source, int max_plies, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
     std::atomic<std::uint64_t>* progress = nullptr, bool assume_sfen_root = false,
-    Move root_hint = Move::none()) {
+    Move root_hint = Move::none(), bool stop_at_first_mate = false) {
     HistoryProofResult result;
     if (progress) progress->store(0, std::memory_order_relaxed);
     if (max_plies < 0)
@@ -65,7 +66,8 @@ inline HistoryProofResult run_history_proof(
                                            static_cast<std::size_t>(max_plies), trace, stop, assume_sfen_root);
     if (result.history != ReplayHistoryStatus::Complete) return result;
     HistoryBoundedProof proof;
-    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress, root_hint);
+    result.line = proof.run(*root, max_plies, node_limit, history_limit, stop, &trace, true, progress, root_hint,
+                            &result.best_proven, stop_at_first_mate);
     result.nodes = proof.nodes_searched();
     result.repetitions_adjudicated = proof.repetitions_adjudicated();
     result.root_hint_used = proof.root_hint_used();

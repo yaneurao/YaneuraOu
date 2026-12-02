@@ -37,8 +37,10 @@ namespace Search {
 class YaneuraOuMateWorker: public Generic::Worker {
    public:
     YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolverInterface& solver,
-                        std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index) :
-        threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv), index(index) {}
+                        std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
+                        MateGoal goal) :
+        threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
+        index(index), goal(goal) {}
 
     std::uint64_t nodes_searched() const override {
         return index == 0 && hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
@@ -55,6 +57,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     std::mutex& completionMutex;
     std::condition_variable& completionCv;
     std::size_t index;
+    MateGoal goal;
     std::atomic_bool hasSearched{false};
 
    public:
@@ -81,14 +84,14 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 探索ノード数制限
         u64 nodes_limit = limits.nodes;
 
-		// 探索深さ制限
-        int depth_limit = int(limits.depth);
-        if (depth_limit == 0)
-			// 探索深さの制限なし。
-            solver.set_max_game_ply(0);
-        else
-			// 探索深さは現在のgame_ply + DepthLimit - 1の値
-			solver.set_max_game_ply(rootPos.game_ply() + depth_limit - 1);
+        MateConfig config;
+        config.max_nodes = nodes_limit;
+        // 従来の履歴付きUSI試験では深さ未指定時を11手としていた。
+        config.max_depth = limits.depth ? int(limits.depth)
+                                      : goal == MateGoal::OptimalLine ? Mate::GpsDfpn::HistoryProofSolver::DefaultProofPlies : 0;
+        config.max_time_ms = limits.mate > 0 ? u64(limits.mate) : 0;
+        config.goal = goal;
+        solver.set_config(config);
 
         // 前回の停止指示を解除してから探索を開始する。
         solver.dfpn_stop(false);
@@ -99,7 +102,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
         // 探索完了を監視側へ通知する。完了時刻はjoin後に参照する。
         auto thread = std::thread([&]() {
-            auto result = solver.mate_dfpn(rootPos, nodes_limit);
+            auto result = solver.mate_dfpn(rootPos);
             {
                 std::lock_guard<std::mutex> lock(completionMutex);
                 completedAt = time.elapsed();
@@ -162,6 +165,8 @@ class YaneuraOuMateWorker: public Generic::Worker {
         {
             if (solver.is_out_of_memory())
                 sync_cout << "info string Out Of Memory." << sync_endl;
+            else if (const char* reason = solver.config_error())
+                sync_cout << "info string " << reason << sync_endl;
             else if (const char* reason = solver.incomplete_reason())
                 sync_cout << "info string " << reason << sync_endl;
             else if (nodes_limit && solver.get_nodes_searched() >= nodes_limit)
@@ -378,7 +383,8 @@ class YaneuraOuMateEngine: public Engine {
             MateDfpnSolverInterface& selected = useHistorySolver
                 ? static_cast<MateDfpnSolverInterface&>(historySolver)
                 : static_cast<MateDfpnSolverInterface&>(solver);
-            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv, i);
+            const auto goal = useHistorySolver ? MateGoal::OptimalLine : MateGoal::AnyMate;
+            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv, i, goal);
         });
     }
 };

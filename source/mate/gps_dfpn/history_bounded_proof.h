@@ -30,11 +30,15 @@ class HistoryBoundedProof {
                   std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                   const std::vector<ExactHistoryPosition>* replayed_history = nullptr,
                   bool adjudicate_repetition = false, std::atomic<std::uint64_t>* progress = nullptr,
-                  Move root_hint = Move::none()) {
+                  Move root_hint = Move::none(), std::vector<Move>* best_proven = nullptr,
+                  bool stop_at_first_mate = false) {
         nodes_ = 0;
         root_plies_ = max_plies;
         root_hint_ = root_hint;
         root_hint_used_ = false;
+        best_proven_ = best_proven;
+        stop_at_first_mate_ = stop_at_first_mate;
+        if (best_proven_) best_proven_->clear();
         progress_ = progress;
         if (progress_) progress_->store(0, std::memory_order_relaxed);
         adjudicated_ = 0;
@@ -141,7 +145,14 @@ class HistoryBoundedProof {
             child.moves.insert(child.moves.begin(), move);
             if (best.status != ProofLineStatus::Complete
                 || (attacking ? child.moves.size() < best.moves.size() : child.moves.size() > best.moves.size()))
+            {
                 best = std::move(child);
+                // 根の各候補は玉方の全応手を確認済み。より短い別解の確認前でも詰む初手として保持できる。
+                if (best_proven_ && attacking && remaining == root_plies_)
+                    *best_proven_ = best.moves;
+                if (stop_at_first_mate_ && attacking && remaining == root_plies_)
+                    return best;
+            }
             // 1手より短い詰みはないため、他の未確定候補を待たずに最短と確定できる。
             if (attacking && best.moves.size() == 1) return best;
         }
@@ -158,6 +169,8 @@ class HistoryBoundedProof {
     int root_plies_ = 0;
     Move root_hint_ = Move::none();
     bool root_hint_used_ = false;
+    std::vector<Move>* best_proven_ = nullptr;
+    bool stop_at_first_mate_ = false;
     std::uint64_t limit_ = 0;
     std::uint64_t nodes_ = 0;
     std::uint64_t adjudicated_ = 0;

@@ -38,7 +38,8 @@ class HistoryGuidedProof {
     HistoryGuidedResult run(bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
                             const Position& source, int max_plies, std::uint64_t node_limit,
                             std::size_t history_limit, const std::atomic<bool>& stop,
-                            bool assume_sfen_root = false, StageObserver observer = nullptr, void* observer_context = nullptr) {
+                            bool assume_sfen_root = false, StageObserver observer = nullptr, void* observer_context = nullptr,
+                            bool stop_at_first_mate = false) {
         reset_progress();
         HistoryGuidedResult result;
         if (max_plies < 0) { result.proof.line.status = ProofLineStatus::PlyLimit; return result; }
@@ -70,7 +71,7 @@ class HistoryGuidedProof {
         if (result.gps_nodes > node_limit) { result.proof.line.status = ProofLineStatus::NodeLimit; return result; }
         HistoryBoundedProof proof;
         result.proof.line = proof.run(*root, max_plies, node_limit - result.gps_nodes, history_limit,
-                                      &stop, &trace, true, &proof_nodes_, hint);
+                                      &stop, &trace, true, &proof_nodes_, hint, &result.proof.best_proven, stop_at_first_mate);
         result.proof.nodes = proof.nodes_searched();
         result.proof.repetitions_adjudicated = proof.repetitions_adjudicated();
         result.proof.root_hint_used = proof.root_hint_used();

@@ -7,6 +7,12 @@
 #include <vector>
 #include <memory> // std::unique_ptr<>
 #include <atomic> // std::atomic<>
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <limits>
+#include <mutex>
+#include <thread>
 
 #include "../position.h"
 #include "../extra/tools.h"
@@ -234,6 +240,18 @@ namespace Mate {
 
 namespace Mate::Dfpn
 {
+	// AnyMate: 詰む初手を優先。PreferShort: 制限内で短い詰みも探す。
+	// OptimalLine: 攻方最短・玉方最長の手順を証明する。
+	enum class MateGoal { AnyMate, PreferShort, OptimalLine };
+
+	struct MateConfig {
+		u64 max_nodes = 0;    // 0は制限なし。
+		int max_depth = 0;    // 根からの最大手数。0は制限なし。
+		u64 max_time_ms = 0;  // ミリ秒。0は制限なし。
+		MateGoal goal = MateGoal::AnyMate;
+		int max_game_ply = 0; // 対局の終局手数による絶対上限。0は制限なし。
+	};
+
 	// df-pn詰将棋ルーチンのinterface
 	// 事前にメモリ確保やら何やらしないといけないのでクラス化してある。
 	// 古来からあるdf-pnとは異なる、新しいコンセプトによる実装。
@@ -243,10 +261,70 @@ namespace Mate::Dfpn
 		MateDfpnSolverInterface() = default;
 		// ソルバーを移動するのは探索していない時に限る。
 		MateDfpnSolverInterface(MateDfpnSolverInterface&& other) noexcept
-		    : stop(other.stop.load(std::memory_order_relaxed)) {}
+		    : config_(other.config_), config_set_(other.config_set_), stop(other.stop.load(std::memory_order_relaxed)) {}
 		MateDfpnSolverInterface& operator=(MateDfpnSolverInterface&& other) noexcept {
 			stop.store(other.stop.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			config_ = other.config_;
+			config_set_ = other.config_set_;
 			return *this;
+		}
+
+		// 設定は探索していない間に変更する。各上限のうち最初に到達したものを適用する。
+		virtual void set_config(const MateConfig& config) { config_ = config; config_set_ = true; }
+		virtual bool supports_goal(MateGoal goal) const { return goal == MateGoal::AnyMate; }
+		const char* config_error() const { return config_error_; }
+
+		// 設定済み条件で探索する。従来の2引数版は既存呼び出しとの互換用。
+		Move mate_dfpn(const Position& pos) {
+			config_error_ = nullptr;
+			if (config_.max_depth < 0 || config_.max_game_ply < 0 || !supports_goal(config_.goal)) {
+				config_error_ = "unsupported mate configuration";
+				return Move::none();
+			}
+			int max_ply = config_.max_game_ply;
+			if (config_.max_depth) {
+				const auto limit = std::int64_t(pos.game_ply()) + std::int64_t(config_.max_depth) - 1;
+				// 旧APIの0は無制限を意味するので、上限0を黙って渡してはならない。
+				if (limit <= 0) {
+					config_error_ = "mate depth limit cannot be represented";
+					return Move::none();
+				}
+				const int relative = static_cast<int>(std::min<std::int64_t>(limit, std::numeric_limits<int>::max()));
+				max_ply = max_ply ? std::min(max_ply, relative) : relative;
+			}
+			set_max_game_ply(max_ply);
+			if (!config_.max_time_ms) {
+				const Move move = mate_dfpn(pos, config_.max_nodes);
+				return stop.load(std::memory_order_acquire) && move == Move::null() ? Move::none() : move;
+			}
+
+			// 時間制限がある場合だけ監視スレッドを使う。停止通知は従来の探索器に転送する。
+			std::mutex mutex;
+			std::condition_variable cv;
+			bool finished = false;
+			bool timed_out = false;
+			const auto max_ms = std::uint64_t(std::numeric_limits<std::int64_t>::max() / 1000000);
+			const auto duration = std::chrono::milliseconds(std::min<std::uint64_t>(config_.max_time_ms, max_ms));
+			std::thread timer([&] {
+				std::unique_lock<std::mutex> lock(mutex);
+				if (!cv.wait_for(lock, duration, [&] { return finished; })) {
+					timed_out = true;
+					dfpn_stop(true);
+				}
+			});
+			const Move move = mate_dfpn(pos, config_.max_nodes);
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				finished = true;
+			}
+			cv.notify_one();
+			timer.join();
+			if (timed_out && (move == Move::none() || move == Move::null())) {
+				config_error_ = "mate time limit reached";
+				return Move::none();
+			}
+			if (stop.load(std::memory_order_acquire) && move == Move::null()) return Move::none();
+			return move;
 		}
 		// このクラスを用いるには、この関数を呼び出して事前にdf-pn用のメモリを確保する必要がある。
 		// size_mb [MB] だけ探索用のメモリを確保する。
@@ -302,6 +380,9 @@ namespace Mate::Dfpn
 		virtual ~MateDfpnSolverInterface() {}
 
 	protected:
+		MateConfig config_{};
+		bool config_set_ = false;
+		const char* config_error_ = nullptr;
 		// 停止フラグ。これがtrueになると停止する。
 		std::atomic_bool stop{false};
 	};
@@ -344,10 +425,16 @@ namespace Mate::Dfpn
 	class MateDfpnSolver : public MateDfpnSolverInterface
 	{
 	public:
+		using MateDfpnSolverInterface::mate_dfpn;
 		MateDfpnSolver(DfpnSolverType t);
 
 		// Solverのtypeをあとから変更する。
 		void ChangeSolverType(DfpnSolverType t);
+		void set_config(const MateConfig& config) override {
+			MateDfpnSolverInterface::set_config(config);
+			if (impl) impl->set_config(config);
+		}
+		bool supports_goal(MateGoal goal) const override { return impl && impl->supports_goal(goal); }
 
 		// このクラスを用いるには、この関数を呼び出して事前にdf-pn用のメモリを確保する必要がある。
 		// size_mb [MB] だけ探索用のメモリを確保する。
@@ -388,7 +475,10 @@ namespace Mate::Dfpn
 		int get_mate_ply() const override { return impl->get_mate_ply(); }
 
 		// 停止指示は実際に探索しているソルバーへ転送する。
-		void dfpn_stop(const bool stop) override { impl->dfpn_stop(stop); }
+		void dfpn_stop(const bool stopped) override {
+			MateDfpnSolverInterface::dfpn_stop(stopped);
+			if (impl) impl->dfpn_stop(stopped);
+		}
 
 		// mate_dfpn()でMOVE_NONE以外が返ってきた時にメモリが不足しているかを返す。
 		bool is_out_of_memory() const override { return impl->is_out_of_memory(); }
