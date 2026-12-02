@@ -46,7 +46,7 @@ def main(engine_path, fixture_path):
         raise RuntimeError("missing or duplicate eleven-ply fixture")
     process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
-    watchdog = threading.Timer(45, process.kill)
+    watchdog = threading.Timer(120, process.kill)
     watchdog.start()
 
     def send(command):
@@ -183,8 +183,11 @@ def main(engine_path, fixture_path):
         nine_dfpn = search(nine_position, "go mate 5000 nodes 1000000 depth 9")[-1].split()[1:]
         if len(nine_dfpn) != 9 or HistoryVerifier(cshogi.STARTING_SFEN, nine_history, 1000000).verify(nine_dfpn) != "exact":
             raise RuntimeError("history df-pn nine-ply line was not exact")
-        if search(eleven_position, "go mate 5000 depth 11")[-1] != "checkmate none":
-            raise RuntimeError("history df-pn exceeded its nine-ply capability")
+        if search(eleven_position, "go mate 5000 depth 9")[-1] != "checkmate none":
+            raise RuntimeError("history df-pn depth limit ignored for eleven-ply mate")
+        eleven_dfpn = search(eleven_position, "go mate 30000 nodes 1000000 depth 11")[-1].split()[1:]
+        if len(eleven_dfpn) != 11 or HistoryVerifier(cshogi.STARTING_SFEN, eleven_history, 1000000).verify(eleven_dfpn) != "exact":
+            raise RuntimeError("history df-pn eleven-ply line was not exact")
         if search("sfen " + cshogi.STARTING_SFEN)[-1] != "checkmate none":
             raise RuntimeError("history df-pn accepted an unverified SFEN origin")
         if search("startpos moves pass")[-1] != "checkmate none":

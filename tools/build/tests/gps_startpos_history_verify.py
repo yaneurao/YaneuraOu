@@ -14,7 +14,7 @@ except ImportError:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
-    parser.add_argument("--dfpn-binary", help="compare seven- and nine-ply histories with the df-pn prototype")
+    parser.add_argument("--dfpn-binary", help="compare seven-, nine- and eleven-ply histories with the df-pn prototype")
     args = parser.parse_args()
     result = subprocess.run([args.binary], check=True, text=True, capture_output=True, timeout=120)
     for input_key, proof_key, history_length, mate_length in (
@@ -37,7 +37,7 @@ def main():
             raise SystemExit(f"startpos history proof was {status}: {lines[0]}")
         print(f"startpos history: {history_length} plies, exact {mate_length}-ply proof: "
               f"{lines[0]}, verified nodes: {verifier.nodes}")
-        if args.dfpn_binary and mate_length in (7, 9):
+        if args.dfpn_binary and mate_length in (7, 9, 11):
             row = cshogi.STARTING_SFEN + "\t" + " ".join(history) + "\n"
             found = subprocess.run([args.dfpn_binary, f"historydfpn{mate_length}", "1000000"], input=row,
                                    check=True, text=True, capture_output=True, timeout=120)
