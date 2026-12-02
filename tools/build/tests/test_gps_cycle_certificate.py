@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tools.build.tests.gps_cycle_certificate import UNKNOWN, check_position, possibly_mate
 from tools.build.tests.gps_cycle_verify_certificate import verify_certificate, verify_witness_rows
-from tools.build.tests.gps_cycle_fallback_verify import verify_fallback
+from tools.build.tests.gps_cycle_fallback_verify import verify_fallback, verify_reference_results
 
 
 class CycleGraphTest(unittest.TestCase):
@@ -96,6 +96,15 @@ class CycleGraphTest(unittest.TestCase):
                                 ([first, second], [mate, root])):
             with self.assertRaises(ValueError):
                 verify_witness_rows(rows, positions=positions)
+
+    def test_fallback_reference_results_reject_conflicts(self):
+        results = ["0\t10\t1\t7g7f", "1\t20\t1\tnomate", "2\t30\t1\tnone", "3\t40\t1\t2g2f"]
+        reference = ["1 100", "2 200", "2 300", "0 400"]
+        self.assertEqual(verify_reference_results(results, reference), (1, 1, 2))
+        for bad in (["2 100", *reference[1:]], ["1 100", "1 200", *reference[2:]],
+                    ["1 100", "2 nope", *reference[2:]], reference[:-1]):
+            with self.assertRaises(ValueError):
+                verify_reference_results(results, bad)
 
     @unittest.skipUnless(importlib.util.find_spec("cshogi"), "requires cshogi")
     def test_batch_fallback_verification_rejects_missing_and_unexpected_witnesses(self):

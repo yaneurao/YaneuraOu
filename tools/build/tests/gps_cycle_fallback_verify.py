@@ -35,6 +35,31 @@ def verify_fallback(positions, baseline, combined, witnesses, yaneuraou_referenc
     return newly_proved, unknown, early, states
 
 
+def verify_reference_results(combined, reference):
+    """Compare definitive outcomes with a reference that emits 0/1/2 and node counts."""
+    if not combined or len(combined) != len(reference):
+        raise ValueError("reference and output counts differ or are empty")
+    mates = nomates = inconclusive = 0
+    for index, (result_line, reference_line) in enumerate(zip(combined, reference)):
+        result, expected = result_line.split("\t"), reference_line.split()
+        if (len(result) != 4 or result[0] != str(index) or len(expected) != 2
+                or expected[0] not in ("0", "1", "2") or not expected[1].isdigit()):
+            raise ValueError(f"invalid reference result on line {index + 1}")
+        move = result[3].strip()
+        if not move:
+            raise ValueError(f"empty result on line {index + 1}")
+        actual = "0" if move == "none" else "2" if move == "nomate" else "1"
+        if actual == "0" or expected[0] == "0":
+            inconclusive += 1
+        elif actual != expected[0]:
+            raise ValueError(f"reference result differs on line {index + 1}")
+        elif actual == "1":
+            mates += 1
+        else:
+            nomates += 1
+    return mates, nomates, inconclusive
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("positions", help="input corpus, one SFEN per line")
@@ -42,11 +67,16 @@ def main():
     parser.add_argument("combined", help="partialdagoracleshared TSV results")
     parser.add_argument("witnesses", help="partialdagoraclesharedwitness TSV results")
     parser.add_argument("--yaneuraou-reference", help="GPS corpus reference executable")
+    parser.add_argument("--reference-results", help="reference results: 0/1/2 and node count, one per line")
     args = parser.parse_args()
     contents = [Path(path).read_text(encoding="utf-8").splitlines()
                 for path in (args.positions, args.baseline, args.combined, args.witnesses)]
     changed, unknown, early, states = verify_fallback(*contents, yaneuraou_reference=args.yaneuraou_reference)
     print(f"verified changes={changed} without-witness={unknown} early={early} positions={states}")
+    if args.reference_results:
+        reference = Path(args.reference_results).read_text(encoding="utf-8").splitlines()
+        mates, nomates, inconclusive = verify_reference_results(contents[2], reference)
+        print(f"reference agreement mate={mates} nomate={nomates} inconclusive={inconclusive}")
 
 
 if __name__ == "__main__":
