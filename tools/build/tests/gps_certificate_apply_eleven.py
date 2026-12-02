@@ -21,7 +21,8 @@ def main():
     applied = re.search(r'\bcert-applied=(\d+)', output.stderr)
     if (len(fields) != 5 or fields[2] != '1' or int(fields[1]) > 100000
             or 'status=mate ' not in output.stderr or 'certificate-export=complete' not in output.stderr
-            or 'certificate-verify=verified' not in output.stderr or not applied or int(applied[1]) == 0):
+            or 'certificate-verify=verified' not in output.stderr or 'certificate-bound=17' not in output.stderr
+            or not applied or int(applied[1]) == 0):
         raise RuntimeError(f'experimental proof missing: {output.stdout} {output.stderr}')
     witness = fields[3].split()
     if not check_witness(position, witness, 17) or witness[0] != '2c3b+':

@@ -19,6 +19,7 @@ struct HistoryCertificateTableResult {
     std::uint64_t verification_nodes = 0;
     Move proven_move = Move::none();
     bool mate_in_one = false;
+    int mate_bound = -1; // -1は未証明。最短手数ではない。
 };
 
 // 同一探索内・単一スレッド用。格納も取得も現在の履歴で全応手を再検証する。
@@ -53,7 +54,7 @@ class HistoryCertificateTable {
         entries_.push_back({ExactHistoryPosition(root), certificate});
         nodes_ += certificate.size();
         edges_ += edges;
-        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), move, mate_in_one};
+        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), move, mate_in_one, verifier.mate_bound()};
     }
 
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
@@ -75,7 +76,7 @@ class HistoryCertificateTable {
             const auto status = map_status(checked);
             if (status == HistoryCertificateTableStatus::Hit) {
                 const auto& child = entry.certificate[entry.certificate[0].children[0]];
-                return {status, used, child.move, child.children.empty()};
+                return {status, used, child.move, child.children.empty(), verifier.mate_bound()};
             }
             if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)
                 return {status, used};

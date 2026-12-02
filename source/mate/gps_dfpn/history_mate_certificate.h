@@ -38,6 +38,8 @@ class HistoryMateCertificateVerifier {
                                      int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                      const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
+        bound_ = -1;
+        deepest_mate_ = 0;
         limit_ = node_limit;
         stop_ = stop;
         certificate_ = &certificate;
@@ -50,12 +52,17 @@ class HistoryMateCertificateVerifier {
         const auto status = context.start(root, trace, attacker_, history_limit, static_cast<std::size_t>(max_plies));
         if (status == HistoryStatus::Fourfold) return HistoryMateCertificateStatus::Cycle;
         if (status != HistoryStatus::Ready) return HistoryMateCertificateStatus::HistoryUnsupported;
-        return verify(root, context, 0, max_plies);
+        const auto result = verify(root, context, 0, max_plies, 0);
+        if (result == HistoryMateCertificateStatus::Verified) bound_ = deepest_mate_;
+        return result;
     }
     std::uint64_t nodes_searched() const { return nodes_; }
+    // 未検証の場合は-1。最短手数でなく、証明した詰み手数の上限。
+    int mate_bound() const { return bound_; }
 
    private:
-    HistoryMateCertificateStatus verify(Position& pos, HistorySearchContext& context, std::size_t index, int remaining) {
+    HistoryMateCertificateStatus verify(Position& pos, HistorySearchContext& context, std::size_t index,
+                                        int remaining, int ply) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryMateCertificateStatus::Stopped;
         if (nodes_ >= limit_) return HistoryMateCertificateStatus::NodeLimit;
         ++nodes_;
@@ -64,8 +71,11 @@ class HistoryMateCertificateVerifier {
         const bool attacking = pos.side_to_move() == attacker_;
         if (!attacking && !pos.checkers()) return HistoryMateCertificateStatus::Invalid;
         const MoveList<LEGAL_ALL> legal(pos);
-        if (!attacking && legal.size() == 0)
-            return node.children.empty() ? HistoryMateCertificateStatus::Verified : HistoryMateCertificateStatus::Invalid;
+        if (!attacking && legal.size() == 0) {
+            if (!node.children.empty()) return HistoryMateCertificateStatus::Invalid;
+            deepest_mate_ = std::max(deepest_mate_, ply);
+            return HistoryMateCertificateStatus::Verified;
+        }
         if (remaining == 0) return HistoryMateCertificateStatus::PlyLimit;
         if ((attacking && node.children.size() != 1) || (!attacking && node.children.size() != legal.size()))
             return HistoryMateCertificateStatus::Invalid;
@@ -91,7 +101,7 @@ class HistoryMateCertificateVerifier {
                 result = HistoryMateCertificateStatus::HistoryUnsupported;
             else
             {
-                result = verify(pos, context, child_index, remaining - 1);
+                result = verify(pos, context, child_index, remaining - 1, ply + 1);
                 if (!context.leave(pos)) result = HistoryMateCertificateStatus::HistoryUnsupported;
             }
             pos.undo_move(move);
@@ -104,6 +114,7 @@ class HistoryMateCertificateVerifier {
     const std::atomic<bool>* stop_ = nullptr;
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, limit_ = 0;
+    int bound_ = -1, deepest_mate_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

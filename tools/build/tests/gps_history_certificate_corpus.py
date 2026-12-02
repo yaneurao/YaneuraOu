@@ -21,22 +21,23 @@ def compare(binary, rows, nodes):
         raise RuntimeError('unexpected result count')
     counts, largest = Counter(), 0
     for original, observed in zip(base, logs):
-        match = re.fullmatch(r'(.*) certificate-export=([\w-]+) certificate-verify=([\w-]+) certificate-nodes=(\d+)', observed)
+        match = re.fullmatch(r'(.*) certificate-export=([\w-]+) certificate-verify=([\w-]+) '
+                             r'certificate-nodes=(\d+) certificate-bound=(-?\d+)', observed)
         if not match or original != match[1]:
             raise RuntimeError(f'certificate extraction changed status: {observed}')
-        export, verification, visited_text = match.groups()[1:]
-        visited = int(visited_text)
+        export, verification, visited_text, bound_text = match.groups()[1:]
+        visited, bound = int(visited_text), int(bound_text)
         status_match = re.search(r'\bstatus=([\w-]+)', original)
         if not status_match:
             raise RuntimeError(f'missing search status: {original}')
         status = status_match[1]
         if status == 'mate':
-            if export != 'complete' or verification != 'verified' or not visited:
+            if export != 'complete' or verification != 'verified' or not visited or not 1 <= bound <= 17 or bound % 2 != 1:
                 raise RuntimeError(f'proved mate certificate was not verified: {observed}')
             counts['verified'] += 1
             largest = max(largest, visited)
         else:
-            if export != 'unavailable' or verification != 'not-attempted' or visited:
+            if export != 'unavailable' or verification != 'not-attempted' or visited or bound != -1:
                 raise RuntimeError(f'unresolved search exported a certificate: {observed}')
             counts[status] += 1
     return counts, largest

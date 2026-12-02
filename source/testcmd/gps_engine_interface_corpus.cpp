@@ -677,7 +677,8 @@ int main(int argc, char* argv[]) {
                             *proofPos, replayedHistory, certificate.nodes, boundedPlies, 100000, fullHistoryLimit));
                     std::cerr << " certificate-export=" << certificate_export_name(certificate.status)
                               << " certificate-verify=" << validation
-                              << " certificate-nodes=" << verifier.nodes_searched();
+                              << " certificate-nodes=" << verifier.nodes_searched()
+                              << " certificate-bound=" << verifier.mate_bound();
                 }
 #if defined(GPS_DFPN_REUSE_STUDY)
                 const auto study = prototype.reuse_study_stats();
@@ -693,7 +694,9 @@ int main(int argc, char* argv[]) {
                           << " cert-confirmed=" << certStudy.confirmed << " cert-contradicted=" << certStudy.contradicted
                           << " cert-rejected=" << certStudy.rejected << " cert-limited=" << certStudy.limited
                           << " cert-stored=" << certStudy.stored << " cert-store-failed=" << certStudy.store_failed
-                          << " cert-probe-nodes=" << certStudy.probe_nodes << " cert-store-nodes=" << certStudy.store_nodes;
+                          << " cert-probe-nodes=" << certStudy.probe_nodes << " cert-store-nodes=" << certStudy.store_nodes
+                          << " cert-hit-1=" << certStudy.hit_1 << " cert-hit-3=" << certStudy.hit_3
+                          << " cert-hit-5=" << certStudy.hit_5 << " cert-hit-long=" << certStudy.hit_long;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'

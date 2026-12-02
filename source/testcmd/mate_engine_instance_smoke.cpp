@@ -108,17 +108,19 @@ int main(int argc, char** argv) {
         HistoryCertificateTable onePlyTable(1, 2, 1);
         const auto oneStored = onePlyTable.store(root, trace, onePly, 1, 2, 16);
         const auto oneHit = onePlyTable.probe(root, trace, 1, 2, 16);
-        if (oneStored.status != HistoryCertificateTableStatus::Stored || !oneStored.mate_in_one
-            || oneHit.status != HistoryCertificateTableStatus::Hit || !oneHit.mate_in_one
+        if (oneStored.status != HistoryCertificateTableStatus::Stored || !oneStored.mate_in_one || oneStored.mate_bound != 1
+            || oneHit.status != HistoryCertificateTableStatus::Hit || !oneHit.mate_in_one || oneHit.mate_bound != 1
             || oneHit.proven_move != onePly[1].move) return 1;
         root.undo_move(cert[2].move);
         root.undo_move(cert[1].move);
         trace.erase(trace.begin() + 1, trace.end());
         const auto original = root.sfen();
         auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
-        if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6
+        if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6 || verifier.mate_bound() != 3
             || verifier.run(root, trace, cert, 2, 100, 16) != HistoryMateCertificateStatus::PlyLimit
-            || verify(5) != HistoryMateCertificateStatus::NodeLimit || root.sfen() != original) {
+            || verifier.mate_bound() != -1
+            || verify(5) != HistoryMateCertificateStatus::NodeLimit || verifier.mate_bound() != -1
+            || root.sfen() != original) {
             std::cerr << "mate certificate validation or node limit failed\n"; return 1;
         }
         HistoryDfpnPrototype prototype;
@@ -281,7 +283,9 @@ int main(int argc, char** argv) {
             || verifier.run(*fresh, freshTrace, cert, 7, 89, 32) != HistoryMateCertificateStatus::NodeLimit
             || fresh->sfen() != rootSfen
             || verifier.run(*fresh, freshTrace, cert, 7, 90, 32) != HistoryMateCertificateStatus::Verified
+            || verifier.mate_bound() != 7
             || verifier.run(*historical, trace, cert, 7, 1000, 32) != HistoryMateCertificateStatus::Cycle
+            || verifier.mate_bound() != -1
             || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
             std::cerr << "history-sensitive certificate validation failed\n"; return 1;
         }
@@ -305,11 +309,11 @@ int main(int argc, char** argv) {
             || table.size() != 0) return 1;
         const auto stored = table.store(*fresh, freshTrace, cert, 7, 90, 32);
         if (stored.status != HistoryCertificateTableStatus::Stored || stored.proven_move != expected
-            || stored.mate_in_one || stored.verification_nodes != 90 || table.size() != 1 || table.certificate_nodes() != 90
+            || stored.mate_in_one || stored.mate_bound != 7 || stored.verification_nodes != 90 || table.size() != 1 || table.certificate_nodes() != 90
             || table.certificate_edges() != 89) return 1;
         auto historicalResult = table.probe(*historical, trace, 7, 1000, 32);
         if (historicalResult.status != HistoryCertificateTableStatus::Rejected
-            || historicalResult.proven_move != Move::none()) return 1;
+            || historicalResult.proven_move != Move::none() || historicalResult.mate_bound != -1) return 1;
         if (table.probe(*fresh, freshTrace, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
             || table.probe(*fresh, freshTrace, 5, 90, 32).status != HistoryCertificateTableStatus::Rejected) return 1;
         auto invalidFreshTrace = freshTrace;
@@ -322,7 +326,7 @@ int main(int argc, char** argv) {
         cert[1].move = Move::none();
         const auto hit = table.probe(*fresh, freshTrace, 7, 90, 32);
         if (hit.status != HistoryCertificateTableStatus::Hit || hit.proven_move != expected
-            || hit.verification_nodes != 90) return 1;
+            || hit.mate_bound != 7 || hit.verification_nodes != 90) return 1;
         cert[1].move = saved;
         if (table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Stored
             || table.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity)

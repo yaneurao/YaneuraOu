@@ -61,6 +61,7 @@ class HistoryDfpnPrototype {
     struct CertificateStudyStats {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
+        std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::uint64_t probe_nodes = 0, store_nodes = 0;
     };
     CertificateStudyStats certificate_study_stats() const { return certificate_study_; }
@@ -248,6 +249,10 @@ class HistoryDfpnPrototype {
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Hit) {
             ++certificate_study_.hits;
+            if (result.mate_bound == 1) ++certificate_study_.hit_1;
+            else if (result.mate_bound == 3) ++certificate_study_.hit_3;
+            else if (result.mate_bound == 5) ++certificate_study_.hit_5;
+            else ++certificate_study_.hit_long;
             certificate_pending_.insert(&node);
             const auto stored = certificate_stored_histories_.find(static_cast<u64>(pos.key()));
             if (stored != certificate_stored_histories_.end() && !same_exact_history_context(stored->second, history))
