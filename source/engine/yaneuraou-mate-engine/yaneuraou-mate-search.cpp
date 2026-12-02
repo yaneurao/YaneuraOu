@@ -30,9 +30,9 @@ namespace Search {
 
 class YaneuraOuMateWorker: public Generic::Worker {
    public:
-    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options,
-                        MateDfpnSolver& solver, std::size_t index) :
-        threads(threads), options(options), solver(solver), index(index) {}
+    YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolver& solver,
+                        std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index) :
+        threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv), index(index) {}
 
     std::uint64_t nodes_searched() const override {
         return index == 0 && hasSearched ? solver.get_nodes_searched() : 0;
@@ -45,6 +45,8 @@ class YaneuraOuMateWorker: public Generic::Worker {
     Generic::ThreadPool& threads;
     OptionsMap& options;
     MateDfpnSolver& solver;
+    std::mutex& completionMutex;
+    std::condition_variable& completionCv;
     std::size_t index;
     std::atomic_bool hasSearched{false};
 
@@ -80,8 +82,6 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
         ElapsedTimer time;
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
-        std::mutex completionMutex;
-        std::condition_variable completionCv;
         TimePoint completedAt = 0;
 
         // 探索完了を監視側へ通知する。完了時刻はjoin後に参照する。
@@ -123,7 +123,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
                 std::unique_lock<std::mutex> lock(completionMutex);
                 const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
                 completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
-                                      [&] { return move.load() != Move::resign(); });
+                                      [&] { return threads.stop || move.load() != Move::resign(); });
             }
 
             auto elapsed = time.elapsed();
@@ -171,7 +171,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
 class YaneuraOuMateEngine: public Engine {
    public:
-    ~YaneuraOuMateEngine() override { mateThreads.shutdown(); }
+    ~YaneuraOuMateEngine() override { stop(); mateThreads.shutdown(); }
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
@@ -185,7 +185,13 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.start_thinking();
     }
 
-    void stop() override { mateThreads.stop = true; }
+    void stop() override {
+        {
+            std::lock_guard<std::mutex> lock(completionMutex);
+            mateThreads.stop = true;
+        }
+        completionCv.notify_all();
+    }
     void wait_for_search_finished() override { mateThreads.wait_for_search_finished(); }
     Generic::ThreadPool* get_generic_threads() override { return &mateThreads; }
     const Generic::ThreadPool* get_generic_threads() const override { return &mateThreads; }
@@ -202,6 +208,8 @@ class YaneuraOuMateEngine: public Engine {
    private:
     // Workerより先に生成し、Workerを破棄した後まで保持する。
     MateDfpnSolver solver{DfpnSolverType::None};
+    std::mutex completionMutex;
+    std::condition_variable completionCv;
     Generic::ThreadPool mateThreads;
     std::vector<NumaIndex> boundNodes;
 
@@ -211,6 +219,7 @@ class YaneuraOuMateEngine: public Engine {
     // "isready"のタイミングのcallback。時間のかかる初期化処理はここで行う。
     virtual void isready() override {
         // ソルバーを設定し直す前に、参照しているWorkerを停止・破棄する。
+        stop();
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
@@ -283,11 +292,12 @@ class YaneuraOuMateEngine: public Engine {
 
     // スレッド数を反映させる関数
     virtual void resize_threads() override {
+        stop();
         const auto count = std::size_t(options["Threads"]);
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
-            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, solver, i);
+            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, solver, completionMutex, completionCv, i);
         });
     }
 };

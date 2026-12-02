@@ -141,6 +141,25 @@ def main(engine_path, solver="GPSExperimental"):
         result = search(mate)
         if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
             raise RuntimeError(f"search after timeout failed: {result!r}")
+        # 開始直後の停止を繰り返しても通知を取りこぼさず、次の探索を開始できる。
+        for _ in range(8):
+            send("position sfen " + hard)
+            send("go mate infinite")
+            send("stop")
+            read_until("checkmate ")
+        result = search(mate)
+        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"search after repeated stops failed: {result!r}")
+        # 探索中のisreadyは既存の探索を止め、スレッドとSolverを再構築する。
+        send("position sfen " + hard)
+        send("go mate infinite")
+        send("isready")
+        reinitialized = read_until("readyok")
+        if not any(line.startswith("checkmate ") for line in reinitialized):
+            raise RuntimeError(f"search did not finish before isready: {reinitialized!r}")
+        result = search(mate)
+        if result in ("checkmate none", "checkmate nomate", "checkmate timeout"):
+            raise RuntimeError(f"search after isready failed: {result!r}")
         # 小さい表を設定し直しても、同じSolverを再利用できる。
         send("setoption name USI_Hash value 1")
         send("isready")
