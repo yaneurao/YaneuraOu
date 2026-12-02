@@ -19,6 +19,11 @@ def main(engine_path, fixture_path):
     if len(histories) != 1:
         raise RuntimeError("missing or duplicate history fixture")
     history = histories[0].split()
+    cycle_prefix = "GPS_HISTORY_CYCLE_INPUT "
+    cycle_histories = [line[len(cycle_prefix):] for line in fixture.stdout.splitlines()
+                       if line.startswith(cycle_prefix)]
+    if len(cycle_histories) != 1:
+        raise RuntimeError("missing or duplicate repetition history fixture")
     process = subprocess.Popen([engine_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(45, process.kill)
@@ -58,6 +63,18 @@ def main(engine_path, fixture_path):
         verifier = HistoryVerifier(cshogi.STARTING_SFEN, history, 1000000)
         if len(moves) != 5 or verifier.verify(moves) != "exact":
             raise RuntimeError(f"invalid history proof: {result!r}")
+        info = [line.split() for line in result if line.startswith("info time ") and "nodes" in line]
+        if not info:
+            raise RuntimeError(f"search node count missing: {result!r}")
+        nodes = int(info[-1][info[-1].index("nodes") + 1])
+        if nodes <= 1:
+            raise RuntimeError(f"unexpected search node count: {nodes}")
+        boundary = search(position, f"go mate 5000 nodes {nodes}")
+        if boundary[-1] != result[-1]:
+            raise RuntimeError(f"proof at node boundary changed: {boundary!r}")
+        almost = search(position, f"go mate 5000 nodes {nodes - 1}")
+        if almost[-1] != "checkmate none" or "info string history proof node limit reached" not in almost:
+            raise RuntimeError(f"incomplete proof at node boundary was returned: {almost!r}")
         limited = search(position, "go mate 5000 nodes 1")
         if limited[-1] != "checkmate none" or "info string history proof node limit reached" not in limited:
             raise RuntimeError(f"node limit ignored: {limited!r}")
@@ -70,6 +87,15 @@ def main(engine_path, fixture_path):
             raise RuntimeError(f"arbitrary SFEN accepted: {unsupported!r}")
         if search("startpos moves pass")[-1] != "checkmate none":
             raise RuntimeError("null move history accepted")
+        cycle_history = cycle_histories[0].split()
+        cycle_verifier = HistoryVerifier(cshogi.STARTING_SFEN, cycle_history, 1000000)
+        if cycle_verifier.search(5) is not None:
+            raise RuntimeError("cycle fixture did not independently resolve as no mate in five plies")
+        if search("startpos moves " + " ".join(cycle_history))[-1] != "checkmate none":
+            raise RuntimeError("bounded checking repetition search was not unknown")
+        long_history = ["2g2f", "8c8d"] + ["2h2g", "8b8c", "2g2h", "8c8b"] * 32
+        if search("startpos moves " + " ".join(long_history))[-1] != "checkmate none":
+            raise RuntimeError("history exceeding the supported limit was accepted")
         send("position " + position)
         send("go mate infinite")
         send("stop")
