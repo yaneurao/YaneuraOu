@@ -13,6 +13,7 @@
 #include "../mate/gps_dfpn/interposition_baseline.h"
 #include "../mate/gps_dfpn/four_ply_lower_bound_study.h"
 #include "../mate/gps_dfpn/meaningful_lower_bound_study.h"
+#include "../mate/gps_dfpn/meaningful_root_lower_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
@@ -87,6 +88,28 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (argc == 4 && std::string(argv[1]) == "--gps-root-meaningful-lower") {
+        int depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream d(argv[2]), n(argv[3]);
+        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 1 || depth > 17
+            || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t0\t0\n"; continue; }
+            const auto before = root->sfen();
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            Mate::GpsDfpn::MeaningfulRootLowerStudy lower;
+            const auto status = lower.run(*root, history, depth, limit, 1024);
+            const char* text = root->sfen() != before || status == Mate::GpsDfpn::MeaningfulLowerStatus::Invalid ? "invalid"
+                : status == Mate::GpsDfpn::MeaningfulLowerStatus::Proven ? "proven"
+                : status == Mate::GpsDfpn::MeaningfulLowerStatus::Limit ? "limit" : "unknown";
+            std::cout << text << '\t' << lower.nodes_searched() << '\t' << lower.checks_examined() << '\n';
+        }
+        return 0;
+    }
 
     // 同じ試験solverを再利用し、SFEN以降の履歴と共通APIを通して検証する。
     if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-recursive-solver-corpus") {
@@ -1751,6 +1774,30 @@ int main(int argc, char** argv) {
         hypothetical->undo_move(block);
         if (!path.current(*actual, *hypothetical, BLACK, false) || actual->sfen() != actualSfen
             || hypothetical->sfen() != *virtualSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 全初手に対して、明らかに有効な玉方応手で3手以内の詰みを否定する。
+        const std::string sfen = "7+Pl/3g2s2/3p1kp2/1pLrpb2p/PnP1spP2/1GNsP2nP/1P5p1/1G1K5/+lN2B3L w Grs4p 144";
+        auto root = std::make_unique<Position>();
+        if (root->set(sfen)) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*root)};
+        MeaningfulRootLowerStudy lower;
+        if (lower.run(*root, history, 3, 100000, 16) != MeaningfulLowerStatus::Proven
+            || lower.checks_examined() != 21 || root->sfen() != sfen) return 1;
+        const auto needed = lower.nodes_searched();
+        if (needed < 2 || lower.run(*root, history, 3, needed - 1, 16) != MeaningfulLowerStatus::Limit
+            || lower.run(*root, history, 3, needed, 16) != MeaningfulLowerStatus::Proven
+            || lower.run(*root, history, 2, 100000, 16) != MeaningfulLowerStatus::Invalid) return 1;
+        auto wrongHistory = history;
+        wrongHistory.back().checked = !wrongHistory.back().checked;
+        if (lower.run(*root, wrongHistory, 3, 100000, 16) != MeaningfulLowerStatus::Unknown) return 1;
+        std::atomic<bool> stopped{true};
+        if (lower.run(*root, history, 3, 100000, 16, &stopped) != MeaningfulLowerStatus::Stopped
+            || lower.nodes_searched() || root->sfen() != sfen) return 1;
+        RecursiveZeroPrefixStudy upper;
+        if (upper.run(*root, history, WHITE, 5, 100000, 16) != ZeroPrefixStatus::MateWithinBound
+            || !upper.proven_root_move().is_ok() || root->sfen() != sfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
