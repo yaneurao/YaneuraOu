@@ -133,6 +133,44 @@ def main():
     if checks != 21:
         raise RuntimeError('unexpected four-ply baseline checking replies')
     print('four-ply baseline upper and lower bounds independently verified', flush=True)
+    source_four = cshogi.Board('+R4g2l/6s2/p1+P1pp3/2RP2k2/PN1SP3p/B4SnpP/'
+                              '3+p+pP1PK/9/L+p3L1NL w 2GSN2Pbgp 158')
+    source_four.push_usi('B*3i')
+    if {cshogi.move_to_usi(move) for move in source_four.legal_moves} != {'1g1h', '1g2f', 'N*2h', 'S*2h', 'G*2h'}:
+        raise RuntimeError('unexpected source four-ply defenses')
+    for escape in ('1g1h', '1g2f'):
+        branch = cshogi.Board(source_four.sfen())
+        branch.push_usi(escape)
+        verifier = HistoryVerifier(branch.sfen(), [], 100000, prune_longer_attacks=True)
+        result = verifier.search(3)
+        if not isinstance(result, int) or result > 3:
+            raise RuntimeError('source four-ply upper bound not confirmed')
+    lower_branch = cshogi.Board(source_four.sfen())
+    lower_branch.push_usi('1g2f')
+    checks = 0
+    for attack in list(lower_branch.legal_moves):
+        lower_branch.push(attack)
+        if lower_branch.is_check():
+            checks += 1
+            king = lower_branch.king_square(lower_branch.turn)
+            if not any(not cshogi.move_is_drop(move) and cshogi.move_from(move) == king
+                       for move in lower_branch.legal_moves):
+                raise RuntimeError('source four-ply lower bound failed')
+        lower_branch.pop()
+    if checks != 7:
+        raise RuntimeError('unexpected source four-ply checking replies')
+    source_four.push_usi('N*2h')
+    source_four.push_usi('3i2h+')
+    fields = source_four.sfen().split()
+    if fields[2] != '2GS2Pgnp':
+        raise RuntimeError('unexpected source four-ply captured hands')
+    fields[2] = '2GSN2Pgp'
+    virtual_four = HistoryVerifier(' '.join(fields), [], 100000, prune_longer_attacks=True)
+    virtual_four.attacker = cshogi.WHITE
+    length = virtual_four.search(4)
+    if not isinstance(length, int) or length > 4:
+        raise RuntimeError('source four-ply returned-knight mate not confirmed')
+    print('source four-ply baseline and returned knight independently verified', flush=True)
     # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
     actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
     returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')

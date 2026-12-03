@@ -937,6 +937,33 @@ int main(int argc, char** argv) {
         const auto fourNodes = study.nodes_searched();
         if (fourNodes < 2 || study.run(*actual, history, fourBlock, false, 4, fourNodes - 1, 16, nullptr, true)
                                  != SimpleFutilityStatus::Limit || actual->sfen() != before) return 1;
+        // 別の5手標本では基準4手・後続合駒ありでも、桂合を返した局面が4手以内に詰む。
+        if (actual->set("+R4g2l/6s2/p1+P1pp3/2RP2k2/PN1SP3p/B4SnpP/3+p+pP1PK/9/L+p3L1NL w 2GSN2Pbgp 158"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move bishopCheck = USIEngine::to_move(*actual, "B*3i");
+        if (!bishopCheck.is_ok() || !actual->legal(bishopCheck) || !actual->gives_check(bishopCheck)) return 1;
+        actual->do_move(bishopCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move knightBlock = USIEngine::to_move(*actual, "N*2h");
+        if (!knightBlock.is_ok()
+            || study.run(*actual, history, knightBlock, true, 4, 1000000, 16)
+                   != SimpleFutilityStatus::CertifiedRestricted
+            || !study.nested_interposition_seen() || !study.four_ply_lower_proven() || actual->sfen() != before)
+            return 1;
+        const auto knightNodes = study.nodes_searched();
+        if (knightNodes < 2 || study.run(*actual, history, knightBlock, true, 4, knightNodes - 1, 16)
+                                   != SimpleFutilityStatus::Limit || actual->sfen() != before
+            || study.run(*actual, history, knightBlock, true, 4, knightNodes, 16)
+                   != SimpleFutilityStatus::CertifiedRestricted) return 1;
+        RecursiveZeroPrefixStudy fourPrefix;
+        const auto fourPrefixStatus = fourPrefix.run(*actual, history, WHITE, 4, 1000000, 16,
+                                                    nullptr, Move::none(), false, true);
+        if ((fourPrefixStatus != ZeroPrefixStatus::MateWithinBound && fourPrefixStatus != ZeroPrefixStatus::Unknown)
+            || std::find(fourPrefix.root_excluded_interpositions().begin(),
+                         fourPrefix.root_excluded_interpositions().end(), knightBlock)
+                   == fourPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};
