@@ -86,13 +86,22 @@ int main(int argc, char** argv) {
     Position::init();
 
     // 試験用バイナリから問題集の各局面を読み、初手だけを返して独立検証する。
-    if ((argc == 2 || argc == 4) && std::string(argv[1]) == "--gps-root-corpus") {
+    if ((argc == 2 || argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-root-corpus") {
         int depth = 1;
+        int interpositions = 0;
         std::uint64_t limit = 20000;
-        if (argc == 4) {
+        if (argc >= 4) {
             std::istringstream depthInput(argv[2]), limitInput(argv[3]);
             if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 17 || !limit
                 || !(depthInput >> std::ws).eof() || !(limitInput >> std::ws).eof()) return 2;
+        }
+        if (argc == 5) {
+            std::istringstream modeInput(argv[4]);
+            if (!(modeInput >> interpositions) || interpositions < 0 || interpositions > 3
+                || !(modeInput >> std::ws).eof()) return 2;
+#if !defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+            if (interpositions > 1) return 2;
+#endif // !defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         }
         std::string sfen;
         while (std::getline(std::cin, sfen)) {
@@ -101,7 +110,12 @@ int main(int argc, char** argv) {
             const auto before = root->sfen();
             const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
             Mate::GpsDfpn::RecursiveZeroPrefixStudy proof;
-            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 64);
+            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 64, nullptr,
+                                          Move::none(), interpositions >= 1
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                          , interpositions >= 2, interpositions >= 3
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                          );
             const Move move = proof.proven_root_move();
             if (root->sfen() != before || result == Mate::GpsDfpn::ZeroPrefixStatus::Invalid
                 || (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound
@@ -110,6 +124,8 @@ int main(int argc, char** argv) {
                 std::cout << "invalid\t-\t" << proof.nodes_searched() << '\n';
             else if (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound)
                 std::cout << "mate\t" << USIEngine::move(move) << '\t' << proof.nodes_searched() << '\n';
+            else if (result == Mate::GpsDfpn::ZeroPrefixStatus::Limit)
+                std::cout << "limit\t-\t" << proof.nodes_searched() << '\n';
             else
                 std::cout << "unknown\t-\t" << proof.nodes_searched() << '\n';
         }
