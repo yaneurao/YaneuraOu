@@ -1045,6 +1045,33 @@ int main(int argc, char** argv) {
             || study.run(*actual, history, eightBlock, false, 8, eightBaselineNodes + eightLowerNodes + 1, 16,
                          nullptr, true) != SimpleFutilityStatus::Limit
             || study.recursive_lower_baseline() != 8 || actual->sfen() != before) return 1;
+        // 同じ標本の角打ちによる王手では、基準8手と歩合返却後をともに証明できる。
+        actual->undo_move(eightCheck);
+        history.pop_back();
+        const Move eightDropCheck = USIEngine::to_move(*actual, "B*5c");
+        if (!eightDropCheck.is_ok() || !actual->legal(eightDropCheck) || !actual->gives_check(eightDropCheck)) return 1;
+        actual->do_move(eightDropCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move eightProvenBlock = USIEngine::to_move(*actual, "P*4b");
+        if (!eightProvenBlock.is_ok()
+            || study.run(*actual, history, eightProvenBlock, true, 8, 200000, 16)
+                   != SimpleFutilityStatus::CertifiedRestricted
+            || !study.nested_interposition_seen() || study.recursive_lower_baseline() != 8
+            || actual->sfen() != before) return 1;
+        const auto eightCandidateNodes = study.nodes_searched();
+        if (eightCandidateNodes < 2
+            || study.run(*actual, history, eightProvenBlock, true, 8, eightCandidateNodes - 1, 16)
+                   != SimpleFutilityStatus::Limit || actual->sfen() != before
+            || study.run(*actual, history, eightProvenBlock, true, 8, eightCandidateNodes, 16)
+                   != SimpleFutilityStatus::CertifiedRestricted) return 1;
+        RecursiveZeroPrefixStudy eightPrefix;
+        const auto eightPrefixStatus = eightPrefix.run(*actual, history, BLACK, 8, 2000000, 16,
+                                                      nullptr, Move::none(), false, true);
+        if ((eightPrefixStatus != ZeroPrefixStatus::MateWithinBound && eightPrefixStatus != ZeroPrefixStatus::Unknown)
+            || std::find(eightPrefix.root_excluded_interpositions().begin(), eightPrefix.root_excluded_interpositions().end(),
+                         eightProvenBlock) == eightPrefix.root_excluded_interpositions().end()
+            || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};
