@@ -7,6 +7,7 @@
 #include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
+#include "../mate/gps_dfpn/history_paired_certificate_line.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
@@ -211,10 +212,11 @@ int main(int argc, char* argv[]) {
     const bool iterativeProgressHistoryDfpn = requestedMode == "historydfpn21iterativeprogress";
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
+    const bool pairedHistoryDfpn = requestedMode == "historydfpn23paired";
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
     const bool refutationHistoryDfpn = requestedMode == "historydfpn21refutation";
-    const bool frontierHistoryDfpn = refutationHistoryDfpn || iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+    const bool frontierHistoryDfpn = pairedHistoryDfpn || refutationHistoryDfpn || iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
@@ -228,7 +230,7 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
+    const int boundedPlies = pairedHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
                            : timedIterativeSolver || iterativeHistoryDfpn || refutationHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
@@ -717,6 +719,63 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 HistoryDfpnPrototype prototype;
+                if (pairedHistoryDfpn)
+                {
+#if defined(GPS_DFPN_REFUTATION_STUDY) && defined(GPS_DFPN_LONG_DEPTH_STUDY)
+                    HistoryMateCertificateExport mateCertificate, refutation;
+                    mateCertificate.max_nodes = 100000;
+                    refutation.max_nodes = 5000000;
+                    const auto mateResult = prototype.run(*proofPos, replayedHistory, 23, nodeLimit,
+                        historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
+                        nullptr, nullptr, &mateCertificate
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                        , historyCertificateBytes
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                        , nullptr);
+                    auto total = mateResult.nodes;
+                    HistoryDfpnResult refutationResult;
+                    std::vector<Move> line;
+                    auto lineStatus = PairedLineStatus::Invalid;
+                    if (mateResult.status == HistoryDfpnStatus::Mate
+                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete && total < nodeLimit) {
+                        refutationResult = prototype.run(*proofPos, replayedHistory, 21, nodeLimit - total,
+                            historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
+                            nullptr, nullptr, nullptr
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                            , historyCertificateBytes
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                            , &refutation);
+                        total += refutationResult.nodes;
+                        if (refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
+                            && refutation.status == HistoryMateCertificateExportStatus::Complete)
+                            lineStatus = combine_verified_history_certificates(mateCertificate.nodes, refutation.nodes, 21, line);
+                    }
+                    // 木の独立検証は呼び出し側で行う。ここでは最善性を主張しない。
+                    std::cerr << "line=" << index + 1 << " paired="
+                              << (lineStatus == PairedLineStatus::Complete ? "candidate" : "unresolved")
+                              << " mate-nodes=" << mateResult.nodes << " refutation-nodes=" << refutationResult.nodes << '\n';
+                    std::cout << index++ << '\t' << total << '\t'
+                              << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
+                                  && proofPos->sfen() == before) << '\t'
+                              << (mateResult.status == HistoryDfpnStatus::Mate ? USIEngine::move(mateResult.witness) : "none") << '\t'
+                              << (lineStatus == PairedLineStatus::Complete ? USIEngine::move(line) : "none") << '\n';
+                    const auto dump = [](const char* label, const auto& nodes) {
+                        for (std::size_t i = 0; i < nodes.size(); ++i) {
+                            std::cout << label << '\t' << i << '\t' << (i ? USIEngine::move(nodes[i].move) : "root");
+                            for (const auto child : nodes[i].children) std::cout << '\t' << child;
+                            std::cout << '\n';
+                        }
+                    };
+                    if (lineStatus == PairedLineStatus::Complete) {
+                        dump("paired-mate", mateCertificate.nodes);
+                        dump("paired-refutation", refutation.nodes);
+                    }
+#else
+                    std::cerr << "line=" << index + 1 << " paired=unsupported\n";
+                    std::cout << index++ << "\t0\t1\tnone\tnone\n";
+#endif // defined(GPS_DFPN_REFUTATION_STUDY) && defined(GPS_DFPN_LONG_DEPTH_STUDY)
+                    continue;
+                }
                 if (iterativeHistoryDfpn)
                 {
                     std::atomic<bool> stop{false};
