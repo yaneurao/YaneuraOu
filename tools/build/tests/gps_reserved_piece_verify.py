@@ -171,6 +171,68 @@ def main():
     if not isinstance(length, int) or length > 4:
         raise RuntimeError('source four-ply returned-knight mate not confirmed')
     print('source four-ply baseline and returned knight independently verified', flush=True)
+    six = cshogi.Board('l3k4/2r1ppS2/3pL1+P1n/p3PP1s1/1pP4p1/4R4/'
+                       'PP1PK1N2/1B7/LN7 b B4G2SNL4Pp 149')
+    trace = [six.sfen().rsplit(' ', 1)[0]]
+    six.push_usi('B*7c')
+    trace.append(six.sfen().rsplit(' ', 1)[0])
+    if {cshogi.move_to_usi(move) for move in six.legal_moves} != {'7b7c', '5a6a', '7b6b'}:
+        raise RuntimeError('unexpected six-ply baseline defenses')
+    for defense in ('7b7c', '5a6a'):
+        branch = cshogi.Board(six.sfen())
+        branch.push_usi(defense)
+        verifier = HistoryVerifier(branch.sfen(), [], 200000, prune_longer_attacks=True)
+        if verifier.search(5) != 5:
+            raise RuntimeError('six-ply ordinary upper bound not confirmed')
+
+    def six_enter(move):
+        six.push(move)
+        key = six.sfen().rsplit(' ', 1)[0]
+        if trace.count(key) >= 3:
+            six.pop()
+            return False
+        trace.append(key)
+        return True
+
+    def six_leave():
+        trace.pop()
+        six.pop()
+
+    six_nodes = 0
+
+    def six_lower(remaining, root=False):
+        nonlocal six_nodes
+        six_nodes += 1
+        if not six.is_check():
+            return False
+        king = six.king_square(six.turn)
+        for defense in list(six.legal_moves):
+            if root:
+                if cshogi.move_to_usi(defense) != '7b7c':
+                    continue
+            elif cshogi.move_is_drop(defense) or cshogi.move_from(defense) != king:
+                continue
+            if not six_enter(defense):
+                continue
+            proven = True
+            if remaining:
+                for attack in list(six.legal_moves):
+                    if not six_enter(attack):
+                        proven = False
+                        break
+                    if six.is_check() and not six_lower(remaining - 2):
+                        proven = False
+                    six_leave()
+                    if not proven:
+                        break
+            six_leave()
+            if proven:
+                return True
+        return False
+
+    if not six_lower(4, root=True) or six_nodes < 2:
+        raise RuntimeError('six-ply lower bound not independently confirmed')
+    print(f'source six-ply upper and lower bounds independently verified ({six_nodes} lower nodes)', flush=True)
     # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
     actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
     returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')

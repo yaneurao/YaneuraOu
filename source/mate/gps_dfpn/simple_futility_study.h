@@ -13,15 +13,15 @@
 #include "interposition_baseline.h"
 #include "interposition_continuation.h"
 #include "four_ply_lower_bound_study.h"
+#include "meaningful_lower_bound_study.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class SimpleFutilityStatus { CertifiedRestricted, CertifiedRecursiveVirtual, NotEstablished, Unknown, Limit, Stopped, Invalid };
 
-// Restricted study: the ordinary baseline must be exact. For baselines above
-// two plies, its proof must encounter no later interpositions. At two plies,
-// an immediate non-interposition gives a lower bound independently of later
-// interpositions, while the ordinary proof supplies the upper bound. The
+// Restricted study: the ordinary baseline must be exact. When later
+// interpositions are seen, two-, four- and six-ply baselines require separate
+// conservative lower bounds; longer baselines remain inconclusive. The
 // returned-piece virtual position must mate under ordinary rules within that
 // baseline. Other cases are inconclusive, not proof that a block is useful.
 // This supplies no solution line and is not connected to MateConfig or a solver.
@@ -35,6 +35,7 @@ class SimpleFutilityStudy {
         nodes_ = 0;
         nested_seen_ = false;
         four_lower_proven_ = false;
+        six_lower_proven_ = false;
         InterpositionBaseline baseline;
         const auto base = baseline.run(actual, history, baseline_plies, node_limit, history_limit, stop);
         nodes_ = baseline.nodes_searched();
@@ -48,14 +49,23 @@ class SimpleFutilityStudy {
         case InterpositionBaselineStatus::ExactOrdinary: break;
         }
         if (nested_seen_ && baseline_plies > 2) {
-            if (baseline_plies != 4) return SimpleFutilityStatus::Unknown;
-            FourPlyLowerBoundStudy lower;
-            const auto status = lower.run(actual, history, node_limit - nodes_, history_limit, stop);
-            nodes_ += lower.nodes_searched();
-            if (status == FourPlyLowerStatus::Limit) return SimpleFutilityStatus::Limit;
-            if (status == FourPlyLowerStatus::Stopped) return SimpleFutilityStatus::Stopped;
-            if (status != FourPlyLowerStatus::AtLeastFour) return SimpleFutilityStatus::Unknown;
-            four_lower_proven_ = true;
+            if (baseline_plies == 4) {
+                FourPlyLowerBoundStudy lower;
+                const auto status = lower.run(actual, history, node_limit - nodes_, history_limit, stop);
+                nodes_ += lower.nodes_searched();
+                if (status == FourPlyLowerStatus::Limit) return SimpleFutilityStatus::Limit;
+                if (status == FourPlyLowerStatus::Stopped) return SimpleFutilityStatus::Stopped;
+                if (status != FourPlyLowerStatus::AtLeastFour) return SimpleFutilityStatus::Unknown;
+                four_lower_proven_ = true;
+            } else if (baseline_plies == 6) {
+                MeaningfulLowerBoundStudy lower;
+                const auto status = lower.run(actual, history, 4, node_limit - nodes_, history_limit, stop);
+                nodes_ += lower.nodes_searched();
+                if (status == MeaningfulLowerStatus::Limit) return SimpleFutilityStatus::Limit;
+                if (status == MeaningfulLowerStatus::Stopped) return SimpleFutilityStatus::Stopped;
+                if (status != MeaningfulLowerStatus::Proven) return SimpleFutilityStatus::Unknown;
+                six_lower_proven_ = true;
+            } else return SimpleFutilityStatus::Unknown;
         }
         InterpositionContinuation continuation;
         const auto result = continuation.run(actual, history, defense, promote_capture, baseline_plies,
@@ -75,11 +85,13 @@ class SimpleFutilityStudy {
     std::uint64_t nodes_searched() const { return nodes_; }
     bool nested_interposition_seen() const { return nested_seen_; }
     bool four_ply_lower_proven() const { return four_lower_proven_; }
+    bool six_ply_lower_proven() const { return six_lower_proven_; }
 
    private:
     std::uint64_t nodes_ = 0;
     bool nested_seen_ = false;
     bool four_lower_proven_ = false;
+    bool six_lower_proven_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

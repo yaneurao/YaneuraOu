@@ -12,6 +12,7 @@
 #include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/interposition_baseline.h"
 #include "../mate/gps_dfpn/four_ply_lower_bound_study.h"
+#include "../mate/gps_dfpn/meaningful_lower_bound_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
@@ -964,6 +965,33 @@ int main(int argc, char** argv) {
             || std::find(fourPrefix.root_excluded_interpositions().begin(),
                          fourPrefix.root_excluded_interpositions().end(), knightBlock)
                    == fourPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
+        // 7手標本19行目。王手駒の捕獲と後続の玉の逃走で、基準の下限6手を証明する。
+        if (actual->set("l3k4/2r1ppS2/3pL1+P1n/p3PP1s1/1pP4p1/4R4/PP1PK1N2/1B7/LN7 b B4G2SNL4Pp 149"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move sixCheck = USIEngine::to_move(*actual, "B*7c");
+        if (!sixCheck.is_ok() || !actual->legal(sixCheck) || !actual->gives_check(sixCheck)) return 1;
+        actual->do_move(sixCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move sixWitness = USIEngine::to_move(*actual, "7b7c");
+        MeaningfulLowerBoundStudy sixLower;
+        if (!sixWitness.is_ok() || sixLower.run(*actual, history, 4, 1000000, 16, nullptr, sixWitness)
+                                        != MeaningfulLowerStatus::Proven
+            || sixLower.witness() != sixWitness || actual->sfen() != before) return 1;
+        const auto sixNodes = sixLower.nodes_searched();
+        if (sixNodes < 2 || sixLower.run(*actual, history, 4, sixNodes - 1, 16, nullptr, sixWitness)
+                                != MeaningfulLowerStatus::Limit
+            || actual->sfen() != before || sixLower.run(*actual, history, 4, sixNodes, 16, nullptr, sixWitness)
+                                               != MeaningfulLowerStatus::Proven
+            || sixLower.run(*actual, history, 3, 1000000, 16) != MeaningfulLowerStatus::Invalid) return 1;
+        InterpositionBaseline sixBaseline;
+        if (sixBaseline.run(*actual, history, 6, 1000000, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || !sixBaseline.nested_interposition_seen()) return 1;
+        const auto sixBlock = USIEngine::to_move(*actual, "7b6b");
+        const auto sixCandidate = study.run(*actual, history, sixBlock, false, 6, 1000000, 16, nullptr, true);
+        if (sixCandidate != SimpleFutilityStatus::Unknown || !study.six_ply_lower_proven()
+            || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};
