@@ -35,6 +35,7 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
                                     "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental",
                                     "HistoryDfpnFrontierExperimental", "HistoryDfpnFrontierSfenExperimental",
                                     "RecursiveWitnessExperimental", "RecursiveWitnessSfenExperimental"};
+const vector<string> recursive_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
 }
 
 namespace Search {
@@ -43,9 +44,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
    public:
     YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolverInterface& solver,
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
-                        MateGoal goal) :
+                        MateGoal goal, bool configurableGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal) {}
+        index(index), goal(goal), configurableGoal(configurableGoal) {}
 
     std::uint64_t nodes_searched() const override {
         return index == 0 && hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
@@ -63,6 +64,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     std::condition_variable& completionCv;
     std::size_t index;
     MateGoal goal;
+    bool configurableGoal;
     std::atomic_bool hasSearched{false};
 
    public:
@@ -89,13 +91,20 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 探索ノード数制限
         u64 nodes_limit = limits.nodes;
 
+        auto activeGoal = goal;
+        if (configurableGoal) {
+            const auto selected = std::string(options["RecursiveWitnessGoal"]);
+            activeGoal = selected == recursive_goal_list[1] ? MateGoal::PreferShort
+                       : selected == recursive_goal_list[2] ? MateGoal::OptimalLine : MateGoal::AnyMate;
+        }
         MateConfig config;
         config.max_nodes = nodes_limit;
         // 従来の履歴付きUSI試験では深さ未指定時を11手としていた。
         config.max_depth = limits.depth ? int(limits.depth)
-                                      : goal == MateGoal::OptimalLine ? Mate::GpsDfpn::HistoryProofSolver::DefaultProofPlies : 0;
+                                      : activeGoal == MateGoal::OptimalLine && !configurableGoal
+                                          ? Mate::GpsDfpn::HistoryProofSolver::DefaultProofPlies : 0;
         config.max_time_ms = limits.mate > 0 ? u64(limits.mate) : 0;
-        config.goal = goal;
+        config.goal = activeGoal;
         solver.set_config(config);
 
         // 前回の停止指示を解除してから探索を開始する。
@@ -390,6 +399,9 @@ class YaneuraOuMateEngine: public Engine {
 
         options.add("SolverType", Option(solver_list, solver_list[0]));
 
+        // 試験solver専用。無駄合も含めた通常の合法手数を数える。
+        options.add("RecursiveWitnessGoal", Option(recursive_goal_list, recursive_goal_list[0]));
+
         // 履歴付き試験探索の木ノード上限。一時領域を含むメモリ使用量の上限ではない。
         options.add("HistoryDfpnTreeNodes", Option(100000, 1, 10000000));
 
@@ -424,7 +436,8 @@ class YaneuraOuMateEngine: public Engine {
                 ? static_cast<MateDfpnSolverInterface&>(historySolver)
                 : static_cast<MateDfpnSolverInterface&>(solver);
             const auto goal = useHistorySolver && !useRecursiveWitness ? MateGoal::OptimalLine : MateGoal::AnyMate;
-            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv, i, goal);
+            return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv,
+                                                        i, goal, useRecursiveWitness);
         });
     }
 };

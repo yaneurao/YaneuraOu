@@ -77,6 +77,8 @@ def main():
         for name in ('RecursiveWitnessExperimental', 'RecursiveWitnessSfenExperimental'):
             if not any(name in line for line in options):
                 raise RuntimeError(f'missing option {name}')
+        if not any('RecursiveWitnessGoal' in line and 'OptimalLine' in line for line in options):
+            raise RuntimeError('missing recursive witness goal option')
         send('setoption name Threads value 1')
         send('setoption name NumaPolicy value none')
         sfen = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
@@ -91,7 +93,23 @@ def main():
             send('go mate 10000 nodes 20000 depth 3')
             verify(initial, moves, read_until('checkmate '))
         ready('RecursiveWitnessSfenExperimental')
-        verify(sfen, '', search(sfen))
+        any_result = search(sfen)
+        verify(sfen, '', any_result)
+        info = [line.split() for line in any_result if line.startswith('info time ') and 'nodes' in line]
+        any_nodes = int(info[-1][info[-1].index('nodes') + 1])
+        send('setoption name RecursiveWitnessGoal value OptimalLine')
+        limited_optimal = search(sfen, nodes=any_nodes)
+        if limited_optimal[-1] != 'checkmate none':
+            raise RuntimeError(f'unverified optimal line returned: {limited_optimal}')
+        send('setoption name RecursiveWitnessGoal value PreferShort')
+        verify(sfen, '', search(sfen, nodes=any_nodes))
+        send('setoption name RecursiveWitnessGoal value OptimalLine')
+        optimal = search(sfen, nodes=100000)
+        verify(sfen, '', optimal)
+        exact = HistoryVerifier(sfen, [], 200000, prune_longer_attacks=True).verify(optimal[-1].split()[1:])
+        if exact != 'exact':
+            raise RuntimeError(f'optimal line not independently verified: {exact}')
+        send('setoption name RecursiveWitnessGoal value AnyMate')
         longer_witness = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'
                           'PP3PN2/3S1GK2/3G4L b 2G2NPr2s3p 135')
         fallback = search(longer_witness)
