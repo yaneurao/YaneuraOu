@@ -17,9 +17,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class ZeroPrefixStatus { MateWithinBound, Unknown, Limit, Stopped, Invalid };
 
-// Sufficient proof only, with no PV or shortest-length claim. By default all
-// moves before the bound are retained. Optional studies omit only separately
-// certified interpositions. Failure is always inconclusive.
+// Sufficient proof only, with no PV or shortest-length claim. An attacking
+// root can expose the proven first move; it is reset on every run. By default
+// all moves before the bound are retained. Optional studies omit only
+// separately certified interpositions. Failure is always inconclusive.
 class RecursiveZeroPrefixStudy {
    public:
     ZeroPrefixStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
@@ -32,6 +33,7 @@ class RecursiveZeroPrefixStudy {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                          ) {
         nodes_ = 0;
+        proven_root_move_ = Move::none();
         recursive_terminals_ = 0;
         excluded_interpositions_ = 0;
         root_excluded_.clear();
@@ -60,6 +62,7 @@ class RecursiveZeroPrefixStudy {
         return search(root, bound, 0);
     }
     std::uint64_t nodes_searched() const { return nodes_; }
+    Move proven_root_move() const { return proven_root_move_; }
     std::uint64_t recursive_terminals() const { return recursive_terminals_; }
     std::uint64_t excluded_interpositions() const { return excluded_interpositions_; }
     const std::vector<Move>& root_excluded_interpositions() const { return root_excluded_; }
@@ -217,7 +220,10 @@ class RecursiveZeroPrefixStudy {
             pos.undo_move(move);
             if (child == ZeroPrefixStatus::Limit || child == ZeroPrefixStatus::Stopped
                 || child == ZeroPrefixStatus::Invalid) return child;
-            if (attacking && child == ZeroPrefixStatus::MateWithinBound) return child;
+            if (attacking && child == ZeroPrefixStatus::MateWithinBound) {
+                if (!ply) proven_root_move_ = move;
+                return child;
+            }
             if (child != ZeroPrefixStatus::MateWithinBound) unresolved = true;
         }
         return !attacking && examined && !unresolved ? ZeroPrefixStatus::MateWithinBound : ZeroPrefixStatus::Unknown;
@@ -229,6 +235,7 @@ class RecursiveZeroPrefixStudy {
     std::size_t history_limit_ = 0;
     Color attacker_ = BLACK;
     Move root_attack_ = Move::none();
+    Move proven_root_move_ = Move::none();
     std::uint64_t recursive_terminals_ = 0, excluded_interpositions_ = 0;
     bool exclude_zero_interpositions_ = false;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)

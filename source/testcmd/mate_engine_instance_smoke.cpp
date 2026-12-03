@@ -1296,25 +1296,29 @@ int main(int argc, char** argv) {
         RecursiveZeroPrefixStudy prefix;
         if (prefix.run(*actual, history, BLACK, 1, 10000, 16, nullptr, sourceCheck)
                 != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
+            || prefix.proven_root_move() != sourceCheck || !actual->legal(prefix.proven_root_move())
             || actual->sfen() != sourceBefore) return 1;
         const auto prefixNodes = prefix.nodes_searched();
         if (prefixNodes < 2 || prefix.run(*actual, history, BLACK, 1, prefixNodes - 1, 16, nullptr, sourceCheck)
                                   != ZeroPrefixStatus::Limit
             || actual->sfen() != sourceBefore
-            || prefix.run(*actual, history, BLACK, 0, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Unknown)
+            || prefix.proven_root_move().is_ok()
+            || prefix.run(*actual, history, BLACK, 0, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Unknown
+            || prefix.proven_root_move().is_ok())
             return 1;
         if (prefix.run(*actual, history, BLACK, 3, 100000, 16, nullptr, sourceCheck)
                 != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
             || actual->sfen() != sourceBefore) return 1;
         if (prefix.run(*actual, history, BLACK, 3, 100000, 16, nullptr, sourceCheck, true)
                 != ZeroPrefixStatus::MateWithinBound || prefix.excluded_interpositions() != 4
+            || prefix.proven_root_move() != sourceCheck
             || actual->sfen() != sourceBefore) return 1;
         const auto excludedNodes = prefix.nodes_searched();
         if (excludedNodes < 2
             || prefix.run(*actual, history, BLACK, 3, excludedNodes - 1, 16, nullptr, sourceCheck, true)
                    != ZeroPrefixStatus::Limit || actual->sfen() != sourceBefore) return 1;
         if (prefix.run(*actual, history, BLACK, 1, 10000, 16, &stopped, sourceCheck) != ZeroPrefixStatus::Stopped
-            || prefix.nodes_searched() != 0
+            || prefix.nodes_searched() != 0 || prefix.proven_root_move().is_ok()
             || prefix.run(*actual, history, BLACK, -1, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Invalid
             || actual->sfen() != sourceBefore) return 1;
         actual->do_move(sourceCheck);
@@ -1322,6 +1326,8 @@ int main(int argc, char** argv) {
         before = actual->sfen();
         if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::Unknown
             || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::RecursiveReturnedPieceMate
+            || prefix.run(*actual, history, BLACK, 0, 10000, 16) != ZeroPrefixStatus::MateWithinBound
+            || prefix.proven_root_move().is_ok()
             || actual->sfen() != before) return 1;
         actual->undo_move(sourceCheck);
         // 別の3手標本では合駒を王手駒で取ると玉がその駒を取れる。再帰でも確定しない。

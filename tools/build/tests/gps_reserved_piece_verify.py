@@ -440,6 +440,14 @@ def main():
         raise RuntimeError('illegal source-problem checking move')
     attacker = source_board.turn
     source_board.push(first)
+    ordinary_short = HistoryVerifier(source_board.sfen(), [], 100000, prune_longer_attacks=True)
+    ordinary_short.attacker = attacker
+    if ordinary_short.search(2) is not None:
+        raise RuntimeError('unexpected ordinary mate within two plies after source first move')
+    ordinary_full = HistoryVerifier(source_board.sfen(), [], 100000, prune_longer_attacks=True)
+    ordinary_full.attacker = attacker
+    if ordinary_full.search(4) != 4:
+        raise RuntimeError('source first move is not ordinary mate within four further plies')
     recursive_nodes = 0
 
     def source_zero(board, checker):
