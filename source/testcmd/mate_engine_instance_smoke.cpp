@@ -227,6 +227,55 @@ int main(int argc, char** argv) {
     {
         using namespace Mate::GpsDfpn;
         auto actual = std::make_unique<Position>();
+        auto before = std::make_unique<Position>();
+        auto after = std::make_unique<Position>();
+        auto nested = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/4R4/9/9/9/8K b 3P 1")) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto first = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!first || before->set(*first)) return 1;
+        PairedVirtualHistory path;
+        if (path.start(*actual, history, *before, BLACK, PAWN, 16, 8) != PairedHistoryStatus::Ready) return 1;
+        const Move a = USIEngine::to_move(*actual, "1i1h");
+        if (!a.is_ok() || !path.can_follow(*actual, *before, a)) return 1;
+        actual->do_move(a);
+        before->do_move(a);
+        if (path.enter(*actual, *before) != PairedHistoryStatus::Ready) return 1;
+        const Move b = USIEngine::to_move(*actual, "9a9b");
+        if (!b.is_ok() || !path.can_follow(*actual, *before, b)) return 1;
+        actual->do_move(b);
+        before->do_move(b);
+        if (path.enter(*actual, *before) != PairedHistoryStatus::Ready) return 1;
+        const auto second = virtual_return_sfen(*before, BLACK, PAWN);
+        if (!second || after->set(*second)
+            || path.enter_transfer(*actual, *before, *after, ROOK) != PairedHistoryStatus::Unmapped
+            || path.enter_transfer(*actual, *before, *after, PAWN) != PairedHistoryStatus::Ready
+            || path.can_follow(*actual, *before, USIEngine::to_move(*actual, "1h1i"))) return 1;
+        const auto third = virtual_return_sfen(*after, BLACK, PAWN);
+        if (!third || nested->set(*third)
+            || path.enter_transfer(*actual, *after, *nested, PAWN) != PairedHistoryStatus::Ready
+            || path.leave_transfer(*actual, *before, *after)
+            || !path.leave_transfer(*actual, *after, *nested)) return 1;
+        const Move c = USIEngine::to_move(*actual, "1h1i");
+        if (!c.is_ok() || !path.can_follow(*actual, *after, c)) return 1;
+        actual->do_move(c);
+        after->do_move(c);
+        if (path.enter(*actual, *after) != PairedHistoryStatus::Ready
+            || path.leave_transfer(*actual, *before, *after) || !path.leave(*actual, *after)) return 1;
+        actual->undo_move(c);
+        after->undo_move(c);
+        if (!path.leave_transfer(*actual, *before, *after) || !path.leave(*actual, *before)) return 1;
+        actual->undo_move(b);
+        before->undo_move(b);
+        if (!path.leave(*actual, *before)) return 1;
+        actual->undo_move(a);
+        before->undo_move(a);
+        if (actual->sfen() != "k8/9/9/9/4R4/9/9/9/8K b 3P 1" || before->sfen() != *first
+            || path.actual_size() != history.size() || path.virtual_size() != history.size() + 1) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
         auto hypothetical = std::make_unique<Position>();
         if (actual->set("k8/9/9/9/4R4/9/9/9/8K b R2P 1")) return 1;
         const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};

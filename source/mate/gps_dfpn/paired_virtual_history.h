@@ -23,6 +23,7 @@ class PairedVirtualHistory {
                               std::size_t history_limit, std::size_t path_limit) {
         active_ = false;
         detached_depth_ = 0;
+        transfer_stack_.clear();
         attacker_ = attacker;
         transfers_ = transfers;
         const auto real = actual_.start(actual, history, history_limit, path_limit);
@@ -91,6 +92,36 @@ class PairedVirtualHistory {
         return true;
     }
 
+    // A further same-ply transfer changes only the virtual position. The
+    // actual and virtual histories stay intact, and the transfer difference
+    // can be restored only after all subsequent moves have been unwound.
+    PairedHistoryStatus enter_transfer(const Position& actual, const Position& before,
+                                       const Position& after, PieceType piece) {
+        if (!active_ || detached_depth_ || !current_actual(actual) || !virtual_.current(before)
+            || !same_transfer(actual, before)) return PairedHistoryStatus::Invalid;
+        auto next = transfers_;
+        if (!next.add(piece)) return PairedHistoryStatus::Invalid;
+        const auto expected = virtual_return_sfen(actual, attacker_, next);
+        if (!expected || *expected != after.sfen()) return PairedHistoryStatus::Unmapped;
+        const auto status = virtual_.enter_transfer(before, after, attacker_, piece);
+        if (status != HistoryStatus::Ready) return translate(status, false);
+        transfer_stack_.push_back({transfers_, actual_.size(), virtual_.size()});
+        transfers_ = next;
+        return PairedHistoryStatus::Ready;
+    }
+
+    bool leave_transfer(const Position& actual, const Position& before, const Position& after) {
+        if (!active_ || detached_depth_ || transfer_stack_.empty() || !current_actual(actual)
+            || !same_transfer(actual, after)) return false;
+        const auto& saved = transfer_stack_.back();
+        if (actual_.size() != saved.actual_size || virtual_.size() != saved.virtual_size) return false;
+        const auto expected = virtual_return_sfen(actual, attacker_, saved.transfers);
+        if (!expected || *expected != before.sfen() || !virtual_.leave_transfer(before, after)) return false;
+        transfers_ = saved.transfers;
+        transfer_stack_.pop_back();
+        return true;
+    }
+
     PairedHistoryStatus enter(const Position& actual, const Position& hypothetical) {
         if (!active_ || detached_depth_) return PairedHistoryStatus::Invalid;
         if (!same_transfer(actual, hypothetical)) return PairedHistoryStatus::Unmapped;
@@ -139,6 +170,11 @@ class PairedVirtualHistory {
 
     ExactRepetitionHistory actual_;
     VirtualRepetitionHistory virtual_;
+    struct TransferFrame {
+        VirtualHandTransfers transfers;
+        std::size_t actual_size, virtual_size;
+    };
+    std::vector<TransferFrame> transfer_stack_;
     std::size_t initial_actual_size_ = 0, detached_depth_ = 0;
     Color attacker_ = BLACK;
     VirtualHandTransfers transfers_;
