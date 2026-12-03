@@ -120,6 +120,29 @@ int main(int argc, char** argv) {
         const auto multiple = virtual_return_sfen(*actual, BLACK, PAWN);
         if (!multiple || *multiple != "k8/9/9/9/9/9/R8/9/8K w 2P3p 42"
             || actual->sfen() != "k8/9/9/9/9/9/R8/9/8K w 3P2p 42") return 1;
+        // 複数回の返却をまとめて表現する。駒種と色が混ざっても元局面は変わらない。
+        for (const Color owner : {BLACK, WHITE}) {
+            const std::string hands = owner == BLACK ? "R3P2p" : "2Pr3p";
+            if (actual->set("k8/9/9/9/9/9/R8/9/8K w " + hands + " 42")) return 1;
+            const auto original = actual->sfen();
+            VirtualHandTransfers transfers;
+            if (virtual_return_sfen(*actual, owner, transfers) || transfers.add(KING)
+                || !transfers.add(PAWN) || !transfers.add(PAWN) || !transfers.add(ROOK)
+                || transfers.count(PAWN) != 2 || transfers.count(ROOK) != 1) return 1;
+            const auto combined = virtual_return_sfen(*actual, owner, transfers);
+            if (!combined || hypothetical->set(*combined) || actual->sfen() != original
+                || hypothetical->board_key() != actual->board_key()
+                || hypothetical->side_to_move() != actual->side_to_move()
+                || hypothetical->game_ply() != actual->game_ply()) return 1;
+            for (const Color color : {BLACK, WHITE})
+                for (const PieceType piece : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK}) {
+                    const int expected = hand_count(actual->hand_of(color), piece)
+                                       + transfers.count(piece) * (color == owner ? -1 : 1);
+                    if (hand_count(hypothetical->hand_of(color), piece) != expected) return 1;
+                }
+            if (!transfers.add(ROOK) || virtual_return_sfen(*actual, owner, transfers)
+                || actual->sfen() != original) return 1;
+        }
         // 両色・全駒種でちょうど1枚ずつ移し、残る駒数や手番を維持する。
         for (const Color owner : {BLACK, WHITE}) {
             const std::string allHands = owner == BLACK ? "2R2B4G4S4N4L18P" : "2r2b4g4s4n4l18p";
