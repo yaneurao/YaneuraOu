@@ -11,6 +11,9 @@
 #include "../mate/gps_dfpn/paired_virtual_proof.h"
 #include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/interposition_baseline.h"
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+#include "../mate/gps_dfpn/simple_futility_study.h"
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -318,6 +321,7 @@ int main(int argc, char** argv) {
         if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
         PairedVirtualHistory pair;
         if (pair.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 4) != PairedHistoryStatus::Ready
+            || !pair.actual_defenses_covered(*actual, *hypothetical)
             || pair.can_follow(*actual, *hypothetical, USIEngine::to_move(*hypothetical, "P*9f"))
             || actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen) return 1;
         const auto realSize = pair.actual_size(), virtualSize = pair.virtual_size();
@@ -608,6 +612,83 @@ int main(int argc, char** argv) {
                    != InterpositionContinuationStatus::VirtualMateWithinBound
             || actual->sfen() != before) return 1;
     }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        SimpleFutilityStudy study;
+        // 末端0手の王手局面に残る合駒も、後続の合駒として検出する。
+        if (actual->set("2+N2l3/3Pn4/kSK6/3B5/5b3/p8/1g7/9/9 b 2r3g3s2n3l16p 19")) return 1;
+        auto boundaryHistory = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        const auto boundaryMove = USIEngine::to_move(*actual, "6d7e");
+        HistoryBoundedProof observer;
+        const auto boundaryResult = observer.run(*actual, 1, 10000, 16, nullptr, &boundaryHistory,
+                                                  false, nullptr, boundaryMove, nullptr, true);
+        if (!boundaryMove.is_ok() || !observer.nested_interposition_seen()
+            || boundaryResult.status == ProofLineStatus::NodeLimit || boundaryResult.status == ProofLineStatus::HistoryUnsupported)
+            return 1;
+        if (actual->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        auto history = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        auto before = actual->sfen();
+        const Move block = USIEngine::to_move(*actual, "P*8d");
+        if (study.run(*actual, history, block, false, 0, 10000, 16) != SimpleFutilityStatus::CertifiedRestricted
+            || study.nested_interposition_seen() || actual->sfen() != before) return 1;
+        const auto needed = study.nodes_searched();
+        const MoveList<LEGAL_ALL> defenses(*actual);
+        if (defenses.size() != 6) return 1;
+        for (const Move move : defenses)
+            if (!move.is_drop()
+                || study.run(*actual, history, move, false, 0, 10000, 16) != SimpleFutilityStatus::CertifiedRestricted
+                || study.nested_interposition_seen() || actual->sfen() != before) return 1;
+        if (needed < 2 || study.run(*actual, history, block, false, 0, needed - 1, 16) != SimpleFutilityStatus::Limit
+            || actual->sfen() != before || study.run(*actual, history, block, false, 0, needed, 16) != SimpleFutilityStatus::CertifiedRestricted)
+            return 1;
+        if (study.run(*actual, history, Move::none(), false, 0, 10000, 16) != SimpleFutilityStatus::Invalid
+            || study.run(*actual, history, block, false, 1, 10000, 16) != SimpleFutilityStatus::Invalid
+            || actual->sfen() != before) return 1;
+        std::atomic<bool> stopped{true};
+        if (study.run(*actual, history, block, false, 0, 10000, 16, &stopped) != SimpleFutilityStatus::Stopped
+            || actual->sfen() != before) return 1;
+        // 基準2手の例。歩合を取って歩を返しても2手以内に詰む。
+        if (actual->set("6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto check = USIEngine::to_move(*actual, "4h5h");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto pawnBlock = USIEngine::to_move(*actual, "P*6h");
+        const auto candidate = study.run(*actual, history, pawnBlock, false, 2, 100000, 16);
+        if (candidate != SimpleFutilityStatus::Unknown || !study.nested_interposition_seen()
+            || actual->sfen() != before) return 1;
+        // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
+        if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto secondCheck = USIEngine::to_move(*actual, "2b2d");
+        if (!secondCheck.is_ok() || !actual->legal(secondCheck) || !actual->gives_check(secondCheck)) return 1;
+        actual->do_move(secondCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto rookBlock = USIEngine::to_move(*actual, "R*3d");
+        if (study.run(*actual, history, rookBlock, false, 2, 100000, 16) != SimpleFutilityStatus::CertifiedRestricted
+            || study.nested_interposition_seen() || actual->sfen() != before) return 1;
+        const auto fullNodes = study.nodes_searched();
+        if (fullNodes < 2 || study.run(*actual, history, rookBlock, false, 2, fullNodes - 1, 16) != SimpleFutilityStatus::Limit
+            || actual->sfen() != before || study.run(*actual, history, rookBlock, false, 2, fullNodes, 16) != SimpleFutilityStatus::CertifiedRestricted)
+            return 1;
+        // 基準2手より先が必要な角合を、無駄合と決めつけない。
+        if (actual->set("l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto thirdCheck = USIEngine::to_move(*actual, "2i3i");
+        if (!thirdCheck.is_ok() || !actual->legal(thirdCheck) || !actual->gives_check(thirdCheck)) return 1;
+        actual->do_move(thirdCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const auto bishopBlock = USIEngine::to_move(*actual, "B*4i");
+        if (study.run(*actual, history, bishopBlock, false, 2, 100000, 16) != SimpleFutilityStatus::NotEstablished
+            || actual->sfen() != before) return 1;
+    }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     {
         using namespace Mate::GpsDfpn;
         // 掲載19手問題の19手目。玉方の6種類の合駒は、王手駒が取ると即詰み。

@@ -23,6 +23,9 @@ class InterpositionBaseline {
                                     int bound, std::uint64_t node_limit, std::size_t history_limit,
                                     const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        nested_interposition_seen_ = false;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         limit_ = node_limit;
         stop_ = stop;
         if (stop_ && stop_->load(std::memory_order_relaxed)) return InterpositionBaselineStatus::Stopped;
@@ -37,6 +40,9 @@ class InterpositionBaseline {
         return translate(shorter);
     }
     std::uint64_t nodes_searched() const { return nodes_; }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    bool nested_interposition_seen() const { return nested_interposition_seen_; }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
     enum class BoundStatus { Within, Exceeds, Unknown, Limit, Stopped, Invalid };
@@ -86,6 +92,9 @@ class InterpositionBaseline {
                 const auto line = proof.run(actual, bound - 1, limit_ - nodes_, history_limit, stop_,
                                             &extended, false, nullptr, Move::none(), nullptr, true);
                 nodes_ += proof.nodes_searched();
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                nested_interposition_seen_ |= proof.nested_interposition_seen();
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                 if (line.status == ProofLineStatus::Complete && !line.moves.empty()) result = BoundStatus::Within;
                 else if (line.status == ProofLineStatus::MissingProof) result = BoundStatus::Exceeds;
                 else if (line.status == ProofLineStatus::NodeLimit) result = BoundStatus::Limit;
@@ -100,6 +109,9 @@ class InterpositionBaseline {
         return unresolved ? BoundStatus::Unknown : BoundStatus::Within;
     }
 
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    bool nested_interposition_seen_ = false;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     const std::atomic<bool>* stop_ = nullptr;
     std::uint64_t nodes_ = 0, limit_ = 0;
 };

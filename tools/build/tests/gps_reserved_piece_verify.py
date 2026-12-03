@@ -188,6 +188,9 @@ def main():
         ('6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110',
          '4h5h', 'P*6h', '5h6h',
          '6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K+r4L/L8 b 2BG2N2Pg2s4p 113', 2),
+        ('3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119',
+         '2b2d', 'R*3d', '2d3d',
+         '3g4l/2s6/2spp1G2/p1n+blk+R2/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 w SN4Prb2p 122', 2),
     )
     for origin, check_token, block_token, capture_token, virtual_sfen, expected in baseline_cases:
         board = cshogi.Board(origin)
@@ -241,7 +244,7 @@ def main():
         verifier.attacker = attacker
         if verifier.search(2) != expected:
             raise RuntimeError('baseline virtual continuation disagreement')
-    print('two-ply baselines: one continuation within bound, one outside it', flush=True)
+    print('two-ply baselines: continuations within and outside the bound verified', flush=True)
     # 実履歴2回と仮想局面は持駒が違うため別局面。仮想側の4回目を検出する。
     cycle = ('1i1h', '9a9b', '1h1i', '9b9a')
     actual_history = cshogi.Board('k8/9/9/9/4R4/9/9/9/8K b P 1')

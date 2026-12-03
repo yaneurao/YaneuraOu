@@ -44,6 +44,18 @@ class PairedVirtualHistory {
             && std::find(virtual_moves.begin(), virtual_moves.end(), move) != virtual_moves.end();
     }
 
+    // A virtual proof can only cover the actual defender if every actual
+    // defense is also present in the virtual legal-move set.
+    bool actual_defenses_covered(const Position& actual, const Position& hypothetical) const {
+        if (!active_ || detached_depth_ || hypothetical.side_to_move() == attacker_
+            || !current_actual(actual) || !virtual_.current(hypothetical) || !same_transfer(actual, hypothetical))
+            return false;
+        const MoveList<LEGAL_ALL> actual_moves(actual), virtual_moves(hypothetical);
+        for (const Move move : actual_moves)
+            if (std::find(virtual_moves.begin(), virtual_moves.end(), move) == virtual_moves.end()) return false;
+        return true;
+    }
+
     // A virtual-only defense has no corresponding actual move. The caller
     // checks this before entering a detached branch and makes the move only there.
     bool can_detach_defense(const Position& actual, const Position& hypothetical, Move move) const {

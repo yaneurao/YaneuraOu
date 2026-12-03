@@ -53,6 +53,8 @@ class PairedVirtualProof {
         ++nodes_;
         const bool attacking = hypothetical.side_to_move() == attacker_;
         if (!attacking && !hypothetical.checkers()) return PairedProofStatus::Invalid;
+        if (!attacking && !detached && !path_.actual_defenses_covered(actual, hypothetical))
+            return PairedProofStatus::Unknown;
         const MoveList<LEGAL_ALL> generated(hypothetical);
         if (!attacking && generated.size() == 0) return PairedProofStatus::Mate;
         if (!remaining) return PairedProofStatus::RefutedWithinDepth;

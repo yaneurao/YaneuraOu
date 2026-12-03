@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+#include "../../attacks.h"
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "check_moves.h"
 #include "exact_repetition_history.h"
 #include "proof_line.h"
@@ -51,6 +54,9 @@ class HistoryBoundedProof {
 #endif // defined(GPS_DFPN_RESERVE_STUDY)
                   ) {
         nodes_ = 0;
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        nested_interposition_seen_ = false;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         root_plies_ = max_plies;
         root_hint_ = root_hint;
         root_hint_used_ = false;
@@ -101,6 +107,9 @@ class HistoryBoundedProof {
     std::size_t tree_hint_uses() const { return tree_hint_uses_; }
     std::size_t proven_defenses_skipped() const { return proven_defenses_skipped_; }
     std::size_t refuted_attacks_skipped() const { return refuted_attacks_skipped_; }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    bool nested_interposition_seen() const { return nested_interposition_seen_; }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
     ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
@@ -110,6 +119,21 @@ class HistoryBoundedProof {
         if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking && !pos.checkers()) return {ProofLineStatus::InvalidMove, {}};
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        // 末端も含めて合法な合駒が1手でもあれば、通常の基準を柿木の基準と同一視しない。
+        if (!attacking && !nested_interposition_seen_) {
+            auto checkers = pos.checkers();
+            const auto king = pos.square<KING>(pos.side_to_move());
+            if (checkers && !checkers.more_than_one() && king != SQ_NB) {
+                const auto between = Attacks::between_exclusive_bb(king, checkers.pop_lsb());
+                if (between) {
+                    const MoveList<LEGAL_ALL> defenses(pos);
+                    for (const Move move : defenses)
+                        if (between.test(move.to_sq())) { nested_interposition_seen_ = true; break; }
+                }
+            }
+        }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         // 残り0手では指し手列は使わない。玉方だけ合法応手の有無を調べる。
         // is_mated()は不成を省くが、合法応手が存在するかどうかは変わらない。
         if (remaining == 0)
@@ -251,6 +275,9 @@ class HistoryBoundedProof {
 #if defined(GPS_DFPN_RESERVE_STUDY)
     PieceType reserved_piece_ = NO_PIECE_TYPE;
 #endif // defined(GPS_DFPN_RESERVE_STUDY)
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    bool nested_interposition_seen_ = false;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     RepetitionHistory history_;
     ExactRepetitionHistory exactHistory_;
     bool exact_history_ = false;
