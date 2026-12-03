@@ -167,6 +167,50 @@ int main(int argc, char** argv) {
         using namespace Mate::GpsDfpn;
         auto actual = std::make_unique<Position>();
         auto hypothetical = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/4R4/9/9/9/8K b R2P 1")) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        VirtualHandTransfers transfers, wrong;
+        if (!transfers.add(PAWN) || !transfers.add(PAWN) || !transfers.add(ROOK)
+            || !wrong.add(PAWN) || !wrong.add(ROOK)) return 1;
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, transfers);
+        if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
+        PairedVirtualHistory path, rejected;
+        if (rejected.start(*actual, history, *hypothetical, BLACK, wrong, 16, 12) != PairedHistoryStatus::Invalid
+            || path.start(*actual, history, *hypothetical, BLACK, transfers, 16, 12) != PairedHistoryStatus::Ready)
+            return 1;
+        // 対応する着手を繰り返すと、双方の4回目を検出して経路を復元できる。
+        const char* cycle[] = {"1i1h", "9a9b", "1h1i", "9b9a"};
+        std::vector<Move> visited;
+        for (int i = 0; i < 12; ++i) {
+            const Move move = USIEngine::to_move(*actual, cycle[i % 4]);
+            if (!move.is_ok() || !path.can_follow(*actual, *hypothetical, move)) return 1;
+            actual->do_move(move);
+            hypothetical->do_move(move);
+            const auto status = path.enter(*actual, *hypothetical);
+            if (i == 11) {
+                if (status != PairedHistoryStatus::BothFourfold) return 1;
+                actual->undo_move(move);
+                hypothetical->undo_move(move);
+            } else {
+                if (status != PairedHistoryStatus::Ready) return 1;
+                visited.push_back(move);
+            }
+        }
+        while (!visited.empty()) {
+            const Move move = visited.back();
+            if (!path.leave(*actual, *hypothetical)) return 1;
+            actual->undo_move(move);
+            hypothetical->undo_move(move);
+            visited.pop_back();
+        }
+        if (path.actual_size() != history.size() || path.virtual_size() != history.size() + 1
+            || actual->sfen() != "k8/9/9/9/4R4/9/9/9/8K b R2P 1"
+            || hypothetical->sfen() != *virtualSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
         if (actual->set("k8/9/9/9/4R4/9/9/9/8K b P 1")) return 1;
         std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
         const char* cycle[] = {"1i1h", "9a9b", "1h1i", "9b9a"};

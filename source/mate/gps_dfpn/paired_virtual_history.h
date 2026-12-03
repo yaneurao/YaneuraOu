@@ -19,20 +19,31 @@ enum class PairedHistoryStatus { Ready, Invalid, Limit, ActualFourfold, VirtualF
 class PairedVirtualHistory {
    public:
     PairedHistoryStatus start(const Position& actual, const std::vector<ExactHistoryPosition>& history,
-                              const Position& hypothetical, Color attacker, PieceType captured,
+                              const Position& hypothetical, Color attacker, const VirtualHandTransfers& transfers,
                               std::size_t history_limit, std::size_t path_limit) {
         active_ = false;
         detached_depth_ = 0;
         attacker_ = attacker;
-        captured_ = captured;
+        transfers_ = transfers;
         const auto real = actual_.start(actual, history, history_limit, path_limit);
         if (real != HistoryStatus::Ready) return translate(real, true);
-        const auto virtual_status = virtual_.start(actual, history, hypothetical, attacker, captured,
+        const auto virtual_status = virtual_.start(actual, history, hypothetical, attacker, transfers,
                                                    history_limit, path_limit);
         if (virtual_status != HistoryStatus::Ready) return translate(virtual_status, false);
         initial_actual_size_ = actual_.size();
         active_ = true;
         return PairedHistoryStatus::Ready;
+    }
+
+    PairedHistoryStatus start(const Position& actual, const std::vector<ExactHistoryPosition>& history,
+                              const Position& hypothetical, Color attacker, PieceType captured,
+                              std::size_t history_limit, std::size_t path_limit) {
+        VirtualHandTransfers transfers;
+        if (!transfers.add(captured)) {
+            active_ = false;
+            return PairedHistoryStatus::Invalid;
+        }
+        return start(actual, history, hypothetical, attacker, transfers, history_limit, path_limit);
     }
 
     bool can_follow(const Position& actual, const Position& hypothetical, Move move) const {
@@ -122,7 +133,7 @@ class PairedVirtualHistory {
             && actual_.positions().back().checked == bool(pos.checkers());
     }
     bool same_transfer(const Position& actual, const Position& hypothetical) const {
-        const auto expected = virtual_return_sfen(actual, attacker_, captured_);
+        const auto expected = virtual_return_sfen(actual, attacker_, transfers_);
         return expected && *expected == hypothetical.sfen();
     }
 
@@ -130,7 +141,7 @@ class PairedVirtualHistory {
     VirtualRepetitionHistory virtual_;
     std::size_t initial_actual_size_ = 0, detached_depth_ = 0;
     Color attacker_ = BLACK;
-    PieceType captured_ = NO_PIECE_TYPE;
+    VirtualHandTransfers transfers_;
     bool active_ = false;
 };
 

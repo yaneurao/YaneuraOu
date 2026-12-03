@@ -17,12 +17,12 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class VirtualRepetitionHistory {
    public:
     HistoryStatus start(const Position& actual, const std::vector<ExactHistoryPosition>& actual_history,
-                        const Position& hypothetical, Color attacker, PieceType captured,
+                        const Position& hypothetical, Color attacker, const VirtualHandTransfers& transfers,
                         std::size_t history_limit, std::size_t path_limit) {
         positions_.clear();
         initial_size_ = 0;
         path_limit_ = path_limit;
-        const auto expected = virtual_return_sfen(actual, attacker, captured);
+        const auto expected = virtual_return_sfen(actual, attacker, transfers);
         if (!expected || hypothetical.sfen() != *expected || hypothetical.rep_window() != 0)
             return HistoryStatus::InvalidHistory;
         ExactRepetitionHistory validation;
@@ -38,6 +38,18 @@ class VirtualRepetitionHistory {
         initial_size_ = positions_.size();
         root_ply_ = hypothetical.game_ply();
         return HistoryStatus::Ready;
+    }
+
+    HistoryStatus start(const Position& actual, const std::vector<ExactHistoryPosition>& actual_history,
+                        const Position& hypothetical, Color attacker, PieceType captured,
+                        std::size_t history_limit, std::size_t path_limit) {
+        VirtualHandTransfers transfers;
+        if (!transfers.add(captured)) {
+            positions_.clear();
+            initial_size_ = 0;
+            return HistoryStatus::InvalidHistory;
+        }
+        return start(actual, actual_history, hypothetical, attacker, transfers, history_limit, path_limit);
     }
 
     HistoryStatus enter(const Position& pos) {
