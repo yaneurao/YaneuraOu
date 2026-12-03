@@ -22,15 +22,17 @@ def main():
     parser.add_argument('--nodes', type=int, default=1000000)
     parser.add_argument('--initial-nodes', type=int, help='initial search cap; defaults to the total budget')
     parser.add_argument('--retry-nodes', type=int, default=50000)
+    parser.add_argument('--late-retry-nodes', type=int, help='retry cap from --late-depth onward')
+    parser.add_argument('--late-depth', type=int, default=11)
     parser.add_argument('--depth', type=int, default=21)
     parser.add_argument('--hash-mb', type=int, default=32)
     parser.add_argument('--tree-nodes', type=int, default=500000)
     parser.add_argument('--mate-ms', type=int, default=30000)
     parser.add_argument('--watchdog-seconds', type=int, default=300)
     args = parser.parse_args()
-    if (min(args.nodes, args.retry_nodes, args.depth, args.hash_mb, args.tree_nodes,
+    if (min(args.nodes, args.retry_nodes, args.late_depth, args.depth, args.hash_mb, args.tree_nodes,
             args.mate_ms, args.watchdog_seconds) < 1
-            or (args.initial_nodes is not None and args.initial_nodes < 1)):
+            or any(value is not None and value < 1 for value in (args.initial_nodes, args.late_retry_nodes))):
         parser.error('all limits must be positive')
     initial_nodes = args.nodes if args.initial_nodes is None else min(args.initial_nodes, args.nodes)
     positions = args.corpus.read_text().splitlines()
@@ -90,7 +92,9 @@ def main():
                 for depth in range(1, min(args.depth, len(best.split())) + 1, 2):
                     if used >= args.nodes:
                         break
-                    step = search(sfen, 'AnyMate', depth, min(args.retry_nodes, args.nodes - used))
+                    retry_limit = (args.late_retry_nodes if args.late_retry_nodes is not None
+                                   and depth >= args.late_depth else args.retry_nodes)
+                    step = search(sfen, 'AnyMate', depth, min(retry_limit, args.nodes - used))
                     steps.append(step)
                     used += step['nodes']
                     if step['result'] in ('none', 'timeout', 'nomate'):

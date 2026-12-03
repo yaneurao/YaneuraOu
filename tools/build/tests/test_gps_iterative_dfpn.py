@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 from tools.build.tests.gps_verify_history_mate import HistoryVerifier
-from tools.build.tests.gps_compare_mate_lines import legal_line
+from tools.build.tests.gps_compare_mate_lines import classify, legal_line
 
 REFERENCE = os.environ.get('GPS_GRAPH_REFERENCE')
 SFEN = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
@@ -74,6 +74,13 @@ class IterativeDfpnTest(unittest.TestCase):
                 self.assertIn('status=mate', result.stderr)
             else:
                 self.assertIn('status=unknown', result.stderr)
+
+    def test_later_depth_retry_study_returns_verified_line(self):
+        sfen = 'ln1gk1s1l/6+P2/p2pp3p/2p2pP2/5snp1/P8/2PPPP1sP/5KSr1/L+rg2G1NL w 2BGN2Pp 80'
+        fields, log = self.run_search(sfen, 1000000, 'historydfpn21iterativelate')
+        self.assertIn('status=mate', log)
+        self.assertEqual(len(fields[4].split()), 11)
+        self.assertEqual(classify(sfen, fields[4].strip()), 'exact')
 
 
 if __name__ == '__main__':
