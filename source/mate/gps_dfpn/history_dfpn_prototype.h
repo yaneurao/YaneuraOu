@@ -21,6 +21,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#error GPS_DFPN_CERTIFICATE_COMPACT_STUDY requires GPS_DFPN_CERTIFICATE_APPLY_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #error GPS_DFPN_CERTIFICATE_THREE_STUDY requires GPS_DFPN_CERTIFICATE_APPLY_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
@@ -198,7 +201,12 @@ class HistoryDfpnPrototype {
    private:
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     HistoryCertificateTable certificate_table_{1024, 100000, 100000};
+#if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+    // 保存済みキーだけで重複を防ぐ。履歴は使用時に必ず再検証する。
+    std::unordered_set<u64> certificate_stored_histories_;
+#else
     std::unordered_map<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
+#endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
     std::unordered_set<const void*> certificate_pending_;
     mutable CertificateStudyStats certificate_study_;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
@@ -274,9 +282,11 @@ class HistoryDfpnPrototype {
             else if (result.mate_bound == 5) ++certificate_study_.hit_5;
             else ++certificate_study_.hit_long;
             certificate_pending_.insert(&node);
+#if !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
             const auto stored = certificate_stored_histories_.find(static_cast<u64>(pos.key()));
             if (stored != certificate_stored_histories_.end() && !same_exact_history_context(stored->second, history))
                 ++certificate_study_.different_history;
+#endif // !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
         }
         else if (result.status == HistoryCertificateTableStatus::Rejected) ++certificate_study_.rejected;
         else if (result.status == HistoryCertificateTableStatus::NodeLimit) ++certificate_study_.limited;
@@ -365,8 +375,12 @@ class HistoryDfpnPrototype {
         search_progress_.store(nodes_, std::memory_order_relaxed);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Stored) {
+#if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+            certificate_stored_histories_.insert(key);
+#else
             certificate_stored_histories_.emplace(key, history);
             certificate_study_.stored_history_positions += history.size();
+#endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
             ++certificate_study_.stored;
         } else
             ++certificate_study_.store_failed;
