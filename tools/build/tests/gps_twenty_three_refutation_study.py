@@ -27,16 +27,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('refutation_corpus', help='corpus built with GPS_DFPN_REFUTATION_STUDY')
     parser.add_argument('mate_corpus', help='corpus built with GPS_DFPN_LONG_DEPTH_STUDY')
+    parser.add_argument('--one-king', action='store_true', help='also verify the original one-king refutation using python-shogi')
     args = parser.parse_args()
     sfen = (Path(__file__).with_name('data') / 'gps_twenty_three_added_king.sfen').read_text().strip()
     env = dict(os.environ, GPS_CORPUS_HASH_MB='512', GPS_CORPUS_HISTORY_TREE_BYTES='536870912',
                GPS_CORPUS_HISTORY_TREE_NODES='12000000')
 
-    def run(binary, mode, nodes, extra_env=None):
+    def run(binary, mode, nodes, extra_env=None, position=sfen):
         run_env = dict(env)
         if extra_env:
             run_env.update(extra_env)
-        return subprocess.run([binary, mode, str(nodes)], input=sfen + '\t\n', text=True,
+        return subprocess.run([binary, mode, str(nodes)], input=position + '\t\n', text=True,
                               capture_output=True, env=run_env, timeout=120, check=True)
 
     limited = run(args.refutation_corpus, 'historydfpn21refutation', 1)
@@ -85,6 +86,15 @@ def main():
         raise RuntimeError(f'mate certificate not available: {result.stderr}')
     count, depth = verify_certificate(sfen, mate_tree, 23)
     print(f'independent 23-ply mate proof: {count} nodes, bound {depth}', flush=True)
+    if args.one_king:
+        from gps_verify_one_king_refutation import verify_one_king_refutation
+        original = (Path(__file__).with_name('data') / 'gps_twenty_three_one_king.sfen').read_text().strip()
+        result = run(args.refutation_corpus, 'historydfpn21refutation', 30000000, position=original)
+        _, original_tree = parse_tree(result.stdout, 'refutation')
+        if 'status=refuted-within-depth' not in result.stderr or 'refutation-export=complete' not in result.stderr:
+            raise RuntimeError(f'one-king refutation not available: {result.stderr}')
+        count, depth = verify_one_king_refutation(original, original_tree, 21, progress=True)
+        print(f'independent one-king 21-ply refutation: {count} nodes, depth {depth}', flush=True)
 
 
 if __name__ == '__main__':
