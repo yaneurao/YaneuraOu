@@ -1,4 +1,4 @@
-"""Check 17-ply frontier df-pn on fresh SFENs from the sampled problem set."""
+"""Check 17- or 19-ply frontier df-pn on sampled problem positions."""
 
 import argparse
 from collections import Counter
@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--count', type=int, default=50)
     parser.add_argument('--offset', type=int, default=0, help='skip this many sample positions')
     parser.add_argument('--nodes', type=int, default=100000)
+    parser.add_argument('--depth', type=int, choices=(17, 19), default=17)
     parser.add_argument('--verify-nodes', type=int, default=1000000)
     parser.add_argument('--witness-verify-nodes', type=int,
                         help='independent node limit per first-move proof (default: min of --verify-nodes and 100000)')
@@ -34,7 +35,7 @@ def main():
         positions = (args.corpus / f'mate{plies}.sfen').read_text().splitlines()[args.offset:args.offset + args.count]
         if len(positions) != args.count:
             raise ValueError(f'mate{plies}: insufficient positions')
-        result = subprocess.run([args.reference, 'historydfpn17frontier', str(args.nodes)],
+        result = subprocess.run([args.reference, f'historydfpn{args.depth}frontier', str(args.nodes)],
                                 input=''.join(p + '\t\n' for p in positions), text=True,
                                 capture_output=True, check=True, timeout=300)
         rows, logs = result.stdout.splitlines(), result.stderr.splitlines()
@@ -57,7 +58,7 @@ def main():
                 if state == 'refuted-within-depth':
                     raise RuntimeError(f'mate{plies} line {args.offset + index + 1}: refuted a problem-set position')
                 continue
-            if not check_witness(position, witness, 17):
+            if not check_witness(position, witness, args.depth):
                 raise RuntimeError(f'mate{plies} line {args.offset + index + 1}: invalid witness')
             if not optimal:
                 if line != ['none']:
@@ -69,7 +70,7 @@ def main():
                 # A displayed witness may use a non-optimal defense, so allow
                 # progressively longer defenses before declaring it invalid.
                 forced = None
-                for depth in range(plies - 1, 17, 2):
+                for depth in range(plies - 1, args.depth, 2):
                     forced = verifier.search(depth)
                     if forced is not None:
                         break
