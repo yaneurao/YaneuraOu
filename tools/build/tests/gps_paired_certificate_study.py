@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', help='corpus with LONG_DEPTH_STUDY and REFUTATION_STUDY')
     parser.add_argument('--one-king', action='store_true', help='also validate the one-king position with python-shogi')
+    parser.add_argument('--native-verify', action='store_true', help='also run native proof verification')
     args = parser.parse_args()
     data = Path(__file__).with_name('data')
     added = (data / 'gps_twenty_three_added_king.sfen').read_text().strip()
@@ -26,7 +27,8 @@ def main():
                GPS_CORPUS_HISTORY_TREE_NODES='12000000')
 
     def run(position, limit):
-        result = subprocess.run([args.binary, 'historydfpn23paired', str(limit)], input=position + '\t\n',
+        mode = 'historydfpn23pairedverify' if args.native_verify else 'historydfpn23paired'
+        result = subprocess.run([args.binary, mode, str(limit)], input=position + '\t\n',
                                 text=True, capture_output=True, env=env, timeout=120, check=True)
         lines = result.stdout.splitlines()
         fields = lines[0].split('\t') if lines else []
@@ -45,6 +47,9 @@ def main():
         match = re.search(r'mate-nodes=(\d+) refutation-nodes=(\d+)', log)
         if not match or 'paired=candidate' not in log:
             raise RuntimeError(f'candidate not available: {log}')
+        if args.native_verify and ('mate-validation=verified' not in log
+                                   or 'refutation-validation=verified' not in log):
+            raise RuntimeError(f'native verification did not complete: {log}')
         total, mate_nodes, ref_nodes = int(fields[1]), int(match.group(1)), int(match.group(2))
         if total != mate_nodes + ref_nodes:
             raise RuntimeError('search phases do not share their node accounting')

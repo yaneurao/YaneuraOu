@@ -8,6 +8,7 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_paired_certificate_line.h"
+#include "../mate/gps_dfpn/history_refutation_certificate.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
@@ -212,10 +213,13 @@ int main(int argc, char* argv[]) {
     const bool iterativeProgressHistoryDfpn = requestedMode == "historydfpn21iterativeprogress";
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
-    const bool pairedHistoryDfpn = requestedMode == "historydfpn23paired";
+    const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
+    const bool pairedHistoryDfpn = pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
-    const bool refutationHistoryDfpn = requestedMode == "historydfpn21refutation";
+    const bool shortRefutationHistoryDfpn = requestedMode == "historydfpn7refutationverify";
+    const bool verifyRefutationHistoryDfpn = shortRefutationHistoryDfpn || requestedMode == "historydfpn21refutationverify";
+    const bool refutationHistoryDfpn = verifyRefutationHistoryDfpn || requestedMode == "historydfpn21refutation";
     const bool frontierHistoryDfpn = pairedHistoryDfpn || refutationHistoryDfpn || iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
@@ -230,7 +234,8 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = pairedHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
+    const int boundedPlies = shortRefutationHistoryDfpn ? 7
+                           : pairedHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
                            : timedIterativeSolver || iterativeHistoryDfpn || refutationHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
@@ -750,6 +755,33 @@ int main(int argc, char* argv[]) {
                             && refutation.status == HistoryMateCertificateExportStatus::Complete)
                             lineStatus = combine_verified_history_certificates(mateCertificate.nodes, refutation.nodes, 21, line);
                     }
+                    if (pairedVerifyHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
+                        // この比較窓口では検証ノードは探索上限とは別に計上する。
+                        HistoryMateCertificateVerifier mateVerifier;
+                        HistoryRefutationCertificateVerifier refutationVerifier;
+                        const auto mateStatus = mateVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
+                            23, mateCertificate.nodes.size(), fullHistoryLimit);
+                        const auto refStatus = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                            21, refutation.nodes.size(), fullHistoryLimit);
+                        if (mateStatus != HistoryMateCertificateStatus::Verified || mateVerifier.mate_bound() > 23
+                            || refStatus != HistoryMateCertificateStatus::Verified
+                            || refutationVerifier.nodes_searched() != refutation.nodes.size()
+                            || refutation.nodes[0].children.empty()) return 1;
+                        const auto removed = refutation.nodes[0].children.back();
+                        refutation.nodes[0].children.pop_back();
+                        const auto damaged = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                            21, refutation.nodes.size(), fullHistoryLimit);
+                        refutation.nodes[0].children.push_back(removed);
+                        const auto limited = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                            21, 1, fullHistoryLimit);
+                        std::atomic<bool> stopped{true};
+                        const auto interrupted = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                            21, refutation.nodes.size(), fullHistoryLimit, &stopped);
+                        if (damaged != HistoryMateCertificateStatus::Invalid
+                            || limited != HistoryMateCertificateStatus::NodeLimit
+                            || interrupted != HistoryMateCertificateStatus::Stopped) return 1;
+                        std::cerr << "mate-validation=verified refutation-validation=verified ";
+                    }
                     // 木の独立検証は呼び出し側で行う。ここでは最善性を主張しない。
                     std::cerr << "line=" << index + 1 << " paired="
                               << (lineStatus == PairedLineStatus::Complete ? "candidate" : "unresolved")
@@ -852,6 +884,44 @@ int main(int argc, char* argv[]) {
                 if (refutationHistoryDfpn)
                     std::cerr << " refutation-export=" << certificate_export_name(refutation.status)
                               << " refutation-nodes=" << refutation.nodes.size();
+                if (verifyRefutationHistoryDfpn && result.status == HistoryDfpnStatus::RefutedWithinDepth) {
+                    if (refutation.status != HistoryMateCertificateExportStatus::Complete) return 1;
+                    HistoryRefutationCertificateVerifier verifier;
+                    const auto status = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                        boundedPlies, refutation.nodes.size(), fullHistoryLimit);
+                    if (status != HistoryMateCertificateStatus::Verified
+                        || verifier.nodes_searched() != refutation.nodes.size()) return 1;
+                    const auto limited = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                        boundedPlies, refutation.nodes.size() - 1, fullHistoryLimit);
+                    std::atomic<bool> stopped{true};
+                    const auto interrupted = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                        boundedPlies, refutation.nodes.size(), fullHistoryLimit, &stopped);
+                    if (limited != HistoryMateCertificateStatus::NodeLimit
+                        || interrupted != HistoryMateCertificateStatus::Stopped) return 1;
+                    refutation.nodes.push_back({Move::none(), {}});
+                    const auto unreachable = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                        boundedPlies, refutation.nodes.size(), fullHistoryLimit);
+                    refutation.nodes.pop_back();
+                    if (unreachable != HistoryMateCertificateStatus::Invalid) return 1;
+                    if (!refutation.nodes[0].children.empty()) {
+                        auto& children = refutation.nodes[0].children;
+                        const auto child = children[0];
+                        children[0] = refutation.nodes.size();
+                        const auto invalidIndex = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                            boundedPlies, refutation.nodes.size(), fullHistoryLimit);
+                        children[0] = child;
+                        if (invalidIndex != HistoryMateCertificateStatus::Invalid) return 1;
+                        if (children.size() > 1) {
+                            const auto second = children[1];
+                            children[1] = child;
+                            const auto duplicate = verifier.run(*proofPos, replayedHistory, refutation.nodes,
+                                boundedPlies, refutation.nodes.size(), fullHistoryLimit);
+                            children[1] = second;
+                            if (duplicate != HistoryMateCertificateStatus::Invalid) return 1;
+                        }
+                    }
+                    std::cerr << " refutation-verify=verified";
+                }
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)
                 if (certificateHistoryDfpn)
                 {
