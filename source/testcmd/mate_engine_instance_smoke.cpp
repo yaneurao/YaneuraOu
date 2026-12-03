@@ -121,12 +121,14 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    if (argc == 4 && std::string(argv[1]) == "--gps-restricted-root-bound") {
+    if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-restricted-root-bound") {
         int depth = 0;
         std::uint64_t limit = 0;
         std::istringstream d(argv[2]), n(argv[3]);
         if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 3 || depth > 17
             || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        const bool wantSample = argc == 5 && std::string(argv[4]) == "sample";
+        if (argc == 5 && !wantSample) return 2;
         std::string sfen;
         while (std::getline(std::cin, sfen)) {
             auto root = std::make_unique<Position>();
@@ -134,11 +136,19 @@ int main(int argc, char** argv) {
             const auto before = root->sfen();
             const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
             Mate::GpsDfpn::RestrictedRootBoundStudy study;
-            const auto status = study.run(*root, history, depth, limit, 1024);
+            Mate::GpsDfpn::ZeroPrefixSample sample;
+            const auto status = study.run(*root, history, depth, limit, 1024, nullptr, wantSample ? &sample : nullptr);
             if (root->sfen() != before || status == Mate::GpsDfpn::RestrictedRootBoundStatus::Invalid)
                 std::cout << "invalid\t-\t" << study.nodes_searched() << '\n';
-            else if (status == Mate::GpsDfpn::RestrictedRootBoundStatus::Established)
-                std::cout << "established\t" << USIEngine::move(study.first_move()) << '\t' << study.nodes_searched() << '\n';
+            else if (status == Mate::GpsDfpn::RestrictedRootBoundStatus::Established) {
+                std::cout << "established\t" << USIEngine::move(study.first_move()) << '\t' << study.nodes_searched();
+                if (wantSample) {
+                    const auto kind = sample.end == Mate::GpsDfpn::ZeroPrefixSampleEnd::OrdinaryMate ? "ordinary"
+                                    : sample.end == Mate::GpsDfpn::ZeroPrefixSampleEnd::RecursiveZero ? "recursive" : "invalid";
+                    std::cout << '\t' << kind << '\t' << USIEngine::move(sample.moves);
+                }
+                std::cout << '\n';
+            }
             else
                 std::cout << "unknown\t-\t" << study.nodes_searched() << '\n';
         }
@@ -1630,6 +1640,14 @@ int main(int argc, char** argv) {
                 != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
             || prefix.proven_root_move() != sourceCheck || !actual->legal(prefix.proven_root_move())
             || actual->sfen() != sourceBefore) return 1;
+        ZeroPrefixSample recursiveSample;
+        if (prefix.run(*actual, history, BLACK, 1, 10000, 16, nullptr, sourceCheck, false
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                       , false, false, true
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                       , nullptr, &recursiveSample) != ZeroPrefixStatus::MateWithinBound
+            || recursiveSample.moves != std::vector<Move>{sourceCheck}
+            || recursiveSample.end != ZeroPrefixSampleEnd::RecursiveZero) return 1;
         const auto prefixNodes = prefix.nodes_searched();
         if (prefixNodes < 2 || prefix.run(*actual, history, BLACK, 1, prefixNodes - 1, 16, nullptr, sourceCheck)
                                   != ZeroPrefixStatus::Limit
@@ -1656,6 +1674,13 @@ int main(int argc, char** argv) {
         actual->do_move(sourceCheck);
         history.emplace_back(*actual);
         before = actual->sfen();
+        ZeroPrefixSample excludedSample;
+        if (prefix.run(*actual, history, BLACK, 2, 100000, 16, nullptr, Move::none(), true
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                       , false, false, true
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                       , nullptr, &excludedSample) != ZeroPrefixStatus::MateWithinBound
+            || !excludedSample.moves.empty() || excludedSample.end != ZeroPrefixSampleEnd::ExcludedDefenses) return 1;
         if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::Unknown
             || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::RecursiveReturnedPieceMate
             || prefix.run(*actual, history, BLACK, 0, 10000, 16) != ZeroPrefixStatus::MateWithinBound
@@ -1861,6 +1886,31 @@ int main(int argc, char** argv) {
             return 1;
         const auto boundedNodes = bounded.nodes_searched();
         const auto boundedFirst = bounded.first_move();
+        ZeroPrefixSample sample;
+        if (bounded.run(*root, history, 5, boundedNodes, 16, nullptr, &sample) != RestrictedRootBoundStatus::Established
+            || bounded.nodes_searched() != boundedNodes || bounded.first_move() != boundedFirst
+            || sample.moves.empty() || sample.moves.front() != boundedFirst || sample.moves.size() > 5
+            || sample.end == ZeroPrefixSampleEnd::None || sample.end == ZeroPrefixSampleEnd::ExcludedDefenses) return 1;
+        auto sampleRoot = std::make_unique<Position>();
+        if (sampleRoot->set(sfen)) return 1;
+        std::vector<ExactHistoryPosition> sampleHistory{ExactHistoryPosition(*sampleRoot)};
+        for (const Move move : sample.moves) {
+            const MoveList<LEGAL_ALL> legal(*sampleRoot);
+            if (std::find(legal.begin(), legal.end(), move) == legal.end()
+                || (sampleRoot->side_to_move() == WHITE && !sampleRoot->gives_check(move))) return 1;
+            sampleRoot->do_move(move);
+            sampleHistory.emplace_back(*sampleRoot);
+        }
+        if (sample.end == ZeroPrefixSampleEnd::OrdinaryMate) {
+            if (!sampleRoot->checkers() || MoveList<LEGAL_ALL>(*sampleRoot).size()) return 1;
+        } else {
+            KakinokiZeroTerminalStudy terminal;
+            if (sample.end != ZeroPrefixSampleEnd::RecursiveZero
+                || terminal.run(*sampleRoot, sampleHistory, 100000, 16, nullptr, true)
+                       != ZeroTerminalStatus::RecursiveReturnedPieceMate) return 1;
+        }
+        if (bounded.run(*root, history, 5, boundedNodes - 1, 16, nullptr, &sample) != RestrictedRootBoundStatus::Limit
+            || !sample.moves.empty() || sample.end != ZeroPrefixSampleEnd::None) return 1;
         if (bounded.run(*root, history, 5, needed, 16) != RestrictedRootBoundStatus::Limit
             || bounded.lower_nodes() != needed || bounded.upper_nodes() != 0 || bounded.first_move().is_ok()
             || bounded.run(*root, history, 5, 0, 16) != RestrictedRootBoundStatus::Limit
@@ -1890,6 +1940,12 @@ int main(int argc, char** argv) {
         if (full.bound != RestrictedRootBoundStatus::Established || full.first != shortLine.first
             || full.witness.status != OrdinaryWitnessStatus::Complete || full.witness.moves.size() != 7
             || full.witness.moves.front() != full.first || root->sfen() != sfen) return 1;
+        RestrictedRootBoundStudy bound;
+        ZeroPrefixSample sample;
+        if (bound.run(*root, history, 5, full.bound_nodes, 16, nullptr, &sample) != RestrictedRootBoundStatus::Established
+            || bound.nodes_searched() != full.bound_nodes || sample.moves.size() != 5
+            || sample.moves.front() != full.first || sample.end != ZeroPrefixSampleEnd::OrdinaryMate
+            || sample.moves.size() >= full.witness.moves.size() || root->sfen() != sfen) return 1;
         const auto total = full.bound_nodes + full.witness.nodes;
         if (total <= full.bound_nodes) return 1;
         const auto exact = run_restricted_root_witness_study(*root, history, 5, 7, total, 16);

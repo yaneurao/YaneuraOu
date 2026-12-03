@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "meaningful_root_lower_study.h"
@@ -21,9 +22,10 @@ class RestrictedRootBoundStudy {
    public:
     RestrictedRootBoundStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                                   int plies, std::uint64_t node_limit, std::size_t history_limit,
-                                  const std::atomic<bool>* stop = nullptr) {
+                                  const std::atomic<bool>* stop = nullptr, ZeroPrefixSample* sample = nullptr) {
         nodes_ = lower_nodes_ = upper_nodes_ = 0;
         first_ = Move::none();
+        if (sample) *sample = {};
         if (stop && stop->load(std::memory_order_relaxed)) return RestrictedRootBoundStatus::Stopped;
         if (plies < 3 || !(plies & 1)) return RestrictedRootBoundStatus::Invalid;
         const auto before = root.sfen();
@@ -37,8 +39,13 @@ class RestrictedRootBoundStudy {
         if (lowerStatus != MeaningfulLowerStatus::Proven) return RestrictedRootBoundStatus::Unknown;
         if (nodes_ >= node_limit) return RestrictedRootBoundStatus::Limit;
         RecursiveZeroPrefixStudy upper;
+        ZeroPrefixSample candidate;
         const auto upperStatus = upper.run(root, history, root.side_to_move(), plies,
-                                           node_limit - nodes_, history_limit, stop);
+                                           node_limit - nodes_, history_limit, stop, Move::none(), false
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                           , false, false, true
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                           , nullptr, sample ? &candidate : nullptr);
         upper_nodes_ = upper.nodes_searched();
         nodes_ += upper_nodes_;
         ExactRepetitionHistory restored;
@@ -52,6 +59,11 @@ class RestrictedRootBoundStudy {
         const MoveList<LEGAL_ALL> legal(root);
         if (!first.is_ok() || std::find(legal.begin(), legal.end(), first) == legal.end() || !root.gives_check(first))
             return RestrictedRootBoundStatus::Invalid;
+        if (sample) {
+            if (candidate.moves.empty() || candidate.moves.front() != first || candidate.end == ZeroPrefixSampleEnd::None)
+                return RestrictedRootBoundStatus::Invalid;
+            *sample = std::move(candidate);
+        }
         first_ = first;
         return RestrictedRootBoundStatus::Established;
     }

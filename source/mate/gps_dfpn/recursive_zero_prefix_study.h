@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <utility>
 #include <vector>
 
 #include "kakinoki_zero_terminal_study.h"
@@ -16,6 +17,11 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class ZeroPrefixStatus { MateWithinBound, Unknown, Limit, Stopped, Invalid };
+enum class ZeroPrefixSampleEnd { None, OrdinaryMate, RecursiveZero, ExcludedDefenses };
+struct ZeroPrefixSample {
+    std::vector<Move> moves;
+    ZeroPrefixSampleEnd end = ZeroPrefixSampleEnd::None;
+};
 
 // Sufficient proof only, with no PV or shortest-length claim. An attacking
 // root can expose the proven first move; it is reset on every run. By default
@@ -31,10 +37,11 @@ class RecursiveZeroPrefixStudy {
                          , bool exclude_bounded_interpositions = false,
                          bool recursive_virtual_terminal = false, bool reuse_baselines = true
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
-                         , std::atomic<std::uint64_t>* progress = nullptr
+                         , std::atomic<std::uint64_t>* progress = nullptr, ZeroPrefixSample* sample = nullptr
                          ) {
         nodes_ = 0;
         progress_ = progress;
+        if (sample) *sample = {};
         publish_progress();
         proven_root_move_ = Move::none();
         no_root_checks_ = false;
@@ -63,7 +70,10 @@ class RecursiveZeroPrefixStudy {
         const auto status = path_.start(root, history, history_limit, static_cast<std::size_t>(bound));
         if (status != HistoryStatus::Ready) return ZeroPrefixStatus::Unknown;
         history_ = history;
-        return search(root, bound, 0);
+        ZeroPrefixSample candidate;
+        const auto result = search(root, bound, 0, sample ? &candidate : nullptr);
+        if (sample && result == ZeroPrefixStatus::MateWithinBound) *sample = std::move(candidate);
+        return result;
     }
     std::uint64_t nodes_searched() const { return nodes_; }
     Move proven_root_move() const { return proven_root_move_; }
@@ -153,7 +163,7 @@ class RecursiveZeroPrefixStudy {
         return InterpositionProbe::Unknown;
     }
 
-    ZeroPrefixStatus search(Position& pos, int remaining, std::size_t ply) {
+    ZeroPrefixStatus search(Position& pos, int remaining, std::size_t ply, ZeroPrefixSample* sample) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
         if (nodes_ >= limit_) return ZeroPrefixStatus::Limit;
         ++nodes_;
@@ -167,19 +177,27 @@ class RecursiveZeroPrefixStudy {
             nodes_ += terminal.nodes_searched();
             publish_progress();
             if (status == ZeroTerminalStatus::RecursiveReturnedPieceMate) ++recursive_terminals_;
-            if (status == ZeroTerminalStatus::OrdinaryMate || status == ZeroTerminalStatus::RecursiveReturnedPieceMate)
+            if (status == ZeroTerminalStatus::OrdinaryMate || status == ZeroTerminalStatus::RecursiveReturnedPieceMate) {
+                if (sample) sample->end = status == ZeroTerminalStatus::OrdinaryMate
+                                              ? ZeroPrefixSampleEnd::OrdinaryMate : ZeroPrefixSampleEnd::RecursiveZero;
                 return ZeroPrefixStatus::MateWithinBound;
+            }
             if (status == ZeroTerminalStatus::Limit) return ZeroPrefixStatus::Limit;
             if (status == ZeroTerminalStatus::Stopped) return ZeroPrefixStatus::Stopped;
             return ZeroPrefixStatus::Unknown;
         }
         const MoveList<LEGAL_ALL> moves(pos);
-        if (!attacking && !moves.size()) return ZeroPrefixStatus::MateWithinBound;
+        if (!attacking && !moves.size()) {
+            if (sample) sample->end = ZeroPrefixSampleEnd::OrdinaryMate;
+            return ZeroPrefixStatus::MateWithinBound;
+        }
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (!pos.remaining_state_capacity()) return ZeroPrefixStatus::Unknown;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         bool unresolved = false;
         bool examined = false;
+        bool sampled = false;
+        ZeroPrefixSample longest;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         // The cache lives only for this defender node and its exact path.
         std::vector<BaselineEntry> baseline_cache;
@@ -221,9 +239,10 @@ class RecursiveZeroPrefixStudy {
             pos.do_move(move);
             const auto entered = path_.enter(pos);
             ZeroPrefixStatus child = ZeroPrefixStatus::Unknown;
+            ZeroPrefixSample childSample;
             if (entered == HistoryStatus::Ready) {
                 history_.emplace_back(pos);
-                child = search(pos, remaining - 1, ply + 1);
+                child = search(pos, remaining - 1, ply + 1, sample ? &childSample : nullptr);
                 history_.pop_back();
                 if (!path_.leave()) child = ZeroPrefixStatus::Invalid;
             }
@@ -232,11 +251,25 @@ class RecursiveZeroPrefixStudy {
                 || child == ZeroPrefixStatus::Invalid) return child;
             if (attacking && child == ZeroPrefixStatus::MateWithinBound) {
                 if (!ply) proven_root_move_ = move;
+                if (sample) {
+                    childSample.moves.insert(childSample.moves.begin(), move);
+                    *sample = std::move(childSample);
+                }
                 return child;
+            }
+            if (!attacking && sample && child == ZeroPrefixStatus::MateWithinBound
+                && (!sampled || childSample.moves.size() + 1 > longest.moves.size())) {
+                childSample.moves.insert(childSample.moves.begin(), move);
+                longest = std::move(childSample);
+                sampled = true;
             }
             if (child != ZeroPrefixStatus::MateWithinBound) unresolved = true;
         }
         if (!ply && attacking && !examined && !root_attack_.is_ok()) no_root_checks_ = true;
+        if (!attacking && examined && !unresolved && sample) {
+            if (sampled) *sample = std::move(longest);
+            else sample->end = ZeroPrefixSampleEnd::ExcludedDefenses;
+        }
         return !attacking && examined && !unresolved ? ZeroPrefixStatus::MateWithinBound : ZeroPrefixStatus::Unknown;
     }
     ExactRepetitionHistory path_;
