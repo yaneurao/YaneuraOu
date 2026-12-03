@@ -17,10 +17,16 @@
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
 #include <unordered_set>
 #include "history_certificate_table.h"
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+#include "bounded_history_certificate_table.h"
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) && !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+#error GPS_DFPN_CERTIFICATE_BOUNDED_STUDY requires GPS_DFPN_CERTIFICATE_COMPACT_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) && !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #error GPS_DFPN_CERTIFICATE_COMPACT_STUDY requires GPS_DFPN_CERTIFICATE_APPLY_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
@@ -72,6 +78,7 @@ class HistoryDfpnPrototype {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t stored_history_positions = 0;
+        std::size_t certificate_arena_bytes = 0, tree_arena_bytes = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
         std::size_t three_tree_limit = 0, three_arena_limit = 0;
@@ -100,8 +107,10 @@ class HistoryDfpnPrototype {
                           void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
                           HistoryMateCertificateExport* certificate = nullptr) {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         certificate_table_.clear();
         certificate_stored_histories_.clear();
+#endif // !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         certificate_pending_.clear();
         certificate_study_ = {};
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
@@ -137,12 +146,31 @@ class HistoryDfpnPrototype {
         const auto maxBytes = std::numeric_limits<std::size_t>::max();
         const auto autoBytes = tree_limit > maxBytes / perNode ? maxBytes : tree_limit * perNode;
         const auto arenaBytes = std::min(tree_bytes, autoBytes);
-        BoundedArena arena(arenaBytes);
-        if (arenaBytes >= BoundedArena::minimum_capacity() && !arena.capacity())
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        // 保存済み証明の領域と探索木の領域を同じ上限から配分する。
+        const auto certificateBytes = arenaBytes / 8 >= BoundedArena::minimum_capacity() ? arenaBytes / 8 : 0;
+        BoundedArena certificateArena(certificateBytes);
+        BoundedHistoryCertificateTable boundedCertificateTable(certificateArena);
+        const auto treeBytes = arenaBytes - certificateBytes;
+#else
+        const auto treeBytes = arenaBytes;
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        BoundedArena arena(treeBytes);
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        certificate_study_.certificate_arena_bytes = certificateArena.capacity();
+        certificate_study_.tree_arena_bytes = arena.capacity();
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        if (treeBytes >= BoundedArena::minimum_capacity() && !arena.capacity())
             return result(HistoryDfpnStatus::AllocationFailure);
         Node rootNode;
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        bounded_certificate_table_ = &boundedCertificateTable;
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         const auto status = visit(root, context, arena, rootNode, max_plies,
                                   ProofDisproof(RootProofThreshold, RootDisproofThreshold));
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        bounded_certificate_table_ = nullptr;
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         if (status != VisitStatus::Ready) return result(to_status(status));
         if (rootNode.value.outcome == HistoryProofOutcome::Mate)
         {
@@ -200,6 +228,9 @@ class HistoryDfpnPrototype {
 
    private:
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+    BoundedHistoryCertificateTable* bounded_certificate_table_ = nullptr;
+#else
     HistoryCertificateTable certificate_table_{1024, 100000, 100000};
 #if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
     // 保存済みキーだけで重複を防ぐ。履歴は使用時に必ず再検証する。
@@ -207,6 +238,7 @@ class HistoryDfpnPrototype {
 #else
     std::unordered_map<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
 #endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
     std::unordered_set<const void*> certificate_pending_;
     mutable CertificateStudyStats certificate_study_;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
@@ -269,7 +301,11 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        const auto result = bounded_certificate_table_->probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate);
+#else
         const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate);
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         certificate_study_.probe_nodes += result.verification_nodes;
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         nodes_ += result.verification_nodes;
@@ -300,7 +336,11 @@ class HistoryDfpnPrototype {
     void study_store_certificate(Position& pos, const HistorySearchContext& context, int remaining, const Node& node) {
         const auto& history = context.study_history();
         const auto key = static_cast<u64>(pos.key());
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        if (history.empty() || bounded_certificate_table_->contains_key(key)) return;
+#else
         if (history.empty() || certificate_stored_histories_.count(key)) return;
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         HistoryMateCertificateExport output;
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         // 証明木を取り出し、全応手の経路が5手以内のものだけを候補にする。
@@ -368,14 +408,20 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        const auto result = bounded_certificate_table_->store(pos, history, output.nodes, remaining, budget, history.size() - 1, stop_);
+#else
         const auto result = certificate_table_.store(pos, history, output.nodes, remaining, budget, history.size() - 1, stop_);
+#endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         certificate_study_.store_nodes += result.verification_nodes;
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         nodes_ += result.verification_nodes;
         search_progress_.store(nodes_, std::memory_order_relaxed);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Stored) {
-#if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+            // 保存済みキーも制限領域にある証明表で管理する。
+#elif defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
             certificate_stored_histories_.insert(key);
 #else
             certificate_stored_histories_.emplace(key, history);

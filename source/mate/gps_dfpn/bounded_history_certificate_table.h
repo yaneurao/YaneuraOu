@@ -41,6 +41,8 @@ class BoundedHistoryCertificateTable {
                                         const std::vector<HistoryMateCertificateNode>& certificate,
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr) {
+        if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
+        if (!arena_.capacity()) return {HistoryCertificateTableStatus::Capacity};
         HistoryMateCertificateVerifier verifier;
         const auto status = convert(verifier.run(root, trace, certificate, max_plies, node_limit, history_limit, stop));
         if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
@@ -129,6 +131,12 @@ class BoundedHistoryCertificateTable {
         size_ = 0;
     }
     std::size_t size() const { return size_; }
+    // キーの一致は重複保存の抑止だけに使う。証明の取得は盤面と履歴を再検証する。
+    bool contains_key(u64 key) const {
+        for (const Entry* entry = head_; entry; entry = entry->next)
+            if (static_cast<u64>(entry->position.key) == key) return true;
+        return false;
+    }
 
    private:
     static HistoryCertificateTableStatus convert(HistoryMateCertificateStatus status) {

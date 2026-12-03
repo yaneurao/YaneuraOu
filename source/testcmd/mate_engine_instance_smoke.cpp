@@ -2537,15 +2537,18 @@ int main(int argc, char** argv) {
                 BoundedHistoryCertificateTable bounded(arena);
                 auto invalidCertificate = cert;
                 invalidCertificate[1].children.pop_back();
-                if (bounded.store(root, trace, cert, 3, 5, 16).status != HistoryCertificateTableStatus::NodeLimit
-                    || bounded.store(root, trace, invalidCertificate, 3, 100, 16).status != HistoryCertificateTableStatus::Rejected
+                const auto limitedStatus = arena.capacity() ? HistoryCertificateTableStatus::NodeLimit : HistoryCertificateTableStatus::Capacity;
+                const auto invalidStatus = arena.capacity() ? HistoryCertificateTableStatus::Rejected : HistoryCertificateTableStatus::Capacity;
+                if (bounded.store(root, trace, cert, 3, 5, 16).status != limitedStatus
+                    || bounded.store(root, trace, invalidCertificate, 3, 100, 16).status != invalidStatus
                     || bounded.size() || usage.load()) return 1;
                 const auto stored = bounded.store(root, trace, cert, 3, 100, 16);
                 if (stored.status == HistoryCertificateTableStatus::Stored) {
                     minimumBytes = bytes;
                     std::vector<HistoryMateCertificateNode> copy;
                     const auto hit = bounded.probe(root, trace, 3, 6, 16, nullptr, &copy);
-                    if (bounded.size() != 1 || hit.status != HistoryCertificateTableStatus::Hit
+                    if (bounded.size() != 1 || !bounded.contains_key(static_cast<u64>(root.key()))
+                        || hit.status != HistoryCertificateTableStatus::Hit
                         || hit.proven_move != cert[1].move || hit.mate_bound != 3 || copy.size() != cert.size()
                         || verifier.run(root, trace, copy, 3, 6, 16) != HistoryMateCertificateStatus::Verified
                         || bounded.probe(root, trace, 3, 5, 16).status != HistoryCertificateTableStatus::NodeLimit
