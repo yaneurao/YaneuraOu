@@ -16,7 +16,7 @@ UNKNOWN = object()
 
 
 class HistoryVerifier:
-    def __init__(self, sfen, history, node_limit, *, prune_longer_attacks=False):
+    def __init__(self, sfen, history, node_limit, *, prune_longer_attacks=False, any_mate=False):
         self.board = cshogi.Board(sfen)
         if not self.board.is_ok():
             raise ValueError("invalid starting position")
@@ -24,6 +24,7 @@ class HistoryVerifier:
         self.node_limit = node_limit
         self.nodes = 0
         self.prune_longer_attacks = prune_longer_attacks
+        self.any_mate = any_mate
         for token in history:
             move = legal_move(self.board, token)
             if move is None:
@@ -99,11 +100,15 @@ class HistoryVerifier:
                 continue
             length = child + 1
             best = length if best is None else (min(best, length) if attacking else max(best, length))
-            if attacking and best == 1:
+            # For existence, one proven checking move suffices. Its length
+            # is an upper bound only, not necessarily the shortest mate.
+            if attacking and (self.any_mate or best == 1):
                 return best
         return UNKNOWN if unresolved else best
 
     def verify(self, tokens):
+        if self.any_mate:
+            raise ValueError("optimal-line verification requires shortest attack search")
         if not tokens or len(tokens) % 2 == 0:
             return "invalid"
         for index, token in enumerate(tokens):

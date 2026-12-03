@@ -75,7 +75,7 @@ def main():
                     raise RuntimeError(f'mate{plies} line {source_line}: uncertified optimal line')
                 checks['witness-only'] += 1
                 verifier = HistoryVerifier(position, [], args.witness_verify_nodes,
-                                           prune_longer_attacks=True)
+                                           prune_longer_attacks=True, any_mate=True)
                 verifier.push(legal_move(verifier.board, witness[0]))
                 # A displayed witness may use a non-optimal defense, so allow
                 # progressively longer defenses before declaring it invalid.
