@@ -777,6 +777,9 @@ int main(int argc, char* argv[]) {
                 std::cerr << " cert-borrowed-stores=" << certStudy.borrowed_stores;
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                 std::cerr << " cert-scratch-capacity=" << certStudy.scratch_capacity;
+#if defined(GPS_DFPN_CERTIFICATE_ADOPT_STUDY)
+                std::cerr << " cert-scratch-adopted=" << certStudy.scratch_adopted;
+#endif // defined(GPS_DFPN_CERTIFICATE_ADOPT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)

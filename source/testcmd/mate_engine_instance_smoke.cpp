@@ -2737,9 +2737,21 @@ int main(int argc, char** argv) {
                 for (std::size_t i = 0; i < cert.size(); ++i)
                     for (std::size_t j = 0; j < cert[i].children.size(); ++j)
                         if (!scratch.set_child(i, j, cert[i].children[j])) return 1;
-                if (!scratch.complete() || scratch.set_child(0, 0, 1)
-                    || scratchTable.store_view(root, sharedContext.study_history(), scratch, 3, 6, 16, nullptr, &sharedContext).status
-                        != HistoryCertificateTableStatus::Stored) return 1;
+                if (!scratch.complete() || scratch.set_child(0, 0, 1)) return 1;
+                const auto scratchBeforeAdopt = scratchUsage.load();
+                BoundedArena foreignArena(1024 * 1024);
+                BoundedHistoryCertificateTable foreign(foreignArena);
+                std::atomic<bool> stopAdoption{true};
+                if (foreign.adopt_scratch(root, trace, scratch, 3, 6, 16).status != HistoryCertificateTableStatus::Rejected
+                    || scratchTable.adopt_scratch(root, trace, scratch, 3, 6, 16, &stopAdoption).status != HistoryCertificateTableStatus::Stopped
+                    || scratchTable.adopt_scratch(root, sharedContext.study_history(), scratch, 3, 5, 16, nullptr, &sharedContext).status
+                        != HistoryCertificateTableStatus::NodeLimit
+                    || scratchTable.adopt_scratch(root, trace, scratch, 3, 6, 16, nullptr, &sharedContext).status
+                        != HistoryCertificateTableStatus::Rejected
+                    || !scratch.complete() || scratchUsage.load() != scratchBeforeAdopt || scratchTable.size()) return 1;
+                const auto adopted = scratchTable.adopt_scratch(root, sharedContext.study_history(), scratch, 3, 6, 16, nullptr, &sharedContext);
+                if (adopted.status != HistoryCertificateTableStatus::Stored || adopted.proven_move != cert[1].move
+                    || adopted.mate_bound != 3 || scratch.available() || scratch.complete() || scratchTable.size() != 1) return 1;
             }
             if (scratchTable.probe(root, trace, 3, 6, 16).status != HistoryCertificateTableStatus::Hit) return 1;
         }
@@ -2751,6 +2763,30 @@ int main(int argc, char** argv) {
             BoundedCertificateScratch tiny(tinyArena, 1, 1);
             if (tiny.available() || tinyUsage.load()) return 1;
         }
+        // 一時木だけが収まる最小領域では、保存失敗後も一時木を保持する。
+        bool testedAdoptCapacity = false;
+        for (std::size_t bytes = 32; bytes <= 8192 && !testedAdoptCapacity; bytes += 32) {
+            std::atomic<std::size_t> usage{0};
+            BoundedArena limitedArena(bytes, &usage);
+            {
+                BoundedHistoryCertificateTable limitedTable(limitedArena);
+                BoundedCertificateScratch scratch(limitedArena, cert.size(), cert.size() - 1);
+                if (!scratch.available()) continue;
+                for (std::size_t i = 0; i < cert.size(); ++i) {
+                    std::size_t index = 0;
+                    if (!scratch.append(cert[i].move, cert[i].children.size(), index) || index != i) return 1;
+                }
+                for (std::size_t i = 0; i < cert.size(); ++i)
+                    for (std::size_t j = 0; j < cert[i].children.size(); ++j)
+                        if (!scratch.set_child(i, j, cert[i].children[j])) return 1;
+                const auto beforeAdopt = usage.load();
+                if (limitedTable.adopt_scratch(root, trace, scratch, 3, 6, 16).status != HistoryCertificateTableStatus::Capacity
+                    || !scratch.complete() || limitedTable.size() || usage.load() != beforeAdopt) return 1;
+                testedAdoptCapacity = true;
+            }
+            if (usage.load()) return 1;
+        }
+        if (!testedAdoptCapacity) return 1;
         const auto treeLimited = materializer.test_three_materialization(cert, cert[1].move, 5, 1024 * 1024);
         const auto memoryLimited = materializer.test_three_materialization(cert, cert[1].move, 6, 0);
         std::atomic<bool> stoppedMaterialization{true};

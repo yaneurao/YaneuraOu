@@ -15,6 +15,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 保存用の一時木。arenaはこのオブジェクトより長く生存する。
 // 容量は構築時に固定し、破棄時にノード・辺を返却する。単一スレッド用。
 class BoundedCertificateScratch {
+    friend class BoundedHistoryCertificateTable;
     struct Node { Move move; std::size_t first, count; };
     static constexpr std::size_t Missing = std::numeric_limits<std::size_t>::max();
     static_assert(alignof(Node) <= BoundedArena::allocation_alignment());

@@ -13,13 +13,14 @@
 
 #include "bounded_arena.h"
 #include "history_certificate_table.h"
+#include "bounded_certificate_scratch.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 保存データとその管理領域はarena内。検証・展開の一時領域は含まれない。
 // arenaは表より長く生存すること。単一スレッドで、取得時は現在の履歴を必ず再検証する。
 class BoundedHistoryCertificateTable {
-    struct PackedNode { Move move; std::size_t first, count; };
+    using PackedNode = BoundedCertificateScratch::Node;
     struct Entry {
         ExactHistoryPosition position;
         Entry* next;
@@ -106,15 +107,41 @@ class BoundedHistoryCertificateTable {
             for (std::size_t j = 0; j < count; ++j) ::new (&children[offset++]) std::size_t(certificate.child(i, j));
         }
         auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nullptr, nodes, children, certificate.size(), edges};
-        if (tail_) tail_->next = entry;
-        else head_ = entry;
-        tail_ = entry;
-        ++size_;
-        if (buckets_) index_entry(entry);
-        else if (!index_attempted_) initialize_index();
+        link_entry(entry);
         const auto child = certificate.child(0, 0);
         return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), certificate.move(child),
                 !certificate.child_count(child), verifier.mate_bound()};
+    }
+
+    // 同じarenaで作成した完全な一時木を検証し、成功したときだけ領域の所有権を移す。
+    HistoryCertificateTableResult adopt_scratch(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                                BoundedCertificateScratch& scratch, int max_plies,
+                                                std::uint64_t node_limit, std::size_t history_limit,
+                                                const std::atomic<bool>* stop = nullptr,
+                                                HistorySearchContext* borrowed_context = nullptr) {
+        if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
+        if (&scratch.arena_ != &arena_ || !scratch.complete()) return {HistoryCertificateTableStatus::Rejected};
+        if (borrowed_context && (!borrowed_context->owns_history(trace) || root.rep_window() < 0
+                                 || static_cast<std::size_t>(root.rep_window()) > history_limit))
+            return {HistoryCertificateTableStatus::Rejected};
+        HistoryMateCertificateVerifier verifier;
+        const auto status = convert(borrowed_context
+            ? verifier.run_view_in_context(root, *borrowed_context, scratch, max_plies, node_limit, stop)
+            : verifier.run_view(root, trace, scratch, max_plies, node_limit, history_limit, stop));
+        if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
+        if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped, verifier.nodes_searched()};
+        void* entry_memory = arena_.allocate(sizeof(Entry));
+        if (!entry_memory) return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        const auto child = scratch.child(0, 0);
+        const auto move = scratch.move(child);
+        const bool mate_in_one = !scratch.child_count(child);
+        auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nullptr, scratch.nodes_, scratch.edges_,
+                                                scratch.size_, scratch.edge_size_};
+        scratch.nodes_ = nullptr;
+        scratch.edges_ = nullptr;
+        scratch.node_capacity_ = scratch.edge_capacity_ = scratch.size_ = scratch.edge_size_ = 0;
+        link_entry(entry);
+        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), move, mate_in_one, verifier.mate_bound()};
     }
 
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
@@ -203,6 +230,14 @@ class BoundedHistoryCertificateTable {
     bool indexed() const { return buckets_ != nullptr; }
 
    private:
+    void link_entry(Entry* entry) {
+        if (tail_) tail_->next = entry;
+        else head_ = entry;
+        tail_ = entry;
+        ++size_;
+        if (buckets_) index_entry(entry);
+        else if (!index_attempted_) initialize_index();
+    }
     const Entry* first(u64 key) const { return buckets_ ? buckets_[key % index_slots_].head : head_; }
     const Entry* next(const Entry* entry) const { return buckets_ ? entry->bucket_next : entry->next; }
     void index_entry(Entry* entry) {
