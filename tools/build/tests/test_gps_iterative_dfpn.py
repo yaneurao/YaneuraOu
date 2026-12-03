@@ -1,0 +1,50 @@
+"""Exercise the C++ iterative history df-pn through the corpus driver."""
+
+import importlib.util
+import os
+import subprocess
+import unittest
+
+from tools.build.tests.gps_verify_history_mate import HistoryVerifier
+
+REFERENCE = os.environ.get('GPS_GRAPH_REFERENCE')
+SFEN = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
+NO_CHECK = '4k4/9/9/9/9/9/9/9/4K4 b - 1'
+
+
+@unittest.skipUnless(REFERENCE and importlib.util.find_spec('cshogi'), 'corpus binary and cshogi required')
+class IterativeDfpnTest(unittest.TestCase):
+    def run_search(self, sfen, nodes, mode='historydfpn21iterative'):
+        env = dict(os.environ, GPS_CORPUS_HASH_MB='32', GPS_CORPUS_HISTORY_TREE_BYTES=str(32 * 1024 * 1024),
+                   GPS_CORPUS_HISTORY_TREE_NODES='500000')
+        result = subprocess.run([REFERENCE, mode, str(nodes)], input=sfen + '\t\n',
+                                capture_output=True, text=True, env=env, timeout=20, check=True)
+        fields = result.stdout.strip().split('\t')
+        self.assertEqual(len(fields), 5, result.stdout)
+        self.assertEqual(fields[2], '1')
+        self.assertLessEqual(int(fields[1]), nodes)
+        return fields, result.stderr
+
+    def test_verified_line_and_limit(self):
+        fields, log = self.run_search(SFEN, 10000)
+        self.assertIn('status=mate', log)
+        self.assertEqual(HistoryVerifier(SFEN, [], 10000).verify(fields[4].split()), 'exact')
+        fields, log = self.run_search(SFEN, 1)
+        self.assertIn('status=node-limit', log)
+        self.assertEqual(fields[3:], ['none', 'none'])
+
+    def test_stop_after_proof_preserves_witness(self):
+        fields, log = self.run_search(SFEN, 10000, 'historydfpn21iterativestop')
+        self.assertIn('status=mate', log)
+        self.assertTrue(fields[3].strip())
+        self.assertEqual(fields[4].strip(), 'none')
+        self.assertEqual(HistoryVerifier(SFEN, [], 10000).verify(fields[3].split()), 'exact')
+
+    def test_no_mate_within_depth(self):
+        fields, log = self.run_search(NO_CHECK, 10000)
+        self.assertIn('status=refuted-within-depth', log)
+        self.assertEqual(fields[3:], ['none', 'none'])
+
+
+if __name__ == '__main__':
+    unittest.main()

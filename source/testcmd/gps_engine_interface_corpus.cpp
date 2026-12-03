@@ -6,6 +6,7 @@
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
+#include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/cycle_graph.h"
@@ -204,7 +205,9 @@ int main(int argc, char* argv[]) {
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
     const bool certificateHistoryDfpn = requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn17certificate"
                                      || requestedMode == "historydfpn19certificate";
-    const bool frontierHistoryDfpn = requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+    const bool iterativeStopHistoryDfpn = requestedMode == "historydfpn21iterativestop";
+    const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || requestedMode == "historydfpn21iterative";
+    const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
@@ -218,7 +221,7 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
+    const int boundedPlies = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
                            : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
@@ -696,6 +699,24 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 HistoryDfpnPrototype prototype;
+                if (iterativeHistoryDfpn)
+                {
+                    std::atomic<bool> stop{false};
+                    auto stop_after_witness = [](void* context) {
+                        static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
+                    };
+                    const auto result = run_history_dfpn_iterative(prototype, *proofPos, replayedHistory,
+                        boundedPlies, nodeLimit, historyTreeNodes, fullHistoryLimit, &stop, historyTreeBytes,
+                        50000, iterativeStopHistoryDfpn ? +stop_after_witness : nullptr, &stop);
+                    std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
+                              << " optimal=" << result.optimal << '\n';
+                    std::cout << index++ << '\t' << result.nodes << '\t'
+                              << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
+                                  && proofPos->sfen() == before) << '\t'
+                              << (result.status == HistoryDfpnStatus::Mate ? USIEngine::move(result.witness) : "none") << '\t'
+                              << (result.optimal ? USIEngine::move(result.optimal_line) : "none") << '\n';
+                    continue;
+                }
                 HistoryMateCertificateExport certificate;
                 certificate.max_nodes = 100000;
                 const auto result = prototype.run(*proofPos, replayedHistory, boundedPlies, nodeLimit,
