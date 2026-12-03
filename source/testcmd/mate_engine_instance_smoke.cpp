@@ -934,6 +934,23 @@ int main(int argc, char** argv) {
             || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::RecursiveReturnedPieceMate
             || actual->sfen() != before) return 1;
         actual->undo_move(sourceCheck);
+        // 別の3手標本では合駒を王手駒で取ると玉がその駒を取れる。再帰でも確定しない。
+        if (actual->set("lk6l/3p1+R3/+S1pGpp1p1/8p/pNS2g1N1/1p1R4P/2PP1Ss2/4GP3/L1+p1K3L b 2NP2bg4p 115"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move unsafeCheck = USIEngine::to_move(*actual, "4b3a");
+        if (!unsafeCheck.is_ok() || !actual->legal(unsafeCheck) || !actual->gives_check(unsafeCheck)) return 1;
+        actual->do_move(unsafeCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move bishopBlock = USIEngine::to_move(*actual, "B*7a");
+        InterpositionContinuation unsafeContinuation;
+        if (!bishopBlock.is_ok()
+            || unsafeContinuation.run(*actual, history, bishopBlock, false, 0, 10000, 16, nullptr, true, true)
+                   != InterpositionContinuationStatus::Unknown
+            || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::Unknown
+            || actual->sfen() != before) return 1;
+        actual->undo_move(unsafeCheck);
         // 玉の逃走があれば0手終端にはできない。
         if (actual->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
         history = {ExactHistoryPosition(*actual)};

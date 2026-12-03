@@ -151,6 +151,23 @@ def main():
     if not source_zero(source_board, cshogi.move_to(first)) or recursive_nodes <= 5:
         raise RuntimeError('source-problem recursive interpositions not independently proven')
     print(f'source-problem recursive interpositions independently verified ({recursive_nodes} nodes)', flush=True)
+    # 角合を取った龍に玉が逃げられる別の問題。合駒をすべて省けない。
+    unsafe = cshogi.Board('lk6l/3p1+R3/+S1pGpp1p1/8p/pNS2g1N1/1p1R4P/'
+                         '2PP1Ss2/4GP3/L1+p1K3L b 2NP2bg4p 115')
+    for token in ('4b3a', 'B*7a', '3a7a'):
+        move = unsafe.move_from_usi(token)
+        if not unsafe.is_legal(move):
+            raise RuntimeError('illegal source-problem counterexample move')
+        unsafe.push(move)
+    fields = unsafe.sfen().split()
+    if fields[2] != 'B2NPbg4p':
+        raise RuntimeError('unexpected counterexample hands after capture')
+    fields[2] = '2NP2bg4p'
+    unsafe_returned = cshogi.Board(' '.join(fields))
+    king_capture = unsafe_returned.move_from_usi('8a7a')
+    if not unsafe_returned.is_legal(king_capture):
+        raise RuntimeError('king cannot capture checker in returned position')
+    print('source-problem king capture prevents recursive zero proof', flush=True)
     # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
     three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
                      'NP2+nPPR1/2+bS2GK1/L6NL b 3GS5p 93')
