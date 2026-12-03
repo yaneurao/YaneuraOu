@@ -59,12 +59,13 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         reason_ = nullptr;
         out_of_memory_ = false;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
-        int depth = frontier_test_ ? HistoryDfpnPrototype::FrontierTestMaxPlies : HistoryDfpnPrototype::MaxPlies;
+        const int maxDepth = frontier_test_ ? HistoryDfpnPrototype::FrontierTestMaxPlies : HistoryDfpnPrototype::MaxPlies;
+        int depth = frontier_test_ ? HistoryDfpnPrototype::FrontierTestDefaultPlies : maxDepth;
         if (max_game_ply_ > 0)
         {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
             if (remaining <= 0) { reason_ = "history dfpn depth limit reached"; return Move::none(); }
-            depth = static_cast<int>(std::min<std::int64_t>(remaining, depth));
+            depth = static_cast<int>(std::min<std::int64_t>(remaining, maxDepth));
         }
         auto copy = std::unique_ptr<Position>(new (std::nothrow) Position());
         if (!copy) { out_of_memory_ = true; return Move::none(); }

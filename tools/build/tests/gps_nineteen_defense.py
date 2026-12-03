@@ -13,7 +13,7 @@ from gps_verify_history_mate import HistoryVerifier
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('experimental', help='corpus executable with GPS_DFPN_NINETEEN_STUDY')
+    parser.add_argument('experimental', help='mate-engine corpus executable')
     args = parser.parse_args()
     # 金少桂「双玉香歩①類型紹介」、詰将棋メーカー zubaj1kruo。
     position = (Path(__file__).with_name('data') / 'gps_nineteen_kinsyokei.sfen').read_text().strip()

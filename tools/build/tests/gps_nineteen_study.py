@@ -12,7 +12,7 @@ from gps_verify_history_mate import HistoryVerifier
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('experimental', help='corpus executable built with GPS_DFPN_NINETEEN_STUDY')
+    parser.add_argument('experimental', help='mate-engine corpus executable')
     args = parser.parse_args()
     # 岡本英雄「双玉詰将棋」(詰将棋メーカー、pgo9k9kjuo)。
     # SFENにない履歴は空と仮定し、掲載手数も独立に検証する。
