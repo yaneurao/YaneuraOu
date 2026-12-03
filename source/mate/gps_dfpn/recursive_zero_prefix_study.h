@@ -84,7 +84,7 @@ class RecursiveZeroPrefixStudy {
             }
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         if (exclude_bounded_interpositions_)
-            for (int bound = 2; bound <= remaining; bound += 2)
+            for (int bound = 2; bound <= remaining;) {
                 for (const bool promote : {false, true}) {
                     if (nodes_ >= limit_) return InterpositionProbe::Limit;
                     SimpleFutilityStudy study;
@@ -96,6 +96,9 @@ class RecursiveZeroPrefixStudy {
                     if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
                     if (status == SimpleFutilityStatus::Stopped) return InterpositionProbe::Stopped;
                 }
+                if (bound > remaining - 2) break;
+                bound += 2;
+            }
 #else
         (void) remaining;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)

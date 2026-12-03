@@ -1021,6 +1021,30 @@ int main(int argc, char** argv) {
             || std::find(sixPrefix.root_excluded_interpositions().begin(), sixPrefix.root_excluded_interpositions().end(),
                          sixProvenBlock) == sixPrefix.root_excluded_interpositions().end()
             || actual->sfen() != before) return 1;
+        // 9手標本5行目。合駒以外の応手について基準の上限・下限8手を検証する。
+        if (actual->set("ln4k1l/6s2/p2p1+Bpp1/4p4/2r2nP1p/1P4R2/P1PPG4/3G5/L1K2G1NL b BG3SN2P5p 97"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move eightCheck = USIEngine::to_move(*actual, "4c5c");
+        if (!eightCheck.is_ok() || !actual->legal(eightCheck) || !actual->gives_check(eightCheck)) return 1;
+        actual->do_move(eightCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move eightWitness = USIEngine::to_move(*actual, "3a2a");
+        MeaningfulLowerBoundStudy eightLower;
+        if (!eightWitness.is_ok() || eightLower.run(*actual, history, 6, 1000000, 16)
+                                         != MeaningfulLowerStatus::Proven
+            || eightLower.witness() != eightWitness || actual->sfen() != before) return 1;
+        const auto eightLowerNodes = eightLower.nodes_searched();
+        InterpositionBaseline eightBaseline;
+        if (eightBaseline.run(*actual, history, 8, 1000000, 16) != InterpositionBaselineStatus::ExactOrdinary
+            || !eightBaseline.nested_interposition_seen() || actual->sfen() != before) return 1;
+        const auto eightBaselineNodes = eightBaseline.nodes_searched();
+        const Move eightBlock = USIEngine::to_move(*actual, "P*4b");
+        if (!eightBlock.is_ok()
+            || study.run(*actual, history, eightBlock, false, 8, eightBaselineNodes + eightLowerNodes + 1, 16,
+                         nullptr, true) != SimpleFutilityStatus::Limit
+            || study.recursive_lower_baseline() != 8 || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};

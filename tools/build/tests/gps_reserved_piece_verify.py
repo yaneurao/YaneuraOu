@@ -262,6 +262,25 @@ def main():
     if not isinstance(result, int) or result > 6:
         raise RuntimeError('six-ply returned-bishop mate not independently confirmed')
     print(f'six-ply baseline and returned-bishop continuation independently verified ({six_nodes} lower nodes)', flush=True)
+    six = cshogi.Board('ln4k1l/6s2/p2p1+Bpp1/4p4/2r2nP1p/1P4R2/'
+                       'P1PPG4/3G5/L1K2G1NL b BG3SN2P5p 97')
+    trace = [six.sfen().rsplit(' ', 1)[0]]
+    six.push_usi('4c5c')
+    trace.append(six.sfen().rsplit(' ', 1)[0])
+    if {cshogi.move_to_usi(move) for move in six.legal_moves} != {'3a2a', '3a2b', '3a4a', 'P*4b'}:
+        raise RuntimeError('unexpected eight-ply baseline defenses')
+    for defense in ('3a2a', '3a2b', '3a4a'):
+        branch = cshogi.Board(six.sfen())
+        branch.push_usi(defense)
+        verifier = HistoryVerifier(branch.sfen(), [], 1000000, prune_longer_attacks=True)
+        result = verifier.search(7)
+        if not isinstance(result, int) or result > 7:
+            raise RuntimeError('eight-ply ordinary upper bound not confirmed')
+    six_nodes = 0
+    six_root_defense = '3a2a'
+    if not six_lower(6, root=True) or six_nodes < 2:
+        raise RuntimeError('eight-ply lower bound not independently confirmed')
+    print(f'source eight-ply upper and lower bounds independently verified ({six_nodes} lower nodes)', flush=True)
     # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
     actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
     returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')
