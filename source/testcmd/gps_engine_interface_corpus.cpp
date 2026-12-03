@@ -759,12 +759,38 @@ int main(int argc, char* argv[]) {
                         // この比較窓口では検証ノードは探索上限とは別に計上する。
                         HistoryMateCertificateVerifier mateVerifier;
                         HistoryRefutationCertificateVerifier refutationVerifier;
-                        const auto mateStatus = mateVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
-                            23, mateCertificate.nodes.size(), fullHistoryLimit);
-                        const auto refStatus = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
-                            21, refutation.nodes.size(), fullHistoryLimit);
+                        auto monitored = [](auto& verifier, std::uint64_t limit, auto&& run) {
+                            std::atomic<bool> done{false};
+                            std::atomic<bool> ready{false};
+                            bool valid = true;
+                            std::thread reader([&] {
+                                std::uint64_t previous = 0;
+                                ready.store(true, std::memory_order_release);
+                                while (!done.load(std::memory_order_acquire)) {
+                                    const auto current = verifier.nodes_searched();
+                                    if (current < previous || current > limit) valid = false;
+                                    previous = current;
+                                }
+                            });
+                            while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
+                            const auto status = run();
+                            done.store(true, std::memory_order_release);
+                            reader.join();
+                            return std::make_pair(status, valid);
+                        };
+                        const auto mate = monitored(mateVerifier, mateCertificate.nodes.size(), [&] {
+                            return mateVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
+                                23, mateCertificate.nodes.size(), fullHistoryLimit);
+                        });
+                        const auto ref = monitored(refutationVerifier, refutation.nodes.size(), [&] {
+                            return refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                                21, refutation.nodes.size(), fullHistoryLimit);
+                        });
+                        const auto mateStatus = mate.first;
+                        const auto refStatus = ref.first;
                         if (mateStatus != HistoryMateCertificateStatus::Verified || mateVerifier.mate_bound() > 23
                             || refStatus != HistoryMateCertificateStatus::Verified
+                            || !mate.second || !ref.second || mateVerifier.nodes_searched() != mateCertificate.nodes.size()
                             || refutationVerifier.nodes_searched() != refutation.nodes.size()
                             || refutation.nodes[0].children.empty()) return 1;
                         const auto removed = refutation.nodes[0].children.back();
@@ -780,6 +806,9 @@ int main(int argc, char* argv[]) {
                         if (damaged != HistoryMateCertificateStatus::Invalid
                             || limited != HistoryMateCertificateStatus::NodeLimit
                             || interrupted != HistoryMateCertificateStatus::Stopped) return 1;
+                        mateVerifier.reset_progress();
+                        refutationVerifier.reset_progress();
+                        if (mateVerifier.nodes_searched() || refutationVerifier.nodes_searched()) return 1;
                         std::cerr << "mate-validation=verified refutation-validation=verified ";
                     }
                     // 木の独立検証は呼び出し側で行う。ここでは最善性を主張しない。

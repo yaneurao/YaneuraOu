@@ -22,6 +22,7 @@ class HistoryRefutationCertificateVerifier {
                                      int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                      const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
+        reset_progress();
         limit_ = node_limit;
         stop_ = stop;
         attacker_ = root.side_to_move();
@@ -39,7 +40,9 @@ class HistoryRefutationCertificateVerifier {
             return HistoryMateCertificateStatus::Invalid;
         return result;
     }
-    std::uint64_t nodes_searched() const { return nodes_; }
+    // 探索中にも参照できる。リセットは検証していないときだけ行う。
+    std::uint64_t nodes_searched() const { return progress_.load(std::memory_order_relaxed); }
+    void reset_progress() { progress_.store(0, std::memory_order_relaxed); }
 
    private:
     HistoryMateCertificateStatus claim(std::size_t index, std::vector<std::uint8_t>& visited) {
@@ -48,6 +51,7 @@ class HistoryRefutationCertificateVerifier {
         if (index >= visited.size() || visited[index]) return HistoryMateCertificateStatus::Invalid;
         visited[index] = 1;
         ++nodes_;
+        progress_.store(nodes_, std::memory_order_relaxed);
         return HistoryMateCertificateStatus::Verified;
     }
     HistoryMateCertificateStatus verify(Position& pos, HistorySearchContext& context,
@@ -103,6 +107,7 @@ class HistoryRefutationCertificateVerifier {
     const std::atomic<bool>* stop_ = nullptr;
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, limit_ = 0;
+    std::atomic<std::uint64_t> progress_{0};
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

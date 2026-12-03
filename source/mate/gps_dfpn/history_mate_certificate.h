@@ -56,6 +56,7 @@ class HistoryMateCertificateVerifier {
                                           const View& certificate, int max_plies, std::uint64_t node_limit,
                                           std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
+        reset_progress();
         bound_ = -1;
         deepest_mate_ = 0;
         limit_ = node_limit;
@@ -79,6 +80,7 @@ class HistoryMateCertificateVerifier {
                                                      const View& certificate, int max_plies,
                                                      std::uint64_t node_limit, const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
+        reset_progress();
         bound_ = -1;
         deepest_mate_ = 0;
         limit_ = node_limit;
@@ -97,7 +99,9 @@ class HistoryMateCertificateVerifier {
         if (result == HistoryMateCertificateStatus::Verified) bound_ = deepest_mate_;
         return result;
     }
-    std::uint64_t nodes_searched() const { return nodes_; }
+    // 探索中にも参照できる。リセットは検証していないときだけ行う。
+    std::uint64_t nodes_searched() const { return progress_.load(std::memory_order_relaxed); }
+    void reset_progress() { progress_.store(0, std::memory_order_relaxed); }
     // 未検証の場合は-1。最短手数でなく、証明した詰み手数の上限。
     int mate_bound() const { return bound_; }
 
@@ -108,6 +112,7 @@ class HistoryMateCertificateVerifier {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryMateCertificateStatus::Stopped;
         if (nodes_ >= limit_) return HistoryMateCertificateStatus::NodeLimit;
         ++nodes_;
+        progress_.store(nodes_, std::memory_order_relaxed);
         if (index >= certificate.size()) return HistoryMateCertificateStatus::Invalid;
         const auto child_count = certificate.child_count(index);
         const bool attacking = pos.side_to_move() == attacker_;
@@ -156,6 +161,7 @@ class HistoryMateCertificateVerifier {
     const std::atomic<bool>* stop_ = nullptr;
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, limit_ = 0;
+    std::atomic<std::uint64_t> progress_{0};
     int bound_ = -1, deepest_mate_ = 0;
 };
 
