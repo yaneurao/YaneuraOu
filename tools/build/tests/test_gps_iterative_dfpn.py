@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import re
 import subprocess
 import unittest
 
@@ -44,6 +45,15 @@ class IterativeDfpnTest(unittest.TestCase):
         fields, log = self.run_search(NO_CHECK, 10000)
         self.assertIn('status=refuted-within-depth', log)
         self.assertEqual(fields[3:], ['none', 'none'])
+
+    def test_live_progress_never_decreases_or_exceeds_limit(self):
+        sfen = 'ln1S2k1l/3g2s2/pBppp3n/1L3R3/5N2p/1P3SP1P/P2PPP3/2SK2G2/1N1G4L b G6Prb 83'
+        for _ in range(5):
+            fields, log = self.run_search(sfen, 100000, 'historydfpn21iterativeprogress')
+            match = re.search(r'progress-observations=(\d+)', log)
+            self.assertIsNotNone(match, log)
+            self.assertGreater(int(match.group(1)), 0)
+            self.assertGreater(int(fields[1]), 1)
 
 
 if __name__ == '__main__':

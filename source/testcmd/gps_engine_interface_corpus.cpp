@@ -33,6 +33,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 
 using namespace YaneuraOu;
 using namespace YaneuraOu::Mate::GpsDfpn;
@@ -206,7 +207,9 @@ int main(int argc, char* argv[]) {
     const bool certificateHistoryDfpn = requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn17certificate"
                                      || requestedMode == "historydfpn19certificate";
     const bool iterativeStopHistoryDfpn = requestedMode == "historydfpn21iterativestop";
-    const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || requestedMode == "historydfpn21iterative";
+    const bool iterativeProgressHistoryDfpn = requestedMode == "historydfpn21iterativeprogress";
+    const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn
+                                   || requestedMode == "historydfpn21iterative";
     const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
@@ -705,9 +708,38 @@ int main(int argc, char* argv[]) {
                     auto stop_after_witness = [](void* context) {
                         static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
                     };
-                    const auto result = run_history_dfpn_iterative(prototype, *proofPos, replayedHistory,
+                    HistoryDfpnIterative iterative;
+                    std::atomic<bool> done{false};
+                    bool validProgress = true;
+                    std::uint64_t observations = 0;
+                    std::thread monitor;
+                    if (iterativeProgressHistoryDfpn)
+                        monitor = std::thread([&] {
+                            std::uint64_t previous = 0;
+                            while (!done.load(std::memory_order_acquire)) {
+                                const auto current = iterative.nodes_searched();
+                                if (current < previous || current > nodeLimit) validProgress = false;
+                                previous = current;
+                                ++observations;
+                            }
+                        });
+                    const auto result = iterative.run(*proofPos, replayedHistory,
                         boundedPlies, nodeLimit, historyTreeNodes, fullHistoryLimit, &stop, historyTreeBytes,
                         50000, iterativeStopHistoryDfpn ? +stop_after_witness : nullptr, &stop);
+                    done.store(true, std::memory_order_release);
+                    if (monitor.joinable()) monitor.join();
+                    if (iterativeProgressHistoryDfpn) {
+                        if (!validProgress || iterative.nodes_searched() != result.nodes) return 1;
+                        iterative.reset_progress();
+                        if (iterative.nodes_searched() != 0) return 1;
+                        const auto repeated = iterative.run(*proofPos, replayedHistory, boundedPlies, nodeLimit,
+                            historyTreeNodes, fullHistoryLimit, &stop, historyTreeBytes);
+                        if (iterative.nodes_searched() != repeated.nodes || repeated.nodes != result.nodes
+                            || repeated.status != result.status || repeated.witness != result.witness
+                            || repeated.optimal != result.optimal || repeated.optimal_line != result.optimal_line)
+                            return 1;
+                        std::cerr << "progress-observations=" << observations << ' ';
+                    }
                     std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                               << " optimal=" << result.optimal << '\n';
                     std::cout << index++ << '\t' << result.nodes << '\t'

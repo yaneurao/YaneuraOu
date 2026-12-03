@@ -14,12 +14,15 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 比較用。各回の木は共有せず、全探索でノード上限と停止フラグを共有する。
 // 返す詰み手順は途中停止後も保持するが、最善性は別途確認したときだけ返す。
-inline HistoryDfpnResult run_history_dfpn_iterative(
-    HistoryDfpnPrototype& prototype, Position& root, const std::vector<ExactHistoryPosition>& trace,
+class HistoryDfpnIterative {
+   public:
+    HistoryDfpnResult run(
+    Position& root, const std::vector<ExactHistoryPosition>& trace,
     int max_plies, std::uint64_t node_limit, std::size_t tree_limit, std::size_t history_limit,
     const std::atomic<bool>* stop, std::size_t tree_bytes, std::uint64_t retry_limit = 50000,
     void (*after_witness)(void*) = nullptr, void* observer_context = nullptr) {
-    auto result = prototype.run(root, trace, max_plies, node_limit, tree_limit, history_limit, stop,
+    begin_stage(0);
+    auto result = prototype_.run(root, trace, max_plies, node_limit, tree_limit, history_limit, stop,
                                 false, true, tree_bytes, after_witness, observer_context);
     std::uint64_t used = result.nodes;
     // 初回はAnyMate相当とし、木だけから得た最善判定は比較条件に含めない。
@@ -28,7 +31,8 @@ inline HistoryDfpnResult run_history_dfpn_iterative(
     if (result.status != HistoryDfpnStatus::Mate || result.witness.empty()) return result;
     auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     auto search = [&](int depth, std::uint64_t budget, bool refine) {
-        auto child = prototype.run(root, trace, depth, budget, tree_limit, history_limit, stop,
+        begin_stage(used);
+        auto child = prototype_.run(root, trace, depth, budget, tree_limit, history_limit, stop,
                                    refine, true, tree_bytes);
         used += child.nodes;  // budget <= node_limit - used
         return child;
@@ -61,6 +65,30 @@ inline HistoryDfpnResult run_history_dfpn_iterative(
     result.nodes = used;
     return result;
 }
+
+    // 同時に複数回runせず、前回の探索が完了した後にリセットする。
+    std::uint64_t nodes_searched() const {
+        for (;;) {
+            const auto before = sequence_.load(std::memory_order_acquire);
+            if (before & 1) continue;
+            const auto base = completed_.load(std::memory_order_relaxed);
+            const auto current = prototype_.nodes_searched();
+            if (before == sequence_.load(std::memory_order_acquire)) return base + current;
+        }
+    }
+    void reset_progress() { begin_stage(0); }
+
+   private:
+    // 段階切替時のリセットを観測中のスレッドに一体として見せる。
+    void begin_stage(std::uint64_t base) {
+        sequence_.fetch_add(1, std::memory_order_acq_rel);
+        prototype_.reset_progress();
+        completed_.store(base, std::memory_order_relaxed);
+        sequence_.fetch_add(1, std::memory_order_release);
+    }
+    HistoryDfpnPrototype prototype_;
+    std::atomic<std::uint64_t> completed_{0}, sequence_{0};
+};
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // GPS_DFPN_HISTORY_DFPN_ITERATIVE_H_INCLUDED
