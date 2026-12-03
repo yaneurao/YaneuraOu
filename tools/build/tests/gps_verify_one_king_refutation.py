@@ -107,6 +107,32 @@ def verify_one_king_refutation(position, rows, max_plies, *, progress=False):
     return len(visited), deepest
 
 
+def verify_one_king_mate_line(position, tokens):
+    """Check a complete line; this alone does not establish optimal play."""
+    board = shogi.Board(position)
+    attacker = board.turn
+    if (not tokens or len(tokens) % 2 == 0 or board.king_squares[attacker] is not None
+            or board.king_squares[attacker ^ 1] is None):
+        raise ValueError('invalid one-king mate line')
+    counts = {tuple(board.sfen().split()[:3]): 1}
+    for index, token in enumerate(tokens):
+        try:
+            move = shogi.Move.from_usi(token)
+        except ValueError as exc:
+            raise ValueError(f'invalid move at ply {index + 1}') from exc
+        if move not in board.legal_moves:
+            raise ValueError(f'illegal move at ply {index + 1}')
+        board.push(move)
+        if index % 2 == 0 and not board.is_check():
+            raise ValueError(f'attack is not check at ply {index + 1}')
+        key = tuple(board.sfen().split()[:3])
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] >= 4:
+            raise ValueError('mate line reaches a fourth occurrence')
+    if not board.is_check() or any(board.legal_moves):
+        raise ValueError('line does not end in mate')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('position', type=Path, help='file containing the root SFEN')

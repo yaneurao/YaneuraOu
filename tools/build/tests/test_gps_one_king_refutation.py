@@ -5,7 +5,7 @@ import unittest
 
 if importlib.util.find_spec('shogi'):
     import shogi
-    from tools.build.tests.gps_verify_one_king_refutation import verify_one_king_refutation
+    from tools.build.tests.gps_verify_one_king_refutation import verify_one_king_mate_line, verify_one_king_refutation
 
 
 NO_CHECK = '4k4/9/9/9/9/9/9/9/9 b - 1'
@@ -31,6 +31,12 @@ class OneKingRefutationTest(unittest.TestCase):
     def test_position_with_attacking_king_is_rejected(self):
         with self.assertRaises(ValueError):
             verify_one_king_refutation('4k4/9/9/9/9/9/9/9/4K4 b - 1', [('root', [])], 0)
+
+    def test_one_king_mate_line_validation(self):
+        verify_one_king_mate_line(ONE_MATE, ['4c4b+'])
+        for line in ([], ['4c4a+'], ['4c4b+', '5a4a']):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                verify_one_king_mate_line(ONE_MATE, line)
 
 
 if __name__ == '__main__':
