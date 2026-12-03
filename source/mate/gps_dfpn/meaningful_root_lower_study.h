@@ -5,11 +5,17 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "meaningful_lower_bound_study.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+struct MeaningfulRootResponse {
+    Move attack;
+    Move defense;
+};
 
 // Sufficient lower bound only. For every legal checking first move, prove
 // survival using king moves or captures of the sole checking piece. Failure to
@@ -18,8 +24,10 @@ class MeaningfulRootLowerStudy {
    public:
     MeaningfulLowerStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                               int excluded_plies, std::uint64_t node_limit, std::size_t history_limit,
-                              const std::atomic<bool>* stop = nullptr) {
+                              const std::atomic<bool>* stop = nullptr,
+                              std::vector<MeaningfulRootResponse>* responses = nullptr) {
         nodes_ = checks_ = 0;
+        if (responses) responses->clear();
         if (stop && stop->load(std::memory_order_relaxed)) return MeaningfulLowerStatus::Stopped;
         if (excluded_plies <= 0 || !(excluded_plies & 1) || excluded_plies == std::numeric_limits<int>::max()
             || root.square<KING>(~root.side_to_move()) == SQ_NB) return MeaningfulLowerStatus::Invalid;
@@ -35,6 +43,7 @@ class MeaningfulRootLowerStudy {
         ++nodes_;
         const MoveList<LEGAL_ALL> moves(root);
         auto childHistory = history;
+        std::vector<MeaningfulRootResponse> candidate;
         for (const Move move : moves) {
             if (!root.gives_check(move)) continue;
             if (stop && stop->load(std::memory_order_relaxed)) return MeaningfulLowerStatus::Stopped;
@@ -42,17 +51,24 @@ class MeaningfulRootLowerStudy {
             root.do_move(move);
             const auto entered = path.enter(root);
             auto result = MeaningfulLowerStatus::Unknown;
+            Move defense = Move::none();
             if (entered == HistoryStatus::Ready) {
                 childHistory.emplace_back(root);
                 MeaningfulLowerBoundStudy lower;
                 result = lower.run(root, childHistory, excluded_plies - 1, node_limit - nodes_, history_limit, stop);
+                if (result == MeaningfulLowerStatus::Proven) defense = lower.witness();
                 nodes_ += lower.nodes_searched();
                 childHistory.pop_back();
                 if (!path.leave(root)) result = MeaningfulLowerStatus::Invalid;
             }
             root.undo_move(move);
             if (result != MeaningfulLowerStatus::Proven) return result;
+            if (responses) {
+                if (!defense.is_ok()) return MeaningfulLowerStatus::Invalid;
+                candidate.push_back({move, defense});
+            }
         }
+        if (responses) *responses = std::move(candidate);
         return MeaningfulLowerStatus::Proven;
     }
     std::uint64_t nodes_searched() const { return nodes_; }

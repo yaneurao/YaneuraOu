@@ -166,12 +166,14 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    if (argc == 4 && std::string(argv[1]) == "--gps-root-meaningful-lower") {
+    if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-root-meaningful-lower") {
         int depth = 0;
         std::uint64_t limit = 0;
         std::istringstream d(argv[2]), n(argv[3]);
         if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 1 || depth > 17
             || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        const bool wantResponses = argc == 5 && std::string(argv[4]) == "responses";
+        if (argc == 5 && !wantResponses) return 2;
         std::string sfen;
         while (std::getline(std::cin, sfen)) {
             auto root = std::make_unique<Position>();
@@ -179,11 +181,19 @@ int main(int argc, char** argv) {
             const auto before = root->sfen();
             const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
             Mate::GpsDfpn::MeaningfulRootLowerStudy lower;
-            const auto status = lower.run(*root, history, depth, limit, 1024);
+            std::vector<Mate::GpsDfpn::MeaningfulRootResponse> responses;
+            const auto status = lower.run(*root, history, depth, limit, 1024, nullptr,
+                                          wantResponses ? &responses : nullptr);
             const char* text = root->sfen() != before || status == Mate::GpsDfpn::MeaningfulLowerStatus::Invalid ? "invalid"
                 : status == Mate::GpsDfpn::MeaningfulLowerStatus::Proven ? "proven"
                 : status == Mate::GpsDfpn::MeaningfulLowerStatus::Limit ? "limit" : "unknown";
-            std::cout << text << '\t' << lower.nodes_searched() << '\t' << lower.checks_examined() << '\n';
+            std::cout << text << '\t' << lower.nodes_searched() << '\t' << lower.checks_examined();
+            if (wantResponses && status == Mate::GpsDfpn::MeaningfulLowerStatus::Proven) {
+                std::cout << '\t';
+                for (const auto& response : responses)
+                    std::cout << ' ' << USIEngine::move(response.attack) << ':' << USIEngine::move(response.defense);
+            }
+            std::cout << '\n';
         }
         return 0;
     }
@@ -1878,6 +1888,23 @@ int main(int argc, char** argv) {
         if (lower.run(*root, history, 3, 100000, 16) != MeaningfulLowerStatus::Proven
             || lower.checks_examined() != 21 || root->sfen() != sfen) return 1;
         const auto needed = lower.nodes_searched();
+        std::vector<MeaningfulRootResponse> responses;
+        if (lower.run(*root, history, 3, needed, 16, nullptr, &responses) != MeaningfulLowerStatus::Proven
+            || lower.nodes_searched() != needed || responses.size() != 21 || root->sfen() != sfen) return 1;
+        for (const auto& response : responses) {
+            const MoveList<LEGAL_ALL> attacks(*root);
+            if (std::find(attacks.begin(), attacks.end(), response.attack) == attacks.end()
+                || !root->gives_check(response.attack)) return 1;
+            root->do_move(response.attack);
+            auto childHistory = history;
+            childHistory.emplace_back(*root);
+            MeaningfulLowerBoundStudy child;
+            const auto status = child.run(*root, childHistory, 2, 100000, 16, nullptr, response.defense);
+            root->undo_move(response.attack);
+            if (status != MeaningfulLowerStatus::Proven || child.witness() != response.defense) return 1;
+        }
+        if (lower.run(*root, history, 3, needed - 1, 16, nullptr, &responses) != MeaningfulLowerStatus::Limit
+            || !responses.empty()) return 1;
         if (needed < 2 || lower.run(*root, history, 3, needed - 1, 16) != MeaningfulLowerStatus::Limit
             || lower.run(*root, history, 3, needed, 16) != MeaningfulLowerStatus::Proven
             || lower.run(*root, history, 2, 100000, 16) != MeaningfulLowerStatus::Invalid) return 1;
@@ -1885,6 +1912,9 @@ int main(int argc, char** argv) {
         wrongHistory.back().checked = !wrongHistory.back().checked;
         if (lower.run(*root, wrongHistory, 3, 100000, 16) != MeaningfulLowerStatus::Unknown) return 1;
         std::atomic<bool> stopped{true};
+        responses.push_back({Move::none(), Move::none()});
+        if (lower.run(*root, history, 3, 100000, 16, &stopped, &responses) != MeaningfulLowerStatus::Stopped
+            || !responses.empty()) return 1;
         if (lower.run(*root, history, 3, 100000, 16, &stopped) != MeaningfulLowerStatus::Stopped
             || lower.nodes_searched() || root->sfen() != sfen) return 1;
         RecursiveZeroPrefixStudy upper;
