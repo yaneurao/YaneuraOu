@@ -1,4 +1,4 @@
-"""Check shared search and certificate verification limits on the 23-ply fixture."""
+"""Check shared search and certificate verification limits on mate fixtures."""
 
 import os
 from pathlib import Path
@@ -8,13 +8,18 @@ import sys
 
 
 def main():
-    fixture = 'gps_twenty_three_one_king.sfen' if '--one-king' in sys.argv[2:] else 'gps_twenty_three_added_king.sfen'
+    eleven = '--eleven' in sys.argv[2:]
+    fixture = ('gps_certificate_apply_11.sfen' if eleven else
+               'gps_twenty_three_one_king.sfen' if '--one-king' in sys.argv[2:] else 'gps_twenty_three_added_king.sfen')
     position = (Path(__file__).with_name('data') / fixture).read_text().strip()
     env = dict(os.environ, GPS_CORPUS_HASH_MB='512', GPS_CORPUS_HISTORY_TREE_BYTES='536870912',
                GPS_CORPUS_HISTORY_TREE_NODES='12000000')
+    if eleven:
+        env['GPS_CORPUS_PAIR_DEPTH'] = '11'
 
     def run(limit):
-        result = subprocess.run([sys.argv[1], 'historydfpn23pairedbudget', str(limit)],
+        mode = 'historydfpnpairedbudget' if eleven else 'historydfpn23pairedbudget'
+        result = subprocess.run([sys.argv[1], mode, str(limit)],
                                 input=position + '\t\n', text=True, capture_output=True,
                                 env=env, timeout=120, check=True)
         fields = result.stdout.splitlines()[0].split('\t')

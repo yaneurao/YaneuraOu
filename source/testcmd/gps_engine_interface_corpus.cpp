@@ -215,8 +215,21 @@ int main(int argc, char* argv[]) {
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
-    const bool pairedBudgetHistoryDfpn = requestedMode == "historydfpn23pairedbudget";
+    const bool genericPairBudgetHistoryDfpn = requestedMode == "historydfpnpairedbudget";
+    const bool pairedBudgetHistoryDfpn = genericPairBudgetHistoryDfpn || requestedMode == "historydfpn23pairedbudget";
     const bool pairedHistoryDfpn = pairedBudgetHistoryDfpn || pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
+    int pairedDepth = 23;
+    if (genericPairBudgetHistoryDfpn) {
+        const char* value = std::getenv("GPS_CORPUS_PAIR_DEPTH");
+        if (!value) { std::cerr << "GPS_CORPUS_PAIR_DEPTH is required\n"; return 1; }
+        const std::string input(value);
+        const auto parsed = std::from_chars(input.data(), input.data() + input.size(), pairedDepth);
+        if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
+            || pairedDepth < 3 || !(pairedDepth & 1) || pairedDepth > HistoryDfpnPrototype::FrontierTestMaxPlies) {
+            std::cerr << "GPS_CORPUS_PAIR_DEPTH must be odd and within the supported range\n";
+            return 1;
+        }
+    }
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
     const bool shortRefutationHistoryDfpn = requestedMode == "historydfpn7refutationverify";
@@ -237,7 +250,8 @@ int main(int argc, char* argv[]) {
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
     const int boundedPlies = shortRefutationHistoryDfpn ? 7
-                           : pairedHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
+                           : pairedHistoryDfpn ? pairedDepth
+                           : requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
                            : timedIterativeSolver || iterativeHistoryDfpn || refutationHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
@@ -732,7 +746,7 @@ int main(int argc, char* argv[]) {
                     HistoryMateCertificateExport mateCertificate, refutation;
                     mateCertificate.max_nodes = 100000;
                     refutation.max_nodes = 5000000;
-                    const auto mateResult = prototype.run(*proofPos, replayedHistory, 23, nodeLimit,
+                    const auto mateResult = prototype.run(*proofPos, replayedHistory, pairedDepth, nodeLimit,
                         historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
                         nullptr, nullptr, &mateCertificate
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -745,7 +759,7 @@ int main(int argc, char* argv[]) {
                     auto lineStatus = PairedLineStatus::Invalid;
                     if (mateResult.status == HistoryDfpnStatus::Mate
                         && mateCertificate.status == HistoryMateCertificateExportStatus::Complete && total < nodeLimit) {
-                        refutationResult = prototype.run(*proofPos, replayedHistory, 21, nodeLimit - total,
+                        refutationResult = prototype.run(*proofPos, replayedHistory, pairedDepth - 2, nodeLimit - total,
                             historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
                             nullptr, nullptr, nullptr
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -762,7 +776,7 @@ int main(int argc, char* argv[]) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
                         HistoryPairedCertificateVerifier pairVerifier;
                         auto checked = pairVerifier.run(*proofPos, replayedHistory,
-                            mateCertificate.nodes, refutation.nodes, 21, nodeLimit - total, fullHistoryLimit);
+                            mateCertificate.nodes, refutation.nodes, pairedDepth - 2, nodeLimit - total, fullHistoryLimit);
                         if (pairVerifier.nodes_searched() != checked.mate_nodes + checked.refutation_nodes) return 1;
                         total += checked.mate_nodes + checked.refutation_nodes;
                         lineStatus = checked.line_status;
