@@ -4,11 +4,11 @@ from gps_shortest_five_verify import legal_move
 from gps_verify_history_mate import HistoryVerifier
 
 
-def verify_certificate(position, rows, max_plies):
+def verify_certificate(position, rows, max_plies, *, history=()):
     """Check every defense and one checking attack per node; return (nodes, max depth)."""
     if not rows or rows[0][0] != 'root' or max_plies < 0:
         raise ValueError('invalid certificate root or depth')
-    path = HistoryVerifier(position, [], 1)
+    path = HistoryVerifier(position, history, 1)
     visited = set()
     deepest = 0
 
