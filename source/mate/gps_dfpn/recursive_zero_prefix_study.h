@@ -31,8 +31,11 @@ class RecursiveZeroPrefixStudy {
                          , bool exclude_bounded_interpositions = false,
                          bool recursive_virtual_terminal = false, bool reuse_baselines = true
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                         , std::atomic<std::uint64_t>* progress = nullptr
                          ) {
         nodes_ = 0;
+        progress_ = progress;
+        publish_progress();
         proven_root_move_ = Move::none();
         recursive_terminals_ = 0;
         excluded_interpositions_ = 0;
@@ -99,6 +102,7 @@ class RecursiveZeroPrefixStudy {
                 const auto status = continuation.run(pos, history_, move, promote, 0, limit_ - nodes_,
                                                      history_limit_, stop_, true, true);
                 nodes_ += continuation.nodes_searched();
+                publish_progress();
                 if (status == InterpositionContinuationStatus::RecursiveZeroMate) return InterpositionProbe::Proven;
                 if (status == InterpositionContinuationStatus::Limit) return InterpositionProbe::Limit;
                 if (status == InterpositionContinuationStatus::Stopped) return InterpositionProbe::Stopped;
@@ -117,6 +121,7 @@ class RecursiveZeroPrefixStudy {
                     ++baseline_preparations_;
                     const auto status = study->prepare(pos, history_, bound, limit_ - nodes_, history_limit_, stop_);
                     nodes_ += study->nodes_searched();
+                    publish_progress();
                     if (status == BaselinePreparationStatus::Limit) return InterpositionProbe::Limit;
                     if (status == BaselinePreparationStatus::Stopped) return InterpositionProbe::Stopped;
                     if (status == BaselinePreparationStatus::Ready || status == BaselinePreparationStatus::NotExact) {
@@ -130,6 +135,7 @@ class RecursiveZeroPrefixStudy {
                         const auto status = entry->study->check_prepared(pos, history_, move, promote, limit_ - nodes_,
                                                                         history_limit_, stop_, recursive_virtual_terminal_);
                         nodes_ += entry->study->nodes_searched();
+                        publish_progress();
                         if (status == SimpleFutilityStatus::CertifiedRestricted) return InterpositionProbe::BoundedProven;
                         if (status == SimpleFutilityStatus::CertifiedRecursiveVirtual) return InterpositionProbe::RecursiveVirtualProven;
                         if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
@@ -149,6 +155,7 @@ class RecursiveZeroPrefixStudy {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
         if (nodes_ >= limit_) return ZeroPrefixStatus::Limit;
         ++nodes_;
+        publish_progress();
         const bool attacking = pos.side_to_move() == attacker_;
         if (!attacking && !pos.checkers()) return ZeroPrefixStatus::Invalid;
         if (!remaining) {
@@ -156,6 +163,7 @@ class RecursiveZeroPrefixStudy {
             KakinokiZeroTerminalStudy terminal;
             const auto status = terminal.run(pos, history_, limit_ - nodes_, history_limit_, stop_, true);
             nodes_ += terminal.nodes_searched();
+            publish_progress();
             if (status == ZeroTerminalStatus::RecursiveReturnedPieceMate) ++recursive_terminals_;
             if (status == ZeroTerminalStatus::OrdinaryMate || status == ZeroTerminalStatus::RecursiveReturnedPieceMate)
                 return ZeroPrefixStatus::MateWithinBound;
@@ -231,6 +239,10 @@ class RecursiveZeroPrefixStudy {
     ExactRepetitionHistory path_;
     std::vector<ExactHistoryPosition> history_;
     std::vector<Move> root_excluded_;
+    void publish_progress() const {
+        if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
+    }
+    std::atomic<std::uint64_t>* progress_ = nullptr;
     std::uint64_t nodes_ = 0, limit_ = 0;
     std::size_t history_limit_ = 0;
     Color attacker_ = BLACK;

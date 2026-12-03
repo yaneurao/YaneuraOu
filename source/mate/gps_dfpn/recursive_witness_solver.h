@@ -38,6 +38,7 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         progress_.clear();
         nodes_.store(0, std::memory_order_relaxed);
+        witness_nodes_.store(0, std::memory_order_relaxed);
         out_of_memory_ = false;
         reason_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
@@ -48,8 +49,8 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
             depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
         }
         const auto result = run_recursive_root_with_ordinary_witness(
-            origin_, sfen_, moves_, root, depth, depth, limit, ValidatedHistoryLimit, &stop, assume_sfen_root_);
-        nodes_.store(result.proof.nodes + result.witness.nodes, std::memory_order_relaxed);
+            origin_, sfen_, moves_, root, depth, depth, limit, ValidatedHistoryLimit, &stop, assume_sfen_root_,
+            Move::none(), &nodes_, &witness_nodes_);
         out_of_memory_ = result.proof.history == ReplayHistoryStatus::AllocationFailure
                       || result.witness_history == ReplayHistoryStatus::AllocationFailure;
         if (result.witness.status != OrdinaryWitnessStatus::Complete || result.witness.moves.empty()
@@ -75,7 +76,9 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
     }
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return progress_.snapshot(); }
-    u64 get_nodes_searched() const override { return nodes_.load(std::memory_order_relaxed); }
+    u64 get_nodes_searched() const override {
+        return nodes_.load(std::memory_order_relaxed) + witness_nodes_.load(std::memory_order_relaxed);
+    }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_; }
     const char* incomplete_reason() const override { return reason_; }
@@ -83,7 +86,7 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
 
    private:
     PvProgress progress_;
-    std::atomic<u64> nodes_{0};
+    std::atomic<u64> nodes_{0}, witness_nodes_{0};
     bool origin_ = false, assume_sfen_root_ = false, out_of_memory_ = false;
     int max_game_ply_ = 0;
     std::string sfen_;

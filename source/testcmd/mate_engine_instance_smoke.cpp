@@ -1742,6 +1742,12 @@ int main(int argc, char** argv) {
             || withWitness.witness.status != OrdinaryWitnessStatus::Complete
             || withWitness.witness.moves.empty() || withWitness.witness.moves.front() != proof.first_move
             || actual->sfen() != before) return 1;
+        std::atomic<std::uint64_t> proofProgress{99}, witnessProgress{99};
+        const auto observed = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
+            1, 9, 20000, 16, nullptr, true, Move::none(), &proofProgress, &witnessProgress);
+        if (observed.proof.status != withWitness.proof.status || observed.witness.moves != withWitness.witness.moves
+            || proofProgress.load() != observed.proof.nodes || witnessProgress.load() != observed.witness.nodes)
+            return 1;
         const auto exhausted = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
                                                                         1, 9, proof.nodes, 16, nullptr, true);
         if (exhausted.proof.status != ZeroPrefixStatus::MateWithinBound
@@ -1819,6 +1825,18 @@ int main(int argc, char** argv) {
         config.max_time_ms = 0;
         adapter.set_config(config);
         if (adapter.mate_dfpn(*actual) != found || adapter.get_pv() != pv || adapter.incomplete_reason()) return 1;
+        config.max_depth = 9;
+        config.max_nodes = 0;
+        RecursiveWitnessSolver observer;
+        observer.set_history(false, start, moves, true);
+        observer.set_config(config);
+        std::atomic<bool> searchDone{false};
+        std::thread observerSearch([&] { observer.mate_dfpn(*actual); searchDone.store(true, std::memory_order_release); });
+        while (!observer.get_nodes_searched() && !searchDone.load(std::memory_order_acquire)) std::this_thread::yield();
+        const auto observedNodes = observer.get_nodes_searched();
+        observer.dfpn_stop(true);
+        observerSearch.join();
+        if (!observedNodes || observer.get_nodes_searched() < observedNodes) return 1;
         const auto unlimited = run_recursive_root_study(false, start, moves, *actual, 1, 0, 16, nullptr, true);
         const auto limited = run_recursive_root_study(false, start, moves, *actual, 1, 1, 16, nullptr, true);
         const auto unsupported = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16);

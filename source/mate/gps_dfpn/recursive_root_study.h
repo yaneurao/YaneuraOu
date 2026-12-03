@@ -35,9 +35,10 @@ inline RecursiveRootStudyResult run_recursive_root_study(
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     , bool exclude_bounded_interpositions = false, bool recursive_virtual_terminal = false
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
-    , Move root_attack = Move::none()
+    , Move root_attack = Move::none(), std::atomic<std::uint64_t>* progress = nullptr
     ) {
     RecursiveRootStudyResult result;
+    if (progress) progress->store(0, std::memory_order_relaxed);
     if (max_plies <= 0 || static_cast<std::size_t>(max_plies) >= Position::MAX_HIST) {
         result.status = ZeroPrefixStatus::Invalid;
         return result;
@@ -57,8 +58,9 @@ inline RecursiveRootStudyResult run_recursive_root_study(
                               node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max(),
                               history_limit, stop, root_attack, exclude_zero_interpositions
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
-                              , exclude_bounded_interpositions, recursive_virtual_terminal
+                              , exclude_bounded_interpositions, recursive_virtual_terminal, true
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                              , progress
                               );
     result.nodes = proof.nodes_searched();
     ExactRepetitionHistory restored;
@@ -90,8 +92,11 @@ inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, int witness_plies, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false,
-    Move root_attack = Move::none()) {
+    Move root_attack = Move::none(), std::atomic<std::uint64_t>* proof_progress = nullptr,
+    std::atomic<std::uint64_t>* witness_progress = nullptr) {
     RecursiveRootWitnessResult result;
+    if (proof_progress) proof_progress->store(0, std::memory_order_relaxed);
+    if (witness_progress) witness_progress->store(0, std::memory_order_relaxed);
     if (witness_plies <= 0 || static_cast<std::size_t>(witness_plies) >= Position::MAX_HIST) {
         result.witness.status = OrdinaryWitnessStatus::Invalid;
         return result;
@@ -101,7 +106,7 @@ inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                             , false, false
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
-                                            , root_attack);
+                                            , root_attack, proof_progress);
     if (result.proof.status != ZeroPrefixStatus::MateWithinBound) return result;
     if (stop && stop->load(std::memory_order_relaxed)) {
         result.witness.status = OrdinaryWitnessStatus::Stopped;
@@ -123,7 +128,7 @@ inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
     if (result.witness_history != ReplayHistoryStatus::Complete) return result;
     result.witness = ordinary_first_move_witness(*root, history, result.proof.first_move, witness_plies,
                                                  node_limit ? node_limit - result.proof.nodes : 0,
-                                                 history_limit, stop);
+                                                 history_limit, stop, witness_progress);
     return result;
 }
 

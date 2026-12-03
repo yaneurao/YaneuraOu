@@ -28,8 +28,9 @@ struct OrdinaryWitnessResult {
 inline OrdinaryWitnessResult ordinary_first_move_witness(
     Position& root, const std::vector<ExactHistoryPosition>& history, Move first,
     int max_plies, std::uint64_t node_limit, std::size_t history_limit,
-    const std::atomic<bool>* stop = nullptr) {
+    const std::atomic<bool>* stop = nullptr, std::atomic<std::uint64_t>* progress = nullptr) {
     OrdinaryWitnessResult result;
+    if (progress) progress->store(0, std::memory_order_relaxed);
     if (stop && stop->load(std::memory_order_relaxed)) { result.status = OrdinaryWitnessStatus::Stopped; return result; }
     if (max_plies <= 0 || !first.is_ok()) { result.status = OrdinaryWitnessStatus::Invalid; return result; }
     const MoveList<LEGAL_ALL> legal(root);
@@ -41,7 +42,7 @@ inline OrdinaryWitnessResult ordinary_first_move_witness(
     HistoryBoundedProof proof;
     auto line = proof.run(root, max_plies,
                           node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max(),
-                          history_limit, stop, &history, false, nullptr, first, nullptr, true, nullptr, nullptr
+                          history_limit, stop, &history, false, progress, first, nullptr, true, nullptr, nullptr
 #if defined(GPS_DFPN_RESERVE_STUDY)
                           , NO_PIECE_TYPE
 #endif // defined(GPS_DFPN_RESERVE_STUDY)
