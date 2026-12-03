@@ -17,7 +17,10 @@ struct HistoryPairedSearchResult {
 };
 
 // 木の保存上限と検証用の一時領域は探索木のバイト数とは別。試験用。
-inline HistoryPairedSearchResult search_history_certificate_pair(
+// 同時に複数回runせず、明示リセットは実行していないときに行う。
+class HistoryDfpnPairedSearch {
+   public:
+    HistoryPairedSearchResult run(
     Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
     std::uint64_t node_limit, std::size_t tree_limit, std::size_t history_limit,
     std::size_t tree_bytes, std::size_t mate_certificate_limit, std::size_t refutation_certificate_limit,
@@ -26,11 +29,11 @@ inline HistoryPairedSearchResult search_history_certificate_pair(
     , std::size_t certificate_bytes = std::numeric_limits<std::size_t>::max()
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
     ) {
+    begin_stage(0, false);
     HistoryPairedSearchResult result;
     result.mate_certificate.max_nodes = mate_certificate_limit;
     result.refutation_certificate.max_nodes = refutation_certificate_limit;
-    HistoryDfpnPrototype prototype;
-    result.mate = prototype.run(root, trace, max_plies, node_limit, tree_limit, history_limit, stop,
+    result.mate = prototype_.run(root, trace, max_plies, node_limit, tree_limit, history_limit, stop,
                                 false, true, tree_bytes, after_witness, observer_context, &result.mate_certificate
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                 , certificate_bytes
@@ -45,7 +48,8 @@ inline HistoryPairedSearchResult search_history_certificate_pair(
            && !(stop && stop->load(std::memory_order_relaxed))) {
         HistoryMateCertificateExport shorter;
         shorter.max_nodes = mate_certificate_limit;
-        result.refutation = prototype.run(root, trace, result.target_depth - 2, node_limit - result.nodes,
+        begin_stage(result.nodes, false);
+        result.refutation = prototype_.run(root, trace, result.target_depth - 2, node_limit - result.nodes,
             tree_limit, history_limit, stop, false, true, tree_bytes, nullptr, nullptr, &shorter
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
             , certificate_bytes
@@ -65,15 +69,42 @@ inline HistoryPairedSearchResult search_history_certificate_pair(
     const bool one_ply = result.target_depth == 1;
     if (one_ply || (result.refutation.status == HistoryDfpnStatus::RefutedWithinDepth
                     && result.refutation_certificate.status == HistoryMateCertificateExportStatus::Complete)) {
-        HistoryPairedCertificateVerifier verifier;
+        begin_stage(result.nodes, true);
         result.verification = one_ply
-            ? verifier.run_one_ply(root, trace, result.mate_certificate.nodes, node_limit - result.nodes, history_limit, stop)
-            : verifier.run(root, trace, result.mate_certificate.nodes, result.refutation_certificate.nodes,
+            ? verifier_.run_one_ply(root, trace, result.mate_certificate.nodes, node_limit - result.nodes, history_limit, stop)
+            : verifier_.run(root, trace, result.mate_certificate.nodes, result.refutation_certificate.nodes,
                            result.target_depth - 2, node_limit - result.nodes, history_limit, stop);
         result.nodes += result.verification.mate_nodes + result.verification.refutation_nodes;
     }
     return result;
-}
+    }
+
+    std::uint64_t nodes_searched() const {
+        for (;;) {
+            const auto before = sequence_.load(std::memory_order_acquire);
+            if (before & 1) continue;
+            const auto base = completed_.load(std::memory_order_relaxed);
+            const bool verifying = verification_stage_.load(std::memory_order_relaxed);
+            const auto current = verifying ? verifier_.nodes_searched() : prototype_.nodes_searched();
+            if (before == sequence_.load(std::memory_order_acquire)) return base + current;
+        }
+    }
+    void reset_progress() { begin_stage(0, false); }
+
+   private:
+    void begin_stage(std::uint64_t base, bool verifying) {
+        sequence_.fetch_add(1, std::memory_order_acq_rel);
+        if (verifying) verifier_.reset_progress();
+        else prototype_.reset_progress();
+        completed_.store(base, std::memory_order_relaxed);
+        verification_stage_.store(verifying, std::memory_order_relaxed);
+        sequence_.fetch_add(1, std::memory_order_release);
+    }
+    HistoryDfpnPrototype prototype_;
+    HistoryPairedCertificateVerifier verifier_;
+    std::atomic<std::uint64_t> completed_{0}, sequence_{0};
+    std::atomic<bool> verification_stage_{false};
+};
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)

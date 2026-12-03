@@ -217,7 +217,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
     const bool autoPairStopHistoryDfpn = requestedMode == "historydfpnpairedautostop";
-    const bool autoPairHistoryDfpn = autoPairStopHistoryDfpn || requestedMode == "historydfpnpairedauto";
+    const bool autoPairProgressHistoryDfpn = requestedMode == "historydfpnpairedautoprogress";
+    const bool autoPairHistoryDfpn = autoPairProgressHistoryDfpn || autoPairStopHistoryDfpn || requestedMode == "historydfpnpairedauto";
     const bool genericPairBudgetHistoryDfpn = autoPairHistoryDfpn || requestedMode == "historydfpnpairedbudget";
     const bool pairedBudgetHistoryDfpn = genericPairBudgetHistoryDfpn || requestedMode == "historydfpn23pairedbudget";
     const bool pairedHistoryDfpn = pairedBudgetHistoryDfpn || pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
@@ -752,13 +753,49 @@ int main(int argc, char* argv[]) {
                         const auto stopAfterWitness = +[](void* context) {
                             static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
                         };
-                        auto result = search_history_certificate_pair(*proofPos, replayedHistory, pairedDepth,
-                            nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, 100000, 5000000,
-                            &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped
+                        HistoryDfpnPairedSearch pairedSearch;
+                        std::atomic<bool> done{false}, ready{false};
+                        std::size_t observations = 0;
+                        bool progressValid = true;
+                        std::thread reader;
+                        if (autoPairProgressHistoryDfpn) {
+                            reader = std::thread([&] {
+                                std::uint64_t previous = 0;
+                                ready.store(true, std::memory_order_release);
+                                while (!done.load(std::memory_order_acquire)) {
+                                    const auto current = pairedSearch.nodes_searched();
+                                    if (current < previous || current > nodeLimit) progressValid = false;
+                                    previous = current;
+                                    ++observations;
+                                }
+                            });
+                            while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
+                        }
+                        const auto runSearch = [&] {
+                            return pairedSearch.run(*proofPos, replayedHistory, pairedDepth,
+                                nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, 100000, 5000000,
+                                &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
-                            , historyCertificateBytes
+                                , historyCertificateBytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
-                            );
+                                );
+                        };
+                        auto result = runSearch();
+                        if (autoPairProgressHistoryDfpn) {
+                            done.store(true, std::memory_order_release);
+                            reader.join();
+                            if (!progressValid || !observations || pairedSearch.nodes_searched() != result.nodes) return 1;
+                            std::cerr << "progress-observations=" << observations << ' ';
+                            pairedSearch.reset_progress();
+                            if (pairedSearch.nodes_searched()) return 1;
+                            const auto repeated = runSearch();
+                            if (repeated.nodes != result.nodes || pairedSearch.nodes_searched() != repeated.nodes
+                                || repeated.mate.status != result.mate.status || repeated.mate.witness != result.mate.witness
+                                || repeated.verification.line_status != result.verification.line_status
+                                || repeated.verification.line != result.verification.line) return 1;
+                            pairedSearch.reset_progress();
+                            if (pairedSearch.nodes_searched()) return 1;
+                        }
                         const auto& checked = result.verification;
                         std::cerr << "candidate-depth=" << result.initial_depth
                                   << " final-candidate-depth=" << result.target_depth

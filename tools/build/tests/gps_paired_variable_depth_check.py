@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -69,6 +70,16 @@ def main():
     if (len(fields) != 5 or fields[2] != '1' or fields[3] == 'none' or fields[4] != 'none'
             or not legal_line(position, fields[3].split()) or 'paired=unresolved' not in stopped.stderr):
         raise AssertionError(stopped.stderr)
+    for limit in (70000, 10000000):
+        def with_mode(mode):
+            return subprocess.run([sys.argv[1], mode, str(limit)], input=position + '\t\n',
+                                  text=True, capture_output=True, env=dict(env, GPS_CORPUS_PAIR_DEPTH='13'),
+                                  timeout=120, check=True)
+        expected = with_mode('historydfpnpairedauto')
+        monitored = with_mode('historydfpnpairedautoprogress')
+        match = re.search(r'progress-observations=(\d+)', monitored.stderr)
+        if expected.stdout != monitored.stdout or not match or int(match.group(1)) == 0:
+            raise AssertionError(monitored.stderr)
     print('shorter/longer bounds and invalid depths passed')
 
 
