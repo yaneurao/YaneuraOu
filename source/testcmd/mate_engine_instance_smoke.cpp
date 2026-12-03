@@ -2534,7 +2534,7 @@ int main(int argc, char** argv) {
             std::atomic<std::size_t> usage{0};
             BoundedArena arena(bytes, &usage);
             {
-                BoundedHistoryCertificateTable bounded(arena);
+                BoundedHistoryCertificateTable bounded(arena, 256);
                 auto invalidCertificate = cert;
                 invalidCertificate[1].children.pop_back();
                 const auto limitedStatus = arena.capacity() ? HistoryCertificateTableStatus::NodeLimit : HistoryCertificateTableStatus::Capacity;
@@ -2547,7 +2547,7 @@ int main(int argc, char** argv) {
                     minimumBytes = bytes;
                     std::vector<HistoryMateCertificateNode> copy;
                     const auto hit = bounded.probe(root, trace, 3, 6, 16, nullptr, &copy);
-                    if (bounded.size() != 1 || !bounded.contains_key(static_cast<u64>(root.key()))
+                    if (bounded.indexed() || bounded.size() != 1 || !bounded.contains_key(static_cast<u64>(root.key()))
                         || hit.status != HistoryCertificateTableStatus::Hit
                         || hit.proven_move != cert[1].move || hit.mate_bound != 3 || copy.size() != cert.size()
                         || verifier.run(root, trace, copy, 3, 6, 16) != HistoryMateCertificateStatus::Verified
@@ -2874,6 +2874,23 @@ int main(int argc, char** argv) {
         const auto alternateHit = alternatives.probe(*historical, trace, 17, 10000, 32);
         if (alternateHit.status != HistoryCertificateTableStatus::Hit || !alternateHit.proven_move.is_ok()
             || alternateHit.proven_move == expected || alternateHit.verification_nodes <= 1) return 1;
+        // 1バケットに両候補を保存し、履歴で先の証明が拒否されても次を調べる。
+        std::atomic<std::size_t> indexUsage{0};
+        BoundedArena indexArena(1024 * 1024, &indexUsage);
+        {
+            BoundedHistoryCertificateTable indexed(indexArena, 1);
+            if (indexed.store(*fresh, freshTrace, cert, 7, 10000, 32).status != HistoryCertificateTableStatus::Stored
+                || !indexed.indexed() || !indexed.contains_key(static_cast<u64>(fresh->key()))
+                || indexed.store(*historical, trace, alternative.nodes, 17, 10000, 32).status != HistoryCertificateTableStatus::Stored)
+                return 1;
+            const auto boundedHit = indexed.probe(*historical, trace, 17, 10000, 32);
+            if (boundedHit.status != HistoryCertificateTableStatus::Hit || boundedHit.proven_move != alternateHit.proven_move
+                || boundedHit.verification_nodes != alternateHit.verification_nodes
+                || indexed.contains_key(static_cast<u64>(fresh->key()) ^ 1)) return 1;
+            indexed.clear();
+            if (indexUsage.load() || indexed.indexed() || indexed.size()) return 1;
+        }
+        if (indexUsage.load()) return 1;
         HistoryCertificateTable nodeLimited(1, 89, 89), edgeLimited(1, 90, 88), rejected(1, 90, 89);
         if (nodeLimited.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity
             || edgeLimited.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Capacity

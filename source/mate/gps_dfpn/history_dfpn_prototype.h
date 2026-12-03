@@ -24,6 +24,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY) && !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+#error GPS_DFPN_CERTIFICATE_INDEX_STUDY requires GPS_DFPN_CERTIFICATE_BOUNDED_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY) && !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) && !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
 #error GPS_DFPN_CERTIFICATE_BOUNDED_STUDY requires GPS_DFPN_CERTIFICATE_COMPACT_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) && !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
@@ -150,7 +153,11 @@ class HistoryDfpnPrototype {
         // 保存済み証明の領域と探索木の領域を同じ上限から配分する。
         const auto certificateBytes = arenaBytes / 8 >= BoundedArena::minimum_capacity() ? arenaBytes / 8 : 0;
         BoundedArena certificateArena(certificateBytes);
+#if defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY)
+        BoundedHistoryCertificateTable boundedCertificateTable(certificateArena, 256);
+#else
         BoundedHistoryCertificateTable boundedCertificateTable(certificateArena);
+#endif // defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY)
         const auto treeBytes = arenaBytes - certificateBytes;
 #else
         const auto treeBytes = arenaBytes;

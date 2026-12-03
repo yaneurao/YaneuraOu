@@ -23,16 +23,21 @@ class BoundedHistoryCertificateTable {
     struct Entry {
         ExactHistoryPosition position;
         Entry* next;
+        Entry* bucket_next;
         PackedNode* nodes;
         std::size_t* edges;
         std::size_t node_count, edge_count;
     };
+    struct Bucket { Entry* head; Entry* tail; };
+    static_assert(alignof(Bucket) <= BoundedArena::allocation_alignment());
     static_assert(alignof(Entry) <= BoundedArena::allocation_alignment());
     static_assert(alignof(PackedNode) <= BoundedArena::allocation_alignment());
     static_assert(std::is_trivially_destructible_v<PackedNode>);
 
    public:
-    explicit BoundedHistoryCertificateTable(BoundedArena& arena) : arena_(arena) {}
+    // index_slots=0は線形走査。索引は保存領域の残りに収まる場合だけ作る。
+    explicit BoundedHistoryCertificateTable(BoundedArena& arena, std::size_t index_slots = 0)
+        : arena_(arena), index_slots_(index_slots) {}
     ~BoundedHistoryCertificateTable() { clear(); }
     BoundedHistoryCertificateTable(const BoundedHistoryCertificateTable&) = delete;
     BoundedHistoryCertificateTable& operator=(const BoundedHistoryCertificateTable&) = delete;
@@ -74,11 +79,13 @@ class BoundedHistoryCertificateTable {
             ::new (&nodes[i]) PackedNode{certificate[i].move, offset, certificate[i].children.size()};
             for (auto child : certificate[i].children) ::new (&children[offset++]) std::size_t(child);
         }
-        auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nodes, children, certificate.size(), edges};
+        auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nullptr, nodes, children, certificate.size(), edges};
         if (tail_) tail_->next = entry;
         else head_ = entry;
         tail_ = entry;
         ++size_;
+        if (buckets_) index_entry(entry);
+        else if (!index_attempted_) initialize_index();
         const auto& child = certificate[certificate[0].children[0]];
         return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), child.move,
                 child.children.empty(), verifier.mate_bound()};
@@ -93,7 +100,8 @@ class BoundedHistoryCertificateTable {
         const ExactHistoryPosition position(root);
         bool rejected = false;
         std::uint64_t used = 0;
-        for (const Entry* entry = head_; entry; entry = entry->next) {
+        const auto key = static_cast<u64>(position.key);
+        for (const Entry* entry = first(key); entry; entry = next(entry)) {
             if (!(entry->position == position) || entry->position.checked != position.checked) continue;
             // 再検証器の一時vectorはarena外。通常探索への接続前に上限を別途整理する。
             std::vector<HistoryMateCertificateNode> unpacked(entry->node_count);
@@ -129,16 +137,37 @@ class BoundedHistoryCertificateTable {
         }
         tail_ = nullptr;
         size_ = 0;
+        arena_.release(buckets_);
+        buckets_ = nullptr;
+        index_attempted_ = false;
     }
     std::size_t size() const { return size_; }
     // キーの一致は重複保存の抑止だけに使う。証明の取得は盤面と履歴を再検証する。
     bool contains_key(u64 key) const {
-        for (const Entry* entry = head_; entry; entry = entry->next)
+        for (const Entry* entry = first(key); entry; entry = next(entry))
             if (static_cast<u64>(entry->position.key) == key) return true;
         return false;
     }
 
+    bool indexed() const { return buckets_ != nullptr; }
+
    private:
+    const Entry* first(u64 key) const { return buckets_ ? buckets_[key % index_slots_].head : head_; }
+    const Entry* next(const Entry* entry) const { return buckets_ ? entry->bucket_next : entry->next; }
+    void index_entry(Entry* entry) {
+        auto& bucket = buckets_[static_cast<u64>(entry->position.key) % index_slots_];
+        if (bucket.tail) bucket.tail->bucket_next = entry;
+        else bucket.head = entry;
+        bucket.tail = entry;
+    }
+    void initialize_index() {
+        index_attempted_ = true;
+        if (!index_slots_ || index_slots_ > std::numeric_limits<std::size_t>::max() / sizeof(Bucket)) return;
+        buckets_ = static_cast<Bucket*>(arena_.allocate(index_slots_ * sizeof(Bucket)));
+        if (!buckets_) return;
+        for (std::size_t i = 0; i < index_slots_; ++i) ::new (&buckets_[i]) Bucket{nullptr, nullptr};
+        for (Entry* entry = head_; entry; entry = entry->next) index_entry(entry);
+    }
     static HistoryCertificateTableStatus convert(HistoryMateCertificateStatus status) {
         if (status == HistoryMateCertificateStatus::Verified) return HistoryCertificateTableStatus::Hit;
         if (status == HistoryMateCertificateStatus::Stopped) return HistoryCertificateTableStatus::Stopped;
@@ -149,6 +178,9 @@ class BoundedHistoryCertificateTable {
     Entry* head_ = nullptr;
     Entry* tail_ = nullptr;
     std::size_t size_ = 0;
+    std::size_t index_slots_;
+    Bucket* buckets_ = nullptr;
+    bool index_attempted_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
