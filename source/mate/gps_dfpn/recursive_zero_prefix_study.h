@@ -28,7 +28,7 @@ class RecursiveZeroPrefixStudy {
                          Move root_attack = Move::none(), bool exclude_zero_interpositions = false
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                          , bool exclude_bounded_interpositions = false,
-                         bool recursive_virtual_terminal = false
+                         bool recursive_virtual_terminal = false, bool reuse_baselines = true
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                          ) {
         nodes_ = 0;
@@ -39,6 +39,7 @@ class RecursiveZeroPrefixStudy {
         excluded_bounded_interpositions_ = 0;
         exclude_bounded_interpositions_ = exclude_bounded_interpositions;
         recursive_virtual_terminal_ = recursive_virtual_terminal;
+        reuse_baselines_ = reuse_baselines;
         excluded_recursive_virtual_ = 0;
         baseline_preparations_ = 0;
         baseline_reuses_ = 0;
@@ -100,6 +101,7 @@ class RecursiveZeroPrefixStudy {
                 if (status == InterpositionContinuationStatus::Stopped) return InterpositionProbe::Stopped;
             }
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        if (!reuse_baselines_) cache.clear();
         if (exclude_bounded_interpositions_)
             for (int bound = 2; bound <= remaining;) {
                 auto entry = std::find_if(cache.begin(), cache.end(), [bound](const BaselineEntry& item) {
@@ -234,6 +236,7 @@ class RecursiveZeroPrefixStudy {
     std::uint64_t excluded_recursive_virtual_ = 0;
     bool exclude_bounded_interpositions_ = false;
     bool recursive_virtual_terminal_ = false;
+    bool reuse_baselines_ = true;
     std::uint64_t baseline_preparations_ = 0, baseline_reuses_ = 0;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     const std::atomic<bool>* stop_ = nullptr;
