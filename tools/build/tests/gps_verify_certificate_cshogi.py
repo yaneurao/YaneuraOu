@@ -1,7 +1,13 @@
 """Independently check a mate proof tree using cshogi's legal move generator."""
 
-from gps_shortest_five_verify import legal_move
-from gps_verify_history_mate import HistoryVerifier
+import cshogi
+
+try:
+    from .gps_shortest_five_verify import legal_move
+    from .gps_verify_history_mate import HistoryVerifier
+except ImportError:
+    from gps_shortest_five_verify import legal_move
+    from gps_verify_history_mate import HistoryVerifier
 
 
 def verify_certificate(position, rows, max_plies, *, history=()):
@@ -52,3 +58,53 @@ def verify_certificate(position, rows, max_plies, *, history=()):
     if len(visited) != len(rows):
         raise ValueError('unreachable certificate nodes')
     return len(visited), deepest
+
+
+def verify_one_king_certificate_with_added_king(position, augmented, rows, max_plies, king_square):
+    """Check a black-attacker one-king proof against an inert, added black king.
+
+    cshogi does not treat the original as a valid position, so black moves are
+    checked on the augmented board. Both boards are replayed, their other
+    pieces and hands compared, and every white defense set checked on both.
+    """
+    count, deepest = verify_certificate(augmented, rows, max_plies)
+    original = cshogi.Board(position)
+    added = cshogi.Board(augmented)
+    if (original.turn != cshogi.BLACK or added.turn != cshogi.BLACK
+            or sum(original.piece(sq) == cshogi.BKING for sq in range(81)) != 0
+            or added.piece(king_square) != cshogi.BKING or original.piece(king_square) != cshogi.NONE):
+        raise ValueError('unexpected attacking king configuration')
+    visited = 0
+
+    def visit(index):
+        nonlocal visited
+        visited += 1
+        if original.piece(king_square) != cshogi.NONE or added.piece(king_square) != cshogi.BKING:
+            raise ValueError('added king moved or its square was used')
+        if original.sfen().split()[1:3] != added.sfen().split()[1:3]:
+            raise ValueError('turn or hands differ')
+        if any(original.piece(sq) != added.piece(sq) for sq in range(81) if sq != king_square):
+            raise ValueError('positions differ beyond added king')
+        if original.turn == cshogi.WHITE:
+            if original.is_check() != added.is_check():
+                raise ValueError('defender check differs')
+            one = {cshogi.move_to_usi(move) for move in original.legal_moves}
+            two = {cshogi.move_to_usi(move) for move in added.legal_moves}
+            if one != two:
+                raise ValueError('defender move sets differ')
+        for child in rows[index][1]:
+            token = rows[child][0]
+            added_move = legal_move(added, token)
+            original_move = added_move if original.turn == cshogi.BLACK else legal_move(original, token)
+            if added_move is None or original_move is None:
+                raise ValueError('proof move cannot be replayed on both boards')
+            original.push(original_move)
+            added.push(added_move)
+            visit(child)
+            original.pop()
+            added.pop()
+
+    visit(0)
+    if visited != count:
+        raise ValueError('proof traversal differs')
+    return count, deepest
