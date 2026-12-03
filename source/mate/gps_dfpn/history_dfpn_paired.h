@@ -4,6 +4,7 @@
 
 #include "history_dfpn_prototype.h"
 #include "history_paired_certificate_verifier.h"
+#include "bounded_certificate_candidate.h"
 
 #if defined(GPS_DFPN_REFUTATION_STUDY)
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -14,6 +15,7 @@ struct HistoryPairedSearchResult {
     HistoryPairedVerificationResult verification;
     std::uint64_t nodes = 0, shorter_nodes = 0;
     int initial_depth = -1, target_depth = -1;
+    CertificateCandidateStatus candidate_status = CertificateCandidateStatus::Invalid;
 };
 
 // 木の保存上限と検証用の一時領域は探索木のバイト数とは別。試験用。
@@ -24,7 +26,8 @@ class HistoryDfpnPairedSearch {
     Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
     std::uint64_t node_limit, std::size_t tree_limit, std::size_t history_limit,
     std::size_t tree_bytes, std::size_t mate_certificate_limit, std::size_t refutation_certificate_limit,
-    const std::atomic<bool>* stop = nullptr, void (*after_witness)(void*) = nullptr, void* observer_context = nullptr
+    const std::atomic<bool>* stop = nullptr, void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
+    std::size_t candidate_bytes = std::numeric_limits<std::size_t>::max()
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
     , std::size_t certificate_bytes = std::numeric_limits<std::size_t>::max()
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -42,7 +45,9 @@ class HistoryDfpnPairedSearch {
     result.nodes = result.mate.nodes;
     if (result.mate.status != HistoryDfpnStatus::Mate
         || result.mate_certificate.status != HistoryMateCertificateExportStatus::Complete) return result;
-    result.initial_depth = history_certificate_candidate_bound(result.mate_certificate.nodes, max_plies, stop);
+    auto candidate = bounded_certificate_candidate(result.mate_certificate.nodes, max_plies, candidate_bytes, stop);
+    result.candidate_status = candidate.status;
+    result.initial_depth = candidate.depth;
     result.target_depth = result.initial_depth;
     while (result.target_depth >= 3 && (result.target_depth & 1) && result.nodes < node_limit
            && !(stop && stop->load(std::memory_order_relaxed))) {
@@ -60,8 +65,11 @@ class HistoryDfpnPairedSearch {
         result.shorter_nodes += result.refutation.nodes;
         if (!result.refutation.witness.empty() && result.refutation.witness.size() < result.mate.witness.size())
             result.mate.witness = result.refutation.witness;
-        const int depth = shorter.status == HistoryMateCertificateExportStatus::Complete
-            ? history_certificate_candidate_bound(shorter.nodes, result.target_depth - 2, stop) : -1;
+        candidate = shorter.status == HistoryMateCertificateExportStatus::Complete
+            ? bounded_certificate_candidate(shorter.nodes, result.target_depth - 2, candidate_bytes, stop)
+            : CertificateCandidateResult{};
+        result.candidate_status = candidate.status;
+        const int depth = candidate.depth;
         if (depth < 1 || !(depth & 1) || depth >= result.target_depth) break;
         result.target_depth = depth;
         result.mate_certificate = std::move(shorter);

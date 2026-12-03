@@ -425,6 +425,7 @@ int main(int argc, char* argv[]) {
     std::size_t historyTreeBytes = std::numeric_limits<std::size_t>::max();
     std::size_t historyMateCertificateNodes = 100000;
     std::size_t historyRefutationCertificateNodes = 5000000;
+    std::size_t historyCandidateBytes = std::numeric_limits<std::size_t>::max();
     const auto parseHistoryLimit = [](const char* name, std::size_t& result) {
         const char* value = std::getenv(name);
         if (!value) return true;
@@ -435,7 +436,8 @@ int main(int argc, char* argv[]) {
     if (!parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_NODES", historyTreeNodes)
         || !parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_BYTES", historyTreeBytes)
         || !parseHistoryLimit("GPS_CORPUS_MATE_CERTIFICATE_NODES", historyMateCertificateNodes)
-        || !parseHistoryLimit("GPS_CORPUS_REFUTATION_CERTIFICATE_NODES", historyRefutationCertificateNodes)) {
+        || !parseHistoryLimit("GPS_CORPUS_REFUTATION_CERTIFICATE_NODES", historyRefutationCertificateNodes)
+        || !parseHistoryLimit("GPS_CORPUS_CANDIDATE_BYTES", historyCandidateBytes)) {
         std::cerr << "history tree limits must be nonnegative integers\n";
         return 1;
     }
@@ -779,7 +781,7 @@ int main(int argc, char* argv[]) {
                             return pairedSearch.run(*proofPos, replayedHistory, pairedDepth,
                                 nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes,
                                 historyMateCertificateNodes, historyRefutationCertificateNodes,
-                                &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped
+                                &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped, historyCandidateBytes
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                 , historyCertificateBytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -805,6 +807,7 @@ int main(int argc, char* argv[]) {
                         std::cerr << "candidate-depth=" << result.initial_depth
                                   << " final-candidate-depth=" << result.target_depth
                                   << " shorter-search-nodes=" << result.shorter_nodes
+                                  << " candidate-memory-limited=" << (result.candidate_status == CertificateCandidateStatus::MemoryLimit)
                                   << " mate-export=" << certificate_export_name(result.mate_certificate.status)
                                   << " refutation-export=" << certificate_export_name(result.refutation_certificate.status) << ' ';
                         if (result.target_depth == 1
@@ -886,15 +889,24 @@ int main(int argc, char* argv[]) {
                         if (history_certificate_candidate_bound(shape, 2) != 2
                             || history_certificate_candidate_bound(shape, 1) != -1
                             || history_certificate_candidate_bound(shape, 2, &shapeStopped) != -1) return 1;
+                        const auto boundedShape = bounded_certificate_candidate(shape, 2, 4096);
+                        if (boundedShape.status != CertificateCandidateStatus::Complete || boundedShape.depth != 2
+                            || bounded_certificate_candidate(shape, 2, 0).status != CertificateCandidateStatus::MemoryLimit
+                            || bounded_certificate_candidate(shape, 2, 4096, &shapeStopped).status != CertificateCandidateStatus::Stopped)
+                            return 1;
                         shape[2].children = {1};
-                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        if (history_certificate_candidate_bound(shape, 3) != -1
+                            || bounded_certificate_candidate(shape, 3, 4096).status != CertificateCandidateStatus::Invalid) return 1;
                         shape[2].children.clear();
                         shape[0].children.push_back(1);
-                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        if (history_certificate_candidate_bound(shape, 3) != -1
+                            || bounded_certificate_candidate(shape, 3, 4096).status != CertificateCandidateStatus::Invalid) return 1;
                         shape[0].children = {3};
-                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        if (history_certificate_candidate_bound(shape, 3) != -1
+                            || bounded_certificate_candidate(shape, 3, 4096).status != CertificateCandidateStatus::Invalid) return 1;
                         shape[0].children.clear();
-                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        if (history_certificate_candidate_bound(shape, 3) != -1
+                            || bounded_certificate_candidate(shape, 3, 4096).status != CertificateCandidateStatus::Invalid) return 1;
                         HistoryMateCertificateVerifier mateVerifier;
                         HistoryRefutationCertificateVerifier refutationVerifier;
                         auto monitored = [](auto& verifier, std::uint64_t limit, auto&& run) {

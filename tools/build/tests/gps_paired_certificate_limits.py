@@ -15,9 +15,11 @@ def main():
     env = dict(os.environ, GPS_CORPUS_PAIR_DEPTH='11', GPS_CORPUS_HISTORY_TREE_BYTES='134217728',
                GPS_CORPUS_HISTORY_TREE_NODES='3000000')
 
-    def run(mate_limit, ref_limit):
+    def run(mate_limit, ref_limit, candidate_bytes=None):
         options = dict(env, GPS_CORPUS_MATE_CERTIFICATE_NODES=str(mate_limit),
                        GPS_CORPUS_REFUTATION_CERTIFICATE_NODES=str(ref_limit))
+        if candidate_bytes is not None:
+            options['GPS_CORPUS_CANDIDATE_BYTES'] = str(candidate_bytes)
         result = subprocess.run([sys.argv[1], 'historydfpnpairedauto', '10000000'],
                                 input=position + '\t\n', text=True, capture_output=True,
                                 env=options, timeout=120, check=True)
@@ -51,6 +53,27 @@ def main():
     if exact[4] != complete[4] or exact_trees != trees:
         raise AssertionError('exact limits changed the verified result')
     print(f'certificate limits: mate={len(mate)}, refutation={len(ref)}; boundaries passed')
+
+    low, high = 0, 4096
+    while low < high:
+        middle = (low + high) // 2
+        log, fields, partial_trees = run(len(mate), len(ref), middle)
+        if 'candidate-memory-limited=1' in log:
+            if fields[4] != 'none' or any(partial_trees.values()):
+                raise AssertionError(log)
+            low = middle + 1
+        else:
+            if fields[4] != complete[4]:
+                raise AssertionError(log)
+            high = middle
+    log, fields, exact_trees = run(len(mate), len(ref), low)
+    if fields[4] != complete[4] or exact_trees != trees or 'candidate-memory-limited=1' in log:
+        raise AssertionError(log)
+    if low:
+        log, fields, _ = run(len(mate), len(ref), low - 1)
+        if 'candidate-memory-limited=1' not in log or fields[4] != 'none':
+            raise AssertionError(log)
+    print(f'candidate scratch: exact boundary {low} bytes passed')
 
 
 if __name__ == '__main__':
