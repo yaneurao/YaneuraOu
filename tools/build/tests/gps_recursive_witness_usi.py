@@ -79,6 +79,8 @@ def main():
                 raise RuntimeError(f'missing option {name}')
         if not any('RecursiveWitnessGoal' in line and 'OptimalLine' in line for line in options):
             raise RuntimeError('missing recursive witness goal option')
+        if not any('HistoryDfpnGoal' in line and 'default OptimalLine' in line for line in options):
+            raise RuntimeError('missing history dfpn goal option or changed default')
         send('setoption name Threads value 1')
         send('setoption name NumaPolicy value none')
         sfen = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
@@ -158,6 +160,12 @@ def main():
         if stopped[-1] != 'checkmate none':
             verify(sfen, '', stopped, depth=9)
         verify(sfen, '', search(sfen))
+        ready('HistoryDfpnSfenExperimental')
+        for goal in ('AnyMate', 'PreferShort', 'OptimalLine'):
+            send('setoption name HistoryDfpnGoal value ' + goal)
+            if search(sfen, nodes=1)[-1] != 'checkmate none':
+                raise RuntimeError(f'history dfpn {goal} exceeded node limit')
+            verify(sfen, '', search(sfen))
         ready('32bitNodeSolver')
         ready('RecursiveWitnessSfenExperimental')
         verify(sfen, '', search(sfen))
