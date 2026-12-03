@@ -205,7 +205,7 @@ int main(int argc, char* argv[]) {
     const bool timedIterativeSolver = requestedMode == "historydfpn21iterativetime";
     const bool solverHistoryDfpn = timedIterativeSolver || requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
-    const bool certificateHistoryDfpn = requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn17certificate"
+    const bool certificateHistoryDfpn = requestedMode == "historydfpn23certificate" || requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn17certificate"
                                      || requestedMode == "historydfpn19certificate";
     const bool iterativeStopHistoryDfpn = requestedMode == "historydfpn21iterativestop";
     const bool iterativeProgressHistoryDfpn = requestedMode == "historydfpn21iterativeprogress";
@@ -213,7 +213,7 @@ int main(int argc, char* argv[]) {
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
-    const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+    const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
@@ -227,7 +227,8 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = timedIterativeSolver || iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
+    const int boundedPlies = requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
+                           : timedIterativeSolver || iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
                            : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
@@ -875,7 +876,7 @@ int main(int argc, char* argv[]) {
                           << (result.status == HistoryDfpnStatus::Mate ? USIEngine::move(result.witness) : "none") << '\t'
                           << (result.optimal ? USIEngine::move(result.optimal_line) : "none") << '\n';
                 // 試験用: 別実装で全応手を検証するため証明木を出力する。
-                if ((requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn19certificateexport")
+                if ((requestedMode == "historydfpn23certificate" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn19certificateexport")
                     && certificate.status == HistoryMateCertificateExportStatus::Complete)
                     for (std::size_t i = 0; i < certificate.nodes.size(); ++i) {
                         const auto& node = certificate.nodes[i];
