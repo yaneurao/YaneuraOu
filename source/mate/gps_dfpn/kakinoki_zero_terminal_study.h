@@ -11,17 +11,17 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ZeroTerminalStatus { OrdinaryMate, ReturnedPieceMate, NonInterpositionDefense, Unknown, Limit, Stopped, Invalid };
+enum class ZeroTerminalStatus { OrdinaryMate, ReturnedPieceMate, RecursiveReturnedPieceMate, NonInterpositionDefense, Unknown, Limit, Stopped, Invalid };
 
 // A sufficient N=0 case only: every legal defense is an interposition that the
 // checking piece can capture, and returning that piece still gives ordinary mate.
 // Non-interpositions prevent this terminal result; all other cases are unknown.
-// No root solution, recursion, or solver configuration is provided here.
+// Optional recursion remains a restricted study; there is no solver configuration here.
 class KakinokiZeroTerminalStudy {
    public:
     ZeroTerminalStatus run(Position& actual, const std::vector<ExactHistoryPosition>& history,
                            std::uint64_t node_limit, std::size_t history_limit,
-                           const std::atomic<bool>* stop = nullptr) {
+                           const std::atomic<bool>* stop = nullptr, bool recursive = false) {
         nodes_ = 0;
         if (stop && stop->load(std::memory_order_relaxed)) return ZeroTerminalStatus::Stopped;
         if (!node_limit) return ZeroTerminalStatus::Limit;
@@ -46,15 +46,16 @@ class KakinokiZeroTerminalStudy {
             for (const bool promote : {false, true}) {
                 InterpositionContinuation continuation;
                 const auto status = continuation.run(actual, history, defense, promote, 0,
-                                                     node_limit - nodes_, history_limit, stop, true);
+                                                     node_limit - nodes_, history_limit, stop, true, recursive);
                 nodes_ += continuation.nodes_searched();
-                if (status == InterpositionContinuationStatus::VirtualMateWithinBound) { proven = true; break; }
+                if (status == InterpositionContinuationStatus::VirtualMateWithinBound
+                    || status == InterpositionContinuationStatus::RecursiveZeroMate) { proven = true; break; }
                 if (status == InterpositionContinuationStatus::Limit) return ZeroTerminalStatus::Limit;
                 if (status == InterpositionContinuationStatus::Stopped) return ZeroTerminalStatus::Stopped;
             }
             if (!proven) return ZeroTerminalStatus::Unknown;
         }
-        return ZeroTerminalStatus::ReturnedPieceMate;
+        return recursive ? ZeroTerminalStatus::RecursiveReturnedPieceMate : ZeroTerminalStatus::ReturnedPieceMate;
     }
     std::uint64_t nodes_searched() const { return nodes_; }
 

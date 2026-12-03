@@ -94,6 +94,7 @@ def main():
             parts[2] = 'p'
             recursive_zero(cshogi.Board(' '.join(parts)), token[-1])
     recursive_zero(returned, 'h')
+    recursive_zero(position, 'i')
     print('recursive returned-pawn interpositions independently verified', flush=True)
     # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
     three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'

@@ -11,26 +11,29 @@
 
 #include "../../attacks.h"
 #include "paired_virtual_proof.h"
+#include "recursive_zero_study.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class InterpositionContinuationStatus { VirtualMateWithinBound, NoVirtualProofWithinBound, Unknown, Limit, Stopped, Invalid };
+enum class InterpositionContinuationStatus { VirtualMateWithinBound, RecursiveZeroMate, NoVirtualProofWithinBound, Unknown, Limit, Stopped, Invalid };
 
 // The supplied root is the checked defender position with validated actual history.
 // Only a legal interposition captured by the original checker is considered.
 // Bound is the number of plies *after* that capture. This does not establish a
 // baseline or classify the move as futile, and is not connected to a solver.
+// The optional recursive N=0 study has a distinct result from ordinary mate.
 class InterpositionContinuation {
    public:
     InterpositionContinuationStatus run(Position& actual, const std::vector<ExactHistoryPosition>& history,
                                         Move defense, bool promote_capture, int bound,
                                         std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr,
-                                        bool examine_virtual_only_defenses = false) {
+                                        bool examine_virtual_only_defenses = false,
+                                        bool examine_recursive_zero = false) {
         nodes_ = 0;
         detached_branches_ = 0;
         if (stop && stop->load(std::memory_order_relaxed)) return InterpositionContinuationStatus::Stopped;
-        if (bound < 0) return InterpositionContinuationStatus::Invalid;
+        if (bound < 0 || (examine_recursive_zero && bound != 0)) return InterpositionContinuationStatus::Invalid;
         if (!node_limit) return InterpositionContinuationStatus::Limit;
         ++nodes_;
         auto checkers = actual.checkers();
@@ -88,7 +91,19 @@ class InterpositionContinuation {
                         auto hypothetical = std::unique_ptr<Position>(new (std::nothrow) Position());
                         if (!hypothetical || !virtualSfen || hypothetical->set(*virtualSfen))
                             result = InterpositionContinuationStatus::Unknown;
-                        else {
+                        else if (examine_recursive_zero) {
+                            RecursiveZeroStudy proof;
+                            const auto status = proof.run(actual, *hypothetical, extended, ~defender, captured,
+                                                          node_limit - nodes_, history_limit, 64, stop);
+                            nodes_ += proof.nodes_searched();
+                            switch (status) {
+                            case RecursiveZeroStatus::Mate: result = InterpositionContinuationStatus::RecursiveZeroMate; break;
+                            case RecursiveZeroStatus::Limit: result = InterpositionContinuationStatus::Limit; break;
+                            case RecursiveZeroStatus::Stopped: result = InterpositionContinuationStatus::Stopped; break;
+                            case RecursiveZeroStatus::Invalid: result = InterpositionContinuationStatus::Invalid; break;
+                            default: result = InterpositionContinuationStatus::Unknown; break;
+                            }
+                        } else {
                             PairedVirtualProof proof;
                             const auto status = proof.run(actual, *hypothetical, extended, ~defender, captured,
                                                           bound, node_limit - nodes_, history_limit, stop,
