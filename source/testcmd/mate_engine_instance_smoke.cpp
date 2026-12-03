@@ -86,7 +86,14 @@ int main(int argc, char** argv) {
     Position::init();
 
     // 試験用バイナリから問題集の各局面を読み、初手だけを返して独立検証する。
-    if (argc == 2 && std::string(argv[1]) == "--gps-root-corpus") {
+    if ((argc == 2 || argc == 4) && std::string(argv[1]) == "--gps-root-corpus") {
+        int depth = 1;
+        std::uint64_t limit = 20000;
+        if (argc == 4) {
+            std::istringstream depthInput(argv[2]), limitInput(argv[3]);
+            if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 17 || !limit
+                || !(depthInput >> std::ws).eof() || !(limitInput >> std::ws).eof()) return 2;
+        }
         std::string sfen;
         while (std::getline(std::cin, sfen)) {
             auto root = std::make_unique<Position>();
@@ -94,9 +101,9 @@ int main(int argc, char** argv) {
             const auto before = root->sfen();
             const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
             Mate::GpsDfpn::RecursiveZeroPrefixStudy proof;
-            const auto result = proof.run(*root, history, root->side_to_move(), 1, 20000, 16);
+            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 64);
             const Move move = proof.proven_root_move();
-            if (root->sfen() != before
+            if (root->sfen() != before || result == Mate::GpsDfpn::ZeroPrefixStatus::Invalid
                 || (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound
                     && (!move.is_ok() || !root->legal(move) || !root->gives_check(move)))
                 || (result != Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound && move.is_ok()))

@@ -17,11 +17,15 @@ def main():
     parser.add_argument('--count', type=int, default=400)
     parser.add_argument('--node-limit', type=int, default=200000)
     parser.add_argument('--remaining-plies', type=int, default=8)
+    parser.add_argument('--study-depth', type=int, default=1)
+    parser.add_argument('--study-nodes', type=int, default=20000)
     args = parser.parse_args()
-    if args.count <= 0 or args.node_limit <= 0 or args.remaining_plies < 0:
-        parser.error('count and node limit must be positive; remaining plies must be nonnegative')
+    if (args.count <= 0 or args.node_limit <= 0 or args.remaining_plies < 0
+            or not 1 <= args.study_depth <= 17 or args.study_nodes <= 0):
+        parser.error('invalid count, node limit or study depth')
     positions = args.positions.read_text(encoding='utf-8').splitlines()[:args.count]
-    result = subprocess.run([args.engine, '--gps-root-corpus'], input='\n'.join(positions) + '\n',
+    result = subprocess.run([args.engine, '--gps-root-corpus', str(args.study_depth), str(args.study_nodes)],
+                            input='\n'.join(positions) + '\n',
                             text=True, capture_output=True, check=True, timeout=120)
     lines = result.stdout.splitlines()
     if len(lines) != len(positions):
