@@ -191,6 +191,8 @@ class BoundedHistoryCertificateTable {
         index_attempted_ = false;
     }
     std::size_t size() const { return size_; }
+    // 一時証明も同じ上限に含めるため、表の存在中だけ使用できる。
+    BoundedArena& scratch_arena() { return arena_; }
     // キーの一致は重複保存の抑止だけに使う。証明の取得は盤面と履歴を再検証する。
     bool contains_key(u64 key) const {
         for (const Entry* entry = first(key); entry; entry = next(entry))

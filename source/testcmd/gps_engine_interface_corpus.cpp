@@ -396,6 +396,13 @@ int main(int argc, char* argv[]) {
         std::cerr << "history tree limits must be nonnegative integers\n";
         return 1;
     }
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+    std::size_t historyCertificateBytes = std::numeric_limits<std::size_t>::max();
+    if (!parseHistoryLimit("GPS_CORPUS_HISTORY_CERTIFICATE_BYTES", historyCertificateBytes)) {
+        std::cerr << "history certificate limit must be a nonnegative integer\n";
+        return 1;
+    }
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
     Bitboards::init();
     Attacks::init();
     Position::init();
@@ -684,7 +691,11 @@ int main(int argc, char* argv[]) {
                                                   frontierHistoryDfpn ? historyTreeNodes : 100000,
                                                   fullHistoryLimit, nullptr, refineHistoryDfpn, frontierHistoryDfpn,
                                                   historyTreeBytes, nullptr, nullptr,
-                                                  certificateHistoryDfpn ? &certificate : nullptr);
+                                                  certificateHistoryDfpn ? &certificate : nullptr
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                                                  , historyCertificateBytes
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                                                  );
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                           << " tree=" << result.tree_nodes << " optimal=" << result.optimal
                           << " proven-defenses=" << result.proven_defenses_skipped
@@ -764,6 +775,9 @@ int main(int argc, char* argv[]) {
                 std::cerr << " cert-borrowed-probes=" << certStudy.borrowed_probes;
 #if defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY)
                 std::cerr << " cert-borrowed-stores=" << certStudy.borrowed_stores;
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                std::cerr << " cert-scratch-capacity=" << certStudy.scratch_capacity;
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)

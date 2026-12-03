@@ -33,6 +33,7 @@
 #include "../mate/gps_dfpn/history_mate_certificate.h"
 #include "../mate/gps_dfpn/history_certificate_table.h"
 #include "../mate/gps_dfpn/bounded_history_certificate_table.h"
+#include "../mate/gps_dfpn/bounded_certificate_scratch.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -2716,6 +2717,40 @@ int main(int argc, char** argv) {
                 || !sharedContext.can_verify_certificate(root, 3) || root.sfen() != original) return 1;
         }
         if (flatUsage.load()) return 1;
+        // 一時証明を同じarena内で構築し、破棄後も保存済み証明が使える。
+        std::atomic<std::size_t> scratchUsage{0};
+        BoundedArena scratchArena(1024 * 1024, &scratchUsage);
+        {
+            BoundedHistoryCertificateTable scratchTable(scratchArena, 16);
+            {
+                BoundedCertificateScratch scratch(scratchTable.scratch_arena(), cert.size(), cert.size() - 1);
+                if (!scratch.available() || scratch.complete()) return 1;
+                for (std::size_t i = 0; i < cert.size(); ++i) {
+                    std::size_t index = 99;
+                    if (!scratch.append(cert[i].move, cert[i].children.size(), index) || index != i) return 1;
+                }
+                const auto temporaryUsage = scratchUsage.load();
+                if (scratch.complete() || scratch.set_child(cert.size(), 0, 0)
+                    || scratchTable.store_view(root, sharedContext.study_history(), scratch, 3, 6, 16, nullptr, &sharedContext).status
+                        != HistoryCertificateTableStatus::Rejected || scratchTable.size() || scratchUsage.load() != temporaryUsage)
+                    return 1;
+                for (std::size_t i = 0; i < cert.size(); ++i)
+                    for (std::size_t j = 0; j < cert[i].children.size(); ++j)
+                        if (!scratch.set_child(i, j, cert[i].children[j])) return 1;
+                if (!scratch.complete() || scratch.set_child(0, 0, 1)
+                    || scratchTable.store_view(root, sharedContext.study_history(), scratch, 3, 6, 16, nullptr, &sharedContext).status
+                        != HistoryCertificateTableStatus::Stored) return 1;
+            }
+            if (scratchTable.probe(root, trace, 3, 6, 16).status != HistoryCertificateTableStatus::Hit) return 1;
+        }
+        if (scratchUsage.load()) return 1;
+        // 辺の確保に失敗しても先に取った領域を返す。
+        std::atomic<std::size_t> tinyUsage{0};
+        BoundedArena tinyArena(BoundedArena::minimum_capacity(), &tinyUsage);
+        {
+            BoundedCertificateScratch tiny(tinyArena, 1, 1);
+            if (tiny.available() || tinyUsage.load()) return 1;
+        }
         const auto treeLimited = materializer.test_three_materialization(cert, cert[1].move, 5, 1024 * 1024);
         const auto memoryLimited = materializer.test_three_materialization(cert, cert[1].move, 6, 0);
         std::atomic<bool> stoppedMaterialization{true};

@@ -20,11 +20,17 @@
 #include "history_certificate_table.h"
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #include "bounded_history_certificate_table.h"
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+#include "bounded_certificate_scratch.h"
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY) || !defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY))
+#error GPS_DFPN_CERTIFICATE_SCRATCH_STUDY requires borrowed stores and five-ply certificate studies
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY) || !defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY))
 #if defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
 #error GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY requires GPS_DFPN_CERTIFICATE_CONTEXT_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
@@ -91,7 +97,7 @@ class HistoryDfpnPrototype {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
         std::size_t stored_history_positions = 0, certificates_copied = 0, borrowed_probes = 0, borrowed_stores = 0;
-        std::size_t certificate_arena_bytes = 0, tree_arena_bytes = 0;
+        std::size_t certificate_arena_bytes = 0, tree_arena_bytes = 0, scratch_capacity = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
         std::size_t three_tree_limit = 0, three_arena_limit = 0;
@@ -118,7 +124,11 @@ class HistoryDfpnPrototype {
                           bool refine_optimal = false, bool frontier_test = false,
                           std::size_t tree_bytes = std::numeric_limits<std::size_t>::max(),
                           void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
-                          HistoryMateCertificateExport* certificate = nullptr) {
+                          HistoryMateCertificateExport* certificate = nullptr
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                          , std::size_t certificate_bytes_limit = std::numeric_limits<std::size_t>::max()
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                          ) {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         certificate_table_.clear();
@@ -161,7 +171,12 @@ class HistoryDfpnPrototype {
         const auto arenaBytes = std::min(tree_bytes, autoBytes);
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         // 保存済み証明の領域と探索木の領域を同じ上限から配分する。
-        const auto certificateBytes = arenaBytes / 8 >= BoundedArena::minimum_capacity() ? arenaBytes / 8 : 0;
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+        const auto certificateCandidateBytes = std::min(arenaBytes / 8, certificate_bytes_limit);
+#else
+        const auto certificateCandidateBytes = arenaBytes / 8;
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+        const auto certificateBytes = certificateCandidateBytes >= BoundedArena::minimum_capacity() ? certificateCandidateBytes : 0;
         BoundedArena certificateArena(certificateBytes);
 #if defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY)
         BoundedHistoryCertificateTable boundedCertificateTable(certificateArena, 256);
@@ -380,6 +395,54 @@ class HistoryDfpnPrototype {
 #else
         if (history.empty() || certificate_stored_histories_.count(key)) return;
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+        // まず証明木の大きさと最大手数を調べ、一時領域も証明表のarenaから取る。
+        std::size_t count = 0;
+        const auto count_nodes = [&](auto&& self, const Node& current, bool attacking, int plies) -> bool {
+            if ((stop_ && stop_->load(std::memory_order_relaxed)) || !current.initialized
+                || current.value.outcome != HistoryProofOutcome::Mate || count >= 4096) return false;
+            ++count;
+            if (!current.child_count) return !attacking;
+            if (!plies) return false;
+            bool found = false;
+            for (std::size_t i = 0; i < current.child_count; ++i) {
+                const auto& child = current.children[i];
+                if (child.value.outcome != HistoryProofOutcome::Mate) {
+                    if (!attacking) return false;
+                    continue;
+                }
+                if (!self(self, child, !attacking, plies - 1)) return false;
+                found = true;
+                if (attacking) break;
+            }
+            return found;
+        };
+        if (!count_nodes(count_nodes, node, true, 5) || count < 2) return;
+        BoundedCertificateScratch output(bounded_certificate_table_->scratch_arena(), count, count - 1);
+        if (!output.available()) { ++certificate_study_.scratch_capacity; return; }
+        const auto fill = [&](auto&& self, const Node& current, bool attacking, bool root, std::size_t& index) -> bool {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
+            std::size_t selected = 0;
+            for (std::size_t i = 0; i < current.child_count; ++i)
+                if (current.children[i].value.outcome == HistoryProofOutcome::Mate) {
+                    ++selected;
+                    if (attacking) break;
+                }
+            if (!output.append(root ? Move::none() : current.move, selected, index)) return false;
+            std::size_t ordinal = 0;
+            for (std::size_t i = 0; i < current.child_count; ++i) {
+                const auto& child = current.children[i];
+                if (child.value.outcome != HistoryProofOutcome::Mate) continue;
+                std::size_t child_index = 0;
+                if (!self(self, child, !attacking, false, child_index)
+                    || !output.set_child(index, ordinal++, child_index)) return false;
+                if (attacking) break;
+            }
+            return ordinal == selected;
+        };
+        std::size_t root_index = 0;
+        if (!fill(fill, node, true, true, root_index) || root_index || !output.complete()) return;
+#else
         HistoryMateCertificateExport output;
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         // 証明木を取り出し、全応手の経路が5手以内のものだけを候補にする。
@@ -443,12 +506,17 @@ class HistoryDfpnPrototype {
         // 根ノードのmoveは元の親からの指し手。証明書の根は指し手を持たない。
         output.nodes[0].move = Move::none();
 #endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
         auto budget = std::uint64_t(4096);
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+        const auto result = bounded_certificate_table_->store_view(pos, history, output, remaining, budget, history.size() - 1, stop_
+#else
         const auto result = bounded_certificate_table_->store(pos, history, output.nodes, remaining, budget, history.size() - 1, stop_
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY)
                                                               , &context
 #endif // defined(GPS_DFPN_CERTIFICATE_STORE_CONTEXT_STUDY)
