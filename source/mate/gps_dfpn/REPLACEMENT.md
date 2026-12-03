@@ -102,7 +102,9 @@ Linux AVX2、`USI_Hash=8` MiB、`Threads=1`、詰将棋エンジン用13局面�
 
 `test_gps_iterative_depth_study.py` はUSIスタブを使い、初回未確定時に再探索しないこと、最善性確認が未完了でも詰む手を保持すること、複数探索で総ノード上限を守ることを確認する。これは比較プログラムの制御に対する試験であり、実際の証明の正しさを検証するものではない。
 
-段階的な探索を試験用 `HistoryDfpnIterative` としてC++にも追加した。探索段階は同じ停止フラグと総ノード上限を使い、詰み証明後に停止した場合も証明済みの手順を保持する。比較用バイナリの `historydfpn21iterative` で、上記の7・9・11手の各50局面、ランダム対局由来100局面、21手の1局面は、PythonからUSIを繰り返す試験と手順・ノード数が一致した。探索中の合計ノード数は別スレッドから参照でき、段階切替の進捗リセットを一体として扱う。`test_gps_iterative_dfpn.py` は1手詰めの最善性、1ノード上限、詰み証明直後の停止、深さ内で詰まない局面、別スレッドから見た進捗の単調性・上限・再探索を確認する。進捗対応の前後で11手50局面の手順とノード数も一致した。これはまだ直接呼び出す試験クラスであり、ソルバーへの接続と `MateConfig` の時間制限との結合は未実装。
+段階的な探索を試験用 `HistoryDfpnIterative` としてC++にも追加した。探索段階は同じ停止フラグと総ノード上限を使い、詰み証明後に停止した場合も証明済みの手順を保持する。比較用バイナリの `historydfpn21iterative` で、上記の7・9・11手の各50局面、ランダム対局由来100局面、21手の1局面は、PythonからUSIを繰り返す試験と手順・ノード数が一致した。探索中の合計ノード数は別スレッドから参照でき、段階切替の進捗リセットを一体として扱う。`test_gps_iterative_dfpn.py` は1手詰めの最善性、1ノード上限、詰み証明直後の停止、深さ内で詰まない局面、別スレッドから見た進捗の単調性・上限・再探索を確認する。進捗対応の前後で11手50局面の手順とノード数も一致した。
+
+試験用USI設定 `HistoryDfpnIterativeExperimental` と `HistoryDfpnIterativeSfenExperimental` からも利用できる。SFEN設定はSFEN以前の履歴がないと仮定する。`HistoryDfpnGoal` が `AnyMate` のときは段階的な再探索を行わず、`PreferShort` と `OptimalLine` のときに行う。`MateConfig` のノード・深さ・時間制限と停止フラグは全段階で共有する。制限時、`PreferShort` は証明済みの詰む手があれば返し、`OptimalLine` は最善性を確認できなければ未確定とする。11手50局面では `OptimalLine` のUSI応答・合計ノード数が直接呼び出しと一致し、`AnyMate` も初回探索と一致した。`test_gps_iterative_dfpn_usi.py` は各要求、ノード上限、時間制限、停止、solver切替後の再探索を確認する。既定のsolverは変更しておらず、既存エンジンの置き換えには未完成。
 
 USI結果と診断の収集には `tools/build/tests/gps_collect_mate_lines.py`、3種類の結果と証明木の検証には `tools/build/tests/gps_replacement_history_compare.py` を使う。後者はcshogiと試験用の証明木出力バイナリを必要とする。これは小標本での課題把握であり、既存エンジンの置き換えには、探索条件の整合、より広い局面での検証、最善手順の確定率の改善が必要である。
 

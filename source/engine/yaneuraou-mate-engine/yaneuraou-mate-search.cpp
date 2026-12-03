@@ -34,7 +34,8 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
                                     "HistoryGuidedExperimental", "HistoryGuidedSfenExperimental",
                                     "HistoryDfpnExperimental", "HistoryDfpnSfenExperimental",
                                     "HistoryDfpnFrontierExperimental", "HistoryDfpnFrontierSfenExperimental",
-                                    "RecursiveWitnessExperimental", "RecursiveWitnessSfenExperimental"};
+                                    "RecursiveWitnessExperimental", "RecursiveWitnessSfenExperimental",
+                                    "HistoryDfpnIterativeExperimental", "HistoryDfpnIterativeSfenExperimental"};
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
 }
 
@@ -319,15 +320,18 @@ class YaneuraOuMateEngine: public Engine {
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
         assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
-                      || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20];
+                      || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20]
+                      || solver_type == solver_list[22];
         const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
-        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18];
+        const bool useIterative = solver_type == solver_list[21] || solver_type == solver_list[22];
+        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18] || useIterative;
         useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16] || useFrontier;
         useRecursiveWitness = solver_type == solver_list[19] || solver_type == solver_list[20];
         useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided
                         || useHistoryDfpn || useRecursiveWitness;
         historySolver.set_guided(useGuided);
         historyDfpnSolver.set_frontier_test(useFrontier);
+        historyDfpnSolver.set_iterative_test(useIterative);
         useGpsSolver = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
