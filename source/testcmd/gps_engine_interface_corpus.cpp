@@ -7,6 +7,7 @@
 #include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
+#include "../mate/gps_dfpn/history_dfpn_paired.h"
 #include "../mate/gps_dfpn/history_paired_certificate_line.h"
 #include "../mate/gps_dfpn/history_paired_certificate_verifier.h"
 #include "../mate/gps_dfpn/history_refutation_certificate.h"
@@ -215,7 +216,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
-    const bool autoPairHistoryDfpn = requestedMode == "historydfpnpairedauto";
+    const bool autoPairStopHistoryDfpn = requestedMode == "historydfpnpairedautostop";
+    const bool autoPairHistoryDfpn = autoPairStopHistoryDfpn || requestedMode == "historydfpnpairedauto";
     const bool genericPairBudgetHistoryDfpn = autoPairHistoryDfpn || requestedMode == "historydfpnpairedbudget";
     const bool pairedBudgetHistoryDfpn = genericPairBudgetHistoryDfpn || requestedMode == "historydfpn23pairedbudget";
     const bool pairedHistoryDfpn = pairedBudgetHistoryDfpn || pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
@@ -745,10 +747,53 @@ int main(int argc, char* argv[]) {
                 if (pairedHistoryDfpn)
                 {
 #if defined(GPS_DFPN_REFUTATION_STUDY) && defined(GPS_DFPN_LONG_DEPTH_STUDY)
+                    if (autoPairHistoryDfpn) {
+                        std::atomic<bool> stopped{false};
+                        const auto stopAfterWitness = +[](void* context) {
+                            static_cast<std::atomic<bool>*>(context)->store(true, std::memory_order_relaxed);
+                        };
+                        auto result = search_history_certificate_pair(*proofPos, replayedHistory, pairedDepth,
+                            nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, 100000, 5000000,
+                            &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                            , historyCertificateBytes
+#endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                            );
+                        const auto& checked = result.verification;
+                        std::cerr << "candidate-depth=" << result.initial_depth
+                                  << " final-candidate-depth=" << result.target_depth
+                                  << " shorter-search-nodes=" << result.shorter_nodes << ' ';
+                        if (result.target_depth == 1
+                            || result.refutation.status == HistoryDfpnStatus::RefutedWithinDepth) {
+                            std::cerr << "mate-check-nodes=" << checked.mate_nodes
+                                      << " refutation-check-nodes=" << checked.refutation_nodes << ' ';
+                        }
+                        std::cerr << "line=" << index + 1 << " paired="
+                                  << (checked.line_status == PairedLineStatus::Complete ? "candidate" : "unresolved")
+                                  << " mate-nodes=" << result.mate.nodes << " refutation-nodes="
+                                  << (result.refutation.status == HistoryDfpnStatus::Mate ? 0 : result.refutation.nodes) << '\n';
+                        std::cout << index++ << '\t' << result.nodes << '\t'
+                                  << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
+                                      && proofPos->sfen() == before) << '\t'
+                                  << (result.mate.status == HistoryDfpnStatus::Mate ? USIEngine::move(result.mate.witness) : "none") << '\t'
+                                  << (checked.line_status == PairedLineStatus::Complete ? USIEngine::move(checked.line) : "none") << '\n';
+                        if (checked.line_status == PairedLineStatus::Complete) {
+                            const auto dump = [](const char* label, const auto& nodes) {
+                                for (std::size_t i = 0; i < nodes.size(); ++i) {
+                                    std::cout << label << '\t' << i << '\t' << (i ? USIEngine::move(nodes[i].move) : "root");
+                                    for (const auto child : nodes[i].children) std::cout << '\t' << child;
+                                    std::cout << '\n';
+                                }
+                            };
+                            dump("paired-mate", result.mate_certificate.nodes);
+                            dump("paired-refutation", result.refutation_certificate.nodes);
+                        }
+                        continue;
+                    }
                     HistoryMateCertificateExport mateCertificate, refutation;
                     mateCertificate.max_nodes = 100000;
                     refutation.max_nodes = 5000000;
-                    auto mateResult = prototype.run(*proofPos, replayedHistory, pairedDepth, nodeLimit,
+                    const auto mateResult = prototype.run(*proofPos, replayedHistory, pairedDepth, nodeLimit,
                         historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
                         nullptr, nullptr, &mateCertificate
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -759,55 +804,28 @@ int main(int argc, char* argv[]) {
                     HistoryDfpnResult refutationResult;
                     std::vector<Move> line;
                     auto lineStatus = PairedLineStatus::Invalid;
-                    int targetDepth = autoPairHistoryDfpn
-                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete
-                        ? history_certificate_candidate_bound(mateCertificate.nodes, pairedDepth) : pairedDepth;
-                    if (autoPairHistoryDfpn) std::cerr << "candidate-depth=" << targetDepth << ' ';
-                    std::uint64_t shorterSearchNodes = 0;
-                    while (mateResult.status == HistoryDfpnStatus::Mate
+                    const int targetDepth = pairedDepth;
+                    if (mateResult.status == HistoryDfpnStatus::Mate
                         && mateCertificate.status == HistoryMateCertificateExportStatus::Complete
                         && targetDepth >= 3 && (targetDepth & 1) && total < nodeLimit) {
-                        HistoryMateCertificateExport shorterCertificate;
-                        shorterCertificate.max_nodes = mateCertificate.max_nodes;
                         refutationResult = prototype.run(*proofPos, replayedHistory, targetDepth - 2, nodeLimit - total,
                             historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
-                            nullptr, nullptr, autoPairHistoryDfpn ? &shorterCertificate : nullptr
+                            nullptr, nullptr, nullptr
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                             , historyCertificateBytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                             , &refutation);
                         total += refutationResult.nodes;
-                        if (autoPairHistoryDfpn && refutationResult.status == HistoryDfpnStatus::Mate) {
-                            shorterSearchNodes += refutationResult.nodes;
-                            if (!refutationResult.witness.empty()
-                                && refutationResult.witness.size() < mateResult.witness.size())
-                                mateResult.witness = refutationResult.witness;
-                            const int shorterDepth = shorterCertificate.status == HistoryMateCertificateExportStatus::Complete
-                                ? history_certificate_candidate_bound(shorterCertificate.nodes, targetDepth - 2) : -1;
-                            if (shorterDepth < 1 || !(shorterDepth & 1) || shorterDepth >= targetDepth) break;
-                            targetDepth = shorterDepth;
-                            mateCertificate = std::move(shorterCertificate);
-                            continue;
-                        }
                         if (!pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
                             && refutation.status == HistoryMateCertificateExportStatus::Complete)
                             lineStatus = combine_verified_history_certificates(mateCertificate.nodes, refutation.nodes, 21, line);
-                        break;
                     }
-                    if (autoPairHistoryDfpn) std::cerr << "final-candidate-depth=" << targetDepth
-                                                        << " shorter-search-nodes=" << shorterSearchNodes << ' ';
-                    const bool onePly = autoPairHistoryDfpn && targetDepth == 1
-                        && mateResult.status == HistoryDfpnStatus::Mate
-                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete;
-                    if (pairedBudgetHistoryDfpn && (onePly || (refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
-                        && refutation.status == HistoryMateCertificateExportStatus::Complete))) {
+                    if (pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
+                        && refutation.status == HistoryMateCertificateExportStatus::Complete) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
                         HistoryPairedCertificateVerifier pairVerifier;
-                        auto checked = onePly
-                            ? pairVerifier.run_one_ply(*proofPos, replayedHistory,
-                                mateCertificate.nodes, nodeLimit - total, fullHistoryLimit)
-                            : pairVerifier.run(*proofPos, replayedHistory,
-                                mateCertificate.nodes, refutation.nodes, targetDepth - 2, nodeLimit - total, fullHistoryLimit);
+                        auto checked = pairVerifier.run(*proofPos, replayedHistory,
+                            mateCertificate.nodes, refutation.nodes, targetDepth - 2, nodeLimit - total, fullHistoryLimit);
                         if (pairVerifier.nodes_searched() != checked.mate_nodes + checked.refutation_nodes) return 1;
                         total += checked.mate_nodes + checked.refutation_nodes;
                         lineStatus = checked.line_status;
@@ -920,9 +938,7 @@ int main(int argc, char* argv[]) {
                     // 木の独立検証は呼び出し側で行う。ここでは最善性を主張しない。
                     std::cerr << "line=" << index + 1 << " paired="
                               << (lineStatus == PairedLineStatus::Complete ? "candidate" : "unresolved")
-                              << " mate-nodes=" << mateResult.nodes << " refutation-nodes="
-                              << (autoPairHistoryDfpn && refutationResult.status == HistoryDfpnStatus::Mate
-                                  ? 0 : refutationResult.nodes) << '\n';
+                              << " mate-nodes=" << mateResult.nodes << " refutation-nodes=" << refutationResult.nodes << '\n';
                     std::cout << index++ << '\t' << total << '\t'
                               << (pos->key() == key && pos->sfen() == before && proofPos->key() == key
                                   && proofPos->sfen() == before) << '\t'

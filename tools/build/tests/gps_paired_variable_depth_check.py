@@ -62,6 +62,13 @@ def main():
     for depth in (0, 2, 4, 33, 'invalid'):
         if run(position, depth).returncode == 0:
             raise AssertionError(f'invalid depth {depth} was accepted')
+    stopped = subprocess.run([sys.argv[1], 'historydfpnpairedautostop', '10000000'],
+                             input=position + '\t\n', text=True, capture_output=True,
+                             env=dict(env, GPS_CORPUS_PAIR_DEPTH='13'), timeout=120, check=True)
+    fields = stopped.stdout.splitlines()[0].split('\t')
+    if (len(fields) != 5 or fields[2] != '1' or fields[3] == 'none' or fields[4] != 'none'
+            or not legal_line(position, fields[3].split()) or 'paired=unresolved' not in stopped.stderr):
+        raise AssertionError(stopped.stderr)
     print('shorter/longer bounds and invalid depths passed')
 
 
