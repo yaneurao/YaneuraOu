@@ -760,6 +760,9 @@ int main(int argc, char* argv[]) {
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
                 std::cerr << " cert-arena-bytes=" << certStudy.certificate_arena_bytes
                           << " tree-arena-bytes=" << certStudy.tree_arena_bytes;
+#if defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
+                std::cerr << " cert-borrowed-probes=" << certStudy.borrowed_probes;
+#endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';

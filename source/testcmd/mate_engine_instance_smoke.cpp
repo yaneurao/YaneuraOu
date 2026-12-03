@@ -2574,9 +2574,21 @@ int main(int argc, char** argv) {
             || callbackCount
             || oneBounded.probe_verified(root, trace, 1, 2, 16, nullptr, callback).status != HistoryCertificateTableStatus::Hit
             || callbackCount != 1 || !callbackValid) return 1;
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+        // 借用できるのはcontextそのものの履歴だけ。値が同じ別コピーは拒否する。
+        const auto& borrowedTrace = traversed.study_history();
+        if (oneBounded.probe_verified(root, borrowedTrace, 1, 2, 16, nullptr, callback, &traversed).status
+                != HistoryCertificateTableStatus::Hit || callbackCount != 2
+            || oneBounded.probe_verified(root, trace, 1, 2, 16, nullptr, callback, &traversed).status
+                != HistoryCertificateTableStatus::Rejected || callbackCount != 2
+            || oneBounded.probe_verified(root, borrowedTrace, 1, 2, 1, nullptr, callback, &traversed).status
+                != HistoryCertificateTableStatus::Rejected || callbackCount != 2
+            || traversed.path_size() != 3 || !traversed.can_verify_certificate(root, 1)) return 1;
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
         std::atomic<bool> stoppedProbe{true};
+        const int beforeStopped = callbackCount;
         if (oneBounded.probe_verified(root, trace, 1, 2, 16, &stoppedProbe, callback).status
-                != HistoryCertificateTableStatus::Stopped || callbackCount != 1) return 1;
+                != HistoryCertificateTableStatus::Stopped || callbackCount != beforeStopped) return 1;
         if (!traversed.leave(root)) return 1;
         root.undo_move(cert[2].move);
         if (!traversed.leave(root)) return 1;
@@ -2950,6 +2962,12 @@ int main(int argc, char** argv) {
                 || bounded.probe(*fresh, freshTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Hit
                 || bounded.probe(*fresh, freshTrace, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
                 || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) return 1;
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+            if (bounded.probe_verified(*historical, sharedHistory.study_history(), 7, 1000, 32, nullptr,
+                                       callback, &sharedHistory).status != HistoryCertificateTableStatus::Rejected
+                || callbackCount || sharedHistory.path_size() != pathSize
+                || sharedHistory.last_fourfold_check() != beforeFourfold) return 1;
+#endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
         }
         if (boundedUsage.load()) return 1;
         HistoryCertificateTable table(2, 180, 178);

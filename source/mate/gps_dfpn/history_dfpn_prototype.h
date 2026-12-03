@@ -25,6 +25,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+#error GPS_DFPN_CERTIFICATE_CONTEXT_STUDY requires GPS_DFPN_CERTIFICATE_DIRECT_STUDY
+#endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY) && !defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) || !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY))
 #error GPS_DFPN_CERTIFICATE_DIRECT_STUDY requires bounded and three-ply certificate studies
 #endif // defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) || !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY))
@@ -84,7 +87,7 @@ class HistoryDfpnPrototype {
     struct CertificateStudyStats {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
-        std::size_t stored_history_positions = 0, certificates_copied = 0;
+        std::size_t stored_history_positions = 0, certificates_copied = 0, borrowed_probes = 0;
         std::size_t certificate_arena_bytes = 0, tree_arena_bytes = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
@@ -302,7 +305,7 @@ class HistoryDfpnPrototype {
         return found ? Status::Complete : Status::Invalid;
     }
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
-    HistoryCertificateTableResult study_probe_certificate(Position& pos, const HistorySearchContext& context,
+    HistoryCertificateTableResult study_probe_certificate(Position& pos, HistorySearchContext& context,
                                                          int remaining, Node& node,
                                                          std::vector<HistoryMateCertificateNode>* certificate = nullptr
 #if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
@@ -325,7 +328,14 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
                 else if (bound == 5) *direct_installed = materialize_five_ply(node, view, move, *direct_arena);
 #endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
-            });
+            }
+#if defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
+            , &context
+#endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
+            );
+#if defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
+        ++certificate_study_.borrowed_probes;
+#endif // defined(GPS_DFPN_CERTIFICATE_CONTEXT_STUDY)
 #elif defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         const auto result = bounded_certificate_table_->probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate, HistoryCertificateCopyPolicy::NonTrivial);
 #else

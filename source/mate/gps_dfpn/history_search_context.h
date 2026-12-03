@@ -52,6 +52,10 @@ class HistorySearchContext {
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
+    // 借用時は別の履歴vectorを取り違えない。
+    bool owns_history(const std::vector<ExactHistoryPosition>& history) const {
+        return active_ && &history == &path_.positions();
+    }
     // 同一の探索経路を一時的な証明検証に使えるか確認する。
     bool can_verify_certificate(const Position& pos, std::size_t plies) const {
         return current(pos) && pos.side_to_move() == attacker_ && plies <= path_.remaining_path_capacity();

@@ -126,8 +126,12 @@ class BoundedHistoryCertificateTable {
     template<typename OnHit>
     HistoryCertificateTableResult probe_verified(Position& root, const std::vector<ExactHistoryPosition>& trace,
                                                  int max_plies, std::uint64_t node_limit, std::size_t history_limit,
-                                                 const std::atomic<bool>* stop, OnHit&& on_hit) const {
+                                                 const std::atomic<bool>* stop, OnHit&& on_hit,
+                                                 HistorySearchContext* borrowed_context = nullptr) const {
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
+        if (borrowed_context && (!borrowed_context->owns_history(trace) || root.rep_window() < 0
+                                 || static_cast<std::size_t>(root.rep_window()) > history_limit))
+            return {HistoryCertificateTableStatus::Rejected};
         const ExactHistoryPosition position(root);
         bool rejected = false;
         std::uint64_t used = 0;
@@ -137,7 +141,9 @@ class BoundedHistoryCertificateTable {
             // 保存形式のまま再検証する。証明木のコピーは呼出側が要求した成功時だけ。
             const PackedView view{*entry};
             HistoryMateCertificateVerifier verifier;
-            const auto status = convert(verifier.run_view(root, trace, view, max_plies, node_limit - used, history_limit, stop));
+            const auto status = convert(borrowed_context
+                ? verifier.run_view_in_context(root, *borrowed_context, view, max_plies, node_limit - used, stop)
+                : verifier.run_view(root, trace, view, max_plies, node_limit - used, history_limit, stop));
             used += verifier.nodes_searched();
             if (status == HistoryCertificateTableStatus::Hit) {
                 const auto child = view.child(0, 0);
