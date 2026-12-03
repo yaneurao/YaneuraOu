@@ -779,6 +779,10 @@ int main(int argc, char* argv[]) {
                 else
                     std::cerr << " cert-history-tracked=0";
 #endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
+                if (std::getenv("GPS_CORPUS_NODE_BYTES")) std::cerr << " cert-node-bytes=" << certStudy.node_bytes;
+#if defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
+                std::cerr << " cert-node-pending=1";
+#endif // defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
                 std::cerr << " cert-arena-bytes=" << certStudy.certificate_arena_bytes
                           << " tree-arena-bytes=" << certStudy.tree_arena_bytes;
