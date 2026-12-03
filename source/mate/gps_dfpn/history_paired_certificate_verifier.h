@@ -20,6 +20,36 @@ struct HistoryPairedVerificationResult {
 // 同時に複数回 run せず、進捗リセットは実行していないときに行う。
 class HistoryPairedCertificateVerifier {
    public:
+    // 1手詰めは、それより短い攻方の着手がないため反証木を必要としない。
+    HistoryPairedVerificationResult run_one_ply(
+    Position& root, const std::vector<ExactHistoryPosition>& trace,
+    const std::vector<HistoryMateCertificateNode>& mate, std::uint64_t node_limit,
+    std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+        begin_stage(0, false);
+        HistoryPairedVerificationResult result;
+        if (stop && stop->load(std::memory_order_relaxed)) {
+            result.mate_status = HistoryMateCertificateStatus::Stopped;
+            result.line_status = PairedLineStatus::Stopped;
+            return result;
+        }
+        if (!node_limit) return result;
+        result.mate_status = mate_verifier_.run(root, trace, mate, 1, node_limit, history_limit, stop);
+        result.mate_nodes = mate_verifier_.nodes_searched();
+        if (result.mate_status == HistoryMateCertificateStatus::Stopped) {
+            result.line_status = PairedLineStatus::Stopped;
+            return result;
+        }
+        if (result.mate_status != HistoryMateCertificateStatus::Verified || mate_verifier_.mate_bound() != 1
+            || mate.size() != 2 || mate[0].children.size() != 1 || mate[0].children[0] != 1) return result;
+        if (stop && stop->load(std::memory_order_relaxed)) {
+            result.line_status = PairedLineStatus::Stopped;
+            return result;
+        }
+        result.line.push_back(mate[mate[0].children[0]].move);
+        result.line_status = PairedLineStatus::Complete;
+        return result;
+    }
+
     HistoryPairedVerificationResult run(
     Position& root, const std::vector<ExactHistoryPosition>& trace,
     const std::vector<HistoryMateCertificateNode>& mate,

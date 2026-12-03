@@ -226,7 +226,8 @@ int main(int argc, char* argv[]) {
         const std::string input(value);
         const auto parsed = std::from_chars(input.data(), input.data() + input.size(), pairedDepth);
         if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
-            || pairedDepth < 3 || !(pairedDepth & 1) || pairedDepth > HistoryDfpnPrototype::FrontierTestMaxPlies) {
+            || pairedDepth < (autoPairHistoryDfpn ? 1 : 3) || !(pairedDepth & 1)
+            || pairedDepth > HistoryDfpnPrototype::FrontierTestMaxPlies) {
             std::cerr << "GPS_CORPUS_PAIR_DEPTH must be odd and within the supported range\n";
             return 1;
         }
@@ -783,7 +784,7 @@ int main(int argc, char* argv[]) {
                                 mateResult.witness = refutationResult.witness;
                             const int shorterDepth = shorterCertificate.status == HistoryMateCertificateExportStatus::Complete
                                 ? history_certificate_candidate_bound(shorterCertificate.nodes, targetDepth - 2) : -1;
-                            if (shorterDepth < 3 || !(shorterDepth & 1) || shorterDepth >= targetDepth) break;
+                            if (shorterDepth < 1 || !(shorterDepth & 1) || shorterDepth >= targetDepth) break;
                             targetDepth = shorterDepth;
                             mateCertificate = std::move(shorterCertificate);
                             continue;
@@ -795,12 +796,18 @@ int main(int argc, char* argv[]) {
                     }
                     if (autoPairHistoryDfpn) std::cerr << "final-candidate-depth=" << targetDepth
                                                         << " shorter-search-nodes=" << shorterSearchNodes << ' ';
-                    if (pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
-                        && refutation.status == HistoryMateCertificateExportStatus::Complete) {
+                    const bool onePly = autoPairHistoryDfpn && targetDepth == 1
+                        && mateResult.status == HistoryDfpnStatus::Mate
+                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete;
+                    if (pairedBudgetHistoryDfpn && (onePly || (refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
+                        && refutation.status == HistoryMateCertificateExportStatus::Complete))) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
                         HistoryPairedCertificateVerifier pairVerifier;
-                        auto checked = pairVerifier.run(*proofPos, replayedHistory,
-                            mateCertificate.nodes, refutation.nodes, targetDepth - 2, nodeLimit - total, fullHistoryLimit);
+                        auto checked = onePly
+                            ? pairVerifier.run_one_ply(*proofPos, replayedHistory,
+                                mateCertificate.nodes, nodeLimit - total, fullHistoryLimit)
+                            : pairVerifier.run(*proofPos, replayedHistory,
+                                mateCertificate.nodes, refutation.nodes, targetDepth - 2, nodeLimit - total, fullHistoryLimit);
                         if (pairVerifier.nodes_searched() != checked.mate_nodes + checked.refutation_nodes) return 1;
                         total += checked.mate_nodes + checked.refutation_nodes;
                         lineStatus = checked.line_status;
