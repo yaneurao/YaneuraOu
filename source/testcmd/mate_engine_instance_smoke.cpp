@@ -992,6 +992,35 @@ int main(int argc, char** argv) {
         const auto sixCandidate = study.run(*actual, history, sixBlock, false, 6, 1000000, 16, nullptr, true);
         if (sixCandidate != SimpleFutilityStatus::Unknown || !study.six_ply_lower_proven()
             || actual->sfen() != before) return 1;
+        // 7手標本21行目では基準6手に対して返却後も詰みを証明できる。
+        if (actual->set("lr1k4l/6g2/2S1nsP2/p2gp2SP/1Nps5/PP6K/1G2+pPpg1/6+r1L/LN7 w BN6Pb2p 156"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move sixProvenCheck = USIEngine::to_move(*actual, "3h1h");
+        if (!sixProvenCheck.is_ok() || !actual->legal(sixProvenCheck) || !actual->gives_check(sixProvenCheck)) return 1;
+        actual->do_move(sixProvenCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        const Move sixProvenBlock = USIEngine::to_move(*actual, "B*1g");
+        if (!sixProvenBlock.is_ok()
+            || study.run(*actual, history, sixProvenBlock, false, 6, 1000000, 16)
+                   != SimpleFutilityStatus::CertifiedRestricted
+            || !study.nested_interposition_seen() || !study.six_ply_lower_proven() || actual->sfen() != before)
+            return 1;
+        const auto sixCandidateNodes = study.nodes_searched();
+        if (sixCandidateNodes < 2
+            || study.run(*actual, history, sixProvenBlock, false, 6, sixCandidateNodes - 1, 16)
+                   != SimpleFutilityStatus::Limit
+            || actual->sfen() != before || study.run(*actual, history, sixProvenBlock, false, 6,
+                                                     sixCandidateNodes, 16) != SimpleFutilityStatus::CertifiedRestricted)
+            return 1;
+        RecursiveZeroPrefixStudy sixPrefix;
+        const auto sixPrefixStatus = sixPrefix.run(*actual, history, WHITE, 6, 1000000, 16,
+                                                   nullptr, Move::none(), false, true);
+        if ((sixPrefixStatus != ZeroPrefixStatus::MateWithinBound && sixPrefixStatus != ZeroPrefixStatus::Unknown)
+            || std::find(sixPrefix.root_excluded_interpositions().begin(), sixPrefix.root_excluded_interpositions().end(),
+                         sixProvenBlock) == sixPrefix.root_excluded_interpositions().end()
+            || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};

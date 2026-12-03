@@ -199,6 +199,7 @@ def main():
         six.pop()
 
     six_nodes = 0
+    six_root_defense = '7b7c'
 
     def six_lower(remaining, root=False):
         nonlocal six_nodes
@@ -208,7 +209,7 @@ def main():
         king = six.king_square(six.turn)
         for defense in list(six.legal_moves):
             if root:
-                if cshogi.move_to_usi(defense) != '7b7c':
+                if cshogi.move_to_usi(defense) != six_root_defense:
                     continue
             elif cshogi.move_is_drop(defense) or cshogi.move_from(defense) != king:
                 continue
@@ -233,6 +234,34 @@ def main():
     if not six_lower(4, root=True) or six_nodes < 2:
         raise RuntimeError('six-ply lower bound not independently confirmed')
     print(f'source six-ply upper and lower bounds independently verified ({six_nodes} lower nodes)', flush=True)
+    six = cshogi.Board('lr1k4l/6g2/2S1nsP2/p2gp2SP/1Nps5/PP6K/'
+                       '1G2+pPpg1/6+r1L/LN7 w BN6Pb2p 156')
+    trace = [six.sfen().rsplit(' ', 1)[0]]
+    six.push_usi('3h1h')
+    trace.append(six.sfen().rsplit(' ', 1)[0])
+    if {cshogi.move_to_usi(move) for move in six.legal_moves} != {'1f2e', 'B*1g', 'N*1g'}:
+        raise RuntimeError('unexpected six-ply bishop-interposition defenses')
+    branch = cshogi.Board(six.sfen())
+    branch.push_usi('1f2e')
+    verifier = HistoryVerifier(branch.sfen(), [], 200000, prune_longer_attacks=True)
+    if verifier.search(5) != 5:
+        raise RuntimeError('six-ply bishop-interposition baseline upper bound not confirmed')
+    six_nodes = 0
+    six_root_defense = '1f2e'
+    if not six_lower(4, root=True) or six_nodes < 2:
+        raise RuntimeError('six-ply bishop-interposition baseline lower bound not confirmed')
+    six.push_usi('B*1g')
+    six.push_usi('1h1g')
+    fields = six.sfen().split()
+    if fields[2] != 'N6P2bl2p':
+        raise RuntimeError('unexpected six-ply bishop-interposition captured hands')
+    fields[2] = 'BN6Pbl2p'
+    verifier = HistoryVerifier(' '.join(fields), [], 200000, prune_longer_attacks=True)
+    verifier.attacker = cshogi.WHITE
+    result = verifier.search(6)
+    if not isinstance(result, int) or result > 6:
+        raise RuntimeError('six-ply returned-bishop mate not independently confirmed')
+    print(f'six-ply baseline and returned-bishop continuation independently verified ({six_nodes} lower nodes)', flush=True)
     # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
     actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
     returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')
