@@ -1036,6 +1036,32 @@ int main(int argc, char** argv) {
         RecursiveZeroStudy study;
         if (study.run(*actual, *hypothetical, history, BLACK, PAWN, 10000, 16, 64) != RecursiveZeroStatus::Mate
             || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen) return 1;
+        PairedVirtualHistory shared;
+        auto wrongPly = std::make_unique<Position>();
+        const auto wrongPlySfen = sfen->substr(0, sfen->rfind(' ') + 1) + "5";
+        if (wrongPly->set(wrongPlySfen)) return 1;
+        if (shared.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 64) != PairedHistoryStatus::Ready
+            || shared.current(*actual, *wrongPly, BLACK, false)
+            || study.run_on_path(*actual, *wrongPly, shared, BLACK, false, 10000) != RecursiveZeroStatus::Invalid
+            || study.run_on_path(*actual, *hypothetical, shared, BLACK, false, 10000) != RecursiveZeroStatus::Mate
+            || !shared.current(*actual, *hypothetical, BLACK, false)
+            || study.run_on_path(*actual, *hypothetical, shared, BLACK, true, 10000) != RecursiveZeroStatus::Invalid
+            || study.run_on_path(*actual, *hypothetical, shared, WHITE, false, 10000) != RecursiveZeroStatus::Invalid
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen) return 1;
+        if (study.run(*actual, *hypothetical, history, BLACK, PAWN, 10000, 16, 64) != RecursiveZeroStatus::Mate)
+            return 1;
+        // 仮想探索の手数境界から、その時点までの履歴を借りて再帰終端を調べる。
+        PairedVirtualProof virtualProof;
+        if (virtualProof.run(*actual, *hypothetical, history, BLACK, PAWN, 0, 10000, 16, nullptr, true)
+                != PairedProofStatus::RefutedWithinDepth
+            || virtualProof.run(*actual, *hypothetical, history, BLACK, PAWN, 0, 10000, 16, nullptr, true, true)
+                   != PairedProofStatus::Mate || !virtualProof.recursive_terminals()
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen) return 1;
+        const auto virtualNodes = virtualProof.nodes_searched();
+        if (virtualNodes < 2
+            || virtualProof.run(*actual, *hypothetical, history, BLACK, PAWN, 0, virtualNodes - 1, 16,
+                                nullptr, true, true) != PairedProofStatus::Limit
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen) return 1;
         const auto needed = study.nodes_searched();
         if (needed < 2 || study.run(*actual, *hypothetical, history, BLACK, PAWN, needed - 1, 16, 64)
                               != RecursiveZeroStatus::Limit
@@ -1060,6 +1086,51 @@ int main(int argc, char** argv) {
         if (!mappedSfen || hypothetical->set(*mappedSfen)
             || study.run(*actual, *hypothetical, mappedHistory, BLACK, PAWN, 10000, 16, 64)
                    != RecursiveZeroStatus::Mate || hypothetical->sfen() != *mappedSfen) return 1;
+        // 1手進んだ仮想局面の終端でも、開始局面からの履歴を引き継ぐ。
+        if (actual->set("k8/2G6/1G7/9/9/9/9/1R7/8K b P 1")) return 1;
+        const std::vector<ExactHistoryPosition> prefixHistory{ExactHistoryPosition(*actual)};
+        const auto prefixSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!prefixSfen || hypothetical->set(*prefixSfen)
+            || virtualProof.run(*actual, *hypothetical, prefixHistory, BLACK, PAWN, 1, 10000, 16,
+                                nullptr, true, true) != PairedProofStatus::Mate
+            || !virtualProof.recursive_terminals() || hypothetical->sfen() != *prefixSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 仮想側だけの合駒の捕獲・返却後にも、分岐前の実履歴を保持したまま検証する。
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        auto returned = std::make_unique<Position>();
+        if (actual->set("k8/2G6/1G7/9/9/9/9/9/R7K w P 1")) return 1;
+        const auto actualSfen = actual->sfen();
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
+        PairedVirtualHistory path;
+        if (path.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 64) != PairedHistoryStatus::Ready) return 1;
+        const auto block = USIEngine::to_move(*hypothetical, "P*9h");
+        if (!block.is_ok() || !path.can_detach_defense(*actual, *hypothetical, block)) return 1;
+        hypothetical->do_move(block);
+        if (path.enter_detached(*hypothetical) != HistoryStatus::Ready) return 1;
+        const auto capture = USIEngine::to_move(*hypothetical, "9i9h");
+        if (!capture.is_ok() || !hypothetical->legal(capture)) return 1;
+        hypothetical->do_move(capture);
+        if (path.enter_detached(*hypothetical) != HistoryStatus::Ready) return 1;
+        const auto returnedSfen = virtual_return_sfen(*hypothetical, BLACK, PAWN);
+        if (!returnedSfen || returned->set(*returnedSfen)
+            || path.enter_detached_transfer(*actual, *hypothetical, *returned, PAWN) != HistoryStatus::Ready) return 1;
+        RecursiveZeroStudy borrowed;
+        const auto realSize = path.actual_size(), virtualSize = path.virtual_size();
+        if (borrowed.run_on_path(*actual, *returned, path, BLACK, true, 10000) != RecursiveZeroStatus::Mate
+            || !path.current(*actual, *returned, BLACK, true) || path.actual_size() != realSize
+            || path.virtual_size() != virtualSize || actual->sfen() != actualSfen || returned->sfen() != *returnedSfen
+            || !path.leave_detached_transfer(*actual, *hypothetical, *returned)
+            || !path.leave_detached(*hypothetical)) return 1;
+        hypothetical->undo_move(capture);
+        if (!path.leave_detached(*hypothetical)) return 1;
+        hypothetical->undo_move(block);
+        if (!path.current(*actual, *hypothetical, BLACK, false) || actual->sfen() != actualSfen
+            || hypothetical->sfen() != *virtualSfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

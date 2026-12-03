@@ -8,6 +8,7 @@
 
 #include "../../movegen.h"
 #include "paired_virtual_history.h"
+#include "recursive_zero_study.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -24,10 +25,13 @@ class PairedVirtualProof {
                           Color attacker, PieceType captured, int max_plies,
                           std::uint64_t node_limit, std::size_t history_limit,
                           const std::atomic<bool>* stop = nullptr,
-                          bool examine_virtual_only_defenses = false) {
+                          bool examine_virtual_only_defenses = false,
+                          bool examine_recursive_zero = false) {
         nodes_ = 0;
         detached_branches_ = 0;
         examine_virtual_only_defenses_ = examine_virtual_only_defenses;
+        examine_recursive_zero_ = examine_recursive_zero;
+        recursive_terminals_ = 0;
         limit_ = node_limit;
         stop_ = stop;
         attacker_ = attacker;
@@ -36,7 +40,8 @@ class PairedVirtualProof {
         if (actual.square<KING>(~attacker) == SQ_NB || hypothetical.square<KING>(~attacker) == SQ_NB)
             return PairedProofStatus::Invalid;
         const auto status = path_.start(actual, history, hypothetical, attacker, captured,
-                                        history_limit, static_cast<std::size_t>(max_plies));
+                                        history_limit, static_cast<std::size_t>(max_plies)
+                                                         + (examine_recursive_zero ? 64 : 0));
         if (status == PairedHistoryStatus::Limit) return PairedProofStatus::Limit;
         if (status == PairedHistoryStatus::ActualFourfold || status == PairedHistoryStatus::VirtualFourfold
             || status == PairedHistoryStatus::BothFourfold) return PairedProofStatus::Unknown;
@@ -45,6 +50,7 @@ class PairedVirtualProof {
     }
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t detached_branches() const { return detached_branches_; }
+    std::uint64_t recursive_terminals() const { return recursive_terminals_; }
 
    private:
     PairedProofStatus search(Position& actual, Position& hypothetical, int remaining, bool detached) {
@@ -57,7 +63,20 @@ class PairedVirtualProof {
             return PairedProofStatus::Unknown;
         const MoveList<LEGAL_ALL> generated(hypothetical);
         if (!attacking && generated.size() == 0) return PairedProofStatus::Mate;
-        if (!remaining) return PairedProofStatus::RefutedWithinDepth;
+        if (!remaining) {
+            if (!attacking && examine_recursive_zero_) {
+                RecursiveZeroStudy terminal;
+                const auto status = terminal.run_on_path(actual, hypothetical, path_, attacker_, detached,
+                                                         limit_ - nodes_, stop_);
+                nodes_ += terminal.nodes_searched();
+                if (status == RecursiveZeroStatus::Mate) { ++recursive_terminals_; return PairedProofStatus::Mate; }
+                if (status == RecursiveZeroStatus::Limit) return PairedProofStatus::Limit;
+                if (status == RecursiveZeroStatus::Stopped) return PairedProofStatus::Stopped;
+                if (status == RecursiveZeroStatus::Invalid) return PairedProofStatus::Invalid;
+                return PairedProofStatus::Unknown;
+            }
+            return PairedProofStatus::RefutedWithinDepth;
+        }
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if ((!detached && !actual.remaining_state_capacity()) || !hypothetical.remaining_state_capacity())
             return PairedProofStatus::Unknown;
@@ -105,7 +124,9 @@ class PairedVirtualProof {
     PairedVirtualHistory path_;
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, limit_ = 0, detached_branches_ = 0;
+    std::uint64_t recursive_terminals_ = 0;
     bool examine_virtual_only_defenses_ = false;
+    bool examine_recursive_zero_ = false;
     const std::atomic<bool>* stop_ = nullptr;
 };
 

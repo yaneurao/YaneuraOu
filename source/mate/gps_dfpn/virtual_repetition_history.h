@@ -95,7 +95,8 @@ class VirtualRepetitionHistory {
 
     bool current(const Position& pos) const {
         return initial_size_ && positions_.back() == ExactHistoryPosition(pos)
-            && positions_.back().checked == bool(pos.checkers());
+            && positions_.back().checked == bool(pos.checkers())
+            && std::int64_t(pos.game_ply()) - std::int64_t(root_ply_) == static_cast<std::int64_t>(move_depth_);
     }
     bool can_leave(const Position& pos) const {
         return initial_size_ && !entries_.empty() && !entries_.back() && current(pos);

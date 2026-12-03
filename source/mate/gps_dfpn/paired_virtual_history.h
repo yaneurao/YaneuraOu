@@ -32,6 +32,7 @@ class PairedVirtualHistory {
                                                    history_limit, path_limit);
         if (virtual_status != HistoryStatus::Ready) return translate(virtual_status, false);
         initial_actual_size_ = actual_.size();
+        initial_actual_ply_ = actual.game_ply();
         active_ = true;
         return PairedHistoryStatus::Ready;
     }
@@ -162,6 +163,10 @@ class PairedVirtualHistory {
     }
     std::size_t actual_size() const { return actual_.size(); }
     std::size_t virtual_size() const { return virtual_.size(); }
+    bool current(const Position& actual, const Position& hypothetical, Color attacker, bool detached) const {
+        return active_ && attacker == attacker_ && current_actual(actual) && virtual_.current(hypothetical)
+            && (detached ? detached_depth_ != 0 : !detached_depth_ && same_transfer(actual, hypothetical));
+    }
 
    private:
     static PairedHistoryStatus translate(HistoryStatus status, bool real) {
@@ -172,7 +177,9 @@ class PairedVirtualHistory {
     }
     bool current_actual(const Position& pos) const {
         return !actual_.positions().empty() && actual_.positions().back() == ExactHistoryPosition(pos)
-            && actual_.positions().back().checked == bool(pos.checkers());
+            && actual_.positions().back().checked == bool(pos.checkers())
+            && std::int64_t(pos.game_ply()) - std::int64_t(initial_actual_ply_)
+                   == static_cast<std::int64_t>(actual_.size() - initial_actual_size_);
     }
     bool same_transfer(const Position& actual, const Position& hypothetical) const {
         const auto expected = virtual_return_sfen(actual, attacker_, transfers_);
@@ -187,6 +194,7 @@ class PairedVirtualHistory {
     };
     std::vector<TransferFrame> transfer_stack_;
     std::size_t initial_actual_size_ = 0, detached_depth_ = 0;
+    int initial_actual_ply_ = 0;
     Color attacker_ = BLACK;
     VirtualHandTransfers transfers_;
     bool active_ = false;

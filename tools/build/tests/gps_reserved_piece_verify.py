@@ -95,6 +95,12 @@ def main():
             recursive_zero(cshogi.Board(' '.join(parts)), token[-1])
     recursive_zero(returned, 'h')
     recursive_zero(position, 'i')
+    virtual_prefix = cshogi.Board('k8/2G6/1G7/9/9/9/9/1R7/8K b p 1')
+    prefix_move = virtual_prefix.move_from_usi('8h9h')
+    if not virtual_prefix.is_legal(prefix_move):
+        raise RuntimeError('illegal virtual prefix checking move')
+    virtual_prefix.push(prefix_move)
+    recursive_zero(virtual_prefix, 'h')
     print('recursive returned-pawn interpositions independently verified', flush=True)
     # 指定問題集の3手標本320行目を、独立した合法手生成で全応手再帰する。
     source = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'
