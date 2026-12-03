@@ -20,6 +20,15 @@ struct HistoryMateCertificateNode {
     std::vector<std::size_t> children;
 };
 
+// 読み出し専用ビュー。検証時の証明木の複製は不要。
+struct HistoryMateCertificateVectorView {
+    const std::vector<HistoryMateCertificateNode>& nodes;
+    std::size_t size() const { return nodes.size(); }
+    Move move(std::size_t index) const { return nodes[index].move; }
+    std::size_t child_count(std::size_t index) const { return nodes[index].children.size(); }
+    std::size_t child(std::size_t index, std::size_t ordinal) const { return nodes[index].children[ordinal]; }
+};
+
 enum class HistoryMateCertificateExportStatus { NotAvailable, Complete, NodeLimit, Stopped, Invalid };
 struct HistoryMateCertificateExport {
     std::size_t max_nodes = 0;
@@ -37,22 +46,30 @@ class HistoryMateCertificateVerifier {
                                      const std::vector<HistoryMateCertificateNode>& certificate,
                                      int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                      const std::atomic<bool>* stop = nullptr) {
+        return run_view(root, trace, HistoryMateCertificateVectorView{certificate}, max_plies, node_limit, history_limit, stop);
+    }
+
+    // Viewはsize(), move(i), child_count(i), child(i,j)を持つ。
+    // 要素は呼出中に変更しない。子の添字は検証器が範囲確認する。
+    template<typename View>
+    HistoryMateCertificateStatus run_view(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                          const View& certificate, int max_plies, std::uint64_t node_limit,
+                                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
         nodes_ = 0;
         bound_ = -1;
         deepest_mate_ = 0;
         limit_ = node_limit;
         stop_ = stop;
-        certificate_ = &certificate;
         attacker_ = root.side_to_move();
         if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryMateCertificateStatus::Stopped;
-        if (max_plies < 0 || certificate.empty() || certificate[0].move != Move::none()
+        if (max_plies < 0 || !certificate.size() || certificate.move(0) != Move::none()
             || root.square<KING>(~attacker_) == SQ_NB)
             return HistoryMateCertificateStatus::Invalid;
         HistorySearchContext context(0, 0);
         const auto status = context.start(root, trace, attacker_, history_limit, static_cast<std::size_t>(max_plies));
         if (status == HistoryStatus::Fourfold) return HistoryMateCertificateStatus::Cycle;
         if (status != HistoryStatus::Ready) return HistoryMateCertificateStatus::HistoryUnsupported;
-        const auto result = verify(root, context, 0, max_plies, 0);
+        const auto result = verify(root, context, certificate, 0, max_plies, 0);
         if (result == HistoryMateCertificateStatus::Verified) bound_ = deepest_mate_;
         return result;
     }
@@ -61,37 +78,39 @@ class HistoryMateCertificateVerifier {
     int mate_bound() const { return bound_; }
 
    private:
-    HistoryMateCertificateStatus verify(Position& pos, HistorySearchContext& context, std::size_t index,
-                                        int remaining, int ply) {
+    template<typename View>
+    HistoryMateCertificateStatus verify(Position& pos, HistorySearchContext& context, const View& certificate,
+                                        std::size_t index, int remaining, int ply) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryMateCertificateStatus::Stopped;
         if (nodes_ >= limit_) return HistoryMateCertificateStatus::NodeLimit;
         ++nodes_;
-        if (index >= certificate_->size()) return HistoryMateCertificateStatus::Invalid;
-        const auto& node = (*certificate_)[index];
+        if (index >= certificate.size()) return HistoryMateCertificateStatus::Invalid;
+        const auto child_count = certificate.child_count(index);
         const bool attacking = pos.side_to_move() == attacker_;
         if (!attacking && !pos.checkers()) return HistoryMateCertificateStatus::Invalid;
         const MoveList<LEGAL_ALL> legal(pos);
         if (!attacking && legal.size() == 0) {
-            if (!node.children.empty()) return HistoryMateCertificateStatus::Invalid;
+            if (child_count) return HistoryMateCertificateStatus::Invalid;
             deepest_mate_ = std::max(deepest_mate_, ply);
             return HistoryMateCertificateStatus::Verified;
         }
         if (remaining == 0) return HistoryMateCertificateStatus::PlyLimit;
-        if ((attacking && node.children.size() != 1) || (!attacking && node.children.size() != legal.size()))
+        if ((attacking && child_count != 1) || (!attacking && child_count != legal.size()))
             return HistoryMateCertificateStatus::Invalid;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (!pos.remaining_state_capacity()) return HistoryMateCertificateStatus::HistoryUnsupported;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-        std::vector<Move> seen;
-        for (const auto child_index : node.children)
+        for (std::size_t ordinal = 0; ordinal < child_count; ++ordinal)
         {
-            if (child_index >= certificate_->size()) return HistoryMateCertificateStatus::Invalid;
-            const Move move = (*certificate_)[child_index].move;
+            const auto child_index = certificate.child(index, ordinal);
+            if (child_index >= certificate.size()) return HistoryMateCertificateStatus::Invalid;
+            const Move move = certificate.move(child_index);
             if (std::find(legal.begin(), legal.end(), move) == legal.end()
-                || std::find(seen.begin(), seen.end(), move) != seen.end()
-                || (attacking && !pos.gives_check(move)))
-                return HistoryMateCertificateStatus::Invalid;
-            seen.push_back(move);
+                || (attacking && !pos.gives_check(move))) return HistoryMateCertificateStatus::Invalid;
+            // 先に検査した子はすべて有効な添字。応手の重複は省略を意味する。
+            for (std::size_t previous = 0; previous < ordinal; ++previous)
+                if (certificate.move(certificate.child(index, previous)) == move)
+                    return HistoryMateCertificateStatus::Invalid;
             pos.do_move(move);
             const auto entered = context.enter(pos);
             HistoryMateCertificateStatus result;
@@ -101,7 +120,7 @@ class HistoryMateCertificateVerifier {
                 result = HistoryMateCertificateStatus::HistoryUnsupported;
             else
             {
-                result = verify(pos, context, child_index, remaining - 1, ply + 1);
+                result = verify(pos, context, certificate, child_index, remaining - 1, ply + 1);
                 if (!context.leave(pos)) result = HistoryMateCertificateStatus::HistoryUnsupported;
             }
             pos.undo_move(move);
@@ -110,7 +129,6 @@ class HistoryMateCertificateVerifier {
         return HistoryMateCertificateStatus::Verified;
     }
 
-    const std::vector<HistoryMateCertificateNode>* certificate_ = nullptr;
     const std::atomic<bool>* stop_ = nullptr;
     Color attacker_ = BLACK;
     std::uint64_t nodes_ = 0, limit_ = 0;

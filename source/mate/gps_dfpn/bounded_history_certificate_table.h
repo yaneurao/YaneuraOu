@@ -29,6 +29,15 @@ class BoundedHistoryCertificateTable {
         std::size_t node_count, edge_count;
     };
     struct Bucket { Entry* head; Entry* tail; };
+    struct PackedView {
+        const Entry& entry;
+        std::size_t size() const { return entry.node_count; }
+        Move move(std::size_t index) const { return entry.nodes[index].move; }
+        std::size_t child_count(std::size_t index) const { return entry.nodes[index].count; }
+        std::size_t child(std::size_t index, std::size_t ordinal) const {
+            return entry.edges[entry.nodes[index].first + ordinal];
+        }
+    };
     static_assert(alignof(Bucket) <= BoundedArena::allocation_alignment());
     static_assert(alignof(Entry) <= BoundedArena::allocation_alignment());
     static_assert(alignof(PackedNode) <= BoundedArena::allocation_alignment());
@@ -103,21 +112,23 @@ class BoundedHistoryCertificateTable {
         const auto key = static_cast<u64>(position.key);
         for (const Entry* entry = first(key); entry; entry = next(entry)) {
             if (!(entry->position == position) || entry->position.checked != position.checked) continue;
-            // 再検証器の一時vectorはarena外。通常探索への接続前に上限を別途整理する。
-            std::vector<HistoryMateCertificateNode> unpacked(entry->node_count);
-            for (std::size_t i = 0; i < entry->node_count; ++i) {
-                const auto& node = entry->nodes[i];
-                unpacked[i].move = node.move;
-                if (node.count) unpacked[i].children.assign(entry->edges + node.first, entry->edges + node.first + node.count);
-            }
+            // 保存形式のまま再検証する。証明木のコピーは呼出側が要求した成功時だけ。
+            const PackedView view{*entry};
             HistoryMateCertificateVerifier verifier;
-            const auto status = convert(verifier.run(root, trace, unpacked, max_plies, node_limit - used, history_limit, stop));
+            const auto status = convert(verifier.run_view(root, trace, view, max_plies, node_limit - used, history_limit, stop));
             used += verifier.nodes_searched();
             if (status == HistoryCertificateTableStatus::Hit) {
-                const auto& child = unpacked[unpacked[0].children[0]];
-                const auto move = child.move;
-                const bool mate_in_one = child.children.empty();
-                if (verified) *verified = std::move(unpacked);
+                const auto child = view.child(0, 0);
+                const auto move = view.move(child);
+                const bool mate_in_one = !view.child_count(child);
+                if (verified) {
+                    verified->resize(entry->node_count);
+                    for (std::size_t i = 0; i < entry->node_count; ++i) {
+                        (*verified)[i].move = view.move(i);
+                        const auto& node = entry->nodes[i];
+                        if (node.count) (*verified)[i].children.assign(entry->edges + node.first, entry->edges + node.first + node.count);
+                    }
+                }
                 return {status, used, move, mate_in_one, verifier.mate_bound()};
             }
             if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)

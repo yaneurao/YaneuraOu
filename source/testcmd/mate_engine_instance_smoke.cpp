@@ -2575,6 +2575,13 @@ int main(int argc, char** argv) {
         }
         if (!minimumBytes || minimumBytes <= 32) return 1;
         auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
+        auto duplicateDefense = cert;
+        duplicateDefense[1].children[1] = duplicateDefense[1].children[0];
+        auto invalidChild = cert;
+        invalidChild[1].children[1] = invalidChild.size();
+        if (verifier.run(root, trace, duplicateDefense, 3, 100, 16) != HistoryMateCertificateStatus::Invalid
+            || verifier.run(root, trace, invalidChild, 3, 100, 16) != HistoryMateCertificateStatus::Invalid
+            || root.sfen() != original) return 1;
         if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6 || verifier.mate_bound() != 3
             || verifier.run(root, trace, cert, 2, 100, 16) != HistoryMateCertificateStatus::PlyLimit
             || verifier.mate_bound() != -1
