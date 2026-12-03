@@ -53,6 +53,26 @@ def main():
     if 'P*9f' in before or 'P*9f' not in after:
         raise RuntimeError('returned pawn did not change defender moves')
     print('returning a pawn enables the defense P*9f', flush=True)
+    # 合駒を取った実局面は即詰みでも、駒を返せば次の合駒がある反例。
+    position = cshogi.Board('k8/2G6/1G7/9/9/9/9/9/R7K w p 1')
+    defenses = list(position.legal_moves)
+    if {cshogi.move_to_usi(move) for move in defenses} != {f'P*9{rank}' for rank in 'bcdefgh'}:
+        raise RuntimeError('unexpected repeated-interposition fixture')
+    for block in defenses:
+        token = cshogi.move_to_usi(block)
+        position.push(block)
+        capture = position.move_from_usi('9i' + token[-2:])
+        if not position.is_legal(capture):
+            raise RuntimeError('checking rook cannot capture interposition')
+        position.push(capture)
+        if not position.is_check() or list(position.legal_moves):
+            raise RuntimeError('capturing interposition was not ordinary mate')
+        position.pop()
+        position.pop()
+    returned = cshogi.Board('k8/2G6/1G7/9/9/9/9/R8/8K w p 3')
+    if 'P*9g' not in {cshogi.move_to_usi(move) for move in returned.legal_moves}:
+        raise RuntimeError('returned pawn does not permit a further interposition')
+    print('immediate ordinary mates do not prove futility when the returned pawn can block again', flush=True)
     # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
     three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
                      'NP2+nPPR1/2+bS2GK1/L6NL b 3GS5p 93')

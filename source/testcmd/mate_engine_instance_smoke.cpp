@@ -4,13 +4,14 @@
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/history_record_table.h"
-#include "../mate/gps_dfpn/history_futile_terminal.h"
+#include "../mate/gps_dfpn/history_immediate_capture_study.h"
 #include "../mate/gps_dfpn/virtual_return_position.h"
 #include "../mate/gps_dfpn/virtual_repetition_history.h"
 #include "../mate/gps_dfpn/paired_virtual_history.h"
 #include "../mate/gps_dfpn/paired_virtual_proof.h"
 #include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/interposition_baseline.h"
+#include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -691,25 +692,62 @@ int main(int argc, char** argv) {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     {
         using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
+        KakinokiZeroTerminalStudy terminal;
+        // 6種類の合駒をそれぞれ取って返しても通常の詰み。
+        if (actual->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        auto history = std::vector<ExactHistoryPosition>{ExactHistoryPosition(*actual)};
+        auto before = actual->sfen();
+        if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::ReturnedPieceMate
+            || actual->sfen() != before) return 1;
+        const auto needed = terminal.nodes_searched();
+        if (needed < 2 || terminal.run(*actual, history, needed - 1, 16) != ZeroTerminalStatus::Limit
+            || actual->sfen() != before || terminal.run(*actual, history, needed, 16) != ZeroTerminalStatus::ReturnedPieceMate)
+            return 1;
+        std::atomic<bool> stopped{true};
+        if (terminal.run(*actual, history, 10000, 16, &stopped) != ZeroTerminalStatus::Stopped
+            || terminal.nodes_searched() != 0 || actual->sfen() != before) return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        if (terminal.run(*actual, invalid, 10000, 16) != ZeroTerminalStatus::Unknown) return 1;
+        // 合駒を取れば通常は詰むが、駒を返すと再び合駒できる。確定しない。
+        if (actual->set("k8/2G6/1G7/9/9/9/9/9/R7K w p 1")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen();
+        HistoryImmediateCaptureStudy immediate;
+        if (immediate.run(*actual, history, 16, 10000) != ImmediateCaptureStatus::AllCapturedMate
+            || terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::Unknown
+            || actual->sfen() != before) return 1;
+        // 玉の逃走があれば0手終端にはできない。
+        if (actual->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::NonInterpositionDefense) return 1;
+        // 通常の合法応手がない詰みは区別して返す。
+        if (actual->set("2+N2l3/3Pn4/kSK6/1B7/5b3/p8/1g7/9/9 w P2r3g3s2n3l15p 22")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::OrdinaryMate) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
         // 掲載19手問題の19手目。玉方の6種類の合駒は、王手駒が取ると即詰み。
         auto tested = std::make_unique<Position>();
         if (tested->set("2+N2l3/3Pn4/kSK6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
         std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*tested)};
         const auto before = tested->sfen();
-        HistoryFutileTerminal probe;
+        HistoryImmediateCaptureStudy probe;
         if (tested->is_mated()) return 1; // 通常の将棋では合法な合駒がある。
-        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::AllFutile || tested->sfen() != before)
+        if (probe.run(*tested, history, 16, 100) != ImmediateCaptureStatus::AllCapturedMate || tested->sfen() != before)
             return 1;
         const auto needed = probe.nodes_searched();
-        if (needed < 2 || probe.run(*tested, history, 16, needed - 1) != FutileTerminalStatus::Limit
-            || tested->sfen() != before || probe.run(*tested, history, 16, needed) != FutileTerminalStatus::AllFutile)
+        if (needed < 2 || probe.run(*tested, history, 16, needed - 1) != ImmediateCaptureStatus::Limit
+            || tested->sfen() != before || probe.run(*tested, history, 16, needed) != ImmediateCaptureStatus::AllCapturedMate)
             return 1;
         std::atomic<bool> stopProbe{true};
-        if (probe.run(*tested, history, 16, 100, &stopProbe) != FutileTerminalStatus::Stopped
+        if (probe.run(*tested, history, 16, 100, &stopProbe) != ImmediateCaptureStatus::Stopped
             || probe.nodes_searched() != 0 || tested->sfen() != before) return 1;
         auto invalid = history;
         invalid.back().checked = !invalid.back().checked;
-        if (probe.run(*tested, invalid, 16, 100) != FutileTerminalStatus::HistoryUnsupported
+        if (probe.run(*tested, invalid, 16, 100) != ImmediateCaptureStatus::HistoryUnsupported
             || tested->sfen() != before) return 1;
         // 同じ局面を根から19手進め、全履歴を残した状態でも確認する。
         if (tested->set("2k2l3/3Pn4/2Kp5/3B5/2N2b3/p1g6/5+R3/9/9 b LPr3g4s2n2l14p 1")) return 1;
@@ -722,17 +760,17 @@ int main(int argc, char** argv) {
             tested->do_move(move);
             history.emplace_back(*tested);
         }
-        if (tested->sfen() != before || probe.run(*tested, history, 32, 100) != FutileTerminalStatus::AllFutile
+        if (tested->sfen() != before || probe.run(*tested, history, 32, 100) != ImmediateCaptureStatus::AllCapturedMate
             || tested->sfen() != before) return 1;
         // 8三銀を除くと玉に逃げ道が生じる。合駒だけの終端としては認めない。
         if (tested->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
         history = {ExactHistoryPosition(*tested)};
         const auto escape = tested->sfen();
-        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::NotProven
+        if (probe.run(*tested, history, 16, 100) != ImmediateCaptureStatus::NotProven
             || tested->sfen() != escape) return 1;
         if (tested->set("2+N2l3/3Pn4/kSK6/1B7/5b3/p8/1g7/9/9 w P2r3g3s2n3l15p 22")) return 1;
         history = {ExactHistoryPosition(*tested)};
-        if (probe.run(*tested, history, 16, 100) != FutileTerminalStatus::AlreadyMated) return 1;
+        if (probe.run(*tested, history, 16, 100) != ImmediateCaptureStatus::AlreadyMated) return 1;
     }
 #if defined(GPS_DFPN_RESERVE_STUDY)
     {
