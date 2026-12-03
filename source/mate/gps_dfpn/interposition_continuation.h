@@ -15,7 +15,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class InterpositionContinuationStatus { VirtualMateWithinBound, RecursiveZeroMate, NoVirtualProofWithinBound, Unknown, Limit, Stopped, Invalid };
+enum class InterpositionContinuationStatus { VirtualMateWithinBound, RecursiveZeroMate, RecursiveTerminalMate, NoVirtualProofWithinBound, Unknown, Limit, Stopped, Invalid };
 
 // The supplied root is the checked defender position with validated actual history.
 // Only a legal interposition captured by the original checker is considered.
@@ -29,11 +29,13 @@ class InterpositionContinuation {
                                         std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr,
                                         bool examine_virtual_only_defenses = false,
-                                        bool examine_recursive_zero = false) {
+                                        bool examine_recursive_zero = false,
+                                        bool examine_recursive_terminal = false) {
         nodes_ = 0;
         detached_branches_ = 0;
         if (stop && stop->load(std::memory_order_relaxed)) return InterpositionContinuationStatus::Stopped;
-        if (bound < 0 || (examine_recursive_zero && bound != 0)) return InterpositionContinuationStatus::Invalid;
+        if (bound < 0 || (examine_recursive_zero && (bound != 0 || examine_recursive_terminal)))
+            return InterpositionContinuationStatus::Invalid;
         if (!node_limit) return InterpositionContinuationStatus::Limit;
         ++nodes_;
         auto checkers = actual.checkers();
@@ -107,11 +109,15 @@ class InterpositionContinuation {
                             PairedVirtualProof proof;
                             const auto status = proof.run(actual, *hypothetical, extended, ~defender, captured,
                                                           bound, node_limit - nodes_, history_limit, stop,
-                                                          examine_virtual_only_defenses);
+                                                          examine_virtual_only_defenses, examine_recursive_terminal);
                             nodes_ += proof.nodes_searched();
                             detached_branches_ = proof.detached_branches();
                             switch (status) {
-                            case PairedProofStatus::Mate: result = InterpositionContinuationStatus::VirtualMateWithinBound; break;
+                            case PairedProofStatus::Mate:
+                                result = examine_recursive_terminal && proof.recursive_terminals()
+                                       ? InterpositionContinuationStatus::RecursiveTerminalMate
+                                       : InterpositionContinuationStatus::VirtualMateWithinBound;
+                                break;
                             case PairedProofStatus::RefutedWithinDepth: result = InterpositionContinuationStatus::NoVirtualProofWithinBound; break;
                             case PairedProofStatus::Limit: result = InterpositionContinuationStatus::Limit; break;
                             case PairedProofStatus::Stopped: result = InterpositionContinuationStatus::Stopped; break;

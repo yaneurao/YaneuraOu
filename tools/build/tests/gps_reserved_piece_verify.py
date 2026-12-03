@@ -95,12 +95,32 @@ def main():
             recursive_zero(cshogi.Board(' '.join(parts)), token[-1])
     recursive_zero(returned, 'h')
     recursive_zero(position, 'i')
-    virtual_prefix = cshogi.Board('k8/2G6/1G7/9/9/9/9/1R7/8K b p 1')
+    virtual_prefix = cshogi.Board('k8/1L7/1G7/3L5/9/9/9/1R7/8K b p 1')
+    for candidate in list(virtual_prefix.legal_moves):
+        virtual_prefix.push(candidate)
+        ordinary_mate = virtual_prefix.is_check() and not list(virtual_prefix.legal_moves)
+        virtual_prefix.pop()
+        if ordinary_mate:
+            raise RuntimeError('unexpected ordinary one-ply mate before virtual prefix')
     prefix_move = virtual_prefix.move_from_usi('8h9h')
     if not virtual_prefix.is_legal(prefix_move):
         raise RuntimeError('illegal virtual prefix checking move')
     virtual_prefix.push(prefix_move)
     recursive_zero(virtual_prefix, 'h')
+    virtual_two = cshogi.Board('1k7/1L7/1G1N5/3L5/9/9/9/1R7/8K w p 1')
+    if {cshogi.move_to_usi(move) for move in virtual_two.legal_moves} != {'8a9a'}:
+        raise RuntimeError('unexpected virtual two-ply defenses')
+    virtual_two.push_usi('8a9a')
+    for candidate in list(virtual_two.legal_moves):
+        virtual_two.push(candidate)
+        ordinary_mate = virtual_two.is_check() and not list(virtual_two.legal_moves)
+        virtual_two.pop()
+        if ordinary_mate:
+            raise RuntimeError('unexpected ordinary mate after virtual defense')
+    if not virtual_two.is_legal(virtual_two.move_from_usi('8h9h')):
+        raise RuntimeError('illegal virtual checking continuation')
+    virtual_two.push_usi('8h9h')
+    recursive_zero(virtual_two, 'h')
     print('recursive returned-pawn interpositions independently verified', flush=True)
     # 指定問題集の3手標本320行目を、独立した合法手生成で全応手再帰する。
     source = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'

@@ -15,7 +15,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class SimpleFutilityStatus { CertifiedRestricted, NotEstablished, Unknown, Limit, Stopped, Invalid };
+enum class SimpleFutilityStatus { CertifiedRestricted, CertifiedRecursiveVirtual, NotEstablished, Unknown, Limit, Stopped, Invalid };
 
 // Restricted study: the ordinary baseline must be exact and its proof must
 // encounter no later interpositions, including at the depth boundary. The
@@ -27,7 +27,8 @@ class SimpleFutilityStudy {
     SimpleFutilityStatus run(Position& actual, const std::vector<ExactHistoryPosition>& history,
                              Move defense, bool promote_capture, int baseline_plies,
                              std::uint64_t node_limit, std::size_t history_limit,
-                             const std::atomic<bool>* stop = nullptr) {
+                             const std::atomic<bool>* stop = nullptr,
+                             bool recursive_virtual_terminal = false) {
         nodes_ = 0;
         nested_seen_ = false;
         InterpositionBaseline baseline;
@@ -45,10 +46,12 @@ class SimpleFutilityStudy {
         if (nested_seen_) return SimpleFutilityStatus::Unknown;
         InterpositionContinuation continuation;
         const auto result = continuation.run(actual, history, defense, promote_capture, baseline_plies,
-                                              node_limit - nodes_, history_limit, stop, true);
+                                              node_limit - nodes_, history_limit, stop, true, false,
+                                              recursive_virtual_terminal);
         nodes_ += continuation.nodes_searched();
         switch (result) {
         case InterpositionContinuationStatus::VirtualMateWithinBound: return SimpleFutilityStatus::CertifiedRestricted;
+        case InterpositionContinuationStatus::RecursiveTerminalMate: return SimpleFutilityStatus::CertifiedRecursiveVirtual;
         case InterpositionContinuationStatus::NoVirtualProofWithinBound: return SimpleFutilityStatus::NotEstablished;
         case InterpositionContinuationStatus::Limit: return SimpleFutilityStatus::Limit;
         case InterpositionContinuationStatus::Stopped: return SimpleFutilityStatus::Stopped;

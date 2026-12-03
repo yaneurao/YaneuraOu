@@ -842,6 +842,16 @@ int main(int argc, char** argv) {
         if (study.run(*actual, history, Move::none(), false, 0, 10000, 16) != SimpleFutilityStatus::Invalid
             || study.run(*actual, history, block, false, 1, 10000, 16) != SimpleFutilityStatus::Invalid
             || actual->sfen() != before) return 1;
+        // 合駒を返すと再び合駒できる場合は、再帰終端の証明として区別する。
+        if (actual->set("k8/2G6/1G7/9/9/9/9/9/R7K w p 1")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen();
+        const Move repeatedBlock = USIEngine::to_move(*actual, "P*9h");
+        if (!repeatedBlock.is_ok()
+            || study.run(*actual, history, repeatedBlock, false, 0, 10000, 16)
+                   != SimpleFutilityStatus::NotEstablished
+            || study.run(*actual, history, repeatedBlock, false, 0, 10000, 16, nullptr, true)
+                   != SimpleFutilityStatus::CertifiedRecursiveVirtual || actual->sfen() != before) return 1;
         std::atomic<bool> stopped{true};
         if (study.run(*actual, history, block, false, 0, 10000, 16, &stopped) != SimpleFutilityStatus::Stopped
             || actual->sfen() != before) return 1;
@@ -935,6 +945,20 @@ int main(int argc, char** argv) {
         if (immediate.run(*actual, history, 16, 10000) != ImmediateCaptureStatus::AllCapturedMate
             || terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::Unknown
             || actual->sfen() != before) return 1;
+        const Move repeatedBlock = USIEngine::to_move(*actual, "P*9h");
+        InterpositionContinuation recursiveContinuation;
+        if (!repeatedBlock.is_ok()
+            || recursiveContinuation.run(*actual, history, repeatedBlock, false, 0, 10000, 16, nullptr, true)
+                   != InterpositionContinuationStatus::NoVirtualProofWithinBound
+            || recursiveContinuation.run(*actual, history, repeatedBlock, false, 0, 10000, 16,
+                                         nullptr, true, false, true)
+                   != InterpositionContinuationStatus::RecursiveTerminalMate
+            || actual->sfen() != before) return 1;
+        const auto recursiveContinuationNodes = recursiveContinuation.nodes_searched();
+        if (recursiveContinuationNodes < 2
+            || recursiveContinuation.run(*actual, history, repeatedBlock, false, 0,
+                                         recursiveContinuationNodes - 1, 16, nullptr, true, false, true)
+                   != InterpositionContinuationStatus::Limit || actual->sfen() != before) return 1;
         // 再帰を指定すると、返した歩による後続の合駒も含めて全応手を調べる。
         if (terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::RecursiveReturnedPieceMate
             || actual->sfen() != before) return 1;
@@ -1087,13 +1111,33 @@ int main(int argc, char** argv) {
             || study.run(*actual, *hypothetical, mappedHistory, BLACK, PAWN, 10000, 16, 64)
                    != RecursiveZeroStatus::Mate || hypothetical->sfen() != *mappedSfen) return 1;
         // 1手進んだ仮想局面の終端でも、開始局面からの履歴を引き継ぐ。
-        if (actual->set("k8/2G6/1G7/9/9/9/9/1R7/8K b P 1")) return 1;
+        if (actual->set("k8/1L7/1G7/3L5/9/9/9/1R7/8K b P 1")) return 1;
         const std::vector<ExactHistoryPosition> prefixHistory{ExactHistoryPosition(*actual)};
         const auto prefixSfen = virtual_return_sfen(*actual, BLACK, PAWN);
         if (!prefixSfen || hypothetical->set(*prefixSfen)
             || virtualProof.run(*actual, *hypothetical, prefixHistory, BLACK, PAWN, 1, 10000, 16,
+                                nullptr, true) != PairedProofStatus::RefutedWithinDepth
+            || virtualProof.run(*actual, *hypothetical, prefixHistory, BLACK, PAWN, 1, 10000, 16,
                                 nullptr, true, true) != PairedProofStatus::Mate
             || !virtualProof.recursive_terminals() || hypothetical->sfen() != *prefixSfen) return 1;
+        // 玉の逃走と攻方の王手を2手進めた後に、歩合の再帰終端が必要な仮想局面。
+        if (actual->set("1k7/1L7/1G1N5/3L5/9/9/9/1R7/8K w P 1")) return 1;
+        const auto twoBefore = actual->sfen();
+        const std::vector<ExactHistoryPosition> twoHistory{ExactHistoryPosition(*actual)};
+        const auto twoSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!twoSfen || hypothetical->set(*twoSfen)
+            || virtualProof.run(*actual, *hypothetical, twoHistory, BLACK, PAWN, 2, 100000, 16,
+                                nullptr, true) != PairedProofStatus::RefutedWithinDepth
+            || virtualProof.run(*actual, *hypothetical, twoHistory, BLACK, PAWN, 2, 100000, 16,
+                                nullptr, true, true) != PairedProofStatus::Mate
+            || !virtualProof.recursive_terminals() || actual->sfen() != twoBefore
+            || hypothetical->sfen() != *twoSfen) return 1;
+        const auto twoNodes = virtualProof.nodes_searched();
+        if (twoNodes < 2 || virtualProof.run(*actual, *hypothetical, twoHistory, BLACK, PAWN, 2, twoNodes - 1, 16,
+                                             nullptr, true, true) != PairedProofStatus::Limit
+            || actual->sfen() != twoBefore || hypothetical->sfen() != *twoSfen
+            || virtualProof.run(*actual, *hypothetical, twoHistory, BLACK, PAWN, 2, twoNodes, 16,
+                                nullptr, true, true) != PairedProofStatus::Mate) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
