@@ -978,6 +978,20 @@ int main(int argc, char** argv) {
             || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::Unknown
             || actual->sfen() != before) return 1;
         actual->undo_move(unsafeCheck);
+        // 合駒3手と玉の逃走が共存する実問題。合駒だけを省き、逃走後も詰みを調べる。
+        if (actual->set("l1+B2k1nl/4s1g2/p3G4/4p1p1p/PP1p1N1n1/2P1P1PSP/1G1P1P1s1/3+p5/LN1b3KL w 2RGS2P2p 116"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto mixedBefore = actual->sfen();
+        const Move mixedCheck = USIEngine::to_move(*actual, "6i4g+");
+        if (!mixedCheck.is_ok() || !actual->legal(mixedCheck) || !actual->gives_check(mixedCheck)) return 1;
+        if (prefix.run(*actual, history, WHITE, 1, 200000, 16, nullptr, mixedCheck, true)
+                != ZeroPrefixStatus::Unknown
+            || prefix.run(*actual, history, WHITE, 3, 200000, 16, nullptr, mixedCheck)
+                != ZeroPrefixStatus::MateWithinBound || prefix.excluded_interpositions() != 0
+            || prefix.run(*actual, history, WHITE, 3, 200000, 16, nullptr, mixedCheck, true)
+                != ZeroPrefixStatus::MateWithinBound || prefix.excluded_interpositions() != 3
+            || actual->sfen() != mixedBefore) return 1;
         // 玉の逃走があれば0手終端にはできない。
         if (actual->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
         history = {ExactHistoryPosition(*actual)};

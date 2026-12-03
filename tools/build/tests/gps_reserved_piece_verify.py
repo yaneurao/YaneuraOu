@@ -181,6 +181,38 @@ def main():
     if not source_prefix(source_board, 2, cshogi.move_to(first), set()):
         raise RuntimeError('source-problem prefix proof not independently confirmed')
     print('source-problem ordinary prefix and recursive terminal independently verified', flush=True)
+    # 3手標本3行目は合駒3種と玉の逃走が共存する。
+    mixed = cshogi.Board('l1+B2k1nl/4s1g2/p3G4/4p1p1p/PP1p1N1n1/2P1P1PSP/'
+                         '1G1P1P1s1/3+p5/LN1b3KL w 2RGS2P2p 116')
+    attacker = mixed.turn
+    check = mixed.move_from_usi('6i4g+')
+    if not mixed.is_legal(check):
+        raise RuntimeError('mixed-defense check is illegal')
+    mixed.push(check)
+    if {cshogi.move_to_usi(move) for move in mixed.legal_moves} != {'R*3h', 'G*3h', 'S*3h', '2i3i'}:
+        raise RuntimeError('unexpected mixed defenses')
+    if not source_prefix(mixed, 2, cshogi.move_to(check), set()):
+        raise RuntimeError('mixed-defense prefix not independently verified')
+    for block in ('R*3h', 'G*3h', 'S*3h'):
+        trial = cshogi.Board(mixed.sfen())
+        trial.push_usi(block)
+        capture = trial.move_from_usi('4g3h')
+        if not trial.is_legal(capture):
+            raise RuntimeError('mixed-defense checker capture is illegal')
+        trial.push(capture)
+        fields = trial.sfen().split()
+        fields[2] = mixed.sfen().split()[2]  # 捕獲した合駒を玉方に返す。
+        returned_mixed = cshogi.Board(' '.join(fields))
+        if not returned_mixed.is_check() or list(returned_mixed.legal_moves):
+            raise RuntimeError('mixed-defense returned interposition not zero mate')
+    mixed.push_usi('2i3i')
+    finish = mixed.move_from_usi('4g3h')
+    if not mixed.is_legal(finish):
+        raise RuntimeError('mixed-defense escape reply is illegal')
+    mixed.push(finish)
+    if not mixed.is_check() or list(mixed.legal_moves):
+        raise RuntimeError('mixed-defense escape reply is not ordinary mate')
+    print('three removable interpositions and a meaningful king escape independently verified', flush=True)
     # 角合を取った龍に玉が逃げられる別の問題。合駒をすべて省けない。
     unsafe = cshogi.Board('lk6l/3p1+R3/+S1pGpp1p1/8p/pNS2g1N1/1p1R4P/'
                          '2PP1Ss2/4GP3/L1+p1K3L b 2NP2bg4p 115')
