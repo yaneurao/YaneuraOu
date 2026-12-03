@@ -93,8 +93,17 @@ def main():
         verify(sfen, '', search(sfen))
         longer_witness = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'
                           'PP3PN2/3S1GK2/3G4L b 2G2NPr2s3p 135')
-        if search(longer_witness)[-1] != 'checkmate none':
-            raise RuntimeError('incomplete ordinary witness was accepted')
+        fallback = search(longer_witness)
+        verify(longer_witness, '', fallback)
+        if fallback[-1].split()[1] == '4c4b+':
+            raise RuntimeError('accepted a first move whose ordinary witness exceeds the depth limit')
+        info = [line.split() for line in fallback if line.startswith('info time ') and 'nodes' in line]
+        nodes = int(info[-1][info[-1].index('nodes') + 1])
+        if nodes < 2:
+            raise RuntimeError('missing fallback node count')
+        verify(longer_witness, '', search(longer_witness, nodes=nodes))
+        if search(longer_witness, nodes=nodes - 1)[-1] != 'checkmate none':
+            raise RuntimeError('fallback exceeded its shared node limit')
         limited = search(sfen, nodes=1)
         if limited[-1] != 'checkmate none' or not any('node limit reached' in line for line in limited):
             raise RuntimeError(f'node limit failed: {limited}')

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +40,7 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
         progress_.clear();
         nodes_.store(0, std::memory_order_relaxed);
         witness_nodes_.store(0, std::memory_order_relaxed);
+        fallback_nodes_.store(0, std::memory_order_relaxed);
         out_of_memory_ = false;
         reason_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
@@ -53,6 +55,36 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
             Move::none(), &nodes_, &witness_nodes_);
         out_of_memory_ = result.proof.history == ReplayHistoryStatus::AllocationFailure
                       || result.witness_history == ReplayHistoryStatus::AllocationFailure;
+        // 初手の証明は通常手数の範囲内での手順復元を保証しない。
+        // 未確定なら残りのノードで全初手を通常の履歴付き探索で調べる。
+        if (result.proof.status == ZeroPrefixStatus::MateWithinBound
+            && result.witness.status == OrdinaryWitnessStatus::Unknown
+            && result.witness_history == ReplayHistoryStatus::Complete
+            && !stop.load(std::memory_order_relaxed)) {
+            const auto used = result.proof.nodes + result.witness.nodes;
+            if (limit && used >= limit) {
+                reason_ = "recursive witness node limit reached";
+                return Move::none();
+            }
+            auto fallback = run_history_proof(origin_, sfen_, moves_, root, depth,
+                limit ? limit - used : std::numeric_limits<u64>::max(), ValidatedHistoryLimit,
+                &stop, &fallback_nodes_, assume_sfen_root_, Move::none(), true);
+            out_of_memory_ = out_of_memory_ || fallback.history == ReplayHistoryStatus::AllocationFailure;
+            if (fallback.line.status == ProofLineStatus::Complete && !fallback.line.moves.empty()) {
+                pv_ = std::move(fallback.line.moves);
+                progress_.publish(pv_);
+                return pv_.front();
+            }
+            if (!stop.load(std::memory_order_relaxed)) {
+                if (fallback.line.status == ProofLineStatus::NodeLimit)
+                    reason_ = "recursive witness node limit reached";
+                else if (fallback.history != ReplayHistoryStatus::Complete)
+                    reason_ = "recursive witness could not validate history for reconstruction";
+                else
+                    reason_ = "recursive witness line not completed within depth limit";
+            }
+            return Move::none();
+        }
         if (result.witness.status != OrdinaryWitnessStatus::Complete || result.witness.moves.empty()
             || result.witness.moves.front() != result.proof.first_move) {
             if (!stop.load(std::memory_order_relaxed)) {
@@ -77,7 +109,8 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return progress_.snapshot(); }
     u64 get_nodes_searched() const override {
-        return nodes_.load(std::memory_order_relaxed) + witness_nodes_.load(std::memory_order_relaxed);
+        return nodes_.load(std::memory_order_relaxed) + witness_nodes_.load(std::memory_order_relaxed)
+             + fallback_nodes_.load(std::memory_order_relaxed);
     }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_; }
@@ -86,7 +119,7 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
 
    private:
     PvProgress progress_;
-    std::atomic<u64> nodes_{0}, witness_nodes_{0};
+    std::atomic<u64> nodes_{0}, witness_nodes_{0}, fallback_nodes_{0};
     bool origin_ = false, assume_sfen_root_ = false, out_of_memory_ = false;
     int max_game_ply_ = 0;
     std::string sfen_;
