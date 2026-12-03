@@ -1718,6 +1718,28 @@ int main(int argc, char** argv) {
     }
     {
         using namespace Mate::GpsDfpn;
+        // 初手の合法な王手がなければ、同じ初手集合を通常探索で再走査しない。
+        const std::string noCheck = "k8/9/9/9/9/9/9/9/8K b - 1";
+        auto root = std::make_unique<Position>();
+        if (root->set(noCheck)) return 1;
+        const auto proof = run_recursive_root_study(false, noCheck, {}, *root, 3, 100, 16, nullptr, true);
+        if (proof.status != ZeroPrefixStatus::Unknown || !proof.no_root_checks || proof.nodes != 1) return 1;
+        RecursiveZeroPrefixStudy restricted;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*root)};
+        const auto legal = MoveList<LEGAL_ALL>(*root);
+        if (!legal.size() || restricted.run(*root, history, BLACK, 3, 100, 16, nullptr, *legal.begin())
+                                 != ZeroPrefixStatus::Unknown || restricted.no_root_checks()) return 1;
+        RecursiveWitnessSolver adapter;
+        adapter.set_history(false, noCheck, {}, true);
+        Mate::Dfpn::MateConfig config;
+        config.max_depth = 3;
+        config.max_nodes = 100;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*root) != Move::none() || !adapter.get_pv().empty()
+            || adapter.get_nodes_searched() != proof.nodes || root->sfen() != noCheck) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
         // 共通の履歴再生入口を通し、初手だけを証明する試験用API。
         const std::string start = "l1+B2k1nl/4s1g2/p3G4/4p1p1p/PP1p1N1n1/2P1P1PSP/1G1P1P1s1/3+p5/LN1b3KL w 2RGS2P2p 116";
         auto actual = std::make_unique<Position>();

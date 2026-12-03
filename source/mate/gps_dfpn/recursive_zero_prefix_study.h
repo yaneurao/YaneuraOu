@@ -37,6 +37,7 @@ class RecursiveZeroPrefixStudy {
         progress_ = progress;
         publish_progress();
         proven_root_move_ = Move::none();
+        no_root_checks_ = false;
         recursive_terminals_ = 0;
         excluded_interpositions_ = 0;
         root_excluded_.clear();
@@ -66,6 +67,7 @@ class RecursiveZeroPrefixStudy {
     }
     std::uint64_t nodes_searched() const { return nodes_; }
     Move proven_root_move() const { return proven_root_move_; }
+    bool no_root_checks() const { return no_root_checks_; }
     std::uint64_t recursive_terminals() const { return recursive_terminals_; }
     std::uint64_t excluded_interpositions() const { return excluded_interpositions_; }
     const std::vector<Move>& root_excluded_interpositions() const { return root_excluded_; }
@@ -234,6 +236,7 @@ class RecursiveZeroPrefixStudy {
             }
             if (child != ZeroPrefixStatus::MateWithinBound) unresolved = true;
         }
+        if (!ply && attacking && !examined && !root_attack_.is_ok()) no_root_checks_ = true;
         return !attacking && examined && !unresolved ? ZeroPrefixStatus::MateWithinBound : ZeroPrefixStatus::Unknown;
     }
     ExactRepetitionHistory path_;
@@ -248,6 +251,7 @@ class RecursiveZeroPrefixStudy {
     Color attacker_ = BLACK;
     Move root_attack_ = Move::none();
     Move proven_root_move_ = Move::none();
+    bool no_root_checks_ = false;
     std::uint64_t recursive_terminals_ = 0, excluded_interpositions_ = 0;
     bool exclude_zero_interpositions_ = false;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)

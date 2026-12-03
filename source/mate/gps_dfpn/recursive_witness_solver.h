@@ -58,7 +58,8 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
         // 試験証明が未確定、または証明した初手の通常手順が未確定なら、
         // 残りのノードで全初手を通常の履歴付き探索で調べる。
         const bool proofUnknown = result.proof.status == ZeroPrefixStatus::Unknown
-                               && result.proof.history == ReplayHistoryStatus::Complete;
+                               && result.proof.history == ReplayHistoryStatus::Complete
+                               && !result.proof.no_root_checks;
         const bool witnessUnknown = result.proof.status == ZeroPrefixStatus::MateWithinBound
                                  && result.witness.status == OrdinaryWitnessStatus::Unknown
                                  && result.witness_history == ReplayHistoryStatus::Complete;

@@ -22,6 +22,7 @@ struct RecursiveRootStudyResult {
     ZeroPrefixStatus status = ZeroPrefixStatus::Unknown;
     Move first_move = Move::none();
     std::uint64_t nodes = 0;
+    bool no_root_checks = false;
 };
 
 // The result exposes only a proven first move. It is not a legal full PV or a
@@ -63,9 +64,11 @@ inline RecursiveRootStudyResult run_recursive_root_study(
                               , progress
                               );
     result.nodes = proof.nodes_searched();
+    result.no_root_checks = proof.no_root_checks();
     ExactRepetitionHistory restored;
     if (root->sfen() != root_sfen || restored.start(*root, history, history_limit, 0) != HistoryStatus::Ready) {
         result.status = ZeroPrefixStatus::Invalid;
+        result.no_root_checks = false;
         return result;
     }
     if (result.status == ZeroPrefixStatus::MateWithinBound) {
