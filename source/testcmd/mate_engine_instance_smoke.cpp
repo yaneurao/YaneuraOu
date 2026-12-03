@@ -166,6 +166,67 @@ int main(int argc, char** argv) {
     {
         using namespace Mate::GpsDfpn;
         auto actual = std::make_unique<Position>();
+        auto before = std::make_unique<Position>();
+        auto after = std::make_unique<Position>();
+        if (actual->set("k8/9/9/9/4R4/9/9/9/8K b 3P 1")) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto first = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!first || before->set(*first)) return 1;
+        VirtualRepetitionHistory path;
+        if (path.start(*actual, history, *before, BLACK, PAWN, 16, 5) != HistoryStatus::Ready) return 1;
+        const Move a = USIEngine::to_move(*before, "1i1h");
+        if (!a.is_ok() || !before->legal(a)) return 1;
+        before->do_move(a);
+        if (path.enter(*before) != HistoryStatus::Ready) return 1;
+        const Move b = USIEngine::to_move(*before, "9a9b");
+        if (!b.is_ok() || !before->legal(b)) return 1;
+        before->do_move(b);
+        if (path.enter(*before) != HistoryStatus::Ready) return 1;
+        const auto second = virtual_return_sfen(*before, BLACK, PAWN);
+        if (!second || after->set(*second)
+            || path.enter_transfer(*actual, *after, BLACK, PAWN) != HistoryStatus::InvalidHistory
+            || path.enter_transfer(*before, *before, BLACK, PAWN) != HistoryStatus::InvalidHistory
+            || path.enter_transfer(*before, *after, BLACK, PAWN) != HistoryStatus::Ready
+            || path.leave(*after) || path.leave_transfer(*actual, *after)) return 1;
+        const Move c = USIEngine::to_move(*after, "1h1i");
+        if (!c.is_ok() || !after->legal(c)) return 1;
+        after->do_move(c);
+        if (path.enter(*after) != HistoryStatus::Ready) return 1;
+        const Move d = USIEngine::to_move(*after, "9b9a");
+        if (!d.is_ok() || !after->legal(d)) return 1;
+        after->do_move(d);
+        if (path.enter(*after) != HistoryStatus::Ready) return 1;
+        const Move e = USIEngine::to_move(*after, "1i1h");
+        if (!e.is_ok() || !after->legal(e)) return 1;
+        after->do_move(e);
+        if (path.enter(*after) != HistoryStatus::PathLimit) return 1;
+        after->undo_move(e);
+        if (!path.leave(*after)) return 1;
+        after->undo_move(d);
+        if (!path.leave(*after)) return 1;
+        after->undo_move(c);
+        if (!path.leave_transfer(*before, *after) || !path.leave(*before)) return 1;
+        before->undo_move(b);
+        if (!path.leave(*before)) return 1;
+        before->undo_move(a);
+        if (!path.current(*before) || path.size() != history.size() + 1) return 1;
+        // 仮想返却を往復させた場合も、一致を見落とさず未確定とする。
+        VirtualRepetitionHistory repeats;
+        if (repeats.start(*actual, history, *before, BLACK, PAWN, 16, 8) != HistoryStatus::Ready
+            || repeats.enter_transfer(*before, *actual, WHITE, PAWN) != HistoryStatus::Ready
+            || repeats.enter_transfer(*actual, *before, BLACK, PAWN) != HistoryStatus::Ready
+            || repeats.enter_transfer(*before, *actual, WHITE, PAWN) != HistoryStatus::Ready
+            || repeats.enter_transfer(*actual, *before, BLACK, PAWN) != HistoryStatus::Ready
+            || repeats.enter_transfer(*before, *actual, WHITE, PAWN) != HistoryStatus::Fourfold
+            || !repeats.leave_transfer(*actual, *before)
+            || !repeats.leave_transfer(*before, *actual)
+            || !repeats.leave_transfer(*actual, *before)
+            || !repeats.leave_transfer(*before, *actual)
+            || !repeats.current(*before)) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        auto actual = std::make_unique<Position>();
         auto hypothetical = std::make_unique<Position>();
         if (actual->set("k8/9/9/9/4R4/9/9/9/8K b R2P 1")) return 1;
         const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
