@@ -87,6 +87,32 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
+    // 履歴を持たないSFEN根の、初手証明と通常手順の復元を外部から検証する。
+    if (argc == 5 && std::string(argv[1]) == "--gps-root-witness-corpus") {
+        int depth = 0, witnessDepth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream d(argv[2]), w(argv[3]), n(argv[4]);
+        if (argv[4][0] == '-' || !(d >> depth) || !(w >> witnessDepth) || !(n >> limit)
+            || depth < 1 || depth > 17 || witnessDepth < 1 || witnessDepth > 17 || !limit
+            || !(d >> std::ws).eof() || !(w >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t-\n"; continue; }
+            const auto result = Mate::GpsDfpn::run_recursive_root_with_ordinary_witness(
+                false, sfen, {}, *root, depth, witnessDepth, limit, 1024, nullptr, true);
+            if (result.proof.status != Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound) {
+                std::cout << "unknown\t-\t-\n";
+            } else if (result.witness.status == Mate::GpsDfpn::OrdinaryWitnessStatus::Complete) {
+                std::cout << "complete\t" << USIEngine::move(result.proof.first_move) << '\t'
+                          << USIEngine::move(result.witness.moves) << '\n';
+            } else {
+                std::cout << "incomplete\t" << USIEngine::move(result.proof.first_move) << "\t-\n";
+            }
+        }
+        return 0;
+    }
+
     if (argc == 4 && std::string(argv[1]) == "--gps-ordinary-witness") {
         int depth = 0;
         std::uint64_t limit = 0;
