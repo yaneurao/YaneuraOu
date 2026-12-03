@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
         int depth = 0;
         std::uint64_t limit = 0;
         std::istringstream d(argv[2]), n(argv[3]);
-        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 1 || depth > 17 || !limit
+        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 1 || depth > 19 || !limit
             || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
         Mate::GpsDfpn::RecursiveWitnessSolver solver;
         Mate::Dfpn::MateConfig config;
@@ -315,7 +315,7 @@ int main(int argc, char** argv) {
         std::uint64_t limit = 0;
         std::istringstream d(argv[2]), w(argv[3]), n(argv[4]);
         if (argv[4][0] == '-' || !(d >> depth) || !(w >> witnessDepth) || !(n >> limit)
-            || depth < 1 || depth > 17 || witnessDepth < 1 || witnessDepth > 17 || !limit
+            || depth < 1 || depth > 19 || witnessDepth < 1 || witnessDepth > 19 || !limit
             || !(d >> std::ws).eof() || !(w >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
         const bool excludeZero = argc == 6 && std::string(argv[5]) == "exclude-zero";
         if (argc == 6 && !excludeZero) return 2;
@@ -350,7 +350,7 @@ int main(int argc, char** argv) {
         int depth = 0;
         std::uint64_t limit = 0;
         std::istringstream depthInput(argv[2]), limitInput(argv[3]);
-        if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 17
+        if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 19
             || !limit || !(depthInput >> std::ws).eof() || !(limitInput >> std::ws).eof()) return 2;
         std::string line;
         while (std::getline(std::cin, line)) {
@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
         std::uint64_t limit = 20000;
         if (argc >= 4) {
             std::istringstream depthInput(argv[2]), limitInput(argv[3]);
-            if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 17 || !limit
+            if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 19 || !limit
                 || !(depthInput >> std::ws).eof() || !(limitInput >> std::ws).eof()) return 2;
         }
         if (argc == 5) {
@@ -2046,6 +2046,47 @@ int main(int argc, char** argv) {
             || bounded.run(*root, history, 4, 100000, 16) != RestrictedRootBoundStatus::Invalid
             || bounded.run(*root, history, 5, 100000, 16, &stopped) != RestrictedRootBoundStatus::Stopped
             || bounded.first_move().is_ok() || root->sfen() != sfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 19手問題を共通APIの3種類の要求で探索する。
+        const std::string sfen = "7k+p/8P/6K2/7N1/9/6S2/6S2/9/8+p b 2r2b4g2s3n4l15p 1";
+        auto root = std::make_unique<Position>();
+        if (root->set(sfen)) return 1;
+        RecursiveWitnessSolver adapter;
+        adapter.set_history(false, sfen, {}, true);
+        Mate::Dfpn::MateConfig config;
+        config.max_depth = 19;
+        config.max_nodes = 100000;
+        std::vector<Move> optimal;
+        std::uint64_t optimalNodes = 0;
+        for (const auto goal : {Mate::Dfpn::MateGoal::AnyMate, Mate::Dfpn::MateGoal::PreferShort,
+                                Mate::Dfpn::MateGoal::OptimalLine}) {
+            config.goal = goal;
+            adapter.set_config(config);
+            const Move move = adapter.mate_dfpn(*root);
+            const auto pv = adapter.get_pv();
+            if (!move.is_ok() || pv.size() != 19 || pv.front() != move || root->sfen() != sfen
+                || !adapter.get_nodes_searched() || adapter.get_nodes_searched() > config.max_nodes) return 1;
+            if (goal == Mate::Dfpn::MateGoal::OptimalLine) {
+                optimal = pv;
+                optimalNodes = adapter.get_nodes_searched();
+            }
+        }
+        config.max_nodes = optimalNodes;
+        adapter.set_config(config);
+        if (!adapter.mate_dfpn(*root).is_ok() || adapter.get_pv() != optimal) return 1;
+        config.max_nodes = optimalNodes - 1;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*root) != Move::none() || !adapter.get_pv().empty()) return 1;
+        config.goal = Mate::Dfpn::MateGoal::AnyMate;
+        config.max_nodes = 100000;
+        config.max_depth = 17;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*root) != Move::none() || !adapter.get_pv().empty()) return 1;
+        config.max_depth = 0;
+        adapter.set_config(config);
+        if (!adapter.mate_dfpn(*root).is_ok() || adapter.get_pv().size() != 19 || root->sfen() != sfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

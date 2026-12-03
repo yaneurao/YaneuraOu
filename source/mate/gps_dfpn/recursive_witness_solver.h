@@ -22,7 +22,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 設定、履歴、完了後のPVは探索中に変更・参照しない。
 class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    static constexpr int MaxPlies = 17;
+    static constexpr int MaxPlies = 19;
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
     bool supports_goal(Dfpn::MateGoal goal) const override {
         return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::PreferShort
