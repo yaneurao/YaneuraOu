@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "history_proof.h"
+#include "ordinary_first_move_witness.h"
 #include "recursive_zero_prefix_study.h"
 
 #if defined(USE_MATE_DFPN)
@@ -72,6 +73,51 @@ inline RecursiveRootStudyResult run_recursive_root_study(
         }
         result.first_move = first;
     }
+    return result;
+}
+
+// Experimental composition: a proven first move and, independently, an
+// ordinary legal mate witness. The witness is neither a Kakinoki-optimal PV
+// nor guaranteed to be available within its separate depth bound.
+struct RecursiveRootWitnessResult {
+    RecursiveRootStudyResult proof;
+    ReplayHistoryStatus witness_history = ReplayHistoryStatus::UnsupportedOrigin;
+    OrdinaryWitnessResult witness;
+};
+
+inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
+    bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
+    const Position& source, int max_plies, int witness_plies, std::uint64_t node_limit,
+    std::size_t history_limit, const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false) {
+    RecursiveRootWitnessResult result;
+    if (witness_plies <= 0 || static_cast<std::size_t>(witness_plies) >= Position::MAX_HIST) {
+        result.witness.status = OrdinaryWitnessStatus::Invalid;
+        return result;
+    }
+    result.proof = run_recursive_root_study(startpos_origin, sfen, moves, source, max_plies, node_limit,
+                                            history_limit, stop, assume_sfen_root);
+    if (result.proof.status != ZeroPrefixStatus::MateWithinBound) return result;
+    if (stop && stop->load(std::memory_order_relaxed)) {
+        result.witness.status = OrdinaryWitnessStatus::Stopped;
+        return result;
+    }
+    if (node_limit && result.proof.nodes >= node_limit) {
+        result.witness.status = OrdinaryWitnessStatus::Limit;
+        return result;
+    }
+    auto root = std::unique_ptr<Position>(new (std::nothrow) Position());
+    if (!root) {
+        result.witness_history = ReplayHistoryStatus::AllocationFailure;
+        return result;
+    }
+    std::vector<ExactHistoryPosition> history;
+    result.witness_history = prepare_history_proof(startpos_origin, sfen, moves, source, *root, history_limit,
+                                                    static_cast<std::size_t>(witness_plies), history, stop,
+                                                    assume_sfen_root);
+    if (result.witness_history != ReplayHistoryStatus::Complete) return result;
+    result.witness = ordinary_first_move_witness(*root, history, result.proof.first_move, witness_plies,
+                                                 node_limit ? node_limit - result.proof.nodes : 0,
+                                                 history_limit, stop);
     return result;
 }
 

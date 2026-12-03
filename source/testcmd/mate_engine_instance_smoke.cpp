@@ -1631,6 +1631,28 @@ int main(int argc, char** argv) {
         if (proof.history != ReplayHistoryStatus::Complete || proof.status != ZeroPrefixStatus::MateWithinBound
             || !proof.first_move.is_ok() || !actual->legal(proof.first_move) || !actual->gives_check(proof.first_move)
             || actual->sfen() != before) return 1;
+        const auto withWitness = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
+                                                                            1, 9, 20000, 16, nullptr, true);
+        if (withWitness.proof.status != ZeroPrefixStatus::MateWithinBound
+            || withWitness.proof.first_move != proof.first_move
+            || withWitness.witness_history != ReplayHistoryStatus::Complete
+            || withWitness.witness.status != OrdinaryWitnessStatus::Complete
+            || withWitness.witness.moves.empty() || withWitness.witness.moves.front() != proof.first_move
+            || actual->sfen() != before) return 1;
+        const auto exhausted = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
+                                                                        1, 9, proof.nodes, 16, nullptr, true);
+        if (exhausted.proof.status != ZeroPrefixStatus::MateWithinBound
+            || exhausted.witness.status != OrdinaryWitnessStatus::Limit || !exhausted.witness.moves.empty()) return 1;
+        const auto exactBudget = withWitness.proof.nodes + withWitness.witness.nodes;
+        if (exactBudget <= withWitness.proof.nodes) return 1;
+        const auto exact = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
+                                                                     1, 9, exactBudget, 16, nullptr, true);
+        const auto oneShort = run_recursive_root_with_ordinary_witness(false, start, moves, *actual,
+                                                                        1, 9, exactBudget - 1, 16, nullptr, true);
+        if (exact.witness.status != OrdinaryWitnessStatus::Complete
+            || exact.witness.moves != withWitness.witness.moves
+            || oneShort.witness.status != OrdinaryWitnessStatus::Limit || !oneShort.witness.moves.empty()
+            || oneShort.proof.first_move != proof.first_move || actual->sfen() != before) return 1;
         const auto unlimited = run_recursive_root_study(false, start, moves, *actual, 1, 0, 16, nullptr, true);
         const auto limited = run_recursive_root_study(false, start, moves, *actual, 1, 1, 16, nullptr, true);
         const auto unsupported = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16);
