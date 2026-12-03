@@ -88,6 +88,55 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
+    // 同じ試験solverを再利用し、SFEN以降の履歴と共通APIを通して検証する。
+    if (argc == 4 && std::string(argv[1]) == "--gps-recursive-solver-corpus") {
+        int depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream d(argv[2]), n(argv[3]);
+        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 1 || depth > 17 || !limit
+            || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        Mate::GpsDfpn::RecursiveWitnessSolver solver;
+        Mate::Dfpn::MateConfig config;
+        config.max_depth = depth;
+        config.max_nodes = limit;
+        solver.set_config(config);
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            const auto tab = line.find('\t');
+            const auto sfen = line.substr(0, tab);
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t-\n"; continue; }
+            std::vector<Move> history;
+            bool valid = true;
+            if (tab != std::string::npos) {
+                std::istringstream input(line.substr(tab + 1));
+                std::string token;
+                while (input >> token) {
+                    Move move = Move::none();
+                    for (const Move candidate : MoveList<LEGAL_ALL>(*root))
+                        if (USIEngine::move(candidate) == token) { move = candidate; break; }
+                    if (!move.is_ok() || !root->remaining_state_capacity()) { valid = false; break; }
+                    root->do_move(move);
+                    history.push_back(move);
+                }
+            }
+            if (!valid) { std::cout << "invalid\t-\t-\n"; continue; }
+            const auto before = root->sfen();
+            solver.set_history(false, sfen, history, true);
+            const Move first = solver.mate_dfpn(*root);
+            const auto pv = solver.get_pv();
+            if (root->sfen() != before || solver.get_nodes_searched() > limit
+                || (first.is_ok() && (pv.empty() || pv.front() != first))
+                || (!first.is_ok() && !pv.empty()))
+                std::cout << "invalid\t-\t-\n";
+            else if (first.is_ok())
+                std::cout << "complete\t" << USIEngine::move(first) << '\t' << USIEngine::move(pv) << '\n';
+            else
+                std::cout << "unknown\t-\t-\n";
+        }
+        return 0;
+    }
+
     // 履歴を持たないSFEN根の、初手証明と通常手順の復元を外部から検証する。
     if (argc == 5 && std::string(argv[1]) == "--gps-root-witness-corpus") {
         int depth = 0, witnessDepth = 0;

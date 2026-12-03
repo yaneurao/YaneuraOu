@@ -19,19 +19,29 @@ def main():
     parser.add_argument('--witness-depth', type=int, default=9)
     parser.add_argument('--node-limit', type=int, default=20000)
     parser.add_argument('--verify-nodes', type=int, default=200000)
+    parser.add_argument('--solver', action='store_true', help='exercise the reusable solver API')
     args = parser.parse_args()
     if args.count <= 0 or args.node_limit <= 0 or args.verify_nodes <= 0:
         parser.error('count and node limits must be positive')
     positions = args.positions.read_text(encoding='utf-8').splitlines()[:args.count]
-    result = subprocess.run([args.engine, '--gps-root-witness-corpus', str(args.study_depth),
-                             str(args.witness_depth), str(args.node_limit)],
+    if args.solver and args.study_depth != args.witness_depth:
+        parser.error('solver uses the same depth for the proof and the witness')
+    command = ([args.engine, '--gps-recursive-solver-corpus', str(args.study_depth), str(args.node_limit)]
+               if args.solver else [args.engine, '--gps-root-witness-corpus', str(args.study_depth),
+                                    str(args.witness_depth), str(args.node_limit)])
+    result = subprocess.run(command,
                             input='\n'.join(positions) + '\n', text=True, capture_output=True,
                             check=True, timeout=120)
     lines = result.stdout.splitlines()
     if len(lines) != len(positions):
         raise RuntimeError('unexpected number of results')
     counts = Counter()
-    for row, (sfen, line) in enumerate(zip(positions, lines), 1):
+    for row, (position, line) in enumerate(zip(positions, lines), 1):
+        parts = position.split('\t', 1)
+        sfen = parts[0]
+        history = parts[1].split() if len(parts) == 2 else []
+        if history and not args.solver:
+            raise RuntimeError('histories require --solver')
         fields = line.split('\t')
         if len(fields) != 3 or fields[0] not in ('unknown', 'incomplete', 'complete'):
             raise RuntimeError(f'invalid result row {row}: {line}')
@@ -42,6 +52,11 @@ def main():
                 raise RuntimeError(f'unexpected unproven output row {row}')
             continue
         board = cshogi.Board(sfen)
+        for token in history:
+            move = board.move_from_usi(token)
+            if not move or not board.is_legal(move):
+                raise RuntimeError(f'illegal history move row {row}: {token}')
+            board.push(move)
         attacker = board.turn
         first_move = board.move_from_usi(first)
         if not first_move or not board.is_legal(first_move):
@@ -63,7 +78,7 @@ def main():
                 raise RuntimeError(f'non-checking attack row {row}')
         if not board.is_check() or list(board.legal_moves):
             raise RuntimeError(f'witness is not mate row {row}')
-        verifier = HistoryVerifier(sfen, [first], args.verify_nodes, prune_longer_attacks=True)
+        verifier = HistoryVerifier(sfen, history + [first], args.verify_nodes, prune_longer_attacks=True)
         verifier.attacker = attacker
         outcome = verifier.search(args.witness_depth - 1)
         if isinstance(outcome, int):
