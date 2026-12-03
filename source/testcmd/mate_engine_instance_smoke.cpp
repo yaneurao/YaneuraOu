@@ -2648,6 +2648,23 @@ int main(int argc, char** argv) {
         malformed[1].children[0] = malformed.size();
         const auto invalid = materializer.test_three_materialization(malformed, cert[1].move, 6, 1024 * 1024);
         const auto invalidFlat = materializer.test_three_materialization_view(FlatCertificateTestView(malformed), cert[1].move, 6, 1024 * 1024);
+        auto repeatedIndex = cert;
+        repeatedIndex[1].children[1] = repeatedIndex[1].children[0];
+        const auto repeatedThree = materializer.test_three_materialization(repeatedIndex, cert[1].move, 6, 1024 * 1024);
+        // 形状検査用の人工証明。最大4096ノードの最後まで印を付けられることを調べる。
+        std::vector<HistoryMateCertificateNode> maxShape(4096);
+        maxShape[0].children = {1};
+        maxShape[1].move = cert[1].move;
+        for (std::size_t i = 2; i < maxShape.size(); i += 2) {
+            maxShape[1].children.push_back(i);
+            maxShape[i].move = cert[2].move;
+            maxShape[i].children = {i + 1};
+            maxShape[i + 1].move = cert[3].move;
+        }
+        const auto maxThree = materializer.test_three_materialization(maxShape, cert[1].move, 4096, 2 * 1024 * 1024);
+        auto tooLargeShape = maxShape;
+        tooLargeShape.resize(4098);
+        const auto tooLargeThree = materializer.test_three_materialization(tooLargeShape, cert[1].move, 4098, 2 * 1024 * 1024);
         if (!installed.installed || !installed.witness_ok || installed.witness.size() != 3 || installed.optimal
             || installed.tree_nodes != 6 || installed.certificate.status != HistoryMateCertificateExportStatus::Complete
             || verifier.run(root, trace, installed.certificate.nodes, 3, 100, 16) != HistoryMateCertificateStatus::Verified
@@ -2655,7 +2672,9 @@ int main(int argc, char** argv) {
             || verifier.run(root, trace, flatThree.certificate.nodes, 3, 100, 16) != HistoryMateCertificateStatus::Verified
             || treeLimited.installed || treeLimited.tree_nodes != 1 || memoryLimited.installed || memoryLimited.tree_nodes != 1
             || stopped.installed || stopped.tree_nodes != 1 || invalid.installed || invalid.tree_nodes != 1
-            || invalidFlat.installed || invalidFlat.tree_nodes != 1)
+            || invalidFlat.installed || invalidFlat.tree_nodes != 1
+            || repeatedThree.installed || repeatedThree.tree_nodes != 1
+            || !maxThree.installed || maxThree.tree_nodes != 4096 || tooLargeThree.installed)
             return 1;
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
@@ -2684,6 +2703,9 @@ int main(int argc, char** argv) {
             bad[0].children[0] = bad.size();
             const auto invalidFive = fiveMaterializer.test_five_materialization(bad, move, count, 1024 * 1024);
             const auto invalidFlatFive = fiveMaterializer.test_five_materialization_view(FlatCertificateTestView(bad), move, count, 1024 * 1024);
+            const auto repeatedFive = fiveMaterializer.test_five_materialization(repeatedIndex, cert[1].move, 6, 1024 * 1024);
+            const auto maxFive = fiveMaterializer.test_five_materialization(maxShape, cert[1].move, 4096, 2 * 1024 * 1024);
+            const auto tooLargeFive = fiveMaterializer.test_five_materialization(tooLargeShape, cert[1].move, 4098, 2 * 1024 * 1024);
             if (!ok.installed || !ok.witness_ok || ok.witness.size() != 5 || ok.optimal || ok.tree_nodes != count
                 || ok.certificate.status != HistoryMateCertificateExportStatus::Complete
                 || verifier.run(*five, fiveTrace, ok.certificate.nodes, 5, 100000, 16) != HistoryMateCertificateStatus::Verified
@@ -2692,7 +2714,9 @@ int main(int argc, char** argv) {
                 || treeLimit.installed || treeLimit.tree_nodes != 1
                 || memoryLimit.installed || memoryLimit.tree_nodes != 1 || stoppedFive.installed || stoppedFive.tree_nodes != 1
                 || invalidFive.installed || invalidFive.tree_nodes != 1
-                || invalidFlatFive.installed || invalidFlatFive.tree_nodes != 1) return 1;
+                || invalidFlatFive.installed || invalidFlatFive.tree_nodes != 1
+                || repeatedFive.installed || repeatedFive.tree_nodes != 1
+                || !maxFive.installed || maxFive.tree_nodes != 4096 || tooLargeFive.installed) return 1;
         }
 #endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         HistoryDfpnPrototype prototype;

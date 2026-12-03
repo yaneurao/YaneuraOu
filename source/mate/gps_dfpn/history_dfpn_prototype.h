@@ -2,6 +2,7 @@
 #ifndef GPS_DFPN_HISTORY_DFPN_PROTOTYPE_H_INCLUDED
 #define GPS_DFPN_HISTORY_DFPN_PROTOTYPE_H_INCLUDED
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -458,28 +459,40 @@ class HistoryDfpnPrototype {
     }
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+    // 再利用の候補は最大4096ノード。形状検査にヒープを使わない。
+    static constexpr std::size_t MaterializationMaxNodes = 4096;
+    struct MaterializationMarks {
+        std::array<std::uint64_t, (MaterializationMaxNodes + 63) / 64> words{};
+        bool mark(std::size_t index) {
+            if (index >= MaterializationMaxNodes) return false;
+            const auto mask = std::uint64_t(1) << (index % 64);
+            auto& word = words[index / 64];
+            if (word & mask) return false;
+            word |= mask;
+            return true;
+        }
+    };
     // 再検証済みの3手証明を木に移す。攻方の他の候補は未検証として扱う。
     template<typename View>
     bool materialize_three_ply(Node& node, const View& certificate, Move expected, BoundedArena& arena) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
-        if (certificate.size() < 4 || certificate.child_count(0) != 1) return false;
+        if (certificate.size() < 4 || certificate.size() > MaterializationMaxNodes
+            || certificate.child_count(0) != 1) return false;
         const auto defense_index = certificate.child(0, 0);
         if (defense_index == 0 || defense_index >= certificate.size()) return false;
         const auto count = certificate.child_count(defense_index);
         if (certificate.move(defense_index) != expected || count == 0 || count > (certificate.size() - 2) / 2
             || certificate.size() != 2 + 2 * count) return false;
-        std::vector<bool> used(certificate.size(), false);
-        used[0] = used[defense_index] = true;
+        MaterializationMarks used;
+        if (!used.mark(0) || !used.mark(defense_index)) return false;
         for (std::size_t i = 0; i < count; ++i) {
             const auto attack_index = certificate.child(defense_index, i);
             if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
-            if (attack_index >= certificate.size() || used[attack_index]) return false;
-            used[attack_index] = true;
+            if (attack_index >= certificate.size() || !used.mark(attack_index)) return false;
             if (!certificate.move(attack_index).is_ok() || certificate.child_count(attack_index) != 1) return false;
             const auto leaf_index = certificate.child(attack_index, 0);
-            if (leaf_index >= certificate.size() || used[leaf_index] || !certificate.move(leaf_index).is_ok()
+            if (leaf_index >= certificate.size() || !used.mark(leaf_index) || !certificate.move(leaf_index).is_ok()
                 || certificate.child_count(leaf_index)) return false;
-            used[leaf_index] = true;
         }
         const auto needed = certificate.size() - 1;
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
@@ -526,15 +539,14 @@ class HistoryDfpnPrototype {
     // 再検証済み証明書を単一の領域へ移す。攻方の未収録手は最善性未確定。
     template<typename View>
     bool materialize_five_ply(Node& node, const View& certificate, Move expected, BoundedArena& arena) {
-        if (certificate.size() < 2 || certificate.size() > 4096 || certificate.move(0) != Move::none()
+        if (certificate.size() < 2 || certificate.size() > MaterializationMaxNodes || certificate.move(0) != Move::none()
             || certificate.child_count(0) != 1) return false;
         const auto first = certificate.child(0, 0);
         if (first >= certificate.size() || certificate.move(first) != expected) return false;
-        std::vector<bool> seen(certificate.size(), false);
+        MaterializationMarks seen;
         std::size_t visited = 0;
         const auto shape = [&](auto&& self, std::size_t index, bool attacking, int remaining) -> bool {
-            if ((stop_ && stop_->load(std::memory_order_relaxed)) || index >= certificate.size() || seen[index]) return false;
-            seen[index] = true;
+            if ((stop_ && stop_->load(std::memory_order_relaxed)) || index >= certificate.size() || !seen.mark(index)) return false;
             ++visited;
             if (index && !certificate.move(index).is_ok()) return false;
             const auto count = certificate.child_count(index);
