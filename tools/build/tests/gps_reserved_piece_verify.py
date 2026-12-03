@@ -121,6 +121,47 @@ def main():
         raise RuntimeError('illegal virtual checking continuation')
     virtual_two.push_usi('8h9h')
     recursive_zero(virtual_two, 'h')
+    bounded = cshogi.Board('1kB6/3G5/1L7/1N7/9/9/9/1R7/8K w p 1')
+    if {cshogi.move_to_usi(move) for move in bounded.legal_moves} != {'P*8b', '8a9a'}:
+        raise RuntimeError('unexpected bounded recursive defenses')
+    baseline = cshogi.Board(bounded.sfen())
+    baseline.push_usi('8a9a')
+    baseline.push_usi('8c8b+')
+    if not baseline.is_check() or list(baseline.legal_moves):
+        raise RuntimeError('bounded recursive baseline is not two plies')
+    bounded.push_usi('P*8b')
+    bounded.push_usi('8c8b')
+    fields = bounded.sfen().split()
+    if fields[2] != 'P':
+        raise RuntimeError('unexpected bounded recursive hand')
+    fields[2] = 'p'
+    bounded_virtual = cshogi.Board(' '.join(fields))
+    if {cshogi.move_to_usi(move) for move in bounded_virtual.legal_moves} != {'8a9a'}:
+        raise RuntimeError('unexpected bounded recursive virtual defense')
+    bounded_virtual.push_usi('8a9a')
+    for candidate in list(bounded_virtual.legal_moves):
+        bounded_virtual.push(candidate)
+        ordinary_mate = bounded_virtual.is_check() and not list(bounded_virtual.legal_moves)
+        bounded_virtual.pop()
+        if ordinary_mate:
+            raise RuntimeError('unexpected ordinary mate in bounded recursive virtual position')
+    bounded_virtual.push_usi('8h9h')
+    recursive_zero(bounded_virtual, 'h')
+    promoted = cshogi.Board('1kB6/3G5/1L7/1N7/9/9/9/1R7/8K w p 1')
+    promoted.push_usi('P*8b')
+    if not promoted.is_legal(promoted.move_from_usi('8c8b+')):
+        raise RuntimeError('promoted checker capture is illegal')
+    promoted.push_usi('8c8b+')
+    promoted_fields = promoted.sfen().split()
+    if promoted_fields[2] != 'P':
+        raise RuntimeError('unexpected promoted capture hand')
+    promoted_fields[2] = 'p'
+    promoted_verifier = HistoryVerifier(' '.join(promoted_fields), [], 100000, prune_longer_attacks=True)
+    promoted_verifier.attacker = cshogi.BLACK
+    promoted_result = promoted_verifier.search(2)
+    if not isinstance(promoted_result, int) or promoted_result > 2:
+        raise RuntimeError('promoted returned continuation does not mate within two plies')
+    print('two-ply baseline and recursive returned-interposition proof independently verified', flush=True)
     print('recursive returned-pawn interpositions independently verified', flush=True)
     # 指定問題集の3手標本320行目を、独立した合法手生成で全応手再帰する。
     source = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'

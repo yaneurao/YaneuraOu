@@ -852,6 +852,41 @@ int main(int argc, char** argv) {
                    != SimpleFutilityStatus::NotEstablished
             || study.run(*actual, history, repeatedBlock, false, 0, 10000, 16, nullptr, true)
                    != SimpleFutilityStatus::CertifiedRecursiveVirtual || actual->sfen() != before) return 1;
+        // 基準2手で、返却後は玉の逃走と王手を経てから再帰終端になる。
+        if (actual->set("1kB6/3G5/1L7/1N7/9/9/9/1R7/8K w p 1")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        before = actual->sfen();
+        const Move twoBlock = USIEngine::to_move(*actual, "P*8b");
+        if (!twoBlock.is_ok()
+            || study.run(*actual, history, twoBlock, false, 2, 100000, 16)
+                   != SimpleFutilityStatus::NotEstablished
+            || study.run(*actual, history, twoBlock, false, 2, 100000, 16, nullptr, true)
+                   != SimpleFutilityStatus::CertifiedRecursiveVirtual
+            || actual->sfen() != before) return 1;
+        RecursiveZeroPrefixStudy recursiveBoundedPrefix;
+        const auto nonrecursiveBounded = recursiveBoundedPrefix.run(*actual, history, BLACK, 2, 100000, 16,
+                                                                   nullptr, Move::none(), false, true, false);
+        const bool excludedWithoutRecursive = std::find(recursiveBoundedPrefix.root_excluded_interpositions().begin(),
+                                                       recursiveBoundedPrefix.root_excluded_interpositions().end(), twoBlock)
+                                            != recursiveBoundedPrefix.root_excluded_interpositions().end();
+        const auto recursiveBounded = recursiveBoundedPrefix.run(*actual, history, BLACK, 2, 100000, 16,
+                                                                nullptr, Move::none(), false, true, true);
+        if (nonrecursiveBounded != ZeroPrefixStatus::MateWithinBound || !excludedWithoutRecursive
+            || recursiveBounded != ZeroPrefixStatus::MateWithinBound
+            || recursiveBoundedPrefix.excluded_recursive_virtual() != 1
+            || std::find(recursiveBoundedPrefix.root_excluded_interpositions().begin(),
+                         recursiveBoundedPrefix.root_excluded_interpositions().end(), twoBlock)
+                   == recursiveBoundedPrefix.root_excluded_interpositions().end()
+            || actual->sfen() != before) {
+            std::cerr << "recursive bounded status " << int(nonrecursiveBounded) << ' ' << int(recursiveBounded)
+                      << " excluded " << recursiveBoundedPrefix.excluded_recursive_virtual() << '\n';
+            return 1;
+        }
+        const auto recursiveBoundedNodes = recursiveBoundedPrefix.nodes_searched();
+        if (recursiveBoundedNodes < 2
+            || recursiveBoundedPrefix.run(*actual, history, BLACK, 2, recursiveBoundedNodes - 1, 16,
+                                          nullptr, Move::none(), false, true, true) != ZeroPrefixStatus::Limit
+            || actual->sfen() != before) return 1;
         std::atomic<bool> stopped{true};
         if (study.run(*actual, history, block, false, 0, 10000, 16, &stopped) != SimpleFutilityStatus::Stopped
             || actual->sfen() != before) return 1;

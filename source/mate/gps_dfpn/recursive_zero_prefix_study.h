@@ -15,10 +15,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class ZeroPrefixStatus { MateWithinBound, Unknown, Limit, Stopped, Invalid };
 
-// Sufficient proof only, with no PV or shortest-length claim. All ordinary
-// By default all moves before the bound are retained. An optional study can
-// omit only interpositions whose returned position is proven N=0. Neither mode
-// returns a PV; failure is always inconclusive.
+// Sufficient proof only, with no PV or shortest-length claim. By default all
+// moves before the bound are retained. Optional studies omit only separately
+// certified interpositions. Failure is always inconclusive.
 class RecursiveZeroPrefixStudy {
    public:
     ZeroPrefixStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
@@ -26,7 +25,8 @@ class RecursiveZeroPrefixStudy {
                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                          Move root_attack = Move::none(), bool exclude_zero_interpositions = false
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
-                         , bool exclude_bounded_interpositions = false
+                         , bool exclude_bounded_interpositions = false,
+                         bool recursive_virtual_terminal = false
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                          ) {
         nodes_ = 0;
@@ -36,6 +36,8 @@ class RecursiveZeroPrefixStudy {
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         excluded_bounded_interpositions_ = 0;
         exclude_bounded_interpositions_ = exclude_bounded_interpositions;
+        recursive_virtual_terminal_ = recursive_virtual_terminal;
+        excluded_recursive_virtual_ = 0;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         limit_ = node_limit;
         history_limit_ = history_limit;
@@ -58,10 +60,11 @@ class RecursiveZeroPrefixStudy {
     const std::vector<Move>& root_excluded_interpositions() const { return root_excluded_; }
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     std::uint64_t excluded_bounded_interpositions() const { return excluded_bounded_interpositions_; }
+    std::uint64_t excluded_recursive_virtual() const { return excluded_recursive_virtual_; }
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
-    enum class InterpositionProbe { Proven, BoundedProven, Unknown, Limit, Stopped };
+    enum class InterpositionProbe { Proven, BoundedProven, RecursiveVirtualProven, Unknown, Limit, Stopped };
     InterpositionProbe probe_interposition(Position& pos, Move move, int remaining) {
         auto checkers = pos.checkers();
         const auto king = pos.square<KING>(pos.side_to_move());
@@ -85,9 +88,11 @@ class RecursiveZeroPrefixStudy {
                 for (const bool promote : {false, true}) {
                     if (nodes_ >= limit_) return InterpositionProbe::Limit;
                     SimpleFutilityStudy study;
-                    const auto status = study.run(pos, history_, move, promote, bound, limit_ - nodes_, history_limit_, stop_);
+                    const auto status = study.run(pos, history_, move, promote, bound, limit_ - nodes_, history_limit_,
+                                                  stop_, recursive_virtual_terminal_);
                     nodes_ += study.nodes_searched();
                     if (status == SimpleFutilityStatus::CertifiedRestricted) return InterpositionProbe::BoundedProven;
+                    if (status == SimpleFutilityStatus::CertifiedRecursiveVirtual) return InterpositionProbe::RecursiveVirtualProven;
                     if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
                     if (status == SimpleFutilityStatus::Stopped) return InterpositionProbe::Stopped;
                 }
@@ -143,6 +148,11 @@ class RecursiveZeroPrefixStudy {
                     if (!ply) root_excluded_.push_back(move);
                     continue;
                 }
+                if (probe == InterpositionProbe::RecursiveVirtualProven) {
+                    ++excluded_recursive_virtual_;
+                    if (!ply) root_excluded_.push_back(move);
+                    continue;
+                }
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                 if (probe == InterpositionProbe::Limit) return ZeroPrefixStatus::Limit;
                 if (probe == InterpositionProbe::Stopped) return ZeroPrefixStatus::Stopped;
@@ -175,7 +185,9 @@ class RecursiveZeroPrefixStudy {
     bool exclude_zero_interpositions_ = false;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     std::uint64_t excluded_bounded_interpositions_ = 0;
+    std::uint64_t excluded_recursive_virtual_ = 0;
     bool exclude_bounded_interpositions_ = false;
+    bool recursive_virtual_terminal_ = false;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     const std::atomic<bool>* stop_ = nullptr;
 };
