@@ -14,6 +14,7 @@
 #include "../mate/gps_dfpn/four_ply_lower_bound_study.h"
 #include "../mate/gps_dfpn/meaningful_lower_bound_study.h"
 #include "../mate/gps_dfpn/meaningful_root_lower_study.h"
+#include "../mate/gps_dfpn/restricted_root_bound_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
@@ -88,6 +89,30 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (argc == 4 && std::string(argv[1]) == "--gps-restricted-root-bound") {
+        int depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream d(argv[2]), n(argv[3]);
+        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 3 || depth > 17
+            || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t0\n"; continue; }
+            const auto before = root->sfen();
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            Mate::GpsDfpn::RestrictedRootBoundStudy study;
+            const auto status = study.run(*root, history, depth, limit, 1024);
+            if (root->sfen() != before || status == Mate::GpsDfpn::RestrictedRootBoundStatus::Invalid)
+                std::cout << "invalid\t-\t" << study.nodes_searched() << '\n';
+            else if (status == Mate::GpsDfpn::RestrictedRootBoundStatus::Established)
+                std::cout << "established\t" << USIEngine::move(study.first_move()) << '\t' << study.nodes_searched() << '\n';
+            else
+                std::cout << "unknown\t-\t" << study.nodes_searched() << '\n';
+        }
+        return 0;
+    }
 
     if (argc == 4 && std::string(argv[1]) == "--gps-root-meaningful-lower") {
         int depth = 0;
@@ -1798,6 +1823,26 @@ int main(int argc, char** argv) {
         RecursiveZeroPrefixStudy upper;
         if (upper.run(*root, history, WHITE, 5, 100000, 16) != ZeroPrefixStatus::MateWithinBound
             || !upper.proven_root_move().is_ok() || root->sfen() != sfen) return 1;
+        RestrictedRootBoundStudy bounded;
+        if (bounded.run(*root, history, 5, 100000, 16) != RestrictedRootBoundStatus::Established
+            || bounded.lower_nodes() != needed || !bounded.upper_nodes() || !bounded.first_move().is_ok()
+            || bounded.nodes_searched() != bounded.lower_nodes() + bounded.upper_nodes() || root->sfen() != sfen)
+            return 1;
+        const auto boundedNodes = bounded.nodes_searched();
+        const auto boundedFirst = bounded.first_move();
+        if (bounded.run(*root, history, 5, needed, 16) != RestrictedRootBoundStatus::Limit
+            || bounded.lower_nodes() != needed || bounded.upper_nodes() != 0 || bounded.first_move().is_ok()
+            || bounded.run(*root, history, 5, 0, 16) != RestrictedRootBoundStatus::Limit
+            || bounded.first_move().is_ok()
+            || bounded.run(*root, history, 5, boundedNodes - 1, 16) != RestrictedRootBoundStatus::Limit
+            || bounded.first_move().is_ok()
+            || bounded.run(*root, history, 5, boundedNodes, 16) != RestrictedRootBoundStatus::Established
+            || bounded.first_move() != boundedFirst
+            || bounded.run(*root, wrongHistory, 5, 100000, 16) != RestrictedRootBoundStatus::Unknown
+            || bounded.first_move().is_ok()
+            || bounded.run(*root, history, 4, 100000, 16) != RestrictedRootBoundStatus::Invalid
+            || bounded.run(*root, history, 5, 100000, 16, &stopped) != RestrictedRootBoundStatus::Stopped
+            || bounded.first_move().is_ok() || root->sfen() != sfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
