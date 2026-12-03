@@ -8,6 +8,7 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_paired_certificate_line.h"
+#include "../mate/gps_dfpn/history_paired_certificate_verifier.h"
 #include "../mate/gps_dfpn/history_refutation_certificate.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
@@ -752,33 +753,20 @@ int main(int argc, char* argv[]) {
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                             , &refutation);
                         total += refutationResult.nodes;
-                        if (refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
+                        if (!pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
                             && refutation.status == HistoryMateCertificateExportStatus::Complete)
                             lineStatus = combine_verified_history_certificates(mateCertificate.nodes, refutation.nodes, 21, line);
                     }
-                    if (pairedBudgetHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
+                    if (pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
+                        && refutation.status == HistoryMateCertificateExportStatus::Complete) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
-                        lineStatus = PairedLineStatus::Invalid;
-                        HistoryMateCertificateVerifier mateVerifier;
-                        HistoryRefutationCertificateVerifier refutationVerifier;
-                        auto mateStatus = HistoryMateCertificateStatus::NodeLimit;
-                        auto refStatus = HistoryMateCertificateStatus::NodeLimit;
-                        if (total < nodeLimit) {
-                            mateStatus = mateVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
-                                23, nodeLimit - total, fullHistoryLimit);
-                            total += mateVerifier.nodes_searched();
-                        }
-                        if (mateStatus == HistoryMateCertificateStatus::Verified && mateVerifier.mate_bound() <= 23
-                            && total < nodeLimit) {
-                            refStatus = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
-                                21, nodeLimit - total, fullHistoryLimit);
-                            total += refutationVerifier.nodes_searched();
-                        }
-                        if (mateStatus == HistoryMateCertificateStatus::Verified && mateVerifier.mate_bound() <= 23
-                            && refStatus == HistoryMateCertificateStatus::Verified)
-                            lineStatus = PairedLineStatus::Complete;
-                        std::cerr << "mate-check-nodes=" << mateVerifier.nodes_searched()
-                                  << " refutation-check-nodes=" << refutationVerifier.nodes_searched() << ' ';
+                        auto checked = verify_history_certificate_pair(*proofPos, replayedHistory,
+                            mateCertificate.nodes, refutation.nodes, 21, nodeLimit - total, fullHistoryLimit);
+                        total += checked.mate_nodes + checked.refutation_nodes;
+                        lineStatus = checked.line_status;
+                        line = std::move(checked.line);
+                        std::cerr << "mate-check-nodes=" << checked.mate_nodes
+                                  << " refutation-check-nodes=" << checked.refutation_nodes << ' ';
                     }
                     if (pairedVerifyHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
                         // この比較窓口では検証ノードは探索上限とは別に計上する。
@@ -822,15 +810,28 @@ int main(int argc, char* argv[]) {
                         refutation.nodes[0].children.pop_back();
                         const auto damaged = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
                             21, refutation.nodes.size(), fullHistoryLimit);
+                        const auto damagedPair = verify_history_certificate_pair(*proofPos, replayedHistory,
+                            mateCertificate.nodes, refutation.nodes, 21,
+                            mateCertificate.nodes.size() + refutation.nodes.size(), fullHistoryLimit);
                         refutation.nodes[0].children.push_back(removed);
                         const auto limited = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
                             21, 1, fullHistoryLimit);
                         std::atomic<bool> stopped{true};
                         const auto interrupted = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
                             21, refutation.nodes.size(), fullHistoryLimit, &stopped);
+                        const auto interruptedPair = verify_history_certificate_pair(*proofPos, replayedHistory,
+                            mateCertificate.nodes, refutation.nodes, 21, 1, fullHistoryLimit, &stopped);
+                        const auto emptyPair = verify_history_certificate_pair(*proofPos, replayedHistory,
+                            mateCertificate.nodes, refutation.nodes, 21, 0, fullHistoryLimit);
                         if (damaged != HistoryMateCertificateStatus::Invalid
                             || limited != HistoryMateCertificateStatus::NodeLimit
-                            || interrupted != HistoryMateCertificateStatus::Stopped) return 1;
+                            || interrupted != HistoryMateCertificateStatus::Stopped
+                            || damagedPair.refutation_status != HistoryMateCertificateStatus::Invalid
+                            || damagedPair.line_status == PairedLineStatus::Complete || !damagedPair.line.empty()
+                            || interruptedPair.line_status != PairedLineStatus::Stopped || !interruptedPair.line.empty()
+                            || interruptedPair.mate_nodes || interruptedPair.refutation_nodes
+                            || emptyPair.line_status == PairedLineStatus::Complete || !emptyPair.line.empty()
+                            || emptyPair.mate_nodes || emptyPair.refutation_nodes) return 1;
                         mateVerifier.reset_progress();
                         refutationVerifier.reset_progress();
                         if (mateVerifier.nodes_searched() || refutationVerifier.nodes_searched()) return 1;
