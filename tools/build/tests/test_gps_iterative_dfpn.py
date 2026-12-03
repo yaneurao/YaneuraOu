@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 
 from tools.build.tests.gps_verify_history_mate import HistoryVerifier
@@ -98,6 +100,18 @@ class IterativeDfpnTest(unittest.TestCase):
             self.assertEqual(len(fields[4].split()), 17)
             outputs.append(fields[4].strip())
         self.assertEqual(outputs[0], outputs[1])
+
+    def test_holdout_comparison_replays_history(self):
+        fixture = (Path(__file__).with_name('data') / 'gps_iterative_long_holdout.tsv').read_text().splitlines()[-1]
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory) / 'history.tsv'
+            corpus.write_text(fixture + '\n')
+            script = Path(__file__).with_name('gps_iterative_holdout_compare.py')
+            result = subprocess.run([sys.executable, str(script), REFERENCE, str(corpus), '--history-tsv',
+                                     '--mid-window', '--nodes', '1000000', '--hash-mb', '128',
+                                     '--tree-nodes', '2000000', '--verify-all'], text=True,
+                                    capture_output=True, check=True, timeout=30)
+            self.assertIn('fixed=1,late=1:1', result.stdout)
 
 
 if __name__ == '__main__':
