@@ -442,27 +442,26 @@ class HistoryDfpnPrototype {
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
     // 再検証済みの3手証明を木に移す。攻方の他の候補は未検証として扱う。
-    bool materialize_three_ply(Node& node, const std::vector<HistoryMateCertificateNode>& certificate,
-                               Move expected, BoundedArena& arena) {
+    template<typename View>
+    bool materialize_three_ply(Node& node, const View& certificate, Move expected, BoundedArena& arena) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
-        if (certificate.size() < 4 || certificate[0].children.size() != 1) return false;
-        const auto defense_index = certificate[0].children[0];
+        if (certificate.size() < 4 || certificate.child_count(0) != 1) return false;
+        const auto defense_index = certificate.child(0, 0);
         if (defense_index == 0 || defense_index >= certificate.size()) return false;
-        const auto& defense = certificate[defense_index];
-        const auto count = defense.children.size();
-        if (defense.move != expected || count == 0 || count > (certificate.size() - 2) / 2
+        const auto count = certificate.child_count(defense_index);
+        if (certificate.move(defense_index) != expected || count == 0 || count > (certificate.size() - 2) / 2
             || certificate.size() != 2 + 2 * count) return false;
         std::vector<bool> used(certificate.size(), false);
         used[0] = used[defense_index] = true;
-        for (const auto attack_index : defense.children) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto attack_index = certificate.child(defense_index, i);
             if (stop_ && stop_->load(std::memory_order_relaxed)) return false;
             if (attack_index >= certificate.size() || used[attack_index]) return false;
             used[attack_index] = true;
-            const auto& attack = certificate[attack_index];
-            if (!attack.move.is_ok() || attack.children.size() != 1) return false;
-            const auto leaf_index = attack.children[0];
-            if (leaf_index >= certificate.size() || used[leaf_index] || !certificate[leaf_index].move.is_ok()
-                || !certificate[leaf_index].children.empty()) return false;
+            if (!certificate.move(attack_index).is_ok() || certificate.child_count(attack_index) != 1) return false;
+            const auto leaf_index = certificate.child(attack_index, 0);
+            if (leaf_index >= certificate.size() || used[leaf_index] || !certificate.move(leaf_index).is_ok()
+                || certificate.child_count(leaf_index)) return false;
             used[leaf_index] = true;
         }
         const auto needed = certificate.size() - 1;
@@ -479,22 +478,22 @@ class HistoryDfpnPrototype {
         }
         for (std::size_t i = 0; i < needed; ++i) ::new (static_cast<void*>(pool + i)) Node{};
         auto& defense_node = pool[0];
-        defense_node.move = defense.move;
+        defense_node.move = certificate.move(defense_index);
         defense_node.value = {HistoryProofOutcome::Mate, 0, 0};
         defense_node.initialized = true;
         defense_node.children = pool + 1;
         defense_node.child_count = count;
         for (std::size_t i = 0; i < count; ++i) {
-            const auto& attack = certificate[defense.children[i]];
+            const auto attack_index = certificate.child(defense_index, i);
             auto& attack_node = pool[1 + i];
             auto& leaf_node = pool[1 + count + i];
-            attack_node.move = attack.move;
+            attack_node.move = certificate.move(attack_index);
             attack_node.value = {HistoryProofOutcome::Mate, 0, 0};
             attack_node.initialized = true;
             attack_node.partial_attack = true;
             attack_node.children = &leaf_node;
             attack_node.child_count = 1;
-            leaf_node.move = certificate[attack.children[0]].move;
+            leaf_node.move = certificate.move(certificate.child(attack_index, 0));
             leaf_node.value = {HistoryProofOutcome::Mate, 0, 0};
             leaf_node.initialized = true;
         }
@@ -508,24 +507,24 @@ class HistoryDfpnPrototype {
     }
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
     // 再検証済み証明書を単一の領域へ移す。攻方の未収録手は最善性未確定。
-    bool materialize_five_ply(Node& node, const std::vector<HistoryMateCertificateNode>& certificate,
-                              Move expected, BoundedArena& arena) {
-        if (certificate.size() < 2 || certificate.size() > 4096 || certificate[0].move != Move::none()
-            || certificate[0].children.size() != 1) return false;
-        const auto first = certificate[0].children[0];
-        if (first >= certificate.size() || certificate[first].move != expected) return false;
+    template<typename View>
+    bool materialize_five_ply(Node& node, const View& certificate, Move expected, BoundedArena& arena) {
+        if (certificate.size() < 2 || certificate.size() > 4096 || certificate.move(0) != Move::none()
+            || certificate.child_count(0) != 1) return false;
+        const auto first = certificate.child(0, 0);
+        if (first >= certificate.size() || certificate.move(first) != expected) return false;
         std::vector<bool> seen(certificate.size(), false);
         std::size_t visited = 0;
         const auto shape = [&](auto&& self, std::size_t index, bool attacking, int remaining) -> bool {
             if ((stop_ && stop_->load(std::memory_order_relaxed)) || index >= certificate.size() || seen[index]) return false;
             seen[index] = true;
             ++visited;
-            const auto& current = certificate[index];
-            if (index && !current.move.is_ok()) return false;
-            if (current.children.empty()) return !attacking;
-            if (!remaining || (attacking && current.children.size() != 1)) return false;
-            for (const auto child : current.children)
-                if (!self(self, child, !attacking, remaining - 1)) return false;
+            if (index && !certificate.move(index).is_ok()) return false;
+            const auto count = certificate.child_count(index);
+            if (!count) return !attacking;
+            if (!remaining || (attacking && count != 1)) return false;
+            for (std::size_t i = 0; i < count; ++i)
+                if (!self(self, certificate.child(index, i), !attacking, remaining - 1)) return false;
             return true;
         };
         if (!shape(shape, 0, true, 5) || visited != certificate.size()) return false;
@@ -545,18 +544,17 @@ class HistoryDfpnPrototype {
         staged.move = node.move;
         std::size_t cursor = 0;
         const auto build = [&](auto&& self, Node& destination, std::size_t index, bool attacking) -> void {
-            const auto& source = certificate[index];
-            if (index) destination.move = source.move;
+            if (index) destination.move = certificate.move(index);
             destination.value = {HistoryProofOutcome::Mate, 0, 0};
             destination.initialized = true;
             destination.partial_attack = attacking;
             destination.partial_five = attacking;
-            destination.child_count = source.children.size();
-            if (source.children.empty()) return;
+            destination.child_count = certificate.child_count(index);
+            if (!destination.child_count) return;
             destination.children = pool + cursor;
-            cursor += source.children.size();
-            for (std::size_t i = 0; i < source.children.size(); ++i)
-                self(self, destination.children[i], source.children[i], !attacking);
+            cursor += destination.child_count;
+            for (std::size_t i = 0; i < destination.child_count; ++i)
+                self(self, destination.children[i], certificate.child(index, i), !attacking);
         };
         build(build, staged, 0, true);
         if (cursor != needed || (stop_ && stop_->load(std::memory_order_relaxed))) {
@@ -579,6 +577,12 @@ class HistoryDfpnPrototype {
     ThreeMaterializationTestResult test_three_materialization(
         const std::vector<HistoryMateCertificateNode>& certificate, Move expected,
         std::size_t tree_limit, std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
+        return test_three_materialization_view(HistoryMateCertificateVectorView{certificate}, expected, tree_limit, arena_bytes, stop);
+    }
+    template<typename View>
+    ThreeMaterializationTestResult test_three_materialization_view(
+        const View& certificate, Move expected, std::size_t tree_limit,
+        std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
         ThreeMaterializationTestResult result;
         tree_limit_ = tree_limit;
         tree_nodes_ = 1;
@@ -600,6 +604,12 @@ class HistoryDfpnPrototype {
     ThreeMaterializationTestResult test_five_materialization(
         const std::vector<HistoryMateCertificateNode>& certificate, Move expected,
         std::size_t tree_limit, std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
+        return test_five_materialization_view(HistoryMateCertificateVectorView{certificate}, expected, tree_limit, arena_bytes, stop);
+    }
+    template<typename View>
+    ThreeMaterializationTestResult test_five_materialization_view(
+        const View& certificate, Move expected, std::size_t tree_limit,
+        std::size_t arena_bytes, const std::atomic<bool>* stop = nullptr) {
         ThreeMaterializationTestResult result;
         tree_limit_ = tree_limit;
         tree_nodes_ = 1;
@@ -778,7 +788,7 @@ class HistoryDfpnPrototype {
                 }
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
                 if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_bound == 3
-                    && materialize_three_ply(node, checked_certificate, candidate.proven_move, arena)) {
+                    && materialize_three_ply(node, HistoryMateCertificateVectorView{checked_certificate}, candidate.proven_move, arena)) {
                     certificate_pending_.erase(&node);
                     ++certificate_study_.applied;
                     ++certificate_study_.applied_three;
@@ -786,7 +796,7 @@ class HistoryDfpnPrototype {
                 }
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
                 if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_bound == 5
-                    && materialize_five_ply(node, checked_certificate, candidate.proven_move, arena)) {
+                    && materialize_five_ply(node, HistoryMateCertificateVectorView{checked_certificate}, candidate.proven_move, arena)) {
                     certificate_pending_.erase(&node);
                     ++certificate_study_.applied;
                     ++certificate_study_.applied_five;

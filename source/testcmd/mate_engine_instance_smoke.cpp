@@ -42,6 +42,25 @@
 using namespace YaneuraOu;
 
 namespace {
+#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+// vector-of-vectorsとは異なる格納形式で取り込みを試す。
+struct FlatCertificateTestView {
+    std::vector<Move> moves;
+    std::vector<std::size_t> offsets, edges;
+    explicit FlatCertificateTestView(const std::vector<Mate::GpsDfpn::HistoryMateCertificateNode>& source) {
+        offsets.push_back(0);
+        for (const auto& node : source) {
+            moves.push_back(node.move);
+            edges.insert(edges.end(), node.children.begin(), node.children.end());
+            offsets.push_back(edges.size());
+        }
+    }
+    std::size_t size() const { return moves.size(); }
+    Move move(std::size_t i) const { return moves[i]; }
+    std::size_t child_count(std::size_t i) const { return offsets[i + 1] - offsets[i]; }
+    std::size_t child(std::size_t i, std::size_t j) const { return edges[offsets[i] + j]; }
+};
+#endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
 class ConfigProbeSolver : public Mate::Dfpn::MateDfpnSolverInterface {
    public:
     using MateDfpnSolverInterface::mate_dfpn;
@@ -2606,6 +2625,7 @@ int main(int argc, char** argv) {
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         HistoryDfpnPrototype materializer;
         const auto installed = materializer.test_three_materialization(cert, cert[1].move, 6, 1024 * 1024);
+        const auto flatThree = materializer.test_three_materialization_view(FlatCertificateTestView(cert), cert[1].move, 6, 1024 * 1024);
         const auto treeLimited = materializer.test_three_materialization(cert, cert[1].move, 5, 1024 * 1024);
         const auto memoryLimited = materializer.test_three_materialization(cert, cert[1].move, 6, 0);
         std::atomic<bool> stoppedMaterialization{true};
@@ -2613,11 +2633,15 @@ int main(int argc, char** argv) {
         auto malformed = cert;
         malformed[1].children[0] = malformed.size();
         const auto invalid = materializer.test_three_materialization(malformed, cert[1].move, 6, 1024 * 1024);
+        const auto invalidFlat = materializer.test_three_materialization_view(FlatCertificateTestView(malformed), cert[1].move, 6, 1024 * 1024);
         if (!installed.installed || !installed.witness_ok || installed.witness.size() != 3 || installed.optimal
             || installed.tree_nodes != 6 || installed.certificate.status != HistoryMateCertificateExportStatus::Complete
             || verifier.run(root, trace, installed.certificate.nodes, 3, 100, 16) != HistoryMateCertificateStatus::Verified
+            || !flatThree.installed || flatThree.witness != installed.witness || flatThree.optimal != installed.optimal
+            || verifier.run(root, trace, flatThree.certificate.nodes, 3, 100, 16) != HistoryMateCertificateStatus::Verified
             || treeLimited.installed || treeLimited.tree_nodes != 1 || memoryLimited.installed || memoryLimited.tree_nodes != 1
-            || stopped.installed || stopped.tree_nodes != 1 || invalid.installed || invalid.tree_nodes != 1)
+            || stopped.installed || stopped.tree_nodes != 1 || invalid.installed || invalid.tree_nodes != 1
+            || invalidFlat.installed || invalidFlat.tree_nodes != 1)
             return 1;
 #endif // defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
@@ -2637,6 +2661,7 @@ int main(int argc, char** argv) {
             const auto move = proof.nodes[proof.nodes[0].children[0]].move;
             HistoryDfpnPrototype fiveMaterializer;
             const auto ok = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 1024 * 1024);
+            const auto flatFive = fiveMaterializer.test_five_materialization_view(FlatCertificateTestView(proof.nodes), move, count, 1024 * 1024);
             const auto treeLimit = fiveMaterializer.test_five_materialization(proof.nodes, move, count - 1, 1024 * 1024);
             const auto memoryLimit = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 0);
             std::atomic<bool> stopFive{true};
@@ -2644,12 +2669,16 @@ int main(int argc, char** argv) {
             auto bad = proof.nodes;
             bad[0].children[0] = bad.size();
             const auto invalidFive = fiveMaterializer.test_five_materialization(bad, move, count, 1024 * 1024);
+            const auto invalidFlatFive = fiveMaterializer.test_five_materialization_view(FlatCertificateTestView(bad), move, count, 1024 * 1024);
             if (!ok.installed || !ok.witness_ok || ok.witness.size() != 5 || ok.optimal || ok.tree_nodes != count
                 || ok.certificate.status != HistoryMateCertificateExportStatus::Complete
                 || verifier.run(*five, fiveTrace, ok.certificate.nodes, 5, 100000, 16) != HistoryMateCertificateStatus::Verified
-                || verifier.mate_bound() != 5 || treeLimit.installed || treeLimit.tree_nodes != 1
+                || verifier.mate_bound() != 5 || !flatFive.installed || flatFive.witness != ok.witness || flatFive.optimal != ok.optimal
+                || verifier.run(*five, fiveTrace, flatFive.certificate.nodes, 5, 100000, 16) != HistoryMateCertificateStatus::Verified
+                || treeLimit.installed || treeLimit.tree_nodes != 1
                 || memoryLimit.installed || memoryLimit.tree_nodes != 1 || stoppedFive.installed || stoppedFive.tree_nodes != 1
-                || invalidFive.installed || invalidFive.tree_nodes != 1) return 1;
+                || invalidFive.installed || invalidFive.tree_nodes != 1
+                || invalidFlatFive.installed || invalidFlatFive.tree_nodes != 1) return 1;
         }
 #endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
         HistoryDfpnPrototype prototype;
