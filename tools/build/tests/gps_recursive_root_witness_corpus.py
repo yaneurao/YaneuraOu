@@ -20,15 +20,20 @@ def main():
     parser.add_argument('--node-limit', type=int, default=20000)
     parser.add_argument('--verify-nodes', type=int, default=200000)
     parser.add_argument('--solver', action='store_true', help='exercise the reusable solver API')
+    parser.add_argument('--exclude-zero', action='store_true', help='enable the zero-terminal study')
     args = parser.parse_args()
     if args.count <= 0 or args.node_limit <= 0 or args.verify_nodes <= 0:
         parser.error('count and node limits must be positive')
     positions = args.positions.read_text(encoding='utf-8').splitlines()[:args.count]
     if args.solver and args.study_depth != args.witness_depth:
         parser.error('solver uses the same depth for the proof and the witness')
+    if args.solver and args.exclude_zero:
+        parser.error('zero-terminal exclusion is only available in the study')
     command = ([args.engine, '--gps-recursive-solver-corpus', str(args.study_depth), str(args.node_limit)]
                if args.solver else [args.engine, '--gps-root-witness-corpus', str(args.study_depth),
                                     str(args.witness_depth), str(args.node_limit)])
+    if args.exclude_zero:
+        command.append('exclude-zero')
     result = subprocess.run(command,
                             input='\n'.join(positions) + '\n', text=True, capture_output=True,
                             check=True, timeout=120)

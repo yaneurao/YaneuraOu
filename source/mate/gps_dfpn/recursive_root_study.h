@@ -96,7 +96,7 @@ inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
     const Position& source, int max_plies, int witness_plies, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false,
     Move root_attack = Move::none(), std::atomic<std::uint64_t>* proof_progress = nullptr,
-    std::atomic<std::uint64_t>* witness_progress = nullptr) {
+    std::atomic<std::uint64_t>* witness_progress = nullptr, bool exclude_zero_interpositions = false) {
     RecursiveRootWitnessResult result;
     if (proof_progress) proof_progress->store(0, std::memory_order_relaxed);
     if (witness_progress) witness_progress->store(0, std::memory_order_relaxed);
@@ -105,7 +105,7 @@ inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
         return result;
     }
     result.proof = run_recursive_root_study(startpos_origin, sfen, moves, source, max_plies, node_limit,
-                                            history_limit, stop, assume_sfen_root, false
+                                            history_limit, stop, assume_sfen_root, exclude_zero_interpositions
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                             , false, false
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
