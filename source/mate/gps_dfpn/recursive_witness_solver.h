@@ -54,7 +54,19 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
                       || result.witness_history == ReplayHistoryStatus::AllocationFailure;
         if (result.witness.status != OrdinaryWitnessStatus::Complete || result.witness.moves.empty()
             || result.witness.moves.front() != result.proof.first_move) {
-            if (!stop.load(std::memory_order_relaxed)) reason_ = "recursive witness not completed";
+            if (!stop.load(std::memory_order_relaxed)) {
+                if (result.proof.history != ReplayHistoryStatus::Complete)
+                    reason_ = "recursive witness could not validate input history";
+                else if (result.proof.status == ZeroPrefixStatus::Limit
+                         || result.witness.status == OrdinaryWitnessStatus::Limit)
+                    reason_ = "recursive witness node limit reached";
+                else if (result.proof.status != ZeroPrefixStatus::MateWithinBound)
+                    reason_ = "recursive witness first move not proven within depth limit";
+                else if (result.witness_history != ReplayHistoryStatus::Complete)
+                    reason_ = "recursive witness could not validate history for reconstruction";
+                else
+                    reason_ = "recursive witness line not completed within depth limit";
+            }
             return Move::none();
         }
         pv_ = result.witness.moves;

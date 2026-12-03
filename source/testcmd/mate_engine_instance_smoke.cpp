@@ -1729,7 +1729,8 @@ int main(int argc, char** argv) {
         config.max_nodes = 1;
         adapter.set_config(config);
         if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()
-            || !adapter.get_current_pv().empty() || !adapter.incomplete_reason()) return 1;
+            || !adapter.get_current_pv().empty() || !adapter.incomplete_reason()
+            || std::string(adapter.incomplete_reason()) != "recursive witness node limit reached") return 1;
         config.max_nodes = 20000;
         config.goal = Mate::Dfpn::MateGoal::OptimalLine;
         adapter.set_config(config);
@@ -1740,7 +1741,35 @@ int main(int argc, char** argv) {
         if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()) return 1;
         adapter.dfpn_stop(false);
         adapter.set_history(false, start, {}, true);
-        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()) return 1;
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()
+            || !adapter.incomplete_reason()
+            || std::string(adapter.incomplete_reason()) != "recursive witness could not validate input history") return 1;
+        adapter.set_history(false, start, moves, true);
+        config.max_game_ply = actual->game_ply() - 1;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()
+            || !adapter.incomplete_reason()
+            || std::string(adapter.incomplete_reason()) != "recursive witness depth limit reached") return 1;
+        config.max_game_ply = 0;
+        config.max_depth = 3;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != found || adapter.get_pv() != pv || adapter.incomplete_reason()
+            || actual->sfen() != before) return 1;
+        // 時間制限後、停止を解除して再利用できる。
+        config.max_depth = 9;
+        config.max_nodes = 0;
+        config.max_time_ms = 1;
+        adapter.set_config(config);
+        const Move timed = adapter.mate_dfpn(*actual);
+        if (timed == Move::none()) {
+            if (!adapter.config_error() || !adapter.get_pv().empty()) return 1;
+        } else if (!timed.is_ok() || adapter.get_pv().empty() || adapter.get_pv().front() != timed) return 1;
+        adapter.dfpn_stop(false);
+        config.max_depth = 3;
+        config.max_nodes = 20000;
+        config.max_time_ms = 0;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != found || adapter.get_pv() != pv || adapter.incomplete_reason()) return 1;
         const auto unlimited = run_recursive_root_study(false, start, moves, *actual, 1, 0, 16, nullptr, true);
         const auto limited = run_recursive_root_study(false, start, moves, *actual, 1, 1, 16, nullptr, true);
         const auto unsupported = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16);
