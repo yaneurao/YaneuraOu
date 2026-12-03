@@ -1014,6 +1014,33 @@ int main(int argc, char** argv) {
             || lower.run(*actual, history, 100000, 16, &stopped) != FourPlyLowerStatus::Stopped
             || actual->sfen() != before) return 1;
         actual->undo_move(check);
+        history.erase(history.begin() + 1, history.end());
+        const auto rookCheck = USIEngine::to_move(*actual, "R*2f");
+        if (!rookCheck.is_ok() || !actual->legal(rookCheck) || !actual->gives_check(rookCheck)) return 1;
+        actual->do_move(rookCheck);
+        history.emplace_back(*actual);
+        const auto captureBefore = actual->sfen();
+        const auto checkerCapture = USIEngine::to_move(*actual, "3g2f");
+        if (!checkerCapture.is_ok() || !actual->legal(checkerCapture)
+            || lower.run(*actual, history, 100000, 16, nullptr, checkerCapture) != FourPlyLowerStatus::AtLeastFour
+            || lower.witness() != checkerCapture || lower.checking_moves() != 19 || actual->sfen() != captureBefore)
+            return 1;
+        actual->undo_move(rookCheck);
+        // 別の標本では、王手に対する唯一の応手が玉ではなく王手駒の捕獲となる。
+        if (actual->set("2b3nnl/5k3/3G1s1+R1/2p1p1p1p/4Lp3/1P1P4P/2P1GPS2/1+pb6/+l4K1NL b 2G2S2Prn5p 119"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const auto goldCheck = USIEngine::to_move(*actual, "G*4a");
+        if (!goldCheck.is_ok() || !actual->legal(goldCheck) || !actual->gives_check(goldCheck)) return 1;
+        actual->do_move(goldCheck);
+        history.emplace_back(*actual);
+        const auto goldBefore = actual->sfen();
+        const auto kingCapture = USIEngine::to_move(*actual, "4b4a");
+        if (!kingCapture.is_ok() || lower.run(*actual, history, 100000, 16, nullptr, kingCapture)
+                                       != FourPlyLowerStatus::AtLeastFour
+            || lower.witness() != kingCapture || lower.checking_moves() != 10 || actual->sfen() != goldBefore)
+            return 1;
+        actual->undo_move(goldCheck);
         if (actual->set("k8/2G6/1G7/9/9/9/9/9/R7K w p 1")) return 1;
         history = {ExactHistoryPosition(*actual)};
         if (lower.run(*actual, history, 100000, 16) != FourPlyLowerStatus::Unknown

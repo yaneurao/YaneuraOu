@@ -64,6 +64,49 @@ def main():
     if checks != 17:
         raise RuntimeError('unexpected number of checking replies')
     print('four-ply lower bound: 17 checking replies all allow a king escape', flush=True)
+    capture_lower = cshogi.Board('l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/'
+                                 'PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114')
+    for token in ('R*2f', '3g2f'):
+        move = capture_lower.move_from_usi(token)
+        if not capture_lower.is_legal(move):
+            raise RuntimeError('illegal checker-capture lower-bound prefix')
+        capture_lower.push(move)
+    checks = 0
+    for attack in list(capture_lower.legal_moves):
+        capture_lower.push(attack)
+        if capture_lower.is_check():
+            checks += 1
+            king = capture_lower.king_square(capture_lower.turn)
+            if not any(not cshogi.move_is_drop(move) and cshogi.move_from(move) == king
+                       for move in capture_lower.legal_moves):
+                raise RuntimeError('checking reply after checker capture has no king escape')
+        capture_lower.pop()
+    if checks != 19:
+        raise RuntimeError('unexpected checker-capture checking replies')
+    print('four-ply lower bound after capturing checker independently verified', flush=True)
+    mixed_lower = cshogi.Board('2b3nnl/5k3/3G1s1+R1/2p1p1p1p/4Lp3/1P1P4P/'
+                              '2P1GPS2/1+pb6/+l4K1NL b 2G2S2Prn5p 119')
+    mixed_lower.push_usi('G*4a')
+    mixed_lower.push_usi('4b4a')
+    checks = 0
+    capture_only = []
+    for attack in list(mixed_lower.legal_moves):
+        target = cshogi.move_to(attack)
+        mixed_lower.push(attack)
+        if mixed_lower.is_check():
+            checks += 1
+            king = mixed_lower.king_square(mixed_lower.turn)
+            defenses = list(mixed_lower.legal_moves)
+            king_moves = [m for m in defenses if not cshogi.move_is_drop(m) and cshogi.move_from(m) == king]
+            captures = [m for m in defenses if not cshogi.move_is_drop(m) and cshogi.move_to(m) == target]
+            if not king_moves and not captures:
+                raise RuntimeError('checking reply has neither king move nor checker capture')
+            if not king_moves:
+                capture_only.append((cshogi.move_to_usi(attack), tuple(cshogi.move_to_usi(m) for m in defenses)))
+        mixed_lower.pop()
+    if checks != 10 or ('G*5b', ('4c5b',)) not in capture_only:
+        raise RuntimeError('checker-capture reply fixture mismatch')
+    print('four-ply lower bound includes a sole checker-capture reply', flush=True)
     baseline_four = cshogi.Board('l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/'
                                 'PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114')
     baseline_four.push_usi('6c6d')

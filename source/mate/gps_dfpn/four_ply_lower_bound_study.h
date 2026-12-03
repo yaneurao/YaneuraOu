@@ -1,4 +1,4 @@
-// Sufficient lower bound using king escapes, independent of later interpositions.
+// Sufficient lower bound using non-interposition defenses.
 #ifndef GPS_DFPN_FOUR_PLY_LOWER_BOUND_STUDY_H_INCLUDED
 #define GPS_DFPN_FOUR_PLY_LOWER_BOUND_STUDY_H_INCLUDED
 
@@ -13,14 +13,15 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class FourPlyLowerStatus { AtLeastFour, Unknown, Limit, Stopped, Invalid };
 
-// A sufficient lower bound, not an exact mate length: one legal king escape
-// must survive every legal checking reply by another legal, non-repeating king
-// move. Repetitions are inconclusive; all paths and positions are restored.
+// A sufficient lower bound, not an exact mate length: one legal king move or
+// capture of the sole checker must survive every checking reply by another
+// legal, non-repeating defense of the same kinds. Other defenses and all
+// repetitions are inconclusive; paths and positions are restored.
 class FourPlyLowerBoundStudy {
    public:
     FourPlyLowerStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                            std::uint64_t node_limit, std::size_t history_limit,
-                           const std::atomic<bool>* stop = nullptr) {
+                           const std::atomic<bool>* stop = nullptr, Move root_witness = Move::none()) {
         nodes_ = 0;
         checking_moves_ = 0;
         witness_ = Move::none();
@@ -34,10 +35,10 @@ class FourPlyLowerBoundStudy {
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (root.remaining_state_capacity() < 3) return FourPlyLowerStatus::Unknown;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-        const auto king = root.square<KING>(root.side_to_move());
         const MoveList<LEGAL_ALL> defenses(root);
         for (const Move escape : defenses) {
-            if (escape.is_drop() || escape.from_sq() != king) continue;
+            if (root_witness.is_ok() && escape != root_witness) continue;
+            if (!is_meaningful_defense(root, escape)) continue;
             if (stopped()) return FourPlyLowerStatus::Stopped;
             if (!consume()) return FourPlyLowerStatus::Limit;
             root.do_move(escape);
@@ -70,7 +71,7 @@ class FourPlyLowerBoundStudy {
             const auto entered = path_.enter(pos);
             FourPlyLowerStatus result = FourPlyLowerStatus::Unknown;
             if (entered == HistoryStatus::Ready) {
-                result = has_safe_king_escape(pos);
+                result = has_safe_defense(pos);
                 if (!path_.leave(pos)) result = FourPlyLowerStatus::Invalid;
             }
             pos.undo_move(attack);
@@ -78,12 +79,12 @@ class FourPlyLowerBoundStudy {
         }
         return FourPlyLowerStatus::AtLeastFour;
     }
-    FourPlyLowerStatus has_safe_king_escape(Position& pos) {
+    FourPlyLowerStatus has_safe_defense(Position& pos) {
         const auto king = pos.square<KING>(pos.side_to_move());
         if (king == SQ_NB || !pos.checkers()) return FourPlyLowerStatus::Invalid;
         const MoveList<LEGAL_ALL> defenses(pos);
         for (const Move move : defenses) {
-            if (move.is_drop() || move.from_sq() != king) continue;
+            if (!is_meaningful_defense(pos, move)) continue;
             if (stopped()) return FourPlyLowerStatus::Stopped;
             if (!consume()) return FourPlyLowerStatus::Limit;
             pos.do_move(move);
@@ -95,6 +96,12 @@ class FourPlyLowerBoundStudy {
             if (entered == HistoryStatus::Ready) return FourPlyLowerStatus::AtLeastFour;
         }
         return FourPlyLowerStatus::Unknown;
+    }
+    static bool is_meaningful_defense(const Position& pos, Move move) {
+        if (move.is_drop()) return false;
+        if (move.from_sq() == pos.square<KING>(pos.side_to_move())) return true;
+        auto checkers = pos.checkers();
+        return checkers && !checkers.more_than_one() && move.to_sq() == checkers.pop_lsb();
     }
     bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
     bool consume() { if (nodes_ >= limit_) return false; ++nodes_; return true; }
