@@ -52,6 +52,7 @@ class HistoryBoundedProof {
 #if defined(GPS_DFPN_RESERVE_STUDY)
                   , PieceType reserved_piece = NO_PIECE_TYPE
 #endif // defined(GPS_DFPN_RESERVE_STUDY)
+                  , bool restrict_root_to_hint = false
                   ) {
         nodes_ = 0;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -59,6 +60,7 @@ class HistoryBoundedProof {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         root_plies_ = max_plies;
         root_hint_ = root_hint;
+        restrict_root_to_hint_ = restrict_root_to_hint;
         root_hint_used_ = false;
         line_hint_ = line_hint;
         line_hint_uses_ = 0;
@@ -91,6 +93,7 @@ class HistoryBoundedProof {
             return {ProofLineStatus::Stopped, {}};
         if (adjudicate_ && !exact_history_) return {ProofLineStatus::HistoryUnsupported, {}};
         if (max_plies < 0) return {ProofLineStatus::PlyLimit, {}};
+        if (restrict_root_to_hint_ && !root_hint_.is_ok()) return {ProofLineStatus::InvalidMove, {}};
         if (pos.square<KING>(~attack_) == SQ_NB) return {ProofLineStatus::InvalidMove, {}};
         const auto initial = exact_history_
                            ? exactHistory_.start(pos, *replayed_history, history_limit, static_cast<std::size_t>(max_plies))
@@ -180,6 +183,7 @@ class HistoryBoundedProof {
         for (auto it = first; it != last; ++it)
         {
             const Move move = *it;
+            if (attacking && ply == 0 && restrict_root_to_hint_ && move != root_hint_) continue;
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
 #if defined(GPS_DFPN_RESERVE_STUDY)
             // 予約した合駒を1枚残せる場合だけ、同種の駒を打つ。
@@ -287,6 +291,7 @@ class HistoryBoundedProof {
     Color attack_ = BLACK;
     int root_plies_ = 0;
     Move root_hint_ = Move::none();
+    bool restrict_root_to_hint_ = false;
     const std::vector<Move>* line_hint_ = nullptr;
     std::size_t line_hint_uses_ = 0;
     const HistoryProofReuse* tree_hint_ = nullptr;

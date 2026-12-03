@@ -1413,6 +1413,13 @@ int main(int argc, char** argv) {
         const auto shortWitness = ordinary_first_move_witness(*actual, history, sourceCheck, 3, 100000, 16);
         if (shortWitness.status != OrdinaryWitnessStatus::Unknown || !shortWitness.moves.empty()
             || actual->sfen() != sourceBefore) return 1;
+        // 制限しない探索は別の3手詰めを見つける。固定初手の探索ではその枝を調べない。
+        HistoryBoundedProof unrestricted;
+        const auto alternate = unrestricted.run(*actual, 3, 100000, 16, nullptr, &history, false, nullptr,
+                                                 sourceCheck, nullptr, true);
+        if (alternate.status != ProofLineStatus::Complete || alternate.moves.empty()
+            || alternate.moves.front() == sourceCheck || unrestricted.nodes_searched() <= shortWitness.nodes
+            || actual->sfen() != sourceBefore) return 1;
         const auto fullWitness = ordinary_first_move_witness(*actual, history, sourceCheck, 5, 100000, 16);
         if (fullWitness.status != OrdinaryWitnessStatus::Complete || fullWitness.moves.size() != 5
             || fullWitness.moves.front() != sourceCheck || actual->sfen() != sourceBefore) return 1;

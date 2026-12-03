@@ -41,7 +41,11 @@ inline OrdinaryWitnessResult ordinary_first_move_witness(
     HistoryBoundedProof proof;
     auto line = proof.run(root, max_plies,
                           node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max(),
-                          history_limit, stop, &history, false, nullptr, first, nullptr, true);
+                          history_limit, stop, &history, false, nullptr, first, nullptr, true, nullptr, nullptr
+#if defined(GPS_DFPN_RESERVE_STUDY)
+                          , NO_PIECE_TYPE
+#endif // defined(GPS_DFPN_RESERVE_STUDY)
+                          , true);
     result.nodes = proof.nodes_searched();
     ExactRepetitionHistory validation;
     if (root.sfen() != before || validation.start(root, history, history_limit, 0) != HistoryStatus::Ready) {
