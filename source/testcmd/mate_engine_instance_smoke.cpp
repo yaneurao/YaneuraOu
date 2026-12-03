@@ -900,8 +900,20 @@ int main(int argc, char** argv) {
         before = actual->sfen();
         const auto pawnBlock = USIEngine::to_move(*actual, "P*6h");
         const auto candidate = study.run(*actual, history, pawnBlock, false, 2, 100000, 16);
-        if (candidate != SimpleFutilityStatus::Unknown || !study.nested_interposition_seen()
+        if (candidate != SimpleFutilityStatus::CertifiedRestricted || !study.nested_interposition_seen()
             || actual->sfen() != before) return 1;
+        const auto nestedNodes = study.nodes_searched();
+        if (nestedNodes < 2 || study.run(*actual, history, pawnBlock, false, 2, nestedNodes - 1, 16)
+                                   != SimpleFutilityStatus::Limit
+            || actual->sfen() != before || study.run(*actual, history, pawnBlock, false, 2, nestedNodes, 16)
+                                             != SimpleFutilityStatus::CertifiedRestricted) return 1;
+        RecursiveZeroPrefixStudy nestedBaseline;
+        const auto nestedResult = nestedBaseline.run(*actual, history, WHITE, 2, 1000000, 16,
+                                                     nullptr, Move::none(), false, true);
+        if ((nestedResult != ZeroPrefixStatus::MateWithinBound && nestedResult != ZeroPrefixStatus::Unknown)
+            || std::find(nestedBaseline.root_excluded_interpositions().begin(),
+                         nestedBaseline.root_excluded_interpositions().end(), pawnBlock)
+                   == nestedBaseline.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};

@@ -17,8 +17,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class SimpleFutilityStatus { CertifiedRestricted, CertifiedRecursiveVirtual, NotEstablished, Unknown, Limit, Stopped, Invalid };
 
-// Restricted study: the ordinary baseline must be exact and its proof must
-// encounter no later interpositions, including at the depth boundary. The
+// Restricted study: the ordinary baseline must be exact. For baselines above
+// two plies, its proof must encounter no later interpositions. At two plies,
+// an immediate non-interposition gives a lower bound independently of later
+// interpositions, while the ordinary proof supplies the upper bound. The
 // returned-piece virtual position must mate under ordinary rules within that
 // baseline. Other cases are inconclusive, not proof that a block is useful.
 // This supplies no solution line and is not connected to MateConfig or a solver.
@@ -43,7 +45,7 @@ class SimpleFutilityStudy {
         case InterpositionBaselineStatus::Invalid: return SimpleFutilityStatus::Invalid;
         case InterpositionBaselineStatus::ExactOrdinary: break;
         }
-        if (nested_seen_) return SimpleFutilityStatus::Unknown;
+        if (nested_seen_ && baseline_plies > 2) return SimpleFutilityStatus::Unknown;
         InterpositionContinuation continuation;
         const auto result = continuation.run(actual, history, defense, promote_capture, baseline_plies,
                                               node_limit - nodes_, history_limit, stop, true, false,
