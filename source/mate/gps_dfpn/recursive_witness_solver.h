@@ -1,4 +1,4 @@
-// Experimental AnyMate adapter. This is not registered as a production solver.
+// Experimental AnyMate adapter; available only by explicit solver selection.
 #ifndef GPS_DFPN_RECURSIVE_WITNESS_SOLVER_H_INCLUDED
 #define GPS_DFPN_RECURSIVE_WITNESS_SOLVER_H_INCLUDED
 
