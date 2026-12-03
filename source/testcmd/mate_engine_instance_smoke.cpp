@@ -868,6 +868,22 @@ int main(int argc, char** argv) {
         const auto rookBlock = USIEngine::to_move(*actual, "R*3d");
         if (study.run(*actual, history, rookBlock, false, 2, 100000, 16) != SimpleFutilityStatus::CertifiedRestricted
             || study.nested_interposition_seen() || actual->sfen() != before) return 1;
+        // 基準2手の限定証明を、手数上限付き探索の合駒判定にも使う。
+        RecursiveZeroPrefixStudy boundedPrefix;
+        const auto boundedResult = boundedPrefix.run(*actual, history, BLACK, 2, 1000000, 16,
+                                                     nullptr, Move::none(), false, true);
+        if ((boundedResult != ZeroPrefixStatus::MateWithinBound && boundedResult != ZeroPrefixStatus::Unknown)
+            || !boundedPrefix.excluded_bounded_interpositions()
+            || std::find(boundedPrefix.root_excluded_interpositions().begin(),
+                         boundedPrefix.root_excluded_interpositions().end(), rookBlock)
+                   == boundedPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
+        const auto boundedNodes = boundedPrefix.nodes_searched();
+        if (boundedNodes < 2
+            || boundedPrefix.run(*actual, history, BLACK, 2, boundedNodes - 1, 16,
+                                 nullptr, Move::none(), false, true) != ZeroPrefixStatus::Limit
+            || actual->sfen() != before
+            || boundedPrefix.run(*actual, history, BLACK, 2, boundedNodes, 16,
+                                 nullptr, Move::none(), false, true) != boundedResult) return 1;
         const auto fullNodes = study.nodes_searched();
         if (fullNodes < 2 || study.run(*actual, history, rookBlock, false, 2, fullNodes - 1, 16) != SimpleFutilityStatus::Limit
             || actual->sfen() != before || study.run(*actual, history, rookBlock, false, 2, fullNodes, 16) != SimpleFutilityStatus::CertifiedRestricted)
@@ -883,6 +899,12 @@ int main(int argc, char** argv) {
         const auto bishopBlock = USIEngine::to_move(*actual, "B*4i");
         if (study.run(*actual, history, bishopBlock, false, 2, 100000, 16) != SimpleFutilityStatus::NotEstablished
             || actual->sfen() != before) return 1;
+        const auto usefulResult = boundedPrefix.run(*actual, history, WHITE, 2, 1000000, 16,
+                                                    nullptr, Move::none(), false, true);
+        if ((usefulResult != ZeroPrefixStatus::MateWithinBound && usefulResult != ZeroPrefixStatus::Unknown)
+            || std::find(boundedPrefix.root_excluded_interpositions().begin(),
+                         boundedPrefix.root_excluded_interpositions().end(), bishopBlock)
+                   != boundedPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
     }
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     {

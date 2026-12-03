@@ -7,6 +7,9 @@
 #include <vector>
 
 #include "kakinoki_zero_terminal_study.h"
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+#include "simple_futility_study.h"
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -21,10 +24,19 @@ class RecursiveZeroPrefixStudy {
     ZeroPrefixStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                          Color attacker, int bound, std::uint64_t node_limit,
                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-                         Move root_attack = Move::none(), bool exclude_zero_interpositions = false) {
+                         Move root_attack = Move::none(), bool exclude_zero_interpositions = false
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                         , bool exclude_bounded_interpositions = false
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                         ) {
         nodes_ = 0;
         recursive_terminals_ = 0;
         excluded_interpositions_ = 0;
+        root_excluded_.clear();
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        excluded_bounded_interpositions_ = 0;
+        exclude_bounded_interpositions_ = exclude_bounded_interpositions;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         limit_ = node_limit;
         history_limit_ = history_limit;
         attacker_ = attacker;
@@ -43,25 +55,45 @@ class RecursiveZeroPrefixStudy {
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t recursive_terminals() const { return recursive_terminals_; }
     std::uint64_t excluded_interpositions() const { return excluded_interpositions_; }
+    const std::vector<Move>& root_excluded_interpositions() const { return root_excluded_; }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    std::uint64_t excluded_bounded_interpositions() const { return excluded_bounded_interpositions_; }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
-    enum class InterpositionProbe { Proven, Unknown, Limit, Stopped };
-    InterpositionProbe probe_interposition(Position& pos, Move move) {
+    enum class InterpositionProbe { Proven, BoundedProven, Unknown, Limit, Stopped };
+    InterpositionProbe probe_interposition(Position& pos, Move move, int remaining) {
         auto checkers = pos.checkers();
         const auto king = pos.square<KING>(pos.side_to_move());
         if (!checkers || checkers.more_than_one() || king == SQ_NB
             || !Attacks::between_exclusive_bb(king, checkers.pop_lsb()).test(move.to_sq()))
             return InterpositionProbe::Unknown;
-        for (const bool promote : {false, true}) {
-            if (nodes_ >= limit_) return InterpositionProbe::Limit;
-            InterpositionContinuation continuation;
-            const auto status = continuation.run(pos, history_, move, promote, 0, limit_ - nodes_,
-                                                 history_limit_, stop_, true, true);
-            nodes_ += continuation.nodes_searched();
-            if (status == InterpositionContinuationStatus::RecursiveZeroMate) return InterpositionProbe::Proven;
-            if (status == InterpositionContinuationStatus::Limit) return InterpositionProbe::Limit;
-            if (status == InterpositionContinuationStatus::Stopped) return InterpositionProbe::Stopped;
-        }
+        if (exclude_zero_interpositions_)
+            for (const bool promote : {false, true}) {
+                if (nodes_ >= limit_) return InterpositionProbe::Limit;
+                InterpositionContinuation continuation;
+                const auto status = continuation.run(pos, history_, move, promote, 0, limit_ - nodes_,
+                                                     history_limit_, stop_, true, true);
+                nodes_ += continuation.nodes_searched();
+                if (status == InterpositionContinuationStatus::RecursiveZeroMate) return InterpositionProbe::Proven;
+                if (status == InterpositionContinuationStatus::Limit) return InterpositionProbe::Limit;
+                if (status == InterpositionContinuationStatus::Stopped) return InterpositionProbe::Stopped;
+            }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        if (exclude_bounded_interpositions_)
+            for (int bound = 2; bound <= remaining; bound += 2)
+                for (const bool promote : {false, true}) {
+                    if (nodes_ >= limit_) return InterpositionProbe::Limit;
+                    SimpleFutilityStudy study;
+                    const auto status = study.run(pos, history_, move, promote, bound, limit_ - nodes_, history_limit_, stop_);
+                    nodes_ += study.nodes_searched();
+                    if (status == SimpleFutilityStatus::CertifiedRestricted) return InterpositionProbe::BoundedProven;
+                    if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
+                    if (status == SimpleFutilityStatus::Stopped) return InterpositionProbe::Stopped;
+                }
+#else
+        (void) remaining;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         return InterpositionProbe::Unknown;
     }
 
@@ -94,9 +126,24 @@ class RecursiveZeroPrefixStudy {
             if (attacking && !ply && root_attack_.is_ok() && move != root_attack_) continue;
             if (attacking && !pos.gives_check(move)) continue;
             examined = true;
-            if (!attacking && exclude_zero_interpositions_) {
-                const auto probe = probe_interposition(pos, move);
-                if (probe == InterpositionProbe::Proven) { ++excluded_interpositions_; continue; }
+            if (!attacking && (exclude_zero_interpositions_
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                               || exclude_bounded_interpositions_
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                               )) {
+                const auto probe = probe_interposition(pos, move, remaining);
+                if (probe == InterpositionProbe::Proven) {
+                    ++excluded_interpositions_;
+                    if (!ply) root_excluded_.push_back(move);
+                    continue;
+                }
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                if (probe == InterpositionProbe::BoundedProven) {
+                    ++excluded_bounded_interpositions_;
+                    if (!ply) root_excluded_.push_back(move);
+                    continue;
+                }
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                 if (probe == InterpositionProbe::Limit) return ZeroPrefixStatus::Limit;
                 if (probe == InterpositionProbe::Stopped) return ZeroPrefixStatus::Stopped;
             }
@@ -119,12 +166,17 @@ class RecursiveZeroPrefixStudy {
     }
     ExactRepetitionHistory path_;
     std::vector<ExactHistoryPosition> history_;
+    std::vector<Move> root_excluded_;
     std::uint64_t nodes_ = 0, limit_ = 0;
     std::size_t history_limit_ = 0;
     Color attacker_ = BLACK;
     Move root_attack_ = Move::none();
     std::uint64_t recursive_terminals_ = 0, excluded_interpositions_ = 0;
     bool exclude_zero_interpositions_ = false;
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    std::uint64_t excluded_bounded_interpositions_ = 0;
+    bool exclude_bounded_interpositions_ = false;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     const std::atomic<bool>* stop_ = nullptr;
 };
 
