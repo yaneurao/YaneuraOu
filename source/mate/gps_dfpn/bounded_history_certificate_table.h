@@ -1,0 +1,147 @@
+// Experimental certificate storage inside a caller-owned bounded arena.
+#ifndef GPS_DFPN_BOUNDED_HISTORY_CERTIFICATE_TABLE_H_INCLUDED
+#define GPS_DFPN_BOUNDED_HISTORY_CERTIFICATE_TABLE_H_INCLUDED
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <new>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "bounded_arena.h"
+#include "history_certificate_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 保存データとその管理領域はarena内。検証・展開の一時領域は含まれない。
+// arenaは表より長く生存すること。単一スレッドで、取得時は現在の履歴を必ず再検証する。
+class BoundedHistoryCertificateTable {
+    struct PackedNode { Move move; std::size_t first, count; };
+    struct Entry {
+        ExactHistoryPosition position;
+        Entry* next;
+        PackedNode* nodes;
+        std::size_t* edges;
+        std::size_t node_count, edge_count;
+    };
+    static_assert(alignof(Entry) <= BoundedArena::allocation_alignment());
+    static_assert(alignof(PackedNode) <= BoundedArena::allocation_alignment());
+    static_assert(std::is_trivially_destructible_v<PackedNode>);
+
+   public:
+    explicit BoundedHistoryCertificateTable(BoundedArena& arena) : arena_(arena) {}
+    ~BoundedHistoryCertificateTable() { clear(); }
+    BoundedHistoryCertificateTable(const BoundedHistoryCertificateTable&) = delete;
+    BoundedHistoryCertificateTable& operator=(const BoundedHistoryCertificateTable&) = delete;
+
+    HistoryCertificateTableResult store(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                        const std::vector<HistoryMateCertificateNode>& certificate,
+                                        int max_plies, std::uint64_t node_limit, std::size_t history_limit,
+                                        const std::atomic<bool>* stop = nullptr) {
+        HistoryMateCertificateVerifier verifier;
+        const auto status = convert(verifier.run(root, trace, certificate, max_plies, node_limit, history_limit, stop));
+        if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
+        if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped, verifier.nodes_searched()};
+        std::size_t edges = 0;
+        for (const auto& node : certificate) {
+            if (node.children.size() > std::numeric_limits<std::size_t>::max() - edges)
+                return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+            edges += node.children.size();
+        }
+        if (certificate.size() > std::numeric_limits<std::size_t>::max() / sizeof(PackedNode)
+            || edges > std::numeric_limits<std::size_t>::max() / sizeof(std::size_t))
+            return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        void* entry_memory = arena_.allocate(sizeof(Entry));
+        if (!entry_memory) return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        auto* nodes = static_cast<PackedNode*>(arena_.allocate(certificate.size() * sizeof(PackedNode)));
+        if (!nodes) {
+            arena_.release(entry_memory);
+            return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        }
+        auto* children = edges ? static_cast<std::size_t*>(arena_.allocate(edges * sizeof(std::size_t))) : nullptr;
+        if (edges && !children) {
+            arena_.release(nodes);
+            arena_.release(entry_memory);
+            return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        }
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < certificate.size(); ++i) {
+            ::new (&nodes[i]) PackedNode{certificate[i].move, offset, certificate[i].children.size()};
+            for (auto child : certificate[i].children) ::new (&children[offset++]) std::size_t(child);
+        }
+        auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nodes, children, certificate.size(), edges};
+        if (tail_) tail_->next = entry;
+        else head_ = entry;
+        tail_ = entry;
+        ++size_;
+        const auto& child = certificate[certificate[0].children[0]];
+        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), child.move,
+                child.children.empty(), verifier.mate_bound()};
+    }
+
+    HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                        int max_plies, std::uint64_t node_limit, std::size_t history_limit,
+                                        const std::atomic<bool>* stop = nullptr,
+                                        std::vector<HistoryMateCertificateNode>* verified = nullptr) const {
+        if (verified) verified->clear();
+        if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
+        const ExactHistoryPosition position(root);
+        bool rejected = false;
+        std::uint64_t used = 0;
+        for (const Entry* entry = head_; entry; entry = entry->next) {
+            if (!(entry->position == position) || entry->position.checked != position.checked) continue;
+            // 再検証器の一時vectorはarena外。通常探索への接続前に上限を別途整理する。
+            std::vector<HistoryMateCertificateNode> unpacked(entry->node_count);
+            for (std::size_t i = 0; i < entry->node_count; ++i) {
+                const auto& node = entry->nodes[i];
+                unpacked[i].move = node.move;
+                if (node.count) unpacked[i].children.assign(entry->edges + node.first, entry->edges + node.first + node.count);
+            }
+            HistoryMateCertificateVerifier verifier;
+            const auto status = convert(verifier.run(root, trace, unpacked, max_plies, node_limit - used, history_limit, stop));
+            used += verifier.nodes_searched();
+            if (status == HistoryCertificateTableStatus::Hit) {
+                const auto& child = unpacked[unpacked[0].children[0]];
+                const auto move = child.move;
+                const bool mate_in_one = child.children.empty();
+                if (verified) *verified = std::move(unpacked);
+                return {status, used, move, mate_in_one, verifier.mate_bound()};
+            }
+            if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)
+                return {status, used};
+            rejected = true;
+        }
+        return {rejected ? HistoryCertificateTableStatus::Rejected : HistoryCertificateTableStatus::Miss, used};
+    }
+    void clear() {
+        while (head_) {
+            Entry* entry = head_;
+            head_ = entry->next;
+            arena_.release(entry->edges);
+            arena_.release(entry->nodes);
+            entry->~Entry();
+            arena_.release(entry);
+        }
+        tail_ = nullptr;
+        size_ = 0;
+    }
+    std::size_t size() const { return size_; }
+
+   private:
+    static HistoryCertificateTableStatus convert(HistoryMateCertificateStatus status) {
+        if (status == HistoryMateCertificateStatus::Verified) return HistoryCertificateTableStatus::Hit;
+        if (status == HistoryMateCertificateStatus::Stopped) return HistoryCertificateTableStatus::Stopped;
+        if (status == HistoryMateCertificateStatus::NodeLimit) return HistoryCertificateTableStatus::NodeLimit;
+        return HistoryCertificateTableStatus::Rejected;
+    }
+    BoundedArena& arena_;
+    Entry* head_ = nullptr;
+    Entry* tail_ = nullptr;
+    std::size_t size_ = 0;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_BOUNDED_HISTORY_CERTIFICATE_TABLE_H_INCLUDED

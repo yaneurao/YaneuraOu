@@ -32,6 +32,7 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_mate_certificate.h"
 #include "../mate/gps_dfpn/history_certificate_table.h"
+#include "../mate/gps_dfpn/bounded_history_certificate_table.h"
 #include "../position.h"
 #include "../usi.h"
 
@@ -2527,6 +2528,49 @@ int main(int argc, char** argv) {
         root.undo_move(cert[1].move);
         trace.erase(trace.begin() + 1, trace.end());
         const auto original = root.sfen();
+        // 独立したバイト制限表: 証明の保存・再検証と容量不足からの復帰。
+        std::size_t minimumBytes = 0;
+        for (std::size_t bytes = 32; bytes <= 8192; bytes += 32) {
+            std::atomic<std::size_t> usage{0};
+            BoundedArena arena(bytes, &usage);
+            {
+                BoundedHistoryCertificateTable bounded(arena);
+                auto invalidCertificate = cert;
+                invalidCertificate[1].children.pop_back();
+                if (bounded.store(root, trace, cert, 3, 5, 16).status != HistoryCertificateTableStatus::NodeLimit
+                    || bounded.store(root, trace, invalidCertificate, 3, 100, 16).status != HistoryCertificateTableStatus::Rejected
+                    || bounded.size() || usage.load()) return 1;
+                const auto stored = bounded.store(root, trace, cert, 3, 100, 16);
+                if (stored.status == HistoryCertificateTableStatus::Stored) {
+                    minimumBytes = bytes;
+                    std::vector<HistoryMateCertificateNode> copy;
+                    const auto hit = bounded.probe(root, trace, 3, 6, 16, nullptr, &copy);
+                    if (bounded.size() != 1 || hit.status != HistoryCertificateTableStatus::Hit
+                        || hit.proven_move != cert[1].move || hit.mate_bound != 3 || copy.size() != cert.size()
+                        || verifier.run(root, trace, copy, 3, 6, 16) != HistoryMateCertificateStatus::Verified
+                        || bounded.probe(root, trace, 3, 5, 16).status != HistoryCertificateTableStatus::NodeLimit
+                        || bounded.probe(root, trace, 2, 100, 16).status != HistoryCertificateTableStatus::Rejected)
+                        return 1;
+                    const auto retainedUsage = usage.load();
+                    if (bounded.store(root, trace, cert, 3, 100, 16).status != HistoryCertificateTableStatus::Capacity
+                        || bounded.size() != 1 || usage.load() != retainedUsage
+                        || bounded.probe(root, trace, 3, 6, 16).status != HistoryCertificateTableStatus::Hit)
+                        return 1;
+                    std::atomic<bool> stopped{true};
+                    if (bounded.probe(root, trace, 3, 100, 16, &stopped).status != HistoryCertificateTableStatus::Stopped
+                        || bounded.store(root, trace, cert, 3, 100, 16, &stopped).status != HistoryCertificateTableStatus::Stopped)
+                        return 1;
+                    bounded.clear();
+                    if (bounded.size() || usage.load() || bounded.probe(root, trace, 3, 100, 16).status != HistoryCertificateTableStatus::Miss
+                        || bounded.store(root, trace, cert, 3, 100, 16).status != HistoryCertificateTableStatus::Stored)
+                        return 1;
+                } else if (stored.status != HistoryCertificateTableStatus::Capacity || bounded.size() || usage.load())
+                    return 1;
+            }
+            if (usage.load() || root.sfen() != original) return 1;
+            if (minimumBytes) break;
+        }
+        if (!minimumBytes || minimumBytes <= 32) return 1;
         auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
         if (verify(100) != HistoryMateCertificateStatus::Verified || verifier.nodes_searched() != 6 || verifier.mate_bound() != 3
             || verifier.run(root, trace, cert, 2, 100, 16) != HistoryMateCertificateStatus::PlyLimit
@@ -2764,6 +2808,18 @@ int main(int argc, char** argv) {
             || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
             std::cerr << "exported certificate was not safely revalidated\n"; return 1;
         }
+        // 同じ局面でも履歴が違えば、制限付き表も現在の履歴で証明を再検証する。
+        std::atomic<std::size_t> boundedUsage{0};
+        BoundedArena boundedArena(128 * 1024, &boundedUsage);
+        {
+            BoundedHistoryCertificateTable bounded(boundedArena);
+            if (bounded.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Stored
+                || bounded.probe(*historical, trace, 7, 1000, 32).status != HistoryCertificateTableStatus::Rejected
+                || bounded.probe(*fresh, freshTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Hit
+                || bounded.probe(*fresh, freshTrace, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
+                || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) return 1;
+        }
+        if (boundedUsage.load()) return 1;
         HistoryCertificateTable table(2, 180, 178);
         const Move expected = USIEngine::to_move(*fresh, "5g4h");
         if (table.store(*fresh, freshTrace, cert, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit
