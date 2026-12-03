@@ -16,6 +16,7 @@
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
+#include "../mate/gps_dfpn/recursive_root_study.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -109,7 +110,7 @@ int main(int argc, char** argv) {
             const auto sfen = line.substr(0, separator);
             auto root = std::make_unique<Position>();
             if (root->set(sfen)) { std::cout << "invalid\t-\t0\n"; continue; }
-            std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            std::vector<Move> history;
             bool valid = true;
             if (separator != std::string::npos) {
                 std::istringstream moves(line.substr(separator + 1));
@@ -120,30 +121,34 @@ int main(int argc, char** argv) {
                         if (USIEngine::move(candidate) == token) { move = candidate; break; }
                     if (!move.is_ok() || !root->remaining_state_capacity()) { valid = false; break; }
                     root->do_move(move);
-                    history.emplace_back(*root);
+                    history.push_back(move);
                 }
             }
             if (!valid) { std::cout << "invalid\t-\t0\n"; continue; }
             const auto before = root->sfen();
-            Mate::GpsDfpn::RecursiveZeroPrefixStudy proof;
-            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 1024, nullptr,
-                                          Move::none(), interpositions >= 1
+            const auto proof = Mate::GpsDfpn::run_recursive_root_study(false, sfen, history, *root, depth, limit,
+                                                                        1024, nullptr, true, interpositions >= 1
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                           , interpositions >= 2, interpositions >= 3
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                           );
-            const Move move = proof.proven_root_move();
+            const auto result = proof.status;
+            const Move move = proof.first_move;
+            const auto replay = proof.history;
             if (root->sfen() != before || result == Mate::GpsDfpn::ZeroPrefixStatus::Invalid
+                || (replay != Mate::GpsDfpn::ReplayHistoryStatus::Complete
+                    && replay != Mate::GpsDfpn::ReplayHistoryStatus::Fourfold
+                    && replay != Mate::GpsDfpn::ReplayHistoryStatus::Limit)
                 || (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound
                     && (!move.is_ok() || !root->legal(move) || !root->gives_check(move)))
                 || (result != Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound && move.is_ok()))
-                std::cout << "invalid\t-\t" << proof.nodes_searched() << '\n';
+                std::cout << "invalid\t-\t" << proof.nodes << '\n';
             else if (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound)
-                std::cout << "mate\t" << USIEngine::move(move) << '\t' << proof.nodes_searched() << '\n';
-            else if (result == Mate::GpsDfpn::ZeroPrefixStatus::Limit)
-                std::cout << "limit\t-\t" << proof.nodes_searched() << '\n';
+                std::cout << "mate\t" << USIEngine::move(move) << '\t' << proof.nodes << '\n';
+            else if (result == Mate::GpsDfpn::ZeroPrefixStatus::Limit || replay == Mate::GpsDfpn::ReplayHistoryStatus::Limit)
+                std::cout << "limit\t-\t" << proof.nodes << '\n';
             else
-                std::cout << "unknown\t-\t" << proof.nodes_searched() << '\n';
+                std::cout << "unknown\t-\t" << proof.nodes << '\n';
         }
         return 0;
     }
@@ -1561,6 +1566,43 @@ int main(int argc, char** argv) {
         hypothetical->undo_move(block);
         if (!path.current(*actual, *hypothetical, BLACK, false) || actual->sfen() != actualSfen
             || hypothetical->sfen() != *virtualSfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 共通の履歴再生入口を通し、初手だけを証明する試験用API。
+        const std::string start = "l1+B2k1nl/4s1g2/p3G4/4p1p1p/PP1p1N1n1/2P1P1PSP/1G1P1P1s1/3+p5/LN1b3KL w 2RGS2P2p 116";
+        auto actual = std::make_unique<Position>();
+        if (actual->set(start)) return 1;
+        std::vector<Move> moves;
+        for (const char* token : {"6i4g+", "2i3i"}) {
+            const Move move = USIEngine::to_move(*actual, token);
+            if (!move.is_ok() || !actual->legal(move)) return 1;
+            actual->do_move(move);
+            moves.push_back(move);
+        }
+        const auto before = actual->sfen();
+        const auto proof = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16, nullptr, true);
+        if (proof.history != ReplayHistoryStatus::Complete || proof.status != ZeroPrefixStatus::MateWithinBound
+            || !proof.first_move.is_ok() || !actual->legal(proof.first_move) || !actual->gives_check(proof.first_move)
+            || actual->sfen() != before) return 1;
+        const auto unlimited = run_recursive_root_study(false, start, moves, *actual, 1, 0, 16, nullptr, true);
+        const auto limited = run_recursive_root_study(false, start, moves, *actual, 1, 1, 16, nullptr, true);
+        const auto unsupported = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16);
+        std::atomic<bool> stopped{true};
+        const auto interrupted = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16, &stopped, true);
+        auto reloaded = std::make_unique<Position>();
+        if (reloaded->set(before)) return 1;
+        const auto lost = run_recursive_root_study(false, start, moves, *reloaded, 1, 20000, 16, nullptr, true);
+        auto badMoves = moves;
+        badMoves[0] = Move::null();
+        const auto invalidMoves = run_recursive_root_study(false, start, badMoves, *actual, 1, 20000, 16, nullptr, true);
+        if (unlimited.status != ZeroPrefixStatus::MateWithinBound || unlimited.first_move != proof.first_move
+            || limited.status != ZeroPrefixStatus::Limit || limited.first_move.is_ok()
+            || unsupported.history != ReplayHistoryStatus::UnsupportedOrigin || unsupported.first_move.is_ok()
+            || interrupted.history != ReplayHistoryStatus::Stopped || interrupted.first_move.is_ok()
+            || lost.history == ReplayHistoryStatus::Complete || lost.first_move.is_ok()
+            || invalidMoves.history != ReplayHistoryStatus::InvalidMove || invalidMoves.first_move.is_ok()
+            || actual->sfen() != before) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

@@ -1,0 +1,80 @@
+// Experimental replay-validated first-move study, not a solver adapter.
+#ifndef GPS_DFPN_RECURSIVE_ROOT_STUDY_H_INCLUDED
+#define GPS_DFPN_RECURSIVE_ROOT_STUDY_H_INCLUDED
+
+#include <atomic>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+#include "history_proof.h"
+#include "recursive_zero_prefix_study.h"
+
+#if defined(USE_MATE_DFPN)
+namespace YaneuraOu::Mate::GpsDfpn {
+
+struct RecursiveRootStudyResult {
+    ReplayHistoryStatus history = ReplayHistoryStatus::UnsupportedOrigin;
+    ZeroPrefixStatus status = ZeroPrefixStatus::Unknown;
+    Move first_move = Move::none();
+    std::uint64_t nodes = 0;
+};
+
+// The result exposes only a proven first move. It is not a legal full PV or a
+// shortest-mate claim. SFEN roots require an explicit assumption that no older
+// history is available. No mate or no-mate result is inferred on failure.
+inline RecursiveRootStudyResult run_recursive_root_study(
+    bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
+    const Position& source, int max_plies, std::uint64_t node_limit, std::size_t history_limit,
+    const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false,
+    bool exclude_zero_interpositions = false
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    , bool exclude_bounded_interpositions = false, bool recursive_virtual_terminal = false
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    ) {
+    RecursiveRootStudyResult result;
+    if (max_plies <= 0 || static_cast<std::size_t>(max_plies) >= Position::MAX_HIST) {
+        result.status = ZeroPrefixStatus::Invalid;
+        return result;
+    }
+    auto root = std::unique_ptr<Position>(new (std::nothrow) Position());
+    if (!root) {
+        result.history = ReplayHistoryStatus::AllocationFailure;
+        return result;
+    }
+    std::vector<ExactHistoryPosition> history;
+    result.history = prepare_history_proof(startpos_origin, sfen, moves, source, *root, history_limit,
+                                           static_cast<std::size_t>(max_plies), history, stop, assume_sfen_root);
+    if (result.history != ReplayHistoryStatus::Complete) return result;
+    const auto root_sfen = root->sfen();
+    RecursiveZeroPrefixStudy proof;
+    result.status = proof.run(*root, history, root->side_to_move(), max_plies,
+                              node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max(),
+                              history_limit, stop, Move::none(), exclude_zero_interpositions
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                              , exclude_bounded_interpositions, recursive_virtual_terminal
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                              );
+    result.nodes = proof.nodes_searched();
+    ExactRepetitionHistory restored;
+    if (root->sfen() != root_sfen || restored.start(*root, history, history_limit, 0) != HistoryStatus::Ready) {
+        result.status = ZeroPrefixStatus::Invalid;
+        return result;
+    }
+    if (result.status == ZeroPrefixStatus::MateWithinBound) {
+        const Move first = proof.proven_root_move();
+        if (!first.is_ok() || !root->legal(first) || !root->gives_check(first)) {
+            result.status = ZeroPrefixStatus::Invalid;
+            return result;
+        }
+        result.first_move = first;
+    }
+    return result;
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // defined(USE_MATE_DFPN)
+#endif // GPS_DFPN_RECURSIVE_ROOT_STUDY_H_INCLUDED
