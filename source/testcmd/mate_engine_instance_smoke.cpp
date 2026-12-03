@@ -1389,6 +1389,26 @@ int main(int argc, char** argv) {
         if (!sourceCheck.is_ok() || !actual->legal(sourceCheck) || !actual->gives_check(sourceCheck)) return 1;
         // 合駒を含む通常の手順と区別しつつ、初手から試験的な0手終端まで証明する。
         const auto sourceBefore = actual->sfen();
+        // 試験上の1手証明と通常の詰み手順では、必要な手数が異なる。
+        const auto combinedShort = run_recursive_root_with_ordinary_witness(
+            false, sourceBefore, {}, *actual, 1, 3, 100000, 16, nullptr, true, sourceCheck);
+        if (combinedShort.proof.status != ZeroPrefixStatus::MateWithinBound
+            || combinedShort.proof.first_move != sourceCheck
+            || combinedShort.witness_history != ReplayHistoryStatus::Complete
+            || combinedShort.witness.status != OrdinaryWitnessStatus::Unknown
+            || !combinedShort.witness.moves.empty() || actual->sfen() != sourceBefore) return 1;
+        const auto combinedFull = run_recursive_root_with_ordinary_witness(
+            false, sourceBefore, {}, *actual, 1, 5, 100000, 16, nullptr, true, sourceCheck);
+        if (combinedFull.proof.status != ZeroPrefixStatus::MateWithinBound
+            || combinedFull.proof.first_move != sourceCheck
+            || combinedFull.witness.status != OrdinaryWitnessStatus::Complete
+            || combinedFull.witness.moves.size() != 5 || combinedFull.witness.moves.front() != sourceCheck
+            || actual->sfen() != sourceBefore) return 1;
+        const auto combinedUnlimited = run_recursive_root_with_ordinary_witness(
+            false, sourceBefore, {}, *actual, 1, 5, 0, 16, nullptr, true, sourceCheck);
+        if (combinedUnlimited.witness.status != OrdinaryWitnessStatus::Complete
+            || combinedUnlimited.witness.moves != combinedFull.witness.moves || actual->sfen() != sourceBefore)
+            return 1;
         // 他の3手詰めがあっても、指定した5手の初手と取り違えない。
         const auto shortWitness = ordinary_first_move_witness(*actual, history, sourceCheck, 3, 100000, 16);
         if (shortWitness.status != OrdinaryWitnessStatus::Unknown || !shortWitness.moves.empty()

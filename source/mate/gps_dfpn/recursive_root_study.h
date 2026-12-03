@@ -35,6 +35,7 @@ inline RecursiveRootStudyResult run_recursive_root_study(
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     , bool exclude_bounded_interpositions = false, bool recursive_virtual_terminal = false
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    , Move root_attack = Move::none()
     ) {
     RecursiveRootStudyResult result;
     if (max_plies <= 0 || static_cast<std::size_t>(max_plies) >= Position::MAX_HIST) {
@@ -54,7 +55,7 @@ inline RecursiveRootStudyResult run_recursive_root_study(
     RecursiveZeroPrefixStudy proof;
     result.status = proof.run(*root, history, root->side_to_move(), max_plies,
                               node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max(),
-                              history_limit, stop, Move::none(), exclude_zero_interpositions
+                              history_limit, stop, root_attack, exclude_zero_interpositions
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                               , exclude_bounded_interpositions, recursive_virtual_terminal
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -88,14 +89,19 @@ struct RecursiveRootWitnessResult {
 inline RecursiveRootWitnessResult run_recursive_root_with_ordinary_witness(
     bool startpos_origin, const std::string& sfen, const std::vector<Move>& moves,
     const Position& source, int max_plies, int witness_plies, std::uint64_t node_limit,
-    std::size_t history_limit, const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false) {
+    std::size_t history_limit, const std::atomic<bool>* stop = nullptr, bool assume_sfen_root = false,
+    Move root_attack = Move::none()) {
     RecursiveRootWitnessResult result;
     if (witness_plies <= 0 || static_cast<std::size_t>(witness_plies) >= Position::MAX_HIST) {
         result.witness.status = OrdinaryWitnessStatus::Invalid;
         return result;
     }
     result.proof = run_recursive_root_study(startpos_origin, sfen, moves, source, max_plies, node_limit,
-                                            history_limit, stop, assume_sfen_root);
+                                            history_limit, stop, assume_sfen_root, false
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                            , false, false
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                            , root_attack);
     if (result.proof.status != ZeroPrefixStatus::MateWithinBound) return result;
     if (stop && stop->load(std::memory_order_relaxed)) {
         result.witness.status = OrdinaryWitnessStatus::Stopped;
