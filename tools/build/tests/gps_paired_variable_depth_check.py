@@ -24,6 +24,7 @@ def main():
         return result
 
     for filename, depth, upper, auto in (('gps_certificate_apply_11.sfen', 11, 11, False),
+                                         ('gps_certificate_apply_11.sfen', 11, 13, True),
                                          ('gps_nineteen_okamoto.sfen', 19, 19, False),
                                          ('gps_nineteen_okamoto.sfen', 19, 21, True)):
         position = (data / filename).read_text().strip()
@@ -33,7 +34,7 @@ def main():
         fields = lines[0].split('\t')
         if len(fields) != 5 or fields[2] != '1' or 'paired=candidate' not in result.stderr:
             raise AssertionError(result.stderr)
-        if auto and f'candidate-depth={depth} ' not in result.stderr:
+        if auto and f'final-candidate-depth={depth} ' not in result.stderr:
             raise AssertionError(result.stderr)
         trees = {'paired-mate': [], 'paired-refutation': []}
         for line in lines[1:]:
@@ -58,11 +59,6 @@ def main():
             raise AssertionError(result.stderr)
         if depth == 13 and fields[3] == 'none':
             raise AssertionError('known mating move was lost')
-    result = run(position, 13, auto=True)
-    result.check_returncode()
-    fields = result.stdout.splitlines()[0].split('\t')
-    if fields[3] == 'none' or fields[4] != 'none' or 'paired=unresolved' not in result.stderr:
-        raise AssertionError(result.stderr)
     for depth in (0, 2, 4, 33, 'invalid'):
         if run(position, depth).returncode == 0:
             raise AssertionError(f'invalid depth {depth} was accepted')
