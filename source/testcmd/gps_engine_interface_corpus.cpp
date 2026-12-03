@@ -214,7 +214,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
-    const bool pairedHistoryDfpn = pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
+    const bool pairedBudgetHistoryDfpn = requestedMode == "historydfpn23pairedbudget";
+    const bool pairedHistoryDfpn = pairedBudgetHistoryDfpn || pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
     const bool shortRefutationHistoryDfpn = requestedMode == "historydfpn7refutationverify";
@@ -754,6 +755,30 @@ int main(int argc, char* argv[]) {
                         if (refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
                             && refutation.status == HistoryMateCertificateExportStatus::Complete)
                             lineStatus = combine_verified_history_certificates(mateCertificate.nodes, refutation.nodes, 21, line);
+                    }
+                    if (pairedBudgetHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
+                        // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
+                        lineStatus = PairedLineStatus::Invalid;
+                        HistoryMateCertificateVerifier mateVerifier;
+                        HistoryRefutationCertificateVerifier refutationVerifier;
+                        auto mateStatus = HistoryMateCertificateStatus::NodeLimit;
+                        auto refStatus = HistoryMateCertificateStatus::NodeLimit;
+                        if (total < nodeLimit) {
+                            mateStatus = mateVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
+                                23, nodeLimit - total, fullHistoryLimit);
+                            total += mateVerifier.nodes_searched();
+                        }
+                        if (mateStatus == HistoryMateCertificateStatus::Verified && mateVerifier.mate_bound() <= 23
+                            && total < nodeLimit) {
+                            refStatus = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
+                                21, nodeLimit - total, fullHistoryLimit);
+                            total += refutationVerifier.nodes_searched();
+                        }
+                        if (mateStatus == HistoryMateCertificateStatus::Verified && mateVerifier.mate_bound() <= 23
+                            && refStatus == HistoryMateCertificateStatus::Verified)
+                            lineStatus = PairedLineStatus::Complete;
+                        std::cerr << "mate-check-nodes=" << mateVerifier.nodes_searched()
+                                  << " refutation-check-nodes=" << refutationVerifier.nodes_searched() << ' ';
                     }
                     if (pairedVerifyHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
                         // この比較窓口では検証ノードは探索上限とは別に計上する。
