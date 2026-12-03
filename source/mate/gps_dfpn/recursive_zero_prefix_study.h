@@ -13,21 +13,24 @@ namespace YaneuraOu::Mate::GpsDfpn {
 enum class ZeroPrefixStatus { MateWithinBound, Unknown, Limit, Stopped, Invalid };
 
 // Sufficient proof only, with no PV or shortest-length claim. All ordinary
-// moves before the bound are retained; at the defender boundary the restricted
-// recursive N=0 proof can establish mate. Failure is always inconclusive.
+// By default all moves before the bound are retained. An optional study can
+// omit only interpositions whose returned position is proven N=0. Neither mode
+// returns a PV; failure is always inconclusive.
 class RecursiveZeroPrefixStudy {
    public:
     ZeroPrefixStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                          Color attacker, int bound, std::uint64_t node_limit,
                          std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
-                         Move root_attack = Move::none()) {
+                         Move root_attack = Move::none(), bool exclude_zero_interpositions = false) {
         nodes_ = 0;
         recursive_terminals_ = 0;
+        excluded_interpositions_ = 0;
         limit_ = node_limit;
         history_limit_ = history_limit;
         attacker_ = attacker;
         stop_ = stop;
         root_attack_ = root_attack;
+        exclude_zero_interpositions_ = exclude_zero_interpositions;
         if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
         if (bound < 0 || (attacker != BLACK && attacker != WHITE)
             || root.square<KING>(~attacker) == SQ_NB
@@ -39,8 +42,29 @@ class RecursiveZeroPrefixStudy {
     }
     std::uint64_t nodes_searched() const { return nodes_; }
     std::uint64_t recursive_terminals() const { return recursive_terminals_; }
+    std::uint64_t excluded_interpositions() const { return excluded_interpositions_; }
 
    private:
+    enum class InterpositionProbe { Proven, Unknown, Limit, Stopped };
+    InterpositionProbe probe_interposition(Position& pos, Move move) {
+        auto checkers = pos.checkers();
+        const auto king = pos.square<KING>(pos.side_to_move());
+        if (!checkers || checkers.more_than_one() || king == SQ_NB
+            || !Attacks::between_exclusive_bb(king, checkers.pop_lsb()).test(move.to_sq()))
+            return InterpositionProbe::Unknown;
+        for (const bool promote : {false, true}) {
+            if (nodes_ >= limit_) return InterpositionProbe::Limit;
+            InterpositionContinuation continuation;
+            const auto status = continuation.run(pos, history_, move, promote, 0, limit_ - nodes_,
+                                                 history_limit_, stop_, true, true);
+            nodes_ += continuation.nodes_searched();
+            if (status == InterpositionContinuationStatus::RecursiveZeroMate) return InterpositionProbe::Proven;
+            if (status == InterpositionContinuationStatus::Limit) return InterpositionProbe::Limit;
+            if (status == InterpositionContinuationStatus::Stopped) return InterpositionProbe::Stopped;
+        }
+        return InterpositionProbe::Unknown;
+    }
+
     ZeroPrefixStatus search(Position& pos, int remaining, std::size_t ply) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
         if (nodes_ >= limit_) return ZeroPrefixStatus::Limit;
@@ -70,6 +94,12 @@ class RecursiveZeroPrefixStudy {
             if (attacking && !ply && root_attack_.is_ok() && move != root_attack_) continue;
             if (attacking && !pos.gives_check(move)) continue;
             examined = true;
+            if (!attacking && exclude_zero_interpositions_) {
+                const auto probe = probe_interposition(pos, move);
+                if (probe == InterpositionProbe::Proven) { ++excluded_interpositions_; continue; }
+                if (probe == InterpositionProbe::Limit) return ZeroPrefixStatus::Limit;
+                if (probe == InterpositionProbe::Stopped) return ZeroPrefixStatus::Stopped;
+            }
             pos.do_move(move);
             const auto entered = path_.enter(pos);
             ZeroPrefixStatus child = ZeroPrefixStatus::Unknown;
@@ -93,7 +123,8 @@ class RecursiveZeroPrefixStudy {
     std::size_t history_limit_ = 0;
     Color attacker_ = BLACK;
     Move root_attack_ = Move::none();
-    std::uint64_t recursive_terminals_ = 0;
+    std::uint64_t recursive_terminals_ = 0, excluded_interpositions_ = 0;
+    bool exclude_zero_interpositions_ = false;
     const std::atomic<bool>* stop_ = nullptr;
 };
 

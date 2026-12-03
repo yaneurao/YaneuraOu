@@ -943,6 +943,13 @@ int main(int argc, char** argv) {
         if (prefix.run(*actual, history, BLACK, 3, 100000, 16, nullptr, sourceCheck)
                 != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
             || actual->sfen() != sourceBefore) return 1;
+        if (prefix.run(*actual, history, BLACK, 3, 100000, 16, nullptr, sourceCheck, true)
+                != ZeroPrefixStatus::MateWithinBound || prefix.excluded_interpositions() != 4
+            || actual->sfen() != sourceBefore) return 1;
+        const auto excludedNodes = prefix.nodes_searched();
+        if (excludedNodes < 2
+            || prefix.run(*actual, history, BLACK, 3, excludedNodes - 1, 16, nullptr, sourceCheck, true)
+                   != ZeroPrefixStatus::Limit || actual->sfen() != sourceBefore) return 1;
         if (prefix.run(*actual, history, BLACK, 1, 10000, 16, &stopped, sourceCheck) != ZeroPrefixStatus::Stopped
             || prefix.nodes_searched() != 0
             || prefix.run(*actual, history, BLACK, -1, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Invalid
