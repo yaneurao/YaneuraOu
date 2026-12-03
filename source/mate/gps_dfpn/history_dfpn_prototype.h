@@ -975,44 +975,52 @@ class HistoryDfpnPrototype {
             else
                 ++study_collisions_;
 #endif // defined(GPS_DFPN_REUSE_STUDY)
-            std::vector<Move> moves;
-            if (attacking) moves = generate_check_moves(pos).moves;
-            else for (Move move : MoveList<LEGAL_ALL>(pos)) moves.push_back(move);
-            if (!attacking && moves.empty())
-            {
-                node.value = {HistoryProofOutcome::Mate, 0, 0};
+            // 指し手の一時vectorを作らず、生成結果を直接探索木へ移す。
+            const auto initialize = [&](const auto& moves) -> VisitStatus {
+                if (!attacking && !moves.size()) {
+                    node.value = {HistoryProofOutcome::Mate, 0, 0};
+                    node.initialized = true;
+                    return VisitStatus::Ready;
+                }
+                if (remaining == 0 || !moves.size()) {
+                    node.value = {HistoryProofOutcome::Refuted, 0, 0};
+                    node.initialized = true;
+                    return VisitStatus::Ready;
+                }
+                if (moves.size() > tree_limit_ - tree_nodes_) return VisitStatus::TreeLimit;
+                if (moves.size() > std::numeric_limits<std::size_t>::max() / sizeof(Node)) return VisitStatus::MemoryLimit;
+                auto* children = static_cast<Node*>(arena.allocate(moves.size() * sizeof(Node)));
+                if (!children) return VisitStatus::MemoryLimit;
+                node.children = children;
+                node.child_count = moves.size();
+                const bool estimate = frontier_test_ && attacking && remaining >= 3;
+                const auto liberty_mask = estimate ? king_liberty_mask(pos, attacker_, true) : 0;
+                std::size_t i = 0;
+                for (Move move : moves) {
+                    ::new (static_cast<void*>(children + i)) Node{};
+                    children[i].move = move;
+                    if (estimate)
+                        if (const auto liberty = liberty_proof_estimate(pos, move, liberty_mask)) {
+                            const auto numbers = attack_frontier_estimate(pos, move, *liberty);
+                            children[i].value.proof = numbers.proof();
+                            children[i].value.disproof = numbers.disproof();
+                        }
+                    ++i;
+                }
+                tree_nodes_ += moves.size();
                 node.initialized = true;
                 return VisitStatus::Ready;
+            };
+            VisitStatus initialized;
+            if (attacking) {
+                const auto moves = generate_fixed_check_moves(pos);
+                if (moves.overflow) return VisitStatus::Unsupported;
+                initialized = initialize(moves);
+            } else {
+                const MoveList<LEGAL_ALL> moves(pos);
+                initialized = initialize(moves);
             }
-            if (remaining == 0 || moves.empty())
-            {
-                node.value = {HistoryProofOutcome::Refuted, 0, 0};
-                node.initialized = true;
-                return VisitStatus::Ready;
-            }
-            if (moves.size() > tree_limit_ - tree_nodes_) return VisitStatus::TreeLimit;
-            if (moves.size() > std::numeric_limits<std::size_t>::max() / sizeof(Node)) return VisitStatus::MemoryLimit;
-            auto* children = static_cast<Node*>(arena.allocate(moves.size() * sizeof(Node)));
-            if (!children) return VisitStatus::MemoryLimit;
-            node.children = children;
-            node.child_count = moves.size();
-            const bool estimate = frontier_test_ && attacking && remaining >= 3;
-            const auto liberty_mask = estimate ? king_liberty_mask(pos, attacker_, true) : 0;
-            for (std::size_t i = 0; i < moves.size(); ++i)
-            {
-                const auto move = moves[i];
-                ::new (static_cast<void*>(children + i)) Node{};
-                children[i].move = move;
-                if (estimate)
-                    if (const auto liberty = liberty_proof_estimate(pos, move, liberty_mask))
-                    {
-                        const auto numbers = attack_frontier_estimate(pos, move, *liberty);
-                        children[i].value.proof = numbers.proof();
-                        children[i].value.disproof = numbers.disproof();
-                    }
-            }
-            tree_nodes_ += moves.size();
-            node.initialized = true;
+            if (initialized != VisitStatus::Ready) return initialized;
         }
         if (node.value.outcome != HistoryProofOutcome::Unknown) return VisitStatus::Ready;
         const ChildValuesView values{node.children, node.child_count};

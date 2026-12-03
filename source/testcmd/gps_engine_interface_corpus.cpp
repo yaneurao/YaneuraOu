@@ -606,6 +606,17 @@ int main(int argc, char* argv[]) {
         }
         const auto key = pos->key();
         const auto before = pos->sfen();
+        if (std::getenv("GPS_CORPUS_COMPARE_FIXED_CHECKS")) {
+            const auto fixed = generate_fixed_check_moves(*pos);
+            const auto reference = generate_check_moves(*pos);
+            if (fixed.overflow || fixed.size() != reference.moves.size()
+                || !std::equal(fixed.begin(), fixed.end(), reference.moves.begin())
+                || pos->key() != key || pos->sfen() != before) {
+                std::cerr << "fixed checking moves differ at line " << index + 1 << '\n';
+                return 1;
+            }
+            std::cerr << "fixed-check-ok\n";
+        }
         if (mode == "historybounded5")
         {
             if (goalMode)

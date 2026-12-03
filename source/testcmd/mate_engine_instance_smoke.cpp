@@ -3830,6 +3830,15 @@ int main(int argc, char** argv) {
     }
     {
         using namespace Mate::GpsDfpn;
+        FixedCheckMoves fixed;
+        const Move example = make_move(SQ_77, SQ_76, BLACK, PAWN);
+        for (int i = 0; i < MAX_MOVES; ++i) fixed.push_back(example);
+        if (fixed.overflow || fixed.size() != MAX_MOVES) return 1;
+        fixed.push_back(example);
+        if (!fixed.overflow || fixed.size() != MAX_MOVES) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
         // 証明数が連続配置されていない探索木ビューとvectorの選択を照合する。
         struct Slot { HistoryProofNumbers value; std::uint64_t padding = 0; };
         struct View {
