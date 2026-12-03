@@ -85,6 +85,30 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
+    // 試験用バイナリから問題集の各局面を読み、初手だけを返して独立検証する。
+    if (argc == 2 && std::string(argv[1]) == "--gps-root-corpus") {
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t0\n"; continue; }
+            const auto before = root->sfen();
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            Mate::GpsDfpn::RecursiveZeroPrefixStudy proof;
+            const auto result = proof.run(*root, history, root->side_to_move(), 1, 20000, 16);
+            const Move move = proof.proven_root_move();
+            if (root->sfen() != before
+                || (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound
+                    && (!move.is_ok() || !root->legal(move) || !root->gives_check(move)))
+                || (result != Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound && move.is_ok()))
+                std::cout << "invalid\t-\t" << proof.nodes_searched() << '\n';
+            else if (result == Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound)
+                std::cout << "mate\t" << USIEngine::move(move) << '\t' << proof.nodes_searched() << '\n';
+            else
+                std::cout << "unknown\t-\t" << proof.nodes_searched() << '\n';
+        }
+        return 0;
+    }
+
     // ラッパー経由の停止・解除が探索本体まで伝わることを確認する。
     Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::Node32bit);
     solver.alloc(8);
