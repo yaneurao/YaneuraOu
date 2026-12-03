@@ -17,6 +17,7 @@
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
 #include "../mate/gps_dfpn/recursive_root_study.h"
+#include "../mate/gps_dfpn/ordinary_first_move_witness.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -85,6 +86,33 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (argc == 4 && std::string(argv[1]) == "--gps-ordinary-witness") {
+        int depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream depthInput(argv[2]), limitInput(argv[3]);
+        if (argv[3][0] == '-' || !(depthInput >> depth) || !(limitInput >> limit) || depth < 1 || depth > 17
+            || !limit || !(depthInput >> std::ws).eof() || !(limitInput >> std::ws).eof()) return 2;
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            const auto tab = line.find('\t');
+            auto root = std::make_unique<Position>();
+            if (tab == std::string::npos || root->set(line.substr(0, tab))) {
+                std::cout << "invalid\t-\t0\n";
+                continue;
+            }
+            Move first = Move::none();
+            for (const Move candidate : MoveList<LEGAL_ALL>(*root))
+                if (USIEngine::move(candidate) == line.substr(tab + 1)) { first = candidate; break; }
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            const auto result = Mate::GpsDfpn::ordinary_first_move_witness(*root, history, first, depth, limit, 64);
+            if (result.status == Mate::GpsDfpn::OrdinaryWitnessStatus::Complete)
+                std::cout << "complete\t" << USIEngine::move(result.moves) << '\t' << result.nodes << '\n';
+            else
+                std::cout << "unknown\t-\t" << result.nodes << '\n';
+        }
+        return 0;
+    }
 
     // 試験用バイナリから問題集の各局面を読み、初手だけを返して独立検証する。
     if ((argc == 2 || argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-root-corpus") {
@@ -1361,6 +1389,24 @@ int main(int argc, char** argv) {
         if (!sourceCheck.is_ok() || !actual->legal(sourceCheck) || !actual->gives_check(sourceCheck)) return 1;
         // 合駒を含む通常の手順と区別しつつ、初手から試験的な0手終端まで証明する。
         const auto sourceBefore = actual->sfen();
+        // 他の3手詰めがあっても、指定した5手の初手と取り違えない。
+        const auto shortWitness = ordinary_first_move_witness(*actual, history, sourceCheck, 3, 100000, 16);
+        if (shortWitness.status != OrdinaryWitnessStatus::Unknown || !shortWitness.moves.empty()
+            || actual->sfen() != sourceBefore) return 1;
+        const auto fullWitness = ordinary_first_move_witness(*actual, history, sourceCheck, 5, 100000, 16);
+        if (fullWitness.status != OrdinaryWitnessStatus::Complete || fullWitness.moves.size() != 5
+            || fullWitness.moves.front() != sourceCheck || actual->sfen() != sourceBefore) return 1;
+        auto witnessPosition = std::make_unique<Position>();
+        if (witnessPosition->set(sourceBefore)) return 1;
+        for (const Move move : fullWitness.moves) {
+            const MoveList<LEGAL_ALL> legal(*witnessPosition);
+            if (std::find(legal.begin(), legal.end(), move) == legal.end()) return 1;
+            witnessPosition->do_move(move);
+        }
+        if (!witnessPosition->checkers() || MoveList<LEGAL_ALL>(*witnessPosition).size()) return 1;
+        if (!fullWitness.nodes || ordinary_first_move_witness(*actual, history, sourceCheck, 5,
+                                                              fullWitness.nodes - 1, 16).status != OrdinaryWitnessStatus::Limit
+            || actual->sfen() != sourceBefore) return 1;
         RecursiveZeroPrefixStudy prefix;
         if (prefix.run(*actual, history, BLACK, 1, 10000, 16, nullptr, sourceCheck)
                 != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
