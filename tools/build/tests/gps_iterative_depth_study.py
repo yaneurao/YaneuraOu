@@ -20,7 +20,7 @@ def main():
     parser.add_argument('corpus', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--nodes', type=int, default=1000000)
-    parser.add_argument('--initial-nodes', type=int, default=100000)
+    parser.add_argument('--initial-nodes', type=int, help='initial search cap; defaults to the total budget')
     parser.add_argument('--retry-nodes', type=int, default=50000)
     parser.add_argument('--depth', type=int, default=21)
     parser.add_argument('--hash-mb', type=int, default=32)
@@ -28,9 +28,11 @@ def main():
     parser.add_argument('--mate-ms', type=int, default=30000)
     parser.add_argument('--watchdog-seconds', type=int, default=300)
     args = parser.parse_args()
-    if min(args.nodes, args.initial_nodes, args.retry_nodes, args.depth, args.hash_mb,
-           args.tree_nodes, args.mate_ms, args.watchdog_seconds) < 1:
+    if (min(args.nodes, args.retry_nodes, args.depth, args.hash_mb, args.tree_nodes,
+            args.mate_ms, args.watchdog_seconds) < 1
+            or (args.initial_nodes is not None and args.initial_nodes < 1)):
         parser.error('all limits must be positive')
+    initial_nodes = args.nodes if args.initial_nodes is None else min(args.initial_nodes, args.nodes)
     positions = args.corpus.read_text().splitlines()
     if not positions or any(not sfen.strip() for sfen in positions) or args.output.exists():
         parser.error('corpus must be nonempty and output must not already exist')
@@ -79,7 +81,7 @@ def main():
         read_until('readyok')
         results = []
         for index, sfen in enumerate(positions, 1):
-            steps = [search(sfen, 'AnyMate', args.depth, min(args.initial_nodes, args.nodes))]
+            steps = [search(sfen, 'AnyMate', args.depth, initial_nodes)]
             used = steps[0]['nodes']
             best = steps[0]['result']
             optimal = None
