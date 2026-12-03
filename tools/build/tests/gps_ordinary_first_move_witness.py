@@ -48,6 +48,14 @@ def main():
     verifier.attacker = attacker
     if verifier.search(4) != 4:
         raise RuntimeError('fixed first move does not have the expected ordinary mate bound')
+    combined = subprocess.run([args.engine, '--gps-root-witness-corpus', '3', '5', '100000', 'exclude-zero'],
+                              input=sfen + '\t' + first + '\n', text=True,
+                              capture_output=True, check=True).stdout.strip().split('\t')
+    if len(combined) != 3 or combined[0] != 'complete' or combined[1] != first:
+        raise RuntimeError(f'excluded-interposition proof has no full witness: {combined}')
+    combined_moves = combined[2].split()
+    if combined_moves != moves or '*' not in combined_moves[1]:
+        raise RuntimeError(f'ordinary witness lost the interposition: {combined_moves}')
     print(f'fixed first move has a legal five-ply witness; all defenses independently verified: {text.strip()}')
 
 

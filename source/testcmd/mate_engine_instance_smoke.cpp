@@ -147,13 +147,21 @@ int main(int argc, char** argv) {
             || !(d >> std::ws).eof() || !(w >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
         const bool excludeZero = argc == 6 && std::string(argv[5]) == "exclude-zero";
         if (argc == 6 && !excludeZero) return 2;
-        std::string sfen;
-        while (std::getline(std::cin, sfen)) {
+        std::string inputLine;
+        while (std::getline(std::cin, inputLine)) {
+            const auto tab = inputLine.find('\t');
+            const auto sfen = inputLine.substr(0, tab);
             auto root = std::make_unique<Position>();
             if (root->set(sfen)) { std::cout << "invalid\t-\t-\n"; continue; }
+            Move first = Move::none();
+            if (tab != std::string::npos) {
+                for (const Move candidate : MoveList<LEGAL_ALL>(*root))
+                    if (USIEngine::move(candidate) == inputLine.substr(tab + 1)) { first = candidate; break; }
+                if (!first.is_ok()) { std::cout << "invalid\t-\t-\n"; continue; }
+            }
             const auto result = Mate::GpsDfpn::run_recursive_root_with_ordinary_witness(
                 false, sfen, {}, *root, depth, witnessDepth, limit, 1024, nullptr, true,
-                Move::none(), nullptr, nullptr, excludeZero);
+                first, nullptr, nullptr, excludeZero);
             if (result.proof.status != Mate::GpsDfpn::ZeroPrefixStatus::MateWithinBound) {
                 std::cout << "unknown\t-\t-\n";
             } else if (result.witness.status == Mate::GpsDfpn::OrdinaryWitnessStatus::Complete) {
@@ -1487,8 +1495,21 @@ int main(int argc, char** argv) {
             false, sourceBefore, {}, *actual, 3, 5, 100000, 16, nullptr, true, sourceCheck, nullptr, nullptr, true);
         if (excludedWitness.proof.status != ZeroPrefixStatus::MateWithinBound
             || excludedWitness.proof.first_move != sourceCheck
+            || excludedWitness.proof.excluded_interpositions != 4
             || excludedWitness.witness.status != OrdinaryWitnessStatus::Complete
             || excludedWitness.witness.moves != combinedFull.witness.moves || actual->sfen() != sourceBefore) return 1;
+        const auto excludedTotal = excludedWitness.proof.nodes + excludedWitness.witness.nodes;
+        if (excludedWitness.proof.nodes == 0 || excludedTotal <= excludedWitness.proof.nodes) return 1;
+        const auto excludedExact = run_recursive_root_with_ordinary_witness(
+            false, sourceBefore, {}, *actual, 3, 5, excludedTotal, 16, nullptr, true,
+            sourceCheck, nullptr, nullptr, true);
+        const auto excludedShort = run_recursive_root_with_ordinary_witness(
+            false, sourceBefore, {}, *actual, 3, 5, excludedTotal - 1, 16, nullptr, true,
+            sourceCheck, nullptr, nullptr, true);
+        if (excludedExact.witness.status != OrdinaryWitnessStatus::Complete
+            || excludedExact.witness.moves != excludedWitness.witness.moves
+            || excludedShort.witness.status != OrdinaryWitnessStatus::Limit || !excludedShort.witness.moves.empty()
+            || excludedShort.proof.first_move != sourceCheck || actual->sfen() != sourceBefore) return 1;
         const auto combinedUnlimited = run_recursive_root_with_ordinary_witness(
             false, sourceBefore, {}, *actual, 1, 5, 0, 16, nullptr, true, sourceCheck);
         if (combinedUnlimited.witness.status != OrdinaryWitnessStatus::Complete
