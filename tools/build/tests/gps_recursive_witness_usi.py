@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the experimental recursive witness solver over USI."""
 import argparse
+from pathlib import Path
 import subprocess
 import threading
 
@@ -41,7 +42,7 @@ def main():
         send(f'go mate 10000 nodes {nodes} depth 3')
         return read_until('checkmate ')
 
-    def verify(sfen, history, lines):
+    def verify(sfen, history, lines, depth=3):
         answer = lines[-1].split()[1:]
         if not answer or answer[0] in ('none', 'nomate', 'timeout'):
             raise RuntimeError(f'expected mate: {lines}')
@@ -65,7 +66,7 @@ def main():
             raise RuntimeError('line does not end in mate')
         check = HistoryVerifier(sfen, prior + answer[:1], 200000, prune_longer_attacks=True)
         check.attacker = attacker
-        length = check.search(2)
+        length = check.search(depth - 1)
         if not isinstance(length, int) or length + 1 != len(answer):
             raise RuntimeError(f'fixed first move not independently verified: {lines}')
 
@@ -82,6 +83,12 @@ def main():
         ready('RecursiveWitnessExperimental')
         if search(sfen)[-1] != 'checkmate none':
             raise RuntimeError('unvalidated SFEN history accepted')
+        long_history = Path(__file__).with_name('data').joinpath('gps_recursive_root_long_history.tsv')
+        for row in long_history.read_text().splitlines():
+            initial, moves = row.split('\t')
+            send('position startpos moves ' + moves)
+            send('go mate 10000 nodes 20000 depth 3')
+            verify(initial, moves, read_until('checkmate '))
         ready('RecursiveWitnessSfenExperimental')
         verify(sfen, '', search(sfen))
         longer_witness = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'
@@ -94,6 +101,17 @@ def main():
         history_sfen = ('l1+B2k1nl/4s1g2/p3G4/4p1p1p/PP1p1N1n1/2P1P1PSP/'
                         '1G1P1P1s1/3+p5/LN1b3KL w 2RGS2P2p 116')
         verify(history_sfen, '6i4g+ 2i3i', search(history_sfen, '6i4g+ 2i3i'))
+        cycle_sfen = 'k8/9/9/9/4R4/9/9/9/8K b P 1'
+        cycle = '1i1h 9a9b 1h1i 9b9a'
+        if search(cycle_sfen, ' '.join([cycle] * 3))[-1] != 'checkmate none':
+            raise RuntimeError('fourfold history accepted as mate')
+        send('position sfen ' + sfen)
+        send('go mate 30000 depth 9')
+        send('stop')
+        stopped = read_until('checkmate ')
+        if stopped[-1] != 'checkmate none':
+            verify(sfen, '', stopped, depth=9)
+        verify(sfen, '', search(sfen))
         ready('32bitNodeSolver')
         ready('RecursiveWitnessSfenExperimental')
         verify(sfen, '', search(sfen))
