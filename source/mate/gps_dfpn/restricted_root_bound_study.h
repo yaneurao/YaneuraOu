@@ -22,15 +22,19 @@ class RestrictedRootBoundStudy {
    public:
     RestrictedRootBoundStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
                                   int plies, std::uint64_t node_limit, std::size_t history_limit,
-                                  const std::atomic<bool>* stop = nullptr, ZeroPrefixSample* sample = nullptr) {
+                                  const std::atomic<bool>* stop = nullptr, ZeroPrefixSample* sample = nullptr,
+                                  std::vector<MeaningfulRootResponse>* lower_responses = nullptr) {
         nodes_ = lower_nodes_ = upper_nodes_ = 0;
         first_ = Move::none();
         if (sample) *sample = {};
+        if (lower_responses) lower_responses->clear();
         if (stop && stop->load(std::memory_order_relaxed)) return RestrictedRootBoundStatus::Stopped;
         if (plies < 3 || !(plies & 1)) return RestrictedRootBoundStatus::Invalid;
         const auto before = root.sfen();
         MeaningfulRootLowerStudy lower;
-        const auto lowerStatus = lower.run(root, history, plies - 2, node_limit, history_limit, stop);
+        std::vector<MeaningfulRootResponse> responses;
+        const auto lowerStatus = lower.run(root, history, plies - 2, node_limit, history_limit, stop,
+                                           lower_responses ? &responses : nullptr);
         nodes_ = lower_nodes_ = lower.nodes_searched();
         if (root.sfen() != before) return RestrictedRootBoundStatus::Invalid;
         if (lowerStatus == MeaningfulLowerStatus::Stopped) return RestrictedRootBoundStatus::Stopped;
@@ -65,6 +69,7 @@ class RestrictedRootBoundStudy {
             *sample = std::move(candidate);
         }
         first_ = first;
+        if (lower_responses) *lower_responses = std::move(responses);
         return RestrictedRootBoundStatus::Established;
     }
     std::uint64_t nodes_searched() const { return nodes_; }

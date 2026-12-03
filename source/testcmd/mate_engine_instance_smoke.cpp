@@ -15,6 +15,7 @@
 #include "../mate/gps_dfpn/meaningful_lower_bound_study.h"
 #include "../mate/gps_dfpn/meaningful_root_lower_study.h"
 #include "../mate/gps_dfpn/restricted_root_bound_study.h"
+#include "../mate/gps_dfpn/restricted_root_certificate.h"
 #include "../mate/gps_dfpn/restricted_root_witness_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
@@ -90,6 +91,39 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (argc == 4 && std::string(argv[1]) == "--gps-restricted-certificate") {
+        int depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream d(argv[2]), n(argv[3]);
+        if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 3 || depth > 17
+            || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t0\t0\n"; continue; }
+            const auto before = root->sfen();
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            Mate::GpsDfpn::RestrictedRootBoundStudy study;
+            std::vector<Mate::GpsDfpn::MeaningfulRootResponse> responses;
+            const auto bound = study.run(*root, history, depth, limit, 1024, nullptr, nullptr, &responses);
+            if (bound != Mate::GpsDfpn::RestrictedRootBoundStatus::Established) {
+                const char* text = root->sfen() != before || bound == Mate::GpsDfpn::RestrictedRootBoundStatus::Invalid
+                                     ? "invalid" : "unknown";
+                std::cout << text << "\t-\t" << study.nodes_searched() << "\t0\n";
+                continue;
+            }
+            Mate::GpsDfpn::RestrictedRootCertificate cert{depth, study.first_move(), std::move(responses)};
+            Mate::GpsDfpn::RestrictedRootCertificateVerifier verifier;
+            const auto status = verifier.run(*root, history, cert, limit, 1024);
+            const char* text = root->sfen() != before ? "invalid"
+                : status == Mate::GpsDfpn::RestrictedCertificateStatus::Verified ? "verified"
+                : status == Mate::GpsDfpn::RestrictedCertificateStatus::Invalid ? "invalid" : "unknown";
+            std::cout << text << '\t' << USIEngine::move(cert.first) << '\t' << study.nodes_searched()
+                      << '\t' << verifier.nodes_searched() << '\n';
+        }
+        return 0;
+    }
 
     if ((argc == 5 || argc == 6) && std::string(argv[1]) == "--gps-restricted-root-witness") {
         int bound = 0, depth = 0;
@@ -1927,6 +1961,31 @@ int main(int argc, char** argv) {
             return 1;
         const auto boundedNodes = bounded.nodes_searched();
         const auto boundedFirst = bounded.first_move();
+        std::vector<MeaningfulRootResponse> certificateResponses;
+        if (bounded.run(*root, history, 5, boundedNodes, 16, nullptr, nullptr, &certificateResponses)
+                != RestrictedRootBoundStatus::Established || bounded.nodes_searched() != boundedNodes
+            || bounded.first_move() != boundedFirst || certificateResponses.size() != 21) return 1;
+        RestrictedRootCertificate certificate{5, boundedFirst, certificateResponses};
+        RestrictedRootCertificateVerifier verifier;
+        if (verifier.run(*root, history, certificate, 100000, 16) != RestrictedCertificateStatus::Verified
+            || root->sfen() != sfen) return 1;
+        const auto verifyNodes = verifier.nodes_searched();
+        if (verifyNodes < 2 || verifier.run(*root, history, certificate, verifyNodes - 1, 16)
+                                  != RestrictedCertificateStatus::Limit
+            || verifier.run(*root, history, certificate, verifyNodes, 16) != RestrictedCertificateStatus::Verified
+            || verifier.run(*root, wrongHistory, certificate, 100000, 16) != RestrictedCertificateStatus::Unknown
+            || verifier.run(*root, history, certificate, 100000, 16, &stopped) != RestrictedCertificateStatus::Stopped)
+            return 1;
+        auto malformed = certificate;
+        malformed.responses.pop_back();
+        if (verifier.run(*root, history, malformed, 100000, 16) != RestrictedCertificateStatus::Invalid) return 1;
+        malformed = certificate;
+        malformed.responses.back().attack = malformed.responses.front().attack;
+        if (verifier.run(*root, history, malformed, 100000, 16) != RestrictedCertificateStatus::Invalid) return 1;
+        malformed = certificate;
+        malformed.responses.front().defense = Move::none();
+        if (verifier.run(*root, history, malformed, 100000, 16) != RestrictedCertificateStatus::Invalid
+            || root->sfen() != sfen) return 1;
         ZeroPrefixSample sample;
         if (bounded.run(*root, history, 5, boundedNodes, 16, nullptr, &sample) != RestrictedRootBoundStatus::Established
             || bounded.nodes_searched() != boundedNodes || bounded.first_move() != boundedFirst
