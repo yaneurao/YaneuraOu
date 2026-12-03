@@ -17,6 +17,7 @@
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
 #include "../mate/gps_dfpn/recursive_root_study.h"
+#include "../mate/gps_dfpn/recursive_witness_solver.h"
 #include "../mate/gps_dfpn/ordinary_first_move_witness.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
@@ -1706,6 +1707,40 @@ int main(int argc, char** argv) {
             || exact.witness.moves != withWitness.witness.moves
             || oneShort.witness.status != OrdinaryWitnessStatus::Limit || !oneShort.witness.moves.empty()
             || oneShort.proof.first_move != proof.first_move || actual->sfen() != before) return 1;
+        // 共通solver APIでは、完全な通常手順がない初手を成功として返さない。
+        RecursiveWitnessSolver adapter;
+        adapter.set_history(false, start, moves, true);
+        Mate::Dfpn::MateConfig config;
+        config.max_depth = 3;
+        config.max_nodes = 20000;
+        adapter.set_config(config);
+        const Move found = adapter.mate_dfpn(*actual);
+        const auto pv = adapter.get_pv();
+        if (!found.is_ok() || pv.empty() || pv.front() != found || adapter.get_mate_ply() != int(pv.size())
+            || adapter.get_current_pv() != pv || !adapter.get_nodes_searched() || actual->sfen() != before) return 1;
+        auto verifyPv = std::make_unique<Position>();
+        if (verifyPv->set(before)) return 1;
+        for (const Move move : pv) {
+            const MoveList<LEGAL_ALL> legal(*verifyPv);
+            if (std::find(legal.begin(), legal.end(), move) == legal.end()) return 1;
+            verifyPv->do_move(move);
+        }
+        if (!verifyPv->checkers() || MoveList<LEGAL_ALL>(*verifyPv).size()) return 1;
+        config.max_nodes = 1;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()
+            || !adapter.get_current_pv().empty() || !adapter.incomplete_reason()) return 1;
+        config.max_nodes = 20000;
+        config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.config_error()) return 1;
+        config.goal = Mate::Dfpn::MateGoal::AnyMate;
+        adapter.set_config(config);
+        adapter.dfpn_stop(true);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()) return 1;
+        adapter.dfpn_stop(false);
+        adapter.set_history(false, start, {}, true);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()) return 1;
         const auto unlimited = run_recursive_root_study(false, start, moves, *actual, 1, 0, 16, nullptr, true);
         const auto limited = run_recursive_root_study(false, start, moves, *actual, 1, 1, 16, nullptr, true);
         const auto unsupported = run_recursive_root_study(false, start, moves, *actual, 1, 20000, 16);

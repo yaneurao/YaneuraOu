@@ -1,0 +1,84 @@
+// Experimental AnyMate adapter. This is not registered as a production solver.
+#ifndef GPS_DFPN_RECURSIVE_WITNESS_SOLVER_H_INCLUDED
+#define GPS_DFPN_RECURSIVE_WITNESS_SOLVER_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../mate.h"
+#include "pv_progress.h"
+#include "recursive_root_study.h"
+
+#if defined(USE_MATE_DFPN)
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 初手の試験証明だけでは成功を返さず、通常の合法手順を終局まで復元する。
+// 設定、履歴、完了後のPVは探索中に変更・参照しない。
+class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
+   public:
+    static constexpr int MaxPlies = 17;
+    using Dfpn::MateDfpnSolverInterface::mate_dfpn;
+
+    void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
+        origin_ = origin;
+        sfen_ = std::move(sfen);
+        moves_ = std::move(moves);
+        assume_sfen_root_ = assume_sfen_root;
+    }
+    void alloc(std::size_t) override {}
+    void alloc_by_nodes_limit(std::size_t) override {}
+    void set_hash_table(MateHashTable*) override {}
+    void set_max_game_ply(int ply) override { max_game_ply_ = ply; }
+
+    Move mate_dfpn(const Position& root, u64 limit) override {
+        pv_.clear();
+        progress_.clear();
+        nodes_.store(0, std::memory_order_relaxed);
+        out_of_memory_ = false;
+        reason_ = nullptr;
+        if (stop.load(std::memory_order_relaxed)) return Move::none();
+        int depth = MaxPlies;
+        if (max_game_ply_ > 0) {
+            const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
+            if (remaining <= 0) { reason_ = "recursive witness depth limit reached"; return Move::none(); }
+            depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
+        }
+        const auto result = run_recursive_root_with_ordinary_witness(
+            origin_, sfen_, moves_, root, depth, depth, limit, ValidatedHistoryLimit, &stop, assume_sfen_root_);
+        nodes_.store(result.proof.nodes + result.witness.nodes, std::memory_order_relaxed);
+        out_of_memory_ = result.proof.history == ReplayHistoryStatus::AllocationFailure
+                      || result.witness_history == ReplayHistoryStatus::AllocationFailure;
+        if (result.witness.status != OrdinaryWitnessStatus::Complete || result.witness.moves.empty()
+            || result.witness.moves.front() != result.proof.first_move) {
+            if (!stop.load(std::memory_order_relaxed)) reason_ = "recursive witness not completed";
+            return Move::none();
+        }
+        pv_ = result.witness.moves;
+        progress_.publish(pv_);
+        return pv_.front();
+    }
+    std::vector<Move> get_pv() const override { return pv_; }
+    std::vector<Move> get_current_pv() const override { return progress_.snapshot(); }
+    u64 get_nodes_searched() const override { return nodes_.load(std::memory_order_relaxed); }
+    int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
+    bool is_out_of_memory() const override { return out_of_memory_; }
+    const char* incomplete_reason() const override { return reason_; }
+    int hashfull() const override { return 0; }
+
+   private:
+    PvProgress progress_;
+    std::atomic<u64> nodes_{0};
+    bool origin_ = false, assume_sfen_root_ = false, out_of_memory_ = false;
+    int max_game_ply_ = 0;
+    std::string sfen_;
+    std::vector<Move> moves_, pv_;
+    const char* reason_ = nullptr;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // defined(USE_MATE_DFPN)
+#endif // GPS_DFPN_RECURSIVE_WITNESS_SOLVER_H_INCLUDED
