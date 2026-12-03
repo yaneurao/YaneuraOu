@@ -726,6 +726,9 @@ int main(int argc, char* argv[]) {
                           << " cert-five-tree-limit=" << certStudy.five_tree_limit
                           << " cert-five-arena-limit=" << certStudy.five_arena_limit
                           << " cert-five-guard=" << certStudy.five_optimal_rejections;
+                if (requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate")
+                    std::cerr << " cert-history-positions=" << certStudy.stored_history_positions
+                              << " cert-history-position-bytes=" << sizeof(ExactHistoryPosition);
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
                 std::cerr << '\n';
                 std::cout << index++ << '\t' << result.nodes << '\t'

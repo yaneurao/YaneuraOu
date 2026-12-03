@@ -72,6 +72,15 @@ def main():
         if not match:
             raise RuntimeError('experimental reuse statistics missing')
         applied = int(match[1])
+        history_stats = re.search(r'\bcert-history-positions=(\d+) cert-history-position-bytes=(\d+)', log)
+        if not history_stats:
+            raise RuntimeError('certificate history memory statistics missing')
+        positions, item_size = map(int, history_stats.groups())
+        totals['history-positions-max'] = max(totals['history-positions-max'], positions)
+        totals['history-payload-bytes-max'] = max(totals['history-payload-bytes-max'], positions * item_size)
+        if normal != reuse:
+            print(f'{name}: normal={normal} reuse={reuse} five-reuses={applied} '
+                  f'normal-proof={normal_proof} reuse-proof={proof}', flush=True)
         totals['five-reuses'] += applied
         totals['cases-with-five-reuse'] += applied > 0
         totals['normal-' + normal] += 1

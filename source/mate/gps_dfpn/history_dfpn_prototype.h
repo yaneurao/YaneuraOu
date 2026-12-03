@@ -68,6 +68,7 @@ class HistoryDfpnPrototype {
     struct CertificateStudyStats {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
+        std::size_t stored_history_positions = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
         std::size_t three_tree_limit = 0, three_arena_limit = 0;
@@ -365,6 +366,7 @@ class HistoryDfpnPrototype {
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         if (result.status == HistoryCertificateTableStatus::Stored) {
             certificate_stored_histories_.emplace(key, history);
+            certificate_study_.stored_history_positions += history.size();
             ++certificate_study_.stored;
         } else
             ++certificate_study_.store_failed;
