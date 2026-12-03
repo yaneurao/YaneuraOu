@@ -21,7 +21,8 @@ class HistoryDfpnIterative {
     int max_plies, std::uint64_t node_limit, std::size_t tree_limit, std::size_t history_limit,
     const std::atomic<bool>* stop, std::size_t tree_bytes, std::uint64_t retry_limit = 50000,
     void (*after_witness)(void*) = nullptr, void* observer_context = nullptr,
-    std::uint64_t late_retry_limit = 0, int late_depth = 11) {
+    std::uint64_t late_retry_limit = 0, int late_depth = 11,
+    int late_max_depth = HistoryDfpnPrototype::FrontierTestMaxPlies) {
     begin_stage(0);
     auto result = prototype_.run(root, trace, max_plies, node_limit, tree_limit, history_limit, stop,
                                 false, true, tree_bytes, after_witness, observer_context);
@@ -42,7 +43,8 @@ class HistoryDfpnIterative {
     if (retry_limit) {
         const int last_depth = std::min(max_plies, static_cast<int>(result.witness.size()));
         for (int depth = 1; depth <= last_depth && used < node_limit && !stopped(); depth += 2) {
-            const auto depth_limit = late_retry_limit && depth >= late_depth ? late_retry_limit : retry_limit;
+            const auto depth_limit = late_retry_limit && depth >= late_depth && depth <= late_max_depth
+                                   ? late_retry_limit : retry_limit;
             auto child = search(depth, std::min(depth_limit, node_limit - used), false);
             if (child.status != HistoryDfpnStatus::Mate || child.witness.empty()) continue;
             if (child.witness.size() < result.witness.size()) result.witness = std::move(child.witness);

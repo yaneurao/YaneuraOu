@@ -77,10 +77,27 @@ class IterativeDfpnTest(unittest.TestCase):
 
     def test_later_depth_retry_study_returns_verified_line(self):
         sfen = 'ln1gk1s1l/6+P2/p2pp3p/2p2pP2/5snp1/P8/2PPPP1sP/5KSr1/L+rg2G1NL w 2BGN2Pp 80'
-        fields, log = self.run_search(sfen, 1000000, 'historydfpn21iterativelate')
-        self.assertIn('status=mate', log)
-        self.assertEqual(len(fields[4].split()), 11)
-        self.assertEqual(classify(sfen, fields[4].strip()), 'exact')
+        for mode in ('historydfpn21iterativelate', 'historydfpn21iterativemid'):
+            fields, log = self.run_search(sfen, 1000000, mode)
+            self.assertIn('status=mate', log)
+            self.assertEqual(len(fields[4].split()), 11)
+            self.assertEqual(classify(sfen, fields[4].strip()), 'exact')
+
+    def test_mid_retry_keeps_17_ply_history_result(self):
+        fixture = (Path(__file__).with_name('data') / 'gps_seventeen_history.tsv').read_text()
+        env = dict(os.environ, GPS_CORPUS_HASH_MB='128', GPS_CORPUS_HISTORY_TREE_BYTES=str(128 * 1024 * 1024),
+                   GPS_CORPUS_HISTORY_TREE_NODES='2000000')
+        outputs = []
+        for mode in ('historydfpn21iterative', 'historydfpn21iterativemid'):
+            result = subprocess.run([REFERENCE, mode, '680000'], input=fixture, text=True,
+                                    capture_output=True, env=env, check=True, timeout=20)
+            fields = result.stdout.strip().split('\t')
+            self.assertEqual(len(fields), 5, result.stdout)
+            self.assertEqual(fields[2], '1')
+            self.assertLessEqual(int(fields[1]), 680000)
+            self.assertEqual(len(fields[4].split()), 17)
+            outputs.append(fields[4].strip())
+        self.assertEqual(outputs[0], outputs[1])
 
 
 if __name__ == '__main__':

@@ -46,16 +46,18 @@ for raw in sys.stdin:
 
 @unittest.skipUnless(importlib.util.find_spec('cshogi'), 'cshogi required')
 class IterativeDepthStudyTest(unittest.TestCase):
-    def run_study(self, scenario, nodes=10):
+    def run_study(self, scenario, nodes=10, history_tsv=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             engine, corpus, output = root / 'engine', root / 'positions', root / 'result'
             engine.write_text(STUB)
             engine.chmod(0o755)
-            corpus.write_text(SFEN + '\n')
+            corpus.write_text(SFEN + ('\t' if history_tsv else '') + '\n')
             env = dict(os.environ, GPS_FAKE_SCENARIO=scenario)
-            subprocess.run([sys.executable, str(SCRIPT), str(engine), str(corpus), str(output),
-                            '--nodes', str(nodes)], check=True, env=env, timeout=10)
+            command = [sys.executable, str(SCRIPT), str(engine), str(corpus), str(output), '--nodes', str(nodes)]
+            if history_tsv:
+                command.append('--history-tsv')
+            subprocess.run(command, check=True, env=env, timeout=10)
             return json.loads(output.read_text())
 
     def test_unknown_does_not_retry_or_claim_no_mate(self):
@@ -80,6 +82,17 @@ class IterativeDepthStudyTest(unittest.TestCase):
         self.assertIsNone(limited['optimal'])
         self.assertEqual(limited['nodes'], 2)
         self.assertEqual([step['limit'] for step in limited['steps']], [2, 1])
+
+    def test_history_tsv_and_illegal_history(self):
+        self.assertEqual(self.run_study('optimal', history_tsv=True)['optimal'], '4c4b+')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            corpus = root / 'positions'
+            corpus.write_text(SFEN + '\t4c4b+ 4c4b+\n')
+            result = subprocess.run([sys.executable, str(SCRIPT), str(root / 'no-engine'), str(corpus),
+                                     str(root / 'output'), '--history-tsv'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('illegal history move', result.stderr)
 
 
 if __name__ == '__main__':

@@ -210,7 +210,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeStopHistoryDfpn = requestedMode == "historydfpn21iterativestop";
     const bool iterativeProgressHistoryDfpn = requestedMode == "historydfpn21iterativeprogress";
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
-    const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn
+    const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
+    const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
     const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
@@ -738,7 +739,8 @@ int main(int argc, char* argv[]) {
                     const auto result = iterative.run(*proofPos, replayedHistory,
                         boundedPlies, nodeLimit, historyTreeNodes, fullHistoryLimit, &stop, historyTreeBytes,
                         50000, iterativeStopHistoryDfpn ? +stop_after_witness : nullptr, &stop,
-                        iterativeLateHistoryDfpn ? 100000 : 0);
+                        iterativeLateHistoryDfpn || iterativeMidHistoryDfpn ? 100000 : 0, 11,
+                        iterativeMidHistoryDfpn ? 13 : HistoryDfpnPrototype::FrontierTestMaxPlies);
                     done.store(true, std::memory_order_release);
                     if (monitor.joinable()) monitor.join();
                     if (iterativeProgressHistoryDfpn) {
