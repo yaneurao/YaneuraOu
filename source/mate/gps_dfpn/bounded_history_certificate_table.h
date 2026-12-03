@@ -103,7 +103,8 @@ class BoundedHistoryCertificateTable {
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr,
-                                        std::vector<HistoryMateCertificateNode>* verified = nullptr) const {
+                                        std::vector<HistoryMateCertificateNode>* verified = nullptr,
+                                        HistoryCertificateCopyPolicy copy_policy = HistoryCertificateCopyPolicy::All) const {
         if (verified) verified->clear();
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         const ExactHistoryPosition position(root);
@@ -121,7 +122,7 @@ class BoundedHistoryCertificateTable {
                 const auto child = view.child(0, 0);
                 const auto move = view.move(child);
                 const bool mate_in_one = !view.child_count(child);
-                if (verified) {
+                if (verified && (copy_policy == HistoryCertificateCopyPolicy::All || !mate_in_one)) {
                     verified->resize(entry->node_count);
                     for (std::size_t i = 0; i < entry->node_count; ++i) {
                         (*verified)[i].move = view.move(i);

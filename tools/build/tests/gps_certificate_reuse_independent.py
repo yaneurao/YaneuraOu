@@ -75,6 +75,12 @@ def main():
         history_stats = re.search(r'\bcert-history-positions=(\d+) cert-history-position-bytes=(\d+)', log)
         if not history_stats:
             raise RuntimeError('certificate history memory statistics missing')
+        copies = re.search(r'\bcert-copied=(\d+)', log)
+        one_hits = re.search(r'\bcert-hit-1=(\d+)', log)
+        if not copies or not one_hits:
+            raise RuntimeError('certificate copy statistics missing')
+        totals['copied-certificates'] += int(copies[1])
+        totals['one-ply-hits'] += int(one_hits[1])
         positions, item_size = map(int, history_stats.groups())
         totals['history-positions-max'] = max(totals['history-positions-max'], positions)
         totals['history-payload-bytes-max'] = max(totals['history-payload-bytes-max'], positions * item_size)

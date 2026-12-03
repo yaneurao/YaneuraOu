@@ -14,6 +14,8 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class HistoryCertificateTableStatus { Stored, Hit, Miss, Rejected, Capacity, NodeLimit, Stopped };
+// 1手詰めは初手だけで再利用できるため、必要なら証明木のコピーを省く。
+enum class HistoryCertificateCopyPolicy { All, NonTrivial };
 struct HistoryCertificateTableResult {
     HistoryCertificateTableStatus status = HistoryCertificateTableStatus::Miss;
     std::uint64_t verification_nodes = 0;
@@ -60,7 +62,8 @@ class HistoryCertificateTable {
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr,
-                                        std::vector<HistoryMateCertificateNode>* verified_certificate = nullptr) const {
+                                        std::vector<HistoryMateCertificateNode>* verified_certificate = nullptr,
+                                        HistoryCertificateCopyPolicy copy_policy = HistoryCertificateCopyPolicy::All) const {
         if (verified_certificate) verified_certificate->clear();
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         const auto found = index_.find(static_cast<u64>(root.key()));
@@ -78,7 +81,8 @@ class HistoryCertificateTable {
             const auto status = map_status(checked);
             if (status == HistoryCertificateTableStatus::Hit) {
                 const auto& child = entry.certificate[entry.certificate[0].children[0]];
-                if (verified_certificate) *verified_certificate = entry.certificate;
+                if (verified_certificate && (copy_policy == HistoryCertificateCopyPolicy::All || !child.children.empty()))
+                    *verified_certificate = entry.certificate;
                 return {status, used, child.move, child.children.empty(), verifier.mate_bound()};
             }
             if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)

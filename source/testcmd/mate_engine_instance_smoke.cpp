@@ -2524,6 +2524,18 @@ int main(int argc, char** argv) {
         if (oneStored.status != HistoryCertificateTableStatus::Stored || !oneStored.mate_in_one || oneStored.mate_bound != 1
             || oneHit.status != HistoryCertificateTableStatus::Hit || !oneHit.mate_in_one || oneHit.mate_bound != 1
             || oneHit.proven_move != onePly[1].move) return 1;
+        std::vector<HistoryMateCertificateNode> oneCopy;
+        if (onePlyTable.probe(root, trace, 1, 2, 16, nullptr, &oneCopy, HistoryCertificateCopyPolicy::NonTrivial).status
+                != HistoryCertificateTableStatus::Hit || !oneCopy.empty()
+            || onePlyTable.probe(root, trace, 1, 2, 16, nullptr, &oneCopy).status
+                != HistoryCertificateTableStatus::Hit || oneCopy.size() != 2) return 1;
+        BoundedArena oneArena(4096);
+        BoundedHistoryCertificateTable oneBounded(oneArena);
+        if (oneBounded.store(root, trace, onePly, 1, 2, 16).status != HistoryCertificateTableStatus::Stored
+            || oneBounded.probe(root, trace, 1, 2, 16, nullptr, &oneCopy, HistoryCertificateCopyPolicy::NonTrivial).status
+                != HistoryCertificateTableStatus::Hit || !oneCopy.empty()
+            || oneBounded.probe(root, trace, 1, 2, 16, nullptr, &oneCopy).status
+                != HistoryCertificateTableStatus::Hit || oneCopy.size() != 2) return 1;
         root.undo_move(cert[2].move);
         root.undo_move(cert[1].move);
         trace.erase(trace.begin() + 1, trace.end());
@@ -2554,6 +2566,8 @@ int main(int argc, char** argv) {
                         || bounded.probe(root, trace, 3, 5, 16).status != HistoryCertificateTableStatus::NodeLimit
                         || bounded.probe(root, trace, 2, 100, 16).status != HistoryCertificateTableStatus::Rejected)
                         return 1;
+                    if (bounded.probe(root, trace, 3, 6, 16, nullptr, &copy, HistoryCertificateCopyPolicy::NonTrivial).status
+                            != HistoryCertificateTableStatus::Hit || copy.size() != cert.size()) return 1;
                     const auto retainedUsage = usage.load();
                     if (bounded.store(root, trace, cert, 3, 100, 16).status != HistoryCertificateTableStatus::Capacity
                         || bounded.size() != 1 || usage.load() != retainedUsage

@@ -80,7 +80,7 @@ class HistoryDfpnPrototype {
     struct CertificateStudyStats {
         std::size_t probes = 0, hits = 0, different_history = 0, applied = 0, applied_three = 0, applied_five = 0, confirmed = 0, contradicted = 0;
         std::size_t rejected = 0, limited = 0, stored = 0, store_failed = 0;
-        std::size_t stored_history_positions = 0;
+        std::size_t stored_history_positions = 0, certificates_copied = 0;
         std::size_t certificate_arena_bytes = 0, tree_arena_bytes = 0;
         std::size_t hit_1 = 0, hit_3 = 0, hit_5 = 0, hit_long = 0;
         std::size_t partial_optimal_rejections = 0, five_optimal_rejections = 0;
@@ -309,10 +309,11 @@ class HistoryDfpnPrototype {
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
-        const auto result = bounded_certificate_table_->probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate);
+        const auto result = bounded_certificate_table_->probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate, HistoryCertificateCopyPolicy::NonTrivial);
 #else
-        const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate);
+        const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate, HistoryCertificateCopyPolicy::NonTrivial);
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+        if (certificate && !certificate->empty()) ++certificate_study_.certificates_copied;
         certificate_study_.probe_nodes += result.verification_nodes;
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         nodes_ += result.verification_nodes;
