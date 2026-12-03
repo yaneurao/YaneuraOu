@@ -921,6 +921,19 @@ int main(int argc, char** argv) {
             || actual->sfen() != before
             || terminal.run(*actual, history, recursiveNodes, 16, nullptr, true)
                    != ZeroTerminalStatus::RecursiveReturnedPieceMate) return 1;
+        // 指定問題集の3手標本320行目。初手後の飛合を取って返すと銀合が残る。
+        if (actual->set("l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/PP3PN2/3S1GK2/3G4L b 2G2NPr2s3p 135"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move sourceCheck = USIEngine::to_move(*actual, "4c4b+");
+        if (!sourceCheck.is_ok() || !actual->legal(sourceCheck) || !actual->gives_check(sourceCheck)) return 1;
+        actual->do_move(sourceCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::Unknown
+            || terminal.run(*actual, history, 10000, 16, nullptr, true) != ZeroTerminalStatus::RecursiveReturnedPieceMate
+            || actual->sfen() != before) return 1;
+        actual->undo_move(sourceCheck);
         // 玉の逃走があれば0手終端にはできない。
         if (actual->set("2+N2l3/3Pn4/k1K6/9/2B2b3/p8/1g7/9/9 w 2r3g3s2n3l16p 20")) return 1;
         history = {ExactHistoryPosition(*actual)};

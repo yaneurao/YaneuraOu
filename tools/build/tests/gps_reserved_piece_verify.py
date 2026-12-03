@@ -96,6 +96,61 @@ def main():
     recursive_zero(returned, 'h')
     recursive_zero(position, 'i')
     print('recursive returned-pawn interpositions independently verified', flush=True)
+    # 指定問題集の3手標本320行目を、独立した合法手生成で全応手再帰する。
+    source = ('l3p1Bnl/8k/p4R1p1/1p+B2Lp1p/2p1P1P2/3P3sP/'
+              'PP3PN2/3S1GK2/3G4L b 2G2NPr2s3p 135')
+    source_board = cshogi.Board(source)
+    first = source_board.move_from_usi('4c4b+')
+    if not source_board.is_legal(first):
+        raise RuntimeError('illegal source-problem checking move')
+    attacker = source_board.turn
+    source_board.push(first)
+    recursive_nodes = 0
+
+    def source_zero(board, checker):
+        nonlocal recursive_nodes
+        recursive_nodes += 1
+        if not board.is_check():
+            return False
+        defenses = list(board.legal_moves)
+        if not defenses:
+            return True
+        for defense in defenses:
+            if not cshogi.move_is_drop(defense):
+                return False
+            piece = cshogi.move_drop_hand_piece(defense)
+            board.push(defense)
+            proven = False
+            for capture in list(board.legal_moves):
+                if (cshogi.move_is_drop(capture) or cshogi.move_from(capture) != checker
+                        or cshogi.move_to(capture) != cshogi.move_to(defense)):
+                    continue
+                board.push(capture)
+                if board.is_check():
+                    hands = [list(hand) for hand in board.pieces_in_hand]
+                    hands[attacker][piece] -= 1
+                    hands[1 - attacker][piece] += 1
+                    hand_sfen = ''
+                    for side in (0, 1):
+                        for kind in (6, 5, 4, 3, 2, 1, 0):
+                            count = hands[side][kind]
+                            if count:
+                                symbol = cshogi.HAND_PIECE_SYMBOLS[kind]
+                                hand_sfen += (str(count) if count > 1 else '') + (symbol.upper() if side == 0 else symbol)
+                    fields = board.sfen().split()
+                    fields[2] = hand_sfen or '-'
+                    proven = source_zero(cshogi.Board(' '.join(fields)), cshogi.move_to(capture))
+                board.pop()
+                if proven:
+                    break
+            board.pop()
+            if not proven:
+                return False
+        return True
+
+    if not source_zero(source_board, cshogi.move_to(first)) or recursive_nodes <= 5:
+        raise RuntimeError('source-problem recursive interpositions not independently proven')
+    print(f'source-problem recursive interpositions independently verified ({recursive_nodes} nodes)', flush=True)
     # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
     three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
                      'NP2+nPPR1/2+bS2GK1/L6NL b 3GS5p 93')
