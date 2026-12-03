@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
     Position::init();
 
     // 同じ試験solverを再利用し、SFEN以降の履歴と共通APIを通して検証する。
-    if (argc == 4 && std::string(argv[1]) == "--gps-recursive-solver-corpus") {
+    if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--gps-recursive-solver-corpus") {
         int depth = 0;
         std::uint64_t limit = 0;
         std::istringstream d(argv[2]), n(argv[3]);
@@ -99,6 +99,12 @@ int main(int argc, char** argv) {
         Mate::Dfpn::MateConfig config;
         config.max_depth = depth;
         config.max_nodes = limit;
+        if (argc == 5) {
+            const std::string goal(argv[4]);
+            if (goal == "short") config.goal = Mate::Dfpn::MateGoal::PreferShort;
+            else if (goal == "optimal") config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+            else if (goal != "any") return 2;
+        }
         solver.set_config(config);
         std::string line;
         while (std::getline(std::cin, line)) {
@@ -1823,6 +1829,7 @@ int main(int argc, char** argv) {
         adapter.set_config(config);
         const Move found = adapter.mate_dfpn(*actual);
         const auto pv = adapter.get_pv();
+        const auto anyNodes = adapter.get_nodes_searched();
         if (!found.is_ok() || pv.empty() || pv.front() != found || adapter.get_mate_ply() != int(pv.size())
             || adapter.get_current_pv() != pv || !adapter.get_nodes_searched() || actual->sfen() != before) return 1;
         auto verifyPv = std::make_unique<Position>();
@@ -1841,7 +1848,25 @@ int main(int argc, char** argv) {
         config.max_nodes = 20000;
         config.goal = Mate::Dfpn::MateGoal::OptimalLine;
         adapter.set_config(config);
-        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.config_error()) return 1;
+        const auto optimalMove = adapter.mate_dfpn(*actual);
+        const auto optimalPv = adapter.get_pv();
+        const auto optimalNodes = adapter.get_nodes_searched();
+        if (!optimalMove.is_ok() || optimalPv.empty() || optimalPv.front() != optimalMove
+            || optimalNodes <= anyNodes || optimalPv.size() > pv.size() || adapter.incomplete_reason()) return 1;
+        config.max_nodes = optimalNodes;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != optimalMove || adapter.get_pv() != optimalPv) return 1;
+        config.max_nodes = optimalNodes - 1;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()) return 1;
+        config.max_nodes = anyNodes;
+        adapter.set_config(config);
+        if (adapter.mate_dfpn(*actual) != Move::none() || !adapter.get_pv().empty()
+            || !adapter.incomplete_reason()) return 1;
+        config.goal = Mate::Dfpn::MateGoal::PreferShort;
+        adapter.set_config(config);
+        if (!adapter.mate_dfpn(*actual).is_ok() || adapter.get_pv().empty()) return 1;
+        config.max_nodes = 20000;
         config.goal = Mate::Dfpn::MateGoal::AnyMate;
         adapter.set_config(config);
         adapter.dfpn_stop(true);

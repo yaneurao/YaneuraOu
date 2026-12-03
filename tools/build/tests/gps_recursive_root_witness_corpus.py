@@ -20,6 +20,7 @@ def main():
     parser.add_argument('--node-limit', type=int, default=20000)
     parser.add_argument('--verify-nodes', type=int, default=200000)
     parser.add_argument('--solver', action='store_true', help='exercise the reusable solver API')
+    parser.add_argument('--goal', choices=('any', 'short', 'optimal'), default='any')
     parser.add_argument('--exclude-zero', action='store_true', help='enable the zero-terminal study')
     args = parser.parse_args()
     if args.count <= 0 or args.node_limit <= 0 or args.verify_nodes <= 0:
@@ -29,7 +30,9 @@ def main():
         parser.error('solver uses the same depth for the proof and the witness')
     if args.solver and args.exclude_zero:
         parser.error('zero-terminal exclusion is only available in the study')
-    command = ([args.engine, '--gps-recursive-solver-corpus', str(args.study_depth), str(args.node_limit)]
+    if not args.solver and args.goal != 'any':
+        parser.error('goal selection requires --solver')
+    command = ([args.engine, '--gps-recursive-solver-corpus', str(args.study_depth), str(args.node_limit), args.goal]
                if args.solver else [args.engine, '--gps-root-witness-corpus', str(args.study_depth),
                                     str(args.witness_depth), str(args.node_limit)])
     if args.exclude_zero:
@@ -94,6 +97,14 @@ def main():
             counts['verification_unconfirmed'] += 1
         else:
             raise RuntimeError(f'fixed first move is not mate within witness bound row {row}')
+        if args.goal == 'optimal':
+            exact = HistoryVerifier(sfen, history, args.verify_nodes, prune_longer_attacks=True).verify(moves)
+            if exact == 'exact':
+                counts['globally_optimal_verified'] += 1
+            elif exact == 'unresolved':
+                counts['optimal_verification_unconfirmed'] += 1
+            else:
+                raise RuntimeError(f'global optimality not verified row {row}: {exact}')
     print(f'positions={len(positions)} ' + ' '.join(f'{key}={value}' for key, value in sorted(counts.items())))
 
 
