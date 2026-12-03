@@ -2584,6 +2584,16 @@ int main(int argc, char** argv) {
             || oneBounded.probe_verified(root, borrowedTrace, 1, 2, 1, nullptr, callback, &traversed).status
                 != HistoryCertificateTableStatus::Rejected || callbackCount != 2
             || traversed.path_size() != 3 || !traversed.can_verify_certificate(root, 1)) return 1;
+        const auto originalCount = oneBounded.size();
+        if (oneBounded.store(root, trace, onePly, 1, 2, 16, nullptr, &traversed).status
+                != HistoryCertificateTableStatus::Rejected
+            || oneBounded.store(root, borrowedTrace, onePly, 1, 2, 1, nullptr, &traversed).status
+                != HistoryCertificateTableStatus::Rejected
+            || oneBounded.store(root, borrowedTrace, onePly, 1, 1, 16, nullptr, &traversed).status
+                != HistoryCertificateTableStatus::NodeLimit || oneBounded.size() != originalCount
+            || oneBounded.store(root, borrowedTrace, onePly, 1, 2, 16, nullptr, &traversed).status
+                != HistoryCertificateTableStatus::Stored || oneBounded.size() != originalCount + 1
+            || traversed.path_size() != 3 || !traversed.can_verify_certificate(root, 1)) return 1;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
         std::atomic<bool> stoppedProbe{true};
         const int beforeStopped = callbackCount;
@@ -2965,7 +2975,9 @@ int main(int argc, char** argv) {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
             if (bounded.probe_verified(*historical, sharedHistory.study_history(), 7, 1000, 32, nullptr,
                                        callback, &sharedHistory).status != HistoryCertificateTableStatus::Rejected
-                || callbackCount || sharedHistory.path_size() != pathSize
+                || bounded.store(*historical, sharedHistory.study_history(), cert, 7, 1000, 32, nullptr,
+                                 &sharedHistory).status != HistoryCertificateTableStatus::Rejected
+                || bounded.size() != 1 || callbackCount || sharedHistory.path_size() != pathSize
                 || sharedHistory.last_fourfold_check() != beforeFourfold) return 1;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
         }

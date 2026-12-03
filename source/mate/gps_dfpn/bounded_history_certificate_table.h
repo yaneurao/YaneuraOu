@@ -54,11 +54,18 @@ class BoundedHistoryCertificateTable {
     HistoryCertificateTableResult store(Position& root, const std::vector<ExactHistoryPosition>& trace,
                                         const std::vector<HistoryMateCertificateNode>& certificate,
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
-                                        const std::atomic<bool>* stop = nullptr) {
+                                        const std::atomic<bool>* stop = nullptr,
+                                        HistorySearchContext* borrowed_context = nullptr) {
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         if (!arena_.capacity()) return {HistoryCertificateTableStatus::Capacity};
+        if (borrowed_context && (!borrowed_context->owns_history(trace) || root.rep_window() < 0
+                                 || static_cast<std::size_t>(root.rep_window()) > history_limit))
+            return {HistoryCertificateTableStatus::Rejected};
         HistoryMateCertificateVerifier verifier;
-        const auto status = convert(verifier.run(root, trace, certificate, max_plies, node_limit, history_limit, stop));
+        const auto status = convert(borrowed_context
+            ? verifier.run_view_in_context(root, *borrowed_context, HistoryMateCertificateVectorView{certificate},
+                                           max_plies, node_limit, stop)
+            : verifier.run(root, trace, certificate, max_plies, node_limit, history_limit, stop));
         if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped, verifier.nodes_searched()};
         std::size_t edges = 0;
