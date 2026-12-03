@@ -10,6 +10,7 @@ import cshogi
 from gps_history_dfpn_compare import check_witness
 from gps_shortest_five_verify import legal_move
 from gps_verify_history_mate import HistoryVerifier
+from gps_verify_certificate_cshogi import verify_certificate
 
 
 def valid_witness(position, moves):
@@ -45,6 +46,34 @@ def main():
         elif (not valid_witness(position, fields[3].split())
               or fields[4] != 'none' or 'optimal=0' not in result.stderr):
             raise RuntimeError(f'{mode}: invalid or claimed optimal witness')
+    result = subprocess.run([args.corpus, 'historydfpn21certificate', '1000000'],
+                            input=position + '\t\n', text=True, capture_output=True,
+                            check=True, timeout=120, env=env)
+    output = result.stdout.splitlines()
+    if 'certificate-export=complete' not in result.stderr or 'certificate-verify=verified' not in result.stderr:
+        raise RuntimeError(f'certificate unavailable: {result.stderr}')
+    tree = []
+    for line in output[1:]:
+        fields = line.split('\t')
+        if len(fields) < 3 or fields[0] != 'certificate' or int(fields[1]) != len(tree):
+            raise RuntimeError('malformed certificate')
+        tree.append((fields[2], [int(index) for index in fields[3:]]))
+    count, bound = verify_certificate(position, tree, 21)
+    if count < 1 or bound != 21:
+        raise RuntimeError(f'unexpected proof tree: {count} nodes, depth {bound}')
+    # Removing or duplicating a defense must never validate.
+    defender = next(i for i, (_, children) in enumerate(tree) if len(children) >= 2)
+    for children in (tree[defender][1][1:],
+                     tree[defender][1][:1] + tree[defender][1][1:-1] + tree[defender][1][:1]):
+        bad = list(tree)
+        bad[defender] = (tree[defender][0], children)
+        try:
+            verify_certificate(position, bad, 21)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError('damaged certificate was accepted')
+    print(f'cshogi independently verified all defenses in {count} certificate nodes', flush=True)
     reference = cshogi.DfPn()
     reference.set_max_depth(21)
     reference.set_max_search_node(3000000)
