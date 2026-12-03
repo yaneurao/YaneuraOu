@@ -423,6 +423,8 @@ int main(int argc, char* argv[]) {
     // 履歴付き試験探索の木の境界を再現するための比較用設定。
     std::size_t historyTreeNodes = 2000000;
     std::size_t historyTreeBytes = std::numeric_limits<std::size_t>::max();
+    std::size_t historyMateCertificateNodes = 100000;
+    std::size_t historyRefutationCertificateNodes = 5000000;
     const auto parseHistoryLimit = [](const char* name, std::size_t& result) {
         const char* value = std::getenv(name);
         if (!value) return true;
@@ -431,7 +433,9 @@ int main(int argc, char* argv[]) {
         return parsed.ec == std::errc{} && parsed.ptr == input.data() + input.size();
     };
     if (!parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_NODES", historyTreeNodes)
-        || !parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_BYTES", historyTreeBytes)) {
+        || !parseHistoryLimit("GPS_CORPUS_HISTORY_TREE_BYTES", historyTreeBytes)
+        || !parseHistoryLimit("GPS_CORPUS_MATE_CERTIFICATE_NODES", historyMateCertificateNodes)
+        || !parseHistoryLimit("GPS_CORPUS_REFUTATION_CERTIFICATE_NODES", historyRefutationCertificateNodes)) {
         std::cerr << "history tree limits must be nonnegative integers\n";
         return 1;
     }
@@ -773,7 +777,8 @@ int main(int argc, char* argv[]) {
                         }
                         const auto runSearch = [&] {
                             return pairedSearch.run(*proofPos, replayedHistory, pairedDepth,
-                                nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, 100000, 5000000,
+                                nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes,
+                                historyMateCertificateNodes, historyRefutationCertificateNodes,
                                 &stopped, autoPairStopHistoryDfpn ? stopAfterWitness : nullptr, &stopped
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                 , historyCertificateBytes
@@ -799,7 +804,9 @@ int main(int argc, char* argv[]) {
                         const auto& checked = result.verification;
                         std::cerr << "candidate-depth=" << result.initial_depth
                                   << " final-candidate-depth=" << result.target_depth
-                                  << " shorter-search-nodes=" << result.shorter_nodes << ' ';
+                                  << " shorter-search-nodes=" << result.shorter_nodes
+                                  << " mate-export=" << certificate_export_name(result.mate_certificate.status)
+                                  << " refutation-export=" << certificate_export_name(result.refutation_certificate.status) << ' ';
                         if (result.target_depth == 1
                             || result.refutation.status == HistoryDfpnStatus::RefutedWithinDepth) {
                             std::cerr << "mate-check-nodes=" << checked.mate_nodes
