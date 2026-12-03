@@ -11,6 +11,7 @@
 #include "../mate/gps_dfpn/paired_virtual_proof.h"
 #include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/interposition_baseline.h"
+#include "../mate/gps_dfpn/four_ply_lower_bound_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
@@ -914,6 +915,28 @@ int main(int argc, char** argv) {
             || std::find(nestedBaseline.root_excluded_interpositions().begin(),
                          nestedBaseline.root_excluded_interpositions().end(), pawnBlock)
                    == nestedBaseline.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
+        // 5手標本1行目の別の王手。玉の逃走を使って、合駒を除く基準の下限4手を証明する。
+        if (actual->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114"))
+            return 1;
+        history = {ExactHistoryPosition(*actual)};
+        const Move fourCheck = USIEngine::to_move(*actual, "6c6d");
+        if (!fourCheck.is_ok() || !actual->legal(fourCheck) || !actual->gives_check(fourCheck)) return 1;
+        actual->do_move(fourCheck);
+        history.emplace_back(*actual);
+        before = actual->sfen();
+        InterpositionBaseline fourBaseline;
+        const auto fourStatus = fourBaseline.run(*actual, history, 4, 1000000, 16);
+        FourPlyLowerBoundStudy fourLower;
+        const auto fourLowerStatus = fourLower.run(*actual, history, 1000000, 16);
+        if (fourStatus != InterpositionBaselineStatus::ExactOrdinary
+            || fourLowerStatus != FourPlyLowerStatus::AtLeastFour || actual->sfen() != before) return 1;
+        const auto fourBlock = USIEngine::to_move(*actual, "P*6e");
+        const auto fourCandidate = study.run(*actual, history, fourBlock, false, 4, 1000000, 16, nullptr, true);
+        if (fourCandidate != SimpleFutilityStatus::Unknown || !study.nested_interposition_seen()
+            || !study.four_ply_lower_proven() || actual->sfen() != before) return 1;
+        const auto fourNodes = study.nodes_searched();
+        if (fourNodes < 2 || study.run(*actual, history, fourBlock, false, 4, fourNodes - 1, 16, nullptr, true)
+                                 != SimpleFutilityStatus::Limit || actual->sfen() != before) return 1;
         // 別の5手標本では、2手の基準証明に後続の合駒がなく、飛合も同じ基準内に詰む。
         if (actual->set("3g4l/2s4+R1/2spp1G2/p1n+blk3/3N1pp1p/2l6/PP1PPP3/LpSK5/3G1G1N1 b SN4Prb2p 119")) return 1;
         history = {ExactHistoryPosition(*actual)};
@@ -964,6 +987,38 @@ int main(int argc, char** argv) {
                    != boundedPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
     }
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    {
+        using namespace Mate::GpsDfpn;
+        // 指定問題集の5手標本。玉の逃走後、すべての王手に別の玉の逃走がある。
+        auto actual = std::make_unique<Position>();
+        if (actual->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114"))
+            return 1;
+        std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto check = USIEngine::to_move(*actual, "P*6e");
+        if (!check.is_ok() || !actual->legal(check) || !actual->gives_check(check)) return 1;
+        actual->do_move(check);
+        history.emplace_back(*actual);
+        const auto before = actual->sfen();
+        FourPlyLowerBoundStudy lower;
+        if (lower.run(*actual, history, 100000, 16) != FourPlyLowerStatus::AtLeastFour
+            || USIEngine::move(lower.witness()) != "6f5e" || lower.checking_moves() == 0
+            || actual->sfen() != before) return 1;
+        const auto needed = lower.nodes_searched();
+        if (needed < 2 || lower.run(*actual, history, needed - 1, 16) != FourPlyLowerStatus::Limit
+            || actual->sfen() != before || lower.run(*actual, history, needed, 16) != FourPlyLowerStatus::AtLeastFour)
+            return 1;
+        auto invalid = history;
+        invalid.back().checked = !invalid.back().checked;
+        std::atomic<bool> stopped{true};
+        if (lower.run(*actual, invalid, 100000, 16) != FourPlyLowerStatus::Unknown
+            || lower.run(*actual, history, 100000, 16, &stopped) != FourPlyLowerStatus::Stopped
+            || actual->sfen() != before) return 1;
+        actual->undo_move(check);
+        if (actual->set("k8/2G6/1G7/9/9/9/9/9/R7K w p 1")) return 1;
+        history = {ExactHistoryPosition(*actual)};
+        if (lower.run(*actual, history, 100000, 16) != FourPlyLowerStatus::Unknown
+            || lower.witness().is_ok()) return 1;
+    }
     {
         using namespace Mate::GpsDfpn;
         auto actual = std::make_unique<Position>();

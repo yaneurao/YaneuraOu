@@ -43,6 +43,53 @@ def mate_with_reserved_piece(sfen, depth, reserved):
 
 
 def main():
+    # 合駒以外の玉の逃走だけで、2手以内には詰まないことを独立に確認する。
+    lower = cshogi.Board('l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/'
+                         'PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114')
+    for token in ('P*6e', '6f5e'):
+        move = lower.move_from_usi(token)
+        if not lower.is_legal(move):
+            raise RuntimeError('illegal four-ply lower-bound prefix')
+        lower.push(move)
+    checks = 0
+    for attack in list(lower.legal_moves):
+        lower.push(attack)
+        if lower.is_check():
+            checks += 1
+            king = lower.king_square(lower.turn)
+            if not any(not cshogi.move_is_drop(move) and cshogi.move_from(move) == king
+                       for move in lower.legal_moves):
+                raise RuntimeError('checking reply has no king escape')
+        lower.pop()
+    if checks != 17:
+        raise RuntimeError('unexpected number of checking replies')
+    print('four-ply lower bound: 17 checking replies all allow a king escape', flush=True)
+    baseline_four = cshogi.Board('l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K5/'
+                                'PP2PSG2/2+b3S2/5Nr2 w B5Pr2gsnl3p 114')
+    baseline_four.push_usi('6c6d')
+    if {cshogi.move_to_usi(move) for move in baseline_four.legal_moves} != {'6f5e', '6f7e', 'P*6e', 'B*6e'}:
+        raise RuntimeError('unexpected four-ply baseline defenses')
+    for escape in ('6f5e', '6f7e'):
+        board = cshogi.Board(baseline_four.sfen())
+        board.push_usi(escape)
+        verifier = HistoryVerifier(board.sfen(), [], 100000, prune_longer_attacks=True)
+        result = verifier.search(3)
+        if not isinstance(result, int) or result > 3:
+            raise RuntimeError('four-ply baseline upper bound not confirmed')
+    baseline_four.push_usi('6f5e')
+    checks = 0
+    for attack in list(baseline_four.legal_moves):
+        baseline_four.push(attack)
+        if baseline_four.is_check():
+            checks += 1
+            king = baseline_four.king_square(baseline_four.turn)
+            if not any(not cshogi.move_is_drop(move) and cshogi.move_from(move) == king
+                       for move in baseline_four.legal_moves):
+                raise RuntimeError('four-ply baseline has an immediate terminal check')
+        baseline_four.pop()
+    if checks != 21:
+        raise RuntimeError('unexpected four-ply baseline checking replies')
+    print('four-ply baseline upper and lower bounds independently verified', flush=True)
     # 玉方に歩を戻すと、新たな合駒が合法になることを別の指し手生成で確認する。
     actual = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w P 1')
     returned = cshogi.Board('k8/9/9/9/9/9/R8/9/8K w p 1')

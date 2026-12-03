@@ -12,6 +12,7 @@
 
 #include "interposition_baseline.h"
 #include "interposition_continuation.h"
+#include "four_ply_lower_bound_study.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -33,6 +34,7 @@ class SimpleFutilityStudy {
                              bool recursive_virtual_terminal = false) {
         nodes_ = 0;
         nested_seen_ = false;
+        four_lower_proven_ = false;
         InterpositionBaseline baseline;
         const auto base = baseline.run(actual, history, baseline_plies, node_limit, history_limit, stop);
         nodes_ = baseline.nodes_searched();
@@ -45,7 +47,16 @@ class SimpleFutilityStudy {
         case InterpositionBaselineStatus::Invalid: return SimpleFutilityStatus::Invalid;
         case InterpositionBaselineStatus::ExactOrdinary: break;
         }
-        if (nested_seen_ && baseline_plies > 2) return SimpleFutilityStatus::Unknown;
+        if (nested_seen_ && baseline_plies > 2) {
+            if (baseline_plies != 4) return SimpleFutilityStatus::Unknown;
+            FourPlyLowerBoundStudy lower;
+            const auto status = lower.run(actual, history, node_limit - nodes_, history_limit, stop);
+            nodes_ += lower.nodes_searched();
+            if (status == FourPlyLowerStatus::Limit) return SimpleFutilityStatus::Limit;
+            if (status == FourPlyLowerStatus::Stopped) return SimpleFutilityStatus::Stopped;
+            if (status != FourPlyLowerStatus::AtLeastFour) return SimpleFutilityStatus::Unknown;
+            four_lower_proven_ = true;
+        }
         InterpositionContinuation continuation;
         const auto result = continuation.run(actual, history, defense, promote_capture, baseline_plies,
                                               node_limit - nodes_, history_limit, stop, true, false,
@@ -63,10 +74,12 @@ class SimpleFutilityStudy {
     }
     std::uint64_t nodes_searched() const { return nodes_; }
     bool nested_interposition_seen() const { return nested_seen_; }
+    bool four_ply_lower_proven() const { return four_lower_proven_; }
 
    private:
     std::uint64_t nodes_ = 0;
     bool nested_seen_ = false;
+    bool four_lower_proven_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
