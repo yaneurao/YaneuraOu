@@ -56,6 +56,15 @@ class BoundedHistoryCertificateTable {
                                         int max_plies, std::uint64_t node_limit, std::size_t history_limit,
                                         const std::atomic<bool>* stop = nullptr,
                                         HistorySearchContext* borrowed_context = nullptr) {
+        return store_view(root, trace, HistoryMateCertificateVectorView{certificate}, max_plies, node_limit,
+                          history_limit, stop, borrowed_context);
+    }
+    // ビューは検証と保存の間、不変でなければならない。
+    template<typename View>
+    HistoryCertificateTableResult store_view(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                             const View& certificate, int max_plies, std::uint64_t node_limit,
+                                             std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+                                             HistorySearchContext* borrowed_context = nullptr) {
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         if (!arena_.capacity()) return {HistoryCertificateTableStatus::Capacity};
         if (borrowed_context && (!borrowed_context->owns_history(trace) || root.rep_window() < 0
@@ -63,16 +72,16 @@ class BoundedHistoryCertificateTable {
             return {HistoryCertificateTableStatus::Rejected};
         HistoryMateCertificateVerifier verifier;
         const auto status = convert(borrowed_context
-            ? verifier.run_view_in_context(root, *borrowed_context, HistoryMateCertificateVectorView{certificate},
-                                           max_plies, node_limit, stop)
-            : verifier.run(root, trace, certificate, max_plies, node_limit, history_limit, stop));
+            ? verifier.run_view_in_context(root, *borrowed_context, certificate, max_plies, node_limit, stop)
+            : verifier.run_view(root, trace, certificate, max_plies, node_limit, history_limit, stop));
         if (status != HistoryCertificateTableStatus::Hit) return {status, verifier.nodes_searched()};
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped, verifier.nodes_searched()};
         std::size_t edges = 0;
-        for (const auto& node : certificate) {
-            if (node.children.size() > std::numeric_limits<std::size_t>::max() - edges)
+        for (std::size_t i = 0; i < certificate.size(); ++i) {
+            const auto count = certificate.child_count(i);
+            if (count > std::numeric_limits<std::size_t>::max() - edges)
                 return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
-            edges += node.children.size();
+            edges += count;
         }
         if (certificate.size() > std::numeric_limits<std::size_t>::max() / sizeof(PackedNode)
             || edges > std::numeric_limits<std::size_t>::max() / sizeof(std::size_t))
@@ -92,8 +101,9 @@ class BoundedHistoryCertificateTable {
         }
         std::size_t offset = 0;
         for (std::size_t i = 0; i < certificate.size(); ++i) {
-            ::new (&nodes[i]) PackedNode{certificate[i].move, offset, certificate[i].children.size()};
-            for (auto child : certificate[i].children) ::new (&children[offset++]) std::size_t(child);
+            const auto count = certificate.child_count(i);
+            ::new (&nodes[i]) PackedNode{certificate.move(i), offset, count};
+            for (std::size_t j = 0; j < count; ++j) ::new (&children[offset++]) std::size_t(certificate.child(i, j));
         }
         auto* entry = ::new (entry_memory) Entry{ExactHistoryPosition(root), nullptr, nullptr, nodes, children, certificate.size(), edges};
         if (tail_) tail_->next = entry;
@@ -102,9 +112,9 @@ class BoundedHistoryCertificateTable {
         ++size_;
         if (buckets_) index_entry(entry);
         else if (!index_attempted_) initialize_index();
-        const auto& child = certificate[certificate[0].children[0]];
-        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), child.move,
-                child.children.empty(), verifier.mate_bound()};
+        const auto child = certificate.child(0, 0);
+        return {HistoryCertificateTableStatus::Stored, verifier.nodes_searched(), certificate.move(child),
+                !certificate.child_count(child), verifier.mate_bound()};
     }
 
     HistoryCertificateTableResult probe(Position& root, const std::vector<ExactHistoryPosition>& trace,

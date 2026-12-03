@@ -2690,7 +2690,32 @@ int main(int argc, char** argv) {
 #if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
         HistoryDfpnPrototype materializer;
         const auto installed = materializer.test_three_materialization(cert, cert[1].move, 6, 1024 * 1024);
-        const auto flatThree = materializer.test_three_materialization_view(FlatCertificateTestView(cert), cert[1].move, 6, 1024 * 1024);
+        const FlatCertificateTestView flatThreeView(cert);
+        const auto flatThree = materializer.test_three_materialization_view(flatThreeView, cert[1].move, 6, 1024 * 1024);
+        // 平坦なビューを履歴借用で直接保存し、元のvectorと同じ証明を取得する。
+        std::atomic<std::size_t> flatUsage{0};
+        BoundedArena flatArena(1024 * 1024, &flatUsage);
+        {
+            BoundedHistoryCertificateTable flatTable(flatArena, 16);
+            const auto& sharedTrace = sharedContext.study_history();
+            auto malformedViewSource = cert;
+            malformedViewSource[1].children.pop_back();
+            const FlatCertificateTestView malformedView(malformedViewSource);
+            if (flatTable.store_view(root, sharedTrace, malformedView, 3, 6, 16, nullptr, &sharedContext).status
+                    != HistoryCertificateTableStatus::Rejected || flatTable.size() || flatUsage.load()
+                || flatTable.store_view(root, sharedTrace, flatThreeView, 3, 5, 16, nullptr, &sharedContext).status
+                    != HistoryCertificateTableStatus::NodeLimit || flatTable.size() || flatUsage.load()
+                || flatTable.store_view(root, trace, flatThreeView, 3, 6, 16, nullptr, &sharedContext).status
+                    != HistoryCertificateTableStatus::Rejected || flatTable.size() || flatUsage.load()) return 1;
+            const auto flatStored = flatTable.store_view(root, sharedTrace, flatThreeView, 3, 6, 16, nullptr, &sharedContext);
+            std::vector<HistoryMateCertificateNode> flatCopy;
+            const auto flatHit = flatTable.probe(root, trace, 3, 6, 16, nullptr, &flatCopy);
+            if (flatStored.status != HistoryCertificateTableStatus::Stored || flatStored.proven_move != cert[1].move
+                || flatHit.status != HistoryCertificateTableStatus::Hit || flatHit.mate_bound != 3
+                || verifier.run(root, trace, flatCopy, 3, 6, 16) != HistoryMateCertificateStatus::Verified
+                || !sharedContext.can_verify_certificate(root, 3) || root.sfen() != original) return 1;
+        }
+        if (flatUsage.load()) return 1;
         const auto treeLimited = materializer.test_three_materialization(cert, cert[1].move, 5, 1024 * 1024);
         const auto memoryLimited = materializer.test_three_materialization(cert, cert[1].move, 6, 0);
         std::atomic<bool> stoppedMaterialization{true};
@@ -2743,6 +2768,18 @@ int main(int argc, char** argv) {
                 || verifier.mate_bound() != 5 || proof.nodes.size() < 2) return 1;
             const auto count = proof.nodes.size();
             const auto move = proof.nodes[proof.nodes[0].children[0]].move;
+            {
+                BoundedArena fiveArena(1024 * 1024);
+                BoundedHistoryCertificateTable fiveTable(fiveArena, 16);
+                const FlatCertificateTestView fiveView(proof.nodes);
+                if (fiveTable.store_view(*five, fiveTrace, fiveView, 5, 100000, 16).status
+                        != HistoryCertificateTableStatus::Stored) return 1;
+                std::vector<HistoryMateCertificateNode> fiveCopy;
+                const auto hit = fiveTable.probe(*five, fiveTrace, 5, 100000, 16, nullptr, &fiveCopy);
+                if (hit.status != HistoryCertificateTableStatus::Hit || hit.proven_move != move || hit.mate_bound != 5
+                    || verifier.run(*five, fiveTrace, fiveCopy, 5, 100000, 16) != HistoryMateCertificateStatus::Verified)
+                    return 1;
+            }
             HistoryDfpnPrototype fiveMaterializer;
             const auto ok = fiveMaterializer.test_five_materialization(proof.nodes, move, count, 1024 * 1024);
             const auto flatFive = fiveMaterializer.test_five_materialization_view(FlatCertificateTestView(proof.nodes), move, count, 1024 * 1024);
