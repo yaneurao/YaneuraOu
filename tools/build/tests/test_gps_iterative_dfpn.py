@@ -2,11 +2,13 @@
 
 import importlib.util
 import os
+from pathlib import Path
 import re
 import subprocess
 import unittest
 
 from tools.build.tests.gps_verify_history_mate import HistoryVerifier
+from tools.build.tests.gps_compare_mate_lines import legal_line
 
 REFERENCE = os.environ.get('GPS_GRAPH_REFERENCE')
 SFEN = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
@@ -54,6 +56,24 @@ class IterativeDfpnTest(unittest.TestCase):
             self.assertIsNotNone(match, log)
             self.assertGreater(int(match.group(1)), 0)
             self.assertGreater(int(fields[1]), 1)
+
+    def test_mate_config_time_limit_keeps_only_valid_results(self):
+        sfen = (Path(__file__).with_name('data') / 'gps_nineteen_kinsyokei.sfen').read_text().strip()
+        for goal in ('PreferShort', 'OptimalLine'):
+            env = dict(os.environ, GPS_CORPUS_HASH_MB='32', GPS_CORPUS_HISTORY_TREE_NODES='500000',
+                       GPS_CORPUS_MATE_GOAL=goal, GPS_CORPUS_MATE_TIME_MS='100')
+            result = subprocess.run([REFERENCE, 'historydfpn21iterativetime', '10000000'],
+                                    input=sfen + '\t\n', text=True, capture_output=True,
+                                    env=env, timeout=10, check=True)
+            fields = result.stdout.strip().split('\t')
+            self.assertEqual(len(fields), 5)
+            self.assertEqual(fields[2], '1')
+            self.assertLessEqual(int(fields[1]), 10000000)
+            if fields[3] != 'none':
+                self.assertTrue(legal_line(sfen, fields[3].split()))
+                self.assertIn('status=mate', result.stderr)
+            else:
+                self.assertIn('status=unknown', result.stderr)
 
 
 if __name__ == '__main__':

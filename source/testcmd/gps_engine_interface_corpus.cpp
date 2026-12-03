@@ -202,7 +202,8 @@ int main(int argc, char* argv[]) {
     const bool guidedMode = requestedMode == "historyguided7" || requestedMode == "historyguided9"
                          || requestedMode == "historyguided11" || requestedMode == "historyguided13"
                          || requestedMode == "historyguided15" || requestedMode == "historyguided17";
-    const bool solverHistoryDfpn = requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
+    const bool timedIterativeSolver = requestedMode == "historydfpn21iterativetime";
+    const bool solverHistoryDfpn = timedIterativeSolver || requestedMode == "historydfpn7solver" || requestedMode == "historydfpn9solver"
                                 || requestedMode == "historydfpn11solver" || requestedMode == "historydfpn13solver";
     const bool certificateHistoryDfpn = requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn21certificate" || requestedMode == "historydfpn17certificate"
                                      || requestedMode == "historydfpn19certificate";
@@ -224,7 +225,7 @@ int main(int argc, char* argv[]) {
     const bool gpsHintMode = sharedBudgetMode || requestedMode == "historybounded3gpshint" || requestedMode == "historybounded5gpshint"
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
-    const int boundedPlies = iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
+    const int boundedPlies = timedIterativeSolver || iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
                            : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
@@ -690,6 +691,16 @@ int main(int argc, char* argv[]) {
                     config.max_nodes = nodeLimit;
                     config.max_depth = boundedPlies;
                     config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                    if (timedIterativeSolver) {
+                        adapter.set_iterative_test(true);
+                        adapter.alloc(hashMiB);
+                        adapter.set_tree_node_limit(historyTreeNodes);
+                        const char* time = std::getenv("GPS_CORPUS_MATE_TIME_MS");
+                        const char* goal = std::getenv("GPS_CORPUS_MATE_GOAL");
+                        config.max_time_ms = time ? std::strtoull(time, nullptr, 10) : 0;
+                        config.goal = goal && std::string(goal) == "PreferShort"
+                                    ? Mate::Dfpn::MateGoal::PreferShort : Mate::Dfpn::MateGoal::OptimalLine;
+                    }
                     adapter.set_config(config);
                     const auto move = adapter.mate_dfpn(*proofPos);
                     const auto pv = adapter.get_pv();

@@ -12,6 +12,7 @@ from gps_verify_history_mate import HistoryVerifier
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine', help='mate engine with the experimental history df-pn solver')
+    parser.add_argument('--iterative', action='store_true', help='use the experimental iterative solver')
     args = parser.parse_args()
     position = (Path(__file__).with_name('data') / 'gps_nineteen_okamoto.sfen').read_text().strip()
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -36,7 +37,8 @@ def main():
     try:
         send('usi')
         read_until('usiok')
-        send('setoption name SolverType value HistoryDfpnFrontierSfenExperimental')
+        solver = 'HistoryDfpnIterativeSfenExperimental' if args.iterative else 'HistoryDfpnFrontierSfenExperimental'
+        send('setoption name SolverType value ' + solver)
         send('setoption name Threads value 1')
         send('setoption name USI_Hash value 8')
         send('isready')
