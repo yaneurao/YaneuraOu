@@ -215,7 +215,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeLateHistoryDfpn = requestedMode == "historydfpn21iterativelate";
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool pairedVerifyHistoryDfpn = requestedMode == "historydfpn23pairedverify";
-    const bool genericPairBudgetHistoryDfpn = requestedMode == "historydfpnpairedbudget";
+    const bool autoPairHistoryDfpn = requestedMode == "historydfpnpairedauto";
+    const bool genericPairBudgetHistoryDfpn = autoPairHistoryDfpn || requestedMode == "historydfpnpairedbudget";
     const bool pairedBudgetHistoryDfpn = genericPairBudgetHistoryDfpn || requestedMode == "historydfpn23pairedbudget";
     const bool pairedHistoryDfpn = pairedBudgetHistoryDfpn || pairedVerifyHistoryDfpn || requestedMode == "historydfpn23paired";
     int pairedDepth = 23;
@@ -757,9 +758,14 @@ int main(int argc, char* argv[]) {
                     HistoryDfpnResult refutationResult;
                     std::vector<Move> line;
                     auto lineStatus = PairedLineStatus::Invalid;
+                    const int targetDepth = autoPairHistoryDfpn
+                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete
+                        ? history_certificate_candidate_bound(mateCertificate.nodes, pairedDepth) : pairedDepth;
+                    if (autoPairHistoryDfpn) std::cerr << "candidate-depth=" << targetDepth << ' ';
                     if (mateResult.status == HistoryDfpnStatus::Mate
-                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete && total < nodeLimit) {
-                        refutationResult = prototype.run(*proofPos, replayedHistory, pairedDepth - 2, nodeLimit - total,
+                        && mateCertificate.status == HistoryMateCertificateExportStatus::Complete
+                        && targetDepth >= 3 && (targetDepth & 1) && total < nodeLimit) {
+                        refutationResult = prototype.run(*proofPos, replayedHistory, targetDepth - 2, nodeLimit - total,
                             historyTreeNodes, fullHistoryLimit, nullptr, false, true, historyTreeBytes,
                             nullptr, nullptr, nullptr
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
@@ -776,7 +782,7 @@ int main(int argc, char* argv[]) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
                         HistoryPairedCertificateVerifier pairVerifier;
                         auto checked = pairVerifier.run(*proofPos, replayedHistory,
-                            mateCertificate.nodes, refutation.nodes, pairedDepth - 2, nodeLimit - total, fullHistoryLimit);
+                            mateCertificate.nodes, refutation.nodes, targetDepth - 2, nodeLimit - total, fullHistoryLimit);
                         if (pairVerifier.nodes_searched() != checked.mate_nodes + checked.refutation_nodes) return 1;
                         total += checked.mate_nodes + checked.refutation_nodes;
                         lineStatus = checked.line_status;
@@ -786,6 +792,22 @@ int main(int argc, char* argv[]) {
                     }
                     if (pairedVerifyHistoryDfpn && lineStatus == PairedLineStatus::Complete) {
                         // この比較窓口では検証ノードは探索上限とは別に計上する。
+                        std::vector<HistoryMateCertificateNode> shape(3);
+                        shape[0].children = {1};
+                        shape[1].children = {2};
+                        std::atomic<bool> shapeStopped{true};
+                        if (history_certificate_candidate_bound(shape, 2) != 2
+                            || history_certificate_candidate_bound(shape, 1) != -1
+                            || history_certificate_candidate_bound(shape, 2, &shapeStopped) != -1) return 1;
+                        shape[2].children = {1};
+                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        shape[2].children.clear();
+                        shape[0].children.push_back(1);
+                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        shape[0].children = {3};
+                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
+                        shape[0].children.clear();
+                        if (history_certificate_candidate_bound(shape, 3) != -1) return 1;
                         HistoryMateCertificateVerifier mateVerifier;
                         HistoryRefutationCertificateVerifier refutationVerifier;
                         auto monitored = [](auto& verifier, std::uint64_t limit, auto&& run) {

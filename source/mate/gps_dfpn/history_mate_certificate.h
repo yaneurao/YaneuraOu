@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "../../movegen.h"
@@ -35,6 +36,31 @@ struct HistoryMateCertificateExport {
     HistoryMateCertificateExportStatus status = HistoryMateCertificateExportStatus::NotAvailable;
     std::vector<HistoryMateCertificateNode> nodes;
 };
+
+// 未検証の木から次の探索に使う手数候補だけを得る。合法性や詰みは証明しない。
+// 不正な構造、上限超過、停止時は-1を返す。
+inline int history_certificate_candidate_bound(const std::vector<HistoryMateCertificateNode>& nodes,
+                                               int max_plies, const std::atomic<bool>* stop = nullptr) {
+    if (nodes.empty() || nodes[0].move != Move::none() || max_plies < 0) return -1;
+    std::vector<std::uint8_t> visited(nodes.size(), 0);
+    std::vector<std::pair<std::size_t, int>> pending{{0, 0}};
+    std::size_t count = 0;
+    int deepest = 0;
+    while (!pending.empty()) {
+        if (stop && stop->load(std::memory_order_relaxed)) return -1;
+        const auto [index, depth] = pending.back();
+        pending.pop_back();
+        if (index >= nodes.size() || visited[index] || depth > max_plies) return -1;
+        visited[index] = 1;
+        ++count;
+        if (nodes[index].children.empty()) deepest = std::max(deepest, depth);
+        else {
+            if (depth == max_plies) return -1;
+            for (const auto child : nodes[index].children) pending.emplace_back(child, depth + 1);
+        }
+    }
+    return count == nodes.size() ? deepest : -1;
+}
 
 enum class HistoryMateCertificateStatus { Verified, Invalid, Cycle, HistoryUnsupported, PlyLimit, NodeLimit, Stopped };
 

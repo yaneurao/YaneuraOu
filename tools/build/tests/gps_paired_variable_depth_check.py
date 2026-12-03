@@ -16,19 +16,24 @@ def main():
     env = dict(os.environ, GPS_CORPUS_HISTORY_TREE_BYTES='134217728',
                GPS_CORPUS_HISTORY_TREE_NODES='3000000')
 
-    def run(position, depth):
-        result = subprocess.run([sys.argv[1], 'historydfpnpairedbudget', '10000000'],
+    def run(position, depth, *, auto=False):
+        mode = 'historydfpnpairedauto' if auto else 'historydfpnpairedbudget'
+        result = subprocess.run([sys.argv[1], mode, '10000000'],
                                 input=position + '\t\n', text=True, capture_output=True,
                                 env=dict(env, GPS_CORPUS_PAIR_DEPTH=str(depth)), timeout=120)
         return result
 
-    for filename, depth in (('gps_certificate_apply_11.sfen', 11), ('gps_nineteen_okamoto.sfen', 19)):
+    for filename, depth, upper, auto in (('gps_certificate_apply_11.sfen', 11, 11, False),
+                                         ('gps_nineteen_okamoto.sfen', 19, 19, False),
+                                         ('gps_nineteen_okamoto.sfen', 19, 21, True)):
         position = (data / filename).read_text().strip()
-        result = run(position, depth)
+        result = run(position, upper, auto=auto)
         result.check_returncode()
         lines = result.stdout.splitlines()
         fields = lines[0].split('\t')
         if len(fields) != 5 or fields[2] != '1' or 'paired=candidate' not in result.stderr:
+            raise AssertionError(result.stderr)
+        if auto and f'candidate-depth={depth} ' not in result.stderr:
             raise AssertionError(result.stderr)
         trees = {'paired-mate': [], 'paired-refutation': []}
         for line in lines[1:]:
@@ -42,7 +47,7 @@ def main():
         line = combine_verified_trees(mate, refutation, depth - 2)
         if line != fields[4].split() or len(line) != depth or not legal_line(position, line):
             raise AssertionError(fields)
-        print(f'{depth} plies: mate tree {len(mate)}, refutation tree {len(refutation)}')
+        print(f'{depth} plies (upper bound {upper}): mate tree {len(mate)}, refutation tree {len(refutation)}')
 
     position = (data / 'gps_certificate_apply_11.sfen').read_text().strip()
     for depth in (9, 13):
@@ -53,6 +58,11 @@ def main():
             raise AssertionError(result.stderr)
         if depth == 13 and fields[3] == 'none':
             raise AssertionError('known mating move was lost')
+    result = run(position, 13, auto=True)
+    result.check_returncode()
+    fields = result.stdout.splitlines()[0].split('\t')
+    if fields[3] == 'none' or fields[4] != 'none' or 'paired=unresolved' not in result.stderr:
+        raise AssertionError(result.stderr)
     for depth in (0, 2, 4, 33, 'invalid'):
         if run(position, depth).returncode == 0:
             raise AssertionError(f'invalid depth {depth} was accepted')
