@@ -72,7 +72,8 @@ def main():
                        "HistoryDfpnTreeNodes value 1000000"):
             send("setoption name " + option)
         for solver in ("HistoryProofSfenExperimental", "HistoryGuidedSfenExperimental",
-                       "HistoryDfpnSfenExperimental", "HistoryDfpnFrontierSfenExperimental"):
+                       "HistoryDfpnSfenExperimental", "HistoryDfpnFrontierSfenExperimental",
+                       "HistoryDfpnIterativeSfenExperimental"):
             send("setoption name SolverType value " + solver)
             send("isready")
             read_until("readyok")

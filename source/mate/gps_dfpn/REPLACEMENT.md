@@ -106,6 +106,8 @@ Linux AVX2、`USI_Hash=8` MiB、`Threads=1`、詰将棋エンジン用13局面�
 
 試験用USI設定 `HistoryDfpnIterativeExperimental` と `HistoryDfpnIterativeSfenExperimental` からも利用できる。SFEN設定はSFEN以前の履歴がないと仮定する。`HistoryDfpnGoal` が `AnyMate` のときは段階的な再探索を行わず、`PreferShort` と `OptimalLine` のときに行う。`MateConfig` のノード・深さ・時間制限と停止フラグは全段階で共有する。制限時、`PreferShort` は証明済みの詰む手があれば返し、`OptimalLine` は最善性を確認できなければ未確定とする。11手50局面では `OptimalLine` のUSI応答・合計ノード数が直接呼び出しと一致し、`AnyMate` も初回探索と一致した。`test_gps_iterative_dfpn_usi.py` は各要求、ノード上限、時間制限、停止、solver切替後の再探索を確認する。既定のsolverは変更しておらず、既存エンジンの置き換えには未完成。
 
+`gps_iterative_history_usi.py` は、平手から102手の履歴を持つ15手詰めと、SFENから指し手を再生した15手詰めで、各試験設定のUSI応答を履歴付き全幅探索で独立検証する。前者は検証217434ノード、後者は70757ノードで最善性と全応手を確認した。深さ・ノード上限、停止後の再探索、平手限定設定がSFEN由来の根を受け入れないこと、512・513手の履歴境界も確認する。さらに `gps_history_sensitive_sfen.py` の5局面では、同じ盤面でも過去の指し手がある場合は連続王手による千日手を考慮して7手以内は未確定とし、履歴なしの根では7手の最善手順を返すことを確認した。両方の結論は履歴付き別実装で確認済みである。
+
 USI結果と診断の収集には `tools/build/tests/gps_collect_mate_lines.py`、3種類の結果と証明木の検証には `tools/build/tests/gps_replacement_history_compare.py` を使う。後者はcshogiと試験用の証明木出力バイナリを必要とする。これは小標本での課題把握であり、既存エンジンの置き換えには、探索条件の整合、より広い局面での検証、最善手順の確定率の改善が必要である。
 
 履歴付き全幅探索との課題整理のため、同じseed 20261202標本の先頭100局面ずつを、`gps_precise_problem_corpus.py` でも調べた。`GPSPreciseExperimental`、Linux AVX2、1スレッド、USI_Hash 8 MiB、1局面あたり探索10万ノード・30秒、手順復元は別に300万ノード上限とした。SFENを履歴なしの根として扱う。3手・5手・7手・9手は各100局面すべて、11手は99局面で、全応手と各手の最善性を独立に確認した。11手の残り1局面は標本の68行目で、手順復元のノード上限により未確定となった。全幅探索の5万ノード制限とは探索方法・制限・ノードの定義が異なるため、速度を直接比較するものではない。
