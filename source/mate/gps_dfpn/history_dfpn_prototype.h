@@ -58,7 +58,7 @@ struct HistoryDfpnResult {
 // tree_limitは生成済みの木ノード数、tree_bytesは木の領域の上限。一時領域は含まない。
 // refine_optimal指定時は詰み証明の後、残りノードで履歴付き全幅探索による最短性の確認を試みる。
 // frontier_testはGPSの自由度による未確定値を使う比較用設定。通常は17手まで。
-// 明示的な設定で19手までの調査を可能にする。
+// 明示的な設定で21手までの調査を可能にする。
 // after_witnessは詰み証明直後の停止を再現する試験用コールバック。
 // certificateは任意の試験用出力。証明木の保存数は探索ノード上限やUSI_Hashとは別。
 class HistoryDfpnPrototype {
@@ -86,7 +86,7 @@ class HistoryDfpnPrototype {
     }
 #endif // defined(GPS_DFPN_REUSE_STUDY)
     static constexpr int MaxPlies = 13;
-    static constexpr int FrontierTestMaxPlies = 19;
+    static constexpr int FrontierTestMaxPlies = 21;
     static constexpr int FrontierTestDefaultPlies = 17;
     HistoryDfpnResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
                           std::uint64_t node_limit, std::size_t tree_limit,
