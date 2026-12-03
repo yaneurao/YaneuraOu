@@ -15,22 +15,25 @@ struct RestrictedRootWitnessResult {
     RestrictedRootBoundStatus bound = RestrictedRootBoundStatus::Unknown;
     Move first = Move::none();
     std::uint64_t bound_nodes = 0;
+    ZeroPrefixSample proof_sample;
     OrdinaryWitnessResult witness;
 };
 
 // The bound and the ordinary witness have separate depth limits and share one
 // node budget. An incomplete witness does not invalidate the bound. The
-// returned witness is not a Kakinoki-optimal line.
+// returned witness and optional proof sample are not Kakinoki-optimal lines.
 inline RestrictedRootWitnessResult run_restricted_root_witness_study(
     Position& root, const std::vector<ExactHistoryPosition>& history, int bound_plies, int witness_plies,
-    std::uint64_t node_limit, std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+    std::uint64_t node_limit, std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+    bool include_proof_sample = false) {
     RestrictedRootWitnessResult result;
     if (witness_plies <= 0 || static_cast<std::size_t>(witness_plies) >= Position::MAX_HIST) {
         result.witness.status = OrdinaryWitnessStatus::Invalid;
         return result;
     }
     RestrictedRootBoundStudy bound;
-    result.bound = bound.run(root, history, bound_plies, node_limit, history_limit, stop);
+    result.bound = bound.run(root, history, bound_plies, node_limit, history_limit, stop,
+                             include_proof_sample ? &result.proof_sample : nullptr);
     result.bound_nodes = bound.nodes_searched();
     if (result.bound != RestrictedRootBoundStatus::Established) return result;
     result.first = bound.first_move();

@@ -91,20 +91,23 @@ int main(int argc, char** argv) {
     Attacks::init();
     Position::init();
 
-    if (argc == 5 && std::string(argv[1]) == "--gps-restricted-root-witness") {
+    if ((argc == 5 || argc == 6) && std::string(argv[1]) == "--gps-restricted-root-witness") {
         int bound = 0, depth = 0;
         std::uint64_t limit = 0;
         std::istringstream b(argv[2]), d(argv[3]), n(argv[4]);
         if (argv[4][0] == '-' || !(b >> bound) || !(d >> depth) || !(n >> limit)
             || bound < 3 || bound > 17 || !(bound & 1) || depth < 1 || depth > 17 || !limit
             || !(b >> std::ws).eof() || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        const bool wantSample = argc == 6 && std::string(argv[5]) == "sample";
+        if (argc == 6 && !wantSample) return 2;
         std::string sfen;
         while (std::getline(std::cin, sfen)) {
             auto root = std::make_unique<Position>();
             if (root->set(sfen)) { std::cout << "invalid\t-\t-\t0\n"; continue; }
             const auto before = root->sfen();
             const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
-            const auto result = Mate::GpsDfpn::run_restricted_root_witness_study(*root, history, bound, depth, limit, 1024);
+            const auto result = Mate::GpsDfpn::run_restricted_root_witness_study(
+                *root, history, bound, depth, limit, 1024, nullptr, wantSample);
             const auto nodes = result.bound_nodes + result.witness.nodes;
             if (root->sfen() != before || nodes > limit || result.bound == Mate::GpsDfpn::RestrictedRootBoundStatus::Invalid
                 || (result.bound == Mate::GpsDfpn::RestrictedRootBoundStatus::Established
@@ -112,11 +115,19 @@ int main(int argc, char** argv) {
                 std::cout << "invalid\t-\t-\t" << nodes << '\n';
             else if (result.bound != Mate::GpsDfpn::RestrictedRootBoundStatus::Established)
                 std::cout << "unknown\t-\t-\t" << nodes << '\n';
-            else if (result.witness.status != Mate::GpsDfpn::OrdinaryWitnessStatus::Complete)
-                std::cout << "incomplete\t" << USIEngine::move(result.first) << "\t-\t" << nodes << '\n';
-            else
-                std::cout << "complete\t" << USIEngine::move(result.first) << '\t'
-                          << USIEngine::move(result.witness.moves) << '\t' << nodes << '\n';
+            else {
+                if (result.witness.status != Mate::GpsDfpn::OrdinaryWitnessStatus::Complete)
+                    std::cout << "incomplete\t" << USIEngine::move(result.first) << "\t-\t" << nodes;
+                else
+                    std::cout << "complete\t" << USIEngine::move(result.first) << '\t'
+                              << USIEngine::move(result.witness.moves) << '\t' << nodes;
+                if (wantSample) {
+                    const auto end = result.proof_sample.end == Mate::GpsDfpn::ZeroPrefixSampleEnd::OrdinaryMate ? "ordinary"
+                                   : result.proof_sample.end == Mate::GpsDfpn::ZeroPrefixSampleEnd::RecursiveZero ? "recursive" : "invalid";
+                    std::cout << '\t' << end << '\t' << USIEngine::move(result.proof_sample.moves);
+                }
+                std::cout << '\n';
+            }
         }
         return 0;
     }
@@ -1946,11 +1957,21 @@ int main(int argc, char** argv) {
             || bound.nodes_searched() != full.bound_nodes || sample.moves.size() != 5
             || sample.moves.front() != full.first || sample.end != ZeroPrefixSampleEnd::OrdinaryMate
             || sample.moves.size() >= full.witness.moves.size() || root->sfen() != sfen) return 1;
+        const auto withSample = run_restricted_root_witness_study(*root, history, 5, 7, 200000, 16, nullptr, true);
+        const auto shortWithSample = run_restricted_root_witness_study(*root, history, 5, 5, 200000, 16, nullptr, true);
+        if (withSample.bound != full.bound || withSample.first != full.first || withSample.bound_nodes != full.bound_nodes
+            || withSample.proof_sample.moves != sample.moves || withSample.proof_sample.end != sample.end
+            || withSample.witness.moves != full.witness.moves || withSample.witness.nodes != full.witness.nodes
+            || shortWithSample.bound != shortLine.bound || shortWithSample.first != shortLine.first
+            || shortWithSample.proof_sample.moves != sample.moves || shortWithSample.proof_sample.end != sample.end
+            || shortWithSample.witness.status != OrdinaryWitnessStatus::Unknown || !shortWithSample.witness.moves.empty()) return 1;
         const auto total = full.bound_nodes + full.witness.nodes;
         if (total <= full.bound_nodes) return 1;
         const auto exact = run_restricted_root_witness_study(*root, history, 5, 7, total, 16);
         const auto shortBudget = run_restricted_root_witness_study(*root, history, 5, 7, total - 1, 16);
         const auto exhausted = run_restricted_root_witness_study(*root, history, 5, 7, full.bound_nodes, 16);
+        const auto sampledExhausted = run_restricted_root_witness_study(*root, history, 5, 7, full.bound_nodes, 16, nullptr, true);
+        const auto sampledNoBound = run_restricted_root_witness_study(*root, history, 5, 7, full.bound_nodes - 1, 16, nullptr, true);
         auto wrongHistory = history;
         wrongHistory.back().checked = !wrongHistory.back().checked;
         const auto wrong = run_restricted_root_witness_study(*root, wrongHistory, 5, 7, 200000, 16);
@@ -1961,6 +1982,11 @@ int main(int argc, char** argv) {
             || shortBudget.witness.status != OrdinaryWitnessStatus::Limit || !shortBudget.witness.moves.empty()
             || exhausted.bound != RestrictedRootBoundStatus::Established || exhausted.first != full.first
             || exhausted.witness.status != OrdinaryWitnessStatus::Limit
+            || sampledExhausted.bound != RestrictedRootBoundStatus::Established
+            || sampledExhausted.witness.status != OrdinaryWitnessStatus::Limit
+            || sampledExhausted.proof_sample.moves != sample.moves || sampledExhausted.proof_sample.end != sample.end
+            || sampledNoBound.bound != RestrictedRootBoundStatus::Limit || !sampledNoBound.proof_sample.moves.empty()
+            || sampledNoBound.proof_sample.end != ZeroPrefixSampleEnd::None
             || wrong.bound != RestrictedRootBoundStatus::Unknown || wrong.first.is_ok()
             || interrupted.bound != RestrictedRootBoundStatus::Stopped || interrupted.first.is_ok()
             || root->sfen() != sfen) return 1;

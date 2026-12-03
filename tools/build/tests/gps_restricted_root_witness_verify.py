@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--witness-depth', type=int, default=9)
     parser.add_argument('--nodes', type=int, default=200000)
     parser.add_argument('--verify-nodes', type=int, default=200000)
+    parser.add_argument('--compare-sample', action='store_true')
     args = parser.parse_args()
     if (args.count <= 0 or args.nodes <= 0 or args.verify_nodes <= 0 or args.bound < 3
             or args.bound % 2 != 1 or args.witness_depth < 1):
@@ -29,6 +30,14 @@ def main():
                             capture_output=True, text=True, check=True, timeout=120).stdout.splitlines()
     if len(rows) != len(output):
         raise RuntimeError('unexpected output count')
+    samples = None
+    if args.compare_sample:
+        samples = subprocess.run([args.engine, '--gps-restricted-root-witness', str(args.bound),
+                                  str(args.witness_depth), str(args.nodes), 'sample'],
+                                 input='\n'.join(rows) + '\n', capture_output=True, text=True,
+                                 check=True, timeout=120).stdout.splitlines()
+        if len(samples) != len(rows):
+            raise RuntimeError('unexpected sample count')
     counts = Counter()
     for row, (sfen, text) in enumerate(zip(rows, output), 1):
         fields = text.split('\t')
@@ -36,6 +45,28 @@ def main():
             raise RuntimeError(f'invalid row {row}: {text}')
         status, first, line, _ = fields
         counts[status] += 1
+        if samples is not None:
+            extra = samples[row - 1].split('\t')
+            if extra[:4] != fields or len(extra) != (4 if status == 'unknown' else 6):
+                raise RuntimeError(f'sampling changed result row {row}: {text} / {samples[row - 1]}')
+            if status != 'unknown':
+                kind, path = extra[4], extra[5].split()
+                if kind not in ('ordinary', 'recursive') or not path or path[0] != first or len(path) > args.bound:
+                    raise RuntimeError(f'invalid proof sample row {row}')
+                sample_board = cshogi.Board(sfen)
+                sample_attacker = sample_board.turn
+                for token in path:
+                    move = sample_board.move_from_usi(token)
+                    if not move or not sample_board.is_legal(move):
+                        raise RuntimeError(f'illegal proof sample row {row}: {token}')
+                    attack = sample_board.turn == sample_attacker
+                    sample_board.push(move)
+                    if attack and not sample_board.is_check():
+                        raise RuntimeError(f'non-checking proof sample row {row}')
+                if (sample_board.turn == sample_attacker or not sample_board.is_check()
+                        or (not list(sample_board.legal_moves)) != (kind == 'ordinary')):
+                    raise RuntimeError(f'invalid proof sample terminal row {row}')
+                counts['proof_sample_checked'] += 1
         if status == 'unknown':
             if first != '-' or line != '-':
                 raise RuntimeError(f'unproven output row {row}')

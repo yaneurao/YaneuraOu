@@ -36,6 +36,30 @@ def main():
     verifier.attacker = attacker
     if verifier.search(6) != 6:
         raise RuntimeError('fixed first move did not require 7 ordinary plies')
+    def combined(depth):
+        return subprocess.run([args.engine, '--gps-restricted-root-witness', '5', str(depth), '200000', 'sample'],
+                              input=sfen + '\n', text=True, capture_output=True,
+                              check=True).stdout.strip().split('\t')
+
+    short = combined(5)
+    full = combined(7)
+    if (len(short) != 6 or short[0] != 'incomplete' or short[1] != moves[0] or short[2] != '-'
+            or short[4] != 'ordinary' or short[5].split() != moves):
+        raise RuntimeError(f'invalid bounded witness: {short}')
+    if (len(full) != 6 or full[0] != 'complete' or full[1] != moves[0] or len(full[2].split()) != 7
+            or full[4] != 'ordinary' or full[5].split() != moves):
+        raise RuntimeError(f'invalid complete witness: {full}')
+    board = cshogi.Board(sfen)
+    for token in full[2].split():
+        move = board.move_from_usi(token)
+        if not move or not board.is_legal(move):
+            raise RuntimeError(f'illegal ordinary witness move: {token}')
+        attack = board.turn == attacker
+        board.push(move)
+        if attack and not board.is_check():
+            raise RuntimeError('ordinary witness attack is not check')
+    if not board.is_check() or list(board.legal_moves):
+        raise RuntimeError('ordinary witness does not end in mate')
     print('legal 5-ply proof sample is shorter than the 7-ply ordinary best-defense witness')
 
 
