@@ -12,6 +12,7 @@ from gps_verify_history_mate import HistoryVerifier
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('engine')
+    parser.add_argument('--study-engine', help='optional MATE_ENGINE_INSTANCE_SMOKE executable')
     args = parser.parse_args()
     proc = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -37,9 +38,9 @@ def main():
         send('isready')
         return read_until('readyok')
 
-    def search(sfen, history='', nodes=20000):
+    def search(sfen, history='', nodes=20000, depth=3):
         send('position sfen ' + sfen + (' moves ' + history if history else ''))
-        send(f'go mate 10000 nodes {nodes} depth 3')
+        send(f'go mate 10000 nodes {nodes} depth {depth}')
         return read_until('checkmate ')
 
     def verify(sfen, history, lines, depth=3):
@@ -114,6 +115,24 @@ def main():
         cycle = '1i1h 9a9b 1h1i 9b9a'
         if search(cycle_sfen, ' '.join([cycle] * 3))[-1] != 'checkmate none':
             raise RuntimeError('fourfold history accepted as mate')
+        sensitive = Path(__file__).with_name('data').joinpath('gps_history_sensitive_sfen.tsv')
+        history_sfen, prior, _ = sensitive.read_text().splitlines()[2].split('\t')
+        unresolved = search(history_sfen, prior, nodes=200000, depth=7)
+        if unresolved[-1] != 'checkmate none' or not any('line not completed' in line for line in unresolved):
+            raise RuntimeError(f'history-sensitive search should remain unresolved: {unresolved}')
+        reports = [line.split() for line in unresolved if line.startswith('info time ') and 'nodes' in line]
+        used = int(reports[-1][reports[-1].index('nodes') + 1])
+        if not 1 < used < 200000:
+            raise RuntimeError(f'unexpected node count: {unresolved}')
+        if args.study_engine:
+            prefix = subprocess.run([args.study_engine, '--gps-root-corpus', '7', '200000'],
+                                    input=history_sfen + '\t' + prior + '\n', text=True,
+                                    capture_output=True, check=True, timeout=30).stdout.strip().split('\t')
+            if len(prefix) != 3 or prefix[0] != 'unknown' or not 0 < int(prefix[2]) < used:
+                raise RuntimeError(f'additional search not confirmed: {prefix}, total={used}')
+        limited = search(history_sfen, prior, nodes=used - 1, depth=7)
+        if limited[-1] != 'checkmate none' or not any('node limit reached' in line for line in limited):
+            raise RuntimeError(f'additional search did not share the node limit: {limited}')
         send('position sfen ' + sfen)
         send('go mate 30000 depth 9')
         send('stop')

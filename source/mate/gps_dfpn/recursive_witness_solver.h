@@ -55,11 +55,14 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
             Move::none(), &nodes_, &witness_nodes_);
         out_of_memory_ = result.proof.history == ReplayHistoryStatus::AllocationFailure
                       || result.witness_history == ReplayHistoryStatus::AllocationFailure;
-        // 初手の証明は通常手数の範囲内での手順復元を保証しない。
-        // 未確定なら残りのノードで全初手を通常の履歴付き探索で調べる。
-        if (result.proof.status == ZeroPrefixStatus::MateWithinBound
-            && result.witness.status == OrdinaryWitnessStatus::Unknown
-            && result.witness_history == ReplayHistoryStatus::Complete
+        // 試験証明が未確定、または証明した初手の通常手順が未確定なら、
+        // 残りのノードで全初手を通常の履歴付き探索で調べる。
+        const bool proofUnknown = result.proof.status == ZeroPrefixStatus::Unknown
+                               && result.proof.history == ReplayHistoryStatus::Complete;
+        const bool witnessUnknown = result.proof.status == ZeroPrefixStatus::MateWithinBound
+                                 && result.witness.status == OrdinaryWitnessStatus::Unknown
+                                 && result.witness_history == ReplayHistoryStatus::Complete;
+        if ((proofUnknown || witnessUnknown)
             && !stop.load(std::memory_order_relaxed)) {
             const auto used = result.proof.nodes + result.witness.nodes;
             if (limit && used >= limit) {
