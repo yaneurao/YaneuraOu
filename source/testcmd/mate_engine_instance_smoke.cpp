@@ -838,6 +838,36 @@ int main(int argc, char** argv) {
             if (!move.is_drop()
                 || study.run(*actual, history, move, false, 0, 10000, 16) != SimpleFutilityStatus::CertifiedRestricted
                 || study.nested_interposition_seen() || actual->sfen() != before) return 1;
+        RecursiveZeroPrefixStudy cachedPrefix;
+        const auto cachedStatus = cachedPrefix.run(*actual, history, BLACK, 2, 100000, 16,
+                                                   nullptr, Move::none(), false, true);
+        if ((cachedStatus != ZeroPrefixStatus::MateWithinBound && cachedStatus != ZeroPrefixStatus::Unknown)
+            || cachedPrefix.baseline_preparations() != 1 || cachedPrefix.baseline_reuses() != 5
+            || actual->sfen() != before) return 1;
+        // 同一局面・履歴の6種類の合駒は、基準を一度だけ証明して再利用できる。
+        SimpleFutilityStudy prepared;
+        if (prepared.prepare(*actual, history, 0, 10000, 16) != BaselinePreparationStatus::Ready) return 1;
+        const auto preparationNodes = prepared.nodes_searched();
+        std::uint64_t sharedNodes = preparationNodes, separateNodes = 0;
+        for (const Move move : defenses) {
+            if (prepared.check_prepared(*actual, history, move, false, 10000, 16)
+                    != SimpleFutilityStatus::CertifiedRestricted) return 1;
+            sharedNodes += prepared.nodes_searched();
+            if (study.run(*actual, history, move, false, 0, 10000, 16)
+                    != SimpleFutilityStatus::CertifiedRestricted) return 1;
+            separateNodes += study.nodes_searched();
+        }
+        auto wrongHistory = history;
+        wrongHistory.back().checked = !wrongHistory.back().checked;
+        auto wrongPosition = std::make_unique<Position>();
+        const auto otherPly = before.substr(0, before.rfind(' ') + 1) + "22";
+        if (sharedNodes >= separateNodes || wrongPosition->set(otherPly)
+            || prepared.check_prepared(*actual, wrongHistory, block, false, 10000, 16) != SimpleFutilityStatus::Invalid
+            || prepared.check_prepared(*wrongPosition, history, block, false, 10000, 16) != SimpleFutilityStatus::Invalid
+            || prepared.check_prepared(*actual, history, block, false, 10000, 15) != SimpleFutilityStatus::Invalid
+            || prepared.prepare(*actual, history, 0, 0, 16) != BaselinePreparationStatus::Limit
+            || prepared.check_prepared(*actual, history, block, false, 10000, 16) != SimpleFutilityStatus::Invalid
+            || actual->sfen() != before) return 1;
         if (needed < 2 || study.run(*actual, history, block, false, 0, needed - 1, 16) != SimpleFutilityStatus::Limit
             || actual->sfen() != before || study.run(*actual, history, block, false, 0, needed, 16) != SimpleFutilityStatus::CertifiedRestricted)
             return 1;
@@ -901,6 +931,12 @@ int main(int argc, char** argv) {
         history.emplace_back(*actual);
         before = actual->sfen();
         const auto pawnBlock = USIEngine::to_move(*actual, "P*6h");
+        SimpleFutilityStudy historyBound;
+        auto reloaded = std::make_unique<Position>();
+        if (historyBound.prepare(*actual, history, 2, 100000, 16) != BaselinePreparationStatus::Ready
+            || reloaded->set(before)
+            || historyBound.check_prepared(*reloaded, history, pawnBlock, false, 100000, 16)
+                   != SimpleFutilityStatus::Unknown) return 1;
         const auto candidate = study.run(*actual, history, pawnBlock, false, 2, 100000, 16);
         if (candidate != SimpleFutilityStatus::CertifiedRestricted || !study.nested_interposition_seen()
             || actual->sfen() != before) return 1;
@@ -964,7 +1000,8 @@ int main(int argc, char** argv) {
         if ((fourPrefixStatus != ZeroPrefixStatus::MateWithinBound && fourPrefixStatus != ZeroPrefixStatus::Unknown)
             || std::find(fourPrefix.root_excluded_interpositions().begin(),
                          fourPrefix.root_excluded_interpositions().end(), knightBlock)
-                   == fourPrefix.root_excluded_interpositions().end() || actual->sfen() != before) return 1;
+                   == fourPrefix.root_excluded_interpositions().end() || !fourPrefix.baseline_reuses()
+            || actual->sfen() != before) return 1;
         // 7手標本19行目。王手駒の捕獲と後続の玉の逃走で、基準の下限6手を証明する。
         if (actual->set("l3k4/2r1ppS2/3pL1+P1n/p3PP1s1/1pP4p1/4R4/PP1PK1N2/1B7/LN7 b B4G2SNL4Pp 149"))
             return 1;

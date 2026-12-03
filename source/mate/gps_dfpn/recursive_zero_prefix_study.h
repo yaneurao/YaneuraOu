@@ -4,6 +4,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
+#include <new>
 #include <vector>
 
 #include "kakinoki_zero_terminal_study.h"
@@ -38,6 +40,8 @@ class RecursiveZeroPrefixStudy {
         exclude_bounded_interpositions_ = exclude_bounded_interpositions;
         recursive_virtual_terminal_ = recursive_virtual_terminal;
         excluded_recursive_virtual_ = 0;
+        baseline_preparations_ = 0;
+        baseline_reuses_ = 0;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         limit_ = node_limit;
         history_limit_ = history_limit;
@@ -61,11 +65,24 @@ class RecursiveZeroPrefixStudy {
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     std::uint64_t excluded_bounded_interpositions() const { return excluded_bounded_interpositions_; }
     std::uint64_t excluded_recursive_virtual() const { return excluded_recursive_virtual_; }
+    std::uint64_t baseline_preparations() const { return baseline_preparations_; }
+    std::uint64_t baseline_reuses() const { return baseline_reuses_; }
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
     enum class InterpositionProbe { Proven, BoundedProven, RecursiveVirtualProven, Unknown, Limit, Stopped };
-    InterpositionProbe probe_interposition(Position& pos, Move move, int remaining) {
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    struct BaselineEntry {
+        int bound;
+        BaselinePreparationStatus status;
+        std::unique_ptr<SimpleFutilityStudy> study;
+    };
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+    InterpositionProbe probe_interposition(Position& pos, Move move, int remaining
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                           , std::vector<BaselineEntry>& cache
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                           ) {
         auto checkers = pos.checkers();
         const auto king = pos.square<KING>(pos.side_to_move());
         if (!checkers || checkers.more_than_one() || king == SQ_NB
@@ -85,16 +102,34 @@ class RecursiveZeroPrefixStudy {
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         if (exclude_bounded_interpositions_)
             for (int bound = 2; bound <= remaining;) {
-                for (const bool promote : {false, true}) {
+                auto entry = std::find_if(cache.begin(), cache.end(), [bound](const BaselineEntry& item) {
+                    return item.bound == bound;
+                });
+                if (entry == cache.end()) {
                     if (nodes_ >= limit_) return InterpositionProbe::Limit;
-                    SimpleFutilityStudy study;
-                    const auto status = study.run(pos, history_, move, promote, bound, limit_ - nodes_, history_limit_,
-                                                  stop_, recursive_virtual_terminal_);
-                    nodes_ += study.nodes_searched();
-                    if (status == SimpleFutilityStatus::CertifiedRestricted) return InterpositionProbe::BoundedProven;
-                    if (status == SimpleFutilityStatus::CertifiedRecursiveVirtual) return InterpositionProbe::RecursiveVirtualProven;
-                    if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
-                    if (status == SimpleFutilityStatus::Stopped) return InterpositionProbe::Stopped;
+                    auto study = std::unique_ptr<SimpleFutilityStudy>(new (std::nothrow) SimpleFutilityStudy());
+                    if (!study) return InterpositionProbe::Unknown;
+                    ++baseline_preparations_;
+                    const auto status = study->prepare(pos, history_, bound, limit_ - nodes_, history_limit_, stop_);
+                    nodes_ += study->nodes_searched();
+                    if (status == BaselinePreparationStatus::Limit) return InterpositionProbe::Limit;
+                    if (status == BaselinePreparationStatus::Stopped) return InterpositionProbe::Stopped;
+                    if (status == BaselinePreparationStatus::Ready || status == BaselinePreparationStatus::NotExact) {
+                        cache.push_back({bound, status, std::move(study)});
+                        entry = cache.end() - 1;
+                    }
+                } else ++baseline_reuses_;
+                if (entry != cache.end() && entry->status == BaselinePreparationStatus::Ready) {
+                    for (const bool promote : {false, true}) {
+                        if (nodes_ >= limit_) return InterpositionProbe::Limit;
+                        const auto status = entry->study->check_prepared(pos, history_, move, promote, limit_ - nodes_,
+                                                                        history_limit_, stop_, recursive_virtual_terminal_);
+                        nodes_ += entry->study->nodes_searched();
+                        if (status == SimpleFutilityStatus::CertifiedRestricted) return InterpositionProbe::BoundedProven;
+                        if (status == SimpleFutilityStatus::CertifiedRecursiveVirtual) return InterpositionProbe::RecursiveVirtualProven;
+                        if (status == SimpleFutilityStatus::Limit) return InterpositionProbe::Limit;
+                        if (status == SimpleFutilityStatus::Stopped) return InterpositionProbe::Stopped;
+                    }
                 }
                 if (bound > remaining - 2) break;
                 bound += 2;
@@ -130,6 +165,10 @@ class RecursiveZeroPrefixStudy {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         bool unresolved = false;
         bool examined = false;
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+        // The cache lives only for this defender node and its exact path.
+        std::vector<BaselineEntry> baseline_cache;
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         for (const Move move : moves) {
             if (attacking && !ply && root_attack_.is_ok() && move != root_attack_) continue;
             if (attacking && !pos.gives_check(move)) continue;
@@ -139,7 +178,11 @@ class RecursiveZeroPrefixStudy {
                                || exclude_bounded_interpositions_
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                )) {
-                const auto probe = probe_interposition(pos, move, remaining);
+                const auto probe = probe_interposition(pos, move, remaining
+#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                                      , baseline_cache
+#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+                                                      );
                 if (probe == InterpositionProbe::Proven) {
                     ++excluded_interpositions_;
                     if (!ply) root_excluded_.push_back(move);
@@ -191,6 +234,7 @@ class RecursiveZeroPrefixStudy {
     std::uint64_t excluded_recursive_virtual_ = 0;
     bool exclude_bounded_interpositions_ = false;
     bool recursive_virtual_terminal_ = false;
+    std::uint64_t baseline_preparations_ = 0, baseline_reuses_ = 0;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     const std::atomic<bool>* stop_ = nullptr;
 };
