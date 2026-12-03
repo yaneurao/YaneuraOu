@@ -151,6 +151,36 @@ def main():
     if not source_zero(source_board, cshogi.move_to(first)) or recursive_nodes <= 5:
         raise RuntimeError('source-problem recursive interpositions not independently proven')
     print(f'source-problem recursive interpositions independently verified ({recursive_nodes} nodes)', flush=True)
+    # 通常の合法手を最大2手進め、その先の0手終端を同じ再帰条件で検証する。
+    def source_prefix(board, remaining, checker, seen):
+        state = board.sfen().rsplit(' ', 1)[0]
+        if state in seen:
+            return False
+        seen = seen | {state}
+        if not remaining:
+            return board.turn != attacker and source_zero(board, checker)
+        moves = list(board.legal_moves)
+        if board.turn != attacker and not moves:
+            return board.is_check()
+        results = []
+        for move in moves:
+            attacking = board.turn == attacker
+            board.push(move)
+            if attacking and not board.is_check():
+                board.pop()
+                continue
+            results.append(source_prefix(board, remaining - 1,
+                                         cshogi.move_to(move) if attacking else checker, seen))
+            board.pop()
+            if attacking and results[-1]:
+                return True
+            if not attacking and not results[-1]:
+                return False
+        return bool(results) and (any(results) if board.turn == attacker else all(results))
+
+    if not source_prefix(source_board, 2, cshogi.move_to(first), set()):
+        raise RuntimeError('source-problem prefix proof not independently confirmed')
+    print('source-problem ordinary prefix and recursive terminal independently verified', flush=True)
     # 角合を取った龍に玉が逃げられる別の問題。合駒をすべて省けない。
     unsafe = cshogi.Board('lk6l/3p1+R3/+S1pGpp1p1/8p/pNS2g1N1/1p1R4P/'
                          '2PP1Ss2/4GP3/L1+p1K3L b 2NP2bg4p 115')

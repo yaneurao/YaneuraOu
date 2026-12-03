@@ -13,6 +13,7 @@
 #include "../mate/gps_dfpn/interposition_baseline.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
+#include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -927,6 +928,25 @@ int main(int argc, char** argv) {
         history = {ExactHistoryPosition(*actual)};
         const Move sourceCheck = USIEngine::to_move(*actual, "4c4b+");
         if (!sourceCheck.is_ok() || !actual->legal(sourceCheck) || !actual->gives_check(sourceCheck)) return 1;
+        // 合駒を含む通常の手順と区別しつつ、初手から試験的な0手終端まで証明する。
+        const auto sourceBefore = actual->sfen();
+        RecursiveZeroPrefixStudy prefix;
+        if (prefix.run(*actual, history, BLACK, 1, 10000, 16, nullptr, sourceCheck)
+                != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
+            || actual->sfen() != sourceBefore) return 1;
+        const auto prefixNodes = prefix.nodes_searched();
+        if (prefixNodes < 2 || prefix.run(*actual, history, BLACK, 1, prefixNodes - 1, 16, nullptr, sourceCheck)
+                                  != ZeroPrefixStatus::Limit
+            || actual->sfen() != sourceBefore
+            || prefix.run(*actual, history, BLACK, 0, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Unknown)
+            return 1;
+        if (prefix.run(*actual, history, BLACK, 3, 100000, 16, nullptr, sourceCheck)
+                != ZeroPrefixStatus::MateWithinBound || !prefix.recursive_terminals()
+            || actual->sfen() != sourceBefore) return 1;
+        if (prefix.run(*actual, history, BLACK, 1, 10000, 16, &stopped, sourceCheck) != ZeroPrefixStatus::Stopped
+            || prefix.nodes_searched() != 0
+            || prefix.run(*actual, history, BLACK, -1, 10000, 16, nullptr, sourceCheck) != ZeroPrefixStatus::Invalid
+            || actual->sfen() != sourceBefore) return 1;
         actual->do_move(sourceCheck);
         history.emplace_back(*actual);
         before = actual->sfen();

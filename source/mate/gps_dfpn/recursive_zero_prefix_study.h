@@ -1,0 +1,101 @@
+// Restricted mate-bound experiment with recursive zero terminals.
+#ifndef GPS_DFPN_RECURSIVE_ZERO_PREFIX_STUDY_H_INCLUDED
+#define GPS_DFPN_RECURSIVE_ZERO_PREFIX_STUDY_H_INCLUDED
+
+#include <atomic>
+#include <cstdint>
+#include <vector>
+
+#include "kakinoki_zero_terminal_study.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class ZeroPrefixStatus { MateWithinBound, Unknown, Limit, Stopped, Invalid };
+
+// Sufficient proof only, with no PV or shortest-length claim. All ordinary
+// moves before the bound are retained; at the defender boundary the restricted
+// recursive N=0 proof can establish mate. Failure is always inconclusive.
+class RecursiveZeroPrefixStudy {
+   public:
+    ZeroPrefixStatus run(Position& root, const std::vector<ExactHistoryPosition>& history,
+                         Color attacker, int bound, std::uint64_t node_limit,
+                         std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
+                         Move root_attack = Move::none()) {
+        nodes_ = 0;
+        recursive_terminals_ = 0;
+        limit_ = node_limit;
+        history_limit_ = history_limit;
+        attacker_ = attacker;
+        stop_ = stop;
+        root_attack_ = root_attack;
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
+        if (bound < 0 || (attacker != BLACK && attacker != WHITE)
+            || root.square<KING>(~attacker) == SQ_NB
+            || (root_attack_.is_ok() && root.side_to_move() != attacker)) return ZeroPrefixStatus::Invalid;
+        const auto status = path_.start(root, history, history_limit, static_cast<std::size_t>(bound));
+        if (status != HistoryStatus::Ready) return ZeroPrefixStatus::Unknown;
+        history_ = history;
+        return search(root, bound, 0);
+    }
+    std::uint64_t nodes_searched() const { return nodes_; }
+    std::uint64_t recursive_terminals() const { return recursive_terminals_; }
+
+   private:
+    ZeroPrefixStatus search(Position& pos, int remaining, std::size_t ply) {
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return ZeroPrefixStatus::Stopped;
+        if (nodes_ >= limit_) return ZeroPrefixStatus::Limit;
+        ++nodes_;
+        const bool attacking = pos.side_to_move() == attacker_;
+        if (!attacking && !pos.checkers()) return ZeroPrefixStatus::Invalid;
+        if (!remaining) {
+            if (attacking) return ZeroPrefixStatus::Unknown;
+            KakinokiZeroTerminalStudy terminal;
+            const auto status = terminal.run(pos, history_, limit_ - nodes_, history_limit_, stop_, true);
+            nodes_ += terminal.nodes_searched();
+            if (status == ZeroTerminalStatus::RecursiveReturnedPieceMate) ++recursive_terminals_;
+            if (status == ZeroTerminalStatus::OrdinaryMate || status == ZeroTerminalStatus::RecursiveReturnedPieceMate)
+                return ZeroPrefixStatus::MateWithinBound;
+            if (status == ZeroTerminalStatus::Limit) return ZeroPrefixStatus::Limit;
+            if (status == ZeroTerminalStatus::Stopped) return ZeroPrefixStatus::Stopped;
+            return ZeroPrefixStatus::Unknown;
+        }
+        const MoveList<LEGAL_ALL> moves(pos);
+        if (!attacking && !moves.size()) return ZeroPrefixStatus::MateWithinBound;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        if (!pos.remaining_state_capacity()) return ZeroPrefixStatus::Unknown;
+#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+        bool unresolved = false;
+        bool examined = false;
+        for (const Move move : moves) {
+            if (attacking && !ply && root_attack_.is_ok() && move != root_attack_) continue;
+            if (attacking && !pos.gives_check(move)) continue;
+            examined = true;
+            pos.do_move(move);
+            const auto entered = path_.enter(pos);
+            ZeroPrefixStatus child = ZeroPrefixStatus::Unknown;
+            if (entered == HistoryStatus::Ready) {
+                history_.emplace_back(pos);
+                child = search(pos, remaining - 1, ply + 1);
+                history_.pop_back();
+                if (!path_.leave()) child = ZeroPrefixStatus::Invalid;
+            }
+            pos.undo_move(move);
+            if (child == ZeroPrefixStatus::Limit || child == ZeroPrefixStatus::Stopped
+                || child == ZeroPrefixStatus::Invalid) return child;
+            if (attacking && child == ZeroPrefixStatus::MateWithinBound) return child;
+            if (child != ZeroPrefixStatus::MateWithinBound) unresolved = true;
+        }
+        return !attacking && examined && !unresolved ? ZeroPrefixStatus::MateWithinBound : ZeroPrefixStatus::Unknown;
+    }
+    ExactRepetitionHistory path_;
+    std::vector<ExactHistoryPosition> history_;
+    std::uint64_t nodes_ = 0, limit_ = 0;
+    std::size_t history_limit_ = 0;
+    Color attacker_ = BLACK;
+    Move root_attack_ = Move::none();
+    std::uint64_t recursive_terminals_ = 0;
+    const std::atomic<bool>* stop_ = nullptr;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_RECURSIVE_ZERO_PREFIX_STUDY_H_INCLUDED
