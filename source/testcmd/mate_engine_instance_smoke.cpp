@@ -3828,5 +3828,36 @@ int main(int argc, char** argv) {
         std::cerr << "concurrent mate engines did not both search\n";
         return 1;
     }
+    {
+        using namespace Mate::GpsDfpn;
+        // 証明数が連続配置されていない探索木ビューとvectorの選択を照合する。
+        struct Slot { HistoryProofNumbers value; std::uint64_t padding = 0; };
+        struct View {
+            const Slot* slots;
+            std::size_t count;
+            bool empty() const { return !count; }
+            std::size_t size() const { return count; }
+            const HistoryProofNumbers& operator[](std::size_t i) const { return slots[i].value; }
+        };
+        const std::vector<HistoryProofNumbers> choices{
+            {HistoryProofOutcome::Unknown, 2, 7, true}, {HistoryProofOutcome::Unknown, 5, 3, true},
+            {HistoryProofOutcome::Unknown, 1, 1, false}, {HistoryProofOutcome::Mate, 0, 0},
+            {HistoryProofOutcome::Refuted, 0, 0}, {HistoryProofOutcome::Unknown, 0, 1}};
+        for (const auto& a : choices) for (const auto& b : choices) for (const auto& c : choices) {
+            const Slot slots[]{{a, 11}, {b, 22}, {c, 33}};
+            const View view{slots, 3};
+            const std::vector<HistoryProofNumbers> copy{a, b, c};
+            for (bool attacking : {false, true}) for (const auto threshold : {ProofDisproof(20, 30), ProofDisproof(2, 7)}) {
+                const auto direct = select_history_child_view(attacking, view, threshold);
+                const auto old = select_history_child(attacking, copy, threshold);
+                if (direct.status != old.status || direct.index != old.index || direct.child_threshold != old.child_threshold
+                    || direct.parent.outcome != old.parent.outcome || direct.parent.proof != old.parent.proof
+                    || direct.parent.disproof != old.parent.disproof || direct.parent.expandable != old.parent.expandable)
+                    return 1;
+            }
+        }
+        if (select_history_child_view(true, View{nullptr, 0}, ProofDisproof(20, 30)).status != HistorySelectionStatus::Invalid)
+            return 1;
+    }
     std::cout << "independent mate engine instances passed\n";
 }

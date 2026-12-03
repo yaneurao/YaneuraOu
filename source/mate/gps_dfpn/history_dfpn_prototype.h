@@ -298,6 +298,14 @@ class HistoryDfpnPrototype {
         Node* children = nullptr;
         std::size_t child_count = 0;
     };
+    // 子の証明数を探索木から直接読み、選択ごとのコピーを避ける。
+    struct ChildValuesView {
+        const Node* children;
+        std::size_t count;
+        bool empty() const { return !count; }
+        std::size_t size() const { return count; }
+        const HistoryProofNumbers& operator[](std::size_t index) const { return children[index].value; }
+    };
     static_assert(std::is_trivially_destructible_v<Node>);
     static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
     HistoryMateCertificateExportStatus capture_certificate(const Node& node, bool attacking,
@@ -1007,14 +1015,11 @@ class HistoryDfpnPrototype {
             node.initialized = true;
         }
         if (node.value.outcome != HistoryProofOutcome::Unknown) return VisitStatus::Ready;
-        std::vector<HistoryProofNumbers> values;
-        values.reserve(node.child_count);
+        const ChildValuesView values{node.children, node.child_count};
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return VisitStatus::Stopped;
-            values.clear();
-            for (std::size_t i = 0; i < node.child_count; ++i) values.push_back(node.children[i].value);
-            const auto selected = select_history_child(attacking, values, threshold);
+            const auto selected = select_history_child_view(attacking, values, threshold);
             node.value = selected.parent;
             if (selected.status == HistorySelectionStatus::Resolved || selected.status == HistorySelectionStatus::Threshold
                 || selected.status == HistorySelectionStatus::Blocked) {

@@ -22,10 +22,10 @@ struct HistoryChildSelection {
 // 展開可能な未確定候補から最小証明数(攻方) / 最小反証数(玉方)を選ぶ。
 // 展開不能な循環候補の値は親の集約に残すが、別候補の選択は妨げない。
 // OR/ANDの加算は未補正の値を使用する。GPS本体の補正や枝刈りには未接続。
-inline HistoryChildSelection select_history_child(bool attacking, const std::vector<HistoryProofNumbers>& children,
-                                                  ProofDisproof threshold) {
+template<typename Children>
+inline HistoryChildSelection select_history_child_view(bool attacking, const Children& children, ProofDisproof threshold) {
     HistoryChildSelection result;
-    result.parent = aggregate_history_proof_numbers(attacking, children);
+    result.parent = aggregate_history_proof_numbers_view(attacking, children);
     if (result.parent.outcome == HistoryProofOutcome::Invalid || threshold.is_final()
         || threshold.proof() >= ProofDisproof::PROOF_LIMIT || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT)
         return result;
@@ -69,6 +69,11 @@ inline HistoryChildSelection select_history_child(bool attacking, const std::vec
     result.index = best;
     result.child_threshold = *childThreshold;
     return result;
+}
+
+inline HistoryChildSelection select_history_child(bool attacking, const std::vector<HistoryProofNumbers>& children,
+                                                  ProofDisproof threshold) {
+    return select_history_child_view(attacking, children, threshold);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

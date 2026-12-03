@@ -3,6 +3,7 @@
 #define GPS_DFPN_HISTORY_PROOF_NUMBERS_H_INCLUDED
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -30,8 +31,8 @@ inline HistoryProofNumbers history_fourfold_numbers(FourfoldCheck checking, Colo
 // 子について合法性・打歩詰め・深さ・履歴を判定済みであること。
 // 未確定の子の数値は正の有限値に限り、終端や未生成手の判定は呼び出し側で行う。
 // 空の子集合を勝敗に変換しない。値の飽和も確定結果にしない。
-inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
-                                                            const std::vector<HistoryProofNumbers>& children) {
+template<typename Children>
+inline HistoryProofNumbers aggregate_history_proof_numbers_view(bool attacking, const Children& children) {
     if (children.empty()) return {HistoryProofOutcome::Invalid, 0, 0};
     constexpr std::uint32_t maxProof = ProofDisproof::PROOF_LIMIT - 1;
     constexpr std::uint32_t maxDisproof = ProofDisproof::DISPROOF_LIMIT - 1;
@@ -39,8 +40,9 @@ inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
     bool anyExpandable = false;
     std::uint32_t minProof = maxProof, minDisproof = maxDisproof;
     std::uint64_t sumProof = 0, sumDisproof = 0;
-    for (const auto& child : children)
+    for (std::size_t i = 0; i < children.size(); ++i)
     {
+        const auto& child = children[i];
         if (child.outcome == HistoryProofOutcome::Invalid) return {HistoryProofOutcome::Invalid, 0, 0};
         if (child.outcome == HistoryProofOutcome::Mate) { anyMate = true; continue; }
         if (child.outcome == HistoryProofOutcome::Refuted) { anyRefuted = true; continue; }
@@ -62,6 +64,11 @@ inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
             attacking ? minProof : static_cast<std::uint32_t>(sumProof),
             attacking ? static_cast<std::uint32_t>(sumDisproof) : minDisproof,
             anyExpandable};
+}
+
+inline HistoryProofNumbers aggregate_history_proof_numbers(bool attacking,
+                                                            const std::vector<HistoryProofNumbers>& children) {
+    return aggregate_history_proof_numbers_view(attacking, children);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
