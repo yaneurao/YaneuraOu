@@ -98,12 +98,34 @@ int main(int argc, char** argv) {
         std::istringstream d(argv[2]), n(argv[3]);
         if (argv[3][0] == '-' || !(d >> depth) || !(n >> limit) || depth < 3 || depth > 17
             || !(depth & 1) || !limit || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
-        std::string sfen;
-        while (std::getline(std::cin, sfen)) {
+        std::string inputLine;
+        while (std::getline(std::cin, inputLine)) {
+            const auto tab = inputLine.find('\t');
+            const auto sfen = inputLine.substr(0, tab);
             auto root = std::make_unique<Position>();
             if (root->set(sfen)) { std::cout << "invalid\t-\t0\t0\n"; continue; }
+            std::vector<Move> moves;
+            bool valid = true;
+            if (tab != std::string::npos) {
+                std::istringstream input(inputLine.substr(tab + 1));
+                std::string token;
+                while (input >> token) {
+                    Move move = Move::none();
+                    for (const Move candidate : MoveList<LEGAL_ALL>(*root))
+                        if (USIEngine::move(candidate) == token) { move = candidate; break; }
+                    if (!move.is_ok() || !root->remaining_state_capacity()) { valid = false; break; }
+                    root->do_move(move);
+                    moves.push_back(move);
+                }
+            }
+            if (!valid) { std::cout << "invalid\t-\t0\t0\n"; continue; }
             const auto before = root->sfen();
-            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            std::vector<Mate::GpsDfpn::ExactHistoryPosition> history;
+            const auto replay = Mate::GpsDfpn::replay_exact_history(sfen, moves, *root, 1024, history);
+            if (replay != Mate::GpsDfpn::ReplayHistoryStatus::Complete) {
+                std::cout << "unknown\t-\t0\t0\n";
+                continue;
+            }
             Mate::GpsDfpn::RestrictedRootBoundStudy study;
             std::vector<Mate::GpsDfpn::MeaningfulRootResponse> responses;
             const auto bound = study.run(*root, history, depth, limit, 1024, nullptr, nullptr, &responses);
@@ -2024,6 +2046,73 @@ int main(int argc, char** argv) {
             || bounded.run(*root, history, 4, 100000, 16) != RestrictedRootBoundStatus::Invalid
             || bounded.run(*root, history, 5, 100000, 16, &stopped) != RestrictedRootBoundStatus::Stopped
             || bounded.first_move().is_ok() || root->sfen() != sfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 同じ局面でも、連続王手を含む履歴では別の結果になる例。
+        const std::string start = "ln1B3nl/5S1+P1/1sk2sp2/p1p+B5/3G4L/1P1r5/P1NpPp1p1/2KSR4/L4P3 w GN5P2g2p 136";
+        auto actual = std::make_unique<Position>();
+        if (actual->set(start)) return 1;
+        std::vector<ExactHistoryPosition> actualHistory{ExactHistoryPosition(*actual)};
+        for (const char* token : {"7c6b", "6d5c", "6b7c", "5c6d", "7c6b", "6d5c",
+                                  "6b7c", "5c6d", "7c6b", "6d5c", "6b7c"}) {
+            const Move move = USIEngine::to_move(*actual, token);
+            const MoveList<LEGAL_ALL> legal(*actual);
+            if (!move.is_ok() || std::find(legal.begin(), legal.end(), move) == legal.end()) return 1;
+            actual->do_move(move);
+            actualHistory.emplace_back(*actual);
+        }
+        const auto before = actual->sfen();
+        auto fresh = std::make_unique<Position>();
+        if (fresh->set(before)) return 1;
+        const std::vector<ExactHistoryPosition> freshHistory{ExactHistoryPosition(*fresh)};
+        RestrictedRootBoundStudy study;
+        std::vector<MeaningfulRootResponse> responses;
+        if (study.run(*fresh, freshHistory, 7, 1000000, 64, nullptr, nullptr, &responses)
+                != RestrictedRootBoundStatus::Established || USIEngine::move(study.first_move()) != "5c6d") return 1;
+        RestrictedRootCertificate certificate{7, study.first_move(), responses};
+        RestrictedRootCertificateVerifier verifier;
+        if (verifier.run(*fresh, freshHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Verified
+            || verifier.run(*actual, actualHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Unknown
+            || verifier.run(*actual, freshHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Unknown
+            || fresh->sfen() != before || actual->sfen() != before) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 同じ盤面・手数に異なる合法履歴で到達し、各履歴で証明を再検証する。
+        const std::string start = "7+Pl/3g2s2/3p1kp2/1pLrpb2p/PnP1spP2/1GNsP2nP/1P5p1/1G1K5/+lN2B3L w Grs4p 144";
+        auto a = std::make_unique<Position>();
+        auto b = std::make_unique<Position>();
+        if (a->set(start) || b->set(start)) return 1;
+        std::vector<ExactHistoryPosition> aHistory{ExactHistoryPosition(*a)}, bHistory{ExactHistoryPosition(*b)};
+        auto replay = [](Position& pos, std::vector<ExactHistoryPosition>& history,
+                         std::initializer_list<const char*> tokens) {
+            for (const char* token : tokens) {
+                const Move move = USIEngine::to_move(pos, token);
+                const MoveList<LEGAL_ALL> legal(pos);
+                if (!move.is_ok() || std::find(legal.begin(), legal.end(), move) == legal.end()) return false;
+                pos.do_move(move);
+                history.emplace_back(pos);
+            }
+            return true;
+        };
+        if (!replay(*a, aHistory, {"3b2c", "5i3g", "2c3b", "3g5i"})
+            || !replay(*b, bHistory, {"3b2c", "5i4h", "2c3b", "4h5i"})
+            || a->sfen() != b->sfen() || same_exact_history_context(aHistory, bHistory)) return 1;
+        const auto before = a->sfen();
+        RestrictedRootBoundStudy study;
+        std::vector<MeaningfulRootResponse> responses;
+        if (study.run(*a, aHistory, 5, 100000, 32, nullptr, nullptr, &responses)
+                != RestrictedRootBoundStatus::Established || responses.empty()) return 1;
+        RestrictedRootCertificate cert{5, study.first_move(), responses};
+        RestrictedRootCertificateVerifier verifier;
+        if (verifier.run(*a, aHistory, cert, 100000, 32) != RestrictedCertificateStatus::Verified
+            || verifier.run(*b, bHistory, cert, 100000, 32) != RestrictedCertificateStatus::Verified
+            || verifier.run(*b, aHistory, cert, 100000, 32) != RestrictedCertificateStatus::Unknown
+            || a->sfen() != before || b->sfen() != before) return 1;
+        auto reloaded = std::make_unique<Position>();
+        if (reloaded->set(before)
+            || verifier.run(*reloaded, aHistory, cert, 100000, 32) != RestrictedCertificateStatus::Unknown) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
