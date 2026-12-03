@@ -12,6 +12,7 @@
 #include "../mate/gps_dfpn/interposition_continuation.h"
 #include "../mate/gps_dfpn/interposition_baseline.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
+#include "../mate/gps_dfpn/recursive_zero_study.h"
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -919,6 +920,44 @@ int main(int argc, char** argv) {
         if (actual->set("2+N2l3/3Pn4/kSK6/1B7/5b3/p8/1g7/9/9 w P2r3g3s2n3l15p 22")) return 1;
         history = {ExactHistoryPosition(*actual)};
         if (terminal.run(*actual, history, 10000, 16) != ZeroTerminalStatus::OrdinaryMate) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 取った歩を返すと再び合駒できる。王手飛車が順に取り、返す経路を再帰的に調べる。
+        auto actual = std::make_unique<Position>();
+        auto hypothetical = std::make_unique<Position>();
+        if (actual->set("k8/2G6/1G7/9/9/9/9/R8/8K w P 3")) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*actual)};
+        const auto sfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!sfen || hypothetical->set(*sfen)) return 1;
+        const auto actualSfen = actual->sfen();
+        RecursiveZeroStudy study;
+        if (study.run(*actual, *hypothetical, history, BLACK, PAWN, 10000, 16, 64) != RecursiveZeroStatus::Mate
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen) return 1;
+        const auto needed = study.nodes_searched();
+        if (needed < 2 || study.run(*actual, *hypothetical, history, BLACK, PAWN, needed - 1, 16, 64)
+                              != RecursiveZeroStatus::Limit
+            || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen
+            || study.run(*actual, *hypothetical, history, BLACK, PAWN, 10000, 16, 1) != RecursiveZeroStatus::Limit)
+            return 1;
+        std::atomic<bool> stopped{true};
+        if (study.run(*actual, *hypothetical, history, BLACK, PAWN, 10000, 16, 64, &stopped)
+                != RecursiveZeroStatus::Stopped || actual->sfen() != actualSfen || hypothetical->sfen() != *sfen)
+            return 1;
+        // 王が逃げられる局面は合駒だけの終端として認めない。
+        if (actual->set("k8/9/1G7/9/9/9/9/R8/8K w P 3")) return 1;
+        const std::vector<ExactHistoryPosition> escapeHistory{ExactHistoryPosition(*actual)};
+        const auto escapeSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!escapeSfen || hypothetical->set(*escapeSfen)
+            || study.run(*actual, *hypothetical, escapeHistory, BLACK, PAWN, 10000, 16, 64)
+                   != RecursiveZeroStatus::Unknown) return 1;
+        // 同種の歩を実側も持つ場合は、最初の合駒・捕獲を両側で追ってから返す。
+        if (actual->set("k8/2G6/1G7/9/9/9/9/R8/8K w Pp 3")) return 1;
+        const std::vector<ExactHistoryPosition> mappedHistory{ExactHistoryPosition(*actual)};
+        const auto mappedSfen = virtual_return_sfen(*actual, BLACK, PAWN);
+        if (!mappedSfen || hypothetical->set(*mappedSfen)
+            || study.run(*actual, *hypothetical, mappedHistory, BLACK, PAWN, 10000, 16, 64)
+                   != RecursiveZeroStatus::Mate || hypothetical->sfen() != *mappedSfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;

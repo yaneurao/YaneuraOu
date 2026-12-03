@@ -73,6 +73,28 @@ def main():
     if 'P*9g' not in {cshogi.move_to_usi(move) for move in returned.legal_moves}:
         raise RuntimeError('returned pawn does not permit a further interposition')
     print('immediate ordinary mates do not prove futility when the returned pawn can block again', flush=True)
+    # 王手飛車で合駒を取って玉方に返すことを、全応手について独立に再帰する。
+    def recursive_zero(board, rook_rank):
+        moves = list(board.legal_moves)
+        if not board.is_check():
+            raise RuntimeError('recursive zero defender not checked')
+        for move in moves:
+            token = cshogi.move_to_usi(move)
+            if not token.startswith('P*9') or not ('a' < token[-1] < rook_rank):
+                raise RuntimeError('recursive zero has a non-interposition defense')
+            child = cshogi.Board(board.sfen())
+            child.push(move)
+            capture = child.move_from_usi('9' + rook_rank + token[-2:])
+            if not child.is_legal(capture):
+                raise RuntimeError('recursive zero checker capture is illegal')
+            child.push(capture)
+            parts = child.sfen().split()
+            if parts[2] != 'P':
+                raise RuntimeError('unexpected hand after recursive capture')
+            parts[2] = 'p'
+            recursive_zero(cshogi.Board(' '.join(parts)), token[-1])
+    recursive_zero(returned, 'h')
+    print('recursive returned-pawn interpositions independently verified', flush=True)
     # 玉方の全応手を含む3手詰めで、歩を返した仮想局面も独立に確認する。
     three_virtual = ('l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/'
                      'NP2+nPPR1/2+bS2GK1/L6NL b 3GS5p 93')
