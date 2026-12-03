@@ -2074,6 +2074,7 @@ int main(int argc, char** argv) {
         RestrictedRootCertificateVerifier verifier;
         if (verifier.run(*fresh, freshHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Verified
             || verifier.run(*actual, actualHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Unknown
+            || verifier.nodes_searched() != 1
             || verifier.run(*actual, freshHistory, certificate, 1000000, 64) != RestrictedCertificateStatus::Unknown
             || fresh->sfen() != before || actual->sfen() != before) return 1;
     }

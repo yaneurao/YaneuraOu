@@ -48,6 +48,15 @@ class RestrictedRootCertificateVerifier {
             if (count != 1) return RestrictedCertificateStatus::Invalid;
         }
         if (!firstFound || checks != cert.responses.size()) return RestrictedCertificateStatus::Invalid;
+        // A first move that immediately reaches the fourth occurrence cannot
+        // be established by the conservative upper proof. Check this before
+        // re-searching every lower-bound response in the current history.
+        root.do_move(cert.first);
+        const auto firstStatus = path.enter(root);
+        const bool left = firstStatus != HistoryStatus::Ready || path.leave(root);
+        root.undo_move(cert.first);
+        if (!left || root.sfen() != before) return RestrictedCertificateStatus::Invalid;
+        if (firstStatus != HistoryStatus::Ready) return RestrictedCertificateStatus::Unknown;
         auto childHistory = history;
         for (const auto& response : cert.responses) {
             if (stop && stop->load(std::memory_order_relaxed)) return RestrictedCertificateStatus::Stopped;
