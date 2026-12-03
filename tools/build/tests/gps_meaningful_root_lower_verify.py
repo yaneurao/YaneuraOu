@@ -47,20 +47,45 @@ class MeaningfulLower:
         return True
 
     def sole_checker(self):
-        # Removing the sole checker must remove check. If another checker is
-        # revealed, conservatively omit checker captures from this test.
+        # Compute effects from the piece rules. Removing a checking piece
+        # would be incorrect: it can reveal a different slider behind it.
         pieces = self.board.pieces
-        candidates = []
+        king = self.board.king_square(self.board.turn)
+        king_file, king_rank = divmod(king, 9)
+        checkers = []
         for square, piece in enumerate(pieces):
-            if not piece or (piece >= 16) == (self.board.turn == cshogi.WHITE) or piece in (cshogi.BKING, cshogi.WKING):
+            if not piece or (piece >= 16) == (self.board.turn == cshogi.WHITE):
                 continue
-            changed = pieces.copy()
-            changed[square] = cshogi.NONE
-            probe = self.board.copy()
-            probe.set_pieces(changed, self.board.pieces_in_hand)
-            if not probe.is_check():
-                candidates.append(square)
-        return candidates[0] if len(candidates) == 1 else None
+            file, rank = divmod(square, 9)
+            df, dr = king_file - file, king_rank - rank
+            forward = 1 if piece >= 16 else -1
+            kind = cshogi.piece_to_piece_type(piece)
+            gold = ((dr == forward and abs(df) <= 1) or (dr == 0 and abs(df) == 1)
+                    or (dr == -forward and df == 0))
+            step = ((kind == cshogi.PAWN and df == 0 and dr == forward)
+                    or (kind == cshogi.KNIGHT and abs(df) == 1 and dr == 2 * forward)
+                    or (kind == cshogi.SILVER and ((dr == forward and abs(df) <= 1)
+                                                   or (dr == -forward and abs(df) == 1)))
+                    or (kind in (cshogi.GOLD, cshogi.PROM_PAWN, cshogi.PROM_LANCE,
+                                 cshogi.PROM_KNIGHT, cshogi.PROM_SILVER) and gold)
+                    or (kind == cshogi.KING and max(abs(df), abs(dr)) == 1)
+                    or (kind == cshogi.PROM_BISHOP and abs(df) + abs(dr) == 1)
+                    or (kind == cshogi.PROM_ROOK and abs(df) == 1 and abs(dr) == 1))
+            diagonal = abs(df) == abs(dr) and df != 0
+            straight = (df == 0) != (dr == 0)
+            sliding = ((kind == cshogi.LANCE and df == 0 and dr * forward > 0)
+                       or (kind in (cshogi.BISHOP, cshogi.PROM_BISHOP) and diagonal)
+                       or (kind in (cshogi.ROOK, cshogi.PROM_ROOK) and straight))
+            if sliding:
+                distance = max(abs(df), abs(dr))
+                sf = (df > 0) - (df < 0)
+                sr = (dr > 0) - (dr < 0)
+                sliding = all(not pieces[(file + sf * i) * 9 + rank + sr * i] for i in range(1, distance))
+            if step or sliding:
+                checkers.append(square)
+        if bool(checkers) != self.board.is_check():
+            raise RuntimeError(f'independent checking-piece calculation disagrees: {self.board.sfen()}')
+        return checkers[0] if len(checkers) == 1 else None
 
     def defend(self, remaining):
         if not self.consume():
