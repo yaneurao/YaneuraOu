@@ -16,13 +16,17 @@ struct HistoryPairedVerificationResult {
 };
 
 // 両方の木を同じ局面・履歴で検証してから手順を復元する。
-// node_limit はこの関数の検証だけに使える残りノード数で、0は無制限ではない。
-inline HistoryPairedVerificationResult verify_history_certificate_pair(
+// node_limit は検証だけに使える残りノード数で、0は無制限ではない。
+// 同時に複数回 run せず、進捗リセットは実行していないときに行う。
+class HistoryPairedCertificateVerifier {
+   public:
+    HistoryPairedVerificationResult run(
     Position& root, const std::vector<ExactHistoryPosition>& trace,
     const std::vector<HistoryMateCertificateNode>& mate,
     const std::vector<HistoryMateCertificateNode>& refutation,
     int refuted_plies, std::uint64_t node_limit, std::size_t history_limit,
     const std::atomic<bool>* stop = nullptr) {
+    begin_stage(0, false);
     HistoryPairedVerificationResult result;
     if (stop && stop->load(std::memory_order_relaxed)) {
         result.mate_status = HistoryMateCertificateStatus::Stopped;
@@ -35,24 +39,60 @@ inline HistoryPairedVerificationResult verify_history_certificate_pair(
         return result;
     }
     if (!node_limit) return result;
-    HistoryMateCertificateVerifier mate_verifier;
-    result.mate_status = mate_verifier.run(root, trace, mate, refuted_plies + 2,
+    result.mate_status = mate_verifier_.run(root, trace, mate, refuted_plies + 2,
                                            node_limit, history_limit, stop);
-    result.mate_nodes = mate_verifier.nodes_searched();
+    result.mate_nodes = mate_verifier_.nodes_searched();
     if (result.mate_status == HistoryMateCertificateStatus::Stopped)
         result.line_status = PairedLineStatus::Stopped;
     if (result.mate_status != HistoryMateCertificateStatus::Verified
-        || mate_verifier.mate_bound() > refuted_plies + 2 || result.mate_nodes == node_limit)
+        || mate_verifier_.mate_bound() > refuted_plies + 2 || result.mate_nodes == node_limit)
         return result;
-    HistoryRefutationCertificateVerifier refutation_verifier;
-    result.refutation_status = refutation_verifier.run(root, trace, refutation, refuted_plies,
+    begin_stage(result.mate_nodes, true);
+    result.refutation_status = refutation_verifier_.run(root, trace, refutation, refuted_plies,
         node_limit - result.mate_nodes, history_limit, stop);
-    result.refutation_nodes = refutation_verifier.nodes_searched();
+    result.refutation_nodes = refutation_verifier_.nodes_searched();
     if (result.refutation_status == HistoryMateCertificateStatus::Stopped)
         result.line_status = PairedLineStatus::Stopped;
     if (result.refutation_status == HistoryMateCertificateStatus::Verified)
         result.line_status = combine_verified_history_certificates(mate, refutation, refuted_plies, result.line, stop);
     return result;
+    }
+
+    std::uint64_t nodes_searched() const {
+        for (;;) {
+            const auto before = sequence_.load(std::memory_order_acquire);
+            if (before & 1) continue;
+            const auto base = completed_.load(std::memory_order_relaxed);
+            const bool refutation = refutation_stage_.load(std::memory_order_relaxed);
+            const auto current = refutation ? refutation_verifier_.nodes_searched() : mate_verifier_.nodes_searched();
+            if (before == sequence_.load(std::memory_order_acquire)) return base + current;
+        }
+    }
+    void reset_progress() { begin_stage(0, false); }
+
+   private:
+    void begin_stage(std::uint64_t base, bool refutation) {
+        sequence_.fetch_add(1, std::memory_order_acq_rel);
+        if (refutation) refutation_verifier_.reset_progress();
+        else mate_verifier_.reset_progress();
+        completed_.store(base, std::memory_order_relaxed);
+        refutation_stage_.store(refutation, std::memory_order_relaxed);
+        sequence_.fetch_add(1, std::memory_order_release);
+    }
+    HistoryMateCertificateVerifier mate_verifier_;
+    HistoryRefutationCertificateVerifier refutation_verifier_;
+    std::atomic<std::uint64_t> completed_{0}, sequence_{0};
+    std::atomic<bool> refutation_stage_{false};
+};
+
+inline HistoryPairedVerificationResult verify_history_certificate_pair(
+    Position& root, const std::vector<ExactHistoryPosition>& trace,
+    const std::vector<HistoryMateCertificateNode>& mate,
+    const std::vector<HistoryMateCertificateNode>& refutation,
+    int refuted_plies, std::uint64_t node_limit, std::size_t history_limit,
+    const std::atomic<bool>* stop = nullptr) {
+    HistoryPairedCertificateVerifier verifier;
+    return verifier.run(root, trace, mate, refutation, refuted_plies, node_limit, history_limit, stop);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

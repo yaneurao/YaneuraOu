@@ -760,8 +760,10 @@ int main(int argc, char* argv[]) {
                     if (pairedBudgetHistoryDfpn && refutationResult.status == HistoryDfpnStatus::RefutedWithinDepth
                         && refutation.status == HistoryMateCertificateExportStatus::Complete) {
                         // 探索と両方の検証で同じ上限を使う。検証途中は最善手順を返さない。
-                        auto checked = verify_history_certificate_pair(*proofPos, replayedHistory,
+                        HistoryPairedCertificateVerifier pairVerifier;
+                        auto checked = pairVerifier.run(*proofPos, replayedHistory,
                             mateCertificate.nodes, refutation.nodes, 21, nodeLimit - total, fullHistoryLimit);
+                        if (pairVerifier.nodes_searched() != checked.mate_nodes + checked.refutation_nodes) return 1;
                         total += checked.mate_nodes + checked.refutation_nodes;
                         lineStatus = checked.line_status;
                         line = std::move(checked.line);
@@ -806,6 +808,23 @@ int main(int argc, char* argv[]) {
                             || !mate.second || !ref.second || mateVerifier.nodes_searched() != mateCertificate.nodes.size()
                             || refutationVerifier.nodes_searched() != refutation.nodes.size()
                             || refutation.nodes[0].children.empty()) return 1;
+                        HistoryPairedCertificateVerifier pairVerifier;
+                        const auto pairLimit = mateCertificate.nodes.size() + refutation.nodes.size();
+                        const auto pair = monitored(pairVerifier, pairLimit, [&] {
+                            return pairVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
+                                refutation.nodes, 21, pairLimit, fullHistoryLimit);
+                        });
+                        if (!pair.second || pair.first.line_status != PairedLineStatus::Complete
+                            || pair.first.line != line || pairVerifier.nodes_searched() != pairLimit) return 1;
+                        pairVerifier.reset_progress();
+                        const auto pairLimited = monitored(pairVerifier, 1, [&] {
+                            return pairVerifier.run(*proofPos, replayedHistory, mateCertificate.nodes,
+                                refutation.nodes, 21, 1, fullHistoryLimit);
+                        });
+                        if (!pairLimited.second || pairLimited.first.line_status == PairedLineStatus::Complete
+                            || pairVerifier.nodes_searched() != 1) return 1;
+                        pairVerifier.reset_progress();
+                        if (pairVerifier.nodes_searched()) return 1;
                         const auto removed = refutation.nodes[0].children.back();
                         refutation.nodes[0].children.pop_back();
                         const auto damaged = refutationVerifier.run(*proofPos, replayedHistory, refutation.nodes,
