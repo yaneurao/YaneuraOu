@@ -15,6 +15,7 @@
 #include "../mate/gps_dfpn/meaningful_lower_bound_study.h"
 #include "../mate/gps_dfpn/meaningful_root_lower_study.h"
 #include "../mate/gps_dfpn/restricted_root_bound_study.h"
+#include "../mate/gps_dfpn/restricted_root_witness_study.h"
 #include "../mate/gps_dfpn/kakinoki_zero_terminal_study.h"
 #include "../mate/gps_dfpn/recursive_zero_study.h"
 #include "../mate/gps_dfpn/recursive_zero_prefix_study.h"
@@ -89,6 +90,36 @@ int main(int argc, char** argv) {
     Bitboards::init();
     Attacks::init();
     Position::init();
+
+    if (argc == 5 && std::string(argv[1]) == "--gps-restricted-root-witness") {
+        int bound = 0, depth = 0;
+        std::uint64_t limit = 0;
+        std::istringstream b(argv[2]), d(argv[3]), n(argv[4]);
+        if (argv[4][0] == '-' || !(b >> bound) || !(d >> depth) || !(n >> limit)
+            || bound < 3 || bound > 17 || !(bound & 1) || depth < 1 || depth > 17 || !limit
+            || !(b >> std::ws).eof() || !(d >> std::ws).eof() || !(n >> std::ws).eof()) return 2;
+        std::string sfen;
+        while (std::getline(std::cin, sfen)) {
+            auto root = std::make_unique<Position>();
+            if (root->set(sfen)) { std::cout << "invalid\t-\t-\t0\n"; continue; }
+            const auto before = root->sfen();
+            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            const auto result = Mate::GpsDfpn::run_restricted_root_witness_study(*root, history, bound, depth, limit, 1024);
+            const auto nodes = result.bound_nodes + result.witness.nodes;
+            if (root->sfen() != before || nodes > limit || result.bound == Mate::GpsDfpn::RestrictedRootBoundStatus::Invalid
+                || (result.bound == Mate::GpsDfpn::RestrictedRootBoundStatus::Established
+                    && (!result.first.is_ok() || result.witness.status == Mate::GpsDfpn::OrdinaryWitnessStatus::Invalid)))
+                std::cout << "invalid\t-\t-\t" << nodes << '\n';
+            else if (result.bound != Mate::GpsDfpn::RestrictedRootBoundStatus::Established)
+                std::cout << "unknown\t-\t-\t" << nodes << '\n';
+            else if (result.witness.status != Mate::GpsDfpn::OrdinaryWitnessStatus::Complete)
+                std::cout << "incomplete\t" << USIEngine::move(result.first) << "\t-\t" << nodes << '\n';
+            else
+                std::cout << "complete\t" << USIEngine::move(result.first) << '\t'
+                          << USIEngine::move(result.witness.moves) << '\t' << nodes << '\n';
+        }
+        return 0;
+    }
 
     if (argc == 4 && std::string(argv[1]) == "--gps-restricted-root-bound") {
         int depth = 0;
@@ -1843,6 +1874,40 @@ int main(int argc, char** argv) {
             || bounded.run(*root, history, 4, 100000, 16) != RestrictedRootBoundStatus::Invalid
             || bounded.run(*root, history, 5, 100000, 16, &stopped) != RestrictedRootBoundStatus::Stopped
             || bounded.first_move().is_ok() || root->sfen() != sfen) return 1;
+    }
+    {
+        using namespace Mate::GpsDfpn;
+        // 試験上の5手と、実際の合駒を含む7手の通常手順を混同しない。
+        const std::string sfen = "+R4g2l/6s2/p1+P1pp3/2RP2k2/PN1SP3p/B4SnpP/3+p+pP1PK/9/L+p3L1NL w 2GSN2Pbgp 158";
+        auto root = std::make_unique<Position>();
+        if (root->set(sfen)) return 1;
+        const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*root)};
+        const auto shortLine = run_restricted_root_witness_study(*root, history, 5, 5, 200000, 16);
+        if (shortLine.bound != RestrictedRootBoundStatus::Established || USIEngine::move(shortLine.first) != "1e1f"
+            || shortLine.witness.status != OrdinaryWitnessStatus::Unknown || !shortLine.witness.moves.empty()
+            || root->sfen() != sfen) return 1;
+        const auto full = run_restricted_root_witness_study(*root, history, 5, 7, 200000, 16);
+        if (full.bound != RestrictedRootBoundStatus::Established || full.first != shortLine.first
+            || full.witness.status != OrdinaryWitnessStatus::Complete || full.witness.moves.size() != 7
+            || full.witness.moves.front() != full.first || root->sfen() != sfen) return 1;
+        const auto total = full.bound_nodes + full.witness.nodes;
+        if (total <= full.bound_nodes) return 1;
+        const auto exact = run_restricted_root_witness_study(*root, history, 5, 7, total, 16);
+        const auto shortBudget = run_restricted_root_witness_study(*root, history, 5, 7, total - 1, 16);
+        const auto exhausted = run_restricted_root_witness_study(*root, history, 5, 7, full.bound_nodes, 16);
+        auto wrongHistory = history;
+        wrongHistory.back().checked = !wrongHistory.back().checked;
+        const auto wrong = run_restricted_root_witness_study(*root, wrongHistory, 5, 7, 200000, 16);
+        std::atomic<bool> stopped{true};
+        const auto interrupted = run_restricted_root_witness_study(*root, history, 5, 7, 200000, 16, &stopped);
+        if (exact.witness.status != OrdinaryWitnessStatus::Complete || exact.witness.moves != full.witness.moves
+            || shortBudget.bound != RestrictedRootBoundStatus::Established || shortBudget.first != full.first
+            || shortBudget.witness.status != OrdinaryWitnessStatus::Limit || !shortBudget.witness.moves.empty()
+            || exhausted.bound != RestrictedRootBoundStatus::Established || exhausted.first != full.first
+            || exhausted.witness.status != OrdinaryWitnessStatus::Limit
+            || wrong.bound != RestrictedRootBoundStatus::Unknown || wrong.first.is_ok()
+            || interrupted.bound != RestrictedRootBoundStatus::Stopped || interrupted.first.is_ok()
+            || root->sfen() != sfen) return 1;
     }
     {
         using namespace Mate::GpsDfpn;
