@@ -103,14 +103,30 @@ int main(int argc, char** argv) {
             if (interpositions > 1) return 2;
 #endif // !defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         }
-        std::string sfen;
-        while (std::getline(std::cin, sfen)) {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            const auto separator = line.find('\t');
+            const auto sfen = line.substr(0, separator);
             auto root = std::make_unique<Position>();
             if (root->set(sfen)) { std::cout << "invalid\t-\t0\n"; continue; }
+            std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
+            bool valid = true;
+            if (separator != std::string::npos) {
+                std::istringstream moves(line.substr(separator + 1));
+                std::string token;
+                while (moves >> token) {
+                    Move move = Move::none();
+                    for (const Move candidate : MoveList<LEGAL_ALL>(*root))
+                        if (USIEngine::move(candidate) == token) { move = candidate; break; }
+                    if (!move.is_ok() || !root->remaining_state_capacity()) { valid = false; break; }
+                    root->do_move(move);
+                    history.emplace_back(*root);
+                }
+            }
+            if (!valid) { std::cout << "invalid\t-\t0\n"; continue; }
             const auto before = root->sfen();
-            const std::vector<Mate::GpsDfpn::ExactHistoryPosition> history{Mate::GpsDfpn::ExactHistoryPosition(*root)};
             Mate::GpsDfpn::RecursiveZeroPrefixStudy proof;
-            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 64, nullptr,
+            const auto result = proof.run(*root, history, root->side_to_move(), depth, limit, 1024, nullptr,
                                           Move::none(), interpositions >= 1
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
                                           , interpositions >= 2, interpositions >= 3

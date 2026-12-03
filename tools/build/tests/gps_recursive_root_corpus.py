@@ -37,7 +37,10 @@ def main():
             raise RuntimeError('unexpected number of corpus results')
         proven = verified = unconfirmed = limits = 0
         records = []
-        for number, (sfen, output) in enumerate(zip(positions, lines), 1):
+        for number, (position, output) in enumerate(zip(positions, lines), 1):
+            parts = position.split('\t', 1)
+            sfen = parts[0]
+            history = parts[1].split() if len(parts) == 2 else []
             fields = output.split('\t')
             if len(fields) != 3 or fields[0] not in ('mate', 'unknown', 'limit'):
                 raise RuntimeError(f'bad result on row {number}: {output}')
@@ -49,6 +52,11 @@ def main():
                 continue
             proven += 1
             board = cshogi.Board(sfen)
+            for token in history:
+                prior = board.move_from_usi(token)
+                if not prior or not board.is_legal(prior):
+                    raise RuntimeError(f'illegal history on row {number}: {token}')
+                board.push(prior)
             attacker = board.turn
             move = board.move_from_usi(fields[1])
             if not move or not board.is_legal(move):
@@ -56,7 +64,7 @@ def main():
             board.push(move)
             if not board.is_check():
                 raise RuntimeError(f'proven first move is not check on row {number}')
-            verifier = HistoryVerifier(sfen, [fields[1]], args.node_limit, prune_longer_attacks=True)
+            verifier = HistoryVerifier(sfen, history + [fields[1]], args.node_limit, prune_longer_attacks=True)
             verifier.attacker = attacker
             length = verifier.search(args.remaining_plies)
             if isinstance(length, int):
