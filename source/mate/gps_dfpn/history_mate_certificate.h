@@ -73,6 +73,30 @@ class HistoryMateCertificateVerifier {
         if (result == HistoryMateCertificateStatus::Verified) bound_ = deepest_mate_;
         return result;
     }
+    // 検証済みの現在経路を借用する試験用。呼出中は他の探索でcontextを使わない。
+    template<typename View>
+    HistoryMateCertificateStatus run_view_in_context(Position& root, HistorySearchContext& context,
+                                                     const View& certificate, int max_plies,
+                                                     std::uint64_t node_limit, const std::atomic<bool>* stop = nullptr) {
+        nodes_ = 0;
+        bound_ = -1;
+        deepest_mate_ = 0;
+        limit_ = node_limit;
+        stop_ = stop;
+        attacker_ = root.side_to_move();
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryMateCertificateStatus::Stopped;
+        if (max_plies < 0 || !certificate.size() || certificate.move(0) != Move::none()
+            || root.square<KING>(~attacker_) == SQ_NB) return HistoryMateCertificateStatus::Invalid;
+        if (!context.can_verify_certificate(root, static_cast<std::size_t>(max_plies)))
+            return HistoryMateCertificateStatus::HistoryUnsupported;
+        const auto result = context.with_fourfold_checkpoint([&] {
+            return verify(root, context, certificate, 0, max_plies, 0);
+        });
+        if (!context.can_verify_certificate(root, static_cast<std::size_t>(max_plies)))
+            return HistoryMateCertificateStatus::HistoryUnsupported;
+        if (result == HistoryMateCertificateStatus::Verified) bound_ = deepest_mate_;
+        return result;
+    }
     std::uint64_t nodes_searched() const { return nodes_; }
     // 未検証の場合は-1。最短手数でなく、証明した詰み手数の上限。
     int mate_bound() const { return bound_; }

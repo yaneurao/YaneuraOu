@@ -700,6 +700,24 @@ int main(int argc, char* argv[]) {
                               << " certificate-verify=" << validation
                               << " certificate-nodes=" << verifier.nodes_searched()
                               << " certificate-bound=" << verifier.mate_bound();
+                    if (std::getenv("GPS_CORPUS_VERIFY_BORROWED")
+                        && certificate.status == HistoryMateCertificateExportStatus::Complete) {
+                        HistorySearchContext context(0, 0);
+                        if (context.start(*proofPos, replayedHistory, proofPos->side_to_move(), fullHistoryLimit,
+                                          static_cast<std::size_t>(boundedPlies)) != HistoryStatus::Ready)
+                            return 1;
+                        const auto pathSize = context.path_size();
+                        const auto beforeFourfold = context.last_fourfold_check();
+                        HistoryMateCertificateVerifier borrowed;
+                        const auto status = borrowed.run_view_in_context(*proofPos, context,
+                            HistoryMateCertificateVectorView{certificate.nodes}, boundedPlies, 100000);
+                        if (std::string(validation) != "verified" || status != HistoryMateCertificateStatus::Verified
+                            || borrowed.nodes_searched() != verifier.nodes_searched() || borrowed.mate_bound() != verifier.mate_bound()
+                            || context.path_size() != pathSize || context.last_fourfold_check() != beforeFourfold
+                            || !context.can_verify_certificate(*proofPos, boundedPlies) || proofPos->sfen() != before)
+                            return 1;
+                        std::cerr << " borrowed-verify=verified";
+                    }
                 }
 #if defined(GPS_DFPN_REUSE_STUDY)
                 const auto study = prototype.reuse_study_stats();

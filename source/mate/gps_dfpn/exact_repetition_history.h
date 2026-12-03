@@ -125,6 +125,12 @@ class ExactRepetitionHistory {
     // 参照はenter()/leave()/start()で内容が変化する。呼び出し側は保持しない。
     const std::vector<ExactHistoryPosition>& positions() const { return positions_; }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
+    std::size_t remaining_path_capacity() const {
+        return initial_size_ && positions_.size() >= initial_size_ && positions_.size() - initial_size_ <= path_limit_
+             ? path_limit_ - (positions_.size() - initial_size_) : 0;
+    }
+    // 一時的な検証が失敗しても、呼出元の反復状態を戻すために使う。
+    void restore_last_fourfold_check(FourfoldCheck value) { last_fourfold_ = value; }
 
    private:
     static constexpr std::size_t BucketCount = 256;

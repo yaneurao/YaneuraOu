@@ -2530,13 +2530,21 @@ int main(int argc, char** argv) {
         root.undo_move(cert[1].move);
         std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(root)};
         HistoryMateCertificateVerifier verifier;
+        HistorySearchContext traversed(0, 0);
+        if (traversed.start(root, trace, root.side_to_move(), 16, 3) != HistoryStatus::Ready) return 1;
         root.do_move(cert[1].move);
         trace.emplace_back(root);
+        if (traversed.enter(root) != HistoryStatus::Ready) return 1;
         root.do_move(cert[2].move);
         trace.emplace_back(root);
+        if (traversed.enter(root) != HistoryStatus::Ready) return 1;
         std::vector<HistoryMateCertificateNode> onePly(2);
         onePly[0].children = {1};
         onePly[1].move = USIEngine::to_move(root, "G*7c");
+        const auto oneView = HistoryMateCertificateVectorView{onePly};
+        if (verifier.run_view_in_context(root, traversed, oneView, 1, 2) != HistoryMateCertificateStatus::Verified
+            || verifier.nodes_searched() != 2 || verifier.mate_bound() != 1 || traversed.path_size() != 3
+            || !traversed.can_verify_certificate(root, 1)) return 1;
         HistoryCertificateTable onePlyTable(1, 2, 1);
         const auto oneStored = onePlyTable.store(root, trace, onePly, 1, 2, 16);
         const auto oneHit = onePlyTable.probe(root, trace, 1, 2, 16);
@@ -2569,7 +2577,9 @@ int main(int argc, char** argv) {
         std::atomic<bool> stoppedProbe{true};
         if (oneBounded.probe_verified(root, trace, 1, 2, 16, &stoppedProbe, callback).status
                 != HistoryCertificateTableStatus::Stopped || callbackCount != 1) return 1;
+        if (!traversed.leave(root)) return 1;
         root.undo_move(cert[2].move);
+        if (!traversed.leave(root)) return 1;
         root.undo_move(cert[1].move);
         trace.erase(trace.begin() + 1, trace.end());
         const auto original = root.sfen();
@@ -2622,6 +2632,25 @@ int main(int argc, char** argv) {
         }
         if (!minimumBytes || minimumBytes <= 32) return 1;
         auto verify = [&](std::uint64_t limit) { return verifier.run(root, trace, cert, 3, limit, 16); };
+        HistorySearchContext sharedContext(0, 0);
+        if (sharedContext.start(root, trace, root.side_to_move(), 16, 3) != HistoryStatus::Ready) return 1;
+        const auto savedPathSize = sharedContext.path_size();
+        const auto view = HistoryMateCertificateVectorView{cert};
+        if (verifier.run_view_in_context(root, sharedContext, view, 3, 6) != HistoryMateCertificateStatus::Verified
+            || verifier.nodes_searched() != 6 || verifier.mate_bound() != 3
+            || sharedContext.path_size() != savedPathSize || !sharedContext.can_verify_certificate(root, 3)
+            || verifier.run_view_in_context(root, sharedContext, view, 3, 5) != HistoryMateCertificateStatus::NodeLimit
+            || verifier.mate_bound() != -1 || sharedContext.path_size() != savedPathSize
+            || verifier.run_view_in_context(root, sharedContext, view, 4, 100) != HistoryMateCertificateStatus::HistoryUnsupported
+            || root.sfen() != original) return 1;
+        std::atomic<bool> sharedStopped{true};
+        if (verifier.run_view_in_context(root, sharedContext, view, 3, 100, &sharedStopped) != HistoryMateCertificateStatus::Stopped
+            || sharedContext.path_size() != savedPathSize) return 1;
+        root.do_move(cert[1].move);
+        const auto mismatched = verifier.run_view_in_context(root, sharedContext, view, 3, 100);
+        root.undo_move(cert[1].move);
+        if (mismatched != HistoryMateCertificateStatus::HistoryUnsupported || root.sfen() != original
+            || !sharedContext.can_verify_certificate(root, 3)) return 1;
         auto duplicateDefense = cert;
         duplicateDefense[1].children[1] = duplicateDefense[1].children[0];
         auto invalidChild = cert;
@@ -2885,6 +2914,14 @@ int main(int argc, char** argv) {
             || fresh->sfen() != rootSfen || historical->sfen() != rootSfen) {
             std::cerr << "history-sensitive certificate validation failed\n"; return 1;
         }
+        HistorySearchContext sharedHistory(0, 0);
+        if (sharedHistory.start(*historical, trace, historical->side_to_move(), 32, 7) != HistoryStatus::Ready) return 1;
+        const auto pathSize = sharedHistory.path_size();
+        const auto beforeFourfold = sharedHistory.last_fourfold_check();
+        const auto view = HistoryMateCertificateVectorView{cert};
+        if (verifier.run_view_in_context(*historical, sharedHistory, view, 7, 1000) != HistoryMateCertificateStatus::Cycle
+            || sharedHistory.path_size() != pathSize || sharedHistory.last_fourfold_check() != beforeFourfold
+            || !sharedHistory.can_verify_certificate(*historical, 7) || historical->sfen() != rootSfen) return 1;
         HistoryDfpnPrototype prototype;
         HistoryMateCertificateExport captured;
         captured.max_nodes = 10000;

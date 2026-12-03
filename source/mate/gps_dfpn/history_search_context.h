@@ -52,6 +52,19 @@ class HistorySearchContext {
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
+    // 同一の探索経路を一時的な証明検証に使えるか確認する。
+    bool can_verify_certificate(const Position& pos, std::size_t plies) const {
+        return current(pos) && pos.side_to_move() == attacker_ && plies <= path_.remaining_path_capacity();
+    }
+    template<typename Callback>
+    auto with_fourfold_checkpoint(Callback&& callback) {
+        const auto saved = last_fourfold_;
+        const auto saved_path = path_.last_fourfold_check();
+        auto result = callback();
+        last_fourfold_ = saved;
+        path_.restore_last_fourfold_check(saved_path);
+        return result;
+    }
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     // 調査用。着手・巻き戻しを挟んで参照を保持しない。
     const std::vector<ExactHistoryPosition>& study_history() const { return path_.positions(); }
