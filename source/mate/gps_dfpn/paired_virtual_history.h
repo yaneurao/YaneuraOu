@@ -92,6 +92,17 @@ class PairedVirtualHistory {
         return true;
     }
 
+    // In a detached branch there is no actual continuation to map. Preserve
+    // the virtual path and leave the actual position at the fork unchanged.
+    HistoryStatus enter_detached_transfer(const Position& actual, const Position& before,
+                                          const Position& after, PieceType piece) {
+        if (!active_ || !detached_depth_ || !current_actual(actual)) return HistoryStatus::InvalidHistory;
+        return virtual_.enter_transfer(before, after, attacker_, piece);
+    }
+    bool leave_detached_transfer(const Position& actual, const Position& before, const Position& after) {
+        return active_ && detached_depth_ && current_actual(actual) && virtual_.leave_transfer(before, after);
+    }
+
     // A further same-ply transfer changes only the virtual position. The
     // actual and virtual histories stay intact, and the transfer difference
     // can be restored only after all subsequent moves have been unwound.

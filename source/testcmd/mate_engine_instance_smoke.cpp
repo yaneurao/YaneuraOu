@@ -498,7 +498,7 @@ int main(int argc, char** argv) {
         const auto virtualSfen = virtual_return_sfen(*actual, BLACK, PAWN);
         if (!virtualSfen || hypothetical->set(*virtualSfen)) return 1;
         PairedVirtualHistory pair;
-        if (pair.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 4) != PairedHistoryStatus::Ready
+        if (pair.start(*actual, history, *hypothetical, BLACK, PAWN, 16, 8) != PairedHistoryStatus::Ready
             || !pair.actual_defenses_covered(*actual, *hypothetical)
             || pair.can_follow(*actual, *hypothetical, USIEngine::to_move(*hypothetical, "P*9f"))
             || actual->sfen() != actualSfen || hypothetical->sfen() != *virtualSfen) return 1;
@@ -517,6 +517,22 @@ int main(int argc, char** argv) {
             || pair.can_follow(*actual, *hypothetical, capture)) return 1;
         hypothetical->do_move(capture);
         if (pair.enter_detached(*hypothetical) != HistoryStatus::Ready
+            || pair.actual_size() != realSize || pair.virtual_size() != virtualSize + 2) return 1;
+        // 仮想側だけの合駒を取って返すと、同じ歩でさらに合駒できる。
+        auto returned = std::make_unique<Position>();
+        const auto returnedSfen = virtual_return_sfen(*hypothetical, BLACK, PAWN);
+        if (!returnedSfen || returned->set(*returnedSfen)
+            || pair.enter_detached_transfer(*actual, *hypothetical, *returned, ROOK) != HistoryStatus::InvalidHistory
+            || pair.enter_detached_transfer(*actual, *hypothetical, *returned, PAWN) != HistoryStatus::Ready
+            || pair.leave_detached(*returned) || actual->sfen() != actualSfen) return 1;
+        const Move nextBlock = USIEngine::to_move(*returned, "P*9e");
+        if (!nextBlock.is_ok() || !returned->legal(nextBlock)) return 1;
+        returned->do_move(nextBlock);
+        if (pair.enter_detached(*returned) != HistoryStatus::Ready
+            || pair.leave_detached_transfer(*actual, *hypothetical, *returned)
+            || !pair.leave_detached(*returned)) return 1;
+        returned->undo_move(nextBlock);
+        if (!pair.leave_detached_transfer(*actual, *hypothetical, *returned)
             || pair.actual_size() != realSize || pair.virtual_size() != virtualSize + 2) return 1;
         if (!pair.leave_detached(*hypothetical)) return 1;
         hypothetical->undo_move(capture);
