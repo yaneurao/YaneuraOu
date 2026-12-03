@@ -24,6 +24,9 @@
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
 #error GPS_DFPN_CERTIFICATE_APPLY_STUDY requires GPS_DFPN_CERTIFICATE_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY) && !defined(GPS_DFPN_CERTIFICATE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) || !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY))
+#error GPS_DFPN_CERTIFICATE_DIRECT_STUDY requires bounded and three-ply certificate studies
+#endif // defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY) && (!defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY) || !defined(GPS_DFPN_CERTIFICATE_THREE_STUDY))
 #if defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY) && !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #error GPS_DFPN_CERTIFICATE_INDEX_STUDY requires GPS_DFPN_CERTIFICATE_BOUNDED_STUDY
 #endif // defined(GPS_DFPN_CERTIFICATE_INDEX_STUDY) && !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
@@ -299,8 +302,12 @@ class HistoryDfpnPrototype {
     }
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     HistoryCertificateTableResult study_probe_certificate(Position& pos, const HistorySearchContext& context,
-                                                         int remaining, const Node& node,
-                                                         std::vector<HistoryMateCertificateNode>* certificate = nullptr) {
+                                                         int remaining, Node& node,
+                                                         std::vector<HistoryMateCertificateNode>* certificate = nullptr
+#if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+                                                         , BoundedArena* direct_arena = nullptr, bool* direct_installed = nullptr
+#endif // defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+                                                         ) {
         const auto& history = context.study_history();
         if (history.empty()) return {};
         ++certificate_study_.probes;
@@ -308,7 +315,17 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
         budget = std::min(budget, node_limit_ - nodes_);
 #endif // defined(GPS_DFPN_CERTIFICATE_APPLY_STUDY)
-#if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+        const auto result = bounded_certificate_table_->probe_verified(pos, history, remaining, budget, history.size() - 1, stop_,
+            [&](const auto& view, int bound) {
+                if (!direct_arena || !direct_installed || (stop_ && stop_->load(std::memory_order_relaxed))) return;
+                const Move move = view.move(view.child(0, 0));
+                if (bound == 3) *direct_installed = materialize_three_ply(node, view, move, *direct_arena);
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+                else if (bound == 5) *direct_installed = materialize_five_ply(node, view, move, *direct_arena);
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+            });
+#elif defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         const auto result = bounded_certificate_table_->probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate, HistoryCertificateCopyPolicy::NonTrivial);
 #else
         const auto result = certificate_table_.probe(pos, history, remaining, budget, history.size() - 1, stop_, certificate, HistoryCertificateCopyPolicy::NonTrivial);
@@ -760,7 +777,10 @@ class HistoryDfpnPrototype {
         {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
             if (attacking) {
-#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+                bool direct_installed = false;
+                const auto candidate = study_probe_certificate(pos, context, remaining, node, nullptr, &arena, &direct_installed);
+#elif defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
                 std::vector<HistoryMateCertificateNode> checked_certificate;
                 const auto candidate = study_probe_certificate(pos, context, remaining, node, &checked_certificate);
 #else
@@ -786,7 +806,17 @@ class HistoryDfpnPrototype {
                         return VisitStatus::Ready;
                     }
                 }
-#if defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
+#if defined(GPS_DFPN_CERTIFICATE_DIRECT_STUDY)
+                if (direct_installed) {
+                    certificate_pending_.erase(&node);
+                    ++certificate_study_.applied;
+                    if (candidate.mate_bound == 3) ++certificate_study_.applied_three;
+#if defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+                    else if (candidate.mate_bound == 5) ++certificate_study_.applied_five;
+#endif // defined(GPS_DFPN_CERTIFICATE_FIVE_STUDY)
+                    return VisitStatus::Ready;
+                }
+#elif defined(GPS_DFPN_CERTIFICATE_THREE_STUDY)
                 if (candidate.status == HistoryCertificateTableStatus::Hit && candidate.mate_bound == 3
                     && materialize_three_ply(node, HistoryMateCertificateVectorView{checked_certificate}, candidate.proven_move, arena)) {
                     certificate_pending_.erase(&node);

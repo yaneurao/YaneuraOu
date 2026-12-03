@@ -2555,6 +2555,20 @@ int main(int argc, char** argv) {
                 != HistoryCertificateTableStatus::Hit || !oneCopy.empty()
             || oneBounded.probe(root, trace, 1, 2, 16, nullptr, &oneCopy).status
                 != HistoryCertificateTableStatus::Hit || oneCopy.size() != 2) return 1;
+        int callbackCount = 0;
+        bool callbackValid = false;
+        const auto callback = [&](const auto& view, int bound) {
+            ++callbackCount;
+            callbackValid = bound == 1 && view.size() == 2 && view.child_count(0) == 1
+                         && view.move(view.child(0, 0)) == onePly[1].move;
+        };
+        if (oneBounded.probe_verified(root, trace, 1, 1, 16, nullptr, callback).status != HistoryCertificateTableStatus::NodeLimit
+            || callbackCount
+            || oneBounded.probe_verified(root, trace, 1, 2, 16, nullptr, callback).status != HistoryCertificateTableStatus::Hit
+            || callbackCount != 1 || !callbackValid) return 1;
+        std::atomic<bool> stoppedProbe{true};
+        if (oneBounded.probe_verified(root, trace, 1, 2, 16, &stoppedProbe, callback).status
+                != HistoryCertificateTableStatus::Stopped || callbackCount != 1) return 1;
         root.undo_move(cert[2].move);
         root.undo_move(cert[1].move);
         trace.erase(trace.begin() + 1, trace.end());
@@ -2866,7 +2880,11 @@ int main(int argc, char** argv) {
         BoundedArena boundedArena(128 * 1024, &boundedUsage);
         {
             BoundedHistoryCertificateTable bounded(boundedArena);
+            int callbackCount = 0;
+            const auto callback = [&](const auto&, int) { ++callbackCount; };
             if (bounded.store(*fresh, freshTrace, cert, 7, 90, 32).status != HistoryCertificateTableStatus::Stored
+                || bounded.probe_verified(*historical, trace, 7, 1000, 32, nullptr, callback).status != HistoryCertificateTableStatus::Rejected
+                || callbackCount
                 || bounded.probe(*historical, trace, 7, 1000, 32).status != HistoryCertificateTableStatus::Rejected
                 || bounded.probe(*fresh, freshTrace, 7, 90, 32).status != HistoryCertificateTableStatus::Hit
                 || bounded.probe(*fresh, freshTrace, 7, 89, 32).status != HistoryCertificateTableStatus::NodeLimit

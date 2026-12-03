@@ -106,6 +106,27 @@ class BoundedHistoryCertificateTable {
                                         std::vector<HistoryMateCertificateNode>* verified = nullptr,
                                         HistoryCertificateCopyPolicy copy_policy = HistoryCertificateCopyPolicy::All) const {
         if (verified) verified->clear();
+        return probe_verified(root, trace, max_plies, node_limit, history_limit, stop,
+            [&](const auto& view, int) {
+                const auto child = view.child(0, 0);
+                const bool mate_in_one = !view.child_count(child);
+                if (verified && (copy_policy == HistoryCertificateCopyPolicy::All || !mate_in_one)) {
+                    verified->resize(view.size());
+                    for (std::size_t i = 0; i < view.size(); ++i) {
+                        (*verified)[i].move = view.move(i);
+                        auto& children = (*verified)[i].children;
+                        children.reserve(view.child_count(i));
+                        for (std::size_t j = 0; j < view.child_count(i); ++j) children.push_back(view.child(i, j));
+                    }
+                }
+            });
+    }
+
+    // コールバックは再検証に成功した場合だけ呼ぶ。ビューは呼出中だけ有効で、表を変更してはならない。
+    template<typename OnHit>
+    HistoryCertificateTableResult probe_verified(Position& root, const std::vector<ExactHistoryPosition>& trace,
+                                                 int max_plies, std::uint64_t node_limit, std::size_t history_limit,
+                                                 const std::atomic<bool>* stop, OnHit&& on_hit) const {
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         const ExactHistoryPosition position(root);
         bool rejected = false;
@@ -122,14 +143,7 @@ class BoundedHistoryCertificateTable {
                 const auto child = view.child(0, 0);
                 const auto move = view.move(child);
                 const bool mate_in_one = !view.child_count(child);
-                if (verified && (copy_policy == HistoryCertificateCopyPolicy::All || !mate_in_one)) {
-                    verified->resize(entry->node_count);
-                    for (std::size_t i = 0; i < entry->node_count; ++i) {
-                        (*verified)[i].move = view.move(i);
-                        const auto& node = entry->nodes[i];
-                        if (node.count) (*verified)[i].children.assign(entry->edges + node.first, entry->edges + node.first + node.count);
-                    }
-                }
+                on_hit(view, verifier.mate_bound());
                 return {status, used, move, mate_in_one, verifier.mate_bound()};
             }
             if (status == HistoryCertificateTableStatus::Stopped || status == HistoryCertificateTableStatus::NodeLimit)
