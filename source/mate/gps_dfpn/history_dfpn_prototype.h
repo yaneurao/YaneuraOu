@@ -139,6 +139,9 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                           , std::size_t certificate_bytes_limit = std::numeric_limits<std::size_t>::max()
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                          , HistoryMateCertificateExport* refutation = nullptr
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
                           ) {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
@@ -155,6 +158,12 @@ class HistoryDfpnPrototype {
             certificate->nodes.clear();
             certificate->status = HistoryMateCertificateExportStatus::NotAvailable;
         }
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+        if (refutation) {
+            refutation->nodes.clear();
+            refutation->status = HistoryMateCertificateExportStatus::NotAvailable;
+        }
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
         study_seen_.clear();
         study_repeated_ = study_same_depth_ = study_collisions_ = study_omitted_ = 0;
@@ -256,7 +265,16 @@ class HistoryDfpnPrototype {
             }
             return output;
         }
-        if (rootNode.value.outcome == HistoryProofOutcome::Refuted) return result(HistoryDfpnStatus::RefutedWithinDepth);
+        if (rootNode.value.outcome == HistoryProofOutcome::Refuted) {
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+            if (refutation) {
+                refutation->status = capture_refutation(rootNode, true, *refutation);
+                if (refutation->status != HistoryMateCertificateExportStatus::Complete)
+                    refutation->nodes.clear();
+            }
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
+            return result(HistoryDfpnStatus::RefutedWithinDepth);
+        }
         return result(HistoryDfpnStatus::Unknown);
     }
 
@@ -366,6 +384,35 @@ class HistoryDfpnPrototype {
         }
         return found ? Status::Complete : Status::Invalid;
     }
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+    // 調査用。攻方の全候補と玉方の反証応手1つを残す。
+    // 深さ切れや千日手の終端を含め、取得結果は別途検証しなければならない。
+    HistoryMateCertificateExportStatus capture_refutation(const Node& node, bool attacking,
+                                                           HistoryMateCertificateExport& output) const {
+        using Status = HistoryMateCertificateExportStatus;
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return Status::Stopped;
+        if (node.value.outcome != HistoryProofOutcome::Refuted) return Status::Invalid;
+        if (output.nodes.size() >= output.max_nodes) return Status::NodeLimit;
+        const auto index = output.nodes.size();
+        output.nodes.push_back({node.move, {}});
+        if (!node.child_count) return Status::Complete;
+        bool found = false;
+        for (std::size_t i = 0; i < node.child_count; ++i) {
+            const auto& child = node.children[i];
+            if (child.value.outcome != HistoryProofOutcome::Refuted) {
+                if (attacking) return Status::Invalid;
+                continue;
+            }
+            const auto child_index = output.nodes.size();
+            const auto status = capture_refutation(child, !attacking, output);
+            if (status != Status::Complete) return status;
+            output.nodes[index].children.push_back(child_index);
+            found = true;
+            if (!attacking) break;
+        }
+        return found ? Status::Complete : Status::Invalid;
+    }
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     HistoryCertificateTableResult study_probe_certificate(Position& pos, HistorySearchContext& context,
                                                          int remaining, Node& node,

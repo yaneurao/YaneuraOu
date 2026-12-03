@@ -213,7 +213,8 @@ int main(int argc, char* argv[]) {
     const bool iterativeMidHistoryDfpn = requestedMode == "historydfpn21iterativemid";
     const bool iterativeHistoryDfpn = iterativeStopHistoryDfpn || iterativeProgressHistoryDfpn || iterativeLateHistoryDfpn || iterativeMidHistoryDfpn
                                    || requestedMode == "historydfpn21iterative";
-    const bool frontierHistoryDfpn = iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
+    const bool refutationHistoryDfpn = requestedMode == "historydfpn21refutation";
+    const bool frontierHistoryDfpn = refutationHistoryDfpn || iterativeHistoryDfpn || requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn15frontier" || requestedMode == "historydfpn17frontier"
                                   || certificateHistoryDfpn;
     const bool refineHistoryDfpn = requestedMode == "historydfpn5refine" || requestedMode == "historydfpn7refine"
                                  || requestedMode == "historydfpn9refine" || requestedMode == "historydfpn11refine"
@@ -228,7 +229,7 @@ int main(int argc, char* argv[]) {
                           || requestedMode == "historybounded7gpshint" || requestedMode == "historybounded9gpshint"
                           || requestedMode == "historybounded11gpshint" || requestedMode == "historybounded13gpshint";
     const int boundedPlies = requestedMode == "historydfpn23frontier" || requestedMode == "historydfpn23certificate" ? 23
-                           : timedIterativeSolver || iterativeHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
+                           : timedIterativeSolver || iterativeHistoryDfpn || refutationHistoryDfpn || requestedMode == "historydfpn21frontier" || requestedMode == "historydfpn21certificate" ? 21
                            : requestedMode == "historydfpn19certificateexport" || requestedMode == "historydfpn19frontier" || requestedMode == "historydfpn19certificate"
                            || requestedMode == "historybounded19full" || (goalDfpn && requestedMode.find("19") != std::string::npos) ? 19
                            : requestedMode == "historybounded17full" || requestedMode == "historyguided17"
@@ -767,6 +768,11 @@ int main(int argc, char* argv[]) {
                 }
                 HistoryMateCertificateExport certificate;
                 certificate.max_nodes = 100000;
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                HistoryMateCertificateExport refutation;
+                const char* refutationLimit = std::getenv("GPS_CORPUS_REFUTATION_NODES");
+                refutation.max_nodes = refutationLimit ? std::strtoull(refutationLimit, nullptr, 10) : 5000000;
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
                 const auto result = prototype.run(*proofPos, replayedHistory, boundedPlies, nodeLimit,
                                                   frontierHistoryDfpn ? historyTreeNodes : 100000,
                                                   fullHistoryLimit, nullptr, refineHistoryDfpn, frontierHistoryDfpn,
@@ -775,11 +781,19 @@ int main(int argc, char* argv[]) {
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                                   , historyCertificateBytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                                                  , refutationHistoryDfpn ? &refutation : nullptr
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
                                                   );
                 std::cerr << "line=" << index + 1 << " status=" << history_dfpn_status_name(result.status)
                           << " tree=" << result.tree_nodes << " optimal=" << result.optimal
                           << " proven-defenses=" << result.proven_defenses_skipped
                           << " refuted-attacks=" << result.refuted_attacks_skipped;
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                if (refutationHistoryDfpn)
+                    std::cerr << " refutation-export=" << certificate_export_name(refutation.status)
+                              << " refutation-nodes=" << refutation.nodes.size();
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
                 if (certificateHistoryDfpn)
                 {
                     HistoryMateCertificateVerifier verifier;
@@ -884,6 +898,15 @@ int main(int argc, char* argv[]) {
                         for (const auto child : node.children) std::cout << '\t' << child;
                         std::cout << '\n';
                     }
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                if (refutationHistoryDfpn && refutation.status == HistoryMateCertificateExportStatus::Complete)
+                    for (std::size_t i = 0; i < refutation.nodes.size(); ++i) {
+                        const auto& node = refutation.nodes[i];
+                        std::cout << "refutation\t" << i << '\t' << (i ? USIEngine::move(node.move) : "root");
+                        for (const auto child : node.children) std::cout << '\t' << child;
+                        std::cout << '\n';
+                    }
+#endif // defined(GPS_DFPN_REFUTATION_STUDY)
                 continue;
             }
             HistoryBoundedProof proof;
