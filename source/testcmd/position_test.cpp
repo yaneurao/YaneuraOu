@@ -280,6 +280,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         threatsOk &= checkThreats();
         tester.test("threat cache across move and null move", threatsOk);
         hirate_init();
+        std::vector<Move> threatMoves;
+        u64 threatRng = 0x3ab56279;
+        bool randomThreatsOk = checkThreats();
+        for (int i = 0; i < 256; ++i) {
+            MoveList<LEGAL_ALL> moves(pos);
+            if (!moves.size()) break;
+            threatRng = threatRng * 6364136223846793005ULL + 1;
+            const Move move = moves.begin()[(threatRng >> 32) % moves.size()];
+            pos.do_move(move);
+            threatMoves.push_back(move);
+            randomThreatsOk &= checkThreats();
+        }
+        while (!threatMoves.empty()) {
+            pos.undo_move(threatMoves.back());
+            threatMoves.pop_back();
+            randomThreatsOk &= checkThreats();
+        }
+        tester.test("threat cache across legal game and undo", randomThreatsOk);
+        hirate_init();
     }
 
 #if defined(ENABLE_QUICK_DRAW)
