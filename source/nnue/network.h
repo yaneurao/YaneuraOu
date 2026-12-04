@@ -126,10 +126,11 @@ class Network {
     friend struct AccumulatorCaches;
 };
 #else
-#if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
 namespace Progress {
 
-	// SFNNのLayerStack選択に使う進行度計算パラメーター。
+	// SFNNのLayerStack選択と、_l1progressN の入力に使う進行度計算パラメーター。
+	// (NNUE_SFNN_USES_PROGRESS は、LayerStackの progressN か _l1progressN があるときに定義される)
 	// EvalDir/progress.bin: headerless little-endian doubles, without bias.
 	// EvalDir/progress.binには、ヘッダーとバイアスのないlittle-endianのdouble列を格納する。
 	// 読み込み時に有限値か確認し、Q16固定小数点に丸めてi32の範囲に収める。
@@ -140,6 +141,10 @@ namespace Progress {
 
 		i64 sum_q16(const Position& pos, AccumulatorState* state = nullptr) const;
 		int bucket_index(const Position& pos, int bucket_count, AccumulatorState* state = nullptr) const;
+
+		// 進行度を 0..255 にしたもの。(BulletOu の shogi_sfnn_progress_0_to_255 と同じ)
+		// _l1progressN の入力は、これを N 区間に分けて作る。(区間 = value * N / 256)
+		int value_0_to_255(const Position& pos, AccumulatorState* state = nullptr) const;
 
 		i32 weights_q16[SQ_NB][Eval::fe_end] = {};  // 読み込み後のQ16形式の重み。
 	};
@@ -162,7 +167,7 @@ namespace Progress {
 #endif
 
 		FeatureTransformer featureTransformer;
-#if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
 		Progress::Parameters progress;
 #endif
 		NetworkArchitecture network[kLayerStacks];
