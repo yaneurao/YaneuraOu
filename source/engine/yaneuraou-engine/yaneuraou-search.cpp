@@ -2988,7 +2988,7 @@ SYSV_ABI Value Search::Worker::search(
 
     // 静的評価などの条件を満たすcut nodeでは、1手パスしてもbeta以上になるか試す。
     if (cutNode
-        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 13 * depth - 46 * improving + 390
+        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 14 * depth - 46 * improving + 368
         && !excludedMove
 #if STOCKFISH
         && pos.non_pawn_material(us)
@@ -3079,6 +3079,11 @@ SYSV_ABI Value Search::Worker::search(
                 return nullValue;
             }
         }
+        // If the null move search only just failed low, a real move is likely
+        // to hold beta, so search the rest of the node one ply shallower.
+        // null moveのfail lowが小さいとき、残りの探索を1手浅くする。
+        else if (nullValue < beta && nullValue >= beta - 57 && depth >= 2)
+            depth--;
     }
 
 	// ここでimproving計算しなおす。
