@@ -5190,9 +5190,9 @@ void update_all_stats(const Position& pos,
     // かつ反証された場合に追加のペナルティを与えます。
 
     // 📝 (ss-1)->ttHit : 一つ前のnodeで置換表にhitしたか
-    // null moveなどは、呼び出し側でprevSqをSQ_NONEにしている。
+    // null moveやrootの番兵では前のmoveCountが0なので条件を満たさない。
 
-    if (prevSq != SQ_NONE && ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit) && !pos.captured_piece())
+    if ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit && !pos.captured_piece())
         update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 704 / 1024);
 
     // Decrease stats for all non-best capture moves
