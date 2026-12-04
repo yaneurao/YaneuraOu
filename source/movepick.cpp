@@ -321,7 +321,8 @@ ExtMove* MovePicker::generate_and_score() {
         threatByLesser[KING]  = 0;
     }
 #else
-    // 将棋版では歩の脅威だけを使う案を試したが、強くならなかった（2022/04/26）。
+    // 指し手の駒より価値の低い敵駒の利きを、駒種ごとにまとめる。
+    [[maybe_unused]] Bitboard threatByLesser[PIECE_TYPE_NB];
 #endif
 
 #if STOCKFISH
@@ -334,6 +335,16 @@ ExtMove* MovePicker::generate_and_score() {
                             // 指し手を生成する。
     [[maybe_unused]] const Bitboard threats =
       (Type == CAPTURES || Type == CAPTURES_ALL) && ml.size() ? pos.threats_by(ALL_PIECES) : Bitboard(ZERO);
+    if constexpr (Type == QUIETS || Type == QUIETS_ALL)
+        if (ml.size())
+            for (int target = PAWN; target <= DRAGON; ++target) {
+                threatByLesser[target] = Bitboard(ZERO);
+                // Stockfishと同様、玉の移動にはこの補正を適用しない。
+                if (target != KING)
+                    for (int attacker = PAWN; attacker <= DRAGON; ++attacker)
+                        if (attacker != KING && PieceValue[attacker] < PieceValue[target])
+                            threatByLesser[target] |= pos.threats_by(PieceType(attacker));
+            }
 #endif
 
 #if STOCKFISH
@@ -369,10 +380,6 @@ ExtMove* MovePicker::generate_and_score() {
         ExtMove& m = *it++;
         m          = move;
 
-#if !STOCKFISH
-        // 将棋側ではfromを採点に使わないが、from_sq()のデバッグ検査は維持する。
-        [[maybe_unused]]
-#endif
         const Square    from          = m.from_sq();
         const Square    to            = m.to_sq();
         const Piece     pc            = pos.moved_piece(m);
@@ -453,7 +460,12 @@ ExtMove* MovePicker::generate_and_score() {
 
             int v = 20 * (bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to));
             value += PieceValue[pt] * v;
-
+#else
+            // 打ち手には移動元がない。成りは移動元の元の駒と移動先の成駒を別々に扱う。
+            const bool fromThreatened = !m.is_drop()
+                                     && bool(threatByLesser[type_of(pos.piece_on(from))] & from);
+            const bool toThreatened = bool(threatByLesser[pt] & to);
+            value += PieceValue[pt] * 20 * (int(fromThreatened) - int(toThreatened));
 #endif
 
             // lowPlyHistoryも加算
