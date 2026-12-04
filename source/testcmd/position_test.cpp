@@ -252,7 +252,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         };
         tester.test("threats include king xray", checkThreats() && (pos.threats_by(BISHOP) & SQ_66));
         pos_init("9/9/9/9/4k4/9/9/9/9 w - 1");
-        tester.test("threats with missing king", checkThreats());
+        tester.test("threats with missing opposing king", checkThreats());
+        pos_init("9/9/9/9/4k4/9/9/9/9 b - 1");
+        tester.test("threats with missing side-to-move king", checkThreats());
         pos_init("4k4/1+p1+l1+n1+s1/1+b1+r5/9/9/9/9/9/4K4 b - 1");
         tester.test("threats for promoted pieces", checkThreats());
         pos_init("4k4/9/4r4/4P4/9/9/9/9/4K4 b - 1");
