@@ -339,13 +339,14 @@ ExtMove* MovePicker::generate_and_score() {
         if (ml.size()) {
             // 同じ駒価値は同じ利きの集合を使う。価値順にまとめて和を作り、
             // 全駒種の組合せでbitboardを重複してORしない。
-            std::array<PieceType, DRAGON - PAWN> order;
-            usize count = 0;
-            for (int pt = PAWN; pt <= DRAGON; ++pt)
-                if (pt != KING)
-                    order[count++] = PieceType(pt);
-            std::sort(order.begin(), order.end(),
-                      [](PieceType a, PieceType b) { return PieceValue[a] < PieceValue[b]; });
+            // 通常の駒価値順を先に並べ、値が変更されている場合だけsortする。
+            std::array<PieceType, DRAGON - PAWN> order = {
+              PAWN, LANCE, KNIGHT, SILVER, GOLD, PRO_PAWN, PRO_LANCE, PRO_KNIGHT,
+              PRO_SILVER, BISHOP, HORSE, ROOK, DRAGON};
+            const auto lessValue = [](PieceType a, PieceType b) { return PieceValue[a] < PieceValue[b]; };
+            if (!std::is_sorted(order.begin(), order.end(), lessValue))
+                std::sort(order.begin(), order.end(), lessValue);
+            const usize count = order.size();
             Bitboard lower(ZERO);
             threatByLesser[KING] = Bitboard(ZERO);
             for (usize first = 0; first < count;) {

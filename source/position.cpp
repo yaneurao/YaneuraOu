@@ -12,6 +12,7 @@
 #include <memory>
 #include <sstream>
 #include <string_view>
+#include <type_traits>
 
 #if !STOCKFISH
 #include "attacks.h"
@@ -436,16 +437,39 @@ void Position::compute_threats() const {
     st->threats[ALL_PIECES] |= st->threats[KING]   = xattacks_by(KING, ~sideToMove, occ);
 }
 #else
-void Position::compute_threats() const {
+// 色と駒種をコンパイル時に確定し、駒ごとの利き計算での分岐を減らす。
+template<Color Them>
+static inline void compute_shogi_threats(const Position& pos, Bitboard* threats) {
     // 自玉を透過した敵の飛び利きも含む。片玉でも安全に自玉を除ける。
-    const Bitboard occ = pieces() & ~pieces(sideToMove, KING);
+    const Bitboard occ = pos.pieces() & ~pos.pieces(~Them, KING);
     Bitboard all(ZERO);
-    for (int pt = PAWN; pt <= DRAGON; ++pt) {
-        const auto type = PieceType(pt);
-        st->threats[type] = xattacks_by(type, ~sideToMove, occ);
-        all |= st->threats[type];
-    }
-    st->threats[ALL_PIECES] = all;
+    const auto add = [&](auto tag) {
+        constexpr PieceType pt = decltype(tag)::value;
+        threats[pt] = pos.xattacks_by(pt, Them, occ);
+        all |= threats[pt];
+    };
+    add(std::integral_constant<PieceType, PAWN>{});
+    add(std::integral_constant<PieceType, LANCE>{});
+    add(std::integral_constant<PieceType, KNIGHT>{});
+    add(std::integral_constant<PieceType, SILVER>{});
+    add(std::integral_constant<PieceType, BISHOP>{});
+    add(std::integral_constant<PieceType, ROOK>{});
+    add(std::integral_constant<PieceType, GOLD>{});
+    add(std::integral_constant<PieceType, KING>{});
+    add(std::integral_constant<PieceType, PRO_PAWN>{});
+    add(std::integral_constant<PieceType, PRO_LANCE>{});
+    add(std::integral_constant<PieceType, PRO_KNIGHT>{});
+    add(std::integral_constant<PieceType, PRO_SILVER>{});
+    add(std::integral_constant<PieceType, HORSE>{});
+    add(std::integral_constant<PieceType, DRAGON>{});
+    threats[ALL_PIECES] = all;
+}
+
+void Position::compute_threats() const {
+    if (sideToMove == BLACK)
+        compute_shogi_threats<WHITE>(*this, st->threats);
+    else
+        compute_shogi_threats<BLACK>(*this, st->threats);
 }
 #endif
 
