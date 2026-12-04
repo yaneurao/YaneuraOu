@@ -438,6 +438,39 @@ void Position::compute_threats() const {
 }
 #else
 // 色と駒種をコンパイル時に確定し、駒ごとの利き計算での分岐を減らす。
+template<Color Them, PieceType Pt>
+static inline Bitboard shogi_threats_by(const Position& pos, const Bitboard& occupied) {
+    if constexpr (Pt == PAWN)
+        return pawn_attacks_bb<Them>(pos.pieces(Them, PAWN));
+    else {
+        Bitboard result(ZERO);
+        Bitboard attackers = pos.pieces(Them, Pt);
+        while (attackers) {
+            const Square sq = attackers.pop_lsb();
+            if constexpr (Pt == LANCE)
+                result |= lanceEffect<Them>(sq, occupied);
+            else if constexpr (Pt == KNIGHT)
+                result |= knightEffect<Them>(sq);
+            else if constexpr (Pt == SILVER)
+                result |= silverEffect<Them>(sq);
+            else if constexpr (Pt == GOLD || Pt == PRO_PAWN || Pt == PRO_LANCE
+                               || Pt == PRO_KNIGHT || Pt == PRO_SILVER)
+                result |= goldEffect<Them>(sq);
+            else if constexpr (Pt == BISHOP)
+                result |= bishopEffect(sq, occupied);
+            else if constexpr (Pt == ROOK)
+                result |= rookEffect(sq, occupied);
+            else if constexpr (Pt == HORSE)
+                result |= horseEffect(sq, occupied);
+            else if constexpr (Pt == DRAGON)
+                result |= dragonEffect(sq, occupied);
+            else if constexpr (Pt == KING)
+                result |= kingEffect(sq);
+        }
+        return result;
+    }
+}
+
 template<Color Them>
 static inline void compute_shogi_threats(const Position& pos, Bitboard* threats) {
     // 自玉を透過した敵の飛び利きも含む。片玉でも安全に自玉を除ける。
@@ -445,7 +478,7 @@ static inline void compute_shogi_threats(const Position& pos, Bitboard* threats)
     Bitboard all(ZERO);
     const auto add = [&](auto tag) {
         constexpr PieceType pt = decltype(tag)::value;
-        threats[pt] = pos.xattacks_by(pt, Them, occ);
+        threats[pt] = shogi_threats_by<Them, pt>(pos, occ);
         all |= threats[pt];
     };
     add(std::integral_constant<PieceType, PAWN>{});
