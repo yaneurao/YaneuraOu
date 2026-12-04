@@ -157,9 +157,6 @@ struct StateInfo {
 	// 自駒の駒種Xによって敵玉が王手となる升のbitboard
 	Bitboard checkSquares[PIECE_TYPE_NB];
 
-    // 非手番側の駒種別の利き。ALL_PIECESが0なら遅延計算する。
-    Bitboard threats[PIECE_TYPE_NB];
-
 	// この局面で捕獲された駒。先後の区別あり。
     // ※　次の局面にdo_move()で進むときにこの値が設定される
     Piece capturedPiece;
@@ -192,6 +189,9 @@ struct StateInfo {
         Value materialValue;
 #endif
 
+    // 末尾に置き、null moveではコピーせず未計算状態に戻す。
+    // 非手番側の駒種別の利き。ALL_PIECESが0なら遅延計算する。
+    Bitboard threats[PIECE_TYPE_NB];
 
 #endif
 };

@@ -3063,7 +3063,8 @@ void Position::do_null_move(const T& tt) {
     st->piecePlacement = previousSt->piecePlacement;
 #else
     st = push_state();
-    std::memcpy(static_cast<void*>(st), previousSt, sizeof(StateInfo));
+    // 利きキャッシュは手番に依存し、下のset_extra_bitboards()で無効化する。
+    std::memcpy(static_cast<void*>(st), previousSt, offsetof(StateInfo, threats));
 #endif
 
 #if STOCKFISH

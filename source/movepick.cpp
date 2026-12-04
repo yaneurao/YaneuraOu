@@ -336,15 +336,29 @@ ExtMove* MovePicker::generate_and_score() {
     [[maybe_unused]] const Bitboard threats =
       (Type == CAPTURES || Type == CAPTURES_ALL) && ml.size() ? pos.threats_by(ALL_PIECES) : Bitboard(ZERO);
     if constexpr (Type == QUIETS || Type == QUIETS_ALL)
-        if (ml.size())
-            for (int target = PAWN; target <= DRAGON; ++target) {
-                threatByLesser[target] = Bitboard(ZERO);
-                // Stockfishと同様、玉の移動にはこの補正を適用しない。
-                if (target != KING)
-                    for (int attacker = PAWN; attacker <= DRAGON; ++attacker)
-                        if (attacker != KING && PieceValue[attacker] < PieceValue[target])
-                            threatByLesser[target] |= pos.threats_by(PieceType(attacker));
+        if (ml.size()) {
+            // 同じ駒価値は同じ利きの集合を使う。価値順にまとめて和を作り、
+            // 全駒種の組合せでbitboardを重複してORしない。
+            std::array<PieceType, DRAGON - PAWN> order;
+            usize count = 0;
+            for (int pt = PAWN; pt <= DRAGON; ++pt)
+                if (pt != KING)
+                    order[count++] = PieceType(pt);
+            std::sort(order.begin(), order.end(),
+                      [](PieceType a, PieceType b) { return PieceValue[a] < PieceValue[b]; });
+            Bitboard lower(ZERO);
+            threatByLesser[KING] = Bitboard(ZERO);
+            for (usize first = 0; first < count;) {
+                usize last = first + 1;
+                while (last < count && PieceValue[order[first]] == PieceValue[order[last]])
+                    ++last;
+                for (usize i = first; i < last; ++i)
+                    threatByLesser[order[i]] = lower;
+                for (usize i = first; i < last; ++i)
+                    lower |= pos.threats_by(order[i]);
+                first = last;
             }
+        }
 #endif
 
 #if STOCKFISH
