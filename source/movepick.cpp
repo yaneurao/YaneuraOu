@@ -332,6 +332,8 @@ ExtMove* MovePicker::generate_and_score() {
 #else
     MoveList<Type> ml(pos);  // move generation
                             // 指し手を生成する。
+    [[maybe_unused]] const Bitboard threats =
+      (Type == CAPTURES || Type == CAPTURES_ALL) && ml.size() ? pos.threats_by(ALL_PIECES) : Bitboard(ZERO);
 #endif
 
 #if STOCKFISH
@@ -394,7 +396,7 @@ ExtMove* MovePicker::generate_and_score() {
         {
             // やねうら王ではQ8化する。係数は256倍し、合算後に整数へ戻す。
             const int captureScoreQ8 =
-              256 * int((*captureHistory)[pc][to][type_of(capturedPiece)])
+              256 * int((*captureHistory)[pc][to][bool(threats & to)][type_of(capturedPiece)])
               + 1792 * PieceValue[capturedPiece];
             m.value = captureScoreQ8 / 256;
         }
