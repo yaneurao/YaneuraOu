@@ -55,12 +55,107 @@
 #include "search_tuning.h"
 #include "../../book/book.h"
 #include "../../extra/tools.h"
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+#include "../../extra/sfen_packer.h"
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <vector>
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #include "../../mate/mate.h"
 
 namespace YaneuraOu {
 
 using namespace Search;
 using namespace Eval;  // Eval::PieceValue
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+namespace {
+// 各探索スレッドのレコードをまとめて追記する。追記単位のみロックする。
+std::mutex sampleWriteMutex;
+class SearchTreeSampler {
+ public:
+    SearchTreeSampler(const OptionsMap& options, usize threadIndex, bool report) :
+        path(std::string(options["SearchTreeSampleFile"])),
+        rng(u64(std::chrono::steady_clock::now().time_since_epoch().count())
+            ^ ((u64(threadIndex) + 1) * 0x9e3779b97f4a7c15ULL)) {
+        const std::string text = options["SearchTreeSampleRate"];
+        char* end = nullptr;
+        errno = 0;
+        rate = std::strtod(text.c_str(), &end);
+        // -ffast-mathでもNaN/Infを確実に拒否する。
+        u64 rateBits;
+        static_assert(sizeof(rateBits) == sizeof(rate));
+        std::memcpy(&rateBits, &rate, sizeof(rate));
+        const bool nonFinite = (rateBits & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL;
+        if (text.empty() || end == text.c_str() || *end || errno == ERANGE
+            || nonFinite || rate < 0.0 || rate > 1.0) {
+            if (report)
+                sync_cout << "info string invalid SearchTreeSampleRate (expected 0.0 to 1.0)" << sync_endl;
+            rate = 0;
+        }
+        if (rate > 0 && !path.empty()) {
+            std::lock_guard<std::mutex> lock(sampleWriteMutex);
+            std::ofstream out(path, std::ios::binary | std::ios::app);
+            if (!out) {
+                if (report)
+                    sync_cout << "info string cannot open SearchTreeSampleFile: " << path << sync_endl;
+                rate = 0;
+            }
+        }
+        buffer.reserve(256);
+    }
+    ~SearchTreeSampler() { flush(); }
+    void sample(const Position& pos, Value value) {
+        if (rate <= 0 || path.empty()) return;
+        rng += 0x9e3779b97f4a7c15ULL;
+        u64 z = rng;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z ^= z >> 31;
+        if (double(z >> 11) * (1.0 / 9007199254740992.0) >= rate) return;
+        PsvRecord record{};
+        pos.sfen_pack(record.sfen);
+        record.score = s16(std::clamp(int(value), int((std::numeric_limits<s16>::min)()),
+                                               int((std::numeric_limits<s16>::max)())));
+        record.move = 0; // MOVE_NONE: この局面の探索結果ではない。
+        record.gamePly = u16(std::clamp(pos.game_ply(), 0, int((std::numeric_limits<u16>::max)())));
+        record.game_result = 0; // 対局結果は不明。PSV互換のため引き分け値を用いる。
+        buffer.push_back(record);
+        if (buffer.size() == 256) flush();
+    }
+ private:
+    void flush() {
+        if (buffer.empty()) return;
+        std::lock_guard<std::mutex> lock(sampleWriteMutex);
+        std::ofstream out(path, std::ios::binary | std::ios::app);
+        if (out) {
+            out.write(reinterpret_cast<const char*>(buffer.data()), std::streamsize(buffer.size() * sizeof(PsvRecord)));
+            out.close();
+        }
+        if (!out) {
+            sync_cout << "info string failed to write SearchTreeSampleFile: " << path << sync_endl;
+            rate = 0;
+        }
+        buffer.clear();
+    }
+    std::string path;
+    double rate = 0;
+    u64 rng;
+    std::vector<PsvRecord> buffer;
+};
+thread_local SearchTreeSampler* activeTreeSampler = nullptr;
+struct SearchTreeSampleScope {
+    SearchTreeSampler sampler;
+    SearchTreeSampler* previous;
+    SearchTreeSampleScope(const OptionsMap& options, usize threadIndex, bool report) :
+        sampler(options, threadIndex, report), previous(activeTreeSampler) { activeTreeSampler = &sampler; }
+    ~SearchTreeSampleScope() { activeTreeSampler = previous; }
+};
+}
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 
 SearchOptions::SearchOptions() {
     max_moves_to_draw        = 100000;
@@ -472,6 +567,10 @@ void Search::Worker::pre_start_searching() {
 #endif
 
 void Search::Worker::start_searching() {
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
+    SearchTreeSampleScope sampleScope(options, threadIdx, is_mainthread());
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
 
     accumulatorStack.reset();
 
@@ -4899,7 +4998,13 @@ Value Search::Worker::evaluate(const Position& pos) {
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
 #else
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+    const Value sampledValue = Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+    if (activeTreeSampler) activeTreeSampler->sample(pos, sampledValue);
+    return sampledValue;
+#else
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #elif defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
     return Eval::evaluate(pos, accumulatorStack);
 #else

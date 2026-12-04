@@ -82,6 +82,12 @@ void YaneuraOuEngine::add_options() {
     // ⇨　これMAX_MOVESで十分。
     options.add("MultiPV", Option(1, 1, MAX_MOVES));
 
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+    // 空のファイル名または確率0では収集しない。
+    options.add("SearchTreeSampleFile", Option(""));
+    options.add("SearchTreeSampleRate", Option("0.0"));
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+
     options.add("DrawValueBlack", Option(-2, -30000, 30000));
     options.add("DrawValueWhite", Option(-2, -30000, 30000));
 

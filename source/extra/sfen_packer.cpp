@@ -706,7 +706,7 @@ std::string Position::sfen_from_rawdata(Piece board[81], Hand hands[2], Color tu
 }
 
 // packされたsfenを得る。引数に指定したバッファに返す。
-void Position::sfen_pack(PackedSfen& sfen)
+void Position::sfen_pack(PackedSfen& sfen) const
 {
 	SfenPacker sp;
 	sp.data = (u8*)&sfen;

@@ -210,6 +210,10 @@
 
 
 // 定跡を作るコマンド("makebook")を有効にする。
+// 探索時に評価した局面をPSVへサンプリングする教師局面収集用ビルド。
+// ビルド時に -DENABLE_SEARCH_TREE_SAMPLING を指定してもよい。
+// #define ENABLE_SEARCH_TREE_SAMPLING
+
 // #define ENABLE_MAKEBOOK_CMD
 
 

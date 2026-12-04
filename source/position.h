@@ -843,7 +843,7 @@ class Position {
 	// -- sfen化ヘルパ
   // packされたsfenを得る。引数に指定したバッファに返す。
   // gamePlyはpackに含めない。
-	void sfen_pack(PackedSfen& sfen);
+	void sfen_pack(PackedSfen& sfen) const;
 
 	// packされたsfenを解凍する。sfen文字列が返る。
 	// gamePly = 0となる。
