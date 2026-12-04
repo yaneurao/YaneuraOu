@@ -157,6 +157,9 @@ struct StateInfo {
 	// 自駒の駒種Xによって敵玉が王手となる升のbitboard
 	Bitboard checkSquares[PIECE_TYPE_NB];
 
+    // 非手番側の駒種別の利き。ALL_PIECESが0なら遅延計算する。
+    Bitboard threats[PIECE_TYPE_NB];
+
 	// この局面で捕獲された駒。先後の区別あり。
     // ※　次の局面にdo_move()で進むときにこの値が設定される
     Piece capturedPiece;
@@ -443,10 +446,8 @@ class Position {
 
     void     update_slider_blockers(Color c) const;
     Bitboard xattacks_by(PieceType pt, Color c, Bitboard occupied) const;
-#if STOCKFISH
     Bitboard threats_by(PieceType pt) const;
-
-#else
+#if !STOCKFISH
 
 	Bitboard attackers_to(Color c, Square sq) const {
         return c == BLACK ? attackers_to<BLACK>(sq, pieces()) : attackers_to<WHITE>(sq, pieces());
@@ -906,7 +907,6 @@ private:
 
 #if STOCKFISH
     void set_extra_bitboards() const;
-    void compute_threats() const;
 #else
 	// 王手になるbitboard等を更新する。set_state()とdo_move()から呼び出される。
 	// 🌈 null moveのときは利きの更新を少し端折れるのでフラグを渡すことにした。
@@ -916,6 +916,7 @@ private:
 	template <bool doNullMove>
 	void set_extra_bitboards() const;
 #endif
+    void compute_threats() const;
 
 #if STOCKFISH
     // Other helpers
@@ -1161,13 +1162,11 @@ inline Bitboard Position::xattacks_by(PieceType pt, Color c, Bitboard occupied) 
     }
 }
 
-#if STOCKFISH
 inline Bitboard Position::threats_by(PieceType pt) const {
     if (!st->threats[ALL_PIECES])
         compute_threats();
     return st->threats[pt];
 }
-#endif
 
 inline Bitboard Position::checkers() const { return st->checkersBB; }
 

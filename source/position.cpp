@@ -348,7 +348,7 @@ void Position::set_castling_right(Color c, Square rfrom) {
 // computed lazily by compute_threats().
 // ピンしている駒と、手番側の駒が王手できる升を設定する。
 // Stockfishでは非手番側の利きをcompute_threats()で遅延計算する。
-// 将棋側はその利きテーブルを持たず、王手に必要な情報を更新する。
+// 将棋側も非手番側の利きは遅延計算する。
 #if STOCKFISH
 void Position::set_extra_bitboards() const {
 
@@ -371,6 +371,7 @@ void Position::set_extra_bitboards() const {
 // 先後の振り分けも局面実装内に置く。呼び出し元はこのファイル内だけ。
 template<bool doNullMove>
 inline void Position::set_extra_bitboards() const {
+    st->threats[ALL_PIECES] = Bitboard(ZERO);
     sideToMove == BLACK ? set_extra_bitboards<doNullMove, BLACK>()
                        : set_extra_bitboards<doNullMove, WHITE>();
 }
@@ -433,6 +434,18 @@ void Position::compute_threats() const {
     st->threats[ALL_PIECES] |= st->threats[ROOK]   = xattacks_by(ROOK, ~sideToMove, occ);
     st->threats[ALL_PIECES] |= st->threats[QUEEN]  = xattacks_by(QUEEN, ~sideToMove, occ);
     st->threats[ALL_PIECES] |= st->threats[KING]   = xattacks_by(KING, ~sideToMove, occ);
+}
+#else
+void Position::compute_threats() const {
+    // 自玉を透過した敵の飛び利きも含む。片玉でも安全に自玉を除ける。
+    const Bitboard occ = pieces() & ~pieces(sideToMove, KING);
+    Bitboard all(ZERO);
+    for (int pt = PAWN; pt <= DRAGON; ++pt) {
+        const auto type = PieceType(pt);
+        st->threats[type] = xattacks_by(type, ~sideToMove, occ);
+        all |= st->threats[type];
+    }
+    st->threats[ALL_PIECES] = all;
 }
 #endif
 

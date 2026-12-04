@@ -233,6 +233,52 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                              pos.pieces() ^ pos.pieces(WHITE, KING));
         tester.test("xattacks_by respects the supplied occupancy",
                     (normal & SQ_55) && !(normal & SQ_66) && (xray & SQ_66));
+
+        // 各升から逆引きした利きと照合し、キャッシュの着手・null move・undoを検証する。
+        auto checkThreats = [&]() {
+            const Color them = ~pos.side_to_move();
+            const Bitboard occ = pos.pieces() & ~pos.pieces(pos.side_to_move(), KING);
+            Bitboard expectedAll(ZERO);
+            for (int type = PAWN; type <= DRAGON; ++type) {
+                Bitboard expected(ZERO);
+                for (Square sq : SQ)
+                    if (pos.attackers_to(them, sq, occ) & pos.pieces(them, PieceType(type)))
+                        expected |= sq;
+                if (pos.threats_by(PieceType(type)) != expected)
+                    return false;
+                expectedAll |= expected;
+            }
+            return pos.threats_by(ALL_PIECES) == expectedAll;
+        };
+        tester.test("threats include king xray", checkThreats() && (pos.threats_by(BISHOP) & SQ_66));
+        pos_init("9/9/9/9/4k4/9/9/9/9 w - 1");
+        tester.test("threats with missing king", checkThreats());
+        pos_init("4k4/1+p1+l1+n1+s1/1+b1+r5/9/9/9/9/9/4K4 b - 1");
+        tester.test("threats for promoted pieces", checkThreats());
+        pos_init("4k4/9/4r4/4P4/9/9/9/9/4K4 b - 1");
+        const Move promotionCapture = USIEngine::to_move(pos, "5d5c+");
+        pos.do_move(promotionCapture);
+        const bool promotionThreatsOk = checkThreats();
+        pos.undo_move(promotionCapture);
+        tester.test("threats after promotion capture and undo", promotionThreatsOk && checkThreats());
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b P 1");
+        const Move drop = USIEngine::to_move(pos, "P*5e");
+        pos.do_move(drop);
+        const bool dropThreatsOk = checkThreats();
+        pos.undo_move(drop);
+        tester.test("threats after drop and undo", dropThreatsOk && checkThreats());
+        hirate_init();
+        bool threatsOk = checkThreats();
+        const Move threatMove = USIEngine::to_move(pos, "7g7f");
+        pos.do_move(threatMove);
+        threatsOk &= checkThreats();
+        pos.do_null_move();
+        threatsOk &= checkThreats();
+        pos.undo_null_move();
+        threatsOk &= checkThreats();
+        pos.undo_move(threatMove);
+        threatsOk &= checkThreats();
+        tester.test("threat cache across move and null move", threatsOk);
         hirate_init();
     }
 
