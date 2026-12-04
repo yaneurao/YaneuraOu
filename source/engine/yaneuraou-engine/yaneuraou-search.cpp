@@ -3610,101 +3610,105 @@ moves_loop:  // When in check, search starts here
         // Step 18. 遅い指し手の削減量／延長量を計算し、適用する（LMR）
         // -----------------------
 
-        // Decrease reduction for PvNodes (*Scaler)
-        // Pv Nodesに対してreductionを減らす(*Scaler)
+        if (PvNode || depth > 1)
+        {
+            // Decrease reduction for PvNodes (*Scaler)
+            // Pv Nodesに対してreductionを減らす(*Scaler)
 
-        if (ss->ttPv)
-            r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
-               + (ttData.depth >= depth) * (834 + cutNode * 933);
+            if (ss->ttPv)
+                r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
+                   + (ttData.depth >= depth) * (834 + cutNode * 933);
 
-        // These reduction adjustments have no proven non-linear scaling
-        // これらの減少量調整には、非線形スケーリングの有効性が証明されていません
+            // These reduction adjustments have no proven non-linear scaling
+            // これらの減少量調整には、非線形スケーリングの有効性が証明されていません
 
-        // Base reduction offset to compensate for other tweaks
-        // 他の調整を補償する、削減量の基準オフセット。
-        r += 696;
+            // Base reduction offset to compensate for other tweaks
+            // 他の調整を補償する、削減量の基準オフセット。
+            r += 696;
 
-        r -= moveCount * 70;
-        r -= std::abs(correctionValue) / 25622;
+            r -= moveCount * 70;
+            r -= std::abs(correctionValue) / 25622;
 
-        // Increase reduction for cut nodes
-        // カットノードのreductionを増やす
+            // Increase reduction for cut nodes
+            // カットノードのreductionを増やす
 
-		/*
-			💡 cut nodeにおいてhistoryの値が悪い指し手に対してはreduction量を増やす。
-			    PVnodeではIID時でもcutNode == trueでは呼ばないことにしたので、
-			        if (cutNode)という条件式は暗黙に && !PvNode を含む。
+            /*
+                💡 cut nodeにおいてhistoryの値が悪い指し手に対してはreduction量を増やす。
+                    PVnodeではIID時でもcutNode == trueでは呼ばないことにしたので、
+                        if (cutNode)という条件式は暗黙に && !PvNode を含む。
 
-			📊 【計測資料 18.】cut nodeのときにreductionを増やすかどうか。
-		*/
+                📊 【計測資料 18.】cut nodeのときにreductionを増やすかどうか。
+            */
 
-        if (cutNode)
-            r += 4267 + 1031 * !ttData.move;
+            if (cutNode)
+                r += 4267 + 1031 * !ttData.move;
 
-        // Increase reduction if ttMove is a capture
-        // ttMove が捕獲する指し手なら、reductionを増やす
+            // Increase reduction if ttMove is a capture
+            // ttMove が捕獲する指し手なら、reductionを増やす
 
-        if (ttCapture)
-            r += 1057;
+            if (ttCapture)
+                r += 1057;
 
-        // Increase reduction if next ply has a lot of fail high
-        // 次の手でfail highが多い場合、reductionを増やす
+            // Increase reduction if next ply has a lot of fail high
+            // 次の手でfail highが多い場合、reductionを増やす
 
-        if ((ss + 1)->cutoffCnt > 1)
-            r += 257 + 1061 * ((ss + 1)->cutoffCnt > 2) + 1154 * allNode;
+            if ((ss + 1)->cutoffCnt > 1)
+                r += 257 + 1061 * ((ss + 1)->cutoffCnt > 2) + 1154 * allNode;
 
-        // For first picked move (ttMove) reduce reduction
-        // 最初に選ばれた指し手（ttMove）ではreductionを減らす
+            // For first picked move (ttMove) reduce reduction
+            // 最初に選ばれた指し手（ttMove）ではreductionを減らす
 
-        else if (move == ttData.move)
-            r -= 1909;
+            else if (move == ttData.move)
+                r -= 1909;
 
 #if STOCKFISH
-        if (capture)
-            ss->statScore = (973 * int(PieceValue[pos.captured_piece()])
-                             + 124
-                                 * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked]
-                                                 [type_of(pos.captured_piece())])
-                          / 128;
+            if (capture)
+                ss->statScore = (973 * int(PieceValue[pos.captured_piece()])
+                                 + 124
+                                     * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked]
+                                                     [type_of(pos.captured_piece())])
+                              / 128;
 #else
-        if (capture)
-            ss->statScore =
-              (973 * int(PieceValue[pos.captured_piece()])
-               + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
-              / 128;
+            if (capture)
+                ss->statScore =
+                  (973 * int(PieceValue[pos.captured_piece()])
+                   + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
+                  / 128;
 #endif
-        else
-            ss->statScore =
-              (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
-               + 1082 * (*contHist[1])[movedPiece][move.to_sq()])
-              / 1024;
+            else
+                ss->statScore =
+                  (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
+                   + 1082 * (*contHist[1])[movedPiece][move.to_sq()])
+                  / 1024;
 
-        // Decrease/increase reduction for moves with a good/bad history
-        // 良い/悪い履歴を持つ手に対して、reductionを減らす/増やす
+            // Decrease/increase reduction for moves with a good/bad history
+            // 良い/悪い履歴を持つ手に対して、reductionを減らす/増やす
 
-        r -= ss->statScore * 429 / 4096;
+            r -= ss->statScore * 429 / 4096;
 
-        // Reduce less when a quiet move must recover a deficit against alpha.
-        // quietな手ではalphaと評価値の差も削減量に反映する。決着値は除外する。
-        if (!capture && !is_decisive(alpha))
-            r += 3 * std::clamp(alpha - eval, -64, 96);
+            // Reduce less when a quiet move must recover a deficit against alpha.
+            // quietな手ではalphaと評価値の差も削減量に反映する。決着値は除外する。
+            if (!capture && !is_decisive(alpha))
+                r += 3 * std::clamp(alpha - eval, -64, 96);
 
-        // Scale up reductions for expected ALL nodes
-        // ALLノードと見込まれるノードでは、削減量を増やす。
-        if (allNode)
-            r += r * 268 / (256 * depth + 286);
+            // Scale up reductions for expected ALL nodes
+            // ALLノードと見込まれるノードでは、削減量を増やす。
+            if (allNode)
+                r += r * 268 / (256 * depth + 286);
 
-		// -----------------------
-		/*
-			📓 reduction(削減)とは、depthを減らした探索のこと。
-		        late move(遅い指し手)とは、このnodeでMovePickerで生成されたのが、あとのほうの指し手のこと。
-		        Late Move Reductionは、遅い指し手の削減を意味していて、LMRと略される。
-		*/
+            // -----------------------
+            /*
+                📓 reduction(削減)とは、depthを減らした探索のこと。
+                    late move(遅い指し手)とは、このnodeでMovePickerで生成されたのが、あとのほうの指し手のこと。
+                    Late Move Reductionは、遅い指し手の削減を意味していて、LMRと略される。
+            */
 
-        // When seeking a mate, reduce non-checking moves more and checking moves less
-        // 詰み探索モードでは、王手でない手の削減を増やし、王手の削減を減らす。
-        if (seekMate && r > 0)
-            r += (givesCheck ? -r : r) / 4;
+            // When seeking a mate, reduce non-checking moves more and checking moves less
+            // 詰み探索モードでは、王手でない手の削減を増やし、王手の削減を減らす。
+            if (seekMate && r > 0)
+                r += (givesCheck ? -r : r) / 4;
+
+        }
 
         // Apply the computed LMR
         // 計算したLMRを適用する。
