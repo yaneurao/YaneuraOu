@@ -425,18 +425,7 @@ void Position::set_extra_bitboards() const {
 }
 #endif
 
-#if STOCKFISH
-void Position::compute_threats() const {
-
-    Bitboard occ            = pieces() ^ square<KING>(sideToMove);
-    st->threats[ALL_PIECES] = st->threats[PAWN]    = xattacks_by(PAWN, ~sideToMove, occ);
-    st->threats[ALL_PIECES] |= st->threats[KNIGHT] = xattacks_by(KNIGHT, ~sideToMove, occ);
-    st->threats[ALL_PIECES] |= st->threats[BISHOP] = xattacks_by(BISHOP, ~sideToMove, occ);
-    st->threats[ALL_PIECES] |= st->threats[ROOK]   = xattacks_by(ROOK, ~sideToMove, occ);
-    st->threats[ALL_PIECES] |= st->threats[QUEEN]  = xattacks_by(QUEEN, ~sideToMove, occ);
-    st->threats[ALL_PIECES] |= st->threats[KING]   = xattacks_by(KING, ~sideToMove, occ);
-}
-#else
+#if !STOCKFISH
 // 色と駒種をコンパイル時に確定し、駒ごとの利き計算での分岐を減らす。
 template<Color Them, PieceType Pt>
 static inline Bitboard shogi_threats_by(const Position& pos, const Bitboard& occupied) {
@@ -498,14 +487,26 @@ static inline void compute_shogi_threats(const Position& pos, Bitboard* threats)
     threats[ALL_PIECES] = all;
 }
 
+#endif // !STOCKFISH
+
 void Position::compute_threats() const {
+#if STOCKFISH
+
+    Bitboard occ            = pieces() ^ square<KING>(sideToMove);
+    st->threats[ALL_PIECES] = st->threats[PAWN]    = xattacks_by(PAWN, ~sideToMove, occ);
+    st->threats[ALL_PIECES] |= st->threats[KNIGHT] = xattacks_by(KNIGHT, ~sideToMove, occ);
+    st->threats[ALL_PIECES] |= st->threats[BISHOP] = xattacks_by(BISHOP, ~sideToMove, occ);
+    st->threats[ALL_PIECES] |= st->threats[ROOK]   = xattacks_by(ROOK, ~sideToMove, occ);
+    st->threats[ALL_PIECES] |= st->threats[QUEEN]  = xattacks_by(QUEEN, ~sideToMove, occ);
+    st->threats[ALL_PIECES] |= st->threats[KING]   = xattacks_by(KING, ~sideToMove, occ);
+#else
+
     if (sideToMove == BLACK)
         compute_shogi_threats<WHITE>(*this, st->threats);
     else
         compute_shogi_threats<BLACK>(*this, st->threats);
-}
 #endif
-
+}
 
 // Computes the hash keys of the position, and other
 // data that once computed is updated incrementally as moves are made.
@@ -1649,8 +1650,8 @@ inline Bitboard Position::attackers_to_pawn(Color c, Square pawn_sq) const
 // Tests whether a legal move gives a check
 // 合法手が敵玉への王手になるかを判定する。
 
-#if STOCKFISH
 bool Position::gives_check(Move m) const {
+#if STOCKFISH
 
     assert(m.is_ok());
     assert(color_of(moved_piece(m)) == sideToMove);
@@ -1697,11 +1698,7 @@ bool Position::gives_check(Move m) const {
         return check_squares(ROOK) & rto;
     }
     }
-}
-
 #else
-bool Position::gives_check(Move m) const
-{
 	// 指し手がおかしくないか
 	ASSERT_LV3(m.is_ok());
 
@@ -1723,9 +1720,8 @@ bool Position::gives_check(Move m) const
 	return  !m.is_drop()
 		&& (((blockers_for_king(~sideToMove) /*& pieces(sideToMove)*/) & from)
 		&&  !aligned(from, to, square<KING>(~sideToMove)));
-}
-
 #endif
+}
 
 #if !STOCKFISH
 // 現局面に合法手がないかを判定する。指し手生成を伴うため、通常の探索では使わず、
@@ -2983,8 +2979,8 @@ void Position::do_move(Move m, bool givesCheck, Eval::DirtyPiece& dirty,
 // Unmakes a move. When it returns, the position should
 // be restored to exactly the same state as before the move was made.
 // 指し手を戻し、指す前とまったく同じ局面へ復元する。
-#if STOCKFISH
 void Position::undo_move(Move m) {
+#if STOCKFISH
 
     assert(m.is_ok());
 
@@ -3045,9 +3041,7 @@ void Position::undo_move(Move m) {
     --gamePly;
 
     assert(pos_is_ok());
-}
 #else
-void Position::undo_move(Move m) {
 #if defined(USE_BOARD_EFFECT_PREV)
     board_effect_prev_valid = false;
 #endif
@@ -3055,9 +3049,8 @@ void Position::undo_move(Move m) {
 		undo_move_impl<WHITE>(m); // 1手前の手番が返らないとややこしいので入れ替えておく。
 	else
 		undo_move_impl<BLACK>(m);
-}
-
 #endif
+}
 
 #if STOCKFISH
 // Helper used to do/undo a castling move. This is a bit
