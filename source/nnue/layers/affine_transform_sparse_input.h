@@ -34,12 +34,10 @@
 #include "affine_transform.h"
 #endif
 
-#if STOCKFISH
 /*
   This file contains the definition for a fully connected layer (aka affine transform) with block sparse input.
 */
 // ブロック単位の疎な入力を扱う全結合層（アフィン変換）の定義。
-#endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 

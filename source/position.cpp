@@ -2968,9 +2968,7 @@ void Position::do_move(Move m, bool givesCheck, Eval::DirtyPiece& dirty,
 
 #endif
 
-#if !STOCKFISH
 // undo_move()を先後分けたundo_move_impl<>()を呼び出す。
-#endif
 // Unmakes a move. When it returns, the position should
 // be restored to exactly the same state as before the move was made.
 // 指し手を戻し、指す前とまったく同じ局面へ復元する。

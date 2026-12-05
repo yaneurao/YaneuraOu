@@ -487,7 +487,6 @@ class Position {
 
     // Properties of moves
     // 指し手の性質。
-#if !STOCKFISH
 	// --- legality(指し手の合法性)のチェック
 
 	// 生成した指し手(CAPTUREとかNON_CAPTUREとか)が、合法であるかどうかをテストする。
@@ -502,7 +501,6 @@ class Position {
 	// ※　それ以上のテストは行わないので、置換表から取ってきた指し手などについては、
 	// pseudo_legal()を用いて、そのあとこの関数で判定すること。
 	// 歩の不成に関しては、この関数は常にtrueを返す。(合法扱い)
-#endif
     bool legal(Move m) const;
 
 #if !STOCKFISH
@@ -745,9 +743,7 @@ class Position {
 #if STOCKFISH
     bool                            material_key_is_ok() const;
 #endif
-#if !STOCKFISH
     // 将棋では盤面を180°回転させ、先後を交換する。局面の再設定に失敗したらエラーを返す。
-#endif
     std::optional<PositionSetError> flip();
 
 #if !STOCKFISH
@@ -761,10 +757,8 @@ class Position {
     usize remaining_state_capacity() const { return MAX_HIST - 1 - stateIdx; }
 #endif
 #endif
-#if !STOCKFISH
     // Copy only the history needed by shogi repetition detection.
     // 千日手判定に必要な過去の履歴を、自分の領域へコピーする。
-#endif
     void copy_state_infos(const Position& other);
 #if !STOCKFISH
     void copy_from(const Position& other);

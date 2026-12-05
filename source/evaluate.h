@@ -6,11 +6,9 @@
 
 #include "types.h"
 
-#if !STOCKFISH
 // -------------------------------------
 //             評価関数
 // -------------------------------------
-#endif
 
 namespace YaneuraOu {
 

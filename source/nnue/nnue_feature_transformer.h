@@ -101,7 +101,6 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 }
 #endif
 
-#if !STOCKFISH
 /*
  例) FT1536のときのkNumChunksの計算
 
@@ -117,7 +116,6 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
 │ NEON             │ 16                           │ 8                                │ 1536/8=192             │
 └─────────┴───────────────┴─────────────────┴────────────┘
 */
-#endif
 
 // Input feature converter
 // 入力特徴量変換器
@@ -345,10 +343,8 @@ class FeatureTransformer {
 
     // Write network parameters
     // パラメータを書き込む
-#if !STOCKFISH
 	// SFNNの読み込みはLEB128形式と重みの変換を使うが、この書き出しはその逆変換に対応していない。
 	// そのため、SFNNのnn.binを再読込可能な形式で保存する用途には使えない。
-#endif
     bool write_parameters(std::ostream& stream) const {
 #if STOCKFISH
         std::unique_ptr<FeatureTransformer> copy = std::make_unique<FeatureTransformer>(*this);
