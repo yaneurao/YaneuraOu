@@ -81,6 +81,8 @@ class Option {
     // 固定化フラグ。
     // これを true にすると、operator = で変更できなくなる。
     bool fixed = false;
+
+    bool combo_any = false;
 #endif
 
    private:
