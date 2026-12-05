@@ -1163,6 +1163,11 @@ inline Bitboard Position::xattacks_by(PieceType pt, Color c, Bitboard occupied) 
 }
 
 inline Bitboard Position::threats_by(PieceType pt) const {
+#if !STOCKFISH
+    // 金・と金・成香・成桂・成銀の利きはGOLDSにまとめている。
+    ASSERT_LV3(pt != GOLD && pt != PRO_PAWN && pt != PRO_LANCE
+               && pt != PRO_KNIGHT && pt != PRO_SILVER);
+#endif
     if (!st->threats[ALL_PIECES])
         compute_threats();
     return st->threats[pt];

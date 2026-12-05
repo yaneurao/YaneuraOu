@@ -239,7 +239,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const Color them = ~pos.side_to_move();
             const Bitboard occ = pos.pieces() & ~pos.pieces(pos.side_to_move(), KING);
             Bitboard expectedAll(ZERO);
-            for (int type = PAWN; type <= DRAGON; ++type) {
+            for (int type = PAWN; type <= GOLDS; ++type) {
+                if (type == GOLD || (type >= PRO_PAWN && type <= PRO_SILVER))
+                    continue;
                 Bitboard expected(ZERO);
                 for (Square sq : SQ)
                     if (pos.attackers_to(them, sq, occ) & pos.pieces(them, PieceType(type)))
@@ -257,6 +259,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("threats with missing side-to-move king", checkThreats());
         pos_init("4k4/1+p1+l1+n1+s1/1+b1+r5/9/9/9/9/9/4K4 b - 1");
         tester.test("threats for promoted pieces", checkThreats());
+        pos_init("4k4/1g+p+l+n+s3/9/9/9/9/9/9/4K4 b - 1");
+        tester.test("threats for mixed gold movers", checkThreats());
         pos_init("4k4/9/4r4/4P4/9/9/9/9/4K4 b - 1");
         const Move promotionCapture = USIEngine::to_move(pos, "5d5c+");
         pos.do_move(promotionCapture);

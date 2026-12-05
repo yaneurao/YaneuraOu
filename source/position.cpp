@@ -442,8 +442,7 @@ static inline Bitboard shogi_threats_by(const Position& pos, const Bitboard& occ
                 result |= knightEffect<Them>(sq);
             else if constexpr (Pt == SILVER)
                 result |= silverEffect<Them>(sq);
-            else if constexpr (Pt == GOLD || Pt == PRO_PAWN || Pt == PRO_LANCE
-                               || Pt == PRO_KNIGHT || Pt == PRO_SILVER)
+            else if constexpr (Pt == GOLDS)
                 result |= goldEffect<Them>(sq);
             else if constexpr (Pt == BISHOP)
                 result |= bishopEffect(sq, occupied);
@@ -476,12 +475,8 @@ static inline void compute_shogi_threats(const Position& pos, Bitboard* threats)
     add(std::integral_constant<PieceType, SILVER>{});
     add(std::integral_constant<PieceType, BISHOP>{});
     add(std::integral_constant<PieceType, ROOK>{});
-    add(std::integral_constant<PieceType, GOLD>{});
+    add(std::integral_constant<PieceType, GOLDS>{});
     add(std::integral_constant<PieceType, KING>{});
-    add(std::integral_constant<PieceType, PRO_PAWN>{});
-    add(std::integral_constant<PieceType, PRO_LANCE>{});
-    add(std::integral_constant<PieceType, PRO_KNIGHT>{});
-    add(std::integral_constant<PieceType, PRO_SILVER>{});
     add(std::integral_constant<PieceType, HORSE>{});
     add(std::integral_constant<PieceType, DRAGON>{});
     threats[ALL_PIECES] = all;

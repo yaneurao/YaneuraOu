@@ -340,9 +340,13 @@ ExtMove* MovePicker::generate_and_score() {
             // 同じ駒価値は同じ利きの集合を使う。価値順にまとめて和を作り、
             // 全駒種の組合せでbitboardを重複してORしない。
             // 通常の駒価値順を先に並べ、値が変更されている場合だけsortする。
-            std::array<PieceType, DRAGON - PAWN> order = {
-              PAWN, LANCE, KNIGHT, SILVER, GOLD, PRO_PAWN, PRO_LANCE, PRO_KNIGHT,
-              PRO_SILVER, BISHOP, HORSE, ROOK, DRAGON};
+            // 金と成駒4種の駒価値は常に同じものとして扱う。
+            ASSERT_LV3(PieceValue[GOLD] == PieceValue[PRO_PAWN]
+                       && PieceValue[GOLD] == PieceValue[PRO_LANCE]
+                       && PieceValue[GOLD] == PieceValue[PRO_KNIGHT]
+                       && PieceValue[GOLD] == PieceValue[PRO_SILVER]);
+            std::array<PieceType, 9> order = {
+              PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, HORSE, ROOK, DRAGON};
             const auto lessValue = [](PieceType a, PieceType b) { return PieceValue[a] < PieceValue[b]; };
             if (!std::is_sorted(order.begin(), order.end(), lessValue))
                 std::sort(order.begin(), order.end(), lessValue);
@@ -356,9 +360,12 @@ ExtMove* MovePicker::generate_and_score() {
                 for (usize i = first; i < last; ++i)
                     threatByLesser[order[i]] = lower;
                 for (usize i = first; i < last; ++i)
-                    lower |= pos.threats_by(order[i]);
+                    lower |= pos.threats_by(order[i] == GOLD ? GOLDS : order[i]);
                 first = last;
             }
+            // 金と成駒4種は同じ駒価値なので、低価値の敵駒の利きも同じ。
+            threatByLesser[PRO_PAWN] = threatByLesser[PRO_LANCE] =
+              threatByLesser[PRO_KNIGHT] = threatByLesser[PRO_SILVER] = threatByLesser[GOLD];
         }
 #endif
 
