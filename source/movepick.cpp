@@ -118,22 +118,6 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
     if (end - begin <= 1)
         return;
 
-#if !STOCKFISH
-	// 🌈 これもやったほうが良いようだ。
-
-    // With two moves, avoid setting up the vector sorter.
-    // 2手なら必要な場合だけ交換し、ベクトルソーターの準備を省く。
-    if (end - begin == 2)
-    {
-        if (begin[1].value >= limit && begin[0].value < begin[1].value)
-        {
-            const ExtMove first = begin[0];
-            begin[0] = begin[1];
-            begin[1] = first;
-        }
-        return;
-    }
-#endif
 
     ExtMove *sortedEnd = begin, *p = begin;
 
@@ -242,7 +226,7 @@ MovePicker::MovePicker(const Position& p, Move ttm, int th, const CapturePieceTo
 #if STOCKFISH
     stage       = ttm && pos.capture_stage(ttm) && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
 #else
-    stage = ttm && pos.capture(ttm) && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm)
+    stage = ttm && pos.capture_stage(ttm) && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm)
               ? TT : INIT_FIRST_STAGE;
 #endif
     // TT手にはSEEの閾値を適用しない。生成した捕獲手にはPROBCUT段階で適用する。
@@ -286,14 +270,13 @@ ExtMove* MovePicker::generate_and_score() {
     [[maybe_unused]] Bitboard threatByLesser[PIECE_TYPE_NB];
 #endif
 
-#if STOCKFISH
     const MoveList<Type> ml(pos);  // move generation
+                                  // 指し手を生成する。
 
+#if STOCKFISH
     [[maybe_unused]] const Bitboard threats =
       Type == CAPTURES && ml.size() ? pos.threats_by(ALL_PIECES) : 0;
 #else
-    MoveList<Type> ml(pos);  // move generation
-                            // 指し手を生成する。
     [[maybe_unused]] const Bitboard threats =
       (Type == CAPTURES || Type == CAPTURES_ALL) && ml.size() ? pos.threats_by(ALL_PIECES) : Bitboard(ZERO);
     if constexpr (Type == QUIETS || Type == QUIETS_ALL)
@@ -354,11 +337,7 @@ ExtMove* MovePicker::generate_and_score() {
 #endif
 
     ExtMove* it = cur;
-#if STOCKFISH
     for (const Move move : ml)
-#else
-    for (auto move : ml)
-#endif
     {
         ExtMove& m = *it++;
         m          = move;
