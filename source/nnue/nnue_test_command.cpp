@@ -311,7 +311,7 @@ void test_accumulator(const Network& network, std::istream& stream) {
         }
       }
       network.featureTransformer.update_accumulator_if_possible(pos, current_state(), refreshTable);
-#if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
       {
       const auto progress = network.progress.sum_q16(pos, current_state());
       if (progress != network.progress.sum_q16(pos)) {
@@ -362,7 +362,7 @@ void test_accumulator(const Network& network, std::istream& stream) {
       }
       do_move(move);
       network.featureTransformer.update_accumulator_if_possible(pos, current_state(), refreshTable);
-#if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
       {
       const auto progress = network.progress.sum_q16(pos, current_state());
       if (progress != network.progress.sum_q16(pos)) {

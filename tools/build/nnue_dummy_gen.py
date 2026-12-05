@@ -21,6 +21,32 @@ NNUE_FILE_VERSION = 0x7AF32F16
 SFNN_HASH_VALUE = 0x3C203B32
 SFNN_FEATURE_TRANSFORMER_HASH = 0x5F134AB8
 SFNN_NETWORK_HASH = 0x6333718A
+# `_L1DECL` / `_L1KINGPOS` / `_L1HAND` / `_L1PROGRESSN` / `_L1PAWNFILE` / `_L1PAWNRANK` (fc_0 に足す入力):
+# fc_0 の後ろに、有効なものごとに (L1DECL, L1KINGPOS, L1HAND, L1PROGRESSN, L1PAWNFILE, L1PAWNRANK の順)
+# magic + 入力数 + int8[入力数][fc_0 の出力数] を置き、
+# 各 LayerStack の network hash をそれぞれの値で xor する (sfnn_network.h と同じ)。
+# (名前, magic, 入力数, hash の xor, アーキテクチャ文字列の名前)。L1PROGRESS は入力数 N-1、xor は値 ^ N。
+SFNN_L1X_GROUPS = (
+    ("L1DECL", 0x4344314C, 32, 0x1DEC1A12, "L1Decl"),        # "L1DC"
+    ("L1KINGPOS", 0x504B314C, 24, 0x2B9F0C47, "L1KingPos"),  # "L1KP"
+    ("L1HAND", 0x4448314C, 76, 0x4A3D5E61, "L1Hand"),        # "L1HD"
+    ("L1PROGRESS", 0x4750314C, None, 0x6B1F2C00, "L1Progress"),  # "L1PG"
+    ("L1PAWNFILE", 0x4650314C, 18, 0x3C5A7E19, "L1PawnFile"),     # "L1PF"
+    ("L1PAWNRANK", 0x5250314C, 144, 0x5D2B91E3, "L1PawnRank"),    # "L1PR"
+)
+SFNN_L1PROGRESS_BUCKETS = (2, 3, 4, 8, 16, 32)
+
+
+def sfnn_l1x_blocks(l1x: dict):
+    """有効なグループの (magic, 入力数, hash の xor, アーキテクチャ文字列の名前, 値) を並びの順に返す。"""
+    for name, magic, dims, hash_xor, key in SFNN_L1X_GROUPS:
+        if name not in l1x:
+            continue
+        if name == "L1PROGRESS":
+            n = l1x[name]
+            yield magic, n - 1, hash_xor ^ n, key, n
+        else:
+            yield magic, dims, hash_xor, key, dims
 LEB128_MAGIC = b"COMPRESSED_LEB128"
 
 
@@ -133,9 +159,17 @@ def write_affine_explicit(stream, input_dims: int, output_dims: int, rng: random
     write_int8_values(stream, output_dims * ceil_to_multiple(input_dims, 32), rng, mode)
 
 
-def write_sfnn_network(stream, transformed_dims: int, hidden1: int, hidden2: int, rng: random.Random, mode: str) -> None:
-    write_u32(stream, SFNN_NETWORK_HASH)
+def write_sfnn_network(stream, transformed_dims: int, hidden1: int, hidden2: int, rng: random.Random, mode: str, l1x: dict = None) -> None:
+    l1x = l1x or {}
+    network_hash = SFNN_NETWORK_HASH
+    for _, _, hash_xor, _, _ in sfnn_l1x_blocks(l1x):
+        network_hash ^= hash_xor
+    write_u32(stream, network_hash)
     write_affine_explicit(stream, transformed_dims, sfnn_hidden1_output_dims(hidden1), rng, mode)
+    for magic, dims, _, _, _ in sfnn_l1x_blocks(l1x):
+        write_u32(stream, magic)
+        write_u32(stream, dims)
+        write_int8_values(stream, dims * sfnn_hidden1_output_dims(hidden1), rng, mode)
     write_affine_explicit(stream, hidden1 * 2, hidden2, rng, mode)
     write_affine_explicit(stream, hidden2, 1, rng, mode)
 
@@ -183,7 +217,29 @@ def parse_arch(arch: str):
         layer_stack_start = 5
         if len(parts) > 5 and parts[5].startswith("C"):
             layer_stack_start = 7
-        layer_stack_spec = "_".join(parts[layer_stack_start:]) if len(parts) > layer_stack_start else ""
+        layer_stack_tokens = parts[layer_stack_start:] if len(parts) > layer_stack_start else []
+        if "EK" in layer_stack_tokens:
+            raise ValueError(f"SFNN ek token was removed; use l1decl and/or l1kingpos: {arch}")
+        l1x = {}
+        for token in list(dict.fromkeys(layer_stack_tokens)):
+            if token in ("L1DECL", "L1KINGPOS", "L1HAND", "L1PAWNFILE", "L1PAWNRANK"):
+                name, value = token, True
+            elif token.startswith("L1PROGRESS"):
+                raw = token[len("L1PROGRESS"):]
+                if not raw.isdigit() or int(raw) not in SFNN_L1PROGRESS_BUCKETS:
+                    raise ValueError(f"SFNN l1progressN must be l1progress2/3/4/8/16/32: {arch}")
+                name, value = "L1PROGRESS", int(raw)
+            else:
+                continue
+            if layer_stack_tokens.count(token) > 1 or name in l1x:
+                raise ValueError(f"duplicate SFNN {name.lower()} token: {arch}")
+            if layer_stack_start == 7:
+                raise ValueError(f"SFNN {name.lower()} does not support common+shard fc_0: {arch}")
+            layer_stack_tokens = [t for t in layer_stack_tokens if t != token]
+            l1x[name] = value
+        if "L1PAWNFILE" in l1x and "L1PAWNRANK" in l1x:
+            raise ValueError(f"SFNN l1pawnfile and l1pawnrank cannot be used together: {arch}")
+        layer_stack_spec = "_".join(layer_stack_tokens)
         layer_stack_count, hand_buckets, king_buckets, progress_buckets = parse_sfnn_layer_stack_spec(layer_stack_spec)
         return {
             "arch": arch,
@@ -196,6 +252,7 @@ def parse_arch(arch: str):
             "hand_buckets": hand_buckets,
             "king_buckets": king_buckets,
             "progress_buckets": progress_buckets,
+            "l1x": l1x,
             "network_name": "SFNN-1536" if parts[1].lower() == "halfkahm2" and parts[2:5] == ["1536", "15", "32"] and layer_stack_count == 9 else arch,
         }
 
@@ -248,15 +305,17 @@ def main() -> None:
                 f"[{feature_dims}->{spec['transformed_dims']}x2],Network={spec['network_name']}"
                 f"{{LayerStack={spec['layer_stacks']}}}"
             )
+            for _, _, _, key, value in sfnn_l1x_blocks(spec["l1x"]):
+                architecture_string += f";{key}={value}"
             write_header(stream, SFNN_HASH_VALUE, architecture_string)
             write_feature_transformer(stream, feature_dims, spec["transformed_dims"], feature_hash, rng, args.dummy_mode, sfnn=True)
-            if spec["progress_buckets"] != 1:
+            if spec["progress_buckets"] != 1 or "L1PROGRESS" in spec["l1x"]:
                 progress_path = os.path.join(dir_name, "progress.bin")
                 with open(progress_path, "wb") as progress_stream:
                     write_progress_parameters(progress_stream, rng, args.dummy_mode)
                 print(f"dummy progress.bin path : {progress_path}")
             for _ in range(spec["layer_stacks"]):
-                write_sfnn_network(stream, spec["transformed_dims"], spec["hidden1"], spec["hidden2"], rng, args.dummy_mode)
+                write_sfnn_network(stream, spec["transformed_dims"], spec["hidden1"], spec["hidden2"], rng, args.dummy_mode, spec["l1x"])
         else:
             ft_hash = feature_transformer_hash(feature_hash, spec["transformed_dims"] * 2, sfnn=False)
             net_hash = normal_network_hash(spec["transformed_dims"], spec["first_layer_multiplier"], spec["hidden1"], spec["hidden2"])

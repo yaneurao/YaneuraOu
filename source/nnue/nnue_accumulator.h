@@ -258,13 +258,13 @@ struct Dirties {
     Eval::DirtyPiece dirtyPiece;
 };
 
-#if defined(EVAL_SFNN) && defined(NNUE_SFNN_PROGRESS_BUCKETS) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
 namespace Progress { struct Parameters; }
 #endif
 
 struct AccumulatorState: public Accumulator, Dirties {
     AccumulatorState* previous = nullptr;
-#if defined(EVAL_SFNN) && defined(NNUE_SFNN_PROGRESS_BUCKETS) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
     // 同じ盤面を表すフレームではnull moveの前後でも進行度の和を共有できる。
     i64 progressSum = 0;
     const Progress::Parameters* progressParameters = nullptr;
@@ -311,7 +311,7 @@ class AccumulatorStack {
         st.computed_accumulation = false;
         st.previous = previous;
         st.dirtyPiece = {};
-#if defined(EVAL_SFNN) && defined(NNUE_SFNN_PROGRESS_BUCKETS) && NNUE_SFNN_PROGRESS_BUCKETS != 1
+#if defined(EVAL_SFNN) && defined(NNUE_SFNN_USES_PROGRESS)
         st.progressParameters = nullptr;
 #endif
     }

@@ -85,6 +85,21 @@ if len(arches) <= 3 :
 #     SFNN_halfka2_1024_7_64_hand16_k3k3 / hand64z_k9k9 / hand64z_k13k13z / hand64z_k21k21 / hand64z_k29k29 のように、
 #     hand bucketと複合できる。
 #     SFNN_halfka2_1024_7_64_k3k3_progress8 のようにprogress2/3/4/8/16/32とも複合できる。
+#     SFNN_halfka2_1024_7_64_progress8_l1decl のように l1decl を付けると、入玉宣言(27点法)の点数と枚数を
+#     温度計の形にした32個の入力をfc_0に足す。
+#     SFNN_halfka2_1024_7_64_progress8_l1kingpos のように l1kingpos を付けると、双方の玉の段と筋を
+#     温度計の形にした24個の入力をfc_0に足す。
+#     SFNN_halfka2_1024_7_64_k3k3_l1hand のように l1hand を付けると、双方の持ち駒の枚数を
+#     温度計の形にした76個の入力をfc_0に足す。
+#     SFNN_halfka2_1024_7_64_k3k3_l1progress8 のように l1progressN (N = 2,3,4,8,16,32) を付けると、
+#     進行度をN区間に分けて温度計の形にしたN-1個の入力をfc_0に足す。(EvalDirに progress.bin が要る)
+#     SFNN_halfka2_1024_7_64_k3k3_l1pawnfile のように l1pawnfile を付けると、筋ごとに双方の歩があるかを
+#     18個の入力にしてfc_0に足す。
+#     SFNN_halfka2_1024_7_64_k3k3_l1pawnrank のように l1pawnrank を付けると、筋ごとに双方の歩があるかと
+#     その段 (温度計の形) を144個の入力にしてfc_0に足す。(l1pawnfile と一緒には使えない)
+#     これらはいくつでも組み合わせられる。
+#     (fc_0の入力は l1decl , l1kingpos , l1hand , l1progressN , l1pawnfile , l1pawnrank の順)
+#     (nnue/network.cpp の l1x_bits_for_nnue() と nnue/architectures/sfnn_network.h を参照)
 SFNN = False
 layer_stack_name = ""
 layer_stack_count = ""
@@ -97,6 +112,14 @@ sfnn_group_count = "1"
 sfnn_common_dims = "0"
 sfnn_shard_dims = "0"
 sfnn_common_shard = False
+# fc_0に足す0/127の入力 (_l1decl : 32個 , _l1kingpos : 24個 , _l1hand : 76個 , _l1progressN : N-1個 ,
+#                       _l1pawnfile : 18個 , _l1pawnrank : 144個)。
+sfnn_l1decl = False
+sfnn_l1pawnfile = False
+sfnn_l1pawnrank = False
+sfnn_l1kingpos = False
+sfnn_l1hand = False
+sfnn_l1progress = 0
 
 def parse_sfnn_layer_stack_spec(layer_stack_spec):
     try:
@@ -143,7 +166,43 @@ if arches[0].startswith("SFNN"):
         sfnn_group_count = shard_parts[1]
         sfnn_common_shard = True
         layer_stack_start = 7
-    layer_stack_spec = "_".join(arches[layer_stack_start:]) if len(arches) > layer_stack_start else ""
+    layer_stack_tokens = arches[layer_stack_start:] if len(arches) > layer_stack_start else []
+    if "EK" in layer_stack_tokens:
+        print("Error! : SFNN ek token was removed. Use l1decl and/or l1kingpos (e.g. ..._l1decl_l1kingpos).")
+        raise SystemExit(1)
+    l1progress_tokens = [t for t in layer_stack_tokens if t.startswith("L1PROGRESS")]
+    for l1x_token in ["L1DECL", "L1KINGPOS", "L1HAND", "L1PAWNFILE", "L1PAWNRANK"] + sorted(set(l1progress_tokens)):
+        if l1x_token in layer_stack_tokens:
+            if layer_stack_tokens.count(l1x_token) > 1:
+                print(f"Error! : duplicate SFNN {l1x_token.lower()} token.")
+                raise SystemExit(1)
+            if sfnn_common_shard:
+                print(f"Error! : SFNN {l1x_token.lower()} does not support common+shard fc_0.")
+                raise SystemExit(1)
+            layer_stack_tokens = [t for t in layer_stack_tokens if t != l1x_token]
+            if l1x_token == "L1DECL":
+                sfnn_l1decl = True
+            elif l1x_token == "L1KINGPOS":
+                sfnn_l1kingpos = True
+            elif l1x_token == "L1HAND":
+                sfnn_l1hand = True
+            elif l1x_token == "L1PAWNFILE":
+                sfnn_l1pawnfile = True
+            elif l1x_token == "L1PAWNRANK":
+                sfnn_l1pawnrank = True
+            else:
+                raw = l1x_token[len("L1PROGRESS"):]
+                if raw not in ("2", "3", "4", "8", "16", "32"):
+                    print(f"Error! : SFNN l1progressN must be l1progress2/3/4/8/16/32 , got {l1x_token.lower()}.")
+                    raise SystemExit(1)
+                if sfnn_l1progress:
+                    print("Error! : duplicate SFNN l1progressN token.")
+                    raise SystemExit(1)
+                sfnn_l1progress = int(raw)
+    if sfnn_l1pawnfile and sfnn_l1pawnrank:
+        print("Error! : SFNN l1pawnfile and l1pawnrank cannot be used together (l1pawnrank includes l1pawnfile).")
+        raise SystemExit(1)
+    layer_stack_spec = "_".join(layer_stack_tokens)
     (layer_stack_name, layer_stack_count, layer_stack_hand_buckets,
         layer_stack_hand_bucket_type,
         layer_stack_king_buckets, layer_stack_king_bucket_type,
@@ -308,7 +367,19 @@ if SFNN:
         constexpr IndexType kHidden1Dims = {layers[1]};
         constexpr bool kUseShortcut = {"true" if hidden1_uses_shortcut else "false"};
         constexpr IndexType kHidden1OutputDims = kHidden1Dims + (kUseShortcut ? 1 : 0);
-        constexpr IndexType kHidden2Dims = {layers[2]};                              
+        constexpr IndexType kHidden2Dims = {layers[2]};
+        // fc_0に足すl1xの入力 (bit0 : _l1decl , bit1 : _l1kingpos , bit2 : _l1hand , bit3 : _l1progressN ,
+        //                      bit4 : _l1pawnfile , bit5 : _l1pawnrank , bit8..15 : _l1progressN の N)。sfnn_network.h を参照。
+        constexpr u32 kL1xSpec = {(1 if sfnn_l1decl else 0) | (2 if sfnn_l1kingpos else 0) | (4 if sfnn_l1hand else 0) | ((8 | (sfnn_l1progress << 8)) if sfnn_l1progress else 0) | (16 if sfnn_l1pawnfile else 0) | (32 if sfnn_l1pawnrank else 0)}u;
+        {"#define NNUE_SFNN_L1X" if (sfnn_l1decl or sfnn_l1kingpos or sfnn_l1hand or sfnn_l1progress or sfnn_l1pawnfile or sfnn_l1pawnrank) else ""}
+        {"#define NNUE_SFNN_L1PAWNFILE" if sfnn_l1pawnfile else ""}
+        {"#define NNUE_SFNN_L1PAWNRANK" if sfnn_l1pawnrank else ""}
+        {"#define NNUE_SFNN_L1DECL" if sfnn_l1decl else ""}
+        {"#define NNUE_SFNN_L1KINGPOS" if sfnn_l1kingpos else ""}
+        {"#define NNUE_SFNN_L1HAND" if sfnn_l1hand else ""}
+        {f"#define NNUE_SFNN_L1PROGRESS_BUCKETS {sfnn_l1progress}" if sfnn_l1progress else ""}
+        // 進行度 (progress.bin) を使うか。(LayerStackの progressN か _l1progressN があるとき)
+        {"#define NNUE_SFNN_USES_PROGRESS" if (sfnn_l1progress or str(layer_stack_progress_buckets) != "1") else ""}
     """
 
 else:
@@ -375,7 +446,7 @@ if SFNN:
         {sfnn_accumulator_propagate_macro}
 
         using Fc0Layer = {fc_0_type};
-        using NetworkBase = SfnnNetwork<Fc0Layer, kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut>;
+        using NetworkBase = SfnnNetwork<Fc0Layer, kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut, kL1xSpec>;
 
         struct NetworkArchitecture : NetworkBase {{
             static std::string GetStructureString() {{
