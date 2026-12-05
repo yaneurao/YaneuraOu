@@ -43,7 +43,7 @@ namespace Mate {
 	};
 
 	// MateSolverやMateDfpnSolverで千日手判定のために遡る最大手数
-	constexpr int MAX_REPETITION_PLY = 16;
+	constexpr int MATE_REPETITION_PLY = 16;
 
 	// 連続王手などの千日手判定を行う。
 	// plies_from_root : 詰み探索開始局面からの手数

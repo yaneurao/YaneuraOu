@@ -31,7 +31,7 @@ namespace Mate {
 			bool found_mate = false;
 
 			// 詰み探索開始局面までの手数で千日手を調べる。
-			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MAX_REPETITION_PLY , false/* and_node*/);
+			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MATE_REPETITION_PLY , false/* and_node*/);
 
 			switch(rep)
 			{
@@ -130,7 +130,7 @@ namespace Mate {
 			bool found_mate = false;
 
 			// 詰み探索開始局面までの手数で千日手を調べる。
-			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MAX_REPETITION_PLY , false/* and_node*/);
+			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MATE_REPETITION_PLY , false/* and_node*/);
 
 			switch (rep)
 			{
@@ -202,7 +202,7 @@ namespace Mate {
 			bool found_escape = false;
 
 			// 詰み探索開始局面までの手数で千日手を調べる。
-			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MAX_REPETITION_PLY , true/* or_node*/);
+			auto rep = mate_repetition(pos, pos.game_ply() - root_game_ply , MATE_REPETITION_PLY , true/* or_node*/);
 
 			switch (rep)
 			{

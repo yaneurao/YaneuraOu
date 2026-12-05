@@ -47,19 +47,6 @@ using namespace Attacks;
 using namespace Effect8;
 using namespace Eval;
 
-// set_max_repetition_ply()で設定される、千日手の最大遡り手数
-int Position::max_repetition_ply = 16;
-
-// 千日手検査の上限は、最大深さの探索でも保持履歴が上書きされない範囲に制限する。
-bool Position::set_max_repetition_ply(int ply) {
-    if (ply < 0)
-        return false;
-    if (usize(ply) + MAX_PLY >= MAX_HIST)
-        return false;
-    max_repetition_ply = ply;
-    return true;
-}
-
 // 手駒の枚数だけを更新する。合成Bitboardなど盤上の状態には触れない。
 void Position::put_hand_piece(Color c, PieceType pr) { add_hand(hand[c], pr); }
 void Position::remove_hand_piece(Color c, PieceType pr) { sub_hand(hand[c], pr); }
@@ -685,7 +672,7 @@ void Position::copy_state_infos(const Position& other) {
     st       = &stateInfos[stateIdx];
 #else
     assert(this != &other);
-    usize stateCount = std::min(other.stateIdx + 1, usize(std::max(16, max_repetition_ply)) + 1);
+    usize stateCount = std::min(other.stateIdx + 1, usize(std::max(16, MAX_REPETITION_PLY)) + 1);
     stateCount = std::min(stateCount, MAX_HIST);
     stateIdx = stateCount - 1;
     for (usize i = 0; i < stateCount; ++i)
@@ -711,7 +698,7 @@ void Position::reset_to_root(const Position& root) {
     // copy_from(root) must have prepared the immutable root history once.
     // copy_from(root)で、書き換えないルート以前の履歴を先に準備しておく。
     std::memcpy(static_cast<void*>(this), &root, offsetof(Position, stateIdx));
-    const usize stateCount = std::min(root.stateIdx + 1, usize(std::max(16, max_repetition_ply)) + 1);
+    const usize stateCount = std::min(root.stateIdx + 1, usize(std::max(16, MAX_REPETITION_PLY)) + 1);
     stateIdx = stateCount - 1;
     st = &stateInfos[stateIdx];
 }
@@ -2648,13 +2635,14 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
         }
     }
 #else
-#if !defined(ENABLE_QUICK_DRAW)
-    // やねうら王では、同一局面が見つからなければ0、2・3回目の出現では正、4回目以降は負。
+    // 最も近い反復の距離と種類を着手時に記録する。
     st->repetition       = 0;
+#if !ENABLE_QUICK_DRAW
     st->repetition_times = 0;
+#endif
     st->repetition_type  = REPETITION_NONE;
 
-    int end = std::min(max_repetition_ply, st->repWindow);  // repWindowはnull moveと保持履歴で制限済み。設定上限を適用する。
+    int end = std::min(MAX_REPETITION_PLY, st->repWindow);  // repWindowはnull moveと保持履歴で制限済み。設定上限を適用する。
 
     // ※　チェスは終局までの平均手数が100手程度らしいが、将棋AIの対局では平均手数は160手以上で
     // 　長い手数の対局では300手以上になることも珍しくはないので、初手まで千日手判定のために遡ると
@@ -2676,6 +2664,10 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 
                     // 以下、Stockfishのコードは利用せず、将棋風に書き換えてある。
 
+#if ENABLE_QUICK_DRAW
+                    // 簡易判定は直近の一致区間だけで判定する。
+                    st->repetition = i;
+#else
                     // 繰り返し回数のカウント
                     st->repetition_times = stp->repetition_times + 1;
 
@@ -2686,6 +2678,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
                     // のようなif式は必ず成立するようになる。(plyはrootからの手数とする)
                     //
                     st->repetition = st->repetition_times >= 3 ? -i : i;
+#endif
 
                     // 自分が王手をしている連続王手の千日手なのか？
                     // 相手が王手をしている連続王手の千日手なのか？
@@ -2693,6 +2686,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
                                         : (i <= st->continuousCheck[~sideToMove]) ? REPETITION_WIN
                                                                                   : REPETITION_DRAW;
 
+#if !ENABLE_QUICK_DRAW
                     // 途中が連続王手でない場合、4回目の同一局面で連続王手の千日手は成立せず、普通の千日手となる。
                     //
                     // よって、例えば、3..4回目までの間が連続王手であっても、前回(2..3回目までの間)がREPETITION_DRAW
@@ -2711,7 +2705,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 
                     if (stp->repetition_times && st->repetition_type != stp->repetition_type)
                         st->repetition_type = REPETITION_DRAW;
-
+#endif
                     break;
                 }
                 else
@@ -2741,7 +2735,6 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
             }
         }
     }
-#endif
 #endif
 
 	ASSERT_LV5(pos_is_ok());
@@ -3174,9 +3167,9 @@ void Position::do_null_move(const T& tt) {
 
 	set_extra_bitboards<true>();
 
-#if !defined(ENABLE_QUICK_DRAW)
-	st->repetition       = 0;
-
+	st->repetition      = 0;
+	st->repetition_type = REPETITION_NONE;
+#if !ENABLE_QUICK_DRAW
 	// 🌈 やねうら王では繰り返し回数のカウントがある。
 	st->repetition_times = 0;
 #endif
@@ -3534,78 +3527,11 @@ bool Position::is_repetition(int ply) const { return st->repetition && st->repet
 // 連続王手の千日手等で引き分けかどうかを返す
 RepetitionState Position::is_repetition(int ply) const
 {
-#if !defined(ENABLE_QUICK_DRAW)
-
-	// Return a draw score if a position repeats once earlier but strictly
-    // after the root, or repeats twice before or at the root.
-	// ルートより厳密に後である場合に局面が一度繰り返された場合、
-	// またはルートの前またはルートで局面が2回繰り返された場合に、引き分けのスコアを返します。
-	// ⇨　将棋では、「2回」ではなく「3回」。(現局面を含めると4回目の同一局面の出現)
-
-	// cf.
-	//   Don't score as an immediate draw 2-fold repetitions of the root position
-	//   https://github.com/official-stockfish/Stockfish/commit/6d89d0b64a99003576d3e0ed616b43333c9eca01
-
-	// 📝　基本的にrootより遡って判定しないのだが、しかし、4回目の同一局面の場合は、強制的に千日手となるため、
-	// 　   ここで探索は打ち切られなければならない。よって、4回目の同一局面の場合のみ、plyに関わらず
-	//      REPETITION_NONE以外が返る。
-
-    if (st->repetition && st->repetition < ply)
-		return st->repetition_type;
-
-	return REPETITION_NONE;
+#if ENABLE_QUICK_DRAW
+    return st->repetition_type;
 #else
-	// repWindowが未初期化になっていないかのチェックのためのassert
-	ASSERT_LV3(st->repWindow >= 0);
-
-	// 遡り可能な手数。
-	// root以降も含め、設定されたmax_repetition_ply手まで遡る(既定値16手)。
-	// 既定値を超えて遡っても千日手が見つかることは稀。
-	// ここss->ply(rootからの手数)にするとR5ぐらい弱くなる。
-	// また、root以前にも遡る。こうした方が+R5ぐらい強くなる。
-
-	int end = std::min(max_repetition_ply, st->repWindow);
-
-	// 少なくとも4手かけないと千日手にはならないから、4手前から調べていく。
-	if (end < 4)
-		return REPETITION_NONE;
-
-	StateInfo* stp;
-
-	for (int i = 4; i <= end ; i += 2)
-	{
-		stp = previous_state(i);
-
-		// board_key : 盤上の駒のみのhash(手駒を除く)
-		// 盤上の駒が同じ状態であるかを判定する。
-		if (stp->board_key == st->board_key)
-		{
-			// 手駒が一致するなら同一局面である。(2手ずつ遡っているので手番は同じである)
-			if (stp->hand == st->hand)
-			{
-				// 自分が王手をしている連続王手の千日手なのか？
-				if (i <= st->continuousCheck[ sideToMove])
-					return REPETITION_LOSE;
-
-				// 相手が王手をしている連続王手の千日手なのか？
-				if (i <= st->continuousCheck[~sideToMove])
-					return REPETITION_WIN;
-
-				return REPETITION_DRAW;
-			}
-			else {
-				// 優等局面か劣等局面であるか。(手番が相手番になっている場合はいま考えない)
-				if (hand_is_equal_or_superior(st ->hand , stp->hand))
-					return REPETITION_SUPERIOR;
-				if (hand_is_equal_or_superior(stp->hand , st ->hand))
-					return REPETITION_INFERIOR;
-			}
-		}
-	}
-
-	// 同じhash keyの局面が見つからなかったので…。
-	return REPETITION_NONE;
-
+    // 正の距離は前回がルートより後の場合だけ採用し、4回目以降の負の距離は常に採用する。
+    return st->repetition && st->repetition < ply ? st->repetition_type : REPETITION_NONE;
 #endif
 }
 #endif
@@ -3622,14 +3548,14 @@ bool Position::has_repeated() const {
     }
     return false;
 }
-#elif !defined(ENABLE_QUICK_DRAW)
+#elif !ENABLE_QUICK_DRAW
 // Tests whether there has been at least one repetition within the retained history.
 // 保持履歴の範囲で、計算済みの繰り返し情報を調べる。
-// 遡る範囲はmax_repetition_ply・最後のnull moveからの手数・保持履歴長で制限する。
+// 遡る範囲はMAX_REPETITION_PLY・最後のnull moveからの手数・保持履歴長で制限する。
 bool Position::has_repeated() const {
 
     StateInfo* stc = st;
-    int        end = std::min(max_repetition_ply, st->repWindow);
+    int        end = std::min(MAX_REPETITION_PLY, st->repWindow);
     usize distance = 0;
     while (end-- >= 4)
     {
@@ -3647,67 +3573,16 @@ bool Position::has_repeated() const {
 // found_plyにその値が返ってくる。
 RepetitionState Position::is_repetition(int ply, int& found_ply) const
 {
-#if !defined(ENABLE_QUICK_DRAW)
-    // do_move()で設定上限まで遡って計算した結果を使うため、plyを増やしても履歴を調べ直さない。
-    // より長い履歴を調べる場合は、保持領域に収まる範囲でset_max_repetition_ply()を設定する。
-    if (st->repetition && st->repetition < ply)
-	{
-		// st->repetitionは負もありうるのでabs()が必要。
-		found_ply = abs(st->repetition);
-		return st->repetition_type;
-	}
-
-	return REPETITION_NONE;
-#else
-	// repWindowが未初期化になっていないかのチェックのためのassert
-	ASSERT_LV3(st->repWindow >= 0);
-
-	// 遡り可能な手数。
-	// 最大でもply手までしか遡らないことにする。
-	int end = std::min({ply, max_repetition_ply, st->repWindow});
-
-	found_ply = 0;
-
-	// 少なくとも4手かけないと千日手にはならないから、4手前から調べていく。
-	if (end < 4)
-		return REPETITION_NONE;
-
-	StateInfo* stp;
-
-	for (found_ply = 4; found_ply <= end ; found_ply += 2)
-	{
-		stp = previous_state(found_ply);
-
-		// board_key : 盤上の駒のみのhash(手駒を除く)
-		// 盤上の駒が同じ状態であるかを判定する。
-		if (stp->board_key == st->board_key)
-		{
-			// 手駒が一致するなら同一局面である。(2手ずつ遡っているので手番は同じである)
-			if (stp->hand == st->hand)
-			{
-				// 自分が王手をしている連続王手の千日手なのか？
-				if (found_ply <= st->continuousCheck[ sideToMove])
-					return REPETITION_LOSE;
-
-				// 相手が王手をしている連続王手の千日手なのか？
-				if (found_ply <= st->continuousCheck[~sideToMove])
-					return REPETITION_WIN;
-
-				return REPETITION_DRAW;
-			}
-			else {
-				// 優等局面か劣等局面であるか。(手番が相手番になっている場合はいま考えない)
-				if (hand_is_equal_or_superior(st ->hand, stp->hand))
-					return REPETITION_SUPERIOR;
-				if (hand_is_equal_or_superior(stp->hand, st ->hand))
-					return REPETITION_INFERIOR;
-			}
-		}
-	}
-
-	// 同じhash keyの局面が見つからなかったので…。
-	return REPETITION_NONE;
+#if ENABLE_QUICK_DRAW
+    // 距離を要求する呼び出しでは、簡易判定も指定された手数までに限定する。
+    found_ply = 0;
+    if (st->repetition > ply)
+        return REPETITION_NONE;
 #endif
+    const auto result = is_repetition(ply);
+    if (result != REPETITION_NONE)
+        found_ply = std::abs(st->repetition);
+    return result;
 }
 #endif
 

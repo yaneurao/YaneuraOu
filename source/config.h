@@ -224,6 +224,25 @@
 // トーナメント(大会)用のビルド。テストコマンドとASSERTを無効化する。対象CPUは別途ビルド設定で選ぶ。
 // #define FOR_TOURNAMENT
 
+// 千日手の探索方針。両設定はビルド時に個別に上書きできる。
+// 1ならルート以前との一致も2回目で採用し、0なら4回目で採用する。
+#ifndef ENABLE_QUICK_DRAW
+    #if defined(FOR_TOURNAMENT)
+        #define ENABLE_QUICK_DRAW 1
+    #else
+        #define ENABLE_QUICK_DRAW 0
+    #endif
+#endif
+
+// 千日手の照合で遡る最大手数。
+#ifndef MAX_REPETITION_PLY
+    #if defined(FOR_TOURNAMENT)
+        #define MAX_REPETITION_PLY 20
+    #else
+        #define MAX_REPETITION_PLY 32
+    #endif
+#endif
+
 // ---------------------
 // ふかうら王(dlshogi互換エンジン)に関する設定。
 // ---------------------
@@ -283,12 +302,6 @@
 // GUI側が、何らかの都合で"rep_draw"のみしか処理できないときに用いる。
 // #define PV_OUTPUT_DRAW_ONLY
 
-
-// 千日手検出を簡略化する
-// 💡同一局面の4回目の出現ではなく、2回目の出現で千日手として扱う。
-//    これを無効化するとR5～10程度弱くなるが、これをオンにすると優等局面で評価値31111が出力されたりするので、
-//    検討目的なら、これをオンにするのは好ましくないかも知れない。
-// #define ENABLE_QUICK_DRAW
 
 // PolicyBookを使うのか？
 // TODO : ⇨ PolicyBookについて、記事を書く。
@@ -469,9 +482,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #if defined(FOR_TOURNAMENT)
 	#undef ASSERT_LV
 	#undef ENABLE_TEST_CMD
-
-	// 千日手検出を簡略化する
-	#define ENABLE_QUICK_DRAW
 #endif
 
 // --------------------

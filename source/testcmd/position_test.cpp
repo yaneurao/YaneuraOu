@@ -55,14 +55,6 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto section = tester.section("StateInfo ring");
         auto root = std::make_unique<Position>();
         auto copy = std::make_unique<Position>();
-        const int oldWindow = max_repetition_ply;
-        tester.test("reject negative history window", !root->set_max_repetition_ply(-1)
-                                                     && max_repetition_ply == oldWindow);
-#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
-        tester.test("reject oversized history window",
-                    !root->set_max_repetition_ply(MAX_HIST) && max_repetition_ply == oldWindow);
-#endif
-        tester.test("accept history window", root->set_max_repetition_ply(oldWindow));
         root->set_hirate();
         const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -79,7 +71,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootRep = root->is_repetition(16);
         copy->copy_from(*root);
         tester.test("private root state", copy->st != root->st);
-        tester.test("copied repetition", rootRep == REPETITION_DRAW
+        tester.test("copied repetition", rootRep == (MAX_REPETITION_PLY >= 4 ? REPETITION_DRAW : REPETITION_NONE)
                                          && copy->is_repetition(16) == rootRep);
         bool ok = true;
         for (int run = 0; run < 4; ++run) {
@@ -307,10 +299,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         hirate_init();
     }
 
-#if defined(ENABLE_QUICK_DRAW)
-	// ENABLE_QUICK_DRAWを定義していない時は、4回出現しないと千日手として扱わない。
+    // 先手玉が一周し、後手玉が往復する20手・32手周期を設定上限と比較する。
+    for (const std::string route : {"9i8i7i6i5i5h6h7h8h9h", "9i8i7i6i5i4i3i2i2h3h4h5h6h7h8h9h"})
+    {
+        pos_init("8k/9/9/9/9/9/9/9/K8 b - 1");
+        const int period = int(route.size());
+        for (int i = 0; i < period; i += 2)
+        {
+            const auto blackMove = route.substr(i, 2) + route.substr((i + 2) % period, 2);
+            pos.do_move(USIEngine::to_move(pos, blackMove));
+            pos.do_move(USIEngine::to_move(pos, i % 4 == 0 ? "1a2a" : "2a1a"));
+        }
+        const auto expected = period <= MAX_REPETITION_PLY ? REPETITION_DRAW : REPETITION_NONE;
+        tester.test("repetition window at " + std::to_string(period) + " plies",
+                    pos.is_repetition(period + 1) == expected);
+    }
 
-    // 千日手検出のテスト
+    // 同一局面への最短の復帰には4手必要。
+    if constexpr (MAX_REPETITION_PLY >= 4)
     {
         auto section2 = tester.section("is_repetition");
 
@@ -322,6 +328,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto rep = pos.is_repetition(16, found_ply);
 
         tester.test("REPETITION_DRAW", rep == REPETITION_DRAW && found_ply == 4);
+
+#if ENABLE_QUICK_DRAW
+        tester.test("twofold across root", pos.is_repetition(0) == REPETITION_DRAW);
+        tester.test("bounded repetition distance", pos.is_repetition(3, found_ply) == REPETITION_NONE);
+#else
+        tester.test("twofold at root", pos.is_repetition(4) == REPETITION_NONE);
+#endif
+        for (int i = 0; i < 2; ++i)
+            for (const char* move : {"5i5h", "5a5b", "5h5i", "5b5a"})
+                pos.do_move(USIEngine::to_move(pos, move));
+        tester.test("fourfold across root", pos.is_repetition(0) == REPETITION_DRAW);
+        pos.do_null_move();
+        tester.test("null move clears repetition", pos.is_repetition(16) == REPETITION_NONE);
+        pos.undo_null_move();
+        tester.test("undo restores repetition", pos.is_repetition(0) == REPETITION_DRAW);
 
         // 初期局面から先手の飛車が46,後手玉が54に移動している局面。
         // ここから56飛(46)→44玉(54)→46飛(56)→54玉(44)で先手の反則負け
@@ -356,7 +377,6 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         draw_value = pos.is_repetition();
         tester.test("REPETITION_WIN", draw_value == REPETITION_WIN);
     }
-#endif
 
     // 入玉のテスト
     {

@@ -161,22 +161,21 @@ struct StateInfo {
     // ※　次の局面にdo_move()で進むときにこの値が設定される
     Piece capturedPiece;
 
-#if !defined(ENABLE_QUICK_DRAW)
     //  循環局面であることを示す。
     //   0    = 循環なし
     //   ply  = ply前の局面と同じ局面であることを表す。(ply > 0) 3回目までの繰り返し。
-    //  -ply  = ply前の局面と同じ局面であることを示す。4回目の繰り返しに到達していることを示す。
+    //  -ply  = ply前の局面と同じ局面であることを示す。通常判定で同一局面が4回以上出現。簡易判定は常に正の距離を使う。
     int repetition;
 
+#if !ENABLE_QUICK_DRAW
     //  繰り返された回数 - 1。
     //  📝 repetition != 0の時に意味をなす。
 	//      将棋では同じ局面は連続4回目で千日手が成立するのでこのためのカウンター。
     int repetition_times;
+#endif
 
     //  その時の繰り返しの種類
     RepetitionState repetition_type;
-
-#endif
 
 
 	// この局面における手番側の持ち駒。優等局面の判定のために必要。
@@ -316,16 +315,6 @@ class Position {
 	// ※　このPositionクラスが保持している現在の手番(side_to_move)が移動させる駒に反映される。
 	// ※　駒打ち以外で、移動元に現在の手番の駒がなければMOVE_NONEを返す。
 	Move to_move(Move16 m) const;
-
-    // 千日手検査の遡り上限を設定する。既定値は16手。
-    // QUICK無効時はdo_move()での繰り返し情報の計算とhas_repeated()に用いる。
-    // QUICK有効時のis_repetition(ply)でも、この設定を遡り上限に用いる。
-    // found_plyを返す版は、QUICK有効時にもplyと設定上限の両方で検査範囲を制限する。
-    // 両モードとも、局面コピーではmax(16, 設定値)を基準に過去のStateInfoを保持する。
-    // 上限を増やすと検査コストやコピーする履歴量が増える。許容範囲は下の保持領域の検査による。
-	// Reject a window that could overwrite the root history during a full-depth search.
-    // 最大深さの探索でルート以前の履歴を上書きする長さは拒否する。失敗時は設定を維持する。
-    bool set_max_repetition_ply(int ply);
 
 #endif
 
@@ -699,25 +688,25 @@ class Position {
 #else
 
     // 普通の千日手、連続王手の千日手等を判定する。
-    // そこまでの局面と同一局面であるかを、局面を遡って調べる。
+    // do_move()で記録した直近の反復の種類と距離を使う。
     //
-    // 1. ENABLE_QUICK_DRAWがdefineされている時(大会用に少しでも強くしたい時)
-    // plyは無視される。遡る手数はmax_repetition_plyで制限する(既定値16手)。
+    // 1. 簡易判定 (ENABLE_QUICK_DRAW=1)
+    // plyは無視される。ルート以前との一致も2回目から採用する。
     //
-    // 2. ENABLE_QUICK_DRAWがdefineされていない時
+    // 2. 通常判定 (ENABLE_QUICK_DRAW=0)
     // do_move()で設定上限まで遡って計算した繰り返し情報を使う。
     // ply         : rootからの手数。3回目の同一局面の出現まではrootよりは遡って千日手と判定しない。4回目は判定する。
     RepetitionState is_repetition(int ply = 16) const;
 
     // 千日手が見つかったとき、現局面から何手遡ったかをfound_plyにも返す版。
-    // QUICK有効時は、設定上限に加えて引数plyでも遡り範囲を制限する。
-    // QUICK無効時は計算済みの繰り返し情報を使う。定跡生成で使用する。
+    // 簡易判定は、設定上限に加えて引数plyでも遡り範囲を制限する。
+    // 通常判定は計算済みの繰り返し情報を使う。定跡生成で使用する。
     RepetitionState is_repetition(int ply, int& found_ply) const;
 
-#if !defined(ENABLE_QUICK_DRAW)
+#if !ENABLE_QUICK_DRAW
     // Tests whether there has been at least one repetition within the retained history.
     // 保持履歴の範囲で、計算済みの繰り返し情報を調べる。
-    // 遡る範囲はmax_repetition_ply・最後のnull moveからの手数・保持履歴長で制限する。
+    // 遡る範囲はMAX_REPETITION_PLY・最後のnull moveからの手数・保持履歴長で制限する。
     bool has_repeated() const;
 #endif
 #endif
@@ -753,6 +742,8 @@ class Position {
 #endif
 
     static constexpr usize MAX_HIST = POSITION_HISTORY_SIZE;
+    // 最大深さまで探索してもルート以前の履歴を上書きしない。
+    static_assert(MAX_REPETITION_PLY >= 0 && MAX_REPETITION_PLY < POSITION_HISTORY_SIZE - MAX_PLY);
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     usize remaining_state_capacity() const { return MAX_HIST - 1 - stateIdx; }
 #endif
@@ -1013,12 +1004,6 @@ private:
 
     // 不成の省略に関する、その探索中の設定。
     bool generateAllLegalMoves = false;
-
-	// 千日手検査の遡り上限と、局面コピー時の履歴保持量の基準。set_max_repetition_ply()で設定する。
-    static int max_repetition_ply /* = 16 */;
-
-
-
 #endif
 
 #if STOCKFISH
