@@ -10,6 +10,7 @@ import sys
 
 from nnue_arch_common import (
     NNUE_FEATURES,
+    cyf_arch_parts,
     SfnnBucketError,
     parse_sfnn_buckets,
     sfnn_hidden1_output_dims,
@@ -68,6 +69,10 @@ arch   = arch.upper()
 print(f"architecture name : {arch}")
 
 arches = arch.split('_')
+cyf = cyf_arch_parts(arches)
+ft8 = arches[:2] == ["SFNN", "FT8"]
+if cyf:
+    options, arches = cyf
 if len(arches) <= 3 :
     # アーキテクチャ名は、アンダースコアは3つ以上ないと駄目。
     print("Error! : architecture name must be like halfkp_256x2-32-32 or kp_256x2-32-32 halfkpvm_256x2_32_32")
@@ -181,6 +186,13 @@ else:
 input_feature = arches[0].lower()
 
 print(f"input feature     : {input_feature}")
+
+if cyf:
+    header += "#define NNUE_CYF\n"
+    if ft8:
+        header += "#define NNUE_CYF_FT8\n"
+    for option in options:
+        header += f"#define NNUE_CYF_{option}\n"
 
 header += f"""
     #include "../features/feature_set.h"
@@ -355,7 +367,7 @@ if SFNN:
     if enable_common_shard_sfnn_accumulator_propagate:
         sfnn_accumulator_propagate_macro = "#define NNUE_HAS_SFNN_ACCUMULATOR_PROPAGATE"
 
-    if not sfnn_common_shard and hidden1_output_dims == 16 and int(layers[0]) % 128 == 0:
+    if not cyf and not sfnn_common_shard and hidden1_output_dims == 16 and int(layers[0]) % 128 == 0:
         sfnn_accumulator_propagate_macro += """
         #if defined(NNUE_SFNN_FUSED_FT)
         #define NNUE_HAS_SFNN_ACCUMULATOR_PROPAGATE

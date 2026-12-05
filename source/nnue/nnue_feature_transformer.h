@@ -55,6 +55,10 @@
 #endif // !STOCKFISH
 
 
+#if defined(NNUE_CYF)
+#include "cyf_ft8.h"
+#else
+
 namespace YaneuraOu::Eval::NNUE {
 
 #if STOCKFISH
@@ -2307,6 +2311,7 @@ class FeatureTransformer {
 };
 
 } // namespace YaneuraOu::Eval::NNUE
+#endif // NNUE_CYF
 
 #if STOCKFISH
 template<>

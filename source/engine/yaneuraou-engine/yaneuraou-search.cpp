@@ -1905,6 +1905,15 @@ void Search::Worker::do_move(
     // RelaxedAtomicの加算はrelaxedなload/storeで行い、ロック命令を避ける。
     ++nodes;
 
+#if defined(NNUE_CYF)
+    // Repeated children of a TT or in-check node can share its FT.
+    auto& parent = accumulatorStack.latest();
+    if (!parent.computed_accumulation) {
+        if (parent.searchedChild)
+            network[numaAccessToken].featureTransformer.ensure_accumulator(pos, false, &parent, refreshTable);
+        parent.searchedChild = true;
+    }
+#endif
     Dirties& dirties = accumulatorStack.push(pos);
 #if STOCKFISH
     pos.do_move(move, givesCheck, dirties, &sharedHistory);

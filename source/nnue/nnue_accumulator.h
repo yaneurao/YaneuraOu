@@ -106,6 +106,22 @@ struct AccumulatorCaches {
 // WorkerごとのFinny Tables。共有ネットワークには読み取り専用のパラメーターだけを置く。
 class AccumulatorCaches {
    public:
+#if defined(NNUE_CYF)
+    struct KingEntry {
+        alignas(CacheLineSize) i16 sum[kTransformedFeatureDimensions];
+        std::array<Piece, SQ_NB_PLUS1> board;
+        Bitboard occupied;
+        Hand hands[2];
+        IndexType ek[2];
+        bool valid = false;
+    };
+    struct KingBucket {
+        KingEntry entries[2];
+        unsigned last = 0;
+    };
+    using KingEntries = std::array<std::array<KingBucket, SQ_NB>, COLOR_NB>;
+    std::unique_ptr<KingEntries> kings;
+#endif
 #if defined(USE_FINNY_TABLES)
 #if defined(USE_AVX512) || defined(USE_AVX2) || defined(USE_SSE2) || defined(USE_NEON)
     static constexpr bool kUseDirectFinny = kUseHalfKAHm2 || kUseHalfKA2 || kUseHalfKPvm || kUseHalfKP
@@ -158,7 +174,12 @@ class AccumulatorCaches {
     // NUMAにbindしたWorkerスレッド上で呼ぶ。ネットワークを交換した後も呼び直す。
     template<typename Network>
     void clear([[maybe_unused]] const Network& network) {
-#if defined(USE_FINNY_TABLES)
+#if defined(NNUE_CYF)
+        if (!kings) kings = std::make_unique<KingEntries>();
+        for (auto& side : *kings)
+            for (auto& bucket : side)
+                for (auto& entry : bucket.entries) entry.valid = false;
+#elif defined(USE_FINNY_TABLES)
         if constexpr (kTransformedFeatureDimensions <= 4096) {
             if (!storage) storage = make_unique_large_page<Data>();
             for (auto& triggers : storage->entries)
@@ -173,7 +194,9 @@ class AccumulatorCaches {
     }
 
     bool empty() const {
-#if defined(USE_FINNY_TABLES)
+#if defined(NNUE_CYF)
+        return !kings;
+#elif defined(USE_FINNY_TABLES)
         return !storage;
 #else
         return true;
@@ -249,6 +272,10 @@ class AccumulatorStack {
 struct alignas(64) Accumulator {
   i16
       accumulation[2][kRefreshTriggers.size()][kTransformedFeatureDimensions];
+#if defined(NNUE_CYF)
+  IndexType ekRows[COLOR_NB][COLOR_NB];
+  bool searchedChild = false;
+#endif
   bool computed_accumulation = false;
 };
 
@@ -309,6 +336,9 @@ class AccumulatorStack {
     // FT累積値の配列は消去せず、計算済みフラグ・履歴リンク・着手差分・進行度キャッシュの参照を初期化する。
     static void invalidate(AccumulatorState& st, AccumulatorState* previous) noexcept {
         st.computed_accumulation = false;
+#if defined(NNUE_CYF)
+        st.searchedChild = false;
+#endif
         st.previous = previous;
         st.dirtyPiece = {};
 #if defined(EVAL_SFNN) && defined(NNUE_SFNN_PROGRESS_BUCKETS) && NNUE_SFNN_PROGRESS_BUCKETS != 1

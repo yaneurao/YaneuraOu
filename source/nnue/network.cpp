@@ -271,12 +271,16 @@ int Parameters::bucket_index(const Position& pos, int bucket_count, AccumulatorS
     // 評価関数の構造を表す文字列を取得する
     // GetStructureString()は既存の生成済みarchitectureヘッダーのメタデータAPIなので維持する。
     std::string get_architecture_string() {
+#if defined(NNUE_CYF)
+        return NetworkArchitecture::GetStructureString();
+#else
         const std::string base = "Features=" + FeatureTransformer::GetStructureString() +
 			",Network=" + NetworkArchitecture::GetStructureString();
 #if defined(EVAL_SFNN)
 		return "ModelType=SFNNWithoutPsqt;" + base + "{LayerStack=" + std::to_string(kLayerStacks) + "}";
 #else
 		return base;
+#endif
 #endif
     }
 #endif
@@ -372,6 +376,9 @@ Tools::Result read_parameters(std::istream& stream, T& reference) {
         return Tools::ResultCode::FileReadError;
     // Stockfish rejects a hash mismatch; keep the warning for older shogi evaluation files.
     // Stockfishは不一致をエラーにするが、古い将棋用評価関数との互換性のため警告として扱う。
+#if defined(NNUE_CYF)
+    if (header != T::get_hash_value()) return Tools::ResultCode::FileMismatch;
+#endif
     if (header != T::get_hash_value())
         sync_cout << "info string Warning : nn.bin hash mismatch." << sync_endl;
     // 層内部はStockfishと同じboolを返し、ファイル読み込み境界で従来のエラー種別へ戻す。
@@ -675,6 +682,13 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
     return !stream.fail();
 }
 #else
+#if defined(NNUE_CYF_FT8)
+    constexpr u32 ShogiFileVersion = 0x38544659u;
+#elif defined(NNUE_CYF)
+    constexpr u32 ShogiFileVersion = 0x36544659u;
+#else
+    constexpr u32 ShogiFileVersion = Version;
+#endif
     Tools::Result read_header(std::istream& stream,
         u32* hashValue, std::string* architecture) {
         u32 version = 0, size = 0;
@@ -682,13 +696,29 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
         read_little_endian(stream, hashValue, 1);
         read_little_endian(stream, &size, 1);
 		if (!stream) return Tools::ResultCode::FileReadError;
-        if (version != Version) {
-			sync_cout << "info string NNUE header version mismatch: expected " << Version
+        if (version != ShogiFileVersion) {
+			sync_cout << "info string NNUE header version mismatch: expected " << ShogiFileVersion
 				<< " got " << version << sync_endl;
 			return Tools::ResultCode::FileMismatch;
 		}
+#if defined(NNUE_CYF)
+        if (size != get_architecture_string().size() || *hashValue != Network::hash)
+            return Tools::ResultCode::FileMismatch;
+#endif
         architecture->resize(size);
-        stream.read(&(*architecture)[0], size);
+        stream.read(architecture->data(), size);
+#if defined(NNUE_CYF)
+        if (*architecture != get_architecture_string()) {
+            // Previously written CYF files use a different spelling for the same board features.
+            auto legacy = get_architecture_string();
+            const auto feature = legacy.find("_HALFKAHM2_CYF_");
+            if (feature == std::string::npos)
+                return Tools::ResultCode::FileMismatch;
+            legacy.replace(feature + 1, 9, "HALFKA_HM");
+            if (*architecture != legacy)
+                return Tools::ResultCode::FileMismatch;
+        }
+#endif
 		return !stream.fail() ? Tools::ResultCode::Ok : Tools::ResultCode::FileReadError;
     }
 #endif
@@ -712,7 +742,7 @@ bool Network::write_header(std::ostream& stream, u32 hashValue, const std::strin
 #else
     bool write_header(std::ostream& stream,
         u32 hashValue, const std::string& architecture) {
-        write_little_endian(stream, Version);
+        write_little_endian(stream, ShogiFileVersion);
         write_little_endian(stream, hashValue);
         const u32 size = static_cast<u32>(architecture.size());
         write_little_endian(stream, size);
