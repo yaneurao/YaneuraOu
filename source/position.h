@@ -841,6 +841,10 @@ class Position {
 	// 📝 start_searching()のなかで設定すると良いと思う。
     void set_ekr(EnteringKingRule ekr);
 
+    // 探索開始時に設定し、その探索中は変更しない。Position::set()後に設定する。
+    void set_generate_all_legal_moves(bool enabled) { generateAllLegalMoves = enabled; }
+    bool generate_all_legal_moves() const { return generateAllLegalMoves; }
+
 	// -- sfen化ヘルパ
   // packされたsfenを得る。引数に指定したバッファに返す。
   // gamePlyはpackに含めない。
@@ -1012,6 +1016,9 @@ private:
 
     // 玉の位置
     Square kingSquare[COLOR_NB];
+
+    // 不成の省略に関する、その探索中の設定。
+    bool generateAllLegalMoves = false;
 
 	// 千日手検査の遡り上限と、局面コピー時の履歴保持量の基準。set_max_repetition_ply()で設定する。
     static int max_repetition_ply /* = 16 */;

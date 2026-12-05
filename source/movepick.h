@@ -39,7 +39,6 @@ class MovePicker {
     MovePicker& operator=(const MovePicker&) = delete;
 
     // 通常探索(main search)と静止探索から呼び出されるとき用のコンストラクタ。
-#if STOCKFISH
     MovePicker(const Position&,
                Move,
                Depth,
@@ -49,27 +48,11 @@ class MovePicker {
                const PieceToHistory**,
                const SharedHistories*,
                int);
-#else
-    MovePicker(const Position&,
-               Move,
-               Depth,
-               const ButterflyHistory*,
-               const LowPlyHistory*,
-               const CapturePieceToHistory*,
-               const PieceToHistory**,
-               const SharedHistories*,
-               int,
-               bool generate_all_legal_moves);
-#endif
 
     // 通常探索のProbCut用。SEEがthreshold以上の捕獲手を返す。
     // thresholdは呼び出し元指定の枝刈りの閾値で、直前に取られた駒の価値ではない。
     // 先行するTT手は捕獲手かつ合法手なら返し、SEEの条件は課さない。
-#if STOCKFISH
     MovePicker(const Position&, Move, int, const CapturePieceToHistory*);
-#else
-    MovePicker(const Position&, Move, int, const CapturePieceToHistory*, bool generate_all_legal_moves);
-#endif
 
     // 呼び出されるごとに新しい合法手をひとつ返す。
     // 指し手が尽きればMove::none()が返る。
@@ -132,7 +115,7 @@ class MovePicker {
 
 #if !STOCKFISH
     // 不成手を省略せず生成するか。TT手のpseudo_legal()による検査にも渡す。
-    // やねうら王では、MovePickerのコンストラクタで受け取る。
+    // Positionに設定された探索開始時の値を保持する。
     bool generate_all_legal_moves;
 #endif
 };

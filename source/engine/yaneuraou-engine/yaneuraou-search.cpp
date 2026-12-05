@@ -543,6 +543,7 @@ void Search::Worker::pre_start_searching() {
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
     auto& search_options = searchOptions;
     rootPos.set_ekr(search_options.enteringKingRule);
+    rootPos.set_generate_all_legal_moves(search_options.generate_all_legal_moves);
 
 	// 🌈 入玉宣言ができるならrootMovesに追加する。
 	//    これは、main threadでだけ行えば良い。(main threadに属するWorkerのrootMovesにさえ追加されていれば良いので)
@@ -2018,6 +2019,7 @@ Value Worker::qsearch_pv(Position& pos, PVMoves& pv) {
     ss->ttHit       = false;
 
     pos.set_ekr(searchOptions.enteringKingRule);
+    pos.set_generate_all_legal_moves(searchOptions.generate_all_legal_moves);
 
     return qsearch<PV, false>(pos, ss, -VALUE_INFINITE, VALUE_INFINITE);
 }
@@ -3126,12 +3128,7 @@ SYSV_ABI Value Search::Worker::search(
         ASSERT_LV3(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
 #endif
 
-#if STOCKFISH
         MovePicker mp(pos, ttData.move, probCutBeta - ss->staticEval, &captureHistory);
-#else
-        MovePicker mp(pos, ttData.move, probCutBeta - ss->staticEval, &captureHistory,
-                      search_options.generate_all_legal_moves);
-#endif
 
         Depth      probCutDepth = depth - (improving ? 5 : 3);
 
@@ -3206,11 +3203,7 @@ moves_loop:  // When in check, search starts here
 
 
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
-#if STOCKFISH
                   &sharedHistory, ss->ply);
-#else
-                  &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
-#endif
 
     value = bestValue;
 
@@ -4681,11 +4674,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // 有効なTT手は、捕獲手でなくても指し手生成に先立って調べる。
 
     MovePicker mp(pos, ttData.move, DEPTH_QS, &mainHistory, &lowPlyHistory, &captureHistory,
-#if STOCKFISH
                   contHist, &sharedHistory, ss->ply);
-#else
-                  contHist, &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
-#endif
 
 	// -----------------------
     // Step 5. Loop through all legal moves until no moves remain

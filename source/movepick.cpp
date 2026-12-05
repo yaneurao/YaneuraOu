@@ -184,7 +184,6 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
 
 // MovePicker constructor for the main search and for the quiescence search
 // 通常探索と静止探索で用いるMovePickerのコンストラクタ。
-#if STOCKFISH
 MovePicker::MovePicker(const Position&              p,
                        Move                         ttm,
                        Depth                        d,
@@ -194,18 +193,6 @@ MovePicker::MovePicker(const Position&              p,
                        const PieceToHistory**       ch,
                        const SharedHistories*       sh,
                        int                          pl) :
-#else
-MovePicker::MovePicker(const Position&              p,
-                       Move                         ttm,
-                       Depth                        d,
-                       const ButterflyHistory*      mh,
-                       const LowPlyHistory*         lph,
-                       const CapturePieceToHistory* cph,
-                       const PieceToHistory**       ch,
-                       const SharedHistories*       sh,
-                       int                          pl,
-                       bool                         generate_all_legal_moves) :
-#endif
     pos(p),
     mainHistory(mh),
     lowPlyHistory(lph),
@@ -218,7 +205,7 @@ MovePicker::MovePicker(const Position&              p,
     ply(pl) {
 #else
     ply(pl),
-    generate_all_legal_moves(generate_all_legal_moves) {
+    generate_all_legal_moves(p.generate_all_legal_moves()) {
 #endif
     // 王手中は王手回避、王手なしではdepth > 0なら通常探索、それ以外は静止探索。
     first_stage = pos.checkers() ? EVASION : depth > 0 ? GOOD_CAPTURE : QSEARCH;
@@ -245,15 +232,7 @@ MovePicker::MovePicker(const Position&              p,
 // ただし、先に返すTT手は捕獲手かつ合法手であることを確認し、SEEでは制限しない。
 #endif
 
-#if STOCKFISH
 MovePicker::MovePicker(const Position& p, Move ttm, int th, const CapturePieceToHistory* cph) :
-#else
-MovePicker::MovePicker(const Position& p,
-                       Move ttm,
-                       int th,
-                       const CapturePieceToHistory* cph,
-                       bool generate_all_legal_moves) :
-#endif
     pos(p),
     captureHistory(cph),
     ttMove(ttm),
@@ -261,7 +240,7 @@ MovePicker::MovePicker(const Position& p,
     threshold(th) {
 #else
     threshold(th),
-    generate_all_legal_moves(generate_all_legal_moves) {
+    generate_all_legal_moves(p.generate_all_legal_moves()) {
 #endif
 
     // ProbCutから呼び出されているので王手はかかっていないはず。
