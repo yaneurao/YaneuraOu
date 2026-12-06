@@ -3812,7 +3812,7 @@ moves_loop:  // When in check, search starts here
             // mate finding and retrograde analysis.
             // qsearchへ入る直前なら、1手だけの読み筋や置換表の手を延長する。
             // 決着値の扱いを考慮することで、詰みの発見や逆向きの解析を改善する。
-            if ((rootNode && rootDepth >= 2)
+            if (rootNode
                 || (move == ttData.move
                     && ((is_valid(ttData.value) && is_decisive(ttData.value) && ttData.depth > 0)
                         || ttData.depth > 1)))
