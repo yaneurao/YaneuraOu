@@ -1850,6 +1850,7 @@ bool Search::Worker::iterative_deepening() {
             const auto bestScore = rootMoves[0].score;
             std::swap(rootMoves[0], *std::find(rootMoves.begin(), rootMoves.end(), pick));
             RootMove& rm = rootMoves[0];
+            // Make sure we do not show an exact and too short mated-in score
             if (rm.score == -VALUE_INFINITE)
             {
                 if (rm.previousScore != -VALUE_INFINITE && is_loss(rm.previousScore)
@@ -1912,6 +1913,7 @@ void Search::Worker::do_move(
     // RelaxedAtomicの加算はrelaxedなload/storeで行い、ロック命令を避ける。
     ++nodes;
 
+#if !STOCKFISH
 #if defined(NNUE_CYF)
     // Repeated children of a TT or in-check node can share its FT.
     auto& parent = accumulatorStack.latest();
@@ -1921,6 +1923,8 @@ void Search::Worker::do_move(
         parent.searchedChild = true;
     }
 #endif
+#endif
+
     Dirties& dirties = accumulatorStack.push(pos);
 #if STOCKFISH
     pos.do_move(move, givesCheck, dirties, &sharedHistory);
