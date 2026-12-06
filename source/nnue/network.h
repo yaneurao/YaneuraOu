@@ -34,7 +34,11 @@
 #if STOCKFISH
 #include "nnue_common.h"
 #endif
+#if !STOCKFISH && defined(NNUE_CYF)
+#include "cyf_ft8.h"
+#else
 #include "nnue_feature_transformer.h"
+#endif
 #if STOCKFISH
 #include "nnue_misc.h"
 #endif

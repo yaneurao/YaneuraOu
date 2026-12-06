@@ -1,12 +1,22 @@
 // Feature transformer for the CYF shogi SFNN editions.
 #pragma once
 
-#include <vector>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <istream>
+#include <ostream>
 #include <type_traits>
+#include <vector>
 
 #include "../attacks.h"
+#include "../position.h"
 #include "features/half_ka_hm2.h"
 #include "features/index_list.h"
+#include "nnue_accumulator.h"
+#include "nnue_architecture.h"
+#include "nnue_common.h"
+#include "simd.h"
 
 namespace YaneuraOu::Eval::NNUE {
 
