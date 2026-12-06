@@ -68,9 +68,6 @@ constexpr u32 Version = 0x7AF32F16u;
 // Constant used in evaluation value calculation
 // 評価値の計算で利用する定数。
 // 将棋版の可変のFV_SCALEはnetwork.hで宣言する。
-#if STOCKFISH
-constexpr int OutputScale     = 16;
-#endif
 constexpr int WeightScaleBits = 6;
 #if STOCKFISH
 constexpr int FtMaxVal        = 255;
