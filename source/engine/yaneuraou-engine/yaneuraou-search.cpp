@@ -1849,8 +1849,23 @@ bool Search::Worker::iterative_deepening() {
         {
             const auto bestScore = rootMoves[0].score;
             std::swap(rootMoves[0], *std::find(rootMoves.begin(), rootMoves.end(), pick));
-            if (is_loss(rootMoves[0].score) && rootMoves[0].score < bestScore)
-                rootMoves[0].inexactLower = true;
+            RootMove& rm = rootMoves[0];
+            if (rm.score == -VALUE_INFINITE)
+            {
+                if (rm.previousScore != -VALUE_INFINITE && is_loss(rm.previousScore)
+                    && rm.previousScore < bestScore)
+                {
+                    rm.score = rm.uciScore = rm.previousScore;
+                    rm.pv                  = rm.previousPV;
+                    rm.inexactLower        = true;
+                    rm.inexactUpper        = false;
+                }
+            }
+            else if (is_loss(rm.score) && rm.score < bestScore)
+            {
+                rm.inexactLower = true;
+                rm.inexactUpper = false;
+            }
             uciPvSent = false;
         }
     }
