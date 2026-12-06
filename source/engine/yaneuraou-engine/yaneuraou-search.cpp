@@ -3096,7 +3096,9 @@ SYSV_ABI Value Search::Worker::search(
         // If the null move search only just failed low, a real move is likely
         // to hold beta, so search the rest of the node one ply shallower.
         // null moveのfail lowが小さいとき、残りの探索を1手浅くする。
-        else if (nullValue < beta && nullValue >= beta - 57 && depth >= 2)
+        // An unproven winning null score also reaches this branch.
+        // null moveで得た未証明の勝ちスコアもこの分岐に入る。
+        else if (nullValue >= beta - 57 && depth >= 2)
             depth--;
     }
 
