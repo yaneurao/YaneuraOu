@@ -2,6 +2,7 @@
 #pragma once
 
 #include <vector>
+#include <type_traits>
 
 #include "../attacks.h"
 #include "features/half_ka_hm2.h"
@@ -308,6 +309,16 @@ class FeatureTransformer {
     static TileVec plus(TileVec a, TileVec b) { return _mm256_add_epi16(a, b); }
     static TileVec minus(TileVec a, TileVec b) { return _mm256_sub_epi16(a, b); }
     static void store(i16* p, TileVec v) { _mm256_store_si256(reinterpret_cast<TileVec*>(p), v); }
+#elif defined(USE_SSE2) && !defined(__wasm__)
+    using TileVec = __m128i;
+    static TileVec load(const i16* p) { return _mm_load_si128(reinterpret_cast<const TileVec*>(p)); }
+    static TileVec load(const i8* p) {
+        const auto bytes = _mm_loadl_epi64(reinterpret_cast<const TileVec*>(p));
+        return _mm_unpacklo_epi8(bytes, _mm_cmpgt_epi8(_mm_setzero_si128(), bytes));
+    }
+    static TileVec plus(TileVec a, TileVec b) { return _mm_add_epi16(a, b); }
+    static TileVec minus(TileVec a, TileVec b) { return _mm_sub_epi16(a, b); }
+    static void store(i16* p, TileVec v) { _mm_store_si128(reinterpret_cast<TileVec*>(p), v); }
 #else
     using TileVec = i16;
     template<class T> static i16 load(const T* p) { return *p; }
@@ -327,6 +338,27 @@ class FeatureTransformer {
 #endif
     template<bool Add, class T, int Capacity>
     static void apply(TileVec (&tile)[Regs], unsigned offset, const Rows<T, Capacity>& rows) {
+#if defined(USE_SSE2) && !defined(USE_AVX2) && !defined(USE_AVX512) && !defined(__wasm__)
+        if constexpr (std::is_same_v<T, i8>) {
+            const auto zero = _mm_setzero_si128();
+            for (unsigned i = 0; i < rows.count; ++i) {
+                const T* row = rows.data[i] + offset;
+                for (unsigned r = 0; r < Regs; r += 2) {
+                    const auto bytes = _mm_load_si128(reinterpret_cast<const TileVec*>(row + r * Lanes));
+                    const auto signs = _mm_cmpgt_epi8(zero, bytes);
+                    auto lo = _mm_unpacklo_epi8(bytes, signs);
+                    auto hi = _mm_unpackhi_epi8(bytes, signs);
+                    if constexpr (AccScale == 2) {
+                        lo = plus(lo, lo);
+                        hi = plus(hi, hi);
+                    }
+                    tile[r] = Add ? plus(tile[r], lo) : minus(tile[r], lo);
+                    tile[r + 1] = Add ? plus(tile[r + 1], hi) : minus(tile[r + 1], hi);
+                }
+            }
+            return;
+        }
+#endif
         for (unsigned i = 0; i < rows.count; ++i) {
             const T* row = rows.data[i] + offset;
             for (unsigned r = 0; r < Regs; ++r) {
