@@ -177,9 +177,13 @@ def cyf_arch_parts(parts):
     feature_index = 2 if ft8 else 1
     if not ft8 and (parts[:1] != ["SFNN"] or "CYF" not in parts):
         return None
-    if parts[feature_index:feature_index + 2] != ["HALFKAHM2", "CYF"]:
-        raise ValueError("CYF architectures require halfkahm2_CYF")
-    i = feature_index + 2
+    if parts[feature_index:feature_index + 1] != ["HALFKAHM2"]:
+        raise ValueError("CYF architectures require halfkahm2")
+    i = feature_index + 1
+    if parts[i:i + 1] == ["CYF"]:
+        i += 1
+    elif not ft8:
+        return None
     options = []
     for option in ("THREATFULL", "NEE", "EK"):
         if parts[i:i + 1] == [option]:
@@ -187,8 +191,8 @@ def cyf_arch_parts(parts):
             i += 1
     if "NEE" in options and "THREATFULL" not in options:
         raise ValueError("NEE requires ThreatFull")
-    if not ft8 and options != ["THREATFULL", "NEE", "EK"]:
-        raise ValueError("the Sirius FT16 architecture requires ThreatFull_NEE_EK")
-    if parts[i:] != ["1024", "15", "64", "PROGRESS8"]:
-        raise ValueError("expected CYF dimensions 1024_15_64_Progress8")
+    if len(parts[i:]) < 3 or not all(value.isdigit() and int(value) > 0 for value in parts[i:i + 3]):
+        raise ValueError("expected CYF dimensions FT_H1_H2")
+    if int(parts[i]) % 64:
+        raise ValueError("CYF FT width must be a multiple of 64")
     return options, ["SFNN", parts[feature_index], *parts[i:]]

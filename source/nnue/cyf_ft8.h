@@ -317,7 +317,11 @@ class FeatureTransformer {
 #endif
     static constexpr int Lanes = sizeof(TileVec) / sizeof(i16);
 #if defined(USE_AVX512)
-    static constexpr int Regs = 16;
+    static constexpr int Regs = HalfDimensions % 512 == 0 ? 16 :
+                                HalfDimensions % 256 == 0 ? 8 :
+                                HalfDimensions % 128 == 0 ? 4 : 2;
+#elif defined(USE_AVX2)
+    static constexpr int Regs = HalfDimensions % 128 == 0 ? 8 : 4;
 #else
     static constexpr int Regs = 8;
 #endif
