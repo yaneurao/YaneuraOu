@@ -1193,7 +1193,6 @@ bool Search::Worker::iterative_deepening() {
     // increaseDepthがfalseの反復を数え、後で実際の探索深さを調整する。
     // uciPvSentは、現在の反復で最終PVをGUIへ出力済みかを表す。
     int  searchAgainCounter = 0;
-    int  failHighRecovery   = 0;
     u64  totalEffort        = 0;
     bool uciPvSent          = false;
 
@@ -1352,8 +1351,6 @@ bool Search::Worker::iterative_deepening() {
             // fail highした回数
             // 💡 fail highした回数分だけ探索depthを下げてやるほうが強いらしい。
             int failedHighCnt = 0;
-            if (!pvIdx)
-                failHighRecovery = std::max(0, failHighRecovery - 2);
 
             while (true)
             {
@@ -1365,7 +1362,7 @@ bool Search::Worker::iterative_deepening() {
                 // （issue #2717 を参照）。
 
                 // fail highするごとにdepthを下げていく処理
-                Depth adjustedDepth = std::max(1, rootDepth - failedHighCnt - failHighRecovery
+                Depth adjustedDepth = std::max(1, rootDepth - failedHighCnt
                                                     - 3 * (searchAgainCounter + 1) / 4);
                 bestValue = search<Root>(rootPos, ss, alpha, beta, adjustedDepth, false);
 
@@ -1459,11 +1456,6 @@ bool Search::Worker::iterative_deepening() {
 
                 assert(alpha >= -VALUE_INFINITE && beta <= VALUE_INFINITE);
             }
-
-            // Gradually increase depth after reduced depth search
-            // 深さを減らした探索の後、探索深さを段階的に回復する。
-            if (failedHighCnt > 0 && !pvIdx)
-                failHighRecovery = (failedHighCnt + 1) / 2 + 2;
 
             if (threads.stop && pvIdx)
             {
