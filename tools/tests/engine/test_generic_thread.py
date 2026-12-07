@@ -18,7 +18,7 @@ class GenericThreadPoolTest(unittest.TestCase):
             binary = Path(tmp) / "generic_thread_test"
             subprocess.run(
                 [compiler, "-std=c++17", "-pthread", "-I", str(root / "source"),
-                 str(root / "tools/build/tests/generic_thread_test.cpp"),
+                 str(root / "tools/tests/engine/generic_thread_test.cpp"),
                  str(root / "source/extra/generic_thread.cpp"), "-o", str(binary)],
                 check=True, timeout=60,
             )

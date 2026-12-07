@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-BUILD = Path(__file__).resolve().parents[1]
+BUILD = Path(__file__).resolve().parents[2] / "build"
 ROOT = BUILD.parents[1]
 sys.path.insert(0, str(BUILD))
 from nnue_dummy_gen import NNUE_FEATURES, parse_arch
@@ -41,7 +41,7 @@ class Sfnn2Test(unittest.TestCase):
             binary = Path(tmp) / ('test.exe' if os.name == 'nt' else 'test')
             subprocess.run([compiler, '-std=c++17', '-O2', '-DYANEURAOU_ENGINE_SFNN',
                             '-I', str(ROOT / 'source'),
-                            str(BUILD / 'tests' / 'sfnn2_forward_test.cpp'), '-o', str(binary)],
+                            str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'), '-o', str(binary)],
                            check=True)
             subprocess.run([str(binary)], check=True)
 
@@ -61,7 +61,7 @@ class Sfnn2Test(unittest.TestCase):
                     subprocess.run([shutil.which('g++'), '-std=c++17', '-O2',
                                     '-DYANEURAOU_ENGINE_SFNN', '-DUSE_AVX512', *variant,
                                     '-I', str(ROOT / 'source'),
-                                    str(BUILD / 'tests' / 'sfnn2_forward_test.cpp'),
+                                    str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                                     '-o', str(binary)], check=True)
                     subprocess.run([str(binary)], check=True)
 

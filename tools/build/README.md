@@ -41,13 +41,13 @@ CI では SFNN 2304 progress8 の通常探索もビルドし、ダミー評価�
 やねうら王詰将棋エンジンはネイティブと Wasm の両方で汎用プールを使用します。
 詰将棋エンジン２個の独立性は、`YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE` に `MATE_ENGINE_INSTANCE_SMOKE=1` と専用の `OBJDIR`・`TARGET` を指定してビルドし、生成した実行ファイルを起動して確認できます。
 
-ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/build/tests/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
+ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/tests/wasm/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
 
 `Engine` の派生クラスは `resize_threads()` と `go()` を実装し、使用するプールの初期化と探索開始を行います。既定のダミー Worker は生成されません。停止・待機を含む構成と実装例は [エンジンとスレッドの構成](../../source/engine/README.md) を参照してください。
 
 NNUE/SFNNを持つエンジンでは `get_network()` が評価関数へのポインタを返します。NNUE/SFNNを所有しないエンジンでは `nullptr` です。
 
-tanuki-詰将棋エンジンもネイティブと Wasm の両方で汎用プールを使用します。詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/build/tests/wasm_generic_mate_smoke.js` は両エンジンの探索、スレッド数変更、停止と再探索を確認します。
+tanuki-詰将棋エンジンもネイティブと Wasm の両方で汎用プールを使用します。詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/tests/wasm/wasm_generic_mate_smoke.js` は両エンジンの探索、スレッド数変更、停止と再探索を確認します。
 
 `source/Makefile`はコンパイル・リンクのコマンドを出力ファイルの隣の`.cmd`ファイルへ記録します。コンパイラー・CPU・フラグを変えると、必要なオブジェクトを再コンパイルします。リンク設定だけの変更では再リンクし、同じ設定での再実行では既存の成果物を再利用します。`make clean`で記録も削除できます。
 

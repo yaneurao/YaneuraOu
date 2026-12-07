@@ -19,7 +19,7 @@ class TranspositionTableOwnershipTest(unittest.TestCase):
                 subprocess.run([
                     COMPILER, "-std=c++17", "-DUSE_MAKEFILE", "-D" + edition,
                     "-I", str(ROOT / "source"), "-fsyntax-only",
-                    str(ROOT / "tools/build/tests/tt_ownership_test.cpp"),
+                    str(ROOT / "tools/tests/engine/tt_ownership_test.cpp"),
                 ], check=True, timeout=30)
 
 

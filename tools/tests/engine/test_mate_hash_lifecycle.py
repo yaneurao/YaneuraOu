@@ -23,7 +23,7 @@ class MateHashLifecycleTest(unittest.TestCase):
                 "-DYANEURAOU_ENGINE_MATERIAL", "-ffunction-sections", "-fdata-sections",
                 "-fsanitize=address", "-fno-omit-frame-pointer", "-no-pie",
                 "-I", str(ROOT / "source"),
-                str(ROOT / "tools/build/tests/mate_hash_lifecycle_test.cpp"),
+                str(ROOT / "tools/tests/engine/mate_hash_lifecycle_test.cpp"),
                 str(ROOT / "source/mate/mate.cpp"), "-Wl,--gc-sections", "-o", str(binary),
             ], check=True, timeout=60)
             env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1")

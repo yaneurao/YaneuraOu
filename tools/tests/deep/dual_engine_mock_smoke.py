@@ -24,7 +24,7 @@ def main(onnx_root, compiler, policy_book=False):
         ], input='#include "engine/dlshogi-engine/FukauraOuEngine.h"\nclass Worker {};\n',
             text=True, check=True)
         # The replacement is confined to the temporary tree; production uses ONNX Runtime.
-        shutil.copyfile(repo / "tools/build/tests/wasm_deep_mock_nn.cpp",
+        shutil.copyfile(repo / "tools/tests/wasm/wasm_deep_mock_nn.cpp",
                         root / "source/eval/deep/nn.cpp")
         # Exercise the same registration path as SPSA-generated TUNE entries.
         # The smoke test destroys and recreates the standard engine, so a

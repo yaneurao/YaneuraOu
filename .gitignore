@@ -69,6 +69,7 @@ x64/
 x86/
 build/
 !/tools/build/
+!/tools/tests/build/
 /tools/build/convert_sirius_nn.py
 bld/
 [Bb]in/

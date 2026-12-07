@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "wasm_build.js"
+SCRIPT = Path(__file__).resolve().parents[2] / "build" / "wasm_build.js"
 
 
 class WasmBuildTest(unittest.TestCase):

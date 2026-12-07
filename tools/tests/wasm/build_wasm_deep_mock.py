@@ -16,7 +16,7 @@ def main(output):
         root = Path(directory)
         shutil.copytree(repo / "source", root / "source")
         os.symlink(repo / "tools", root / "tools", target_is_directory=True)
-        shutil.copyfile(repo / "tools/build/tests/wasm_deep_mock_nn.cpp",
+        shutil.copyfile(repo / "tools/tests/wasm/wasm_deep_mock_nn.cpp",
                         root / "source/eval/deep/nn.cpp")
 
         # No actual Wasm inference backend is selected in this test. Provide its

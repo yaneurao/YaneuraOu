@@ -1,0 +1,22 @@
+# テスト
+
+エンジン外から実行する、継続的に保守するテストを置く。使い捨ての調査スクリプトや、コンパイル結果・モデルなどの生成物はここに置かない。エンジン内の `unittest` コマンドのテストは `source/testcmd/` にある。
+
+リポジトリのルートからPythonの単体テストを実行する。
+
+```sh
+python3 -m unittest discover -s tools/tests -p 'test_*.py'
+```
+
+| フォルダ・テスト | 対象 |
+|---|---|
+| `build/test_makefile.py`、`build/test_pgo.py` | ビルド・PGOの補助 |
+| `build/test_stockfish_conditionals.py` | Stockfishとの条件分岐 |
+| `engine/test_generic_thread.py`、`engine/generic_thread_test.cpp` | 汎用スレッドプール |
+| `engine/test_mate_hash_lifecycle.py`、`engine/mate_hash_lifecycle_test.cpp` | 詰将棋ハッシュのライフサイクル |
+| `engine/test_tt_ownership.py`、`engine/tt_ownership_test.cpp` | 置換表の所有関係とビルド |
+| `nnue/test_cyf_arch.py` | CYFアーキテクチャ名の解析 |
+| `nnue/test_sfnn2.py`、`nnue/sfnn2_forward_test.cpp` | SFNN2の形式、整数推論、SIMDとスカラーの一致 |
+| `wasm/test_wasm_build.py` | WebAssemblyのビルド補助 |
+
+`nnue/sfnn_progress_smoke.py` はビルド済みエンジンを引数に取り、進行度ネットワークの読み込みと評価を確認する。`wasm/` の `wasm_*_smoke.js` は各ビルドの動作確認、`build_wasm_deep_mock.py` と `wasm_deep_mock_nn.cpp` はその模擬Deepエンジンのビルドに使う。`deep/dual_engine_mock_smoke.py` はONNX Runtimeを用いたデュアルエンジンの確認に使う。これらの実行方法は `.github/workflows/` の対応ジョブを参照する。
