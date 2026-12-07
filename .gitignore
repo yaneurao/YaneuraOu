@@ -26,6 +26,9 @@ YaneuraOu_backup*.lnk
 # embedded_nnue.cpp
 embedded_nnue.cpp
 
+# Local build output
+/source/YaneuraOu-by-gcc
+
 # Python bytecode caches
 __pycache__/
 
