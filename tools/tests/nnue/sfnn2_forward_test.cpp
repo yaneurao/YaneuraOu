@@ -73,6 +73,7 @@ void check_forward(std::mt19937& rng, int trials) {
             b1[0] = -INT32_MAX;
             b2[0] = INT32_MAX;
         }
+        if (trial == 2) x.fill(0);
         const i32 b3 = int(rng() % 20001) - 10000;
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
@@ -132,6 +133,22 @@ void check_forward(std::mt19937& rng, int trials) {
                            + h1[H1 - 2] - h1[H1 - 1];
         alignas(64) char buffer[Sfnn2Network<Width, H1, H2, Common, Shard, Groups>::BufferSize];
         assert(*net.propagate(x.data(), buffer) == expected);
+#if defined(USE_AVX512)
+        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+            Sfnn2Nnz nnz;
+            for (int j = 0; j < Width; j += 64) {
+                const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j));
+                const auto hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j + 32));
+                nnz.append(lo, hi, j / 4);
+            }
+            unsigned count = 0;
+            for (int j = 0; j < Width / 4; ++j)
+                if (x[4*j] || x[4*j+1] || x[4*j+2] || x[4*j+3])
+                    assert(nnz.indices[count++] == j);
+            assert(nnz.count == count);
+            assert(*net.propagate(x.data(), buffer, &nnz) == expected);
+        }
+#endif
     }
 }
 

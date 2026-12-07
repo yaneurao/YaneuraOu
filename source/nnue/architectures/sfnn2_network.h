@@ -15,6 +15,24 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
+#if defined(USE_AVX512)
+struct Sfnn2Nnz {
+    // compress writes a full vector even when fewer indices are selected.
+    u16 indices[256 + 16];
+    unsigned count = 0;
+    void append(__m256i lo, __m256i hi, int first) {
+        const auto values = _mm512_inserti64x4(_mm512_castsi256_si512(lo), hi, 1);
+        const auto mask = _mm512_test_epi32_mask(values, values);
+        const auto ids = _mm512_add_epi32(_mm512_set1_epi32(first),
+          _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
+        const auto compact = _mm512_maskz_compress_epi32(mask, ids);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(indices + count),
+                            _mm512_cvtepi32_epi16(compact));
+        count += POPCNT32(mask);
+    }
+};
+#endif
+
 template<IndexType InputDims, IndexType Hidden1Dims, IndexType Hidden2Dims,
          IndexType CommonDims = 0, IndexType ShardDims = 0, IndexType GroupCount = 1>
 struct Sfnn2Network {
@@ -32,6 +50,9 @@ struct Sfnn2Network {
     };
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
+#if defined(USE_AVX512)
+    static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
+#endif
 
     bool read_parameters(std::istream& stream) {
         read_little_endian(stream, b1.data(), b1.size());
@@ -70,11 +91,16 @@ struct Sfnn2Network {
         return bool(stream);
     }
 
-    const OutputType* propagate(const TransformedFeatureType* input, char* buffer) const {
+    const OutputType* propagate(const TransformedFeatureType* input, char* buffer
+#if defined(USE_AVX512)
+                                , const Sfnn2Nnz* nnz = nullptr
+#endif
+                                ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
 #if defined(USE_AVX512)
         if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-            propagate_first_avx512(input, b.h1);
+            if (nnz) propagate_first_avx512_nnz(input, b.h1, *nnz);
+            else propagate_first_avx512(input, b.h1);
         else
 #endif
         for (IndexType i = 0; i < Hidden1Dims; ++i) {
@@ -102,6 +128,35 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512)
+    void propagate_first_avx512_nnz(const u8* input, i32* output, const Sfnn2Nnz& nnz) const {
+        __m512i a = _mm512_setzero_si512(), b = a, c = a;
+#if !defined(USE_VNNI)
+        const auto ones = _mm512_set1_epi16(1);
+#endif
+        auto add = [&](unsigned index, __m512i& sum) {
+            u32 four;
+            std::memcpy(&four, input + index * 4, sizeof(four));
+            const auto x = _mm512_set1_epi32(static_cast<int>(four));
+            const auto w = _mm512_loadu_si512(packedW1.data() + index * 64);
+#if defined(USE_VNNI)
+            sum = _mm512_dpbusd_epi32(sum, x, w);
+#else
+            sum = _mm512_add_epi32(sum, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
+#endif
+        };
+        unsigned i = 0;
+        for (; i + 3 <= nnz.count; i += 3) {
+            add(nnz.indices[i], a);
+            add(nnz.indices[i + 1], b);
+            add(nnz.indices[i + 2], c);
+        }
+        for (; i < nnz.count; ++i) add(nnz.indices[i], a);
+        const auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
+        alignas(64) i32 lanes[16];
+        _mm512_store_si512(lanes, sum);
+        for (int n = 0; n < 16; ++n) output[n] = checked(i64(b1[n]) + lanes[n]);
+    }
+
     // Four input bytes times 16 rows per block.  A zero block contributes
     // nothing to any output, so sparse transformed features are skipped once.
     void propagate_first_avx512(const u8* input, i32* output) const {

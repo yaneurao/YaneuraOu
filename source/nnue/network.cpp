@@ -1182,8 +1182,20 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
 #else
         alignas(CacheLineSize) TransformedFeatureType
             transformed_features[FeatureTransformer::BufferSize];
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && defined(USE_AVX512)
+        const NetworkArchitecture::OutputType* output;
+        if constexpr (NetworkArchitecture::SupportsNnz) {
+            Sfnn2Nnz nnz;
+            network.featureTransformer.transform_with_nnz(pos, transformed_features, refresh, state, refreshTable, nnz);
+            output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
+        } else {
+            network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
+            output = network.network[bucket].propagate(transformed_features, buffer);
+        }
+#else
         network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
         const auto output = network.network[bucket].propagate(transformed_features, buffer);
+#endif
 #endif
 #else
         alignas(CacheLineSize) TransformedFeatureType
