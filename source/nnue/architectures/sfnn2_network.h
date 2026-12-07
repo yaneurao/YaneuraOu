@@ -129,11 +129,17 @@ struct Sfnn2Network {
         // Interleave four input weights for eight output lanes, as in the
         // Stockfish sparse affine layer. The file remains row-major.
         if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-            if (valid)
+            if (valid) {
                 for (IndexType block = 0; block < InputDims / 4; ++block)
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
                         std::copy_n(w1.data() + row * InputDims + sfnn2_avx2_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
+                if constexpr (Hidden2Dims == 32)
+                    for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
+                        for (IndexType row = 0; row < Hidden2Dims; ++row)
+                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
+                                        packedW2.data() + block * 128 + row * 4);
+            }
 #endif
         return valid;
     }
@@ -181,6 +187,10 @@ struct Sfnn2Network {
         if constexpr (SupportsNnz && Hidden2Dims == 32)
             propagate_second_avx512(b.a1, b.h2);
         else
+#elif defined(USE_AVX2)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            propagate_second_avx2(b.a1, b.h2);
+        else
 #endif
         for (IndexType i = 0; i < Hidden2Dims; ++i)
             b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
@@ -205,6 +215,27 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    void propagate_second_avx2(const u8* input, i32* output) const {
+        __m256i sums[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
+                           _mm256_setzero_si256(), _mm256_setzero_si256()};
+        const auto ones = _mm256_set1_epi16(1);
+        for (unsigned block = 0; block < 8; ++block) {
+            u32 four;
+            std::memcpy(&four, input + block * 4, sizeof(four));
+            const auto x = _mm256_set1_epi32(static_cast<int>(four));
+            for (unsigned group = 0; group < 4; ++group) {
+                const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(
+                  packedW2.data() + block * 128 + group * 32));
+                sums[group] = _mm256_add_epi32(sums[group],
+                  _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
+            }
+        }
+        alignas(32) i32 lanes[32];
+        for (unsigned group = 0; group < 4; ++group)
+            _mm256_store_si256(reinterpret_cast<__m256i*>(lanes + group * 8), sums[group]);
+        for (int i = 0; i < 32; ++i) output[i] = checked(i64(b2[i]) + lanes[i]);
+    }
+
     void propagate_first_avx2(const u8* input, i32* output, const Sfnn2Nnz* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
@@ -463,9 +494,11 @@ struct Sfnn2Network {
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
                        ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
 #endif
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
                        ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
+#endif
+#if defined(USE_AVX512)
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
                        ? 96 : 0> packedW3{};
 #endif
