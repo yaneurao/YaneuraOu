@@ -145,8 +145,14 @@ struct Sfnn2Network {
         for (IndexType i = 0; i < Hidden2Dims; ++i)
             b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
         activate<6>(b.h2, b.a2, Hidden2Dims);
-        const i64 output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
-                         + dot(w3.data() + Hidden1Dims * 2, b.a2, Hidden2Dims * 2);
+        i64 output;
+#if defined(USE_AVX512)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            output = i64(b3) + output_dot_avx512(b.a1, b.a2);
+        else
+#endif
+            output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
+                   + dot(w3.data() + Hidden1Dims * 2, b.a2, Hidden2Dims * 2);
         checked(output);
         b.output = checked(output + i64(b.h1[Hidden1Dims - 2]) - b.h1[Hidden1Dims - 1]);
         return &b.output;
@@ -154,6 +160,23 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512)
+    i32 output_dot_avx512(const u8* first, const u8* second) const {
+        const auto x1 = _mm512_maskz_loadu_epi32(0xff, first);
+        const auto w1 = _mm512_maskz_loadu_epi32(0xff, w3.data());
+        const auto x2 = _mm512_loadu_si512(second);
+        const auto w2 = _mm512_loadu_si512(w3.data() + 32);
+#if defined(USE_VNNI)
+        auto sum = _mm512_dpbusd_epi32(_mm512_setzero_si512(), x1, w1);
+        sum = _mm512_dpbusd_epi32(sum, x2, w2);
+#else
+        const auto ones = _mm512_set1_epi16(1);
+        auto sum = _mm512_madd_epi16(_mm512_maddubs_epi16(x1, w1), ones);
+        sum = _mm512_add_epi32(sum, _mm512_madd_epi16(_mm512_maddubs_epi16(x2, w2), ones));
+#endif
+        // 96 products of values in [-127,127] and [0,127] fit in i32.
+        return _mm512_reduce_add_epi32(sum);
+    }
+
     static void checked_add_store(__m512i sums, const i32* biases, i32* output) {
         const auto bias = _mm512_loadu_si512(biases);
         const auto result = _mm512_add_epi32(sums, bias);
