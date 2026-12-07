@@ -19,8 +19,8 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
-#if STOCKFISH || (defined(EVAL_SFNN) && defined(USE_AVX512))
-#if !STOCKFISH
+#if STOCKFISH || (defined(EVAL_SFNN) && (defined(USE_AVX512) || defined(USE_AVX2)))
+#if !STOCKFISH && defined(USE_AVX512)
 inline int popcount(unsigned mask) { return POPCNT32(mask); }
 #endif
 template<usize Dimensions>
@@ -180,7 +180,7 @@ struct NNZInfo {
 
 // Stockfishのnnz_helper.hと同じく、非ゼロ入力の列挙をAffine層から分離する。
 // 現行StockfishはFT変換中にNNZInfoへ非ゼロ位置を記録し、Affine層で再利用する。
-// SFNN2のAVX512経路は上のNNZInfoを共用する。
+// SFNN2のAVX2・AVX512経路は上のNNZInfoを共用する。
 // 以下のfind_nnz()は旧NNUEとSFNNの変換後に走査する経路で使う。
 // 入力は各バイトが0～127の活性化値で、i32単位の比較でも非ゼロなら正になる。
 

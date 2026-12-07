@@ -55,6 +55,8 @@ constexpr IndexType sfnn2_packed_block(IndexType block) {
     return (block / 16) * 16 + ((qword % 4) * 2 + qword / 4) * 2 + block % 2;
 }
 
+#endif
+#if defined(USE_AVX512) || defined(USE_AVX2)
 using Sfnn2Nnz = NNZInfo<1024>;
 #endif
 
@@ -75,7 +77,7 @@ struct Sfnn2Network {
     };
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
     static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
 #endif
 
@@ -141,7 +143,7 @@ struct Sfnn2Network {
     }
 
     const OutputType* propagate(const TransformedFeatureType* input, char* buffer
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
                                 , const Sfnn2Nnz* nnz = nullptr
 #endif
                                 ) const {
@@ -153,7 +155,7 @@ struct Sfnn2Network {
         else
 #elif defined(USE_AVX2)
         if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-            propagate_first_avx2(input, b.h1);
+            propagate_first_avx2(input, b.h1, nnz);
         else
 #endif
         for (IndexType i = 0; i < Hidden1Dims; ++i) {
@@ -197,22 +199,11 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX2) && !defined(USE_AVX512)
-    void propagate_first_avx2(const u8* input, i32* output) const {
-        u16 indices[InputDims / 4 + 8];
-        unsigned count = 0;
+    void propagate_first_avx2(const u8* input, i32* output, const Sfnn2Nnz* nnz) const {
         const auto zero = _mm256_setzero_si256();
-        for (unsigned block = 0; block < InputDims / 4; block += 8) {
-            const auto values = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + block * 4));
-            const auto mask = unsigned(_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(values, zero))));
-            const auto offsets = _mm_load_si128(reinterpret_cast<const __m128i*>(lookup_indices[mask].data()));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(indices + count),
-                             _mm_add_epi16(offsets, _mm_set1_epi16(block)));
-            count += POPCNT32(mask);
-        }
         auto lo = zero, hi = zero;
         const auto ones = _mm256_set1_epi16(1);
-        for (unsigned i = 0; i < count; ++i) {
-            const unsigned block = indices[i];
+        auto add = [&](unsigned block) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
@@ -220,6 +211,28 @@ struct Sfnn2Network {
             const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + block * 64 + 32));
             lo = _mm256_add_epi32(lo, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w0), ones));
             hi = _mm256_add_epi32(hi, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w1), ones));
+        };
+        if (nnz) {
+            for (unsigned base = 0; base < InputDims / 4; base += 64) {
+                u64 bits;
+                std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
+                while (bits) {
+                    add(base + LSB64(bits));
+                    bits &= bits - 1;
+                }
+            }
+        } else {
+            u16 indices[InputDims / 4 + 8];
+            unsigned count = 0;
+            for (unsigned block = 0; block < InputDims / 4; block += 8) {
+                const auto values = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + block * 4));
+                const auto mask = unsigned(_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(values, zero))));
+                const auto offsets = _mm_load_si128(reinterpret_cast<const __m128i*>(lookup_indices[mask].data()));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(indices + count),
+                                 _mm_add_epi16(offsets, _mm_set1_epi16(block)));
+                count += POPCNT32(mask);
+            }
+            for (unsigned i = 0; i < count; ++i) add(indices[i]);
         }
         alignas(32) i32 lanes[16];
         _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), lo);

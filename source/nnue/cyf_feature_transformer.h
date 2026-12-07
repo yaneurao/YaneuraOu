@@ -157,7 +157,7 @@ class FeatureTransformer {
         }
     }
 
-#if defined(NNUE_SFNN2) && defined(USE_AVX512)
+#if defined(NNUE_SFNN2) && (defined(USE_AVX512) || defined(USE_AVX2))
     // Record nonzero four-byte groups while their transformed values are in registers.
     void transform_with_nnz(const Position& pos, TransformedFeatureType* out, bool refresh,
                             AccumulatorState* st, AccumulatorCaches& cache, Sfnn2Nnz& nnz) const {
@@ -166,6 +166,7 @@ class FeatureTransformer {
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
             const auto* a = st->accumulation[view][0];
             auto cursor = nnz.make_cursor(outputOffset != 0);
+#if defined(USE_AVX512)
             for (int j = 0; j < HalfDimensions / 2; j += 128) {
                 const auto values0 = sfnn2_transform64(a + j, a + HalfDimensions / 2 + j);
                 const auto values1 = sfnn2_transform64(a + j + 64, a + HalfDimensions / 2 + j + 64);
@@ -173,6 +174,15 @@ class FeatureTransformer {
                 _mm512_storeu_si512(out + outputOffset + j + 64, values1);
                 cursor.record2(values0, values1);
             }
+#else
+            for (int j = 0; j < HalfDimensions / 2; j += 64) {
+                const auto values0 = sfnn2_transform32(a + j, a + HalfDimensions / 2 + j);
+                const auto values1 = sfnn2_transform32(a + j + 32, a + HalfDimensions / 2 + j + 32);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j), values0);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j + 32), values1);
+                cursor.record2(values0, values1);
+            }
+#endif
             outputOffset += HalfDimensions / 2;
         }
     }

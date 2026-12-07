@@ -1182,7 +1182,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
 #else
         alignas(CacheLineSize) TransformedFeatureType
             transformed_features[FeatureTransformer::BufferSize];
-#if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && defined(USE_AVX512)
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && (defined(USE_AVX512) || defined(USE_AVX2))
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
             Sfnn2Nnz nnz;

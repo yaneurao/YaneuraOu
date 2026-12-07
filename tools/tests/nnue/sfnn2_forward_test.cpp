@@ -133,6 +133,22 @@ void check_forward(std::mt19937& rng, int trials) {
                            + h1[H1 - 2] - h1[H1 - 1];
         alignas(64) char buffer[Sfnn2Network<Width, H1, H2, Common, Shard, Groups>::BufferSize];
         assert(*net.propagate(x.data(), buffer) == expected);
+#if defined(USE_AVX2) && !defined(USE_AVX512)
+        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+            Sfnn2Nnz nnz;
+            for (int perspective = 0; perspective < 2; ++perspective) {
+                auto cursor = nnz.make_cursor(perspective);
+                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 64)
+                    cursor.record2(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j)),
+                                   _mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j + 32)));
+            }
+            for (int j = 0; j < Width / 4; ++j) {
+                const bool expected_nnz = x[4*j] || x[4*j+1] || x[4*j+2] || x[4*j+3];
+                assert(bool(nnz.bitset[j / 8] & (1u << (j % 8))) == expected_nnz);
+            }
+            assert(*net.propagate(x.data(), buffer, &nnz) == expected);
+        }
+#endif
 #if defined(USE_AVX512)
         if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
             Sfnn2Nnz nnz;
