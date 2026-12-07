@@ -45,6 +45,26 @@ class Sfnn2Test(unittest.TestCase):
                            check=True)
             subprocess.run([str(binary)], check=True)
 
+    @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
+                         'requires g++ and Linux CPU feature information')
+    def test_avx512_integer_forward(self):
+        flags = Path('/proc/cpuinfo').read_text().lower()
+        if not all(feature in flags for feature in ('avx512f', 'avx512bw', 'avx512vl', 'avx512dq')):
+            self.skipTest('CPU lacks AVX512 features')
+        variants = [('-mavx512f', '-mavx512bw', '-mavx512vl', '-mavx512dq')]
+        if 'avx512_vnni' in flags:
+            variants.append((*variants[0], '-mavx512vnni', '-DUSE_VNNI'))
+        with tempfile.TemporaryDirectory(prefix='sfnn2-avx512-') as tmp:
+            binary = Path(tmp) / 'test'
+            for variant in variants:
+                with self.subTest(flags=variant):
+                    subprocess.run([shutil.which('g++'), '-std=c++17', '-O2',
+                                    '-DYANEURAOU_ENGINE_SFNN', '-DUSE_AVX512', *variant,
+                                    '-I', str(ROOT / 'source'),
+                                    str(BUILD / 'tests' / 'sfnn2_forward_test.cpp'),
+                                    '-o', str(binary)], check=True)
+                    subprocess.run([str(binary)], check=True)
+
     def test_generator_rejects_unimplemented_architecture(self):
         with tempfile.TemporaryDirectory(prefix='sfnn2-header-') as tmp:
             command = [sys.executable, str(BUILD / 'nnue_arch_gen.py')]
