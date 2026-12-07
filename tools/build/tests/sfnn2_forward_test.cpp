@@ -6,9 +6,44 @@
 #include <cstdint>
 #include <random>
 #include <sstream>
+#include <limits>
 
 using namespace YaneuraOu;
 using namespace YaneuraOu::Eval::NNUE;
+
+
+// Check both activation layers at saturation and integer-limit boundaries.
+void check_activation_boundaries() {
+    constexpr int W = 1024, H1 = 16, H2 = 32;
+    const i32 values[] = {std::numeric_limits<i32>::min() + 1, -16385, -16384,
+                          -16383, -8193, -8192, -8191, -129, -128, -127, -1,
+                          0, 1, 63, 64, 127, 128, 8191, 8192, 8193,
+                          16383, 16384, 16385, std::numeric_limits<i32>::max()};
+    std::array<u8, W> input{};
+    for (int layer : {1, 2}) for (bool linear : {false, true}) for (i32 value : values) {
+        std::array<i32, H1> b1{};
+        std::array<i32, H2> b2{};
+        std::array<i8, H1 * W> w1{};
+        std::array<i8, H2 * H1 * 2> w2{};
+        std::array<i8, (H1 + H2) * 2> w3{};
+        (layer == 1 ? b1[0] : b2[0]) = value;
+        w3[(layer == 1 ? 0 : H1 * 2) + (linear ? (layer == 1 ? H1 : H2) : 0)] = 1;
+        std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
+        write_little_endian(data, b1.data(), b1.size());
+        data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
+        write_little_endian(data, b2.data(), b2.size());
+        data.write(reinterpret_cast<const char*>(w2.data()), w2.size());
+        write_little_endian(data, i32(0));
+        data.write(reinterpret_cast<const char*>(w3.data()), w3.size());
+        Sfnn2Network<W, H1, H2> net;
+        assert(net.read_parameters(data));
+        alignas(64) char buffer[Sfnn2Network<W, H1, H2>::BufferSize];
+        const int shift = layer == 1 ? 7 : 6;
+        const i64 expected = linear ? std::clamp<i64>(i64(value) >> shift, 0, 127)
+                                    : std::min<i64>(127, (i64(value) * value) >> (2 * shift + 7));
+        assert(*net.propagate(input.data(), buffer) == expected);
+    }
+}
 
 template<int Width, int H1, int H2, int Common = 0, int Shard = 0, int Groups = 1>
 void check_forward(std::mt19937& rng, int trials) {
@@ -102,6 +137,7 @@ void check_forward(std::mt19937& rng, int trials) {
 
 int main() {
     std::mt19937 rng(20261207);
+    check_activation_boundaries();
     check_forward<1024, 16, 32>(rng, 200);
     check_forward<66, 3, 5>(rng, 200);
     check_forward<128, 17, 33>(rng, 100);

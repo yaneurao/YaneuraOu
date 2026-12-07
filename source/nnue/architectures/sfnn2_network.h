@@ -89,10 +89,10 @@ struct Sfnn2Network {
             }
             b.h1[i] = checked(value);
         }
-        activate(b.h1, b.a1, Hidden1Dims, 7);
+        activate<7>(b.h1, b.a1, Hidden1Dims);
         for (IndexType i = 0; i < Hidden2Dims; ++i)
             b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
-        activate(b.h2, b.a2, Hidden2Dims, 6);
+        activate<6>(b.h2, b.a2, Hidden2Dims);
         const i64 output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
                          + dot(w3.data() + Hidden1Dims * 2, b.a2, Hidden2Dims * 2);
         checked(output);
@@ -113,9 +113,7 @@ struct Sfnn2Network {
         for (IndexType base = 0; base < InputDims / 4; base += 16) {
             const auto chunk = _mm512_loadu_si512(input + base * 4);
             u32 mask = _mm512_test_epi32_mask(chunk, chunk);
-            while (mask) {
-                const IndexType block = base + LSB32(mask);
-                mask &= mask - 1;
+            auto apply_block = [&](IndexType block) {
                 u32 four;
                 std::memcpy(&four, input + block * 4, sizeof(four));
                 const auto x = _mm512_set1_epi32(static_cast<int>(four));
@@ -126,6 +124,14 @@ struct Sfnn2Network {
                 sums[block % 4] = _mm512_add_epi32(sums[block % 4],
                     _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
 #endif
+            };
+            if (mask == 0xffff) {
+                for (IndexType block = base; block < base + 16; ++block)
+                    apply_block(block);
+            } else while (mask) {
+                const IndexType block = base + LSB32(mask);
+                mask &= mask - 1;
+                apply_block(block);
             }
         }
         const auto sum = _mm512_add_epi32(_mm512_add_epi32(sums[0], sums[1]),
@@ -193,11 +199,30 @@ struct Sfnn2Network {
 #endif
     }
 
-    static void activate(const i32* values, u8* output, int count, int shift) {
-        for (int i = 0; i < count; ++i) {
+    template<int Shift>
+    static void activate(const i32* values, u8* output, int count) {
+        int i = 0;
+#if defined(USE_AVX512)
+        const auto bound = _mm512_set1_epi32(1 << (Shift + 7));
+        const auto lower = _mm512_set1_epi32(-(1 << (Shift + 7)));
+        const auto zero = _mm512_setzero_si512();
+        const auto cap = _mm512_set1_epi32(127);
+        for (; i + 16 <= count; i += 16) {
+            const auto v = _mm512_loadu_si512(values + i);
+            // At |v| >= 2^(Shift+7), the squared output already saturates.
+            const auto clipped = _mm512_min_epi32(bound, _mm512_max_epi32(lower, v));
+            const auto square = _mm512_min_epi32(cap, _mm512_srli_epi32(
+              _mm512_mullo_epi32(clipped, clipped), 2 * Shift + 7));
+            const auto linear = _mm512_min_epi32(cap, _mm512_max_epi32(zero,
+              _mm512_srai_epi32(v, Shift)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), _mm512_cvtepi32_epi8(square));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), _mm512_cvtepi32_epi8(linear));
+        }
+#endif
+        for (; i < count; ++i) {
             const i64 v = values[i];
-            output[i] = static_cast<u8>(std::min<i64>(127, (v * v) >> (2 * shift + 7)));
-            output[count + i] = static_cast<u8>(std::clamp<i64>(v >> shift, 0, 127));
+            output[i] = static_cast<u8>(std::min<i64>(127, (v * v) >> (2 * Shift + 7)));
+            output[count + i] = static_cast<u8>(std::clamp<i64>(v >> Shift, 0, 127));
         }
     }
 
