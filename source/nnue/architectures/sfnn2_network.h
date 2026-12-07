@@ -110,18 +110,23 @@ struct Sfnn2Network {
 #if !defined(USE_VNNI)
         const auto ones = _mm512_set1_epi16(1);
 #endif
-        for (IndexType block = 0; block < InputDims / 4; ++block) {
-            u32 four;
-            std::memcpy(&four, input + block * 4, sizeof(four));
-            if (!four) continue;
-            const auto x = _mm512_set1_epi32(static_cast<int>(four));
-            const auto w = _mm512_loadu_si512(packedW1.data() + block * 64);
+        for (IndexType base = 0; base < InputDims / 4; base += 16) {
+            const auto chunk = _mm512_loadu_si512(input + base * 4);
+            u32 mask = _mm512_test_epi32_mask(chunk, chunk);
+            while (mask) {
+                const IndexType block = base + LSB32(mask);
+                mask &= mask - 1;
+                u32 four;
+                std::memcpy(&four, input + block * 4, sizeof(four));
+                const auto x = _mm512_set1_epi32(static_cast<int>(four));
+                const auto w = _mm512_loadu_si512(packedW1.data() + block * 64);
 #if defined(USE_VNNI)
-            sums[block % 4] = _mm512_dpbusd_epi32(sums[block % 4], x, w);
+                sums[block % 4] = _mm512_dpbusd_epi32(sums[block % 4], x, w);
 #else
-            sums[block % 4] = _mm512_add_epi32(sums[block % 4],
-                _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
+                sums[block % 4] = _mm512_add_epi32(sums[block % 4],
+                    _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
 #endif
+            }
         }
         const auto sum = _mm512_add_epi32(_mm512_add_epi32(sums[0], sums[1]),
                                           _mm512_add_epi32(sums[2], sums[3]));
