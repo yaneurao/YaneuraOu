@@ -136,17 +136,20 @@ void check_forward(std::mt19937& rng, int trials) {
 #if defined(USE_AVX512)
         if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
             Sfnn2Nnz nnz;
+            std::array<u8, Width> packed{};
+            for (int j = 0; j < Width / 4; ++j)
+                std::copy_n(x.data() + sfnn2_canonical_block(j) * 4, 4, packed.data() + j * 4);
             for (int j = 0; j < Width; j += 64) {
-                const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j));
-                const auto hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(x.data() + j + 32));
+                const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j));
+                const auto hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j + 32));
                 nnz.append(lo, hi, j / 4);
             }
             unsigned count = 0;
             for (int j = 0; j < Width / 4; ++j)
-                if (x[4*j] || x[4*j+1] || x[4*j+2] || x[4*j+3])
+                if (packed[4*j] || packed[4*j+1] || packed[4*j+2] || packed[4*j+3])
                     assert(nnz.indices[count++] == j);
             assert(nnz.count == count);
-            assert(*net.propagate(x.data(), buffer, &nnz) == expected);
+            assert(*net.propagate(packed.data(), buffer, &nnz) == expected);
         }
 #endif
     }
@@ -200,8 +203,11 @@ int main(int argc, char** argv) {
             y[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
         }
         _mm512_storeu_si512(result.data(), sfnn2_transform64(x.data(), y.data()));
-        for (int i = 0; i < 64; ++i)
-            assert(result[i] == (std::clamp<int>(x[i], 0, 255) * std::clamp<int>(y[i], 0, 255) >> 9));
+        for (int i = 0; i < 64; ++i) {
+            const int canonical = sfnn2_canonical_block(i / 4) * 4 + i % 4;
+            assert(result[i] == (std::clamp<int>(x[canonical], 0, 255)
+                               * std::clamp<int>(y[canonical], 0, 255) >> 9));
+        }
     }
 #endif
     check_activation_boundaries();
