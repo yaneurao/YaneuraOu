@@ -47,6 +47,20 @@ class Sfnn2Test(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
                          'requires g++ and Linux CPU feature information')
+    def test_avx2_integer_forward(self):
+        if 'avx2' not in Path('/proc/cpuinfo').read_text().lower().split():
+            self.skipTest('CPU lacks AVX2')
+        with tempfile.TemporaryDirectory(prefix='sfnn2-avx2-') as tmp:
+            binary = Path(tmp) / 'test'
+            subprocess.run([shutil.which('g++'), '-std=c++17', '-O2', '-mavx2',
+                            '-DYANEURAOU_ENGINE_SFNN', '-DUSE_AVX2',
+                            '-I', str(ROOT / 'source'),
+                            str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
+                            '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
+                         'requires g++ and Linux CPU feature information')
     def test_avx512_integer_forward(self):
         import resource
         flags = Path('/proc/cpuinfo').read_text().lower()

@@ -127,9 +127,15 @@ class FeatureTransformer {
                 out[j] = std::clamp<int>(a[j], 0, capValue)
                        * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
 #elif defined(USE_AVX2)
+#if !defined(NNUE_SFNN2)
             const auto zero = _mm256_setzero_si256(), cap = _mm256_set1_epi16(capValue);
+#endif
             int j = 0;
             for (; j + 32 <= HalfDimensions / 2; j += 32) {
+#if defined(NNUE_SFNN2)
+                const auto v = sfnn2_transform32(a + j, a + HalfDimensions / 2 + j);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), v);
+#else
                 auto product = [&](int k) {
                     const auto x = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + k)));
                     const auto y = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + HalfDimensions / 2 + k)));
@@ -137,6 +143,7 @@ class FeatureTransformer {
                 };
                 const auto v = _mm256_packus_epi16(product(j), product(j + 16));
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
+#endif
             }
             for (; j < HalfDimensions / 2; ++j)
                 out[j] = std::clamp<int>(a[j], 0, capValue)
