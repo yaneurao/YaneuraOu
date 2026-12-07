@@ -102,11 +102,19 @@ struct Sfnn2Network {
                         std::copy_n(w1.data() + row * InputDims + sfnn2_canonical_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
                 // fc_1 uses the same four-input interleave; the on-disk layout is unchanged.
-                if constexpr (Hidden2Dims == 32)
+                if constexpr (Hidden2Dims == 32) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
                             std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
                                         packedW2.data() + block * 128 + row * 4);
+                    std::copy_n(w3.data(), 32, packedW3.data());
+                    // packs_epi32 interleaves four-value lanes of the two input vectors.
+                    for (IndexType half = 0; half < 2; ++half)
+                        for (IndexType i = 0; i < 32; ++i) {
+                            const auto canonical = ((i / 4) % 2) * 16 + (i / 8) * 4 + i % 4;
+                            packedW3[32 + half * 32 + i] = w3[32 + half * 32 + canonical];
+                        }
+                }
             }
 #endif
         return valid;
@@ -154,7 +162,12 @@ struct Sfnn2Network {
 #endif
         for (IndexType i = 0; i < Hidden2Dims; ++i)
             b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
-        activate<6>(b.h2, b.a2, Hidden2Dims);
+#if defined(USE_AVX512)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            activate_second_avx512(b.h2, b.a2);
+        else
+#endif
+            activate<6>(b.h2, b.a2, Hidden2Dims);
         i64 output;
 #if defined(USE_AVX512)
         if constexpr (SupportsNnz && Hidden2Dims == 32)
@@ -170,11 +183,20 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512)
+    static void activate_second_avx512(const i32* values, u8* output) {
+        const auto words = _mm512_packs_epi32(_mm512_loadu_si512(values),
+                                               _mm512_loadu_si512(values + 16));
+        const auto square = _mm512_srli_epi16(_mm512_mulhi_epi16(words, words), 3);
+        const auto linear = _mm512_srli_epi16(_mm512_max_epi16(words, _mm512_setzero_si512()), 6);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), _mm512_cvtsepi16_epi8(square));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
+    }
+
     i32 output_dot_avx512(const u8* first, const u8* second) const {
         const auto x1 = _mm512_maskz_loadu_epi32(0xff, first);
-        const auto w1 = _mm512_maskz_loadu_epi32(0xff, w3.data());
+        const auto w1 = _mm512_maskz_loadu_epi32(0xff, packedW3.data());
         const auto x2 = _mm512_loadu_si512(second);
-        const auto w2 = _mm512_loadu_si512(w3.data() + 32);
+        const auto w2 = _mm512_loadu_si512(packedW3.data() + 32);
 #if defined(USE_VNNI)
         auto sum = _mm512_dpbusd_epi32(_mm512_setzero_si512(), x1, w1);
         sum = _mm512_dpbusd_epi32(sum, x2, w2);
@@ -377,6 +399,8 @@ struct Sfnn2Network {
                        ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
                        ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
+    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
+                       ? 96 : 0> packedW3{};
 #endif
     std::array<i32, Hidden2Dims> b2{};
     std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
