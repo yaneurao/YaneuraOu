@@ -154,6 +154,18 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512)
+    static void checked_add_store(__m512i sums, const i32* biases, i32* output) {
+        const auto bias = _mm512_loadu_si512(biases);
+        const auto result = _mm512_add_epi32(sums, bias);
+        const auto overflow = _mm512_and_si512(_mm512_xor_si512(result, sums),
+                                                _mm512_xor_si512(result, bias));
+        if (_mm512_movepi32_mask(overflow)) {
+            std::fputs("SFNN2 network accumulator overflow\n", stderr);
+            std::abort();
+        }
+        _mm512_storeu_si512(output, result);
+    }
+
     void propagate_second_avx512(const u8* input, i32* output) const {
         __m512i a0 = _mm512_setzero_si512(), a1 = a0, b0 = a0, b1v = a0;
 #if !defined(USE_VNNI)
@@ -177,10 +189,8 @@ struct Sfnn2Network {
             add(i, a0, b0);
             add(i + 1, a1, b1v);
         }
-        alignas(64) i32 lanes[32];
-        _mm512_store_si512(lanes, _mm512_add_epi32(a0, a1));
-        _mm512_store_si512(lanes + 16, _mm512_add_epi32(b0, b1v));
-        for (int i = 0; i < 32; ++i) output[i] = checked(i64(b2[i]) + lanes[i]);
+        checked_add_store(_mm512_add_epi32(a0, a1), b2.data(), output);
+        checked_add_store(_mm512_add_epi32(b0, b1v), b2.data() + 16, output + 16);
     }
 
     void propagate_first_avx512_nnz(const u8* input, i32* output, const Sfnn2Nnz& nnz) const {
@@ -207,9 +217,7 @@ struct Sfnn2Network {
         }
         for (; i < nnz.count; ++i) add(nnz.indices[i], a);
         const auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
-        alignas(64) i32 lanes[16];
-        _mm512_store_si512(lanes, sum);
-        for (int n = 0; n < 16; ++n) output[n] = checked(i64(b1[n]) + lanes[n]);
+        checked_add_store(sum, b1.data(), output);
     }
 
     // Four input bytes times 16 rows per block.  A zero block contributes
@@ -246,9 +254,7 @@ struct Sfnn2Network {
         }
         const auto sum = _mm512_add_epi32(_mm512_add_epi32(sums[0], sums[1]),
                                           _mm512_add_epi32(sums[2], sums[3]));
-        alignas(64) i32 lanes[16];
-        _mm512_store_si512(lanes, sum);
-        for (int i = 0; i < 16; ++i) output[i] = checked(i64(b1[i]) + lanes[i]);
+        checked_add_store(sum, b1.data(), output);
     }
 #endif
     static i32 checked(i64 value) {

@@ -48,6 +48,7 @@ class Sfnn2Test(unittest.TestCase):
     @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
                          'requires g++ and Linux CPU feature information')
     def test_avx512_integer_forward(self):
+        import resource
         flags = Path('/proc/cpuinfo').read_text().lower()
         if not all(feature in flags for feature in ('avx512f', 'avx512bw', 'avx512vl', 'avx512dq')):
             self.skipTest('CPU lacks AVX512 features')
@@ -64,6 +65,12 @@ class Sfnn2Test(unittest.TestCase):
                                     str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                                     '-o', str(binary)], check=True)
                     subprocess.run([str(binary)], check=True)
+                    for mode in range(4):
+                        result = subprocess.run([str(binary), str(mode)], stdout=subprocess.PIPE,
+                                                stderr=subprocess.PIPE,
+                                                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(b'SFNN2 network accumulator overflow', result.stderr)
 
     def test_generator_rejects_unimplemented_architecture(self):
         with tempfile.TemporaryDirectory(prefix='sfnn2-header-') as tmp:

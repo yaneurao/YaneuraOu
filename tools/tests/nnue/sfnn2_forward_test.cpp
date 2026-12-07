@@ -152,7 +152,43 @@ void check_forward(std::mt19937& rng, int trials) {
     }
 }
 
-int main() {
+// Exercise overflow detection in each optimized affine layer in a subprocess.
+void trigger_overflow(bool second, bool negative) {
+    constexpr int W = 1024, H1 = 16, H2 = 32;
+    std::array<i32, H1> b1{};
+    std::array<i32, H2> b2{};
+    std::array<i8, H1 * W> w1{};
+    std::array<i8, H2 * H1 * 2> w2{};
+    std::array<i8, (H1 + H2) * 2> w3{};
+    std::array<u8, W> input{};
+    input[0] = 127;
+    if (second) {
+        b1[0] = 16384;
+        b2[0] = negative ? -INT32_MAX : INT32_MAX;
+        w2[0] = negative ? -127 : 127;
+    } else {
+        b1[0] = negative ? -INT32_MAX : INT32_MAX;
+        w1[0] = negative ? -127 : 127;
+    }
+    std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
+    write_little_endian(data, b1.data(), b1.size());
+    data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
+    write_little_endian(data, b2.data(), b2.size());
+    data.write(reinterpret_cast<const char*>(w2.data()), w2.size());
+    write_little_endian(data, i32(0));
+    data.write(reinterpret_cast<const char*>(w3.data()), w3.size());
+    Sfnn2Network<W, H1, H2> net;
+    assert(net.read_parameters(data));
+    alignas(64) char buffer[Sfnn2Network<W, H1, H2>::BufferSize];
+    net.propagate(input.data(), buffer);
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        const int mode = std::atoi(argv[1]);
+        trigger_overflow(mode >= 2, mode % 2 != 0);
+        return 0;
+    }
     std::mt19937 rng(20261207);
 #if defined(USE_AVX512)
     const i16 boundaries[] = {-32768, -257, -1, 0, 1, 254, 255, 256, 32767};
