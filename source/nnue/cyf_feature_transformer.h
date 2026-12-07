@@ -134,7 +134,7 @@ class FeatureTransformer {
             for (; j + 32 <= HalfDimensions / 2; j += 32) {
 #if defined(NNUE_SFNN2)
                 const auto v = sfnn2_transform32(a + j, a + HalfDimensions / 2 + j);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), v);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
 #else
                 auto product = [&](int k) {
                     const auto x = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + k)));

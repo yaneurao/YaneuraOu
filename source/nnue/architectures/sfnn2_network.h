@@ -28,7 +28,13 @@ inline __m256i sfnn2_transform32(const i16* x, const i16* y) {
           _mm256_loadu_si256(reinterpret_cast<const __m256i*>(y + offset)));
         return _mm256_mulhi_epi16(_mm256_slli_epi16(a, 7), b);
     };
-    return _mm256_permute4x64_epi64(_mm256_packus_epi16(product(0), product(16)), 0xd8);
+    return _mm256_packus_epi16(product(0), product(16));
+}
+
+// The 128-bit pack lanes exchange the middle two eight-byte groups.
+constexpr IndexType sfnn2_avx2_block(IndexType block) {
+    const auto qword = (block % 8) / 2;
+    return (block / 8) * 8 + ((qword % 2) * 2 + qword / 2) * 2 + block % 2;
 }
 #endif
 
@@ -126,7 +132,7 @@ struct Sfnn2Network {
             if (valid)
                 for (IndexType block = 0; block < InputDims / 4; ++block)
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
-                        std::copy_n(w1.data() + row * InputDims + block * 4, 4,
+                        std::copy_n(w1.data() + row * InputDims + sfnn2_avx2_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
 #endif
         return valid;
@@ -203,12 +209,12 @@ struct Sfnn2Network {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
         const auto ones = _mm256_set1_epi16(1);
-        auto add = [&](unsigned block) {
+        auto add = [&](unsigned block, unsigned weightBlock) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
-            const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + block * 64));
-            const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + block * 64 + 32));
+            const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * 64));
+            const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * 64 + 32));
             lo = _mm256_add_epi32(lo, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w0), ones));
             hi = _mm256_add_epi32(hi, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w1), ones));
         };
@@ -217,7 +223,8 @@ struct Sfnn2Network {
                 u64 bits;
                 std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
                 while (bits) {
-                    add(base + LSB64(bits));
+                    const auto block = unsigned(base + LSB64(bits));
+                    add(block, block);
                     bits &= bits - 1;
                 }
             }
@@ -232,7 +239,7 @@ struct Sfnn2Network {
                                  _mm_add_epi16(offsets, _mm_set1_epi16(block)));
                 count += POPCNT32(mask);
             }
-            for (unsigned i = 0; i < count; ++i) add(indices[i]);
+            for (unsigned i = 0; i < count; ++i) add(indices[i], sfnn2_avx2_block(indices[i]));
         }
         alignas(32) i32 lanes[16];
         _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), lo);
