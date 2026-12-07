@@ -16,12 +16,26 @@
 namespace YaneuraOu::Eval::NNUE {
 
 #if defined(USE_AVX512)
+// Multiply clipped accumulator halves, then pack 64 results in original order.
+inline __m512i sfnn2_transform64(const i16* x, const i16* y) {
+    const auto zero = _mm512_setzero_si512(), cap = _mm512_set1_epi16(255);
+    auto product = [&](int offset) {
+        const auto a = _mm512_min_epi16(cap, _mm512_max_epi16(zero, _mm512_loadu_si512(x + offset)));
+        const auto b = _mm512_min_epi16(cap, _mm512_loadu_si512(y + offset));
+        return _mm512_mulhi_epi16(_mm512_slli_epi16(a, 7), b);
+    };
+    const auto packed = _mm512_packus_epi16(product(0), product(32));
+    return _mm512_permutexvar_epi64(_mm512_set_epi64(7, 5, 3, 1, 6, 4, 2, 0), packed);
+}
+
 struct Sfnn2Nnz {
     // compress writes a full vector even when fewer indices are selected.
     u16 indices[256 + 16];
     unsigned count = 0;
     void append(__m256i lo, __m256i hi, int first) {
-        const auto values = _mm512_inserti64x4(_mm512_castsi256_si512(lo), hi, 1);
+        append(_mm512_inserti64x4(_mm512_castsi256_si512(lo), hi, 1), first);
+    }
+    void append(__m512i values, int first) {
         const auto mask = _mm512_test_epi32_mask(values, values);
         const auto ids = _mm512_add_epi32(_mm512_set1_epi32(first),
           _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
@@ -72,11 +86,18 @@ struct Sfnn2Network {
 #if defined(USE_AVX512)
         // Repack only the common 1024-16 layout; the file remains row-major.
         if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-            if (valid)
+            if (valid) {
                 for (IndexType block = 0; block < InputDims / 4; ++block)
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
                         std::copy_n(w1.data() + row * InputDims + block * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
+                // fc_1 uses the same four-input interleave; the on-disk layout is unchanged.
+                if constexpr (Hidden2Dims == 32)
+                    for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
+                        for (IndexType row = 0; row < Hidden2Dims; ++row)
+                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
+                                        packedW2.data() + block * 128 + row * 4);
+            }
 #endif
         return valid;
     }
@@ -116,6 +137,11 @@ struct Sfnn2Network {
             b.h1[i] = checked(value);
         }
         activate<7>(b.h1, b.a1, Hidden1Dims);
+#if defined(USE_AVX512)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            propagate_second_avx512(b.a1, b.h2);
+        else
+#endif
         for (IndexType i = 0; i < Hidden2Dims; ++i)
             b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
         activate<6>(b.h2, b.a2, Hidden2Dims);
@@ -128,6 +154,35 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512)
+    void propagate_second_avx512(const u8* input, i32* output) const {
+        __m512i a0 = _mm512_setzero_si512(), a1 = a0, b0 = a0, b1v = a0;
+#if !defined(USE_VNNI)
+        const auto ones = _mm512_set1_epi16(1);
+#endif
+        auto add = [&](unsigned block, __m512i& lo, __m512i& hi) {
+            u32 four;
+            std::memcpy(&four, input + block * 4, sizeof(four));
+            const auto x = _mm512_set1_epi32(static_cast<int>(four));
+            const auto w0 = _mm512_loadu_si512(packedW2.data() + block * 128);
+            const auto w1v = _mm512_loadu_si512(packedW2.data() + block * 128 + 64);
+#if defined(USE_VNNI)
+            lo = _mm512_dpbusd_epi32(lo, x, w0);
+            hi = _mm512_dpbusd_epi32(hi, x, w1v);
+#else
+            lo = _mm512_add_epi32(lo, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w0), ones));
+            hi = _mm512_add_epi32(hi, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w1v), ones));
+#endif
+        };
+        for (unsigned i = 0; i < 8; i += 2) {
+            add(i, a0, b0);
+            add(i + 1, a1, b1v);
+        }
+        alignas(64) i32 lanes[32];
+        _mm512_store_si512(lanes, _mm512_add_epi32(a0, a1));
+        _mm512_store_si512(lanes + 16, _mm512_add_epi32(b0, b1v));
+        for (int i = 0; i < 32; ++i) output[i] = checked(i64(b2[i]) + lanes[i]);
+    }
+
     void propagate_first_avx512_nnz(const u8* input, i32* output, const Sfnn2Nnz& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
 #if !defined(USE_VNNI)
@@ -258,20 +313,15 @@ struct Sfnn2Network {
     static void activate(const i32* values, u8* output, int count) {
         int i = 0;
 #if defined(USE_AVX512)
-        const auto bound = _mm512_set1_epi32(1 << (Shift + 7));
-        const auto lower = _mm512_set1_epi32(-(1 << (Shift + 7)));
-        const auto zero = _mm512_setzero_si512();
-        const auto cap = _mm512_set1_epi32(127);
+        const auto zero = _mm256_setzero_si256();
         for (; i + 16 <= count; i += 16) {
             const auto v = _mm512_loadu_si512(values + i);
-            // At |v| >= 2^(Shift+7), the squared output already saturates.
-            const auto clipped = _mm512_min_epi32(bound, _mm512_max_epi32(lower, v));
-            const auto square = _mm512_min_epi32(cap, _mm512_srli_epi32(
-              _mm512_mullo_epi32(clipped, clipped), 2 * Shift + 7));
-            const auto linear = _mm512_min_epi32(cap, _mm512_max_epi32(zero,
-              _mm512_srai_epi32(v, Shift)));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), _mm512_cvtepi32_epi8(square));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), _mm512_cvtepi32_epi8(linear));
+            // Narrowing saturates only values whose squared and linear outputs already saturate.
+            const auto words = _mm512_cvtsepi32_epi16(v);
+            const auto square = _mm256_srli_epi16(_mm256_mulhi_epi16(words, words), 2 * Shift + 7 - 16);
+            const auto linear = _mm256_srli_epi16(_mm256_max_epi16(words, zero), Shift);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), _mm256_cvtsepi16_epi8(square));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), _mm256_cvtsepi16_epi8(linear));
         }
 #endif
         for (; i < count; ++i) {
@@ -286,6 +336,8 @@ struct Sfnn2Network {
 #if defined(USE_AVX512)
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
                        ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
+    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
+                       ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
 #endif
     std::array<i32, Hidden2Dims> b2{};
     std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};

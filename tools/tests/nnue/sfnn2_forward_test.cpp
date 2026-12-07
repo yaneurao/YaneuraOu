@@ -154,6 +154,20 @@ void check_forward(std::mt19937& rng, int trials) {
 
 int main() {
     std::mt19937 rng(20261207);
+#if defined(USE_AVX512)
+    const i16 boundaries[] = {-32768, -257, -1, 0, 1, 254, 255, 256, 32767};
+    std::array<i16, 64> x{}, y{};
+    std::array<u8, 64> result{};
+    for (int trial = 0; trial < 10000; ++trial) {
+        for (int i = 0; i < 64; ++i) {
+            x[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
+            y[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
+        }
+        _mm512_storeu_si512(result.data(), sfnn2_transform64(x.data(), y.data()));
+        for (int i = 0; i < 64; ++i)
+            assert(result[i] == (std::clamp<int>(x[i], 0, 255) * std::clamp<int>(y[i], 0, 255) >> 9));
+    }
+#endif
     check_activation_boundaries();
     check_forward<1024, 16, 32>(rng, 200);
     check_forward<66, 3, 5>(rng, 200);

@@ -155,20 +155,13 @@ class FeatureTransformer {
     void transform_with_nnz(const Position& pos, TransformedFeatureType* out, bool refresh,
                             AccumulatorState* st, AccumulatorCaches& cache, Sfnn2Nnz& nnz) const {
         ensure_accumulator(pos, refresh, st, cache);
-        const auto zero = _mm512_setzero_si512(), cap = _mm512_set1_epi16(255);
         int outputOffset = 0;
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
             const auto* a = st->accumulation[view][0];
             for (int j = 0; j < HalfDimensions / 2; j += 64) {
-                auto product = [&](int offset) {
-                    const auto x = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + offset)));
-                    const auto y = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + HalfDimensions / 2 + offset)));
-                    return _mm512_cvtepi16_epi8(_mm512_srli_epi16(_mm512_mullo_epi16(x, y), 9));
-                };
-                const auto lo = product(j), hi = product(j + 32);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j), lo);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j + 32), hi);
-                nnz.append(lo, hi, (outputOffset + j) / 4);
+                const auto values = sfnn2_transform64(a + j, a + HalfDimensions / 2 + j);
+                _mm512_storeu_si512(out + outputOffset + j, values);
+                nnz.append(values, (outputOffset + j) / 4);
             }
             outputOffset += HalfDimensions / 2;
         }
