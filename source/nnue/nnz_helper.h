@@ -19,10 +19,23 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
-#if STOCKFISH || (defined(EVAL_SFNN) && (defined(USE_AVX512) || defined(USE_AVX2)))
 #if !STOCKFISH && defined(USE_AVX512)
 inline int popcount(unsigned mask) { return POPCNT32(mask); }
 #endif
+
+#if defined(USE_AVX512)
+#if STOCKFISH
+inline void store_nnz_indices(u16* out, __m512i values) {
+    _mm512_mask_cvtepi32_storeu_epi16(out, 0xFFFF, values);
+}
+#else
+inline void store_nnz_indices(u16* out, __m512i values) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), _mm512_cvtepi32_epi16(values));
+}
+#endif
+#endif
+
+#if STOCKFISH || (defined(EVAL_SFNN) && (defined(USE_AVX512) || defined(USE_AVX2)))
 template<usize Dimensions>
 struct NNZInfo {
 
@@ -93,12 +106,7 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
-#if STOCKFISH
-                _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
-#else
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(info.nnz + count),
-                                    _mm512_cvtepi32_epi16(nnzV));
-#endif
+                store_nnz_indices(info.nnz + count, nnzV);
 
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
