@@ -25,6 +25,9 @@ void check_forward(std::mt19937& rng, int trials) {
         for (auto& v : w2) v = int(rng() % 255) - 127;
         for (auto& v : w3) v = int(rng() % 255) - 127;
         for (auto& v : x) v = rng() % 128;
+        if (trial % 3 == 2)
+            for (auto& v : x)
+                if (rng() % 5) v = 0;
         if (trial == 0) {
             x.fill(127);
             w1.fill(-127);

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #if defined(USE_AVX2) || defined(USE_AVX512)
 #include <immintrin.h>
@@ -41,12 +42,22 @@ struct Sfnn2Network {
         stream.read(reinterpret_cast<char*>(w3.data()), w3.size());
         const auto invalid_bias = std::numeric_limits<i32>::min();
         const auto invalid_weight = std::numeric_limits<i8>::min();
-        return bool(stream) && b3 != invalid_bias
+        const bool valid = bool(stream) && b3 != invalid_bias
             && std::find(b1.begin(), b1.end(), invalid_bias) == b1.end()
             && std::find(b2.begin(), b2.end(), invalid_bias) == b2.end()
             && std::find(w1.begin(), w1.end(), invalid_weight) == w1.end()
             && std::find(w2.begin(), w2.end(), invalid_weight) == w2.end()
             && std::find(w3.begin(), w3.end(), invalid_weight) == w3.end();
+#if defined(USE_AVX512)
+        // Repack only the common 1024-16 layout; the file remains row-major.
+        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+            if (valid)
+                for (IndexType block = 0; block < InputDims / 4; ++block)
+                    for (IndexType row = 0; row < Hidden1Dims; ++row)
+                        std::copy_n(w1.data() + row * InputDims + block * 4, 4,
+                                    packedW1.data() + block * 64 + row * 4);
+#endif
+        return valid;
     }
 
     bool write_parameters(std::ostream& stream) const {
@@ -61,6 +72,11 @@ struct Sfnn2Network {
 
     const OutputType* propagate(const TransformedFeatureType* input, char* buffer) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
+#if defined(USE_AVX512)
+        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+            propagate_first_avx512(input, b.h1);
+        else
+#endif
         for (IndexType i = 0; i < Hidden1Dims; ++i) {
             const auto* row = w1.data() + usize(i) * InputDims;
             i64 value = b1[i];
@@ -85,6 +101,35 @@ struct Sfnn2Network {
     }
 
   private:
+#if defined(USE_AVX512)
+    // Four input bytes times 16 rows per block.  A zero block contributes
+    // nothing to any output, so sparse transformed features are skipped once.
+    void propagate_first_avx512(const u8* input, i32* output) const {
+        __m512i sums[4] = {_mm512_setzero_si512(), _mm512_setzero_si512(),
+                           _mm512_setzero_si512(), _mm512_setzero_si512()};
+#if !defined(USE_VNNI)
+        const auto ones = _mm512_set1_epi16(1);
+#endif
+        for (IndexType block = 0; block < InputDims / 4; ++block) {
+            u32 four;
+            std::memcpy(&four, input + block * 4, sizeof(four));
+            if (!four) continue;
+            const auto x = _mm512_set1_epi32(static_cast<int>(four));
+            const auto w = _mm512_loadu_si512(packedW1.data() + block * 64);
+#if defined(USE_VNNI)
+            sums[block % 4] = _mm512_dpbusd_epi32(sums[block % 4], x, w);
+#else
+            sums[block % 4] = _mm512_add_epi32(sums[block % 4],
+                _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
+#endif
+        }
+        const auto sum = _mm512_add_epi32(_mm512_add_epi32(sums[0], sums[1]),
+                                          _mm512_add_epi32(sums[2], sums[3]));
+        alignas(64) i32 lanes[16];
+        _mm512_store_si512(lanes, sum);
+        for (int i = 0; i < 16; ++i) output[i] = checked(i64(b1[i]) + lanes[i]);
+    }
+#endif
     static i32 checked(i64 value) {
         if (value < std::numeric_limits<i32>::min() || value > std::numeric_limits<i32>::max()) {
             std::fputs("SFNN2 network accumulator overflow\n", stderr);
@@ -153,6 +198,10 @@ struct Sfnn2Network {
 
     std::array<i32, Hidden1Dims> b1{};
     std::array<i8, usize(Hidden1Dims) * InputDims> w1{};
+#if defined(USE_AVX512)
+    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+                       ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
+#endif
     std::array<i32, Hidden2Dims> b2{};
     std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
     i32 b3 = 0;
