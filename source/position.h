@@ -836,7 +836,7 @@ class Position {
 	void sfen_pack(PackedSfen& sfen) const;
 
 	// packされたsfenを解凍する。sfen文字列が返る。
-	// gamePly = 0となる。
+	// gamePly = 0となる。不正なデータでは空文字列を返す。
 	static std::string sfen_unpack(const PackedSfen& sfen);
 
 	// ↑sfenを経由すると遅いので直接packされたsfenをセットする関数を作った。

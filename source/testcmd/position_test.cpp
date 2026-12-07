@@ -52,6 +52,79 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     auto section1 = tester.section("Position");
 
     {
+        auto section = tester.section("PackedSfen missing kings");
+        const char* boards[] = {
+          "4k4/9/4P4/9/9/9/9/9/9",
+          "9/9/4P4/9/9/9/9/9/4K4",
+          "9/9/4P4/9/9/9/9/9/9",
+          "8P/9/9/9/9/9/9/9/9",
+          "9/8P/9/9/9/9/9/9/9",
+          "8P/8P/9/9/9/9/9/9/9",
+          "8L/9/9/9/9/9/9/9/9",
+          "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL",
+        };
+        for (const char* board : boards)
+            for (const char* turn : {"b", "w"}) {
+                auto pos = std::make_unique<Position>();
+                auto restored = std::make_unique<Position>();
+                const string input = string(board) + " " + turn + " - 1";
+                pos->set(input);
+                struct Guarded { PackedSfen value; u8 guard[8]; } packed{};
+                std::fill(std::begin(packed.guard), std::end(packed.guard), u8(0xa5));
+                pos->sfen_pack(packed.value);
+                const bool guardOk = std::all_of(std::begin(packed.guard), std::end(packed.guard),
+                                                 [](u8 v) { return v == 0xa5; });
+                const auto error = restored->set_from_packed_sfen(packed.value, false, 1);
+                const bool same = !error && restored->sfen() == pos->sfen();
+                const bool unpack = Position::sfen_unpack(packed.value) == pos->sfen(0);
+                Piece mirrorBoard[81]{};
+                for (auto sq : SQ) mirrorBoard[Mir(sq)] = pos->piece_on(sq);
+                Hand mirrorHands[2] = {pos->hand_of(BLACK), pos->hand_of(WHITE)};
+                const string mirrorSfen = Position::sfen_from_rawdata(mirrorBoard, mirrorHands,
+                                                                       pos->side_to_move(), 1);
+                const auto mirrorError = restored->set_from_packed_sfen(packed.value, true, 1);
+                const bool mirrorOk = !mirrorError && restored->sfen() == mirrorSfen;
+                const auto flipped = packed.value.flipped();
+                tester.test("roundtrip " + input, guardOk && same && unpack && mirrorOk
+                            && packed.value.color() == pos->side_to_move()
+                            && flipped.color() == ~pos->side_to_move()
+                            && flipped.flipped() == packed.value);
+            }
+        {
+            // 先頭2bitの全組合せを、単なる往復でなく玉欄の値として検証する。
+            const char* boards[] = {"9/9/9/9/9/9/9/9/9", "9/8P/9/9/9/9/9/9/9",
+                                    "8P/9/9/9/9/9/9/9/9", "8L/9/9/9/9/9/9/9/9"};
+            const int bits[][2] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+            for (int i = 0; i < 4; ++i) {
+                auto pos = std::make_unique<Position>();
+                pos->set(string(boards[i]) + " b - 1");
+                PackedSfen packed{};
+                pos->sfen_pack(packed);
+                tester.test("zero kings payload bits " + std::to_string(i),
+                            (packed.data[0] >> 1) == SQ_NB + bits[i][0]
+                            && (packed.data[1] & 127) == SQ_NB + bits[i][1]);
+            }
+        }
+        {
+            auto pos = std::make_unique<Position>();
+            auto restored = std::make_unique<Position>();
+            pos->set("4k4/9/4P4/9/9/9/9/9/9 b G2r2b3g4s4n4l17p 1");
+            PackedSfen packed{};
+            pos->sfen_pack(packed);
+            tester.test("one king, complete hands", !restored->set_from_packed_sfen(packed, false, 1)
+                        && restored->sfen() == pos->sfen());
+            packed.data[0] = u8((83 << 1) | (packed.data[0] & 1));
+            tester.test("reject invalid king code", bool(restored->set_from_packed_sfen(packed))
+                        && Position::sfen_unpack(packed).empty());
+            std::fill(std::begin(packed.data), std::end(packed.data), u8(0xff));
+            packed.data[0] = 0; // 先手玉0、後手玉1。以降は不正な駒列。
+            packed.data[1] = 1;
+            tester.test("reject malformed packed position", bool(restored->set_from_packed_sfen(packed))
+                        && Position::sfen_unpack(packed).empty());
+        }
+    }
+
+    {
         auto section = tester.section("StateInfo ring");
         auto root = std::make_unique<Position>();
         auto copy = std::make_unique<Position>();
