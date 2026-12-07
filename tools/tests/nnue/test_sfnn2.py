@@ -48,6 +48,7 @@ class Sfnn2Test(unittest.TestCase):
     @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
                          'requires g++ and Linux CPU feature information')
     def test_avx2_integer_forward(self):
+        import resource
         if 'avx2' not in Path('/proc/cpuinfo').read_text().lower().split():
             self.skipTest('CPU lacks AVX2')
         with tempfile.TemporaryDirectory(prefix='sfnn2-avx2-') as tmp:
@@ -58,6 +59,12 @@ class Sfnn2Test(unittest.TestCase):
                             str(Path(__file__).resolve().parent / 'sfnn2_forward_test.cpp'),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
+            for mode in range(4):
+                result = subprocess.run([str(binary), str(mode)], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE,
+                                        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'SFNN2 network accumulator overflow', result.stderr)
 
     @unittest.skipUnless(shutil.which('g++') and Path('/proc/cpuinfo').exists(),
                          'requires g++ and Linux CPU feature information')
