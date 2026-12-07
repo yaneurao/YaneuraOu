@@ -19,7 +19,10 @@
 
 namespace YaneuraOu::Eval::NNUE {
 
-#if STOCKFISH
+#if STOCKFISH || (defined(EVAL_SFNN) && defined(USE_AVX512))
+#if !STOCKFISH
+inline int popcount(unsigned mask) { return POPCNT32(mask); }
+#endif
 template<usize Dimensions>
 struct NNZInfo {
 
@@ -90,7 +93,12 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
+#if STOCKFISH
                 _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
+#else
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(info.nnz + count),
+                                    _mm512_cvtepi32_epi16(nnzV));
+#endif
 
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
@@ -166,13 +174,14 @@ struct NNZInfo {
     NNZCursor make_cursor(bool perspective) { return {*this, perspective}; }
 #endif
 };
-#else
+#endif
+
+#if !STOCKFISH
 
 // Stockfishのnnz_helper.hと同じく、非ゼロ入力の列挙をAffine層から分離する。
 // 現行StockfishはFT変換中にNNZInfoへ非ゼロ位置を記録し、Affine層で再利用する。
-// やねうら王は変換後にfind_nnz()で走査する経路と、FT・Affine融合経路を使う。
-// NNZInfoへの統一にはFTとAffineの受け渡しも変更する必要がある。
-// このヘルパーは旧NNUEとSFNNで共用する。
+// SFNN2のAVX512経路は上のNNZInfoを共用する。
+// 以下のfind_nnz()は旧NNUEとSFNNの変換後に走査する経路で使う。
 // 入力は各バイトが0～127の活性化値で、i32単位の比較でも非ゼロなら正になる。
 
 #if defined(USE_SSSE3) || USE_NEON >= 8
@@ -254,7 +263,7 @@ inline void find_nnz(const i32* input, u16* out, IndexType& count_out) {
 
 #endif
 
-#endif // STOCKFISH
+#endif // !STOCKFISH
 
 }  // namespace YaneuraOu::Eval::NNUE
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)

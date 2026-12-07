@@ -158,10 +158,13 @@ class FeatureTransformer {
         int outputOffset = 0;
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
             const auto* a = st->accumulation[view][0];
-            for (int j = 0; j < HalfDimensions / 2; j += 64) {
-                const auto values = sfnn2_transform64(a + j, a + HalfDimensions / 2 + j);
-                _mm512_storeu_si512(out + outputOffset + j, values);
-                nnz.append(values, (outputOffset + j) / 4);
+            auto cursor = nnz.make_cursor(outputOffset != 0);
+            for (int j = 0; j < HalfDimensions / 2; j += 128) {
+                const auto values0 = sfnn2_transform64(a + j, a + HalfDimensions / 2 + j);
+                const auto values1 = sfnn2_transform64(a + j + 64, a + HalfDimensions / 2 + j + 64);
+                _mm512_storeu_si512(out + outputOffset + j, values0);
+                _mm512_storeu_si512(out + outputOffset + j + 64, values1);
+                cursor.record2(values0, values1);
             }
             outputOffset += HalfDimensions / 2;
         }

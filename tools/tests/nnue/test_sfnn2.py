@@ -55,6 +55,8 @@ class Sfnn2Test(unittest.TestCase):
         variants = [('-mavx512f', '-mavx512bw', '-mavx512vl', '-mavx512dq')]
         if 'avx512_vnni' in flags:
             variants.append((*variants[0], '-mavx512vnni', '-DUSE_VNNI'))
+        if 'avx512_vbmi2' in flags:
+            variants.append((*variants[0], '-mavx512vbmi2', '-DUSE_AVX512ICL'))
         with tempfile.TemporaryDirectory(prefix='sfnn2-avx512-') as tmp:
             binary = Path(tmp) / 'test'
             for variant in variants:

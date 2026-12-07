@@ -139,15 +139,21 @@ void check_forward(std::mt19937& rng, int trials) {
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + sfnn2_canonical_block(j) * 4, 4, packed.data() + j * 4);
-            for (int j = 0; j < Width; j += 64) {
-                const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j));
-                const auto hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j + 32));
-                nnz.append(lo, hi, j / 4);
+            for (int perspective = 0; perspective < 2; ++perspective) {
+                auto cursor = nnz.make_cursor(perspective);
+                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 128) {
+                    const auto lo = _mm512_loadu_si512(packed.data() + j);
+                    const auto hi = _mm512_loadu_si512(packed.data() + j + 64);
+                    cursor.record2(lo, hi);
+                }
             }
             unsigned count = 0;
+            std::array<u16, Width / 4> indices{};
+            std::copy_n(nnz.nnz, nnz.count, indices.data());
+            std::sort(indices.begin(), indices.begin() + nnz.count);
             for (int j = 0; j < Width / 4; ++j)
                 if (packed[4*j] || packed[4*j+1] || packed[4*j+2] || packed[4*j+3])
-                    assert(nnz.indices[count++] == j);
+                    assert(indices[count++] == j);
             assert(nnz.count == count);
             assert(*net.propagate(packed.data(), buffer, &nnz) == expected);
         }

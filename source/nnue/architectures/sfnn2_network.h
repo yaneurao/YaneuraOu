@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../nnue_common.h"
+#include "../nnz_helper.h"
 
 #include <algorithm>
 #include <array>
@@ -38,23 +39,7 @@ constexpr IndexType sfnn2_packed_block(IndexType block) {
     return (block / 16) * 16 + ((qword % 4) * 2 + qword / 4) * 2 + block % 2;
 }
 
-struct Sfnn2Nnz {
-    // compress writes a full vector even when fewer indices are selected.
-    u16 indices[256 + 16];
-    unsigned count = 0;
-    void append(__m256i lo, __m256i hi, int first) {
-        append(_mm512_inserti64x4(_mm512_castsi256_si512(lo), hi, 1), first);
-    }
-    void append(__m512i values, int first) {
-        const auto mask = _mm512_test_epi32_mask(values, values);
-        const auto ids = _mm512_add_epi32(_mm512_set1_epi32(first),
-          _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
-        const auto compact = _mm512_maskz_compress_epi32(mask, ids);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(indices + count),
-                            _mm512_cvtepi32_epi16(compact));
-        count += POPCNT32(mask);
-    }
-};
+using Sfnn2Nnz = NNZInfo<1024>;
 #endif
 
 template<IndexType InputDims, IndexType Hidden1Dims, IndexType Hidden2Dims,
@@ -266,11 +251,11 @@ struct Sfnn2Network {
         };
         unsigned i = 0;
         for (; i + 3 <= nnz.count; i += 3) {
-            add(nnz.indices[i], a);
-            add(nnz.indices[i + 1], b);
-            add(nnz.indices[i + 2], c);
+            add(nnz.nnz[i], a);
+            add(nnz.nnz[i + 1], b);
+            add(nnz.nnz[i + 2], c);
         }
-        for (; i < nnz.count; ++i) add(nnz.indices[i], a);
+        for (; i < nnz.count; ++i) add(nnz.nnz[i], a);
         const auto sum = _mm512_add_epi32(_mm512_add_epi32(a, b), c);
         checked_add_store(sum, b1.data(), output);
     }
