@@ -422,6 +422,22 @@ class FeatureTransformer {
     }
 
     void accumulate(i16* dst, const i16* parent, const RowSet& added, const RowSet& removed) const {
+#if defined(USE_AVX512) && defined(NNUE_SFNN2)
+        // Common one-move deltas need one row removed/added, or two for a capture.
+        // Threat/EK architectures and longer histories keep the general path.
+        if constexpr (HalfDimensions == 1024 && ThreatRows == 0 && EkRows == 0) {
+            if (parent && !added.extra.count && !removed.extra.count) {
+                if (added.piece.count == 1 && removed.piece.count == 1) {
+                    accumulate_common<1>(dst, parent, added, removed);
+                    return;
+                }
+                if (added.piece.count == 2 && removed.piece.count == 2) {
+                    accumulate_common<2>(dst, parent, added, removed);
+                    return;
+                }
+            }
+        }
+#endif
         const auto* base = parent ? parent : biases;
         unsigned j = 0;
         for (; j + Regs * Lanes <= HalfDimensions; j += Regs * Lanes) {
@@ -444,6 +460,22 @@ class FeatureTransformer {
             std::memcpy(dst + j, &value, sizeof(value));
         }
     }
+
+#if defined(USE_AVX512) && defined(NNUE_SFNN2)
+    template<int Count>
+    static void accumulate_common(i16* dst, const i16* parent,
+                                  const RowSet& added, const RowSet& removed) {
+        const i8* a0 = added.piece.data[0];
+        const i8* r0 = removed.piece.data[0];
+        for (unsigned i = 0; i < HalfDimensions; i += 32) {
+            auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
+            if constexpr (Count == 2)
+                v = plus(minus(v, load(removed.piece.data[1] + i)),
+                         load(added.piece.data[1] + i));
+            store(dst + i, v);
+        }
+    }
+#endif
 
     // A repeated king destination often differs by just a few board squares.
     // Reuse the previous complete sum for that square, including Threat and EK.
