@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstring>
 #include <istream>
+#include <limits>
 #include <ostream>
 #include <type_traits>
 #include <vector>
@@ -21,12 +23,10 @@
 namespace YaneuraOu::Eval::NNUE {
 
 class FeatureTransformer {
-#if defined(NNUE_CYF_FT8)
+#if defined(NNUE_SFNN2)
     using PieceWeight = i8;
-    static constexpr int AccScale = 2;
 #else
     using PieceWeight = i16;
-    static constexpr int AccScale = 1;
 #endif
     using PieceFeatures = Features::HalfKA_hm2<Features::Side::kFriend>;
     static constexpr int PieceRows = PieceFeatures::Dimensions;
@@ -51,19 +51,28 @@ class FeatureTransformer {
         // The Windows release uses -fno-threadsafe-statics. Build the lookup
         // tables on the loader thread before sharing the network with workers.
         if constexpr (ThreatRows) (void)threat_table();
-#if defined(NNUE_CYF_FT8)
+#if defined(NNUE_SFNN2)
         read_little_endian(in, biases, HalfDimensions);
         in.read(reinterpret_cast<char*>(pieceWeights), sizeof(pieceWeights));
+        // SFNN2's file format uses symmetric quantization ranges.
+        if (!in) return false;
+        if (std::find(std::begin(biases), std::end(biases), std::numeric_limits<i16>::min()) != std::end(biases)
+            || std::find(std::begin(pieceWeights), std::end(pieceWeights), std::numeric_limits<i8>::min()) != std::end(pieceWeights))
+            return false;
 #else
         read_leb_128(in, biases, HalfDimensions);
         read_leb_128(in, pieceWeights, PieceRows * HalfDimensions);
         if (!in || read_little_endian<u32>(in) != 23) return false;
 #endif
         in.read(reinterpret_cast<char*>(extraWeights.data()), extraWeights.size());
+#if defined(NNUE_SFNN2)
+        if (!in || std::find(extraWeights.begin(), extraWeights.end(), std::numeric_limits<i8>::min()) != extraWeights.end())
+            return false;
+#endif
         return bool(in);
     }
     bool write_parameters(std::ostream& out) const {
-#if defined(NNUE_CYF_FT8)
+#if defined(NNUE_SFNN2)
         write_little_endian(out, biases, HalfDimensions);
         out.write(reinterpret_cast<const char*>(pieceWeights), sizeof(pieceWeights));
 #else
@@ -97,18 +106,30 @@ class FeatureTransformer {
         ensure_accumulator(pos, refresh, st, cache);
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
             const auto* a = st->accumulation[view][0];
-            constexpr int divisorShift = AccScale == 1 ? 7 : 9;
+            constexpr int divisorShift =
+#if defined(NNUE_SFNN2)
+              9;
+            constexpr int capValue = 255;
+#else
+              7;
+            constexpr int capValue = 127;
+#endif
 #if defined(USE_AVX512)
-            const auto zero = _mm512_setzero_si512(), cap = _mm512_set1_epi16(127 * AccScale);
-            for (int j = 0; j < HalfDimensions / 2; j += 32) {
+            const auto zero = _mm512_setzero_si512(), cap = _mm512_set1_epi16(capValue);
+            int j = 0;
+            for (; j + 32 <= HalfDimensions / 2; j += 32) {
                 const auto x = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + j)));
                 const auto y = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + HalfDimensions / 2 + j)));
                 const auto v = _mm512_srli_epi16(_mm512_mullo_epi16(x, y), divisorShift);
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm512_cvtepi16_epi8(v));
             }
+            for (; j < HalfDimensions / 2; ++j)
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
 #elif defined(USE_AVX2)
-            const auto zero = _mm256_setzero_si256(), cap = _mm256_set1_epi16(127 * AccScale);
-            for (int j = 0; j < HalfDimensions / 2; j += 32) {
+            const auto zero = _mm256_setzero_si256(), cap = _mm256_set1_epi16(capValue);
+            int j = 0;
+            for (; j + 32 <= HalfDimensions / 2; j += 32) {
                 auto product = [&](int k) {
                     const auto x = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + k)));
                     const auto y = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + HalfDimensions / 2 + k)));
@@ -117,17 +138,20 @@ class FeatureTransformer {
                 const auto v = _mm256_packus_epi16(product(j), product(j + 16));
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
             }
+            for (; j < HalfDimensions / 2; ++j)
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
 #else
             for (int j = 0; j < HalfDimensions / 2; ++j)
-                out[j] = std::clamp<int>(a[j], 0, 127 * AccScale)
-                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, 127 * AccScale) >> divisorShift;
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
 #endif
             out += HalfDimensions / 2;
         }
     }
 
    private:
-#if !defined(NNUE_CYF_FT8)
+#if !defined(NNUE_SFNN2)
     static void write_block(std::ostream& out, const i16* values, usize count) {
         std::vector<u8> bytes;
         bytes.reserve(count);
@@ -303,32 +327,54 @@ class FeatureTransformer {
 
 #if defined(USE_AVX512)
     using TileVec = __m512i;
-    static TileVec load(const i16* p) { return _mm512_load_si512(p); }
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm512_load_si512(p);
+        else return _mm512_loadu_si512(p);
+    }
     static TileVec load(const i8* p) {
-        return _mm512_cvtepi8_epi16(_mm256_load_si256(reinterpret_cast<const __m256i*>(p)));
+        if constexpr (HalfDimensions % 64 == 0)
+            return _mm512_cvtepi8_epi16(_mm256_load_si256(reinterpret_cast<const __m256i*>(p)));
+        else return _mm512_cvtepi8_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)));
     }
     static TileVec plus(TileVec a, TileVec b) { return _mm512_add_epi16(a, b); }
     static TileVec minus(TileVec a, TileVec b) { return _mm512_sub_epi16(a, b); }
-    static void store(i16* p, TileVec v) { _mm512_store_si512(p, v); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm512_store_si512(p, v);
+        else _mm512_storeu_si512(p, v);
+    }
 #elif defined(USE_AVX2)
     using TileVec = __m256i;
-    static TileVec load(const i16* p) { return _mm256_load_si256(reinterpret_cast<const TileVec*>(p)); }
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm256_load_si256(reinterpret_cast<const TileVec*>(p));
+        else return _mm256_loadu_si256(reinterpret_cast<const TileVec*>(p));
+    }
     static TileVec load(const i8* p) {
-        return _mm256_cvtepi8_epi16(_mm_load_si128(reinterpret_cast<const __m128i*>(p)));
+        if constexpr (HalfDimensions % 64 == 0)
+            return _mm256_cvtepi8_epi16(_mm_load_si128(reinterpret_cast<const __m128i*>(p)));
+        else return _mm256_cvtepi8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)));
     }
     static TileVec plus(TileVec a, TileVec b) { return _mm256_add_epi16(a, b); }
     static TileVec minus(TileVec a, TileVec b) { return _mm256_sub_epi16(a, b); }
-    static void store(i16* p, TileVec v) { _mm256_store_si256(reinterpret_cast<TileVec*>(p), v); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm256_store_si256(reinterpret_cast<TileVec*>(p), v);
+        else _mm256_storeu_si256(reinterpret_cast<TileVec*>(p), v);
+    }
 #elif defined(USE_SSE2) && !defined(__wasm__)
     using TileVec = __m128i;
-    static TileVec load(const i16* p) { return _mm_load_si128(reinterpret_cast<const TileVec*>(p)); }
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm_load_si128(reinterpret_cast<const TileVec*>(p));
+        else return _mm_loadu_si128(reinterpret_cast<const TileVec*>(p));
+    }
     static TileVec load(const i8* p) {
         const auto bytes = _mm_loadl_epi64(reinterpret_cast<const TileVec*>(p));
         return _mm_unpacklo_epi8(bytes, _mm_cmpgt_epi8(_mm_setzero_si128(), bytes));
     }
     static TileVec plus(TileVec a, TileVec b) { return _mm_add_epi16(a, b); }
     static TileVec minus(TileVec a, TileVec b) { return _mm_sub_epi16(a, b); }
-    static void store(i16* p, TileVec v) { _mm_store_si128(reinterpret_cast<TileVec*>(p), v); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm_store_si128(reinterpret_cast<TileVec*>(p), v);
+        else _mm_storeu_si128(reinterpret_cast<TileVec*>(p), v);
+    }
 #else
     using TileVec = i16;
     template<class T> static i16 load(const T* p) { return *p; }
@@ -354,14 +400,11 @@ class FeatureTransformer {
             for (unsigned i = 0; i < rows.count; ++i) {
                 const T* row = rows.data[i] + offset;
                 for (unsigned r = 0; r < Regs; r += 2) {
-                    const auto bytes = _mm_load_si128(reinterpret_cast<const TileVec*>(row + r * Lanes));
+                    const auto* p = reinterpret_cast<const TileVec*>(row + r * Lanes);
+                    const auto bytes = HalfDimensions % 64 == 0 ? _mm_load_si128(p) : _mm_loadu_si128(p);
                     const auto signs = _mm_cmpgt_epi8(zero, bytes);
                     auto lo = _mm_unpacklo_epi8(bytes, signs);
                     auto hi = _mm_unpackhi_epi8(bytes, signs);
-                    if constexpr (AccScale == 2) {
-                        lo = plus(lo, lo);
-                        hi = plus(hi, hi);
-                    }
                     tile[r] = Add ? plus(tile[r], lo) : minus(tile[r], lo);
                     tile[r + 1] = Add ? plus(tile[r + 1], hi) : minus(tile[r + 1], hi);
                 }
@@ -373,7 +416,6 @@ class FeatureTransformer {
             const T* row = rows.data[i] + offset;
             for (unsigned r = 0; r < Regs; ++r) {
                 auto w = load(row + r * Lanes);
-                if constexpr (AccScale == 2) w = plus(w, w);
                 tile[r] = Add ? plus(tile[r], w) : minus(tile[r], w);
             }
         }
@@ -381,18 +423,25 @@ class FeatureTransformer {
 
     void accumulate(i16* dst, const i16* parent, const RowSet& added, const RowSet& removed) const {
         const auto* base = parent ? parent : biases;
-        for (unsigned j = 0; j < HalfDimensions; j += Regs * Lanes) {
+        unsigned j = 0;
+        for (; j + Regs * Lanes <= HalfDimensions; j += Regs * Lanes) {
             TileVec tile[Regs];
             for (unsigned r = 0; r < Regs; ++r) {
                 tile[r] = load(base + j + r * Lanes);
-                if constexpr (AccScale == 2)
-                    if (!parent) tile[r] = plus(tile[r], tile[r]);
             }
             apply<false>(tile, j, removed.piece);
             apply<true>(tile, j, added.piece);
             apply<false>(tile, j, removed.extra);
             apply<true>(tile, j, added.extra);
             for (unsigned r = 0; r < Regs; ++r) store(dst + j + r * Lanes, tile[r]);
+        }
+        for (; j < HalfDimensions; ++j) {
+            u16 value = u16(base[j]);
+            for (unsigned i = 0; i < removed.piece.count; ++i) value -= removed.piece.data[i][j];
+            for (unsigned i = 0; i < added.piece.count; ++i) value += added.piece.data[i][j];
+            for (unsigned i = 0; i < removed.extra.count; ++i) value -= removed.extra.data[i][j];
+            for (unsigned i = 0; i < added.extra.count; ++i) value += added.extra.data[i][j];
+            std::memcpy(dst + j, &value, sizeof(value));
         }
     }
 

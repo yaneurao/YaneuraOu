@@ -1,0 +1,80 @@
+"""SFNN2 architecture parsing and integer forward regression tests."""
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BUILD = Path(__file__).resolve().parents[1]
+ROOT = BUILD.parents[1]
+sys.path.insert(0, str(BUILD))
+from nnue_dummy_gen import NNUE_FEATURES, parse_arch
+
+ARCH = 'SFNN2_halfkahm2_1024_16_32_k3k3_progress8'
+
+
+class Sfnn2Test(unittest.TestCase):
+    def test_architecture_and_variants(self):
+        spec = parse_arch(ARCH)
+        self.assertTrue(spec['sfnn2'])
+        self.assertEqual((spec['feature'], spec['transformed_dims'], spec['hidden1'],
+                          spec['hidden2'], spec['layer_stacks']), ('halfkahm2', 1024, 16, 32, 72))
+        for arch in ('SFNN2_halfkahm2_1024_16_32_progress8',
+                     'SFNN2_halfka2_2304_15_64_k21k21_progress8',
+                     'SFNN2_ka2_66_3_5',
+                     'SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_66_3_5_progress8',
+                     'SFNN2_halfkahm2_256_4_5_c0_s64x4'):
+            self.assertTrue(parse_arch(arch)['sfnn2'])
+        for arch in ('SFNN2_halfkahm2_1023_16_32_progress8',
+                     'SFNN2_halfkahm2_1024_1_32_progress8',
+                     'SFNN2X_halfkahm2_1024_16_32_k3k3_progress8'):
+            with self.subTest(arch=arch), self.assertRaises(ValueError):
+                parse_arch(arch)
+
+    @unittest.skipUnless(shutil.which('clang++') or shutil.which('g++'), 'requires a C++ compiler')
+    def test_integer_forward_and_parameter_roundtrip(self):
+        compiler = shutil.which('clang++') or shutil.which('g++')
+        with tempfile.TemporaryDirectory(prefix='sfnn2-forward-') as tmp:
+            binary = Path(tmp) / ('test.exe' if os.name == 'nt' else 'test')
+            subprocess.run([compiler, '-std=c++17', '-O2', '-DYANEURAOU_ENGINE_SFNN',
+                            '-I', str(ROOT / 'source'),
+                            str(BUILD / 'tests' / 'sfnn2_forward_test.cpp'), '-o', str(binary)],
+                           check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_generator_rejects_unimplemented_architecture(self):
+        with tempfile.TemporaryDirectory(prefix='sfnn2-header-') as tmp:
+            command = [sys.executable, str(BUILD / 'nnue_arch_gen.py')]
+            subprocess.run([*command, ARCH, tmp], check=True, stdout=subprocess.PIPE)
+            header = (Path(tmp) / f'{ARCH}.h').read_text()
+            self.assertIn('#define NNUE_SFNN2', header)
+            self.assertIn('using NetworkBase = Sfnn2Network<kInputDims, kHidden1Dims, kHidden2Dims,', header)
+            result = subprocess.run([*command, 'SFNN2_halfkahm2_1023_16_32_progress8', tmp],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_variable_shape_and_feature_file_layout(self):
+        arch = 'SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_2_3_5_k3k3_progress8'
+        spec = parse_arch(arch)
+        self.assertEqual(spec['cyf'], ['THREATFULL', 'NEE', 'EK'])
+        with tempfile.TemporaryDirectory(prefix='sfnn2-model-') as tmp:
+            output = Path(tmp) / 'nn.bin'
+            subprocess.run([sys.executable, str(BUILD / 'nnue_dummy_gen.py'),
+                            arch, str(output), '--dummy-mode', 'zero'],
+                           check=True, stdout=subprocess.PIPE)
+            data = output.read_bytes()
+            name = arch.upper().encode('ascii')
+            self.assertEqual(struct.unpack_from('<III', data), (0x32534659, 0x32534E4E, len(name)))
+            self.assertEqual(data[12:12 + len(name)], name)
+            rows = NNUE_FEATURES['halfkahm2'].dimensions + 216720 + 1296
+            bucket_size = 4 + 4 * 3 + 3 * 2 + 4 * 5 + 5 * 2 * 3 + 4 + 2 * (3 + 5)
+            bucket_start = 12 + len(name) + 4 + 2 * 2 + rows * 2
+            self.assertEqual(len(data), bucket_start + 72 * bucket_size)
+            self.assertEqual(struct.unpack_from('<I', data, bucket_start)[0], 0x32534E4E)
+
+
+if __name__ == '__main__':
+    unittest.main()

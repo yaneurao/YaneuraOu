@@ -289,7 +289,9 @@ class A2;
 	constexpr int kLayerStacks = 1;
 #endif
 
+#if !defined(NNUE_SFNN2)
 	static_assert(kTransformedFeatureDimensions % MaxSimdWidth == 0, "");
+#endif
 	static_assert(NetworkArchitecture::OutputDimensions == 1, "");
 	static_assert(std::is_same_v<NetworkArchitecture::OutputType, i32>, "");
 

@@ -682,8 +682,8 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
     return !stream.fail();
 }
 #else
-#if defined(NNUE_CYF_FT8)
-    constexpr u32 ShogiFileVersion = 0x38544659u;
+#if defined(NNUE_SFNN2)
+    constexpr u32 ShogiFileVersion = 0x32534659u;
 #elif defined(NNUE_CYF)
     constexpr u32 ShogiFileVersion = 0x36544659u;
 #else
@@ -702,15 +702,20 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
 			return Tools::ResultCode::FileMismatch;
 		}
 #if defined(NNUE_CYF)
-        if (size != get_architecture_string().size() || *hashValue != Network::hash)
+        const auto expected = get_architecture_string();
+        auto oldOptions = expected;
+        const auto cyfEk = oldOptions.find("_CYF_EK");
+        if (cyfEk != std::string::npos && oldOptions.find("_CYF_THREATFULL") != std::string::npos)
+            oldOptions.erase(cyfEk, 4);
+        if ((size != expected.size() && size != oldOptions.size()) || *hashValue != Network::hash)
             return Tools::ResultCode::FileMismatch;
 #endif
         architecture->resize(size);
         stream.read(architecture->data(), size);
 #if defined(NNUE_CYF)
-        if (*architecture != get_architecture_string()) {
+        if (*architecture != expected && *architecture != oldOptions) {
             // Previously written CYF files use a different spelling for the same board features.
-            auto legacy = get_architecture_string();
+            auto legacy = oldOptions;
             const auto feature = legacy.find("_HALFKAHM2_CYF_");
             if (feature == std::string::npos)
                 return Tools::ResultCode::FileMismatch;
@@ -1199,7 +1204,12 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         // しかし、教師生成時などdepth固定で探索するときに探索から戻ってこなくなるので
         // そのスレッドの計算時間を無駄にする。またdepth固定対局でtime-outするようになる。
 
+#if defined(NNUE_SFNN2)
+        const auto scaled = i64(output[0]) * 600 * 16 / (i64(16384) * FV_SCALE);
+        auto score = static_cast<Value>(std::clamp<i64>(scaled, -VALUE_MAX_EVAL, VALUE_MAX_EVAL));
+#else
         auto score = static_cast<Value>(output[0] / FV_SCALE);
+#endif
 
         // ここ、下手にclipすると学習時には影響があるような気もするが…。
         score = std::clamp(score, -VALUE_MAX_EVAL, VALUE_MAX_EVAL);

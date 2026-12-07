@@ -487,6 +487,9 @@ ifneq (,$(IS_NNUE_EDITION))
 		# architecture名に応じて、従来NNUEとSFNNの構成を切り替える。
 		ifneq (,$(filter SFNN%,$(NNUE_ARCH_UPPER)))
 			CPPFLAGS += -DYANEURAOU_ENGINE_SFNN
+			ifneq (,$(filter SFNN2_HALFKPE9_%,$(NNUE_ARCH_UPPER)))
+				CPPFLAGS += -DLONG_EFFECT_LIBRARY -DUSE_BOARD_EFFECT_PREV
+			endif
 		else
 			CPPFLAGS += -DYANEURAOU_ENGINE_NNUE
 		endif

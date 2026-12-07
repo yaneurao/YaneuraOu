@@ -34,8 +34,10 @@
 #if STOCKFISH
 #include "nnue_common.h"
 #endif
-#if !STOCKFISH && defined(NNUE_CYF)
-#include "cyf_ft8.h"
+#if !STOCKFISH && defined(NNUE_SFNN2_GENERIC)
+#include "sfnn2_feature_transformer.h"
+#elif !STOCKFISH && defined(NNUE_CYF)
+#include "cyf_feature_transformer.h"
 #else
 #include "nnue_feature_transformer.h"
 #endif
@@ -158,7 +160,9 @@ namespace Progress {
 	struct Network {
         // Hash value of evaluation function structure
         // 評価関数の構造のハッシュ値。既存の将棋用nn.binの値を維持する。
-#if defined(EVAL_SFNN)
+#if defined(NNUE_SFNN2)
+        static constexpr u32 hash = 0x32534e4eu;
+#elif defined(EVAL_SFNN)
         static constexpr u32 hash = 0x3c203b32u;
 #else
         static constexpr u32 hash =

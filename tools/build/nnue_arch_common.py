@@ -171,28 +171,37 @@ def parse_sfnn_buckets(spec: str) -> SfnnBucketSpec:
     )
 
 
-def cyf_arch_parts(parts):
+def cyf_arch_parts(parts, *, allow_any_width=False):
     """Decode the independent CYF feature switches before the SFNN dimensions."""
-    ft8 = parts[:2] == ["SFNN", "FT8"]
-    feature_index = 2 if ft8 else 1
-    if not ft8 and (parts[:1] != ["SFNN"] or "CYF" not in parts):
+    if parts[:2] == ["SFNN", "FT8"]:
+        raise ValueError("SFNN_FT8 has been removed; use SFNN2")
+    if parts[:1] != ["SFNN"] or "CYF" not in parts:
         return None
+    feature_index = 1
     if parts[feature_index:feature_index + 1] != ["HALFKAHM2"]:
         raise ValueError("CYF architectures require halfkahm2")
     i = feature_index + 1
     if parts[i:i + 1] == ["CYF"]:
         i += 1
-    elif not ft8:
+    else:
         return None
     options = []
-    for option in ("THREATFULL", "NEE", "EK"):
-        if parts[i:i + 1] == [option]:
-            options.append(option)
+    if parts[i:i + 1] == ["THREATFULL"]:
+        options.append("THREATFULL")
+        i += 1
+        if parts[i:i + 1] == ["NEE"]:
+            options.append("NEE")
             i += 1
+        if parts[i:i + 2] == ["CYF", "EK"]:
+            options.append("EK")
+            i += 2
+    elif parts[i:i + 1] == ["EK"]:
+        options.append("EK")
+        i += 1
     if "NEE" in options and "THREATFULL" not in options:
         raise ValueError("NEE requires ThreatFull")
     if len(parts[i:]) < 3 or not all(value.isdigit() and int(value) > 0 for value in parts[i:i + 3]):
         raise ValueError("expected CYF dimensions FT_H1_H2")
-    if int(parts[i]) % 64:
+    if not allow_any_width and int(parts[i]) % 64:
         raise ValueError("CYF FT width must be a multiple of 64")
     return options, ["SFNN", parts[feature_index], *parts[i:]]

@@ -175,9 +175,17 @@ def parse_arch(arch: str):
     arch = strip_nnue_arch_prefixes(arch)
     arch = arch.replace("-", "_").upper()
     parts = arch.split("_")
-    cyf = cyf_arch_parts(parts)
-    ft8 = parts[:2] == ["SFNN", "FT8"]
-    if cyf:
+    sfnn2 = parts[0].startswith("SFNN2")
+    if sfnn2 and parts[0] != "SFNN2":
+        raise ValueError("SFNN2 must be followed by an underscore")
+    if sfnn2:
+        cyf = cyf_arch_parts(["SFNN", *parts[1:]], allow_any_width=True)
+        if cyf:
+            options, parts = cyf
+            parts[0] = "SFNN2"
+    else:
+        cyf = cyf_arch_parts(parts)
+    if cyf and not sfnn2:
         options, parts = cyf
     if len(parts) <= 3:
         raise ValueError(f"invalid architecture: {arch}")
@@ -185,6 +193,10 @@ def parse_arch(arch: str):
     if parts[0].startswith("SFNN"):
         if len(parts) < 5:
             raise ValueError(f"invalid SFNN architecture: {arch}")
+        if sfnn2 and (not all(value.isdigit() for value in parts[2:5])
+                      or int(parts[2]) <= 0 or int(parts[2]) % 2
+                      or int(parts[3]) < 2 or int(parts[4]) < 1):
+            raise ValueError("SFNN2 requires an even FT width, H1 >= 2 and H2 >= 1")
         layer_stack_start = 5
         if len(parts) > 5 and parts[5].startswith("C"):
             layer_stack_start = 7
@@ -192,8 +204,8 @@ def parse_arch(arch: str):
         layer_stack_count, hand_buckets, king_buckets, progress_buckets = parse_sfnn_layer_stack_spec(layer_stack_spec)
         return {
             "arch": arch,
+            "sfnn2": sfnn2,
             "cyf": options if cyf else None,
-            "ft8": ft8,
             "sfnn": True,
             "feature": parts[1].lower(),
             "transformed_dims": int(parts[2]),
@@ -255,18 +267,21 @@ def main() -> None:
                 f"[{feature_dims}->{spec['transformed_dims']}x2],Network={spec['network_name']}"
                 f"{{LayerStack={spec['layer_stacks']}}}"
             )
-            if spec["cyf"] is not None:
-                version = 0x38544659 if spec["ft8"] else 0x36544659
-                write_header(stream, SFNN_HASH_VALUE, spec["arch"], version=version)
+            if spec["sfnn2"]:
+                write_header(stream, 0x32534E4E, spec["arch"], version=0x32534659)
                 write_u32(stream, SFNN_FEATURE_TRANSFORMER_HASH)
                 width = spec["transformed_dims"]
-                if spec["ft8"]:
-                    write_int16_values(stream, width, rng, args.dummy_mode)
-                    write_int8_values(stream, feature_dims * width, rng, args.dummy_mode)
-                else:
-                    write_sleb128_block_small(stream, width, rng, args.dummy_mode)
-                    write_sleb128_block_small(stream, feature_dims * width, rng, args.dummy_mode)
-                    write_u32(stream, 23)
+                write_int16_values(stream, width, rng, args.dummy_mode)
+                write_int8_values(stream, feature_dims * width, rng, args.dummy_mode)
+                dims = 216720 * ("THREATFULL" in (spec["cyf"] or [])) + 1296 * ("EK" in (spec["cyf"] or []))
+                write_int8_values(stream, dims * width, rng, args.dummy_mode)
+            elif spec["cyf"] is not None:
+                write_header(stream, SFNN_HASH_VALUE, spec["arch"], version=0x36544659)
+                write_u32(stream, SFNN_FEATURE_TRANSFORMER_HASH)
+                width = spec["transformed_dims"]
+                write_sleb128_block_small(stream, width, rng, args.dummy_mode)
+                write_sleb128_block_small(stream, feature_dims * width, rng, args.dummy_mode)
+                write_u32(stream, 23)
                 dims = 216720 * ("THREATFULL" in spec["cyf"]) + 1296 * ("EK" in spec["cyf"])
                 write_int8_values(stream, dims * width, rng, args.dummy_mode)
             else:
@@ -278,7 +293,18 @@ def main() -> None:
                     write_progress_parameters(progress_stream, rng, args.dummy_mode)
                 print(f"dummy progress.bin path : {progress_path}")
             for _ in range(spec["layer_stacks"]):
-                write_sfnn_network(stream, spec["transformed_dims"], spec["hidden1"], spec["hidden2"], rng, args.dummy_mode)
+                if spec["sfnn2"]:
+                    write_u32(stream, 0x32534E4E)
+                    width = spec["transformed_dims"]
+                    h1, h2 = spec["hidden1"], spec["hidden2"]
+                    write_i32_zeros(stream, h1)
+                    write_int8_values(stream, h1 * width, rng, args.dummy_mode)
+                    write_i32_zeros(stream, h2)
+                    write_int8_values(stream, h2 * h1 * 2, rng, args.dummy_mode)
+                    write_i32_zeros(stream, 1)
+                    write_int8_values(stream, 2 * (h1 + h2), rng, args.dummy_mode)
+                else:
+                    write_sfnn_network(stream, spec["transformed_dims"], spec["hidden1"], spec["hidden2"], rng, args.dummy_mode)
         else:
             ft_hash = feature_transformer_hash(feature_hash, spec["transformed_dims"] * 2, sfnn=False)
             net_hash = normal_network_hash(spec["transformed_dims"], spec["first_layer_multiplier"], spec["hidden1"], spec["hidden2"])

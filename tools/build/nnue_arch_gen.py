@@ -69,8 +69,14 @@ arch   = arch.upper()
 print(f"architecture name : {arch}")
 
 arches = arch.split('_')
-cyf = cyf_arch_parts(arches)
-ft8 = arches[:2] == ["SFNN", "FT8"]
+sfnn2 = arches[0].startswith("SFNN2")
+if sfnn2 and arches[0] != "SFNN2":
+    raise ValueError("SFNN2 must be followed by an underscore")
+if sfnn2:
+    regular_parts = ["SFNN", *arches[1:]]
+    cyf = cyf_arch_parts(regular_parts, allow_any_width=True) or ([], regular_parts)
+else:
+    cyf = cyf_arch_parts(arches)
 if cyf:
     options, arches = cyf
 if len(arches) <= 3 :
@@ -189,8 +195,12 @@ print(f"input feature     : {input_feature}")
 
 if cyf:
     header += "#define NNUE_CYF\n"
-    if ft8:
-        header += "#define NNUE_CYF_FT8\n"
+    if sfnn2:
+        header += "#define NNUE_SFNN2\n"
+        if input_feature != "halfkahm2":
+            header += "#define NNUE_SFNN2_GENERIC\n"
+        if input_feature == "halfkpe9":
+            header += "#define NNUE_SFNN2_FULL_REFRESH\n"
     for option in options:
         header += f"#define NNUE_CYF_{option}\n"
 
@@ -214,11 +224,12 @@ raw_features = f"""
 if SFNN:
     # Only common+shard architectures need this fc_0 implementation.
     # common+shard専用のfc_0は、その構成のヘッダーだけが読み込む。
-    if sfnn_common_shard:
+    if sfnn_common_shard and not sfnn2:
         header += '#include "../layers/affine_transform_common_shard_input_explicit.h"\n'
-    header += """
-    #include "sfnn_network.h"
-    """
+    if sfnn2:
+        header += '#include "sfnn2_network.h"\n'
+    else:
+        header += '#include "sfnn_network.h"\n'
 else:
     header += """
     #include "../layers/input_slice.h"
@@ -253,9 +264,14 @@ if SFNN:
 
     hidden1_dims = int(layers[1])
     try:
-        hidden1_output_dims = sfnn_hidden1_output_dims(hidden1_dims)
-    except ValueError:
-        print(f"Error : SFNN H1 must be 8n with no shortcut, or 8n-1 with shortcut. H1={hidden1_dims}.")
+        if sfnn2:
+            if int(layers[0]) <= 0 or int(layers[0]) % 2 or hidden1_dims < 2 or int(layers[2]) < 1:
+                raise ValueError("SFNN2 requires an even FT width, H1 >= 2 and H2 >= 1")
+            hidden1_output_dims = hidden1_dims
+        else:
+            hidden1_output_dims = sfnn_hidden1_output_dims(hidden1_dims)
+    except ValueError as error:
+        print(f"Error : {error}")
         raise SystemExit(1)
     hidden1_uses_shortcut = hidden1_output_dims != hidden1_dims
 
@@ -274,10 +290,10 @@ if SFNN:
         if hidden1_output_dims % group_count != 0:
             print(f"Error : common+shard SFNN requires fc0 output dimensions divisible by group count. fc0_output={hidden1_output_dims}, group={group_count}.")
             raise SystemExit(1)
-        if common_dims % 64 != 0:
+        if not sfnn2 and common_dims % 64 != 0:
             print(f"Error : common+shard SFNN requires common dimensions to be a multiple of 64. common={common_dims}.")
             raise SystemExit(1)
-        if shard_dims % 64 != 0:
+        if not sfnn2 and shard_dims % 64 != 0:
             print(f"Error : common+shard SFNN requires shard dimensions to be a multiple of 64. shard={shard_dims}.")
             raise SystemExit(1)
 
@@ -361,7 +377,7 @@ if SFNN:
         fc_0_type = "Layers::AffineTransformCommonShardInputExplicit<kInputDims, kHidden1OutputDims, kHidden1CommonDimensions, kHidden1ShardDimensions, kHidden1GroupCount>"
     group_input_dims = int(sfnn_shard_dims) if sfnn_common_shard else 0
     enable_common_shard_sfnn_accumulator_propagate = (
-        sfnn_common_shard and group_count % 2 == 0 and group_input_dims % 64 == 0
+        not sfnn2 and sfnn_common_shard and group_count % 2 == 0 and group_input_dims % 64 == 0
     )
     sfnn_accumulator_propagate_macro = ""
     if enable_common_shard_sfnn_accumulator_propagate:
@@ -386,8 +402,8 @@ if SFNN:
     header += f"""
         {sfnn_accumulator_propagate_macro}
 
-        using Fc0Layer = {fc_0_type};
-        using NetworkBase = SfnnNetwork<Fc0Layer, kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut>;
+        {"" if sfnn2 else f"using Fc0Layer = {fc_0_type};"}
+        using NetworkBase = {"Sfnn2Network<kInputDims, kHidden1Dims, kHidden2Dims, kHidden1CommonDimensions, kHidden1ShardDimensions, kHidden1GroupCount>" if sfnn2 else "SfnnNetwork<Fc0Layer, kInputDims, kHidden1Dims, kHidden2Dims, kUseShortcut>"};
 
         struct NetworkArchitecture : NetworkBase {{
             static std::string GetStructureString() {{

@@ -1,0 +1,107 @@
+// Compare the SFNN2 implementation with an independent scalar calculation.
+#include "nnue/architectures/sfnn2_network.h"
+
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <random>
+#include <sstream>
+
+using namespace YaneuraOu;
+using namespace YaneuraOu::Eval::NNUE;
+
+template<int Width, int H1, int H2, int Common = 0, int Shard = 0, int Groups = 1>
+void check_forward(std::mt19937& rng, int trials) {
+    for (int trial = 0; trial < trials; ++trial) {
+        std::array<i32, H1> b1;
+        std::array<i32, H2> b2;
+        std::array<i8, H1 * Width> w1;
+        std::array<i8, H2 * H1 * 2> w2;
+        std::array<i8, (H1 + H2) * 2> w3;
+        std::array<u8, Width> x;
+        for (auto& v : b1) v = int(rng() % 100001) - 50000;
+        for (auto& v : b2) v = int(rng() % 100001) - 50000;
+        for (auto& v : w1) v = int(rng() % 255) - 127;
+        for (auto& v : w2) v = int(rng() % 255) - 127;
+        for (auto& v : w3) v = int(rng() % 255) - 127;
+        for (auto& v : x) v = rng() % 128;
+        if (trial == 0) {
+            x.fill(127);
+            w1.fill(-127);
+        }
+        if (trial == 1) {
+            w1.fill(0);
+            w2.fill(0);
+            b1[0] = -INT32_MAX;
+            b2[0] = INT32_MAX;
+        }
+        const i32 b3 = int(rng() % 20001) - 10000;
+        std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
+        write_little_endian(data, b1.data(), b1.size());
+        data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
+        write_little_endian(data, b2.data(), b2.size());
+        data.write(reinterpret_cast<const char*>(w2.data()), w2.size());
+        write_little_endian(data, b3);
+        data.write(reinterpret_cast<const char*>(w3.data()), w3.size());
+        const auto original = data.str();
+        Sfnn2Network<Width, H1, H2, Common, Shard, Groups> net;
+        assert(net.read_parameters(data));
+        std::ostringstream saved(std::ios::binary);
+        assert(net.write_parameters(saved));
+        assert(saved.str() == original);
+        if (trial == 0) {
+            auto invalid = original;
+            invalid[H1 * sizeof(i32)] = char(0x80);
+            std::istringstream bad_weight(invalid, std::ios::binary);
+            assert(!net.read_parameters(bad_weight));
+            invalid = original;
+            invalid[0] = invalid[1] = invalid[2] = 0;
+            invalid[3] = char(0x80);
+            std::istringstream bad_bias(invalid, std::ios::binary);
+            assert(!net.read_parameters(bad_bias));
+            std::istringstream reload(original, std::ios::binary);
+            assert(net.read_parameters(reload));
+        }
+
+        auto affine = [](const i8* weights, const u8* in, int n, i32 bias) {
+            i64 value = bias;
+            for (int j = 0; j < n; ++j) value += i64(weights[j]) * in[j];
+            assert(value >= INT32_MIN && value <= INT32_MAX);
+            return i32(value);
+        };
+        auto activation = [](i32 v, int shift, u8& square, u8& linear) {
+            square = u8(std::min<i64>(127, (i64(v) * v) >> (2 * shift + 7)));
+            linear = u8(std::clamp<i64>(i64(v) >> shift, 0, 127));
+        };
+        i32 h1[H1];
+        u8 a1[H1 * 2], a2[H2 * 2];
+        for (int i = 0; i < H1; ++i) {
+            if constexpr (Groups == 1)
+                h1[i] = affine(w1.data() + i * Width, x.data(), Width, b1[i]);
+            else {
+                const int start = Common + (i / (H1 / Groups)) * Shard;
+                h1[i] = affine(w1.data() + i * Width + start, x.data() + start, Shard,
+                               affine(w1.data() + i * Width, x.data(), Common, b1[i]));
+            }
+            activation(h1[i], 7, a1[i], a1[H1 + i]);
+        }
+        for (int i = 0; i < H2; ++i) {
+            const i32 h2 = affine(w2.data() + i * H1 * 2, a1, H1 * 2, b2[i]);
+            activation(h2, 6, a2[i], a2[H2 + i]);
+        }
+        const i64 expected = i64(affine(w3.data(), a1, H1 * 2, b3))
+                           + affine(w3.data() + H1 * 2, a2, H2 * 2, 0)
+                           + h1[H1 - 2] - h1[H1 - 1];
+        alignas(64) char buffer[Sfnn2Network<Width, H1, H2, Common, Shard, Groups>::BufferSize];
+        assert(*net.propagate(x.data(), buffer) == expected);
+    }
+}
+
+int main() {
+    std::mt19937 rng(20261207);
+    check_forward<1024, 16, 32>(rng, 200);
+    check_forward<66, 3, 5>(rng, 200);
+    check_forward<128, 17, 33>(rng, 100);
+    check_forward<4160, 3, 5>(rng, 20);
+    check_forward<66, 4, 5, 2, 16, 4>(rng, 100);
+}

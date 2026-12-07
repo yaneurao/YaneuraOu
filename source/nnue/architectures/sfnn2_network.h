@@ -1,0 +1,140 @@
+// SFNN2 network and its canonical, unpadded parameter format.
+#pragma once
+
+#include "../nnue_common.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#if defined(USE_AVX2) || defined(USE_AVX512)
+#include <immintrin.h>
+#endif
+
+namespace YaneuraOu::Eval::NNUE {
+
+template<IndexType InputDims, IndexType Hidden1Dims, IndexType Hidden2Dims,
+         IndexType CommonDims = 0, IndexType ShardDims = 0, IndexType GroupCount = 1>
+struct Sfnn2Network {
+    static_assert(InputDims > 0 && InputDims % 2 == 0 && Hidden1Dims >= 2 && Hidden2Dims > 0);
+    static_assert(GroupCount == 1 || (ShardDims > 0 && CommonDims + ShardDims * GroupCount == InputDims
+                                    && Hidden1Dims % GroupCount == 0));
+    using OutputType = i32;
+    static constexpr IndexType OutputDimensions = 1;
+    struct Buffer {
+        i32 output;
+        i32 h1[Hidden1Dims];
+        i32 h2[Hidden2Dims];
+        u8 a1[Hidden1Dims * 2];
+        u8 a2[Hidden2Dims * 2];
+    };
+    static constexpr usize BufferSize = sizeof(Buffer);
+    static constexpr u32 get_hash_value() { return 0x32534e4eu; }
+
+    bool read_parameters(std::istream& stream) {
+        read_little_endian(stream, b1.data(), b1.size());
+        stream.read(reinterpret_cast<char*>(w1.data()), w1.size());
+        read_little_endian(stream, b2.data(), b2.size());
+        stream.read(reinterpret_cast<char*>(w2.data()), w2.size());
+        read_little_endian(stream, &b3, 1);
+        stream.read(reinterpret_cast<char*>(w3.data()), w3.size());
+        const auto invalid_bias = std::numeric_limits<i32>::min();
+        const auto invalid_weight = std::numeric_limits<i8>::min();
+        return bool(stream) && b3 != invalid_bias
+            && std::find(b1.begin(), b1.end(), invalid_bias) == b1.end()
+            && std::find(b2.begin(), b2.end(), invalid_bias) == b2.end()
+            && std::find(w1.begin(), w1.end(), invalid_weight) == w1.end()
+            && std::find(w2.begin(), w2.end(), invalid_weight) == w2.end()
+            && std::find(w3.begin(), w3.end(), invalid_weight) == w3.end();
+    }
+
+    bool write_parameters(std::ostream& stream) const {
+        write_little_endian(stream, b1.data(), b1.size());
+        stream.write(reinterpret_cast<const char*>(w1.data()), w1.size());
+        write_little_endian(stream, b2.data(), b2.size());
+        stream.write(reinterpret_cast<const char*>(w2.data()), w2.size());
+        write_little_endian(stream, b3);
+        stream.write(reinterpret_cast<const char*>(w3.data()), w3.size());
+        return bool(stream);
+    }
+
+    const OutputType* propagate(const TransformedFeatureType* input, char* buffer) const {
+        auto& b = *reinterpret_cast<Buffer*>(buffer);
+        for (IndexType i = 0; i < Hidden1Dims; ++i) {
+            const auto* row = w1.data() + usize(i) * InputDims;
+            i64 value = b1[i];
+            if constexpr (GroupCount == 1)
+                value += dot(row, input, InputDims);
+            else {
+                const IndexType group = i / (Hidden1Dims / GroupCount);
+                const IndexType start = CommonDims + group * ShardDims;
+                value += dot(row, input, CommonDims) + dot(row + start, input + start, ShardDims);
+            }
+            b.h1[i] = checked(value);
+        }
+        activate(b.h1, b.a1, Hidden1Dims, 7);
+        for (IndexType i = 0; i < Hidden2Dims; ++i)
+            b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
+        activate(b.h2, b.a2, Hidden2Dims, 6);
+        const i64 output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
+                         + dot(w3.data() + Hidden1Dims * 2, b.a2, Hidden2Dims * 2);
+        checked(output);
+        b.output = checked(output + i64(b.h1[Hidden1Dims - 2]) - b.h1[Hidden1Dims - 1]);
+        return &b.output;
+    }
+
+  private:
+    static i32 checked(i64 value) {
+        if (value < std::numeric_limits<i32>::min() || value > std::numeric_limits<i32>::max()) {
+            std::fputs("SFNN2 network accumulator overflow\n", stderr);
+            std::abort();
+        }
+        return static_cast<i32>(value);
+    }
+
+    static i64 dot(const i8* weights, const u8* input, IndexType count) {
+#if defined(USE_AVX2) || defined(USE_AVX512)
+        i64 result = 0;
+        IndexType i = 0;
+        const __m256i ones = _mm256_set1_epi16(1);
+        while (count - i >= 32) {
+            __m256i sum = _mm256_setzero_si256();
+            const IndexType end = i + std::min<IndexType>(((count - i) / 32) * 32, 4096);
+            for (; i < end; i += 32) {
+                const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + i));
+                if (_mm256_testz_si256(x, x)) continue;
+                const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights + i));
+                sum = _mm256_add_epi32(sum, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
+            }
+            alignas(32) i32 lanes[8];
+            _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sum);
+            for (i32 lane : lanes) result += lane;
+        }
+        for (; i < count; ++i) result += int(weights[i]) * int(input[i]);
+        return result;
+#else
+        i64 result = 0;
+        for (IndexType i = 0; i < count; ++i)
+            result += int(weights[i]) * int(input[i]);
+        return result;
+#endif
+    }
+
+    static void activate(const i32* values, u8* output, int count, int shift) {
+        for (int i = 0; i < count; ++i) {
+            const i64 v = values[i];
+            output[i] = static_cast<u8>(std::min<i64>(127, (v * v) >> (2 * shift + 7)));
+            output[count + i] = static_cast<u8>(std::clamp<i64>(v >> shift, 0, 127));
+        }
+    }
+
+    std::array<i32, Hidden1Dims> b1{};
+    std::array<i8, usize(Hidden1Dims) * InputDims> w1{};
+    std::array<i32, Hidden2Dims> b2{};
+    std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
+    i32 b3 = 0;
+    std::array<i8, usize(Hidden1Dims + Hidden2Dims) * 2> w3{};
+};
+
+} // namespace YaneuraOu::Eval::NNUE
