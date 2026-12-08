@@ -45,6 +45,10 @@ struct Sfnn2Network {
                                     && Hidden1Dims % GroupCount == 0));
     using OutputType = i32;
     static constexpr IndexType OutputDimensions = 1;
+    // Each packed affine block contains four inputs for every output.
+    static constexpr IndexType AffineChunkSize = 4;
+    static constexpr IndexType PackedFirstStride = Hidden1Dims * AffineChunkSize;
+    static constexpr IndexType PackedSecondStride = Hidden2Dims * AffineChunkSize;
     struct Buffer {
         i32 output;
         i32 h1[Hidden1Dims];
@@ -91,7 +95,7 @@ struct Sfnn2Network {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
                             std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
-                                        packedW2.data() + block * 128 + row * 4);
+                                        packedW2.data() + block * PackedSecondStride + row * AffineChunkSize);
                     std::copy_n(w3.data(), 32, packedW3.data());
                     for (IndexType half = 0; half < 2; ++half)
                         for (IndexType i = 0; i < 32; ++i) {
@@ -191,13 +195,13 @@ struct Sfnn2Network {
     static constexpr IndexType packed_first_weight_index(IndexType i) {
         const IndexType row = i / InputDims;
         const IndexType input = i % InputDims;
-        const IndexType block = input / 4;
+        const IndexType block = input / AffineChunkSize;
 #if defined(USE_AVX512)
         const IndexType packedBlock = sfnn2_packed_block(block);
 #else
         const IndexType packedBlock = sfnn2_avx2_block(block);
 #endif
-        return packedBlock * Hidden1Dims * 4 + row * 4 + input % 4;
+        return packedBlock * PackedFirstStride + row * AffineChunkSize + input % AffineChunkSize;
     }
 
     static constexpr IndexType canonical_activation_index(IndexType i) {
@@ -236,7 +240,7 @@ struct Sfnn2Network {
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
             for (unsigned group = 0; group < 4; ++group) {
                 const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(
-                  packedW2.data() + block * 128 + group * 32));
+                  packedW2.data() + block * PackedSecondStride + group * sizeof(__m256i)));
                 sums[group] = _mm256_add_epi32(sums[group],
                   _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
             }
@@ -255,8 +259,8 @@ struct Sfnn2Network {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
-            const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * 64));
-            const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * 64 + 32));
+            const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride));
+            const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride + sizeof(__m256i)));
             lo = _mm256_add_epi32(lo, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w0), ones));
             hi = _mm256_add_epi32(hi, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w1), ones));
         };
@@ -344,8 +348,8 @@ struct Sfnn2Network {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm512_set1_epi32(static_cast<int>(four));
-            const auto w0 = _mm512_loadu_si512(packedW2.data() + block * 128);
-            const auto w1v = _mm512_loadu_si512(packedW2.data() + block * 128 + 64);
+            const auto w0 = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride);
+            const auto w1v = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride + sizeof(__m512i));
 #if defined(USE_VNNI)
             lo = _mm512_dpbusd_epi32(lo, x, w0);
             hi = _mm512_dpbusd_epi32(hi, x, w1v);
@@ -371,7 +375,7 @@ struct Sfnn2Network {
             u32 four;
             std::memcpy(&four, input + index * 4, sizeof(four));
             const auto x = _mm512_set1_epi32(static_cast<int>(four));
-            const auto w = _mm512_loadu_si512(packedW1.data() + index * 64);
+            const auto w = _mm512_loadu_si512(packedW1.data() + index * PackedFirstStride);
 #if defined(USE_VNNI)
             sum = _mm512_dpbusd_epi32(sum, x, w);
 #else
@@ -404,7 +408,7 @@ struct Sfnn2Network {
                 u32 four;
                 std::memcpy(&four, input + block * 4, sizeof(four));
                 const auto x = _mm512_set1_epi32(static_cast<int>(four));
-                const auto w = _mm512_loadu_si512(packedW1.data() + sfnn2_packed_block(block) * 64);
+                const auto w = _mm512_loadu_si512(packedW1.data() + sfnn2_packed_block(block) * PackedFirstStride);
 #if defined(USE_VNNI)
                 sums[block % 4] = _mm512_dpbusd_epi32(sums[block % 4], x, w);
 #else
