@@ -23,21 +23,6 @@ namespace YaneuraOu::Eval::NNUE {
 inline int popcount(unsigned mask) { return POPCNT32(mask); }
 #endif
 
-#if STOCKFISH
-#if defined(USE_AVX512)
-inline void store_nnz_indices(u16* out, __m512i values) {
-    _mm512_mask_cvtepi32_storeu_epi16(out, 0xFFFF, values);
-}
-#endif
-#else
-#if defined(USE_AVX512)
-inline void store_nnz_indices(u16* out, __m512i values) {
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), _mm512_cvtepi32_epi16(values));
-}
-#endif
-#endif
-
-#if STOCKFISH || (defined(EVAL_SFNN) && (defined(USE_AVX512) || defined(USE_AVX2)))
 template<usize Dimensions>
 struct NNZInfo {
 
@@ -108,7 +93,18 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
-                store_nnz_indices(info.nnz + count, nnzV);
+#if STOCKFISH
+                _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
+#else
+                // On c8a (EPYC 9R45), the Stockfish store was about 0.13% slower
+                // in bench 1024 4 with the 4sb 1024-16-32 network (2026-12-08,
+                // GCC 15.2, AVX512VNNI, two runs in reverse order). Keep the
+                // separate convert and store until measured again on bench 1024 1.
+                // c8aの4スレッド計測ではStockfishの書き出しが約0.13%遅かった。
+                // 1スレッドで再計測するまでは、変換とストアを分けた方式を使う。
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(info.nnz + count),
+                                    _mm512_cvtepi32_epi16(nnzV));
+#endif
 
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
@@ -184,7 +180,6 @@ struct NNZInfo {
     NNZCursor make_cursor(bool perspective) { return {*this, perspective}; }
 #endif
 };
-#endif
 
 #if !STOCKFISH
 
