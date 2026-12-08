@@ -167,23 +167,15 @@ class FeatureTransformer {
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
             const auto* a = st->accumulation[view][0];
             auto cursor = nnz.make_cursor(outputOffset != 0);
-#if defined(USE_AVX512)
-            for (int j = 0; j < HalfDimensions / 2; j += 128) {
+            constexpr int OutputChunkSize = sizeof(SIMD::vec_t);
+            for (int j = 0; j < HalfDimensions / 2; j += 2 * OutputChunkSize) {
                 const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
-                const auto values1 = sfnn2_transform(a + j + 64, a + HalfDimensions / 2 + j + 64);
-                _mm512_storeu_si512(out + outputOffset + j, values0);
-                _mm512_storeu_si512(out + outputOffset + j + 64, values1);
+                const auto values1 = sfnn2_transform(a + j + OutputChunkSize,
+                                                      a + HalfDimensions / 2 + j + OutputChunkSize);
+                std::memcpy(out + outputOffset + j, &values0, OutputChunkSize);
+                std::memcpy(out + outputOffset + j + OutputChunkSize, &values1, OutputChunkSize);
                 cursor.record2(values0, values1);
             }
-#else
-            for (int j = 0; j < HalfDimensions / 2; j += 64) {
-                const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
-                const auto values1 = sfnn2_transform(a + j + 32, a + HalfDimensions / 2 + j + 32);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j), values0);
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j + 32), values1);
-                cursor.record2(values0, values1);
-            }
-#endif
             outputOffset += HalfDimensions / 2;
         }
     }
