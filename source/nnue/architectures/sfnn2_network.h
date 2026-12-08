@@ -86,15 +86,17 @@ struct Sfnn2Network {
                 for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
                     packedW1[packed_first_weight_index(i)] = firstWeights[i];
                 if constexpr (SupportsPackedLater) {
-                    for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
+                    for (IndexType block = 0; block < Hidden1Dims * 2 / AffineChunkSize; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
-                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
+                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * AffineChunkSize,
+                                        AffineChunkSize,
                                         packedW2.data() + block * PackedSecondStride + row * AffineChunkSize);
-                    std::copy_n(w3.data(), 32, packedW3.data());
+                    std::copy_n(w3.data(), Hidden1Dims * 2, packedW3.data());
                     for (IndexType half = 0; half < 2; ++half)
-                        for (IndexType i = 0; i < 32; ++i) {
+                        for (IndexType i = 0; i < Hidden2Dims; ++i) {
                             const auto canonical = canonical_activation_index(i);
-                            packedW3[32 + half * 32 + i] = w3[32 + half * 32 + canonical];
+                            packedW3[Hidden1Dims * 2 + half * Hidden2Dims + i] =
+                              w3[Hidden1Dims * 2 + half * Hidden2Dims + canonical];
                         }
                 }
             }
@@ -509,7 +511,7 @@ struct Sfnn2Network {
 #if defined(USE_AVX512) || defined(USE_AVX2)
     std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
     std::array<i8, SupportsPackedLater ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
-    std::array<i8, SupportsPackedLater ? 96 : 0> packedW3{};
+    std::array<i8, SupportsPackedLater ? usize(Hidden1Dims + Hidden2Dims) * 2 : 0> packedW3{};
 #endif
     std::array<i32, Hidden2Dims> b2{};
     std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
