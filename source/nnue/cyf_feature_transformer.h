@@ -459,7 +459,7 @@ class FeatureTransformer {
     }
 
     void accumulate(i16* dst, const i16* parent, const RowSet& added, const RowSet& removed) const {
-#if (defined(USE_AVX512) || defined(USE_AVXVNNI)) && defined(NNUE_SFNN2)
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
         // Common one-move deltas need one row removed/added, or two for a capture.
         // Threat/EK architectures and longer histories keep the general path.
         if constexpr (HalfDimensions == 1024 && ThreatRows == 0 && EkRows == 0) {
@@ -498,7 +498,7 @@ class FeatureTransformer {
         }
     }
 
-#if (defined(USE_AVX512) || defined(USE_AVXVNNI)) && defined(NNUE_SFNN2)
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
     template<int Count>
     static void accumulate_common(i16* dst, const i16* parent,
                                   const RowSet& added, const RowSet& removed) {
