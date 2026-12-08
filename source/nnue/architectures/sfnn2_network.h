@@ -416,9 +416,6 @@ struct Sfnn2Network {
         i64 result = 0;
         IndexType i = 0;
 #if defined(USE_AVX512)
-#if !defined(USE_VNNI)
-        const __m512i ones512 = _mm512_set1_epi16(1);
-#endif
         while (count - i >= 64) {
             __m512i sum = _mm512_setzero_si512();
             const IndexType end = i + std::min<IndexType>(((count - i) / 64) * 64, 4096);
@@ -426,11 +423,7 @@ struct Sfnn2Network {
                 const auto x = _mm512_loadu_si512(input + i);
                 if (_mm512_test_epi64_mask(x, x) == 0) continue;
                 const auto w = _mm512_loadu_si512(weights + i);
-#if defined(USE_VNNI)
-                sum = _mm512_dpbusd_epi32(sum, x, w);
-#else
-                sum = _mm512_add_epi32(sum, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones512));
-#endif
+                SIMD::m512_add_dpbusd_epi32(sum, x, w);
             }
             alignas(64) i32 lanes[16];
             _mm512_store_si512(lanes, sum);
