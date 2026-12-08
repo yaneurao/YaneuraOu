@@ -162,6 +162,11 @@ struct Sfnn2Network {
             }
             b.h1[i] = checked(value);
         }
+        // On plain AVX2, retaining packed first-layer activations and
+        // pre-permuting later weights (as in Stockfish) averaged 1,140,874
+        // versus 1,147,304 NPS here on c8a: bench 1024 1, five alternating
+        // pairs after warmup, GCC 15.2, 4sb 1024-16-32, 2026-12-08.
+        // 通常AVX2で第1層の並び替えを重みに織り込む案は約0.56%遅く、見送った。
         activate<7>(b.h1, b.a1, Hidden1Dims);
 #if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater) {
