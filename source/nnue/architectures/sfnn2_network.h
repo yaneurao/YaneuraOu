@@ -222,6 +222,18 @@ struct Sfnn2Network {
 #endif
 
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    static __m256i load_layer_avx2(const void* p) {
+        if constexpr (alignof(Buffer) >= 32)
+            return _mm256_load_si256(reinterpret_cast<const __m256i*>(p));
+        else
+            return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+    }
+    static void store_layer_avx2(void* p, __m256i value) {
+        if constexpr (alignof(Buffer) >= 32)
+            _mm256_store_si256(reinterpret_cast<__m256i*>(p), value);
+        else
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), value);
+    }
     static void checked_add_store_avx2(__m256i sums, const i32* biases, i32* output) {
         const auto bias = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(biases));
         const auto result = _mm256_add_epi32(sums, bias);
@@ -231,23 +243,23 @@ struct Sfnn2Network {
             std::fputs("SFNN2 network accumulator overflow\n", stderr);
             std::abort();
         }
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), result);
+        store_layer_avx2(output, result);
     }
 
     static void activate_second_avx2(const i32* values, u8* output) {
         const auto a = _mm256_packs_epi32(
-          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values)),
-          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 8)));
+          load_layer_avx2(values),
+          load_layer_avx2(values + 8));
         const auto b = _mm256_packs_epi32(
-          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 16)),
-          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 24)));
+          load_layer_avx2(values + 16),
+          load_layer_avx2(values + 24));
         const auto squareA = _mm256_srli_epi16(_mm256_mulhi_epi16(a, a), 3);
         const auto squareB = _mm256_srli_epi16(_mm256_mulhi_epi16(b, b), 3);
         const auto zero = _mm256_setzero_si256();
         const auto linearA = _mm256_srli_epi16(_mm256_max_epi16(a, zero), 6);
         const auto linearB = _mm256_srli_epi16(_mm256_max_epi16(b, zero), 6);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), _mm256_packs_epi16(squareA, squareB));
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm256_packs_epi16(linearA, linearB));
+        store_layer_avx2(output, _mm256_packs_epi16(squareA, squareB));
+        store_layer_avx2(output + 32, _mm256_packs_epi16(linearA, linearB));
     }
 
     // Stockfish splits VNNI sums into two dependency chains. On c8a with
