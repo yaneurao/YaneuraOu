@@ -134,11 +134,18 @@ struct Sfnn2Network {
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
                         std::copy_n(w1.data() + row * InputDims + sfnn2_avx2_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
-                if constexpr (Hidden2Dims == 32)
+                if constexpr (Hidden2Dims == 32) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
                             std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
                                         packedW2.data() + block * 128 + row * 4);
+                    std::copy_n(w3.data(), 32, packedW3.data());
+                    for (IndexType half = 0; half < 2; ++half)
+                        for (IndexType i = 0; i < 32; ++i) {
+                            const auto canonical = ((i / 4) % 4) * 8 + (i / 16) * 4 + i % 4;
+                            packedW3[32 + half * 32 + i] = w3[32 + half * 32 + canonical];
+                        }
+                }
             }
 #endif
         return valid;
@@ -198,12 +205,20 @@ struct Sfnn2Network {
         if constexpr (SupportsNnz && Hidden2Dims == 32)
             activate_second_avx512(b.h2, b.a2);
         else
+#elif defined(USE_AVX2)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            activate_second_avx2(b.h2, b.a2);
+        else
 #endif
             activate<6>(b.h2, b.a2, Hidden2Dims);
         i64 output;
 #if defined(USE_AVX512)
         if constexpr (SupportsNnz && Hidden2Dims == 32)
             output = i64(b3) + output_dot_avx512(b.a1, b.a2);
+        else
+#elif defined(USE_AVX2)
+        if constexpr (SupportsNnz && Hidden2Dims == 32)
+            output = i64(b3) + dot(packedW3.data(), b.a1, 32) + dot(packedW3.data() + 32, b.a2, 64);
         else
 #endif
             output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
@@ -215,6 +230,22 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    static void activate_second_avx2(const i32* values, u8* output) {
+        const auto a = _mm256_packs_epi32(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values)),
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 8)));
+        const auto b = _mm256_packs_epi32(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 16)),
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + 24)));
+        const auto squareA = _mm256_srli_epi16(_mm256_mulhi_epi16(a, a), 3);
+        const auto squareB = _mm256_srli_epi16(_mm256_mulhi_epi16(b, b), 3);
+        const auto zero = _mm256_setzero_si256();
+        const auto linearA = _mm256_srli_epi16(_mm256_max_epi16(a, zero), 6);
+        const auto linearB = _mm256_srli_epi16(_mm256_max_epi16(b, zero), 6);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), _mm256_packs_epi16(squareA, squareB));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm256_packs_epi16(linearA, linearB));
+    }
+
     void propagate_second_avx2(const u8* input, i32* output) const {
         __m256i sums[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
                            _mm256_setzero_si256(), _mm256_setzero_si256()};
@@ -498,7 +529,7 @@ struct Sfnn2Network {
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
                        ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
 #endif
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
                        ? 96 : 0> packedW3{};
 #endif
