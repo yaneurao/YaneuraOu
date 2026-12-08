@@ -19,4 +19,6 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 | `nnue/test_sfnn2.py`、`nnue/sfnn2_forward_test.cpp` | SFNN2の形式、整数推論、SIMDとスカラーの一致 |
 | `wasm/test_wasm_build.py` | WebAssemblyのビルド補助 |
 
+`nnue/sfnn2_k5k5_smoke.py` は `SFNN2_halfkahm2_1024_16_32_k5k5_progress8` のビルド済みエンジンを引数に取り、全ての玉の段の組み合わせと両手番についてLayerStackの選択を検証する。
+
 `nnue/sfnn_progress_smoke.py` はビルド済みエンジンを引数に取り、進行度ネットワークの読み込みと評価を確認する。`wasm/` の `wasm_*_smoke.js` は各ビルドの動作確認、`build_wasm_deep_mock.py` と `wasm_deep_mock_nn.cpp` はその模擬Deepエンジンのビルドに使う。`deep/dual_engine_mock_smoke.py` はONNX Runtimeを用いたデュアルエンジンの確認に使う。これらの実行方法は `.github/workflows/` の対応ジョブを参照する。

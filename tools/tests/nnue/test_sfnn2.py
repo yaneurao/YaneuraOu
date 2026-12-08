@@ -22,6 +22,16 @@ class Sfnn2Test(unittest.TestCase):
         self.assertTrue(spec['sfnn2'])
         self.assertEqual((spec['feature'], spec['transformed_dims'], spec['hidden1'],
                           spec['hidden2'], spec['layer_stacks']), ('halfkahm2', 1024, 16, 32, 72))
+        for arch in ('SFNN2_halfkahm2_1024_16_32_k5k5_progress8',
+                     'SFNN_halfkahm2_1024_15_32_king5_by_king5_progress8'):
+            with self.subTest(arch=arch):
+                parsed = parse_arch(arch)
+                self.assertEqual(parsed['layer_stacks'], 200)
+                self.assertEqual(parsed['king_buckets'], 25)
+        self.assertEqual(parse_arch('SFNN2_halfkahm2_1024_16_32_k5k5')['layer_stacks'], 25)
+        self.assertEqual(parse_arch('SFNN2_halfkahm2_1024_16_32_hand4_k5k5_progress8')['layer_stacks'], 800)
+        with self.assertRaises(ValueError):
+            parse_arch('SFNN2_halfkahm2_1024_16_32_k3k3_k5k5')
         for arch in ('SFNN2_halfkahm2_1024_16_32_progress8',
                      'SFNN2_halfka2_2304_15_64_k21k21_progress8',
                      'SFNN2_ka2_66_3_5',

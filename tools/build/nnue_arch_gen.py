@@ -51,7 +51,7 @@ if "SFNNWOP" in arch_upper_for_validation:
     raise SystemExit(1)
 
 if "LS9" in arch_upper_for_validation.split('_'):
-    print("Error! : ls9 is no longer supported. Use no suffix, hand4/16/64/64z/256/1024, k3k3, k3k3z, k9k9, k9k9z, k13k13z, k21k21, k29k29, or their long names.")
+    print("Error! : ls9 is no longer supported. Use no suffix, hand4/16/64/64z/256/1024, k3k3, k3k3z, k5k5, k9k9, k9k9z, k13k13z, k21k21, k29k29, or their long names.")
     raise SystemExit(1)
 
 # 出力ファイル名
@@ -115,7 +115,7 @@ def parse_sfnn_layer_stack_spec(layer_stack_spec):
     except SfnnBucketError as error:
         if error.kind == "unknown":
             print(f"Error! : unknown SFNN layer stack token {error.token} in {layer_stack_spec}.")
-            print("Error! : SFNN layer stack tokens are hand4/16/64/64z/256/1024, k3k3/k3k3z/k9k9/k9k9z/k13k13z/k21k21/k29k29, and progress2/3/4/8/16/32.")
+            print("Error! : SFNN layer stack tokens are hand4/16/64/64z/256/1024, k3k3/k3k3z/k5k5/k9k9/k9k9z/k13k13z/k21k21/k29k29, and progress2/3/4/8/16/32.")
         elif error.kind == "progress_value":
             print(f"Error! : progress bucket must be progress2/3/4/8/16/32 , got {error.token}.")
         else:

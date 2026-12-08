@@ -851,12 +851,14 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         || (NNUE_SFNN_HAND_BUCKET_TYPE == NNUE_SFNN_HAND_BUCKET_TYPE_HAND1024 && NNUE_SFNN_HAND_BUCKETS == 1024),
         "NNUE_SFNN_HAND_BUCKET_TYPE does not match NNUE_SFNN_HAND_BUCKETS");
     static_assert(NNUE_SFNN_KING_BUCKETS == 1 || NNUE_SFNN_KING_BUCKETS == 9
+        || NNUE_SFNN_KING_BUCKETS == 25
         || NNUE_SFNN_KING_BUCKETS == 81 || NNUE_SFNN_KING_BUCKETS == 169
         || NNUE_SFNN_KING_BUCKETS == 441 || NNUE_SFNN_KING_BUCKETS == 841,
         "unsupported NNUE_SFNN_KING_BUCKETS");
     static_assert(
         (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_NONE && NNUE_SFNN_KING_BUCKETS == 1)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3 && NNUE_SFNN_KING_BUCKETS == 9)
+        || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5 && NNUE_SFNN_KING_BUCKETS == 25)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9 && NNUE_SFNN_KING_BUCKETS == 81)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K21K21 && NNUE_SFNN_KING_BUCKETS == 441)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K29K29 && NNUE_SFNN_KING_BUCKETS == 841)
@@ -947,6 +949,17 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         const auto f_sq = stm == BLACK ? f_king : Inv(f_king);
         const auto e_sq = stm == BLACK ? Inv(e_king) : e_king;
         return SingleBucket(f_sq) * BucketCount + SingleBucket(e_sq);
+    }
+
+    // k5k5: 先手視点の段を1～3、4～6、7、8、9段の順に0～4に分ける。
+    // 後手玉は反転し、手番側を上位にして own * 5 + enemy とする。
+    static int king5_single_bucket(Square sq) {
+        const int rank = int(sq) % 9;
+        return rank < 6 ? rank / 3 : rank - 4;
+    }
+
+    static int king5_by_king5_bucket(const Position& pos) {
+        return king_pair_bucket<5, king5_single_bucket>(pos);
     }
 
     // レイヤースタックの選択。玉1つを9 zoneに分け、双方の玉で81通りに分岐させる。
@@ -1143,6 +1156,8 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         idx = idx * 9 + king3_by_king3_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3Z
         idx = idx * 9 + king3_zone_by_king3_zone_bucket(pos);
+#elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5
+        idx = idx * 25 + king5_by_king5_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9
         idx = idx * 81 + king9_by_king9_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9Z
