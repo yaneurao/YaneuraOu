@@ -52,6 +52,10 @@ struct Sfnn2Network {
         alignas(CacheLineSize) u8 a1[Hidden1Dims * 2];
         alignas(CacheLineSize) u8 a2[Hidden2Dims * 2];
 #else
+        // On c8a, aligning these arrays in plain AVX2 reduced bench 1024 1
+        // from 1,150,112 to 1,137,765 NPS (five alternating pairs after
+        // warmup; GCC 15.2, 4sb 1024-16-32, 2026-12-08).
+        // 通常AVX2では各層を整列すると約1.07%遅く、現行配置を維持。
         i32 h1[Hidden1Dims];
         i32 h2[Hidden2Dims];
         u8 a1[Hidden1Dims * 2];
