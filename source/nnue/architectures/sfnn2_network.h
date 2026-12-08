@@ -299,23 +299,18 @@ struct Sfnn2Network {
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
     }
 
-    // Stockfish uses 256-bit dot products for the output layer, including on
-    // AVX512. On c8a (EPYC 9R45), that approach was about 0.9% slower than
-    // this 512-bit path in bench 1024 1 with the 4sb 1024-16-32 network
-    // (2026-12-08, GCC 15.2, AVX512VNNI; first pair discarded, then AB/BA),
-    // so it was not adopted. Reconsider if the CPU, network, or compiler changes.
-    // StockfishはAVX512でも出力層に256bit積和を使う。c8aでの上記計測では
-    // この512bit経路より約0.9%遅かったため不採用とした。
+    // As in Stockfish, use 256-bit dot products for the output layer.
     i32 output_dot_avx512(const u8* first, const u8* second) const {
-        const auto x1 = _mm512_maskz_loadu_epi32(0xff, first);
-        const auto w1 = _mm512_maskz_loadu_epi32(0xff, packedW3.data());
-        const auto x2 = _mm512_loadu_si512(second);
-        const auto w2 = _mm512_loadu_si512(packedW3.data() + 32);
-        auto sum = _mm512_setzero_si512();
-        SIMD::m512_add_dpbusd_epi32(sum, x1, w1);
-        SIMD::m512_add_dpbusd_epi32(sum, x2, w2);
-        // 96 products of values in [-127,127] and [0,127] fit in i32.
-        return _mm512_reduce_add_epi32(sum);
+        auto sum = _mm256_setzero_si256();
+        const auto add = [&](const u8* input, const i8* weight) {
+            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weight));
+            SIMD::m256_add_dpbusd_epi32(sum, x, w);
+        };
+        add(first, packedW3.data());
+        add(second, packedW3.data() + 32);
+        add(second + 32, packedW3.data() + 64);
+        return SIMD::m256_hadd(sum, 0);
     }
 
     static void checked_add_store(__m512i sums, const i32* biases, i32* output) {
