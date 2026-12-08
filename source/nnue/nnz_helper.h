@@ -23,12 +23,14 @@ namespace YaneuraOu::Eval::NNUE {
 inline int popcount(unsigned mask) { return POPCNT32(mask); }
 #endif
 
-#if defined(USE_AVX512)
 #if STOCKFISH
+#if defined(USE_AVX512)
 inline void store_nnz_indices(u16* out, __m512i values) {
     _mm512_mask_cvtepi32_storeu_epi16(out, 0xFFFF, values);
 }
+#endif
 #else
+#if defined(USE_AVX512)
 inline void store_nnz_indices(u16* out, __m512i values) {
     _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), _mm512_cvtepi32_epi16(values));
 }
