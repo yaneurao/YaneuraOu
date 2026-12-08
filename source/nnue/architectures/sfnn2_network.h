@@ -248,14 +248,18 @@ struct Sfnn2Network {
     void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
-        auto add = [&](unsigned block, unsigned weightBlock) {
+#if defined(USE_AVXVNNI)
+        // Like Stockfish, split VNNI dot products into two dependency chains.
+        auto lo2 = zero, hi2 = zero;
+#endif
+        auto add = [&](unsigned block, unsigned weightBlock, __m256i& sumLo, __m256i& sumHi) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
             const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride));
             const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride + sizeof(__m256i)));
-            SIMD::m256_add_dpbusd_epi32(lo, x, w0);
-            SIMD::m256_add_dpbusd_epi32(hi, x, w1);
+            SIMD::m256_add_dpbusd_epi32(sumLo, x, w0);
+            SIMD::m256_add_dpbusd_epi32(sumHi, x, w1);
         };
         if (nnz) {
             for (unsigned base = 0; base < InputDims / 4; base += 64) {
@@ -263,8 +267,15 @@ struct Sfnn2Network {
                 std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
                 while (bits) {
                     const auto block = unsigned(base + LSB64(bits));
-                    add(block, block);
                     bits &= bits - 1;
+                    add(block, block, lo, hi);
+#if defined(USE_AVXVNNI)
+                    if (bits) {
+                        const auto block2 = unsigned(base + LSB64(bits));
+                        bits &= bits - 1;
+                        add(block2, block2, lo2, hi2);
+                    }
+#endif
                 }
             }
         } else {
@@ -278,8 +289,12 @@ struct Sfnn2Network {
                                  _mm_add_epi16(offsets, _mm_set1_epi16(block)));
                 count += POPCNT32(mask);
             }
-            for (unsigned i = 0; i < count; ++i) add(indices[i], sfnn2_avx2_block(indices[i]));
+            for (unsigned i = 0; i < count; ++i) add(indices[i], sfnn2_avx2_block(indices[i]), lo, hi);
         }
+#if defined(USE_AVXVNNI)
+        lo = _mm256_add_epi32(lo, lo2);
+        hi = _mm256_add_epi32(hi, hi2);
+#endif
         alignas(32) i32 lanes[16];
         _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), lo);
         _mm256_store_si256(reinterpret_cast<__m256i*>(lanes + 8), hi);
