@@ -45,10 +45,18 @@ struct Sfnn2Network {
     static constexpr IndexType PackedSecondStride = Hidden2Dims * AffineChunkSize;
     struct Buffer {
         i32 output;
+#if defined(USE_AVX512)
+        // Match Stockfish's cache-line-aligned layer buffers.
+        alignas(CacheLineSize) i32 h1[Hidden1Dims];
+        alignas(CacheLineSize) i32 h2[Hidden2Dims];
+        alignas(CacheLineSize) u8 a1[Hidden1Dims * 2];
+        alignas(CacheLineSize) u8 a2[Hidden2Dims * 2];
+#else
         i32 h1[Hidden1Dims];
         i32 h2[Hidden2Dims];
         u8 a1[Hidden1Dims * 2];
         u8 a2[Hidden2Dims * 2];
+#endif
     };
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
