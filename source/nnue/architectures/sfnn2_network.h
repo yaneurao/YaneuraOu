@@ -229,7 +229,6 @@ struct Sfnn2Network {
     void propagate_second_avx2(const u8* input, i32* output) const {
         __m256i sums[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
                            _mm256_setzero_si256(), _mm256_setzero_si256()};
-        const auto ones = _mm256_set1_epi16(1);
         for (unsigned block = 0; block < 8; ++block) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
@@ -237,8 +236,7 @@ struct Sfnn2Network {
             for (unsigned group = 0; group < 4; ++group) {
                 const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(
                   packedW2.data() + block * PackedSecondStride + group * sizeof(__m256i)));
-                sums[group] = _mm256_add_epi32(sums[group],
-                  _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
+                SIMD::m256_add_dpbusd_epi32(sums[group], x, w);
             }
         }
         alignas(32) i32 lanes[32];
@@ -250,15 +248,14 @@ struct Sfnn2Network {
     void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
-        const auto ones = _mm256_set1_epi16(1);
         auto add = [&](unsigned block, unsigned weightBlock) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
             const auto w0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride));
             const auto w1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW1.data() + weightBlock * PackedFirstStride + sizeof(__m256i)));
-            lo = _mm256_add_epi32(lo, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w0), ones));
-            hi = _mm256_add_epi32(hi, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w1), ones));
+            SIMD::m256_add_dpbusd_epi32(lo, x, w0);
+            SIMD::m256_add_dpbusd_epi32(hi, x, w1);
         };
         if (nnz) {
             for (unsigned base = 0; base < InputDims / 4; base += 64) {
