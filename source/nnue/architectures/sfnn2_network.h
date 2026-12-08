@@ -210,6 +210,18 @@ struct Sfnn2Network {
 #endif
 
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    static void checked_add_store_avx2(__m256i sums, const i32* biases, i32* output) {
+        const auto bias = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(biases));
+        const auto result = _mm256_add_epi32(sums, bias);
+        const auto overflow = _mm256_and_si256(_mm256_xor_si256(result, sums),
+                                                _mm256_xor_si256(result, bias));
+        if (_mm256_movemask_ps(_mm256_castsi256_ps(overflow))) {
+            std::fputs("SFNN2 network accumulator overflow\n", stderr);
+            std::abort();
+        }
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), result);
+    }
+
     static void activate_second_avx2(const i32* values, u8* output) {
         const auto a = _mm256_packs_epi32(
           _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values)),
@@ -245,10 +257,8 @@ struct Sfnn2Network {
                 SIMD::m256_add_dpbusd_epi32(sums[group], x, w);
             }
         }
-        alignas(32) i32 lanes[32];
         for (unsigned group = 0; group < 4; ++group)
-            _mm256_store_si256(reinterpret_cast<__m256i*>(lanes + group * 8), sums[group]);
-        for (int i = 0; i < 32; ++i) output[i] = checked(i64(b2[i]) + lanes[i]);
+            checked_add_store_avx2(sums[group], b2.data() + group * 8, output + group * 8);
     }
 
     void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
@@ -301,10 +311,8 @@ struct Sfnn2Network {
         lo = _mm256_add_epi32(lo, lo2);
         hi = _mm256_add_epi32(hi, hi2);
 #endif
-        alignas(32) i32 lanes[16];
-        _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), lo);
-        _mm256_store_si256(reinterpret_cast<__m256i*>(lanes + 8), hi);
-        for (int i = 0; i < 16; ++i) output[i] = checked(i64(b1[i]) + lanes[i]);
+        checked_add_store_avx2(lo, b1.data(), output);
+        checked_add_store_avx2(hi, b1.data() + 8, output + 8);
     }
 #endif
 #if defined(USE_AVX512)
