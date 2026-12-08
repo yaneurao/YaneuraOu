@@ -41,6 +41,7 @@ SFNN_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
 ```text
 SFNN_halfka2_1024_7_64_k3k3
 SFNN_halfka2_1024_7_64_k3k3z
+SFNN2_halfkahm2_1024_16_32_k5k5_progress8
 SFNN_halfka2_1536_7_64_k3k3z
 SFNN_halfka2_1024_7_64
 SFNN_halfka2_1024_7_64_hand4_k13k13z
@@ -124,8 +125,8 @@ H1 が 8n    : shortcutなし。fc_0出力は H1。
 shortcutの有無はこの`H1`規則で決まる。
 
 SFNNでは`LayerStacks`個の後段networkを`nn.bin`に持ち、局面ごとに1つを選んで使う。
-例えば`k3k3`なら9個、`k21k21`なら441個、`k29k29`なら841個、`hand64_k3k3`なら576個、
-`k3k3_progress8`なら72個の後段networkを持つ。
+例えば`k3k3`なら9個、`k5k5`なら25個、`k21k21`なら441個、`k29k29`なら841個、`hand64_k3k3`なら576個、
+`k3k3_progress8`なら72個、`k5k5_progress8`なら200個の後段networkを持つ。
 FeatureTransformerはLayerStackごとに増えないが、`fc_0`以降の後段パラメータは
 基本的にLayerStack数に比例して増える。
 
@@ -160,6 +161,7 @@ idx = idx * progress_bucket_count + progress_bucket
 | 省略 | 1 | 玉位置で分けない。 |
 | `k3k3` / `king3_by_king3` | 9 | 手番側玉と相手側玉の段を1-3、4-6、7-9段に丸める。 |
 | `k3k3z` / `king3z_by_king3z` | 9 | 各玉の自陣最奥段を0、最奥から2段目を1、それ以外を2とする。 |
+| `k5k5` / `king5_by_king5` | 25 | 各玉の段を1-3、4-6、7、8、9段の5区分に分ける。 |
 | `k9k9` / `king9_by_king9` | 81 | 手番側玉と相手側玉の段を9通りずつ使う。 |
 | `k9k9z` | 81 | 玉1つを9 zoneに分ける。1-3段、4-6段、7段、8段の筋3分割、9段の筋3分割。 |
 | `k13k13z` | 169 | 玉1つを13 zoneに分ける。1-7段は段ごと、8段と9段は筋3分割。 |
@@ -400,7 +402,7 @@ SFNN_halfka2_1024_7_64_hand64z_k21k21
 SFNN_halfka2_1024_7_64_hand64z_k29k29
 ```
 
-`king3_by_king3`は`k3k3`、`king9_by_king9`は`k9k9`、
+`king3_by_king3`は`k3k3`、`king5_by_king5`は`k5k5`、`king9_by_king9`は`k9k9`、
 `king21_by_king21`は`k21k21`、`king29_by_king29`は`k29k29`の別名として使える。
 同様に、`hand64_king3_by_king3`や`hand64z_king3_by_king3`なども対応する。
 
@@ -427,6 +429,26 @@ f_index = [0,0,0,3,3,3,6,6,6][f_rank];
 e_index = [0,0,0,1,1,1,2,2,2][e_rank];
 king_bucket = f_index + e_index; // 0..8
 ```
+
+### k5k5
+
+`k5k5`は各玉の段を1-3段、4-6段、7段、8段、9段の順に0〜4へ分類する。
+上記のように後手玉を反転してから分類し、手番側を上位、非手番側を下位として
+`5 * 5 = 25` bucketに分ける。
+
+```cpp
+rank_to_bucket = [0,0,0,1,1,1,2,3,4];
+f_zone = rank_to_bucket[f_rank];
+e_zone = rank_to_bucket[e_rank];
+king_bucket = f_zone * 5 + e_zone; // 0..24
+```
+
+先手基準の座標では、先手玉は1-3、4-6、7、8、9段がそれぞれ0〜4、
+後手玉は9-7、6-4、3、2、1段がそれぞれ0〜4となる。
+例えば両玉が自陣最奥段にいる場合は手番によらず`4 * 5 + 4 = 24`である。
+`k5k5_progress8`では、進行度を下位側に置き、
+`layer_stack = king_bucket * 8 + progress_bucket`（0..199）となる。
+この番号順で後段networkを`nn.bin`に格納する。
 
 ### k3k3z
 
