@@ -483,6 +483,22 @@ struct Sfnn2Network {
             _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), _mm256_cvtsepi16_epi8(square));
             _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), _mm256_cvtsepi16_epi8(linear));
         }
+#elif defined(USE_AVXVNNI)
+        // The pack order is permuted in 128-bit lanes; restore canonical order.
+        const auto zero = _mm256_setzero_si256();
+        for (; i + 16 <= count; i += 16) {
+            const auto v0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i));
+            const auto v1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i + 8));
+            const auto words = _mm256_packs_epi32(v0, v1);
+            const auto square = _mm256_srli_epi16(_mm256_mulhi_epi16(words, words), 2 * Shift + 7 - 16);
+            const auto linear = _mm256_srli_epi16(_mm256_max_epi16(words, zero), Shift);
+            const auto pack = [](__m256i v) {
+                const auto bytes = _mm_packs_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+                return _mm_shuffle_epi32(bytes, 0xd8);
+            };
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + i), pack(square));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(output + count + i), pack(linear));
+        }
 #endif
         for (; i < count; ++i) {
             const i64 v = values[i];
