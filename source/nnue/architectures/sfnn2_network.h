@@ -226,6 +226,12 @@ struct Sfnn2Network {
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm256_packs_epi16(linearA, linearB));
     }
 
+    // Stockfish splits VNNI sums into two dependency chains. On c8a with
+    // GCC 15.2, AVXVNNI and the 4sb 1024-16-32 network, bench 1024 1
+    // averaged 1,182,841 NPS here versus 1,169,042 with that split
+    // (2026-12-08; one discarded pair, five alternating pairs). Keep the
+    // single chain; remeasure if the CPU, compiler, or network changes.
+    // c8aで2系統に分けた案は平均約1.17%遅く、現行方式を維持した。
     void propagate_second_avx2(const u8* input, i32* output) const {
         __m256i sums[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
                            _mm256_setzero_si256(), _mm256_setzero_si256()};
