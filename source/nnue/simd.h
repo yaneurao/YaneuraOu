@@ -452,7 +452,8 @@ static_assert(MaxChunkSize == sizeof(vec_t), "MaxChunkSize must equal one vector
     acc              = _mm512_add_epi32(acc, product0);
     #endif
 #else
-    #if defined(USE_NNUE_VNNI)
+    // SFNN2 selects VNNI independently of the legacy SFNN H1=7 tuning.
+    #if defined(USE_NNUE_VNNI) || (defined(NNUE_SFNN2) && defined(USE_VNNI))
     acc = _mm512_dpbusd_epi32(acc, a, b);
     #else
     __m512i product0 = _mm512_maddubs_epi16(a, b);

@@ -337,22 +337,14 @@ struct Sfnn2Network {
 
     void propagate_second_avx512(const u8* input, i32* output) const {
         __m512i a0 = _mm512_setzero_si512(), a1 = a0, b0 = a0, b1v = a0;
-#if !defined(USE_VNNI)
-        const auto ones = _mm512_set1_epi16(1);
-#endif
         auto add = [&](unsigned block, __m512i& lo, __m512i& hi) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm512_set1_epi32(static_cast<int>(four));
             const auto w0 = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride);
             const auto w1v = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride + sizeof(__m512i));
-#if defined(USE_VNNI)
-            lo = _mm512_dpbusd_epi32(lo, x, w0);
-            hi = _mm512_dpbusd_epi32(hi, x, w1v);
-#else
-            lo = _mm512_add_epi32(lo, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w0), ones));
-            hi = _mm512_add_epi32(hi, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w1v), ones));
-#endif
+            SIMD::m512_add_dpbusd_epi32(lo, x, w0);
+            SIMD::m512_add_dpbusd_epi32(hi, x, w1v);
         };
         for (unsigned i = 0; i < 8; i += 2) {
             add(i, a0, b0);
@@ -364,19 +356,12 @@ struct Sfnn2Network {
 
     void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<1024>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
-#if !defined(USE_VNNI)
-        const auto ones = _mm512_set1_epi16(1);
-#endif
         auto add = [&](unsigned index, __m512i& sum) {
             u32 four;
             std::memcpy(&four, input + index * 4, sizeof(four));
             const auto x = _mm512_set1_epi32(static_cast<int>(four));
             const auto w = _mm512_loadu_si512(packedW1.data() + index * PackedFirstStride);
-#if defined(USE_VNNI)
-            sum = _mm512_dpbusd_epi32(sum, x, w);
-#else
-            sum = _mm512_add_epi32(sum, _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
-#endif
+            SIMD::m512_add_dpbusd_epi32(sum, x, w);
         };
         unsigned i = 0;
         for (; i + 3 <= nnz.count; i += 3) {
@@ -394,9 +379,6 @@ struct Sfnn2Network {
     void propagate_first_avx512(const u8* input, i32* output) const {
         __m512i sums[4] = {_mm512_setzero_si512(), _mm512_setzero_si512(),
                            _mm512_setzero_si512(), _mm512_setzero_si512()};
-#if !defined(USE_VNNI)
-        const auto ones = _mm512_set1_epi16(1);
-#endif
         for (IndexType base = 0; base < InputDims / 4; base += 16) {
             const auto chunk = _mm512_loadu_si512(input + base * 4);
             u32 mask = _mm512_test_epi32_mask(chunk, chunk);
@@ -405,12 +387,7 @@ struct Sfnn2Network {
                 std::memcpy(&four, input + block * 4, sizeof(four));
                 const auto x = _mm512_set1_epi32(static_cast<int>(four));
                 const auto w = _mm512_loadu_si512(packedW1.data() + sfnn2_packed_block(block) * PackedFirstStride);
-#if defined(USE_VNNI)
-                sums[block % 4] = _mm512_dpbusd_epi32(sums[block % 4], x, w);
-#else
-                sums[block % 4] = _mm512_add_epi32(sums[block % 4],
-                    _mm512_madd_epi16(_mm512_maddubs_epi16(x, w), ones));
-#endif
+                SIMD::m512_add_dpbusd_epi32(sums[block % 4], x, w);
             };
             if (mask == 0xffff) {
                 for (IndexType block = base; block < base + 16; ++block)
