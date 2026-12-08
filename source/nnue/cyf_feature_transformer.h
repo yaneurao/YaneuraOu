@@ -87,11 +87,48 @@ class FeatureTransformer {
 
     void ensure_accumulator(const Position& pos, bool refresh, AccumulatorState* st,
                             AccumulatorCaches& cache) const {
+#if defined(NNUE_SFNN2)
+        // Threat/EK also need their historical edges and king-point rows;
+        // retain the existing complete-state path until those are available.
+        if constexpr (ThreatRows == 0 && EkRows == 0) {
+            if (refresh) update(pos, st, nullptr, cache.kings.get());
+            else if (!st->computed_accumulation)
+                for (Color c : {BLACK, WHITE})
+                    if (!st->computed_view[c]) {
+                        if (auto* base = piece_view_ancestor(st, c))
+                            forward_piece_view(pos, st, base, c);
+                        else
+                            refresh_piece_view(pos, st, c, cache.kings.get());
+                    }
+            return;
+        }
+#endif
         if (refresh || !st->computed_accumulation)
             update(pos, st, refresh ? nullptr : computed_ancestor(st), cache.kings.get());
     }
     bool update_accumulator_if_possible(const Position& pos, AccumulatorState* st,
                                         AccumulatorCaches& cache) const {
+#if defined(NNUE_SFNN2)
+        if constexpr (ThreatRows == 0 && EkRows == 0) {
+            if (st->computed_accumulation) return true;
+            AccumulatorState* base[COLOR_NB]{};
+            bool needsRefresh = false;
+            for (Color c : {BLACK, WHITE})
+                if (!st->computed_view[c]) {
+                    base[c] = piece_view_ancestor(st, c);
+                    needsRefresh |= !base[c];
+                }
+            // As in the existing path, a calculated ancestor permits a
+            // refresh for a perspective whose king moved.
+            if (needsRefresh && !computed_ancestor(st)) return false;
+            for (Color c : {BLACK, WHITE})
+                if (!st->computed_view[c]) {
+                    if (base[c]) forward_piece_view(pos, st, base[c], c);
+                    else refresh_piece_view(pos, st, c, cache.kings.get());
+                }
+            return true;
+        }
+#endif
         if (!st->computed_accumulation) {
             const auto* base = computed_ancestor(st);
             if (!base) return false;
@@ -519,6 +556,96 @@ class FeatureTransformer {
     }
 #endif
 
+#if defined(NNUE_SFNN2)
+    static void mark_piece_view(AccumulatorState* state, Color c) {
+        state->computed_view[c] = true;
+        state->computed_accumulation = state->computed_view[BLACK] && state->computed_view[WHITE];
+    }
+
+    // A king move changes this perspective's feature mapping; earlier frames
+    // are not usable even if the king later returns to the same square.
+    static AccumulatorState* piece_view_ancestor(AccumulatorState* state, Color c) {
+        while (state->previous) {
+            const auto& d = state->dirtyPiece;
+            if (d.king_moved() && color_of(d.pc) == c) return nullptr;
+            state = state->previous;
+            if (state->computed_view[c]) return state;
+        }
+        return nullptr;
+    }
+
+    void piece_delta(const Eval::DirtyPiece& d, const Context& ctx,
+                     RowSet& added, RowSet& removed) const {
+        if (!d.count()) return;
+        const auto mover = color_of(d.pc);
+        record(removed, d.from == SQ_NONE ? ctx.hand(mover, raw_type_of(d.pc), d.handSlot)
+                                         : ctx.board(d.pc, d.from));
+        record(added, ctx.board(d.after, d.to));
+        if (d.captured) {
+            record(removed, ctx.board(d.captured, d.to));
+            record(added, ctx.hand(mover, raw_type_of(d.captured), d.handSlot));
+        }
+    }
+
+    void forward_piece_view(const Position& pos, AccumulatorState* state,
+                            AccumulatorState* base, Color c) const {
+        AccumulatorState* path[MAX_PLY + 1];
+        unsigned count = 0;
+        for (auto* frame = state; frame != base; frame = frame->previous) {
+            assert(count < MAX_PLY + 1);
+            path[count++] = frame;
+        }
+        const auto ctx = context(pos, c);
+        while (count) {
+            auto* frame = path[--count];
+            RowSet added, removed;
+            piece_delta(frame->dirtyPiece, ctx, added, removed);
+            accumulate(frame->accumulation[c][0], frame->previous->accumulation[c][0], added, removed);
+            mark_piece_view(frame, c);
+        }
+    }
+
+    void refresh_piece_view(const Position& pos, AccumulatorState* state, Color c,
+                            AccumulatorCaches::KingEntries* kings) const {
+        const auto ctx = context(pos, c);
+        Bitboard dirty(0);
+        bool hit = false;
+        AccumulatorCaches::KingEntry* entry = nullptr;
+        if (kings) entry = select_entry(pos, (*kings)[c][pos.square<KING>(c)], dirty, hit);
+        RowSet added, removed;
+        if (hit)
+            from_king_entry(pos, ctx, *entry, dirty, added, removed);
+        else {
+            Features::IndexList pieces;
+            PieceFeatures::append_active_indices(pos, c, &pieces);
+            for (auto row : pieces) record(added, row);
+        }
+        auto* dst = state->accumulation[c][0];
+        accumulate(dst, hit ? entry->sum : nullptr, added, removed);
+        if (entry) {
+            std::copy_n(dst, HalfDimensions, entry->sum);
+            entry->board = pos.piece_array();
+            entry->occupied = pos.pieces();
+            for (Color owner : {BLACK, WHITE}) entry->hands[owner] = pos.hand_of(owner);
+            entry->valid = true;
+        }
+        mark_piece_view(state, c);
+
+        // After a refresh, reconstruct earlier states until this king moved.
+        for (auto* child = state; child->previous; child = child->previous) {
+            const auto& d = child->dirtyPiece;
+            if (d.king_moved() && color_of(d.pc) == c) break;
+            auto* parent = child->previous;
+            if (parent->computed_view[c]) break;
+            RowSet forwardAdded, forwardRemoved;
+            piece_delta(d, ctx, forwardAdded, forwardRemoved);
+            accumulate(parent->accumulation[c][0], child->accumulation[c][0],
+                       forwardRemoved, forwardAdded);
+            mark_piece_view(parent, c);
+        }
+    }
+#endif
+
     // A repeated king destination often differs by just a few board squares.
     // Reuse the previous complete sum for that square, including Threat and EK.
     static Bitboard changed_squares(const Position& pos, const AccumulatorCaches::KingEntry& e) {
@@ -730,6 +857,9 @@ class FeatureTransformer {
                 e->valid = true;
             }
         }
+#if defined(NNUE_SFNN2)
+        st->computed_view[BLACK] = st->computed_view[WHITE] = true;
+#endif
         st->computed_accumulation = true;
     }
 

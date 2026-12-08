@@ -274,6 +274,10 @@ struct alignas(64) Accumulator {
       accumulation[2][kRefreshTriggers.size()][kTransformedFeatureDimensions];
 #if defined(NNUE_CYF)
   IndexType ekRows[COLOR_NB][COLOR_NB];
+#if defined(NNUE_SFNN2)
+  // Each perspective can be reconstructed independently across king moves.
+  bool computed_view[COLOR_NB]{};
+#endif
   bool searchedChild = false;
 #endif
   bool computed_accumulation = false;
@@ -337,6 +341,9 @@ class AccumulatorStack {
     static void invalidate(AccumulatorState& st, AccumulatorState* previous) noexcept {
         st.computed_accumulation = false;
 #if defined(NNUE_CYF)
+#if defined(NNUE_SFNN2)
+        st.computed_view[BLACK] = st.computed_view[WHITE] = false;
+#endif
         st.searchedChild = false;
 #endif
         st.previous = previous;
