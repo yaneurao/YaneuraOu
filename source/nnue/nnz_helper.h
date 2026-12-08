@@ -93,21 +93,7 @@ struct NNZInfo {
                 // ビットマスクから非ゼロ要素のインデックスを集める。
                 const __mmask16 nnzMask = _mm512_test_epi32_mask(neurons, neurons);
                 const __m512i   nnzV    = _mm512_maskz_compress_epi32(nnzMask, indices);
-#if STOCKFISH
                 _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
-#else
-                // On c8a (EPYC 9R45), bench 1024 1 with the 4sb 1024-16-32
-                // network (2026-12-08, GCC 15.2, AVX512VNNI) gave 1,304,211
-                // NPS here and 1,304,736 with the Stockfish store. After one
-                // discarded pair, five pairs alternated order; the 0.04% gap
-                // was smaller than run-to-run and order variation. Keep this
-                // path until a speed advantage is demonstrated; remeasure on
-                // other hardware or with a different network.
-                // c8aで各版5回の平均は現行130万4211、Stockfish方式130万4736
-                // NPS。差は変動より小さく、速度向上を確認できなかった。
-                _mm256_storeu_si256(reinterpret_cast<__m256i*>(info.nnz + count),
-                                    _mm512_cvtepi32_epi16(nnzV));
-#endif
 
                 count += popcount(nnzMask);
                 indices = _mm512_add_epi32(indices, increment);
