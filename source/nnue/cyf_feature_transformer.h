@@ -341,6 +341,12 @@ class FeatureTransformer {
         void push(const T* row) {
             assert(count < Capacity);
 #if defined(USE_AVX2) || defined(USE_AVX512)
+            // Stockfish omits next-tile prefetch when there are only two tiles.
+            // Removing this whole-row prefetch for SFNN2 1024 on c8a reduced
+            // bench 1024 1 from 1,305,606 to 1,289,250 NPS (five alternating
+            // pairs after warmup; GCC 15.2, AVX512VNNI, 4sb; 2026-12-08).
+            // Stockfishは2タイル時に次タイルを先読みしないが、全行先読みを
+            // 外した案は上記のc8a計測で約1.25%遅く、現行方式を維持した。
             for (unsigned offset = 0; offset < HalfDimensions * sizeof(T); offset += CacheLineSize)
                 _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
 #endif
