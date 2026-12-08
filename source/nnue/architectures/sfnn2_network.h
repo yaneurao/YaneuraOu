@@ -85,10 +85,8 @@ struct Sfnn2Network {
         // writes restore canonical order; generic paths retain row-major weights.
         if constexpr (SupportsNnz)
             if (valid) {
-                for (IndexType block = 0; block < InputDims / 4; ++block)
-                    for (IndexType row = 0; row < Hidden1Dims; ++row)
-                        std::copy_n(firstWeights + row * InputDims + canonical_input_block(block) * 4, 4,
-                                    packedW1.data() + block * 64 + row * 4);
+                for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
+                    packedW1[packed_first_weight_index(i)] = firstWeights[i];
                 if constexpr (Hidden2Dims == 32) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
@@ -111,10 +109,8 @@ struct Sfnn2Network {
         if constexpr (StorePackedFirst) {
 #if defined(USE_AVX512) || defined(USE_AVX2)
             std::array<i8, usize(Hidden1Dims) * InputDims> firstScratch;
-            for (IndexType block = 0; block < InputDims / 4; ++block)
-                for (IndexType row = 0; row < Hidden1Dims; ++row)
-                    std::copy_n(packedW1.data() + block * 64 + row * 4, 4,
-                                firstScratch.data() + row * InputDims + canonical_input_block(block) * 4);
+            for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
+                firstScratch[i] = packedW1[packed_first_weight_index(i)];
             stream.write(reinterpret_cast<const char*>(firstScratch.data()), firstScratch.size());
 #endif
         } else
@@ -195,14 +191,18 @@ struct Sfnn2Network {
 
   private:
 #if defined(USE_AVX512) || defined(USE_AVX2)
-    // Inverse pack-lane order, corresponding to Stockfish's load-time
-    // get_weight_index_scrambled() permutation.
-    static constexpr IndexType canonical_input_block(IndexType block) {
+    // Map canonical row-major file indices to the packed four-input layout,
+    // as in Stockfish's get_weight_index_scrambled().
+    static constexpr IndexType packed_first_weight_index(IndexType i) {
+        const IndexType row = i / InputDims;
+        const IndexType input = i % InputDims;
+        const IndexType block = input / 4;
 #if defined(USE_AVX512)
-        return sfnn2_canonical_block(block);
+        const IndexType packedBlock = sfnn2_packed_block(block);
 #else
-        return sfnn2_avx2_block(block);
+        const IndexType packedBlock = sfnn2_avx2_block(block);
 #endif
+        return packedBlock * Hidden1Dims * 4 + row * 4 + input % 4;
     }
 
     static constexpr IndexType canonical_activation_index(IndexType i) {
