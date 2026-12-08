@@ -30,10 +30,11 @@ kp_256x2-32-32
 accumulatorを後段に渡すことを表す。したがって通常NNUEの後段入力は`FT * 2`次元になる。
 `H1`と`H2`は後段の2つの隠れ層の次元数。
 
-SFNNは次の形で指定する。
+SFNNとSFNN2は次の形で指定する。
 
 ```text
 SFNN_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
+SFNN2_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
 ```
 
 例:
@@ -92,9 +93,9 @@ SFNNは通常NNUEと同じくFeatureTransformerとaccumulatorを使うが、変�
 後段networkが通常NNUEと異なる。
 SFNN・従来NNUEとも、累積値と着手の差分は探索Workerの`AccumulatorStack`で管理する。`EVAL_SFNN`と`EVAL_NNUE`は排他的に定義する。
 
-`SFNN_*`でビルドすると`EVAL_SFNN`が定義され、FeatureTransformerは
-2視点分のaccumulatorをelement-wise multiplyで混ぜて、最終的に`FT`次元の
-変換後特徴量を後段に渡す。
+`SFNN_*`でビルドすると`EVAL_SFNN`が定義される。FeatureTransformerは
+各視点のaccumulatorをそれぞれ前半と後半に分け、同じ視点内でelement-wise multiplyを行う。
+手番側、相手側の順に各`FT/2`次元を連結し、合計`FT`次元を後段に渡す。
 そのため、SFNNのarchitecture名は`1024_7_64`のようになり、通常NNUEの
 `256x2_32_32`のような`x2`表記を持たない。
 
@@ -112,6 +113,8 @@ sparse input features
        fc_2: H2 -> 1
        if shortcut enabled: output += fc_0[H1]
 ```
+
+ここまでの後段network図と次のshortcut規則は従来の`SFNN`用であり、`SFNN2`には適用しない。
 
 SFNNの`H1`は、shortcutの有無を次の規則で決める。
 
@@ -228,6 +231,61 @@ LayerStack network section 1
 `Eval::NNUE::Network`内の追加パラメータ、評価用の進行度cacheがすべてコンパイル対象外になる
 必要がある。
 
+## SFNN2
+
+`SFNN2`はLayerStackの指定・番号順をSFNNと共有するが、後段の構造と`nn.bin`形式は別である。
+例えば`SFNN2_halfkahm2_1024_16_32_k5k5_progress8`はFT幅1024、後段16・32次元、
+LayerStack 200個の構成を表す。FT幅は正の偶数、H1は2以上、H2は1以上を指定する。
+従来SFNNのH1に対する`8n` / `8n-1`の制限・shortcut規則は適用しない。
+
+各視点のFT累積値を前半と後半に分けて0〜255に制限し、要素ごとの積を512で割る。
+手番側と相手側の結果をこの順に連結したFT次元の入力から、後段を計算する。
+FT累積値の型はi16で、加算は16bitのwrap加算である。
+
+```text
+fc_0: FT -> H1
+活性化: fc_0の平方・通常の2種類を連結 -> 2 * H1
+fc_1: 2 * H1 -> H2
+活性化: fc_1の平方・通常の2種類を連結 -> 2 * H2
+fc_2: 2 * (H1 + H2) -> 1  // 両層の活性化を入力に使う
+raw = fc_2 + fc_0[H1 - 2] - fc_0[H1 - 1]
+```
+
+平方活性化は符号付き入力を二乗してL1では21bit、L2では19bit右シフトし、
+0〜127に制限する。通常活性化はそれぞれ7bit、6bit右シフトして0〜127に制限する。`FV_SCALE=16`のとき、内部評価値は
+`trunc(raw * 600 / 16384)`を範囲内に収めた値である。
+
+`nn.bin`はlittle-endianで、version `0x32534659`、全体識別値 `0x32534E4E`、
+arch文字列、FT hash `0x5F134AB8`、FT bias `i16[FT]`、
+FT重み `i8[入力特徴数][FT]`の順に格納する。各LayerStackはbucket番号順で、
+それぞれ識別値 `0x32534E4E`に続き、L1 bias `i32[H1]`、L1重み `i8[H1][FT]`、
+L2 bias `i32[H2]`、L2重み `i8[H2][2*H1]`、出力bias `i32[1]`、
+出力重み `i8[2*(H1+H2)]`を格納する。ファイル上の重みは行優先でpaddingはない。
+`progressN`使用時の進行度パラメーターはSFNNと同様に別ファイル`progress.bin`に置く。
+読み込める重みはi8で-127〜127、biasはi16で-32767〜32767、i32で-2147483647〜2147483647。
+範囲外の値や不正なhash、余分な末尾データは拒否する。
+
+SFNN2のFT重みはi8で、従来の`SFNN`とは保存形式が互換でない。
+旧`SFNN_FT8`は廃止されており、代わりに`SFNN2`を指定する。
+
+### CYF入力特徴
+
+`halfkahm2`では`CYF`を使って、駒配置にThreat特徴と入玉（EK）特徴を追加できる。
+SFNNとSFNN2で指定方法は同じである。
+
+```text
+SFNN2_halfkahm2_CYF_ThreatFull_1024_16_32_progress8
+SFNN2_halfkahm2_CYF_ThreatFull_NEE_1024_16_32_progress8
+SFNN2_halfkahm2_CYF_EK_1024_16_32_progress8
+SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1024_16_32_progress8
+```
+
+`ThreatFull`は利きの特徴、`NEE`は評価視点から見て敵駒同士の利きを除く指定、
+`CYF_EK`は入玉に関する特徴である。`NEE`は`ThreatFull`とともに使う。
+追加特徴の行数はThreatが216720、EKが1296で、ファイル上は駒配置、Threat、EKの順に格納する。
+`NEE`によってThreat重みの行数は変わらない。SFNNのCYFではFT幅は64の倍数が必要である。
+SFNN2ではFT幅は正の偶数でよい。
+
 ## SFNN Common+Shard fc_0
 
 `cC_sSxG`を指定すると、SFNNの`fc_0`をcommon部分とshard部分に分ける。
@@ -256,8 +314,8 @@ total  = 1024 + 256 * 8 = 3072
 ```text
 C + S * G == FT
 fc0出力次元 % G == 0
-C は64の倍数
-S は64の倍数
+従来SFNNでは C と S は64の倍数
+SFNN2では C と S に64の倍数の制限はない
 G > 1
 ```
 
@@ -408,7 +466,8 @@ SFNN_halfka2_1024_7_64_hand64z_k29k29
 
 ## King Buckets
 
-玉位置bucketは、手番側玉と非手番側玉を「手番側から見た向き」にそろえて計算する。
+玉位置bucketは、各玉の自陣が9段側になる向きにそろえて計算する。
+手番側の玉を上位、非手番側の玉を下位として組み合わせる。
 
 `stm`を手番、`f_king`を手番側玉、`e_king`を非手番側玉とする。
 
