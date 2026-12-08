@@ -12,6 +12,20 @@
 using namespace YaneuraOu;
 using namespace YaneuraOu::Eval::NNUE;
 
+// Expected four-byte lane order from SIMD pack operations, independent of
+// the network's packed-weight index calculation.
+#if defined(USE_AVX512)
+int canonical_test_block(int block) {
+    constexpr int order[] = {0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15};
+    return block / 16 * 16 + order[block % 16];
+}
+#elif defined(USE_AVX2)
+int canonical_test_block(int block) {
+    constexpr int order[] = {0, 1, 4, 5, 2, 3, 6, 7};
+    return block / 8 * 8 + order[block % 8];
+}
+#endif
+
 
 // Check both activation layers at saturation and integer-limit boundaries.
 void check_activation_boundaries() {
@@ -147,7 +161,7 @@ void check_forward(std::mt19937& rng, int trials) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
-                std::copy_n(x.data() + sfnn2_avx2_block(j) * 4, 4, packed.data() + j * 4);
+                std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
                 for (int j = perspective * 512; j < (perspective + 1) * 512; j += 64)
@@ -166,7 +180,7 @@ void check_forward(std::mt19937& rng, int trials) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
-                std::copy_n(x.data() + sfnn2_canonical_block(j) * 4, 4, packed.data() + j * 4);
+                std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
                 for (int j = perspective * 512; j < (perspective + 1) * 512; j += 128) {
@@ -238,7 +252,7 @@ int main(int argc, char** argv) {
         }
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(result.data()), sfnn2_transform(x.data(), y.data()));
         for (int i = 0; i < 32; ++i) {
-            const int canonical = sfnn2_avx2_block(i / 4) * 4 + i % 4;
+            const int canonical = canonical_test_block(i / 4) * 4 + i % 4;
             assert(result[i] == (std::clamp<int>(x[canonical], 0, 255)
                                * std::clamp<int>(y[canonical], 0, 255) >> 9));
         }
@@ -255,7 +269,7 @@ int main(int argc, char** argv) {
         }
         _mm512_storeu_si512(result.data(), sfnn2_transform(x.data(), y.data()));
         for (int i = 0; i < 64; ++i) {
-            const int canonical = sfnn2_canonical_block(i / 4) * 4 + i % 4;
+            const int canonical = canonical_test_block(i / 4) * 4 + i % 4;
             assert(result[i] == (std::clamp<int>(x[canonical], 0, 255)
                                * std::clamp<int>(y[canonical], 0, 255) >> 9));
         }

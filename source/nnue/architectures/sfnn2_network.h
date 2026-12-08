@@ -25,12 +25,6 @@ constexpr IndexType sfnn2_avx2_block(IndexType block) {
 #endif
 
 #if defined(USE_AVX512)
-// Map a four-byte block in pack order to its canonical input position.
-constexpr IndexType sfnn2_canonical_block(IndexType block) {
-    const auto qword = (block % 16) / 2;
-    return (block / 16) * 16 + ((qword % 2) * 4 + qword / 2) * 2 + block % 2;
-}
-
 constexpr IndexType sfnn2_packed_block(IndexType block) {
     const auto qword = (block % 16) / 2;
     return (block / 16) * 16 + ((qword % 4) * 2 + qword / 4) * 2 + block % 2;
