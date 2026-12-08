@@ -49,8 +49,12 @@ struct Sfnn2Network {
         // Match Stockfish's cache-line-aligned layer buffers.
         alignas(CacheLineSize) i32 h1[Hidden1Dims];
         alignas(CacheLineSize) i32 h2[Hidden2Dims];
+#if defined(USE_AVX512)
+        alignas(CacheLineSize) u8 concat[(Hidden1Dims + Hidden2Dims) * 2];
+#else
         alignas(CacheLineSize) u8 a1[Hidden1Dims * 2];
         alignas(CacheLineSize) u8 a2[Hidden2Dims * 2];
+#endif
 #else
         // On c8a, aligning these arrays in plain AVX2 reduced bench 1024 1
         // from 1,150,112 to 1,137,765 NPS (five alternating pairs after
@@ -195,6 +199,13 @@ struct Sfnn2Network {
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
 #if defined(USE_AVX512)
+        auto* a1 = b.concat;
+        auto* a2 = b.concat + Hidden1Dims * 2;
+#else
+        auto* a1 = b.a1;
+        auto* a2 = b.a2;
+#endif
+#if defined(USE_AVX512)
         if constexpr (SupportsNnz)
             if (nnz) propagate_first_avx512_nnz(input, b.h1, *nnz);
             else propagate_first_avx512(input, b.h1);
@@ -222,38 +233,38 @@ struct Sfnn2Network {
         // GCC 15.2, 4sb 1024-16-32, 2026-12-08), so use the canonical order.
         // 通常AVX2で第1層の並び替えを重みに織り込む案は約0.56%遅く、見送った。
 #if defined(USE_AVXVNNI) && !defined(USE_AVX512)
-        if constexpr (SupportsPackedLater) activate_first_avx2(b.h1, b.a1);
+        if constexpr (SupportsPackedLater) activate_first_avx2(b.h1, a1);
         else
 #endif
-            activate<7>(b.h1, b.a1, Hidden1Dims);
+            activate<7>(b.h1, a1, Hidden1Dims);
 #if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater) {
 #if defined(USE_AVX512)
-            propagate_second_avx512(b.a1, b.h2);
-            activate_second_avx512(b.h2, b.a2);
+            propagate_second_avx512(a1, b.h2);
+            activate_second_avx512(b.h2, a2);
 #else
-            propagate_second_avx2(b.a1, b.h2);
-            activate_second_avx2(b.h2, b.a2);
+            propagate_second_avx2(a1, b.h2);
+            activate_second_avx2(b.h2, a2);
 #endif
         } else
 #endif
         {
             for (IndexType i = 0; i < Hidden2Dims; ++i)
-                b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
-            activate<6>(b.h2, b.a2, Hidden2Dims);
+                b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, a1, Hidden1Dims * 2));
+            activate<6>(b.h2, a2, Hidden2Dims);
         }
         i64 output;
 #if defined(USE_AVX512)
         if constexpr (SupportsPackedLater)
-            output = i64(b3) + output_dot_avx512(b.a1, b.a2);
+            output = i64(b3) + output_dot_avx512(a1);
         else
 #elif defined(USE_AVX2)
         if constexpr (SupportsPackedLater)
-            output = i64(b3) + dot(packedW3.data(), b.a1, 32) + dot(packedW3.data() + 32, b.a2, 64);
+            output = i64(b3) + dot(packedW3.data(), a1, 32) + dot(packedW3.data() + 32, a2, 64);
         else
 #endif
-            output = i64(b3) + dot(w3.data(), b.a1, Hidden1Dims * 2)
-                   + dot(w3.data() + Hidden1Dims * 2, b.a2, Hidden2Dims * 2);
+            output = i64(b3) + dot(w3.data(), a1, Hidden1Dims * 2)
+                   + dot(w3.data() + Hidden1Dims * 2, a2, Hidden2Dims * 2);
         checked(output);
         b.output = checked(output + i64(b.h1[Hidden1Dims - 2]) - b.h1[Hidden1Dims - 1]);
         return &b.output;
@@ -429,7 +440,8 @@ struct Sfnn2Network {
     }
 
     // As in Stockfish, use 256-bit dot products for the output layer.
-    i32 output_dot_avx512(const u8* first, const u8* second) const {
+    i32 output_dot_avx512(const u8* first) const {
+        const auto* second = first + Hidden1Dims * 2;
         auto sum = _mm256_setzero_si256();
         const auto add = [&](const u8* input, const i8* weight) {
             const auto x = _mm256_load_si256(reinterpret_cast<const __m256i*>(input));
