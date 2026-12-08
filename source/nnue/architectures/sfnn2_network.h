@@ -56,15 +56,15 @@ struct Sfnn2Network {
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
 #if defined(USE_AVX512) || defined(USE_AVX2)
     static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
-    static constexpr bool StorePackedFirst = SupportsNnz;
 #else
-    static constexpr bool StorePackedFirst = false;
+    static constexpr bool SupportsNnz = false;
 #endif
+    static constexpr bool SupportsPackedLater = SupportsNnz && Hidden2Dims == 32;
 
     bool read_parameters(std::istream& stream) {
-        std::array<i8, StorePackedFirst ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
+        std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
         i8* firstWeights = w1.data();
-        if constexpr (StorePackedFirst) firstWeights = firstScratch.data();
+        if constexpr (SupportsNnz) firstWeights = firstScratch.data();
         read_little_endian(stream, b1.data(), b1.size());
         stream.read(reinterpret_cast<char*>(firstWeights), usize(Hidden1Dims) * InputDims);
         read_little_endian(stream, b2.data(), b2.size());
@@ -87,7 +87,7 @@ struct Sfnn2Network {
             if (valid) {
                 for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
                     packedW1[packed_first_weight_index(i)] = firstWeights[i];
-                if constexpr (Hidden2Dims == 32) {
+                if constexpr (SupportsPackedLater) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
                             std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
@@ -106,7 +106,7 @@ struct Sfnn2Network {
 
     bool write_parameters(std::ostream& stream) const {
         write_little_endian(stream, b1.data(), b1.size());
-        if constexpr (StorePackedFirst) {
+        if constexpr (SupportsNnz) {
 #if defined(USE_AVX512) || defined(USE_AVX2)
             std::array<i8, usize(Hidden1Dims) * InputDims> firstScratch;
             for (IndexType i = 0; i < Hidden1Dims * InputDims; ++i)
@@ -129,12 +129,12 @@ struct Sfnn2Network {
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
 #if defined(USE_AVX512)
-        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+        if constexpr (SupportsNnz)
             if (nnz) propagate_first_avx512_nnz(input, b.h1, *nnz);
             else propagate_first_avx512(input, b.h1);
         else
 #elif defined(USE_AVX2)
-        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+        if constexpr (SupportsNnz)
             propagate_first_avx2(input, b.h1, nnz);
         else
 #endif
@@ -152,7 +152,7 @@ struct Sfnn2Network {
         }
         activate<7>(b.h1, b.a1, Hidden1Dims);
 #if defined(USE_AVX512) || defined(USE_AVX2)
-        if constexpr (SupportsNnz && Hidden2Dims == 32) {
+        if constexpr (SupportsPackedLater) {
 #if defined(USE_AVX512)
             propagate_second_avx512(b.a1, b.h2);
             activate_second_avx512(b.h2, b.a2);
@@ -169,11 +169,11 @@ struct Sfnn2Network {
         }
         i64 output;
 #if defined(USE_AVX512)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
+        if constexpr (SupportsPackedLater)
             output = i64(b3) + output_dot_avx512(b.a1, b.a2);
         else
 #elif defined(USE_AVX2)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
+        if constexpr (SupportsPackedLater)
             output = i64(b3) + dot(packedW3.data(), b.a1, 32) + dot(packedW3.data() + 32, b.a2, 64);
         else
 #endif
@@ -507,18 +507,11 @@ struct Sfnn2Network {
     }
 
     std::array<i32, Hidden1Dims> b1{};
-    std::array<i8, StorePackedFirst ? 0 : usize(Hidden1Dims) * InputDims> w1{};
+    std::array<i8, SupportsNnz ? 0 : usize(Hidden1Dims) * InputDims> w1{};
 #if defined(USE_AVX512) || defined(USE_AVX2)
-    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-                       ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
-#endif
-#if defined(USE_AVX512) || defined(USE_AVX2)
-    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
-                       ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
-#endif
-#if defined(USE_AVX512) || defined(USE_AVX2)
-    std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && Hidden2Dims == 32 && GroupCount == 1)
-                       ? 96 : 0> packedW3{};
+    std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
+    std::array<i8, SupportsPackedLater ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> packedW2{};
+    std::array<i8, SupportsPackedLater ? 96 : 0> packedW3{};
 #endif
     std::array<i32, Hidden2Dims> b2{};
     std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
