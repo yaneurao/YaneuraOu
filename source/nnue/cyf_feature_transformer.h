@@ -504,6 +504,11 @@ class FeatureTransformer {
                                   const RowSet& added, const RowSet& removed) {
         const i8* a0 = added.piece.data[0];
         const i8* r0 = removed.piece.data[0];
+        // Processing four vectors as a Stockfish-style tile averaged 1,309,518
+        // NPS versus 1,315,340 here on c8a (bench 1024 1, AVX512VNNI,
+        // GCC 15.2, 4sb 1024-16-32; five alternating pairs, 2026-12-08).
+        // Speeds drifted during the run, so no improvement was established.
+        // 4ベクトルをまとめる案はc8aの計測で改善を確認できず、現行を維持。
         for (unsigned i = 0; i < HalfDimensions; i += Lanes) {
             auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
             if constexpr (Count == 2)
