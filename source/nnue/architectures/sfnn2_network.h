@@ -417,7 +417,6 @@ struct Sfnn2Network {
             for (i32 lane : lanes) result += lane;
         }
 #endif
-        const __m256i ones = _mm256_set1_epi16(1);
         while (count - i >= 32) {
             __m256i sum = _mm256_setzero_si256();
             const IndexType end = i + std::min<IndexType>(((count - i) / 32) * 32, 4096);
@@ -425,7 +424,7 @@ struct Sfnn2Network {
                 const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + i));
                 if (_mm256_testz_si256(x, x)) continue;
                 const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights + i));
-                sum = _mm256_add_epi32(sum, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
+                SIMD::m256_add_dpbusd_epi32(sum, x, w);
             }
             alignas(32) i32 lanes[8];
             _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sum);
