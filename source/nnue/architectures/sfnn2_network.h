@@ -45,7 +45,7 @@ struct Sfnn2Network {
     static constexpr IndexType PackedSecondStride = Hidden2Dims * AffineChunkSize;
     struct Buffer {
         i32 output;
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVXVNNI)
         // Match Stockfish's cache-line-aligned layer buffers.
         alignas(CacheLineSize) i32 h1[Hidden1Dims];
         alignas(CacheLineSize) i32 h2[Hidden2Dims];
