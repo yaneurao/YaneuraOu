@@ -100,10 +100,21 @@ struct Sfnn2Network {
                 if constexpr (SupportsPackedLater) {
                     for (IndexType block = 0; block < Hidden1Dims * 2 / AffineChunkSize; ++block)
                         for (IndexType row = 0; row < Hidden2Dims; ++row)
-                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * AffineChunkSize,
-                                        AffineChunkSize,
-                                        packedW2.data() + block * PackedSecondStride + row * AffineChunkSize);
-                    std::copy_n(w3.data(), Hidden1Dims * 2, packedW3.data());
+                            for (IndexType k = 0; k < AffineChunkSize; ++k) {
+                                auto input = block * AffineChunkSize + k;
+#if defined(USE_AVXVNNI) && !defined(USE_AVX512)
+                                input = canonical_first_avx2(input);
+#endif
+                                packedW2[block * PackedSecondStride + row * AffineChunkSize + k] =
+                                  w2[row * Hidden1Dims * 2 + input];
+                            }
+                    for (IndexType i = 0; i < Hidden1Dims * 2; ++i) {
+                        auto input = i;
+#if defined(USE_AVXVNNI) && !defined(USE_AVX512)
+                        input = canonical_first_avx2(input);
+#endif
+                        packedW3[i] = w3[input];
+                    }
                     for (IndexType half = 0; half < 2; ++half)
                         for (IndexType i = 0; i < Hidden2Dims; ++i) {
                             const auto canonical = canonical_activation_index(i);
@@ -163,11 +174,15 @@ struct Sfnn2Network {
             b.h1[i] = checked(value);
         }
         // On plain AVX2, retaining packed first-layer activations and
-        // pre-permuting later weights (as in Stockfish) averaged 1,140,874
-        // versus 1,147,304 NPS here on c8a: bench 1024 1, five alternating
-        // pairs after warmup, GCC 15.2, 4sb 1024-16-32, 2026-12-08.
+        // pre-permuting later weights averaged 1,140,874 versus 1,147,304
+        // NPS on c8a (bench 1024 1, five alternating pairs after warmup,
+        // GCC 15.2, 4sb 1024-16-32, 2026-12-08), so use the canonical order.
         // 通常AVX2で第1層の並び替えを重みに織り込む案は約0.56%遅く、見送った。
-        activate<7>(b.h1, b.a1, Hidden1Dims);
+#if defined(USE_AVXVNNI) && !defined(USE_AVX512)
+        if constexpr (SupportsPackedLater) activate_first_avx2(b.h1, b.a1);
+        else
+#endif
+            activate<7>(b.h1, b.a1, Hidden1Dims);
 #if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater) {
 #if defined(USE_AVX512)
@@ -227,6 +242,11 @@ struct Sfnn2Network {
 #endif
 
 #if defined(USE_AVX2) && !defined(USE_AVX512)
+    // Undo the 128-bit lane order when packing subsequent layer weights.
+    static constexpr IndexType canonical_first_avx2(IndexType i) {
+        constexpr IndexType order[4] = {0, 2, 1, 3};
+        return (i / 16) * 16 + order[(i % 16) / 4] * 4 + i % 4;
+    }
     static __m256i load_layer_avx2(const void* p) {
         if constexpr (alignof(Buffer) >= 32)
             return _mm256_load_si256(reinterpret_cast<const __m256i*>(p));
@@ -249,6 +269,17 @@ struct Sfnn2Network {
             std::abort();
         }
         store_layer_avx2(output, result);
+    }
+
+    static void activate_first_avx2(const i32* values, u8* output) {
+        const auto words = _mm256_packs_epi32(load_layer_avx2(values), load_layer_avx2(values + 8));
+        const auto square = _mm256_srli_epi16(_mm256_mulhi_epi16(words, words), 5);
+        const auto linear = _mm256_srli_epi16(_mm256_max_epi16(words, _mm256_setzero_si256()), 7);
+        const auto pack = [](__m256i v) {
+            return _mm_packs_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+        };
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output), pack(square));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output + 16), pack(linear));
     }
 
     static void activate_second_avx2(const i32* values, u8* output) {
