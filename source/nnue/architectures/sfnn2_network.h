@@ -319,6 +319,13 @@ struct Sfnn2Network {
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
     }
 
+    // Stockfish uses 256-bit dot products for the output layer, including on
+    // AVX512. On c8a (EPYC 9R45), that approach was about 0.9% slower than
+    // this 512-bit path in bench 1024 1 with the 4sb 1024-16-32 network
+    // (2026-12-08, GCC 15.2, AVX512VNNI; first pair discarded, then AB/BA),
+    // so it was not adopted. Reconsider if the CPU, network, or compiler changes.
+    // StockfishはAVX512でも出力層に256bit積和を使う。c8aでの上記計測では
+    // この512bit経路より約0.9%遅かったため不採用とした。
     i32 output_dot_avx512(const u8* first, const u8* second) const {
         const auto x1 = _mm512_maskz_loadu_epi32(0xff, first);
         const auto w1 = _mm512_maskz_loadu_epi32(0xff, packedW3.data());
