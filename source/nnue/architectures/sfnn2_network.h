@@ -311,14 +311,9 @@ struct Sfnn2Network {
         const auto w1 = _mm512_maskz_loadu_epi32(0xff, packedW3.data());
         const auto x2 = _mm512_loadu_si512(second);
         const auto w2 = _mm512_loadu_si512(packedW3.data() + 32);
-#if defined(USE_VNNI)
-        auto sum = _mm512_dpbusd_epi32(_mm512_setzero_si512(), x1, w1);
-        sum = _mm512_dpbusd_epi32(sum, x2, w2);
-#else
-        const auto ones = _mm512_set1_epi16(1);
-        auto sum = _mm512_madd_epi16(_mm512_maddubs_epi16(x1, w1), ones);
-        sum = _mm512_add_epi32(sum, _mm512_madd_epi16(_mm512_maddubs_epi16(x2, w2), ones));
-#endif
+        auto sum = _mm512_setzero_si512();
+        SIMD::m512_add_dpbusd_epi32(sum, x1, w1);
+        SIMD::m512_add_dpbusd_epi32(sum, x2, w2);
         // 96 products of values in [-127,127] and [0,127] fit in i32.
         return _mm512_reduce_add_epi32(sum);
     }
