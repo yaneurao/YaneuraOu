@@ -102,37 +102,14 @@ struct Sfnn2Network {
             && std::find(w1.begin(), w1.end(), invalid_weight) == w1.end()
             && std::find(w2.begin(), w2.end(), invalid_weight) == w2.end()
             && std::find(w3.begin(), w3.end(), invalid_weight) == w3.end();
-#if defined(USE_AVX512)
-        // Repack only the common 1024-16 layout; the file remains row-major.
-        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
+#if defined(USE_AVX512) || defined(USE_AVX2)
+        // Match Stockfish's four-input affine interleave at load time; retain
+        // the canonical row-major weights for file writes and generic paths.
+        if constexpr (SupportsNnz)
             if (valid) {
                 for (IndexType block = 0; block < InputDims / 4; ++block)
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
-                        std::copy_n(w1.data() + row * InputDims + sfnn2_canonical_block(block) * 4, 4,
-                                    packedW1.data() + block * 64 + row * 4);
-                // fc_1 uses the same four-input interleave; the on-disk layout is unchanged.
-                if constexpr (Hidden2Dims == 32) {
-                    for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
-                        for (IndexType row = 0; row < Hidden2Dims; ++row)
-                            std::copy_n(w2.data() + row * Hidden1Dims * 2 + block * 4, 4,
-                                        packedW2.data() + block * 128 + row * 4);
-                    std::copy_n(w3.data(), 32, packedW3.data());
-                    // packs_epi32 interleaves four-value lanes of the two input vectors.
-                    for (IndexType half = 0; half < 2; ++half)
-                        for (IndexType i = 0; i < 32; ++i) {
-                            const auto canonical = ((i / 4) % 2) * 16 + (i / 8) * 4 + i % 4;
-                            packedW3[32 + half * 32 + i] = w3[32 + half * 32 + canonical];
-                        }
-                }
-            }
-#elif defined(USE_AVX2)
-        // Interleave four input weights for eight output lanes, as in the
-        // Stockfish sparse affine layer. The file remains row-major.
-        if constexpr (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
-            if (valid) {
-                for (IndexType block = 0; block < InputDims / 4; ++block)
-                    for (IndexType row = 0; row < Hidden1Dims; ++row)
-                        std::copy_n(w1.data() + row * InputDims + sfnn2_avx2_block(block) * 4, 4,
+                        std::copy_n(w1.data() + row * InputDims + canonical_input_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
                 if constexpr (Hidden2Dims == 32) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
@@ -142,7 +119,7 @@ struct Sfnn2Network {
                     std::copy_n(w3.data(), 32, packedW3.data());
                     for (IndexType half = 0; half < 2; ++half)
                         for (IndexType i = 0; i < 32; ++i) {
-                            const auto canonical = ((i / 4) % 4) * 8 + (i / 16) * 4 + i % 4;
+                            const auto canonical = canonical_activation_index(i);
                             packedW3[32 + half * 32 + i] = w3[32 + half * 32 + canonical];
                         }
                 }
@@ -229,6 +206,26 @@ struct Sfnn2Network {
     }
 
   private:
+#if defined(USE_AVX512) || defined(USE_AVX2)
+    // Inverse pack-lane order, corresponding to Stockfish's load-time
+    // get_weight_index_scrambled() permutation.
+    static constexpr IndexType canonical_input_block(IndexType block) {
+#if defined(USE_AVX512)
+        return sfnn2_canonical_block(block);
+#else
+        return sfnn2_avx2_block(block);
+#endif
+    }
+
+    static constexpr IndexType canonical_activation_index(IndexType i) {
+#if defined(USE_AVX512)
+        return ((i / 4) % 2) * 16 + (i / 8) * 4 + i % 4;
+#else
+        return ((i / 4) % 4) * 8 + (i / 16) * 4 + i % 4;
+#endif
+    }
+#endif
+
 #if defined(USE_AVX2) && !defined(USE_AVX512)
     static void activate_second_avx2(const i32* values, u8* output) {
         const auto a = _mm256_packs_epi32(
