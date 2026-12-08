@@ -136,7 +136,7 @@ void check_forward(std::mt19937& rng, int trials) {
         assert(*net.propagate(x.data(), buffer) == expected);
 #if defined(USE_AVX2) && !defined(USE_AVX512)
         if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
-            Sfnn2Nnz nnz;
+            NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + sfnn2_avx2_block(j) * 4, 4, packed.data() + j * 4);
@@ -155,7 +155,7 @@ void check_forward(std::mt19937& rng, int trials) {
 #endif
 #if defined(USE_AVX512)
         if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
-            Sfnn2Nnz nnz;
+            NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + sfnn2_canonical_block(j) * 4, 4, packed.data() + j * 4);

@@ -37,10 +37,6 @@ constexpr IndexType sfnn2_packed_block(IndexType block) {
 }
 
 #endif
-#if defined(USE_AVX512) || defined(USE_AVX2)
-using Sfnn2Nnz = NNZInfo<1024>;
-#endif
-
 template<IndexType InputDims, IndexType Hidden1Dims, IndexType Hidden2Dims,
          IndexType CommonDims = 0, IndexType ShardDims = 0, IndexType GroupCount = 1>
 struct Sfnn2Network {
@@ -115,7 +111,7 @@ struct Sfnn2Network {
 
     const OutputType* propagate(const TransformedFeatureType* input, char* buffer
 #if defined(USE_AVX512) || defined(USE_AVX2)
-                                , const Sfnn2Nnz* nnz = nullptr
+                                , const NNZInfo<1024>* nnz = nullptr
 #endif
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
@@ -239,7 +235,7 @@ struct Sfnn2Network {
         for (int i = 0; i < 32; ++i) output[i] = checked(i64(b2[i]) + lanes[i]);
     }
 
-    void propagate_first_avx2(const u8* input, i32* output, const Sfnn2Nnz* nnz) const {
+    void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
         const auto ones = _mm256_set1_epi16(1);
@@ -354,7 +350,7 @@ struct Sfnn2Network {
         checked_add_store(_mm512_add_epi32(b0, b1v), b2.data() + 16, output + 16);
     }
 
-    void propagate_first_avx512_nnz(const u8* input, i32* output, const Sfnn2Nnz& nnz) const {
+    void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<1024>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
 #if !defined(USE_VNNI)
         const auto ones = _mm512_set1_epi16(1);

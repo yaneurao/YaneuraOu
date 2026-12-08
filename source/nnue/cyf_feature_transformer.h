@@ -161,7 +161,7 @@ class FeatureTransformer {
 #if defined(NNUE_SFNN2) && (defined(USE_AVX512) || defined(USE_AVX2))
     // Record nonzero four-byte groups while their transformed values are in registers.
     void transform_with_nnz(const Position& pos, TransformedFeatureType* out, bool refresh,
-                            AccumulatorState* st, AccumulatorCaches& cache, Sfnn2Nnz& nnz) const {
+                            AccumulatorState* st, AccumulatorCaches& cache, NNZInfo<1024>& nnz) const {
         ensure_accumulator(pos, refresh, st, cache);
         int outputOffset = 0;
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
