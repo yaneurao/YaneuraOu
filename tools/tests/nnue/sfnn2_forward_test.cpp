@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
             x[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
             y[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
         }
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(result.data()), sfnn2_transform32(x.data(), y.data()));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(result.data()), sfnn2_transform(x.data(), y.data()));
         for (int i = 0; i < 32; ++i) {
             const int canonical = sfnn2_avx2_block(i / 4) * 4 + i % 4;
             assert(result[i] == (std::clamp<int>(x[canonical], 0, 255)
@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
             x[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
             y[i] = trial < 100 ? boundaries[rng() % std::size(boundaries)] : i16(rng());
         }
-        _mm512_storeu_si512(result.data(), sfnn2_transform64(x.data(), y.data()));
+        _mm512_storeu_si512(result.data(), sfnn2_transform(x.data(), y.data()));
         for (int i = 0; i < 64; ++i) {
             const int canonical = sfnn2_canonical_block(i / 4) * 4 + i % 4;
             assert(result[i] == (std::clamp<int>(x[canonical], 0, 255)

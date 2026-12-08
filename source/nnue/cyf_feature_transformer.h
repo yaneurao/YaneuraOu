@@ -134,7 +134,7 @@ class FeatureTransformer {
             int j = 0;
             for (; j + 32 <= HalfDimensions / 2; j += 32) {
 #if defined(NNUE_SFNN2)
-                const auto v = sfnn2_transform32(a + j, a + HalfDimensions / 2 + j);
+                const auto v = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
 #else
                 auto product = [&](int k) {
@@ -169,16 +169,16 @@ class FeatureTransformer {
             auto cursor = nnz.make_cursor(outputOffset != 0);
 #if defined(USE_AVX512)
             for (int j = 0; j < HalfDimensions / 2; j += 128) {
-                const auto values0 = sfnn2_transform64(a + j, a + HalfDimensions / 2 + j);
-                const auto values1 = sfnn2_transform64(a + j + 64, a + HalfDimensions / 2 + j + 64);
+                const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
+                const auto values1 = sfnn2_transform(a + j + 64, a + HalfDimensions / 2 + j + 64);
                 _mm512_storeu_si512(out + outputOffset + j, values0);
                 _mm512_storeu_si512(out + outputOffset + j + 64, values1);
                 cursor.record2(values0, values1);
             }
 #else
             for (int j = 0; j < HalfDimensions / 2; j += 64) {
-                const auto values0 = sfnn2_transform32(a + j, a + HalfDimensions / 2 + j);
-                const auto values1 = sfnn2_transform32(a + j + 32, a + HalfDimensions / 2 + j + 32);
+                const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
+                const auto values1 = sfnn2_transform(a + j + 32, a + HalfDimensions / 2 + j + 32);
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j), values0);
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + outputOffset + j + 32), values1);
                 cursor.record2(values0, values1);
