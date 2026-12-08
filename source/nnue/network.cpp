@@ -1186,7 +1186,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
             NNZInfo<1024> nnz;
-            network.featureTransformer.transform_with_nnz(pos, transformed_features, refresh, state, refreshTable, nnz);
+            network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable, nnz);
             output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
         } else {
             network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
