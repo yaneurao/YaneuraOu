@@ -6,6 +6,11 @@
 
 #include "../config.h"
 
+#if !STOCKFISH
+// NNUE/SFNN/SFNN2のarch名、入力特徴、LayerStack、nn.bin形式:
+// architectures/README.md
+#endif
+
 #include <cstdint>
 #if STOCKFISH
 #include <iosfwd>
