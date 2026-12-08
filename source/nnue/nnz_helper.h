@@ -96,12 +96,12 @@ struct NNZInfo {
 #if STOCKFISH
                 _mm512_mask_cvtepi32_storeu_epi16(info.nnz + count, 0xFFFF, nnzV);
 #else
-                // On c8a (EPYC 9R45), the Stockfish store was about 0.13% slower
-                // in bench 1024 4 with the 4sb 1024-16-32 network (2026-12-08,
-                // GCC 15.2, AVX512VNNI, two runs in reverse order). Keep the
-                // separate convert and store until measured again on bench 1024 1.
-                // c8aの4スレッド計測ではStockfishの書き出しが約0.13%遅かった。
-                // 1スレッドで再計測するまでは、変換とストアを分けた方式を使う。
+                // On c8a (EPYC 9R45), the Stockfish store was about 0.35% slower
+                // in bench 1024 1 with the 4sb 1024-16-32 network (2026-12-08,
+                // GCC 15.2, AVX512VNNI; first pair discarded, then AB/BA).
+                // Keep separate convert and store; remeasure on other hardware.
+                // c8aの1スレッド計測ではStockfishの書き出しが約0.35%遅かった。
+                // そのため変換とストアを分け、他の環境では再計測する。
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(info.nnz + count),
                                     _mm512_cvtepi32_epi16(nnzV));
 #endif
