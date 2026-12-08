@@ -73,14 +73,22 @@ struct Sfnn2Network {
 
     bool read_parameters(std::istream& stream) {
         std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
+        std::array<i8, SupportsPackedLater ? usize(Hidden2Dims) * Hidden1Dims * 2 : 0> secondScratch;
+        std::array<i8, SupportsPackedLater ? usize(Hidden1Dims + Hidden2Dims) * 2 : 0> outputScratch;
         i8* firstWeights = w1.data();
+        i8* secondWeights = w2.data();
+        i8* outputWeights = w3.data();
         if constexpr (SupportsNnz) firstWeights = firstScratch.data();
+        if constexpr (SupportsPackedLater) {
+            secondWeights = secondScratch.data();
+            outputWeights = outputScratch.data();
+        }
         read_little_endian(stream, b1.data(), b1.size());
         stream.read(reinterpret_cast<char*>(firstWeights), usize(Hidden1Dims) * InputDims);
         read_little_endian(stream, b2.data(), b2.size());
-        stream.read(reinterpret_cast<char*>(w2.data()), w2.size());
+        stream.read(reinterpret_cast<char*>(secondWeights), usize(Hidden2Dims) * Hidden1Dims * 2);
         read_little_endian(stream, &b3, 1);
-        stream.read(reinterpret_cast<char*>(w3.data()), w3.size());
+        stream.read(reinterpret_cast<char*>(outputWeights), usize(Hidden1Dims + Hidden2Dims) * 2);
         const auto invalid_bias = std::numeric_limits<i32>::min();
         const auto invalid_weight = std::numeric_limits<i8>::min();
         const bool valid = bool(stream) && b3 != invalid_bias
@@ -88,8 +96,10 @@ struct Sfnn2Network {
             && std::find(b2.begin(), b2.end(), invalid_bias) == b2.end()
             && std::find(firstWeights, firstWeights + usize(Hidden1Dims) * InputDims, invalid_weight)
                == firstWeights + usize(Hidden1Dims) * InputDims
-            && std::find(w2.begin(), w2.end(), invalid_weight) == w2.end()
-            && std::find(w3.begin(), w3.end(), invalid_weight) == w3.end();
+            && std::find(secondWeights, secondWeights + usize(Hidden2Dims) * Hidden1Dims * 2, invalid_weight)
+               == secondWeights + usize(Hidden2Dims) * Hidden1Dims * 2
+            && std::find(outputWeights, outputWeights + usize(Hidden1Dims + Hidden2Dims) * 2, invalid_weight)
+               == outputWeights + usize(Hidden1Dims + Hidden2Dims) * 2;
 #if defined(USE_AVX512) || defined(USE_AVX2)
         // Match Stockfish's four-input affine interleave at load time. File
         // writes restore canonical order; generic paths retain row-major weights.
@@ -106,20 +116,20 @@ struct Sfnn2Network {
                                 input = canonical_first_avx2(input);
 #endif
                                 packedW2[block * PackedSecondStride + row * AffineChunkSize + k] =
-                                  w2[row * Hidden1Dims * 2 + input];
+                                  secondWeights[row * Hidden1Dims * 2 + input];
                             }
                     for (IndexType i = 0; i < Hidden1Dims * 2; ++i) {
                         auto input = i;
 #if defined(USE_AVXVNNI) && !defined(USE_AVX512)
                         input = canonical_first_avx2(input);
 #endif
-                        packedW3[i] = w3[input];
+                        packedW3[i] = outputWeights[input];
                     }
                     for (IndexType half = 0; half < 2; ++half)
                         for (IndexType i = 0; i < Hidden2Dims; ++i) {
                             const auto canonical = canonical_activation_index(i);
                             packedW3[Hidden1Dims * 2 + half * Hidden2Dims + i] =
-                              w3[Hidden1Dims * 2 + half * Hidden2Dims + canonical];
+                              outputWeights[Hidden1Dims * 2 + half * Hidden2Dims + canonical];
                         }
                 }
             }
@@ -139,9 +149,42 @@ struct Sfnn2Network {
         } else
             stream.write(reinterpret_cast<const char*>(w1.data()), w1.size());
         write_little_endian(stream, b2.data(), b2.size());
-        stream.write(reinterpret_cast<const char*>(w2.data()), w2.size());
+        if constexpr (SupportsPackedLater) {
+#if defined(USE_AVX512) || defined(USE_AVX2)
+            std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> secondScratch;
+            for (IndexType block = 0; block < Hidden1Dims * 2 / AffineChunkSize; ++block)
+                for (IndexType row = 0; row < Hidden2Dims; ++row)
+                    for (IndexType k = 0; k < AffineChunkSize; ++k) {
+                        auto input = block * AffineChunkSize + k;
+#if defined(USE_AVXVNNI) && !defined(USE_AVX512)
+                        input = canonical_first_avx2(input);
+#endif
+                        secondScratch[row * Hidden1Dims * 2 + input] =
+                          packedW2[block * PackedSecondStride + row * AffineChunkSize + k];
+                    }
+            stream.write(reinterpret_cast<const char*>(secondScratch.data()), secondScratch.size());
+#endif
+        } else
+            stream.write(reinterpret_cast<const char*>(w2.data()), w2.size());
         write_little_endian(stream, b3);
-        stream.write(reinterpret_cast<const char*>(w3.data()), w3.size());
+        if constexpr (SupportsPackedLater) {
+#if defined(USE_AVX512) || defined(USE_AVX2)
+            std::array<i8, usize(Hidden1Dims + Hidden2Dims) * 2> outputScratch;
+            for (IndexType i = 0; i < Hidden1Dims * 2; ++i) {
+                auto input = i;
+#if defined(USE_AVXVNNI) && !defined(USE_AVX512)
+                input = canonical_first_avx2(input);
+#endif
+                outputScratch[input] = packedW3[i];
+            }
+            for (IndexType half = 0; half < 2; ++half)
+                for (IndexType i = 0; i < Hidden2Dims; ++i)
+                    outputScratch[Hidden1Dims * 2 + half * Hidden2Dims + canonical_activation_index(i)] =
+                      packedW3[Hidden1Dims * 2 + half * Hidden2Dims + i];
+            stream.write(reinterpret_cast<const char*>(outputScratch.data()), outputScratch.size());
+#endif
+        } else
+            stream.write(reinterpret_cast<const char*>(w3.data()), w3.size());
         return bool(stream);
     }
 
@@ -579,9 +622,9 @@ struct Sfnn2Network {
     std::array<i8, SupportsPackedLater ? usize(Hidden1Dims + Hidden2Dims) * 2 : 0> packedW3{};
 #endif
     std::array<i32, Hidden2Dims> b2{};
-    std::array<i8, usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
+    std::array<i8, SupportsPackedLater ? 0 : usize(Hidden2Dims) * Hidden1Dims * 2> w2{};
     i32 b3 = 0;
-    std::array<i8, usize(Hidden1Dims + Hidden2Dims) * 2> w3{};
+    std::array<i8, SupportsPackedLater ? 0 : usize(Hidden1Dims + Hidden2Dims) * 2> w3{};
 };
 
 } // namespace YaneuraOu::Eval::NNUE
