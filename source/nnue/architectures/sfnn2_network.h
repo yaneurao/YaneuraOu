@@ -151,27 +151,22 @@ struct Sfnn2Network {
             b.h1[i] = checked(value);
         }
         activate<7>(b.h1, b.a1, Hidden1Dims);
+#if defined(USE_AVX512) || defined(USE_AVX2)
+        if constexpr (SupportsNnz && Hidden2Dims == 32) {
 #if defined(USE_AVX512)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
             propagate_second_avx512(b.a1, b.h2);
-        else
-#elif defined(USE_AVX2)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
-            propagate_second_avx2(b.a1, b.h2);
-        else
-#endif
-        for (IndexType i = 0; i < Hidden2Dims; ++i)
-            b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
-#if defined(USE_AVX512)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
             activate_second_avx512(b.h2, b.a2);
-        else
-#elif defined(USE_AVX2)
-        if constexpr (SupportsNnz && Hidden2Dims == 32)
+#else
+            propagate_second_avx2(b.a1, b.h2);
             activate_second_avx2(b.h2, b.a2);
-        else
 #endif
+        } else
+#endif
+        {
+            for (IndexType i = 0; i < Hidden2Dims; ++i)
+                b.h2[i] = checked(i64(b2[i]) + dot(w2.data() + usize(i) * Hidden1Dims * 2, b.a1, Hidden1Dims * 2));
             activate<6>(b.h2, b.a2, Hidden2Dims);
+        }
         i64 output;
 #if defined(USE_AVX512)
         if constexpr (SupportsNnz && Hidden2Dims == 32)
