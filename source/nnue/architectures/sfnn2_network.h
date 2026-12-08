@@ -56,11 +56,17 @@ struct Sfnn2Network {
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
 #if defined(USE_AVX512) || defined(USE_AVX2)
     static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
+    static constexpr bool StorePackedFirst = SupportsNnz;
+#else
+    static constexpr bool StorePackedFirst = false;
 #endif
 
     bool read_parameters(std::istream& stream) {
+        std::array<i8, StorePackedFirst ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
+        i8* firstWeights = w1.data();
+        if constexpr (StorePackedFirst) firstWeights = firstScratch.data();
         read_little_endian(stream, b1.data(), b1.size());
-        stream.read(reinterpret_cast<char*>(w1.data()), w1.size());
+        stream.read(reinterpret_cast<char*>(firstWeights), usize(Hidden1Dims) * InputDims);
         read_little_endian(stream, b2.data(), b2.size());
         stream.read(reinterpret_cast<char*>(w2.data()), w2.size());
         read_little_endian(stream, &b3, 1);
@@ -70,17 +76,18 @@ struct Sfnn2Network {
         const bool valid = bool(stream) && b3 != invalid_bias
             && std::find(b1.begin(), b1.end(), invalid_bias) == b1.end()
             && std::find(b2.begin(), b2.end(), invalid_bias) == b2.end()
-            && std::find(w1.begin(), w1.end(), invalid_weight) == w1.end()
+            && std::find(firstWeights, firstWeights + usize(Hidden1Dims) * InputDims, invalid_weight)
+               == firstWeights + usize(Hidden1Dims) * InputDims
             && std::find(w2.begin(), w2.end(), invalid_weight) == w2.end()
             && std::find(w3.begin(), w3.end(), invalid_weight) == w3.end();
 #if defined(USE_AVX512) || defined(USE_AVX2)
-        // Match Stockfish's four-input affine interleave at load time; retain
-        // the canonical row-major weights for file writes and generic paths.
+        // Match Stockfish's four-input affine interleave at load time. File
+        // writes restore canonical order; generic paths retain row-major weights.
         if constexpr (SupportsNnz)
             if (valid) {
                 for (IndexType block = 0; block < InputDims / 4; ++block)
                     for (IndexType row = 0; row < Hidden1Dims; ++row)
-                        std::copy_n(w1.data() + row * InputDims + canonical_input_block(block) * 4, 4,
+                        std::copy_n(firstWeights + row * InputDims + canonical_input_block(block) * 4, 4,
                                     packedW1.data() + block * 64 + row * 4);
                 if constexpr (Hidden2Dims == 32) {
                     for (IndexType block = 0; block < Hidden1Dims / 2; ++block)
@@ -101,7 +108,17 @@ struct Sfnn2Network {
 
     bool write_parameters(std::ostream& stream) const {
         write_little_endian(stream, b1.data(), b1.size());
-        stream.write(reinterpret_cast<const char*>(w1.data()), w1.size());
+        if constexpr (StorePackedFirst) {
+#if defined(USE_AVX512) || defined(USE_AVX2)
+            std::array<i8, usize(Hidden1Dims) * InputDims> firstScratch;
+            for (IndexType block = 0; block < InputDims / 4; ++block)
+                for (IndexType row = 0; row < Hidden1Dims; ++row)
+                    std::copy_n(packedW1.data() + block * 64 + row * 4, 4,
+                                firstScratch.data() + row * InputDims + canonical_input_block(block) * 4);
+            stream.write(reinterpret_cast<const char*>(firstScratch.data()), firstScratch.size());
+#endif
+        } else
+            stream.write(reinterpret_cast<const char*>(w1.data()), w1.size());
         write_little_endian(stream, b2.data(), b2.size());
         stream.write(reinterpret_cast<const char*>(w2.data()), w2.size());
         write_little_endian(stream, b3);
@@ -495,7 +512,7 @@ struct Sfnn2Network {
     }
 
     std::array<i32, Hidden1Dims> b1{};
-    std::array<i8, usize(Hidden1Dims) * InputDims> w1{};
+    std::array<i8, StorePackedFirst ? 0 : usize(Hidden1Dims) * InputDims> w1{};
 #if defined(USE_AVX512) || defined(USE_AVX2)
     std::array<i8, (InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1)
                        ? usize(Hidden1Dims) * InputDims : 0> packedW1{};
