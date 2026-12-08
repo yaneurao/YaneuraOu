@@ -329,19 +329,19 @@ struct Sfnn2Network {
 #endif
 #if defined(USE_AVX512)
     static void activate_second_avx512(const i32* values, u8* output) {
-        const auto words = _mm512_packs_epi32(_mm512_loadu_si512(values),
-                                               _mm512_loadu_si512(values + 16));
+        const auto words = _mm512_packs_epi32(_mm512_load_si512(values),
+                                               _mm512_load_si512(values + 16));
         const auto square = _mm512_srli_epi16(_mm512_mulhi_epi16(words, words), 3);
         const auto linear = _mm512_srli_epi16(_mm512_max_epi16(words, _mm512_setzero_si512()), 6);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output), _mm512_cvtsepi16_epi8(square));
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
+        _mm256_store_si256(reinterpret_cast<__m256i*>(output), _mm512_cvtsepi16_epi8(square));
+        _mm256_store_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
     }
 
     // As in Stockfish, use 256-bit dot products for the output layer.
     i32 output_dot_avx512(const u8* first, const u8* second) const {
         auto sum = _mm256_setzero_si256();
         const auto add = [&](const u8* input, const i8* weight) {
-            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto x = _mm256_load_si256(reinterpret_cast<const __m256i*>(input));
             const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weight));
             SIMD::m256_add_dpbusd_epi32(sum, x, w);
         };
@@ -360,7 +360,7 @@ struct Sfnn2Network {
             std::fputs("SFNN2 network accumulator overflow\n", stderr);
             std::abort();
         }
-        _mm512_storeu_si512(output, result);
+        _mm512_store_si512(output, result);
     }
 
     void propagate_second_avx512(const u8* input, i32* output) const {
