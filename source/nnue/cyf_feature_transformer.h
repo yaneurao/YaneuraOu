@@ -18,6 +18,7 @@
 #include "nnue_accumulator.h"
 #include "nnue_architecture.h"
 #include "nnue_common.h"
+#include "sfnn2_feature_transform.h"
 #include "simd.h"
 
 namespace YaneuraOu::Eval::NNUE {

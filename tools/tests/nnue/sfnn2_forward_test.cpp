@@ -1,5 +1,6 @@
 // Compare the SFNN2 implementation with an independent scalar calculation.
 #include "nnue/architectures/sfnn2_network.h"
+#include "nnue/sfnn2_feature_transform.h"
 
 #include <array>
 #include <cassert>
