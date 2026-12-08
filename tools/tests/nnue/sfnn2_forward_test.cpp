@@ -94,6 +94,14 @@ void check_forward(std::mt19937& rng, int trials) {
             invalid[H1 * sizeof(i32)] = char(0x80);
             std::istringstream bad_weight(invalid, std::ios::binary);
             assert(!net.read_parameters(bad_weight));
+            for (const usize offset : {usize(H1 * sizeof(i32) + H1 * Width + H2 * sizeof(i32)),
+                                       usize(H1 * sizeof(i32) + H1 * Width + H2 * sizeof(i32)
+                                             + H2 * H1 * 2 + sizeof(i32))}) {
+                invalid = original;
+                invalid[offset] = char(0x80);
+                std::istringstream bad_later_weight(invalid, std::ios::binary);
+                assert(!net.read_parameters(bad_later_weight));
+            }
             invalid = original;
             invalid[0] = invalid[1] = invalid[2] = 0;
             invalid[3] = char(0x80);
