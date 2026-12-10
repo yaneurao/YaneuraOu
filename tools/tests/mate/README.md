@@ -25,6 +25,8 @@ g++ -std=c++17 -O2 -DYANEURAOU_MATE_ENGINE -ffunction-sections -fdata-sections \
 
 さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けてビルドし、実行時に `--direct` を指定すると、探索木から制限付き領域へ直接出力した詰み証明・反証を従来のvector形式と照合し、そのまま検証する。メモリ不足・節数上限と、出力の解放も確認する。反証検証で訪問済み記録を外部領域に置く場合について、必要量ちょうど・1バイト不足・不正入力・停止を試す。`--long` を併用すると23手の両玉・片玉局面も対象になる。この直接出力は実験用であり、通常の探索経路にはまだ適用していない。履歴など、訪問済み記録以外の検証作業領域は別管理である。
 
+同じ試験では `HistoryDfpnPairedFlatSearch` で探索から検証まで平坦領域を使った結果も、従来の段階的探索と照合する。証明木と反証の訪問済み記録は共通の領域を使うが、探索木・履歴・候補深さ計算の一時領域・手順等はその外にある。1手局面では証明用メモリ不足、探索ノード上限、停止も試す。
+
 ```sh
 make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
   YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE GPS_ENGINE_INTERFACE_CORPUS=1 \

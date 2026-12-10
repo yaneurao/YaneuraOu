@@ -8,6 +8,9 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_dfpn_paired.h"
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+#include "../mate/gps_dfpn/history_dfpn_paired_flat.h"
+#endif
 #include "../mate/gps_dfpn/bounded_certificate_scratch.h"
 #include "../mate/gps_dfpn/history_paired_certificate_line.h"
 #include "../mate/gps_dfpn/history_paired_certificate_verifier.h"
@@ -1000,6 +1003,52 @@ int main(int argc, char* argv[]) {
                                                       HistoryFlatCertificateStatus::NodeLimit)
                                     || !verify_export(result.target_depth - 2, false, 16777216, refNodes,
                                                       HistoryFlatCertificateStatus::Complete, false)) return 1;
+                            }
+                            {
+                                std::atomic<std::size_t> flatUsed{0};
+                                BoundedArena arena(16777216, &flatUsed);
+                                HistoryDfpnPairedFlatSearch search;
+                                {
+                                    const auto directPair = search.run(*proofPos, replayedHistory, pairedDepth,
+                                        nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes,
+                                        historyCandidateBytes, &stopped);
+                                    if (directPair.nodes != result.nodes || directPair.initial_depth != result.initial_depth
+                                        || directPair.target_depth != result.target_depth
+                                        || directPair.verification.mate_status != checked.mate_status
+                                        || directPair.verification.refutation_status != checked.refutation_status
+                                        || directPair.verification.line_status != checked.line_status
+                                        || directPair.verification.line != checked.line) {
+                                        std::cerr << "direct-pair mismatch: nodes=" << directPair.nodes << '/' << result.nodes
+                                            << " depth=" << directPair.initial_depth << ',' << directPair.target_depth
+                                            << '/' << result.initial_depth << ',' << result.target_depth
+                                            << " exports=" << int(directPair.mate_certificate.status) << ','
+                                            << int(directPair.refutation_certificate.status) << " checks="
+                                            << int(directPair.verification.mate_status) << ','
+                                            << int(directPair.verification.refutation_status) << ','
+                                            << int(directPair.verification.line_status) << '\n';
+                                        return 1;
+                                    }
+                                }
+                                if (flatUsed.load(std::memory_order_relaxed) != 0) return 1;
+                                if (result.target_depth == 1) {
+                                    BoundedArena noMemory(0);
+                                    const auto limited = search.run(*proofPos, replayedHistory, pairedDepth,
+                                        nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, noMemory,
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &stopped);
+                                    if (limited.mate_certificate.status != HistoryFlatCertificateStatus::MemoryLimit
+                                        || limited.verification.line_status == PairedLineStatus::Complete) return 1;
+                                    const auto nodeLimited = search.run(*proofPos, replayedHistory, pairedDepth,
+                                        1, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &stopped);
+                                    if (nodeLimited.nodes > 1 || nodeLimited.verification.line_status == PairedLineStatus::Complete)
+                                        return 1;
+                                    std::atomic<bool> alreadyStopped{true};
+                                    const auto interrupted = search.run(*proofPos, replayedHistory, pairedDepth,
+                                        nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &alreadyStopped);
+                                    if (interrupted.verification.line_status == PairedLineStatus::Complete) return 1;
+                                }
                             }
                             std::cerr << "direct-flat=verified ";
                         }
