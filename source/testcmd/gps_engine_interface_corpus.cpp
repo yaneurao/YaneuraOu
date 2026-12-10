@@ -640,12 +640,24 @@ int main(int argc, char* argv[]) {
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()) return 1;
             }
             HistoryGpsSearch search;
-            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0, nullptr, recordBytes, indexSlots);
+            const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
+            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0, nullptr, recordBytes, indexSlots, fullLine);
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
             const auto move = result.mate_move();
-            std::cout << status << '\t' << result.nodes() << '\t'
-                      << (move.is_ok() ? USIEngine::move(move) : "none") << '\n';
+            std::cout << status << '\t' << result.nodes() << '\t';
+            if (fullLine && !result.mate_line().empty())
+            {
+                bool first = true;
+                for (Move lineMove : result.mate_line())
+                {
+                    if (!first) std::cout << ' ';
+                    std::cout << USIEngine::move(lineMove);
+                    first = false;
+                }
+            }
+            else std::cout << (move.is_ok() ? USIEngine::move(move) : "none");
+            std::cout << '\n';
             if (pos->sfen() != before) return 1;
             ++index;
             continue;

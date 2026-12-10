@@ -46,6 +46,7 @@ def main():
     parser.add_argument('--table-mib', type=int, default=0, help='bounded record-table size; 0 uses the existing table')
     parser.add_argument('--compare-unbounded', action='store_true', help='compare all outputs with the existing table')
     parser.add_argument('--compare-linear', action='store_true', help='compare with the same bounded table without an index')
+    parser.add_argument('--full-line', action='store_true', help='reconstruct and verify a complete mate line')
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error('--timeout must be positive')
@@ -61,6 +62,9 @@ def main():
     environment = dict(os.environ, GPS_HISTORY_GPS_DEPTH=str(args.depth))
     environment.pop('GPS_HISTORY_GPS_RECORD_BYTES', None)
     environment.pop('GPS_HISTORY_GPS_INDEX_SLOTS', None)
+    environment.pop('GPS_HISTORY_GPS_LINE', None)
+    if args.full_line:
+        environment['GPS_HISTORY_GPS_LINE'] = '1'
     if args.table_mib:
         environment['GPS_HISTORY_GPS_RECORD_BYTES'] = str(args.table_mib * 1024 * 1024)
     result = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=environment,
@@ -91,7 +95,10 @@ def main():
             raise AssertionError(f'{index}: invalid result {line}')
         board = cshogi.Board(position)
         if status == 'mate':
-            move = board.move_from_usi(text)
+            moves = text.split()
+            if not moves or (not args.full_line and len(moves) != 1):
+                raise AssertionError(f'{index}: invalid mate line {text}')
+            move = board.move_from_usi(moves[0])
             if not board.is_legal(move):
                 raise AssertionError(f'{index}: invalid mate move {text}: {position}')
             attacker = board.turn
@@ -100,6 +107,19 @@ def main():
             board.pop()
             if not mate:
                 raise AssertionError(f'{index}: move does not force mate within {args.depth}: {text}: {position}')
+            if args.full_line:
+                if len(moves) > args.depth or len(moves) % 2 != 1:
+                    raise AssertionError(f'{index}: invalid mate line length: {text}')
+                for item in moves:
+                    move = board.move_from_usi(item)
+                    if not board.is_legal(move):
+                        raise AssertionError(f'{index}: illegal move in line: {text}: {position}')
+                    attacking = board.turn == attacker
+                    board.push(move)
+                    if attacking and not board.is_check():
+                        raise AssertionError(f'{index}: attacking move is not check: {text}: {position}')
+                if not board.is_check() or any(board.legal_moves):
+                    raise AssertionError(f'{index}: line does not end in mate: {text}: {position}')
         elif status == 'no-mate-within-depth':
             if forced_mate(board, args.depth, board.turn):
                 raise AssertionError(f'{index}: mate within {args.depth} exists: {position}')

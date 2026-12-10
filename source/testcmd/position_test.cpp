@@ -1940,7 +1940,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             constexpr std::size_t tableBytes = 16 * 1024 * 1024;
             const auto fiveBounded = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes);
             const auto fiveScan = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 0);
+            const auto fiveLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 4096, true);
+            const auto shortLineBudget = search.run(pos, fiveHistory, 5, five.nodes() + 1, 10000, 0,
+                                                    nullptr, tableBytes, 4096, true);
             const auto tinyTable = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, BoundedArena::minimum_capacity());
+            bool legalLine = fiveLine.outcome() == HistoryGpsOutcome::MateWithinDepth && !fiveLine.mate_line().empty()
+                          && fiveLine.mate_line().size() <= 5 && fiveLine.mate_line().front() == fiveLine.mate_move();
+            std::vector<Move> played;
+            for (Move move : fiveLine.mate_line())
+            {
+                if (!pos.pseudo_legal(move, true) || !pos.legal(move)
+                    || (pos.side_to_move() == BLACK && !pos.gives_check(move))) { legalLine = false; break; }
+                pos.do_move(move);
+                played.push_back(move);
+            }
+            legalLine &= bool(pos.checkers()) && MoveList<LEGAL_ALL>(pos).size() == 0;
+            while (!played.empty()) { pos.undo_move(played.back()); played.pop_back(); }
             tester.test("GPS history recursion proves a mate requiring five plies",
                         five.status() == HistoryGpsStatus::Complete && five.outcome() == HistoryGpsOutcome::MateWithinDepth
                         && five.mate_move() == USIEngine::to_move(pos, "R*5c")
@@ -1953,6 +1968,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && fiveBounded.record_bytes_peak() <= tableBytes
                         && fiveScan.outcome() == fiveBounded.outcome() && fiveScan.mate_move() == fiveBounded.mate_move()
                         && fiveScan.nodes() == fiveBounded.nodes() && fiveScan.record_bytes_peak() <= tableBytes
+                        && legalLine && fiveLine.nodes() == five.nodes() + fiveLine.mate_line().size() + 1
+                        && shortLineBudget.status() == HistoryGpsStatus::NodeLimit
+                        && shortLineBudget.outcome() == HistoryGpsOutcome::Unresolved
+                        && shortLineBudget.mate_line().empty() && !shortLineBudget.mate_move().is_ok()
+                        && shortLineBudget.nodes() <= five.nodes() + 1
                         && tinyTable.status() == HistoryGpsStatus::TableLimit
                         && tinyTable.outcome() == HistoryGpsOutcome::Unresolved && !tinyTable.mate_move().is_ok()
                         && tinyTable.record_bytes_peak() <= BoundedArena::minimum_capacity() && pos.sfen() == fiveSfen);
