@@ -4020,8 +4020,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool threeValid = !position->set(threeSfen).has_value();
                 adapter.set_history(false, threeSfen, {}, true);
                 const auto threeMove = adapter.mate_dfpn(*position);
+                const bool threePly = threeValid && threeMove.is_ok() && adapter.get_pv().size() == 3
+                                   && adapter.get_nodes_searched() <= config.max_nodes;
+                const std::string elevenSfen = "lng3gnl/2s2ksR1/p1pp1lpS1/4Bg2P/2PN5/4P4/P2PBPP2/3G1K3/5S1NL b R6Pp 77";
+                const bool elevenValid = !position->set(elevenSfen).has_value();
+                adapter.set_history(false, elevenSfen, {}, true);
+                adapter.alloc_by_nodes_limit(1000000);
+                config.max_depth = 13;
+                config.max_nodes = 10000000;
+                adapter.set_config(config);
+                const auto elevenMove = adapter.mate_dfpn(*position);
                 tester.test("GPS bounded paired solver accepts node-only allocation",
-                            onePly && threeValid && threeMove.is_ok() && adapter.get_pv().size() == 3
+                            onePly && threePly && elevenValid && elevenMove.is_ok() && adapter.get_pv().size() == 11
                             && adapter.get_nodes_searched() <= config.max_nodes);
             }
 #endif
