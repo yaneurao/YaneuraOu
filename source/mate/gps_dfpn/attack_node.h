@@ -67,6 +67,11 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
         node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
+        if (node.record.dag_moves.count() || node.record.false_branch)
+        {
+            node.status = AttackNodeStatus::Unsupported;
+            return node;
+        }
     }
     else
         node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -173,7 +178,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
 // 準備時と同じ履歴・探索経路でのみ固定順の記録を保存する。
 inline bool save_history_attack_node(const Position& pos, HistorySearchContext& history, const AttackNode& node) {
     if ((node.status != AttackNodeStatus::Ready && node.status != AttackNodeStatus::Final)
-        || !node.history.matches(pos, history)) return false;
+        || !node.history.matches(pos, history) || node.record.dag_moves.count() || node.record.false_branch) return false;
     const auto record = node.record_for_table();
     return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }

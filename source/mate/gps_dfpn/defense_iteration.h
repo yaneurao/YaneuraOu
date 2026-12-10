@@ -80,19 +80,25 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || disproof_average == 0
         || path.turn() != pos.side_to_move())
         return out;
+    // 同じ盤面への合流でも履歴が違い得るため、履歴付き試験では合流補正を使わない。
+    const bool exactHistory = node.history.context != nullptr;
+    if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
+                         || node.record.false_branch || node.move_subset))
+        return out;
     ChildSelection selection(node.record.min_pdp);
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
-    bool possible_false_branch = !node.record.false_branch;
+    bool possible_false_branch = !exactHistory && !node.record.false_branch;
     std::vector<std::size_t> targets;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
+        if (exactHistory && child.state.path) return out;
         if (node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
-        if (i && selection.minimum() < ProofDisproof::DISPROOF_LIMIT && !child.move.is_drop())
+        if (!exactHistory && i && selection.minimum() < ProofDisproof::DISPROOF_LIMIT && !child.move.is_drop())
         {
             const Move previous = node.children[i - 1].move;
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()

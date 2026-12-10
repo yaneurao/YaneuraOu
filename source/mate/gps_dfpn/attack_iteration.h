@@ -47,17 +47,23 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || proof_average == 0
         || path.turn() != pos.side_to_move())
         return out;
+    // 履歴付き試験では合流を仮定せず、成・不成の両候補を集計する。
+    const bool exactHistory = node.history.context != nullptr;
+    if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
+                         || node.record.false_branch))
+        return out;
     ChildSelection selection(node.record.min_pdp);
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
+        if (exactHistory && child.state.path) return out;
         if (node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
-        if (i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
+        if (!exactHistory && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
         {
             const Move previous = node.children[i - 1].move;
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()

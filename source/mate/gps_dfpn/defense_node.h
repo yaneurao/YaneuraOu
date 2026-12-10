@@ -69,6 +69,11 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
         node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
+        if (node.record.dag_moves.count() || node.record.false_branch)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
     }
     else
         node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -189,7 +194,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
 
 inline bool save_history_defense_node(const Position& pos, HistorySearchContext& history, const DefenseNode& node) {
     if ((node.status != DefenseNodeStatus::Ready && node.status != DefenseNodeStatus::Final)
-        || !node.history.matches(pos, history)) return false;
+        || !node.history.matches(pos, history) || node.record.dag_moves.count() || node.record.false_branch
+        || node.move_subset) return false;
     const auto record = node.record_for_table();
     return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }

@@ -1890,6 +1890,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && promotionIndex < 63
                     && promotionIteration.dag_moves.test(promotionIndex)
                     && promotionIteration.dag_moves.test(promotionIndex + 1));
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(1, 2);
+            const auto ready = context.start(pos, history, BLACK, 0, 1);
+            auto node = prepare_attack_node(pos, promotionRecords, promotionPaths, promotionPath,
+                                            false, nullptr, nullptr, &context, 5);
+            const auto result = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
+                                                        1, 0, 10000, false);
+            std::uint64_t sum = 0;
+            for (const auto& child : node.children) sum += child.state.record.proof_disproof.disproof();
+            const bool countedAll = result.disproof_sum == restrict_sum(sum, result.minimum, RootDisproofThreshold);
+            node.record.dag_moves.set(0);
+            const auto badDag = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
+                                                        1, 0, 10000, false);
+            const bool noDagSave = !save_history_attack_node(pos, context, node);
+            node.record.dag_moves.reset();
+            const bool cleanSave = save_history_attack_node(pos, context, node);
+            auto tainted = node.record;
+            tainted.dag_moves.set(0);
+            const bool taintedStored = context.store(pos, 5, Move::none(), PIECE_NB, tainted);
+            const auto rejectedRecord = prepare_attack_node(pos, promotionRecords, promotionPaths, promotionPath,
+                                                             false, nullptr, nullptr, &context, 5);
+            const auto restarted = context.start(pos, history, BLACK, 0, 1);
+            const auto stale = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
+                                                       1, 0, 10000, false);
+            tester.test("GPS history attack iteration counts both promotion choices",
+                        ready == HistoryStatus::Ready && node.status == AttackNodeStatus::Ready
+                        && result.status == AttackIterationStatus::Descend && countedAll
+                        && result.dag_moves.count() == 0 && badDag.status == AttackIterationStatus::Unsupported
+                        && noDagSave && cleanSave && taintedStored && rejectedRecord.status == AttackNodeStatus::Unsupported
+                        && restarted == HistoryStatus::Ready && stale.status == AttackIterationStatus::Unsupported);
+        }
         using Mate::GpsDfpn::generate_escape_moves;
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");
         auto gpsEscape = generate_escape_moves(pos);
@@ -3038,6 +3070,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense iteration detects false branch and restores position",
                     pendingFalseBranch.status == DefenseIterationStatus::Descend
                     && pendingFalseBranch.false_branch && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(1, 2);
+            const auto ready = context.start(pos, history, WHITE, 0, 1);
+            auto node = potentialFalseBranch;
+            node.record.stands = {pos.hand_of(BLACK), pos.hand_of(WHITE)};
+            node.history = {&context, context.path_token(), 5, Move::none(), PIECE_NB};
+            const auto result = select_defense_iteration(pos, node, rootPath, 0,
+                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            node.record.false_branch = true;
+            const auto badBranch = select_defense_iteration(pos, node, rootPath, 0,
+                                                            ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            const bool noBranchSave = !save_history_defense_node(pos, context, node);
+            node.record.false_branch = false;
+            const bool cleanSave = save_history_defense_node(pos, context, node);
+            auto tainted = node.record;
+            tainted.false_branch = true;
+            const bool taintedStored = context.store(pos, 5, Move::none(), PIECE_NB, tainted);
+            const auto rejectedRecord = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                              nullptr, false, nullptr, &context, 5);
+            const auto restarted = context.start(pos, history, WHITE, 0, 1);
+            const auto stale = select_defense_iteration(pos, node, rootPath, 0,
+                                                        ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS history defense iteration does not merge false branches",
+                        ready == HistoryStatus::Ready && result.status == DefenseIterationStatus::Descend
+                        && !result.false_branch && badBranch.status == DefenseIterationStatus::Unsupported
+                        && noBranchSave && cleanSave && taintedStored && rejectedRecord.status == DefenseNodeStatus::Unsupported
+                        && restarted == HistoryStatus::Ready && stale.status == DefenseIterationStatus::Unsupported
+                        && pos.sfen() == defenseSfen);
+        }
         potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_69, B_KING), kingEscape, false});
         const auto differentDestinations = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                      ProofDisproof(1000, 1000), 1, 0, 10000, false);
