@@ -44,14 +44,16 @@ def main():
                                     env=env, timeout=120, check=True)
             lines = result.stdout.splitlines()
             fields = lines[0].split('\t')
+            if len(fields) != 5:
+                raise AssertionError('invalid corpus result')
             if 'paired=candidate' not in result.stderr:
                 if args.verbose:
-                    print(f'{checked}\tunresolved', flush=True)
+                    print(f'{checked}\tunresolved\t{fields[1]}', flush=True)
                 continue
             if 'direct-flat=verified' not in result.stderr:
                 raise AssertionError('direct flat certificate comparison was not performed')
             match = re.search(r'final-candidate-depth=(\d+)', result.stderr)
-            if not match or len(fields) != 5:
+            if not match:
                 raise AssertionError('missing certificate result')
             depth = int(match.group(1))
             trees = {'paired-mate': [], 'paired-refutation': []}
@@ -70,7 +72,7 @@ def main():
                 raise AssertionError('invalid mating line')
             verified += 1
             if args.verbose:
-                print(f'{checked}\tverified\t{depth}', flush=True)
+                print(f'{checked}\tverified\t{depth}\t{fields[1]}', flush=True)
     if not checked:
         raise ValueError('no positions supplied')
     print(f'{verified} verified; {checked - verified} unresolved; {checked} positions')
