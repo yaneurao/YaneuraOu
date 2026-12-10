@@ -1979,6 +1979,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::atomic<std::uint64_t> lineProgress{999};
             const auto fiveLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes,
                                              4096, true, false, &lineProgress);
+            std::atomic<std::size_t> sharedPeak{0};
+            BoundedArena sharedArena(tableBytes, nullptr, &sharedPeak);
+            const auto sharedLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
+                                               4096, true, false, nullptr, &sharedArena, &sharedPeak);
+            const auto sharedAgain = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
+                                                4096, true, false, nullptr, &sharedArena, &sharedPeak);
+            void* occupied = sharedArena.allocate(32);
+            const auto occupiedResult = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
+                                                   4096, true, false, nullptr, &sharedArena, &sharedPeak);
+            sharedArena.release(occupied);
             const auto shortLineBudget = search.run(pos, fiveHistory, 5, five.nodes() + 1, 10000, 0,
                                                     nullptr, tableBytes, 4096, true);
             const auto tinyTable = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, BoundedArena::minimum_capacity());
@@ -2008,6 +2018,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && fiveScan.nodes() == fiveBounded.nodes() && fiveScan.record_bytes_peak() <= tableBytes
                         && legalLine && fiveLine.nodes() == five.nodes() + fiveLine.mate_line().size() + 1
                         && lineProgress.load(std::memory_order_relaxed) == fiveLine.nodes()
+                        && sharedLine.outcome() == fiveLine.outcome() && sharedLine.mate_line() == fiveLine.mate_line()
+                        && sharedAgain.mate_line() == fiveLine.mate_line() && sharedAgain.nodes() == fiveLine.nodes()
+                        && sharedLine.record_bytes_peak() && sharedLine.record_bytes_peak() <= tableBytes
+                        && occupied && occupiedResult.status() == HistoryGpsStatus::Invalid && sharedArena.used() == 0
                         && shortLineBudget.status() == HistoryGpsStatus::NodeLimit
                         && shortLineBudget.outcome() == HistoryGpsOutcome::Unresolved
                         && shortLineBudget.mate_line().empty() && !shortLineBudget.mate_move().is_ok()

@@ -3751,6 +3751,7 @@ int main(int argc, char** argv) {
         HistoryGpsSolver gpsAdapter;
         gpsAdapter.set_history(false, fiveSfen, {}, true);
         gpsAdapter.alloc(16);
+        if (gpsAdapter.record_table_capacity() != 16 * 1024 * 1024) return 1;
         Mate::Dfpn::MateConfig gpsConfig;
         gpsConfig.max_nodes = 100000;
         gpsConfig.max_depth = 5;
@@ -3807,7 +3808,7 @@ int main(int argc, char** argv) {
         gpsConfig.goal = Mate::Dfpn::MateGoal::AnyMate;
         gpsAdapter.set_config(gpsConfig);
         gpsAdapter.alloc(0);
-        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+        if (gpsAdapter.record_table_capacity() || gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
             || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
         // 巨大割り当ての失敗を明示的に検証する場合のみ実行する。
         // サニタイザーの既定設定では巨大割り当て自体をabortする場合がある。
@@ -3817,6 +3818,7 @@ int main(int argc, char** argv) {
                 || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
         }
         gpsAdapter.alloc(16);
+        if (gpsAdapter.record_table_capacity() != 16 * 1024 * 1024) return 1;
         gpsAdapter.alloc_by_nodes_limit(1);
         if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
             || !gpsAdapter.get_pv().empty()) return 1;
@@ -3827,6 +3829,8 @@ int main(int argc, char** argv) {
         gpsAdapter.set_history(false, StartSFEN, {}, true);
         if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
             || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
+        gpsAdapter.release();
+        if (gpsAdapter.record_table_capacity()) return 1;
         HistoryProofSolver sfenAdapter;
         sfenAdapter.set_history(false, fiveSfen, {}, true);
         sfenAdapter.set_max_game_ply(root->game_ply() + 4);

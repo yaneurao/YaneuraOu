@@ -63,7 +63,8 @@ class HistoryGpsSearch {
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
                          std::size_t record_index_slots = 4096, bool need_line = false,
-                         bool adjudicate_fourfold = false, std::atomic<std::uint64_t>* progress = nullptr) {
+                         bool adjudicate_fourfold = false, std::atomic<std::uint64_t>* progress = nullptr,
+                         BoundedArena* external_arena = nullptr, std::atomic<std::size_t>* external_peak = nullptr) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
@@ -80,14 +81,18 @@ class HistoryGpsSearch {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
         std::atomic<std::size_t> record_peak{0};
-        BoundedArena record_arena(record_bytes, nullptr, &record_peak);
-        if (record_bytes && !record_arena.capacity())
+        BoundedArena record_arena(external_arena ? 0 : record_bytes, nullptr, &record_peak);
+        auto* arena = external_arena ? external_arena : record_bytes ? &record_arena : nullptr;
+        if (external_arena && (!external_arena->capacity() || external_arena->used() || !external_peak
+                               || !external_arena->observes_peak(external_peak)))
+            return {HistoryGpsStatus::Invalid, initial, nodes_};
+        if (external_arena) external_peak->store(0, std::memory_order_relaxed);
+        if (!external_arena && record_bytes && !record_arena.capacity())
             return {record_bytes < BoundedArena::minimum_capacity() ? HistoryGpsStatus::TableLimit
                                                                    : HistoryGpsStatus::AllocationFailure,
                     initial, nodes_};
         HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
-                                     record_bytes ? &record_arena : nullptr,
-                                     record_bytes ? std::min(record_limit, record_index_slots) : 0);
+                                     arena, arena ? std::min(record_limit, record_index_slots) : 0);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         RecordTable records(attacker);
@@ -102,7 +107,7 @@ class HistoryGpsSearch {
         }
         result.nodes_ = nodes_;
         result.plies_ = plies;
-        result.record_bytes_peak_ = record_peak.load(std::memory_order_relaxed);
+        result.record_bytes_peak_ = (external_arena ? external_peak : &record_peak)->load(std::memory_order_relaxed);
         if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
             result.status_ = HistoryGpsStatus::Unknown;
         return result;

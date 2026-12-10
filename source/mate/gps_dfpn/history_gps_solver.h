@@ -37,9 +37,20 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
     }
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MiB = 1024 * 1024;
+        arena_.reset();
+        allocation_failed_ = false;
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MiB
                      ? std::numeric_limits<std::size_t>::max() : size_mb * MiB;
+        if (!table_bytes_) return;
+        arena_.reset(new (std::nothrow) BoundedArena(table_bytes_, nullptr, &record_peak_));
+        if (!arena_ || !arena_->capacity()) {
+            arena_.reset();
+            allocation_failed_ = true;
+        }
     }
+    void release() { arena_.reset(); table_bytes_ = 0; allocation_failed_ = false; }
+    // 設定・探索を停止した状態で参照する。
+    std::size_t record_table_capacity() const { return arena_ ? arena_->capacity() : 0; }
     // 既定またはalloc()で設定した表のバイト上限も維持する。
     void alloc_by_nodes_limit(std::size_t limit) override { record_limit_ = limit; }
     void set_hash_table(MateHashTable*) override {}
@@ -62,7 +73,11 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
             if (remaining <= 0) { reason_ = "history GPS depth limit reached"; return Move::none(); }
             depth = static_cast<int>(std::min<std::int64_t>(remaining, MaxPlies));
         }
-        if (!table_bytes_ || !record_limit_) {
+        if (allocation_failed_) {
+            out_of_memory_.store(true, std::memory_order_relaxed);
+            return Move::none();
+        }
+        if (!arena_ || !record_limit_) {
             reason_ = "history GPS record limit reached";
             return Move::none();
         }
@@ -79,7 +94,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
         HistoryGpsSearch search;
         const auto result = search.run(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit, &stop,
-                                       table_bytes_, 4096, true, true, &progress_);
+                                       0, 4096, true, true, &progress_, arena_.get(), &record_peak_);
         if (result.outcome() != HistoryGpsOutcome::MateWithinDepth || result.mate_line().empty()) {
             if (result.status() == HistoryGpsStatus::NodeLimit) reason_ = "history GPS node limit reached";
             else if (result.status() == HistoryGpsStatus::TableLimit) reason_ = "history GPS record limit reached";
@@ -103,12 +118,16 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
    private:
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
+    std::atomic<std::size_t> record_peak_{0};
+    std::unique_ptr<BoundedArena> arena_;
     PvProgress pv_progress_;
     bool origin_ = false, assume_sfen_root_ = false;
     std::string sfen_;
     std::vector<Move> moves_, pv_;
-    std::size_t table_bytes_ = 16 * 1024 * 1024;
-    std::size_t record_limit_ = 100000;
+    std::size_t table_bytes_ = 0;
+    // 件数未指定時はarenaのバイト上限で管理する。
+    std::size_t record_limit_ = std::numeric_limits<std::size_t>::max();
+    bool allocation_failed_ = false;
     int max_game_ply_ = 0;
     const char* reason_ = nullptr;
 };
