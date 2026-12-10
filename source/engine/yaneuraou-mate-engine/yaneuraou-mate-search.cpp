@@ -16,6 +16,7 @@
 #include "../../mate/gps_dfpn/history_proof.h"
 #include "../../mate/gps_dfpn/history_solver.h"
 #include "../../mate/gps_dfpn/history_dfpn_solver.h"
+#include "../../mate/gps_dfpn/history_gps_solver.h"
 #include "../../mate/gps_dfpn/recursive_witness_solver.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
@@ -44,6 +45,10 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
 #endif
 };
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
+const string history_gps_name = "GPSHistoryExperimental";
+#if !defined(GPS_DFPN_RESEARCH_OPTIONS)
+const vector<string> public_solver_list = {solver_list[0], solver_list[1], history_gps_name};
+#endif
 }
 
 namespace Search {
@@ -257,7 +262,8 @@ class YaneuraOuMateEngine: public Engine {
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
-        if (useRecursiveWitness) configure_history_solver(recursiveWitnessSolver, assumeSfenRoot);
+        if (useHistoryGps) configure_history_solver(historyGpsSolver, true);
+        else if (useRecursiveWitness) configure_history_solver(recursiveWitnessSolver, assumeSfenRoot);
         else if (useHistoryDfpn) configure_history_solver(historyDfpnSolver, assumeSfenRoot);
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = useGpsSolver
@@ -304,9 +310,11 @@ class YaneuraOuMateEngine: public Engine {
     MateDfpnSolver solver{DfpnSolverType::None};
     Mate::GpsDfpn::HistoryProofSolver historySolver;
     Mate::GpsDfpn::HistoryDfpnSolver historyDfpnSolver;
+    Mate::GpsDfpn::HistoryGpsSolver historyGpsSolver;
     Mate::GpsDfpn::RecursiveWitnessSolver recursiveWitnessSolver;
     bool useHistorySolver = false;
     bool useHistoryDfpn = false;
+    bool useHistoryGps = false;
     bool useRecursiveWitness = false;
     bool useFrontier = false;
     bool assumeSfenRoot = false;
@@ -326,6 +334,8 @@ class YaneuraOuMateEngine: public Engine {
         mateThreads.shutdown();
         // Sovler種別
         auto solver_type = (string) options["SolverType"];
+        useHistoryGps = solver_type == history_gps_name;
+        if (!useHistoryGps) historyGpsSolver.release();
         assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
                       || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20]
                       || solver_type == solver_list[22];
@@ -348,7 +358,7 @@ class YaneuraOuMateEngine: public Engine {
         useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18] || useIterative || usePaired || useFlatPaired;
         useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16] || useFrontier;
         useRecursiveWitness = solver_type == solver_list[19] || solver_type == solver_list[20];
-        useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided
+        useHistorySolver = useHistoryGps || solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided
                         || useHistoryDfpn || useRecursiveWitness;
         historySolver.set_guided(useGuided);
         historyDfpnSolver.set_frontier_test(useFrontier);
@@ -380,7 +390,9 @@ class YaneuraOuMateEngine: public Engine {
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::None);
 
         u64 mem = options["USI_Hash"];
-        if (useRecursiveWitness)
+        if (useHistoryGps)
+            sync_cout << "info string USI_Hash limits GPS record table; SFEN roots have no earlier history" << sync_endl;
+        else if (useRecursiveWitness)
             sync_cout << "info string RecursiveWitnessExperimental does not use USI_Hash" << sync_endl;
         else if (useHistoryDfpn)
             sync_cout << "info string USI_Hash limits history dfpn tree memory" << sync_endl;
@@ -396,7 +408,8 @@ class YaneuraOuMateEngine: public Engine {
             sync_cout << "info string Bounded paired shortest-line search splits USI_Hash between tree and certificates; history and temporary memory are outside USI_Hash (experimental)" << sync_endl;
         if (assumeSfenRoot)
             sync_cout << "info string SFEN roots are treated as having no prior history" << sync_endl;
-        if (useRecursiveWitness) recursiveWitnessSolver.alloc(mem);
+        if (useHistoryGps) historyGpsSolver.alloc(mem);
+        else if (useRecursiveWitness) recursiveWitnessSolver.alloc(mem);
         else if (useHistoryDfpn)
         {
             const auto treeNodes = std::size_t(int(options["HistoryDfpnTreeNodes"]));
@@ -428,9 +441,14 @@ class YaneuraOuMateEngine: public Engine {
         //  0なら出力なし。
         options.add("PvInterval", Option(1000, 0, 100000));
 
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
         options.add("SolverType", Option(solver_list, solver_list[0]));
+#else
+        options.add("SolverType", Option(public_solver_list, public_solver_list[0]));
+#endif
 
         // 試験solver専用。無駄合も含めた通常の合法手数を数える。
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
         options.add("RecursiveWitnessGoal", Option(mate_goal_list, mate_goal_list[0]));
 
         // 履歴付きdf-pn試験solver専用。既定は従来どおり最善手順を要求する。
@@ -438,6 +456,7 @@ class YaneuraOuMateEngine: public Engine {
 
         // 履歴付き試験探索の木ノード上限。一時領域を含むメモリ使用量の上限ではない。
         options.add("HistoryDfpnTreeNodes", Option(100000, 1, 10000000));
+#endif
 
 		// 詰みの手数制限。0を指定すると手数制限なし。
 		// 💡 UCIだと"go mate [手数]"だが、USIでは"go mate [秒数]"なので
@@ -462,14 +481,16 @@ class YaneuraOuMateEngine: public Engine {
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
-            MateDfpnSolverInterface& selected = useRecursiveWitness
+            MateDfpnSolverInterface& selected = useHistoryGps
+                ? static_cast<MateDfpnSolverInterface&>(historyGpsSolver)
+                : useRecursiveWitness
                 ? static_cast<MateDfpnSolverInterface&>(recursiveWitnessSolver)
                 : useHistoryDfpn
                 ? static_cast<MateDfpnSolverInterface&>(historyDfpnSolver)
                 : useHistorySolver
                 ? static_cast<MateDfpnSolverInterface&>(historySolver)
                 : static_cast<MateDfpnSolverInterface&>(solver);
-            const auto goal = useHistorySolver && !useRecursiveWitness ? MateGoal::OptimalLine : MateGoal::AnyMate;
+            const auto goal = useHistorySolver && !useRecursiveWitness && !useHistoryGps ? MateGoal::OptimalLine : MateGoal::AnyMate;
             return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv,
                                                         i, goal, useRecursiveWitness, useHistoryDfpn);
         });
