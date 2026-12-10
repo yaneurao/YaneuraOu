@@ -5,7 +5,7 @@
 `certificate/gps_paired_variable_depth_check.py GPS_CORPUS_BINARY` は11・19手の証明と反証をcshogiで独立検証し、異なる探索上限や不正な手数も確認する。同じ `certificate/` 内の `gps_verify_certificate_cshogi.py`、`gps_verify_refutation_cshogi.py`、`gps_verify_history_mate.py`、`gps_combine_mate_refutation.py`、`gps_shortest_five_verify.py` はその検証用モジュール。比較用バイナリには `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` を指定する。
 
 `certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY POSITIONS.sfen` は1行1局面のSFENについて詰み・反証の全枝をcshogiで独立検証し、直接出力した平坦な証明とも照合する。さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けた比較用バイナリを使う。既定は先頭20局面、各10万ノード、深さ11で、未確定は未確定として数える。
-`--verbose` は局面ごとの結果、ノード数、手順と証明木のSHA-256も出力し、設定間の比較に使える。
+`--verbose` は局面ごとの結果、探索と証明木のノード数、手順と証明木のSHA-256も出力し、設定間の比較に使える。長手数の場合、`--depth`、`--nodes`、`--tree-mib`、`--tree-nodes` で各上限を指定する。
 証明再利用の `GPS_DFPN_CERTIFICATE_STUDY` を有効にすると、比較用バイナリの `historydfpnpairedauto` は初回の詰み探索と最後の短手数探索それぞれの照会・ヒット・適用回数と、照会・保存時の検証ノード数を標準エラーに出力する。短手数探索を複数回行う場合の合計ではない。
 
 `certificate/gps_iterative_history_usi.py ENGINE` と `certificate/gps_iterative_seventeen_usi.py ENGINE` は履歴付き15手・17手局面で探索結果を独立検証し、履歴と探索制限も確認する。`certificate/gps_nineteen_dfpn_usi.py ENGINE --iterative` は19手局面と制限を確認する。いずれもcshogiと詰将棋エンジンのビルドが必要。

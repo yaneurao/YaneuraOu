@@ -24,13 +24,17 @@ def main():
     parser.add_argument('positions')
     parser.add_argument('--count', type=int, default=20)
     parser.add_argument('--nodes', type=int, default=100000)
+    parser.add_argument('--depth', type=int, default=11)
+    parser.add_argument('--tree-nodes', type=int, default=1000000)
+    parser.add_argument('--tree-mib', type=int, default=128)
     parser.add_argument('--verbose', action='store_true')
     args = parser.parse_args()
-    if args.count < 1 or args.nodes < 1:
-        parser.error('count and nodes must be positive')
+    if (args.count < 1 or args.nodes < 1 or args.tree_nodes < 1 or args.tree_mib < 1
+            or args.depth < 1 or args.depth > 31 or args.depth % 2 != 1):
+        parser.error('limits must be positive; depth must be odd and at most 31')
     env = dict(os.environ, GPS_CORPUS_PAIRED_DIRECT_FLAT='1', GPS_CORPUS_PAIRED_FLAT_VIEW='1',
-               GPS_CORPUS_HISTORY_TREE_BYTES='134217728', GPS_CORPUS_HISTORY_TREE_NODES='1000000',
-               GPS_CORPUS_PAIR_DEPTH='11')
+               GPS_CORPUS_HISTORY_TREE_BYTES=str(args.tree_mib * 1024 * 1024),
+               GPS_CORPUS_HISTORY_TREE_NODES=str(args.tree_nodes), GPS_CORPUS_PAIR_DEPTH=str(args.depth))
     checked = verified = 0
     with open(args.positions, encoding='utf-8') as source:
         for position in source:
@@ -65,9 +69,10 @@ def main():
                 if int(cells[1]) != len(rows):
                     raise AssertionError('non-sequential certificate node')
                 rows.append((cells[2], [int(child) for child in cells[3:]]))
-            verify_certificate(position, trees['paired-mate'], depth)
+            mate_nodes, _ = verify_certificate(position, trees['paired-mate'], depth)
+            refutation_nodes = 0
             if depth > 1:
-                verify_refutation(position, trees['paired-refutation'], depth - 2)
+                refutation_nodes, _ = verify_refutation(position, trees['paired-refutation'], depth - 2)
                 if combine_verified_trees(trees['paired-mate'], trees['paired-refutation'], depth - 2) != fields[4].split():
                     raise AssertionError('certificate line mismatch')
             if not legal_line(position, fields[4].split()):
@@ -75,7 +80,8 @@ def main():
             verified += 1
             if args.verbose:
                 tree_hash = hashlib.sha256('\n'.join(lines[1:]).encode()).hexdigest()
-                print(f'{checked}\tverified\t{depth}\t{fields[1]}\t{line_hash}\t{tree_hash}', flush=True)
+                print(f'{checked}\tverified\t{depth}\t{fields[1]}\t{mate_nodes}\t{refutation_nodes}'
+                      f'\t{line_hash}\t{tree_hash}', flush=True)
     if not checked:
         raise ValueError('no positions supplied')
     print(f'{verified} verified; {checked - verified} unresolved; {checked} positions')
