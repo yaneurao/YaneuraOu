@@ -52,6 +52,7 @@
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
+#include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -2378,6 +2379,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && knownChild->path == &savedPath && knownCachedChild && !unusedLiberty
                     && knownCachedChild->record.proof_disproof == knownChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
+        {
+            HistorySearchContext historyRecords(1, 2);
+            const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
+            const auto historyReady = historyRecords.start(pos, rootHistory, BLACK, 0, 1);
+            const auto unknownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
+            bool stored = false;
+            const auto visit = historyRecords.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
+                if (status == HistoryStatus::Ready)
+                    stored = historyRecords.store(pos, 4, checkingDrop, NO_PIECE, savedChild);
+            });
+            const auto knownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
+            const auto otherHistoryDepth = probe_history_attack_child(pos, checkingDrop, 3, historyRecords);
+            HistorySearchContext noPath(0, 0);
+            const auto noPathReady = noPath.start(pos, rootHistory, BLACK, 0, 0);
+            const auto limited = probe_history_attack_child(pos, checkingDrop, 4, noPath);
+            tester.test("GPS attack child probes records under exact history",
+                        historyReady == HistoryStatus::Ready && unknownHistory.status == HistoryStatus::Ready
+                        && !unknownHistory.found && unknownHistory.child && firstChild
+                        && unknownHistory.child->record.proof_disproof == firstChild->record.proof_disproof
+                        && unknownHistory.child->proof_cost == firstChild->proof_cost
+                        && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
+                        && knownHistory.child->record.proof_disproof == ProofDisproof::no_checkmate()
+                        && !knownHistory.child->path && otherHistoryDepth.child && !otherHistoryDepth.found
+                        && otherHistoryDepth.child->record.proof_disproof == firstChild->record.proof_disproof
+                        && noPathReady == HistoryStatus::Ready && limited.status == HistoryStatus::PathLimit
+                        && !limited.child && pos.sfen() == rootSfen && pos.key() == rootKey);
+        }
         const PathEncoding rootPath(BLACK);
         {
             PathTable distancePaths(BLACK);

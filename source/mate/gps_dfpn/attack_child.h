@@ -25,6 +25,23 @@ struct AttackChild {
     bool pawn_foul = false;
 };
 
+// 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
+inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
+                                    std::optional<std::uint8_t>* liberty_mask_cache = nullptr) {
+    if (child.record.proof_disproof == ProofDisproof::unknown())
+    {
+        if (liberty_mask_cache && !*liberty_mask_cache)
+            *liberty_mask_cache = king_liberty_mask(pos, pos.side_to_move(), true);
+        const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, pos.side_to_move(), true);
+        const auto liberty = liberty_proof_estimate(pos, move, mask);
+        if (!liberty) return false;
+        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty);
+    }
+    child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
+    child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
+    return true;
+}
+
 // 合法な王手を一時的に進め、子の局面・手順表を参照して元に戻す。
 // 両表の攻方は現在の手番に一致し、駒の総数は同じ探索であること。
 // 未探索の値(1,1)だけ自由度から初期化する。打歩詰めの変換は子の
@@ -46,18 +63,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                       paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
     pos.undo_move(move);
 
-    if (child.record.proof_disproof == ProofDisproof::unknown())
-    {
-        if (liberty_mask_cache && !*liberty_mask_cache)
-            *liberty_mask_cache = king_liberty_mask(pos, attack, true);
-        const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, attack, true);
-        const auto liberty = liberty_proof_estimate(pos, move, mask);
-        if (!liberty)
-            return std::nullopt;
-        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty);
-    }
-    child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
-    child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
+    if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
     return child;
 }
 
