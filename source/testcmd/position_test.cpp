@@ -1903,6 +1903,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         !(shallow.status == HistoryGpsStatus::Complete && shallow.record.proof_disproof.is_checkmate_success())
                         && three.status == HistoryGpsStatus::Complete && three.record.proof_disproof.is_checkmate_success()
                         && three.record.best_move == USIEngine::to_move(pos, "3c2c") && pos.sfen() == threeSfen);
+            std::vector<ExactHistoryPosition> replayed{ExactHistoryPosition(pos)};
+            bool legal = true;
+            for (const char* text : {"9i8i", "1a1b", "8i9i", "1b1a"})
+            {
+                const auto move = USIEngine::to_move(pos, text);
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) { legal = false; break; }
+                pos.do_move(move);
+                replayed.emplace_back(pos);
+            }
+            const auto withHistorySfen = pos.sfen();
+            const auto withHistory = search.run(pos, replayed, 3, 10000, 10000, 4);
+            tester.test("GPS history recursion solves a three-ply mate after a legal cycle",
+                        legal && replayed.size() == 5 && withHistory.status == HistoryGpsStatus::Complete
+                        && withHistory.record.proof_disproof.is_checkmate_success()
+                        && withHistory.record.best_move == USIEngine::to_move(pos, "3c2c")
+                        && pos.sfen() == withHistorySfen);
         }
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
         const auto promotionChecks = generate_check_moves(pos).moves;
