@@ -7,6 +7,7 @@ The default is at most 20 positions, 100000 nodes each, and depth 11.
 Requires cshogi. Unresolved positions are counted, not treated as non-mates.
 """
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -46,9 +47,10 @@ def main():
             fields = lines[0].split('\t')
             if len(fields) != 5:
                 raise AssertionError('invalid corpus result')
+            line_hash = hashlib.sha256('\t'.join(fields[3:]).encode()).hexdigest()
             if 'paired=candidate' not in result.stderr:
                 if args.verbose:
-                    print(f'{checked}\tunresolved\t{fields[1]}', flush=True)
+                    print(f'{checked}\tunresolved\t{fields[1]}\t{line_hash}', flush=True)
                 continue
             if 'direct-flat=verified' not in result.stderr:
                 raise AssertionError('direct flat certificate comparison was not performed')
@@ -72,7 +74,8 @@ def main():
                 raise AssertionError('invalid mating line')
             verified += 1
             if args.verbose:
-                print(f'{checked}\tverified\t{depth}\t{fields[1]}', flush=True)
+                tree_hash = hashlib.sha256('\n'.join(lines[1:]).encode()).hexdigest()
+                print(f'{checked}\tverified\t{depth}\t{fields[1]}\t{line_hash}\t{tree_hash}', flush=True)
     if not checked:
         raise ValueError('no positions supplied')
     print(f'{verified} verified; {checked - verified} unresolved; {checked} positions')
