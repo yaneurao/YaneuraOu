@@ -18,6 +18,9 @@
 #if defined(GPS_DFPN_REFUTATION_STUDY)
 #include "history_dfpn_paired.h"
 #endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+#include "history_dfpn_paired_flat.h"
+#endif
 #include "history_proof.h"
 #include "pv_progress.h"
 
@@ -49,6 +52,9 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     // 検証済みの詰み・反証の両証明木から最善手順を作る試験経路。
     void set_paired_test(bool enabled) { paired_test_ = enabled; }
 #endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+    void set_flat_paired_test(bool enabled) { flat_paired_test_ = enabled; }
+#endif
     // 木の領域はUSI_Hashなどのバイト数と木ノード数の双方で制限する。
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MiB = 1024 * 1024;
@@ -68,9 +74,15 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
 #if defined(GPS_DFPN_REFUTATION_STUDY)
         paired_.reset_progress();
 #endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        flat_paired_.reset_progress();
+#endif
         const auto goal = config_set_ ? config_.goal : Dfpn::MateGoal::AnyMate;
 #if defined(GPS_DFPN_REFUTATION_STUDY)
         active_paired_.store(paired_test_ && goal != Dfpn::MateGoal::AnyMate, std::memory_order_relaxed);
+#endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        active_flat_paired_.store(flat_paired_test_ && goal != Dfpn::MateGoal::AnyMate, std::memory_order_relaxed);
 #endif
         active_iterative_.store(iterative_test_ && goal != Dfpn::MateGoal::AnyMate, std::memory_order_relaxed);
         pv_.clear();
@@ -81,6 +93,9 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         const bool frontier = frontier_test_ || iterative_test_
 #if defined(GPS_DFPN_REFUTATION_STUDY)
                            || paired_test_
+#endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+                           || flat_paired_test_
 #endif
                            ;
         const int maxDepth = frontier ? HistoryDfpnPrototype::FrontierTestMaxPlies : HistoryDfpnPrototype::MaxPlies;
@@ -103,6 +118,50 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        if (active_flat_paired_.load(std::memory_order_relaxed))
+        {
+            // USI_Hashを探索木と証明・反証領域に半分ずつ割り当てる試験。
+            // 候補深さの一時領域、履歴、手順などはこの上限外。
+            const auto certificate_bytes = tree_bytes_ / 2;
+            const auto search_bytes = tree_bytes_ - certificate_bytes;
+            BoundedArena certificate_arena(certificate_bytes);
+            auto paired = flat_paired_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit,
+                                           search_bytes, certificate_arena, tree_limit_, tree_limit_,
+                                           certificate_bytes, &stop);
+            if (paired.verification.line_status == PairedLineStatus::Complete
+                && !paired.verification.line.empty())
+                pv_ = std::move(paired.verification.line);
+            else if (goal != Dfpn::MateGoal::OptimalLine
+                     && paired.mate.status == HistoryDfpnStatus::Mate && !paired.mate.witness.empty())
+                pv_ = std::move(paired.mate.witness);
+            else {
+                if (paired.mate.status == HistoryDfpnStatus::AllocationFailure)
+                    out_of_memory_ = true;
+                else if (paired.mate.status == HistoryDfpnStatus::TreeLimit
+                         || paired.refutation.status == HistoryDfpnStatus::TreeLimit)
+                    reason_ = "history paired dfpn tree limit reached";
+                else if (paired.mate.status == HistoryDfpnStatus::MemoryLimit
+                         || paired.refutation.status == HistoryDfpnStatus::MemoryLimit)
+                    reason_ = "history paired dfpn tree memory limit reached";
+                else if (paired.mate.status == HistoryDfpnStatus::NodeLimit
+                         || paired.refutation.status == HistoryDfpnStatus::NodeLimit || paired.nodes == limit)
+                    reason_ = "history paired dfpn node limit reached";
+                else if (paired.mate_certificate.status == HistoryFlatCertificateStatus::MemoryLimit
+                         || paired.refutation_certificate.status == HistoryFlatCertificateStatus::MemoryLimit
+                         || paired.verification.refutation_status == HistoryMateCertificateStatus::MemoryLimit)
+                    reason_ = "bounded paired dfpn certificate memory limit reached";
+                else if (paired.mate_certificate.status == HistoryFlatCertificateStatus::NodeLimit
+                         || paired.refutation_certificate.status == HistoryFlatCertificateStatus::NodeLimit)
+                    reason_ = "bounded paired dfpn certificate node limit reached";
+                else if (paired.mate.status != HistoryDfpnStatus::Stopped)
+                    reason_ = "bounded paired dfpn did not verify an optimal line";
+                return Move::none();
+            }
+            pv_progress_.publish(pv_);
+            return pv_.front();
+        }
+#endif
 #if defined(GPS_DFPN_REFUTATION_STUDY)
         if (active_paired_.load(std::memory_order_relaxed))
         {
@@ -164,6 +223,9 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override {
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        if (active_flat_paired_.load(std::memory_order_relaxed)) return flat_paired_.nodes_searched();
+#endif
 #if defined(GPS_DFPN_REFUTATION_STUDY)
         if (active_paired_.load(std::memory_order_relaxed)) return paired_.nodes_searched();
 #endif
@@ -181,6 +243,11 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     HistoryDfpnPairedSearch paired_;
     bool paired_test_ = false;
     std::atomic<bool> active_paired_{false};
+#endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+    HistoryDfpnPairedFlatSearch flat_paired_;
+    bool flat_paired_test_ = false;
+    std::atomic<bool> active_flat_paired_{false};
 #endif
     PvProgress pv_progress_;
     bool origin_ = false, assume_sfen_root_ = false, frontier_test_ = false, iterative_test_ = false;

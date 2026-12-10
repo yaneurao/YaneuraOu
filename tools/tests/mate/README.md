@@ -12,6 +12,8 @@ python3 tools/tests/mate/gps_paired_usi_smoke.py /tmp/gps-paired-engine
 
 23手の両玉・片玉局面と探索中の進捗・停止も試す場合は、さらに `GPS_DFPN_LONG_DEPTH_STUDY` を指定した別のOBJDIRにビルドし、実行時に `--long` を付ける。片玉局面はcshogiの通常の合法局面として扱えないため、同テストではcshogiによる全手の照合を行わない。`USI_Hash` は探索木のみの上限であり、この試験では証明木や一時領域はその外に残る。
 
+`GPS_DFPN_FLAT_CERTIFICATE_STUDY` も指定したエンジンでは、`--flat` で平坦領域版のUSI経路を試す。この経路の `PreferShort` と `OptimalLine` は、`USI_Hash` を探索木と証明・反証の領域に半分ずつ割り当てる試験設定である。候補深さ検査、履歴、局面、手順などはその上限外。`AnyMate` は証明木を使わず従来の探索を行う。
+
 `gps_certificate_views_test.cpp` はvectorと制限付き平坦領域の証明木ビューで手順復元・候補深さ・異常入力の判定を照合する。Linux/g++での単独実行例:
 
 ```sh

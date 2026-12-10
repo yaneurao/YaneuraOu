@@ -1,6 +1,6 @@
 """Exercise the experimental paired-certificate solver through USI.
 
-Usage: python3 tools/tests/mate/gps_paired_usi_smoke.py ENGINE [--long]
+Usage: python3 tools/tests/mate/gps_paired_usi_smoke.py ENGINE [--long] [--flat]
 Build ENGINE with GPS_DFPN_REFUTATION_STUDY and YANEURAOU_MATE_ENGINE.
 """
 import subprocess
@@ -54,7 +54,8 @@ def verify_exact(position, line):
         raise AssertionError('line is not mate')
 
 
-def main(engine, long_test=False):
+def main(engine, long_test=False, flat=False):
+    solver = 'HistoryDfpnPairedFlat' if flat else 'HistoryDfpnPaired'
     proc = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1)
     timer = threading.Timer(90, proc.kill)
@@ -77,15 +78,16 @@ def main(engine, long_test=False):
         return until('checkmate ')
     try:
         send('usi')
-        if not any('HistoryDfpnPairedSfenExperimental' in line for line in until('usiok')):
+        if not any(solver + 'SfenExperimental' in line for line in until('usiok')):
             raise AssertionError('paired solver is missing')
         for option in ('NumaPolicy value none', 'Threads value 1', 'USI_Hash value 8',
-                       'SolverType value HistoryDfpnPairedSfenExperimental',
+                       'SolverType value ' + solver + 'SfenExperimental',
                        'HistoryDfpnGoal value OptimalLine'):
             send('setoption name ' + option)
         send('isready')
         ready = until('readyok')
-        if not any('certificate memory is outside USI_Hash' in line for line in ready):
+        memory_message = 'history and temporary memory are outside USI_Hash' if flat else 'certificate memory is outside USI_Hash'
+        if not any(memory_message in line for line in ready):
             raise AssertionError('missing certificate memory warning')
         for position, length in ((ONE, 1), (THREE, 3)):
             answer = search('sfen ' + position)[-1].split()[1:]
@@ -148,8 +150,17 @@ def main(engine, long_test=False):
         if not board.is_check() or any(board.legal_moves):
             raise AssertionError('19-ply line does not end in checkmate')
         if long_test:
-            # Long depth is enabled separately, and certificate storage remains outside USI_Hash.
-            send('setoption name USI_Hash value 512')
+            # The flat version reserves half of USI_Hash for certificates.
+            if flat:
+                send('setoption name USI_Hash value 512')
+                send('setoption name HistoryDfpnTreeNodes value 10000000')
+                send('isready')
+                until('readyok')
+                position = (Path(__file__).parent / 'data/gps_twenty_three_added_king.sfen').read_text().strip()
+                limited = search('sfen ' + position, 'go mate 30000 nodes 10000000 depth 23')
+                if limited[-1] != 'checkmate none' or not any('tree memory limit reached' in line for line in limited):
+                    raise AssertionError(f'expected bounded tree memory failure: {limited[-5:]}')
+            send('setoption name USI_Hash value ' + ('1024' if flat else '512'))
             send('setoption name HistoryDfpnTreeNodes value 10000000')
             send('isready')
             until('readyok')
@@ -186,7 +197,7 @@ def main(engine, long_test=False):
             final_nodes = int(final_progress[-1][final_progress[-1].index('nodes') + 1])
             if not first_nodes <= final_nodes <= 10000000:
                 raise AssertionError(f'progress decreased or exceeded node limit: {first_nodes}, {final_nodes}')
-        send('setoption name SolverType value HistoryDfpnPairedExperimental')
+        send('setoption name SolverType value ' + solver + 'Experimental')
         send('isready')
         until('readyok')
         history = (Path(__file__).parent / 'data/gps_history_sensitive_118.moves').read_text().split()
@@ -226,7 +237,7 @@ def main(engine, long_test=False):
         send('stop')
         if until('checkmate ')[-1] == 'checkmate nomate':
             raise AssertionError('stopped search claimed no mate')
-        send('setoption name SolverType value HistoryDfpnPairedSfenExperimental')
+        send('setoption name SolverType value ' + solver + 'SfenExperimental')
         send('isready')
         until('readyok')
         if len(search('sfen ' + ONE)[-1].split()) != 2:
@@ -240,6 +251,6 @@ def main(engine, long_test=False):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--long'):
+    if len(sys.argv) < 2 or any(arg not in ('--long', '--flat') for arg in sys.argv[2:]):
         raise SystemExit(__doc__)
-    main(sys.argv[1], len(sys.argv) == 3)
+    main(sys.argv[1], '--long' in sys.argv[2:], '--flat' in sys.argv[2:])

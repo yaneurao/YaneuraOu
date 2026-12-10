@@ -39,6 +39,9 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
 #if defined(GPS_DFPN_REFUTATION_STUDY)
                                     , "HistoryDfpnPairedExperimental", "HistoryDfpnPairedSfenExperimental"
 #endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+                                    , "HistoryDfpnPairedFlatExperimental", "HistoryDfpnPairedFlatSfenExperimental"
+#endif
 };
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
 }
@@ -333,9 +336,16 @@ class YaneuraOuMateEngine: public Engine {
 #else
         constexpr bool usePaired = false;
 #endif
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        const bool useFlatPaired = solver_type == solver_list[25] || solver_type == solver_list[26];
+        assumeSfenRoot |= solver_type == solver_list[26];
+        historyDfpnSolver.set_flat_paired_test(useFlatPaired);
+#else
+        constexpr bool useFlatPaired = false;
+#endif
         const bool useGuided = solver_type == solver_list[13] || solver_type == solver_list[14];
         const bool useIterative = solver_type == solver_list[21] || solver_type == solver_list[22];
-        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18] || useIterative || usePaired;
+        useFrontier = solver_type == solver_list[17] || solver_type == solver_list[18] || useIterative || usePaired || useFlatPaired;
         useHistoryDfpn = solver_type == solver_list[15] || solver_type == solver_list[16] || useFrontier;
         useRecursiveWitness = solver_type == solver_list[19] || solver_type == solver_list[20];
         useHistorySolver = solver_type == solver_list[11] || solver_type == solver_list[12] || useGuided
@@ -382,6 +392,8 @@ class YaneuraOuMateEngine: public Engine {
             sync_cout << "info string DfPn memory allocation , USI_Hash = " << mem << " [MB]" << sync_endl;
         if (usePaired)
             sync_cout << "info string Paired certificate memory is outside USI_Hash (experimental)" << sync_endl;
+        if (useFlatPaired)
+            sync_cout << "info string Bounded paired shortest-line search splits USI_Hash between tree and certificates; history and temporary memory are outside USI_Hash (experimental)" << sync_endl;
         if (assumeSfenRoot)
             sync_cout << "info string SFEN roots are treated as having no prior history" << sync_endl;
         if (useRecursiveWitness) recursiveWitnessSolver.alloc(mem);
