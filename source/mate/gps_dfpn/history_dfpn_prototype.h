@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -68,6 +69,12 @@
 #include "history_child_selection.h"
 #include "history_search_context.h"
 #include "history_mate_certificate.h"
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+#include "bounded_certificate_scratch.h"
+#if !defined(GPS_DFPN_REFUTATION_STUDY)
+#error GPS_DFPN_FLAT_CERTIFICATE_STUDY requires GPS_DFPN_REFUTATION_STUDY
+#endif
+#endif
 #include "king_liberty.h"
 #include "liberty_estimate.h"
 
@@ -86,6 +93,18 @@ struct HistoryDfpnResult {
     std::size_t proven_defenses_skipped = 0;
     std::size_t refuted_attacks_skipped = 0;
 };
+
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+enum class HistoryFlatCertificateStatus { NotAvailable, Complete, NodeLimit, MemoryLimit, Stopped, Invalid };
+// arenaは出力より長く生存させる。treeがある場合だけ完全な読み出しビュー。
+// treeの管理オブジェクト自体はarena外。探索木・検証時の一時領域もarenaには含まれない。
+struct HistoryFlatCertificateExport {
+    BoundedArena* arena = nullptr;
+    std::size_t max_nodes = 0;
+    HistoryFlatCertificateStatus status = HistoryFlatCertificateStatus::NotAvailable;
+    std::unique_ptr<BoundedCertificateScratch> tree;
+};
+#endif
 
 // 検証用。局面表の共有やGPSの枝刈りは行わない。
 // 合法な根と、合法手で再生・検証済みのtraceを要求する。制限に達した場合は未確定を返す。
@@ -142,6 +161,10 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_REFUTATION_STUDY)
                           , HistoryMateCertificateExport* refutation = nullptr
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+                          , HistoryFlatCertificateExport* flat_mate = nullptr,
+                          HistoryFlatCertificateExport* flat_refutation = nullptr
+#endif
                           ) {
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if !defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
@@ -164,6 +187,10 @@ class HistoryDfpnPrototype {
             refutation->status = HistoryMateCertificateExportStatus::NotAvailable;
         }
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+        for (auto* flat : {flat_mate, flat_refutation})
+            if (flat) { flat->tree.reset(); flat->status = HistoryFlatCertificateStatus::NotAvailable; }
+#endif
 #if defined(GPS_DFPN_REUSE_STUDY)
         study_seen_.clear();
         study_repeated_ = study_same_depth_ = study_collisions_ = study_omitted_ = 0;
@@ -241,6 +268,9 @@ class HistoryDfpnPrototype {
                 if (certificate->status != HistoryMateCertificateExportStatus::Complete)
                     certificate->nodes.clear();
             }
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+            if (flat_mate) flat_mate->status = capture_flat_certificate(rootNode, false, *flat_mate);
+#endif
             output.optimal = extract_optimal(rootNode, true, output.optimal_line);
             if (!output.optimal) output.optimal_line.clear();
             if (refine_optimal && !output.optimal && nodes_ < node_limit_)
@@ -273,6 +303,9 @@ class HistoryDfpnPrototype {
                     refutation->nodes.clear();
             }
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+            if (flat_refutation) flat_refutation->status = capture_flat_certificate(rootNode, true, *flat_refutation);
+#endif
             return result(HistoryDfpnStatus::RefutedWithinDepth);
         }
         return result(HistoryDfpnStatus::Unknown);
@@ -413,6 +446,86 @@ class HistoryDfpnPrototype {
         return found ? Status::Complete : Status::Invalid;
     }
 #endif // defined(GPS_DFPN_REFUTATION_STUDY)
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+    // 同一の探索木を2回走査し、ノード数を把握してからarenaに証明を直接構築する。
+    // 不完全な結果や容量不足の場合は一時領域を返し、部分木を公開しない。
+    HistoryFlatCertificateStatus capture_flat_certificate(const Node& root, bool refuted,
+                                                           HistoryFlatCertificateExport& output) const {
+        using Status = HistoryFlatCertificateStatus;
+        const auto expected = refuted ? HistoryProofOutcome::Refuted : HistoryProofOutcome::Mate;
+        std::size_t count = 0;
+        const auto walk = [&](const auto& self, const Node& node, bool attacking, auto&& on_node) -> Status {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return Status::Stopped;
+            if (node.value.outcome != expected || (!refuted && !node.initialized)) return Status::Invalid;
+            std::size_t selected = 0;
+            for (std::size_t i = 0; i < node.child_count; ++i) {
+                if (node.children[i].value.outcome != expected) {
+                    if (refuted == attacking) return Status::Invalid;
+                    continue;
+                }
+                ++selected;
+                if (refuted != attacking) break;
+            }
+            if (node.child_count && !selected) return Status::Invalid;
+            if (!node.child_count && !refuted && attacking) return Status::Invalid;
+            auto status = on_node(node, attacking, selected);
+            if (status != Status::Complete) return status;
+            for (std::size_t i = 0; i < node.child_count; ++i) {
+                const auto& child = node.children[i];
+                if (child.value.outcome != expected) continue;
+                status = self(self, child, !attacking, on_node);
+                if (status != Status::Complete) return status;
+                if (refuted != attacking) break;
+            }
+            return Status::Complete;
+        };
+        auto count_node = [&](const Node&, bool, std::size_t) -> Status {
+            if (count >= output.max_nodes) return Status::NodeLimit;
+            ++count;
+            return Status::Complete;
+        };
+        auto status = walk(walk, root, true, count_node);
+        if (status != Status::Complete) return status;
+        if (!output.arena) return Status::MemoryLimit;
+        auto tree = std::unique_ptr<BoundedCertificateScratch>(
+            new (std::nothrow) BoundedCertificateScratch(*output.arena, count, count - 1));
+        if (!tree || !tree->available()) return Status::MemoryLimit;
+        // 前順で割り当てた番号を、深さ別の親と次の子番号でつなぐ。
+        std::array<std::size_t, MAX_PLY + 1> parents{}, ordinals{};
+        std::size_t depth = 0;
+        const auto fill = [&](const auto& self, const Node& node, bool attacking) -> Status {
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return Status::Stopped;
+            std::size_t selected = 0;
+            for (std::size_t i = 0; i < node.child_count; ++i)
+                if (node.children[i].value.outcome == expected) {
+                    ++selected;
+                    if (refuted != attacking) break;
+                }
+            std::size_t index;
+            if (!tree->append(depth ? node.move : Move::none(), selected, index)) return Status::MemoryLimit;
+            if (depth && !tree->set_child(parents[depth - 1], ordinals[depth - 1]++, index)) return Status::Invalid;
+            if (depth >= MAX_PLY) return Status::Invalid;
+            parents[depth] = index;
+            ordinals[depth] = 0;
+            ++depth;
+            for (std::size_t i = 0; i < node.child_count; ++i) {
+                const auto& child = node.children[i];
+                if (child.value.outcome != expected) continue;
+                const auto child_status = self(self, child, !attacking);
+                if (child_status != Status::Complete) return child_status;
+                if (refuted != attacking) break;
+            }
+            --depth;
+            return Status::Complete;
+        };
+        status = fill(fill, root, true);
+        if (status != Status::Complete || !tree->complete())
+            return status == Status::Complete ? Status::Invalid : status;
+        output.tree = std::move(tree);
+        return Status::Complete;
+    }
+#endif
+
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
     HistoryCertificateTableResult study_probe_certificate(Position& pos, HistorySearchContext& context,
                                                          int remaining, Node& node,

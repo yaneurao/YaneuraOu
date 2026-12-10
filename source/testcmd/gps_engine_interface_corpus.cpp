@@ -868,6 +868,76 @@ int main(int argc, char* argv[]) {
                             }
                             std::cerr << "flat-view=verified ";
                         }
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+                        if (std::getenv("GPS_CORPUS_PAIRED_DIRECT_FLAT")
+                            && checked.line_status == PairedLineStatus::Complete) {
+                            const auto same_tree = [](const auto& vector, const auto& flat) {
+                                if (vector.size() != flat.size()) return false;
+                                for (std::size_t i = 0; i < vector.size(); ++i) {
+                                    if (vector[i].move != flat.move(i) || vector[i].children.size() != flat.child_count(i)) return false;
+                                    for (std::size_t j = 0; j < vector[i].children.size(); ++j)
+                                        if (vector[i].children[j] != flat.child(i, j)) return false;
+                                }
+                                return true;
+                            };
+                            std::size_t completeNodes = 0;
+                            const auto verify_export = [&](int depth, bool expectMate, std::size_t bytes,
+                                                           std::size_t maxNodes, HistoryFlatCertificateStatus expected) {
+                                std::atomic<std::size_t> used{0};
+                                BoundedArena exportArena(bytes, &used);
+                                HistoryFlatCertificateExport flat{&exportArena, maxNodes};
+                                HistoryMateCertificateExport vectorMate, vectorRef;
+                                vectorMate.max_nodes = vectorRef.max_nodes = historyTreeNodes;
+                                HistoryDfpnPrototype direct;
+                                const auto directResult = direct.run(*proofPos, replayedHistory, depth, nodeLimit,
+                                    historyTreeNodes, fullHistoryLimit, &stopped, false, true, historyTreeBytes,
+                                    nullptr, nullptr, expectMate ? &vectorMate : nullptr
+#if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
+                                    , historyCertificateBytes
+#endif
+                                    , expectMate ? nullptr : &vectorRef,
+                                    expectMate ? &flat : nullptr, expectMate ? nullptr : &flat);
+                                if (directResult.status != (expectMate ? HistoryDfpnStatus::Mate
+                                                                      : HistoryDfpnStatus::RefutedWithinDepth)
+                                    || flat.status != expected) return false;
+                                if (expected == HistoryFlatCertificateStatus::Complete) {
+                                    if (!flat.tree || !flat.tree->complete()
+                                        || !same_tree(expectMate ? vectorMate.nodes : vectorRef.nodes, *flat.tree)) return false;
+                                    completeNodes = flat.tree->size();
+                                    flat.tree.reset();
+                                    return used.load(std::memory_order_relaxed) == 0;
+                                }
+                                return !flat.tree && used.load(std::memory_order_relaxed) == 0;
+                            };
+                            if (!verify_export(result.target_depth, true, 16777216, historyTreeNodes,
+                                               HistoryFlatCertificateStatus::Complete)) return 1;
+                            const auto mateNodes = completeNodes;
+                            if (mateNodes < 2
+                                || !verify_export(result.target_depth, true, 0, historyTreeNodes,
+                                                  HistoryFlatCertificateStatus::MemoryLimit)
+                                || !verify_export(result.target_depth, true, 128, historyTreeNodes,
+                                                  HistoryFlatCertificateStatus::MemoryLimit)
+                                || !verify_export(result.target_depth, true, 16777216, mateNodes - 1,
+                                                  HistoryFlatCertificateStatus::NodeLimit)
+                                || !verify_export(result.target_depth, true, 16777216, mateNodes,
+                                                  HistoryFlatCertificateStatus::Complete)) return 1;
+                            if (result.target_depth > 1) {
+                                if (!verify_export(result.target_depth - 2, false, 16777216, historyTreeNodes,
+                                                   HistoryFlatCertificateStatus::Complete)) return 1;
+                                const auto refNodes = completeNodes;
+                                if (refNodes < 2
+                                    || !verify_export(result.target_depth - 2, false, 0, historyTreeNodes,
+                                                      HistoryFlatCertificateStatus::MemoryLimit)
+                                    || !verify_export(result.target_depth - 2, false, 128, historyTreeNodes,
+                                                      HistoryFlatCertificateStatus::MemoryLimit)
+                                    || !verify_export(result.target_depth - 2, false, 16777216, refNodes - 1,
+                                                      HistoryFlatCertificateStatus::NodeLimit)
+                                    || !verify_export(result.target_depth - 2, false, 16777216, refNodes,
+                                                      HistoryFlatCertificateStatus::Complete)) return 1;
+                            }
+                            std::cerr << "direct-flat=verified ";
+                        }
+#endif
                         std::cerr << "candidate-depth=" << result.initial_depth
                                   << " final-candidate-depth=" << result.target_depth
                                   << " shorter-search-nodes=" << result.shorter_nodes
