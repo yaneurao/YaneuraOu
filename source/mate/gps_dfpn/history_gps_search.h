@@ -15,7 +15,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class HistoryGpsStatus { Complete, Unknown, NodeLimit, TableLimit, Stopped, Invalid };
+enum class HistoryGpsStatus { Complete, Unknown, NodeLimit, TableLimit, AllocationFailure, Stopped, Invalid };
 enum class HistoryGpsOutcome { MateWithinDepth, NoMateWithinDepth, Unresolved };
 
 // 履歴と手数に依存する内部Recordを外へ出さない。
@@ -63,10 +63,12 @@ class HistoryGpsSearch {
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
                          std::size_t record_index_slots = 4096, bool need_line = false,
-                         bool adjudicate_fourfold = false) {
+                         bool adjudicate_fourfold = false, std::atomic<std::uint64_t>* progress = nullptr) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
+        progress_ = progress;
+        if (progress_) progress_->store(0, std::memory_order_relaxed);
         adjudicate_fourfold_ = adjudicate_fourfold;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (plies < 0 || plies >= MAX_PLY || !node_limit || trace.empty()
@@ -79,7 +81,10 @@ class HistoryGpsSearch {
         const auto attacker = pos.side_to_move();
         std::atomic<std::size_t> record_peak{0};
         BoundedArena record_arena(record_bytes, nullptr, &record_peak);
-        if (record_bytes && !record_arena.capacity()) return {HistoryGpsStatus::TableLimit, initial, nodes_};
+        if (record_bytes && !record_arena.capacity())
+            return {record_bytes < BoundedArena::minimum_capacity() ? HistoryGpsStatus::TableLimit
+                                                                   : HistoryGpsStatus::AllocationFailure,
+                    initial, nodes_};
         HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
                                      record_bytes ? &record_arena : nullptr,
                                      record_bytes ? std::min(record_limit, record_index_slots) : 0);
@@ -114,6 +119,7 @@ class HistoryGpsSearch {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryGpsStatus::Stopped;
         if (nodes_ >= limit_) return HistoryGpsStatus::NodeLimit;
         ++nodes_;
+        if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
         return HistoryGpsStatus::Complete;
     }
     HistoryGpsStatus reconstruct(Position& pos, HistorySearchContext& context, Color attacker, int remaining,
@@ -290,6 +296,7 @@ class HistoryGpsSearch {
     }
     std::uint64_t nodes_ = 0, limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
+    std::atomic<std::uint64_t>* progress_ = nullptr;
     bool adjudicate_fourfold_ = false;
 };
 

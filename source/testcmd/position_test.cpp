@@ -1976,7 +1976,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             constexpr std::size_t tableBytes = 16 * 1024 * 1024;
             const auto fiveBounded = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes);
             const auto fiveScan = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 0);
-            const auto fiveLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 4096, true);
+            std::atomic<std::uint64_t> lineProgress{999};
+            const auto fiveLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes,
+                                             4096, true, false, &lineProgress);
             const auto shortLineBudget = search.run(pos, fiveHistory, 5, five.nodes() + 1, 10000, 0,
                                                     nullptr, tableBytes, 4096, true);
             const auto tinyTable = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, BoundedArena::minimum_capacity());
@@ -2005,6 +2007,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && fiveScan.outcome() == fiveBounded.outcome() && fiveScan.mate_move() == fiveBounded.mate_move()
                         && fiveScan.nodes() == fiveBounded.nodes() && fiveScan.record_bytes_peak() <= tableBytes
                         && legalLine && fiveLine.nodes() == five.nodes() + fiveLine.mate_line().size() + 1
+                        && lineProgress.load(std::memory_order_relaxed) == fiveLine.nodes()
                         && shortLineBudget.status() == HistoryGpsStatus::NodeLimit
                         && shortLineBudget.outcome() == HistoryGpsOutcome::Unresolved
                         && shortLineBudget.mate_line().empty() && !shortLineBudget.mate_move().is_ok()

@@ -28,6 +28,7 @@
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_gps_search.h"
+#include "../mate/gps_dfpn/history_gps_solver.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -38,8 +39,12 @@
 #include "../position.h"
 #include "../usi.h"
 
+#include <atomic>
+#include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <sstream>
+#include <thread>
 
 using namespace YaneuraOu;
 
@@ -3390,94 +3395,94 @@ int main(int argc, char** argv) {
         HistoryProofSolver adapter;
         first.configure_history_solver(adapter);
         if (prepare(128, 5) != ReplayHistoryStatus::Complete) return 1;
-        Mate::Dfpn::MateDfpnSolverInterface& interface = adapter;
-        interface.alloc(8);
-        const auto shortMove = interface.mate_dfpn(*root, 1);
-        if (shortMove != Move::none() || interface.get_nodes_searched() != 1
-            || !interface.get_pv().empty() || !interface.incomplete_reason()) {
+        Mate::Dfpn::MateDfpnSolverInterface& solverInterface = adapter;
+        solverInterface.alloc(8);
+        const auto shortMove = solverInterface.mate_dfpn(*root, 1);
+        if (shortMove != Move::none() || solverInterface.get_nodes_searched() != 1
+            || !solverInterface.get_pv().empty() || !solverInterface.incomplete_reason()) {
             std::cerr << "history solver node limit handling failed\n";
             return 1;
         }
-        const auto solved = interface.mate_dfpn(*root, 0);
-        if (solved != mate5.line.moves.front() || interface.get_pv() != mate5.line.moves
-            || interface.get_current_pv() != mate5.line.moves || interface.get_mate_ply() != 5
-            || interface.get_nodes_searched() == 0 || interface.incomplete_reason()) {
+        const auto solved = solverInterface.mate_dfpn(*root, 0);
+        if (solved != mate5.line.moves.front() || solverInterface.get_pv() != mate5.line.moves
+            || solverInterface.get_current_pv() != mate5.line.moves || solverInterface.get_mate_ply() != 5
+            || solverInterface.get_nodes_searched() == 0 || solverInterface.incomplete_reason()) {
             std::cerr << "history solver proof result failed\n";
             return 1;
         }
-        interface.dfpn_stop(true);
-        if (interface.mate_dfpn(*root, 0) != Move::none() || interface.get_nodes_searched() != 0
-            || !interface.get_pv().empty() || !interface.get_current_pv().empty()) {
+        solverInterface.dfpn_stop(true);
+        if (solverInterface.mate_dfpn(*root, 0) != Move::none() || solverInterface.get_nodes_searched() != 0
+            || !solverInterface.get_pv().empty() || !solverInterface.get_current_pv().empty()) {
             std::cerr << "history solver stop handling failed\n";
             return 1;
         }
-        interface.dfpn_stop(false);
+        solverInterface.dfpn_stop(false);
         Mate::Dfpn::MateConfig mateConfig;
         mateConfig.max_nodes = 1000000;
         mateConfig.max_depth = 5;
         mateConfig.goal = Mate::Dfpn::MateGoal::AnyMate;
-        interface.set_config(mateConfig);
-        const auto anyMove = interface.mate_dfpn(*root);
-        const auto anyNodes = interface.get_nodes_searched();
-        if (!anyMove.is_ok() || interface.get_pv().empty() || !anyNodes) {
+        solverInterface.set_config(mateConfig);
+        const auto anyMove = solverInterface.mate_dfpn(*root);
+        const auto anyNodes = solverInterface.get_nodes_searched();
+        if (!anyMove.is_ok() || solverInterface.get_pv().empty() || !anyNodes) {
             std::cerr << "mate config any-mate search failed\n";
             return 1;
         }
         mateConfig.max_nodes = anyNodes;
         mateConfig.goal = Mate::Dfpn::MateGoal::PreferShort;
-        interface.set_config(mateConfig);
-        const auto preferredMove = interface.mate_dfpn(*root);
-        if (!preferredMove.is_ok() || interface.get_pv().empty() || interface.get_nodes_searched() > anyNodes) {
+        solverInterface.set_config(mateConfig);
+        const auto preferredMove = solverInterface.mate_dfpn(*root);
+        if (!preferredMove.is_ok() || solverInterface.get_pv().empty() || solverInterface.get_nodes_searched() > anyNodes) {
             std::cerr << "mate config did not retain a proven move\n";
             return 1;
         }
-        const auto preferredPv = interface.get_pv();
+        const auto preferredPv = solverInterface.get_pv();
         mateConfig.goal = Mate::Dfpn::MateGoal::OptimalLine;
-        interface.set_config(mateConfig);
-        const auto optimalAtBoundary = interface.mate_dfpn(*root);
+        solverInterface.set_config(mateConfig);
+        const auto optimalAtBoundary = solverInterface.mate_dfpn(*root);
         if (optimalAtBoundary == Move::none())
             std::cout << "GPS_HISTORY_PREFER_INPUT " << prefix80.substr(std::string("startpos moves ").size()) << " 7h7i\n"
                       << "GPS_HISTORY_PREFER_LINE" << USIEngine::move(preferredPv) << '\n';
         mateConfig.max_nodes = 1000000;
-        interface.set_config(mateConfig);
-        if (!interface.mate_dfpn(*root).is_ok() || interface.get_pv().size() != 5) {
+        solverInterface.set_config(mateConfig);
+        if (!solverInterface.mate_dfpn(*root).is_ok() || solverInterface.get_pv().size() != 5) {
             std::cerr << "mate config optimal-line search failed\n";
             return 1;
         }
         adapter.set_guided(true);
-        interface.alloc(8);
-        if (interface.mate_dfpn(*root, 1) != Move::none() || interface.get_nodes_searched() > 1
-            || !interface.get_pv().empty() || !interface.incomplete_reason()) {
+        solverInterface.alloc(8);
+        if (solverInterface.mate_dfpn(*root, 1) != Move::none() || solverInterface.get_nodes_searched() > 1
+            || !solverInterface.get_pv().empty() || !solverInterface.incomplete_reason()) {
             std::cerr << "guided history solver ignored its shared node limit\n";
             return 1;
         }
-        const auto guidedMove = interface.mate_dfpn(*root, 1000000);
-        if (!guidedMove.is_ok() || interface.get_pv().size() != 5 || interface.get_pv().front() != guidedMove
-            || interface.get_nodes_searched() == 0 || interface.get_nodes_searched() > 1000000
-            || interface.incomplete_reason()) {
+        const auto guidedMove = solverInterface.mate_dfpn(*root, 1000000);
+        if (!guidedMove.is_ok() || solverInterface.get_pv().size() != 5 || solverInterface.get_pv().front() != guidedMove
+            || solverInterface.get_nodes_searched() == 0 || solverInterface.get_nodes_searched() > 1000000
+            || solverInterface.incomplete_reason()) {
             std::cerr << "guided history solver proof failed\n";
             return 1;
         }
-        interface.dfpn_stop(true);
-        if (interface.mate_dfpn(*root, 1000000) != Move::none() || interface.get_nodes_searched() != 0
-            || !interface.get_pv().empty()) {
+        solverInterface.dfpn_stop(true);
+        if (solverInterface.mate_dfpn(*root, 1000000) != Move::none() || solverInterface.get_nodes_searched() != 0
+            || !solverInterface.get_pv().empty()) {
             std::cerr << "guided history solver did not reset after stop\n";
             return 1;
         }
-        interface.dfpn_stop(false);
-        interface.set_max_game_ply(root->game_ply() - 1);
-        if (interface.mate_dfpn(*root, 1000000) != Move::none() || interface.get_nodes_searched() != 0
-            || !interface.incomplete_reason()) {
+        solverInterface.dfpn_stop(false);
+        solverInterface.set_max_game_ply(root->game_ply() - 1);
+        if (solverInterface.mate_dfpn(*root, 1000000) != Move::none() || solverInterface.get_nodes_searched() != 0
+            || !solverInterface.incomplete_reason()) {
             std::cerr << "guided history solver did not reset after a depth limit\n";
             return 1;
         }
         adapter.set_guided(false);
-        interface.set_max_game_ply(root->game_ply());
-        if (interface.mate_dfpn(*root, 0) != Move::none() || !interface.incomplete_reason()) return 1;
-        interface.set_max_game_ply(0);
+        solverInterface.set_max_game_ply(root->game_ply());
+        if (solverInterface.mate_dfpn(*root, 0) != Move::none() || !solverInterface.incomplete_reason()) return 1;
+        solverInterface.set_max_game_ply(0);
         adapter.set_history(false, StartSFEN, {});
-        if (interface.mate_dfpn(*root, 0) != Move::none() || !interface.incomplete_reason()
-            || interface.get_nodes_searched() != 0 || !interface.get_pv().empty()) return 1;
+        if (solverInterface.mate_dfpn(*root, 0) != Move::none() || !solverInterface.incomplete_reason()
+            || solverInterface.get_nodes_searched() != 0 || !solverInterface.get_pv().empty()) return 1;
         std::cout << "GPS_HISTORY_FIVE_INPUT " << prefix80.substr(std::string("startpos moves ").size())
                   << " 7h7i\n";
         std::cout << "GPS_HISTORY_FIVE" << USIEngine::move(mate5.line.moves) << '\n';
@@ -3719,9 +3724,109 @@ int main(int argc, char** argv) {
         }
         std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';
         std::cout << "GPS_HISTORY_SENSITIVE_MATE" << USIEngine::move(historyMate.line.moves) << '\n';
+        auto replayGpsHistory = std::make_unique<Position>();
+        if (replayGpsHistory->set(StartSFEN).has_value()) return 1;
+        std::istringstream historyTokens(history118.substr(std::string("startpos moves ").size()));
+        std::vector<Move> gpsHistoryMoves;
+        std::string historyToken;
+        while (historyTokens >> historyToken) {
+            const Move move = USIEngine::to_move(*replayGpsHistory, historyToken);
+            if (!move.is_ok() || !replayGpsHistory->pseudo_legal(move, true) || !replayGpsHistory->legal(move)) return 1;
+            replayGpsHistory->do_move(move);
+            gpsHistoryMoves.push_back(move);
+        }
+        HistoryGpsSolver realHistoryAdapter;
+        realHistoryAdapter.set_history(true, StartSFEN, gpsHistoryMoves);
+        realHistoryAdapter.alloc(16);
+        Mate::Dfpn::MateConfig historyConfig;
+        historyConfig.max_nodes = 100000;
+        historyConfig.max_depth = 1;
+        realHistoryAdapter.set_config(historyConfig);
+        if (replayGpsHistory->sfen() != root->sfen()
+            || realHistoryAdapter.mate_dfpn(*root) != historyMate.line.moves.front()
+            || realHistoryAdapter.get_pv() != historyMate.line.moves) return 1;
         // SFENを履歴なしの根と明示的にみなす設定でも、根との不一致や保持履歴は拒否する。
         const std::string fiveSfen = "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88";
         if (root->set(fiveSfen).has_value()) return 1;
+        HistoryGpsSolver gpsAdapter;
+        gpsAdapter.set_history(false, fiveSfen, {}, true);
+        gpsAdapter.alloc(16);
+        Mate::Dfpn::MateConfig gpsConfig;
+        gpsConfig.max_nodes = 100000;
+        gpsConfig.max_depth = 5;
+        gpsAdapter.set_config(gpsConfig);
+        const Move gpsMove = gpsAdapter.mate_dfpn(*root);
+        const auto gpsLine = gpsAdapter.get_pv();
+        if (!gpsMove.is_ok() || gpsLine.empty() || gpsLine.front() != gpsMove || gpsLine.size() > 5
+            || gpsAdapter.get_current_pv() != gpsLine || gpsAdapter.get_mate_ply() != int(gpsLine.size())
+            || !gpsAdapter.get_nodes_searched() || gpsAdapter.get_nodes_searched() > gpsConfig.max_nodes
+            || gpsAdapter.incomplete_reason() || gpsAdapter.is_out_of_memory()) return 1;
+        std::vector<Move> gpsPlayed;
+        for (Move move : gpsLine) {
+            if (!root->pseudo_legal(move, true) || !root->legal(move)
+                || (root->side_to_move() == WHITE && !root->gives_check(move))) return 1;
+            root->do_move(move);
+            gpsPlayed.push_back(move);
+        }
+        const bool gpsLineMate = bool(root->checkers()) && MoveList<LEGAL_ALL>(*root).size() == 0;
+        while (!gpsPlayed.empty()) { root->undo_move(gpsPlayed.back()); gpsPlayed.pop_back(); }
+        if (!gpsLineMate || root->sfen() != fiveSfen) return 1;
+        gpsAdapter.dfpn_stop(true);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || gpsAdapter.get_nodes_searched()) return 1;
+        gpsAdapter.dfpn_stop(false);
+        std::atomic<bool> gpsDone{false};
+        Move threadedGpsMove = Move::none();
+        std::thread gpsThread([&] {
+            threadedGpsMove = gpsAdapter.mate_dfpn(*root);
+            gpsDone.store(true, std::memory_order_release);
+        });
+        std::uint64_t seenNodes = 0;
+        bool monotonicNodes = true;
+        while (!gpsDone.load(std::memory_order_acquire)) {
+            const auto current = gpsAdapter.get_nodes_searched();
+            monotonicNodes &= current >= seenNodes && current <= gpsConfig.max_nodes;
+            seenNodes = current;
+            (void) gpsAdapter.get_current_pv();
+            std::this_thread::yield();
+        }
+        gpsThread.join();
+        if (!monotonicNodes || !threadedGpsMove.is_ok() || gpsAdapter.get_nodes_searched() < seenNodes) return 1;
+        gpsConfig.max_depth = 3;
+        gpsAdapter.set_config(gpsConfig);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+            || !gpsAdapter.get_pv().empty()) return 1;
+        gpsConfig.max_depth = 5;
+        gpsConfig.max_nodes = 1;
+        gpsAdapter.set_config(gpsConfig);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+            || gpsAdapter.get_nodes_searched() > 1 || !gpsAdapter.get_pv().empty()) return 1;
+        gpsConfig.max_nodes = 100000;
+        gpsConfig.goal = Mate::Dfpn::MateGoal::OptimalLine;
+        gpsAdapter.set_config(gpsConfig);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.config_error()) return 1;
+        gpsConfig.goal = Mate::Dfpn::MateGoal::AnyMate;
+        gpsAdapter.set_config(gpsConfig);
+        gpsAdapter.alloc(0);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+            || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
+        // 巨大割り当ての失敗を明示的に検証する場合のみ実行する。
+        // サニタイザーの既定設定では巨大割り当て自体をabortする場合がある。
+        if (std::getenv("GPS_TEST_HUGE_ALLOCATION")) {
+            gpsAdapter.alloc(std::numeric_limits<std::size_t>::max());
+            if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.is_out_of_memory()
+                || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
+        }
+        gpsAdapter.alloc(16);
+        gpsAdapter.alloc_by_nodes_limit(1);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+            || !gpsAdapter.get_pv().empty()) return 1;
+        gpsAdapter.alloc_by_nodes_limit(100000);
+        gpsAdapter.dfpn_stop(true);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || gpsAdapter.get_nodes_searched()) return 1;
+        gpsAdapter.dfpn_stop(false);
+        gpsAdapter.set_history(false, StartSFEN, {}, true);
+        if (gpsAdapter.mate_dfpn(*root) != Move::none() || !gpsAdapter.incomplete_reason()
+            || gpsAdapter.get_nodes_searched() || !gpsAdapter.get_pv().empty()) return 1;
         HistoryProofSolver sfenAdapter;
         sfenAdapter.set_history(false, fiveSfen, {}, true);
         sfenAdapter.set_max_game_ply(root->game_ply() + 4);
