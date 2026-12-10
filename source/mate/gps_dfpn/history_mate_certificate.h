@@ -166,19 +166,13 @@ class HistoryMateCertificateVerifier {
             for (std::size_t previous = 0; previous < ordinal; ++previous)
                 if (certificate.move(certificate.child(index, previous)) == move)
                     return HistoryMateCertificateStatus::Invalid;
-            pos.do_move(move);
-            const auto entered = context.enter(pos);
-            HistoryMateCertificateStatus result;
-            if (entered == HistoryStatus::Fourfold)
-                result = HistoryMateCertificateStatus::Cycle;
-            else if (entered != HistoryStatus::Ready)
+            HistoryMateCertificateStatus result = HistoryMateCertificateStatus::HistoryUnsupported;
+            const auto entered = context.visit_child(pos, move, [&](HistoryStatus status) {
+                result = status == HistoryStatus::Fourfold ? HistoryMateCertificateStatus::Cycle
+                         : verify(pos, context, certificate, child_index, remaining - 1, ply + 1);
+            });
+            if (entered != HistoryStatus::Ready && entered != HistoryStatus::Fourfold)
                 result = HistoryMateCertificateStatus::HistoryUnsupported;
-            else
-            {
-                result = verify(pos, context, certificate, child_index, remaining - 1, ply + 1);
-                if (!context.leave(pos)) result = HistoryMateCertificateStatus::HistoryUnsupported;
-            }
-            pos.undo_move(move);
             if (result != HistoryMateCertificateStatus::Verified) return result;
         }
         return HistoryMateCertificateStatus::Verified;

@@ -122,21 +122,18 @@ class HistoryRefutationCertificateVerifier {
                 || (attacking && !pos.gives_check(move))) return HistoryMateCertificateStatus::Invalid;
             for (std::size_t previous = 0; previous < ordinal; ++previous)
                 if (certificate.move(certificate.child(index, previous)) == move) return HistoryMateCertificateStatus::Invalid;
-            pos.do_move(move);
-            const auto entered = context.enter(pos);
-            if (entered == HistoryStatus::Fourfold) {
-                result = claim(child, visited, visited_size);
-                if (result == HistoryMateCertificateStatus::Verified
-                    && (!fourfold_definitely_not_mate(context.last_fourfold_check(), attacker_)
-                        || certificate.child_count(child) != 0))
-                    result = HistoryMateCertificateStatus::Cycle;
-            } else if (entered != HistoryStatus::Ready)
+            const auto entered = context.visit_child(pos, move, [&](HistoryStatus status) {
+                if (status == HistoryStatus::Fourfold) {
+                    result = claim(child, visited, visited_size);
+                    if (result == HistoryMateCertificateStatus::Verified
+                        && (!fourfold_definitely_not_mate(context.last_fourfold_check(), attacker_)
+                            || certificate.child_count(child) != 0))
+                        result = HistoryMateCertificateStatus::Cycle;
+                } else
+                    result = verify(pos, context, certificate, child, remaining - 1, visited, visited_size);
+            });
+            if (entered != HistoryStatus::Ready && entered != HistoryStatus::Fourfold)
                 result = HistoryMateCertificateStatus::HistoryUnsupported;
-            else {
-                result = verify(pos, context, certificate, child, remaining - 1, visited, visited_size);
-                if (!context.leave(pos)) result = HistoryMateCertificateStatus::HistoryUnsupported;
-            }
-            pos.undo_move(move);
             if (result != HistoryMateCertificateStatus::Verified) return result;
         }
         return HistoryMateCertificateStatus::Verified;
