@@ -2,6 +2,10 @@
 
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
+`gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定できる。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string` を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
+
+`--solver TanukiMate` はtanuki詰将棋エンジンを直接起動する。このエンジンは `depth` を探索上限として扱わないため、指定手数を超える詰み手順は `mate-outside-depth` として分けて記録する。独立探索が、表示手順と指定手数の長い方以内で詰みを確認できなかった場合は `not-proven-within-depth` と記録する。より長い詰みを否定するものではない。やねうら王側との同一手数制限の比較ではない。
+
 以下の既存の研究用USIソルバーを選択する試験は、`GPS_DFPN_RESEARCH_OPTIONS` を定義したビルドで行う。通常ビルドの `SolverType` には表示しない。
 
 `gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5` で3・5手以内も試せる。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
