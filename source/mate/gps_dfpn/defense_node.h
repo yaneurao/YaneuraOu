@@ -11,6 +11,7 @@
 
 #include "defense_child.h"
 #include "history_defense_child.h"
+#include "history_node_stamp.h"
 #include "escape_moves.h"
 #include "node_result.h"
 #include "record_move_order.h"
@@ -32,6 +33,7 @@ struct DefenseNode {
     std::optional<RecordMoveSubset> move_subset;
     std::optional<Record> canonical_record;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
+    HistoryNodeStamp history;
 
     std::optional<Record> record_for_table() const {
         if (move_subset)
@@ -65,6 +67,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
             return node;
         }
         node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
     }
     else
@@ -182,6 +185,13 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
             return node;
     }
     return node;
+}
+
+inline bool save_history_defense_node(const Position& pos, HistorySearchContext& history, const DefenseNode& node) {
+    if ((node.status != DefenseNodeStatus::Ready && node.status != DefenseNodeStatus::Final)
+        || !node.history.matches(pos, history)) return false;
+    const auto record = node.record_for_table();
+    return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

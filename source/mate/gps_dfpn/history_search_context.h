@@ -3,6 +3,7 @@
 #define GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED
 
 #include <cstdint>
+#include <limits>
 
 #include "history_record_table.h"
 
@@ -16,20 +17,27 @@ class HistorySearchContext {
    public:
     HistorySearchContext(std::size_t max_records, std::size_t max_context)
         : records_(max_records, max_context) {}
+    HistorySearchContext(const HistorySearchContext&) = delete;
+    HistorySearchContext& operator=(const HistorySearchContext&) = delete;
+    HistorySearchContext(HistorySearchContext&&) = delete;
+    HistorySearchContext& operator=(HistorySearchContext&&) = delete;
 
     HistoryStatus start(const Position& root, const std::vector<ExactHistoryPosition>& replayed,
                         Color attacker, std::size_t history_limit, std::size_t path_limit) {
         records_.clear();
         active_ = false;
+        path_tokens_.clear();
         last_fourfold_ = FourfoldCheck::None;
         if (attacker != BLACK && attacker != WHITE) return HistoryStatus::InvalidHistory;
         const auto status = path_.start(root, replayed, history_limit, path_limit);
         if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
         if (status == HistoryStatus::Ready)
         {
+            if (next_token_ == std::numeric_limits<std::uint64_t>::max()) return HistoryStatus::InvalidHistory;
             attacker_ = attacker;
             root_ply_ = root.game_ply();
             root_size_ = path_.size();
+            path_tokens_.push_back(++next_token_);
             active_ = true;
         }
         return status;
@@ -40,12 +48,15 @@ class HistorySearchContext {
         if (!active_ || std::int64_t(pos.game_ply()) != std::int64_t(root_ply_)
                                                           + std::int64_t(path_.size() - root_size_) + 1)
             return HistoryStatus::InvalidHistory;
+        if (next_token_ == std::numeric_limits<std::uint64_t>::max()) return HistoryStatus::InvalidHistory;
         const auto status = path_.enter(pos);
+        if (status == HistoryStatus::Ready) path_tokens_.push_back(++next_token_);
         if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
         return status;
     }
     bool leave(const Position& pos) {
-        if (!current(pos) || !path_.leave()) return false;
+        if (!current(pos) || path_tokens_.size() <= 1 || !path_.leave()) return false;
+        path_tokens_.pop_back();
         last_fourfold_ = FourfoldCheck::None;
         return true;
     }
@@ -89,6 +100,9 @@ class HistorySearchContext {
     }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     bool matches_position(const Position& pos) const { return current(pos); }
+    // 同じ経路にいる間は不変。子を探索して戻れば親の値に戻る。
+    // 異なる経路やstart()の再実行で同じ局面に戻っても以前の値を再利用しない。
+    std::uint64_t path_token() const { return active_ && !path_tokens_.empty() ? path_tokens_.back() : 0; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
     // 借用時は別の履歴vectorを取り違えない。
@@ -136,6 +150,8 @@ class HistorySearchContext {
     Color attacker_ = BLACK;
     int root_ply_ = 0;
     std::size_t root_size_ = 0;
+    std::uint64_t next_token_ = 0;
+    std::vector<std::uint64_t> path_tokens_;
     FourfoldCheck last_fourfold_ = FourfoldCheck::None;
     bool active_ = false;
 };

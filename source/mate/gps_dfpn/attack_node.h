@@ -11,6 +11,7 @@
 
 #include "attack_child.h"
 #include "history_attack_child.h"
+#include "history_node_stamp.h"
 #include "check_moves.h"
 #include "record_move_order.h"
 #include "terminal.h"
@@ -29,6 +30,7 @@ struct AttackNode {
     std::vector<Child> children;
     std::optional<RecordMoveOrder> move_order;
     AttackNodeStatus status = AttackNodeStatus::Ready;
+    HistoryNodeStamp history;
 
     // 局面表に保存する記録は固定順に戻す。探索中の記録は変更しない。
     std::optional<Record> record_for_table() const {
@@ -63,6 +65,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             return node;
         }
         node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
     }
     else
@@ -165,6 +168,14 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             return node;
     }
     return node;
+}
+
+// 準備時と同じ履歴・探索経路でのみ固定順の記録を保存する。
+inline bool save_history_attack_node(const Position& pos, HistorySearchContext& history, const AttackNode& node) {
+    if ((node.status != AttackNodeStatus::Ready && node.status != AttackNodeStatus::Final)
+        || !node.history.matches(pos, history)) return false;
+    const auto record = node.record_for_table();
+    return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

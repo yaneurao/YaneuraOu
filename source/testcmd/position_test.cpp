@@ -2425,6 +2425,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && foundMove != expanded.children.end()
                         && foundMove->state.record.proof_disproof == ProofDisproof::no_checkmate()
                         && limitedExpansion.status == AttackNodeStatus::Unsupported
+                        && !save_history_attack_node(pos, noPath, limitedExpansion)
                         && invalidDepth.status == AttackNodeStatus::Unsupported
                         && pos.sfen() == rootSfen && pos.key() == rootKey);
         }
@@ -2460,6 +2461,44 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && tableRecord && tableRecord->solved.test(0) && tableRecord->solved.count() == 1
                     && tableRecord->dag_moves.test(1) && tableRecord->dag_moves.count() == 1
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(2, 2), otherContext(2, 2);
+            const auto ready = context.start(pos, history, BLACK, 0, 1);
+            const auto otherReady = otherContext.start(pos, history, BLACK, 0, 1);
+            auto node = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath, false, &reversedChecks,
+                                            nullptr, &context, 5);
+            bool saved = false, canonical = false, parentRestored = false;
+            const auto rootToken = context.path_token();
+            HistoryNodeStamp childStamp;
+            if (node.status == AttackNodeStatus::Ready && !node.children.empty())
+            {
+                node.record.solved.set(0);
+                saved = save_history_attack_node(pos, context, node);
+                Record read;
+                canonical = context.probe(pos, 5, Move::none(), PIECE_NB, read)
+                         && read.solved.test(reversedChecks.size() - 1) && read.solved.count() == 1;
+                const auto childVisit = context.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
+                    childStamp = {&context, context.path_token(), 4, checkingDrop, NO_PIECE};
+                    parentRestored = status == HistoryStatus::Ready && context.path_token() != rootToken
+                                  && !save_history_attack_node(pos, context, node);
+                });
+                parentRestored &= childVisit == HistoryStatus::Ready && context.path_token() == rootToken
+                               && save_history_attack_node(pos, context, node);
+                bool oldChildRejected = false;
+                const auto revisit = context.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
+                    oldChildRejected = status == HistoryStatus::Ready && !childStamp.matches(pos, context);
+                });
+                parentRestored &= revisit == HistoryStatus::Ready && oldChildRejected && context.path_token() == rootToken;
+            }
+            const bool otherRejected = !save_history_attack_node(pos, otherContext, node);
+            const auto restarted = context.start(pos, history, BLACK, 0, 1);
+            const bool staleRejected = context.path_token() != rootToken && !save_history_attack_node(pos, context, node);
+            tester.test("GPS history attack record saves fixed order for the same path only",
+                        ready == HistoryStatus::Ready && otherReady == HistoryStatus::Ready && saved && canonical
+                        && parentRestored && otherRejected && restarted == HistoryStatus::Ready && staleRejected
+                        && pos.sfen() == rootSfen);
+        }
         reversedChecks.pop_back();
         const auto invalidOrder = prepare_attack_node(pos, reorderedRecords, gpsPaths, rootPath, false, &reversedChecks);
         tester.test("GPS attack node rejects a changed move set", invalidOrder.status == AttackNodeStatus::Unsupported);
@@ -2741,6 +2780,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && storedDefense && storedDefense->solved.test(0) && storedDefense->solved.count() == 1
                     && storedDefense->dag_moves.test(1) && storedDefense->dag_moves.count() == 1
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(2, 2), otherContext(2, 2);
+            const auto ready = context.start(pos, history, WHITE, 0, 1);
+            const auto otherReady = otherContext.start(pos, history, WHITE, 0, 1);
+            auto node = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false, &reversedEscapes,
+                                             false, nullptr, &context, 5);
+            bool saved = false, canonical = false, parentRestored = false;
+            const auto rootToken = context.path_token();
+            if (node.status == DefenseNodeStatus::Ready && !node.children.empty())
+            {
+                node.record.solved.set(0);
+                saved = save_history_defense_node(pos, context, node);
+                Record read;
+                canonical = context.probe(pos, 5, Move::none(), PIECE_NB, read)
+                         && read.solved.test(reversedEscapes.size() - 1) && read.solved.count() == 1;
+                const auto childVisit = context.visit_child(pos, interpose, [&](HistoryStatus status) {
+                    parentRestored = status == HistoryStatus::Ready && context.path_token() != rootToken
+                                  && !save_history_defense_node(pos, context, node);
+                });
+                parentRestored &= childVisit == HistoryStatus::Ready && context.path_token() == rootToken
+                               && save_history_defense_node(pos, context, node);
+            }
+            const bool otherRejected = !save_history_defense_node(pos, otherContext, node);
+            const auto restarted = context.start(pos, history, WHITE, 0, 1);
+            const bool staleRejected = context.path_token() != rootToken && !save_history_defense_node(pos, context, node);
+            tester.test("GPS history defense record saves fixed order for the same path only",
+                        ready == HistoryStatus::Ready && otherReady == HistoryStatus::Ready && saved && canonical
+                        && parentRestored && otherRejected && restarted == HistoryStatus::Ready && staleRejected
+                        && pos.sfen() == defenseSfen);
+        }
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         tester.test("GPS defense child probe preserves unknown and restores position",
                     unknownDefense.record.proof_disproof == ProofDisproof::unknown()
@@ -2799,6 +2869,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && foundMove != expanded.children.end()
                         && foundMove->state.record.proof_disproof == ProofDisproof::checkmate()
                         && limitedExpansion.status == DefenseNodeStatus::Unsupported
+                        && !save_history_defense_node(pos, noPath, limitedExpansion)
                         && partialExpansion.status == DefenseNodeStatus::Unsupported
                         && pos.sfen() == defenseSfen && pos.key() == defenseKey);
         }
