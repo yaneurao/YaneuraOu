@@ -18,6 +18,8 @@ python3 tools/tests/mate/certificate/gps_paired_certificate_corpus.py GPS_CORPUS
 ```
 `certificate/gps_compare_shogi_backends.py POSITIONS.sfen` は両玉の合法な入力局面で、python-shogiとcshogiの合法手集合を比較する。各入力の根局面だけの確認であり、片玉局面の合法手生成を直接比較するものではない。
 `--kingless-shortcut` を加えると、黒番の各局面から黒玉を除き、片玉検証用の王手生成とpython-shogiの通常の合法手生成を比較する。
+`certificate/gps_compare_one_king_checks.py GPS_CORPUS_BINARY POSITIONS.sfen` は入力中の黒番・片玉局面で、やねうら王とpython-shogiの王手集合を比較する。
+`--defenses N` を指定すると、それらの王手後の局面を最大N個生成し、玉方の合法な応手集合も比較する。
 証明再利用の `GPS_DFPN_CERTIFICATE_STUDY` を有効にすると、比較用バイナリの `historydfpnpairedauto` は初回の詰み探索と最後の短手数探索それぞれの照会・ヒット・適用回数と、照会・保存時の検証ノード数を標準エラーに出力する。短手数探索を複数回行う場合の合計ではない。
 
 `certificate/gps_iterative_history_usi.py ENGINE` と `certificate/gps_iterative_seventeen_usi.py ENGINE` は履歴付き15手・17手局面で探索結果を独立検証し、履歴と探索制限も確認する。`certificate/gps_nineteen_dfpn_usi.py ENGINE --iterative` は19手局面と制限を確認する。いずれもcshogiと詰将棋エンジンのビルドが必要。
