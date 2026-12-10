@@ -1074,6 +1074,16 @@ int main(int argc, char* argv[]) {
                                   << " candidate-memory-limited=" << (result.candidate_status == CertificateCandidateStatus::MemoryLimit)
                                   << " mate-export=" << certificate_export_name(result.mate_certificate.status)
                                   << " refutation-export=" << certificate_export_name(result.refutation_certificate.status) << ' ';
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+                        const auto& mateStudy = result.mate_study;
+                        const auto& refStudy = result.refutation_study;
+                        std::cerr << "mate-cert-probes=" << mateStudy.probes << " mate-cert-hits=" << mateStudy.hits
+                                  << " mate-cert-applied=" << mateStudy.applied << " mate-cert-probe-nodes=" << mateStudy.probe_nodes
+                                  << " mate-cert-store-nodes=" << mateStudy.store_nodes
+                                  << " ref-cert-probes=" << refStudy.probes << " ref-cert-hits=" << refStudy.hits
+                                  << " ref-cert-applied=" << refStudy.applied << " ref-cert-probe-nodes=" << refStudy.probe_nodes
+                                  << " ref-cert-store-nodes=" << refStudy.store_nodes << ' ';
+#endif
                         if (result.target_depth == 1
                             || result.refutation.status == HistoryDfpnStatus::RefutedWithinDepth) {
                             std::cerr << "mate-check-nodes=" << checked.mate_nodes

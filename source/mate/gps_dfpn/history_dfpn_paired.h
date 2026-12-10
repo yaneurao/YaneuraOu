@@ -16,6 +16,10 @@ struct HistoryPairedSearchResult {
     std::uint64_t nodes = 0, shorter_nodes = 0;
     int initial_depth = -1, target_depth = -1;
     CertificateCandidateStatus candidate_status = CertificateCandidateStatus::Invalid;
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    // 初回の詰み探索と最後の短手数探索の統計。複数回の短手数探索を合算しない。
+    HistoryDfpnPrototype::CertificateStudyStats mate_study, refutation_study;
+#endif
 };
 
 // 木の保存上限と検証用の一時領域は探索木のバイト数とは別。試験用。
@@ -42,6 +46,9 @@ class HistoryDfpnPairedSearch {
                                 , certificate_bytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                 , nullptr);
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+    result.mate_study = prototype_.certificate_study_stats();
+#endif
     result.nodes = result.mate.nodes;
     if (result.mate.status != HistoryDfpnStatus::Mate
         || result.mate_certificate.status != HistoryMateCertificateExportStatus::Complete) return result;
@@ -60,6 +67,9 @@ class HistoryDfpnPairedSearch {
             , certificate_bytes
 #endif // defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
             , &result.refutation_certificate);
+#if defined(GPS_DFPN_CERTIFICATE_STUDY)
+        result.refutation_study = prototype_.certificate_study_stats();
+#endif
         result.nodes += result.refutation.nodes;
         if (result.refutation.status != HistoryDfpnStatus::Mate) break;
         result.shorter_nodes += result.refutation.nodes;
