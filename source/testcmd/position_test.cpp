@@ -4463,7 +4463,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto childSfen = historyPos->sfen();
                     const auto limitedStatus = scopedHistory.visit_child(*historyPos, *replies.begin(),
                         [&](HistoryStatus) { calledGrandchild = true; });
+                    const Move reply = *replies.begin();
+                    const auto limitedProbe = scopedHistory.probe_child(*historyPos, reply, 0,
+                                                                        historyPos->piece_on(reply.to_sq()));
                     rejectedGrandchild = limitedStatus == HistoryStatus::PathLimit && !calledGrandchild
+                                      && limitedProbe.status == HistoryStatus::PathLimit && !limitedProbe.found
                                       && historyPos->sfen() == childSfen;
                 }
             });
@@ -4476,6 +4480,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && scopedHistory.path_size() == trace.size() && historyPos->sfen() == before
                         && historyPos->key() == originalKey
                         && scopedHistory.probe(*historyPos, 5, Move::none(), NO_PIECE, copied));
+            const auto childCapture = historyPos->piece_on(visitMove.to_sq());
+            const auto cachedChild = scopedHistory.probe_child(*historyPos, visitMove, 4, childCapture);
+            const auto otherDepth = scopedHistory.probe_child(*historyPos, visitMove, 3, childCapture);
+            const auto invalidDepth = scopedHistory.probe_child(*historyPos, visitMove, -1, childCapture);
+            tester.test("GPS child record probe uses the entered history and remaining depth",
+                        cachedChild.status == HistoryStatus::Ready && cachedChild.found
+                        && cachedChild.record.proof_disproof == ProofDisproof(4, 5)
+                        && otherDepth.status == HistoryStatus::Ready && !otherDepth.found
+                        && otherDepth.record.proof_disproof == ProofDisproof::unknown()
+                        && otherDepth.record.stands == cachedChild.record.stands
+                        && invalidDepth.status == HistoryStatus::InvalidHistory && !invalidDepth.found
+                        && scopedHistory.path_size() == trace.size() && historyPos->sfen() == before);
             const auto rootChecks = generate_check_moves(*freshPos).moves;
             HistoryBoundedProof hintProof;
             const auto hintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,
@@ -4551,6 +4567,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto beforeSize = scopedCycle.path_size();
                 const auto move = USIEngine::to_move(*historyPos, cycle[index]);
                 bool inside = false;
+                if (index == 3)
+                {
+                    const auto probed = scopedCycle.probe_child(*historyPos, move, 0,
+                                                               historyPos->piece_on(move.to_sq()));
+                    if (probed.status != HistoryStatus::Fourfold || probed.fourfold != FourfoldCheck::Neither
+                        || probed.found || historyPos->sfen() != beforeVisit || scopedCycle.path_size() != beforeSize)
+                        return false;
+                }
                 const auto status = scopedCycle.visit_child(*historyPos, move, [&](HistoryStatus state) {
                     if (index == 3)
                     {

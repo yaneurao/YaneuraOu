@@ -64,6 +64,29 @@ class HistorySearchContext {
         pos.undo_move(move);
         return status;
     }
+    struct ChildRecord {
+        HistoryStatus status = HistoryStatus::InvalidHistory;
+        FourfoldCheck fourfold = FourfoldCheck::None;
+        bool found = false;
+        Record record;
+    };
+    // GPSの子の下見用。記録がなくても子の持駒を持つ初期記録を返す。
+    // 千日手の子には記録を使わず、履歴上限などの失敗も確定値に変換しない。
+    ChildRecord probe_child(Position& pos, Move move, int remaining, Piece captured) {
+        ChildRecord child;
+        if (remaining < 0) return child;
+        child.status = visit_child(pos, move, [&](HistoryStatus status) {
+            if (status == HistoryStatus::Fourfold)
+                child.fourfold = last_fourfold_check();
+            else
+            {
+                child.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                child.found = probe(pos, remaining, move, captured, child.record);
+            }
+        });
+        if (child.status != HistoryStatus::Ready) child.found = false;
+        return child;
+    }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
