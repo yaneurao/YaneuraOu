@@ -9,6 +9,13 @@
 `--progress` は証明と反証の検証中、それぞれ1万節ごとに進捗を標準エラーへ出す。
 `--one-king-python-shogi` は攻方が黒で玉を持たないSFENを `python-shogi` の合法手生成で検証する。`python-shogi==1.1.1` が別途必要で、SFEN以前の履歴は扱わない。`data/gps_one_king_short.sfen` は1手・3手の確認用。
 `certificate/test_one_king_backend.py` はその短手数局面の根で、離れた位置に玉を補ったcshogi局面との王手集合と、未対応入力の拒否を確認する。
+片玉23手局面の検証例（純Pythonによる反証の全枝検証は時間がかかる）:
+
+```sh
+python3 tools/tests/mate/certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY \
+  tools/tests/mate/data/gps_twenty_three_one_king.sfen --count 1 --depth 23 \
+  --nodes 10000000 --tree-mib 512 --tree-nodes 10000000 --one-king-python-shogi --progress
+```
 `certificate/gps_compare_shogi_backends.py POSITIONS.sfen` は両玉の合法な入力局面で、python-shogiとcshogiの合法手集合を比較する。各入力の根局面だけの確認であり、片玉局面の合法手生成を直接比較するものではない。
 証明再利用の `GPS_DFPN_CERTIFICATE_STUDY` を有効にすると、比較用バイナリの `historydfpnpairedauto` は初回の詰み探索と最後の短手数探索それぞれの照会・ヒット・適用回数と、照会・保存時の検証ノード数を標準エラーに出力する。短手数探索を複数回行う場合の合計ではない。
 
