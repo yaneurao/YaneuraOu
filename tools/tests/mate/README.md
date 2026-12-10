@@ -4,10 +4,11 @@
 
 `certificate/gps_paired_variable_depth_check.py GPS_CORPUS_BINARY` は11・19手の証明と反証をcshogiで独立検証し、異なる探索上限や不正な手数も確認する。同じ `certificate/` 内の `gps_verify_certificate_cshogi.py`、`gps_verify_refutation_cshogi.py`、`gps_verify_history_mate.py`、`gps_combine_mate_refutation.py`、`gps_shortest_five_verify.py` はその検証用モジュール。比較用バイナリには `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` を指定する。
 
-`certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY POSITIONS.sfen` は1行1局面のSFENについて詰み・反証の全枝をcshogiで独立検証し、直接出力した平坦な証明とも照合する。さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けた比較用バイナリを使う。既定は先頭20局面、各10万ノード、深さ11で、未確定は未確定として数える。
+`certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY POSITIONS.sfen` は1行1局面のSFENについて詰み・反証の全枝をcshogiで独立検証し、直接出力した平坦な証明とも照合する。各行はSFEN単体、またはSFEN・タブ・USI指し手列を指定できる。さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けた比較用バイナリを使う。既定は先頭20局面、各10万ノード、深さ11で、未確定は未確定として数える。
 `--verbose` は局面ごとの結果、探索と証明木のノード数、手順と証明木のSHA-256も出力し、設定間の比較に使える。長手数の場合、`--depth`、`--nodes`、`--tree-mib`、`--tree-nodes` で各上限を指定する。
 `--progress` は証明と反証の検証中、それぞれ1万節ごとに進捗を標準エラーへ出す。
-`--one-king-python-shogi` は攻方が黒で玉を持たないSFENを `python-shogi` の合法手生成で検証する。`python-shogi==1.1.1` が別途必要で、SFEN以前の履歴は扱わない。`data/gps_one_king_short.sfen` は1手・3手の確認用。
+`--one-king-python-shogi` は検証する根局面で攻方が黒玉を持たない場合に、`python-shogi` の合法手生成を使う。`python-shogi==1.1.1` が別途必要。指定されたSFEN以降の指し手を履歴として扱い、SFEN以前の履歴は扱わない。`data/gps_one_king_short.sfen` は1手・3手の確認用。
+`data/gps_one_king_history21.tsv` は片玉23手局面から2手進めた履歴付き21手局面で、同じ検証コマンドに `--depth 21` を指定して使える。
 `certificate/test_one_king_backend.py` はその短手数局面の根で、離れた位置に玉を補ったcshogi局面との王手集合、打歩詰めの拒否と合法な歩打ち、未対応入力の拒否を確認する。
 片玉23手局面の検証例（純Pythonによる反証の全枝検証は時間がかかる）:
 

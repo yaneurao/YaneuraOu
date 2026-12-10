@@ -1,8 +1,9 @@
 """python-shogi adapter for independent one-king certificate validation.
 
-Requires python-shogi 1.1.1. Only a black attacking side without a king and
-without preceding history is supported. python-shogi treats an absent king as
-not attacked; the ordinary defender king and all legal moves remain checked.
+Requires python-shogi 1.1.1. The verified root must have a black attacking side
+without a king. Only moves supplied after the initial SFEN are known history.
+python-shogi treats an absent king as not attacked; the ordinary defender king
+and all legal moves remain checked.
 """
 import shogi
 
@@ -12,14 +13,20 @@ from gps_verify_history_mate import HistoryVerifier
 class OneKingHistory:
     def __init__(self, position, history, node_limit):
         del node_limit
-        if history:
-            raise ValueError('preceding history is not supported')
         self.board = shogi.Board(position)
-        if (self.board.turn != shogi.BLACK or self.board.king_squares[shogi.BLACK] is not None
-                or self.board.king_squares[shogi.WHITE] is None):
-            raise ValueError('expected black attacker without a king and a white king')
-        self.attacker = self.board.turn
+        if self.board.king_squares[shogi.BLACK] is not None or self.board.king_squares[shogi.WHITE] is None:
+            raise ValueError('expected no black king and a white king')
         self.states = [self.snapshot()]
+        for token in history:
+            move = legal_move(self.board, token)
+            if move is None:
+                raise ValueError(f'illegal history move: {token}')
+            self.push(move)
+            if sum(state[0] == self.states[-1][0] for state in self.states) >= 4:
+                raise ValueError('history reaches or exceeds a fourth occurrence')
+        self.attacker = self.board.turn
+        if self.attacker != shogi.BLACK:
+            raise ValueError('expected black to move at the verified root')
 
     def snapshot(self):
         return self.board.sfen().rsplit(' ', 1)[0], self.board.turn, self.board.is_check()
@@ -56,10 +63,10 @@ def legal_move(board, token):
         return None
 
 
-def legal_line(position, tokens):
+def legal_line(position, tokens, history=()):
     if not tokens or len(tokens) % 2 == 0:
         return False
-    path = OneKingHistory(position, (), 1)
+    path = OneKingHistory(position, history, 1)
     for index, token in enumerate(tokens):
         move = legal_move(path.board, token)
         if move is None:

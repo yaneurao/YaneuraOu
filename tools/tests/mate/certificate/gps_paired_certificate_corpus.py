@@ -1,10 +1,11 @@
-"""Independently verify paired certificates on a corpus of one SFEN per line.
+"""Independently verify paired certificates on SFEN and optional move histories.
 
 Usage: python3 tools/tests/mate/certificate/gps_paired_certificate_corpus.py ENGINE POSITIONS.sfen
 ENGINE must have GPS_ENGINE_INTERFACE_CORPUS=1, GPS_DFPN_REFUTATION_STUDY,
 GPS_DFPN_LONG_DEPTH_STUDY and GPS_DFPN_FLAT_CERTIFICATE_STUDY enabled.
 The default is at most 20 positions, 100000 nodes each, and depth 11.
 Requires cshogi. Unresolved positions are counted, not treated as non-mates.
+Each input line is SFEN, optionally followed by a tab and USI move history.
 """
 import argparse
 import hashlib
@@ -16,6 +17,7 @@ import sys
 from gps_combine_mate_refutation import combine_verified_trees
 from gps_paired_variable_depth_check import legal_line
 from gps_verify_certificate_cshogi import verify_certificate
+from gps_verify_history_mate import HistoryVerifier
 from gps_verify_refutation_cshogi import verify_refutation
 
 
@@ -40,22 +42,29 @@ def main():
                GPS_CORPUS_HISTORY_TREE_BYTES=str(args.tree_mib * 1024 * 1024),
                GPS_CORPUS_HISTORY_TREE_NODES=str(args.tree_nodes), GPS_CORPUS_PAIR_DEPTH=str(args.depth))
     validation = {}
-    line_checker = legal_line
+    def line_checker(position, tokens, history):
+        root = HistoryVerifier(position, history, 1).board.sfen()
+        return legal_line(root, tokens)
     if args.one_king_python_shogi:
         from gps_verify_one_king_shogi import OneKingHistory, legal_line as one_king_line, legal_move
         validation = {'path_factory': OneKingHistory, 'move_lookup': legal_move}
         line_checker = one_king_line
     checked = verified = 0
     with open(args.positions, encoding='utf-8') as source:
-        for position in source:
-            position = position.strip()
-            if not position:
+        for line in source:
+            line = line.rstrip('\r\n')
+            if not line.strip():
                 continue
+            cells = line.split('\t')
+            if len(cells) > 2:
+                raise ValueError('expected SFEN and optional tab-separated move history')
+            position = cells[0].strip()
+            history = cells[1].split() if len(cells) == 2 else []
             if checked == args.count:
                 break
             checked += 1
             result = subprocess.run([args.engine, 'historydfpnpairedauto', str(args.nodes)],
-                                    input=position + '\t\n', text=True, capture_output=True,
+                                    input=position + '\t' + ' '.join(history) + '\n', text=True, capture_output=True,
                                     env=env, timeout=120, check=True)
             lines = result.stdout.splitlines()
             fields = lines[0].split('\t')
@@ -81,14 +90,15 @@ def main():
                 rows.append((cells[2], [int(child) for child in cells[3:]]))
             mate_progress = (lambda count, total: print(f'mate {count}/{total}', file=sys.stderr, flush=True)) if args.progress else None
             ref_progress = (lambda count, total: print(f'refutation {count}/{total}', file=sys.stderr, flush=True)) if args.progress else None
-            mate_nodes, _ = verify_certificate(position, trees['paired-mate'], depth, progress=mate_progress, **validation)
+            mate_nodes, _ = verify_certificate(position, trees['paired-mate'], depth, history=history,
+                                                progress=mate_progress, **validation)
             refutation_nodes = 0
             if depth > 1:
-                refutation_nodes, _ = verify_refutation(position, trees['paired-refutation'], depth - 2,
+                refutation_nodes, _ = verify_refutation(position, trees['paired-refutation'], depth - 2, history=history,
                                                         progress=ref_progress, **validation)
                 if combine_verified_trees(trees['paired-mate'], trees['paired-refutation'], depth - 2) != fields[4].split():
                     raise AssertionError('certificate line mismatch')
-            if not line_checker(position, fields[4].split()):
+            if not line_checker(position, fields[4].split(), history):
                 raise AssertionError('invalid mating line')
             verified += 1
             if args.verbose:

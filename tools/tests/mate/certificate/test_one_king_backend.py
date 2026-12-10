@@ -67,6 +67,27 @@ class OneKingBackendTest(unittest.TestCase):
         self.assertTrue(escape.board.is_legal(pawn))
         self.assertIn(pawn, escape.checking_moves())
 
+    def test_history_replay_and_fourfold(self):
+        position = '4k4/9/9/9/9/9/G8/9/9 b - 1'
+        cycle = ['9g9f', '5a4a', '9f9g', '4a5a']
+        path = OneKingHistory(position, cycle * 2, 1)
+        self.assertEqual(len(path.states), 9)
+        self.assertIsNone(path.fourfold())
+        for token in cycle:
+            move = shogi.Move.from_usi(token)
+            self.assertTrue(path.board.is_legal(move))
+            path.push(move)
+        self.assertEqual(path.fourfold(), 'not-mate')
+        for _ in cycle:
+            path.pop()
+        self.assertIsNone(path.fourfold())
+        with self.assertRaises(ValueError):
+            OneKingHistory(position, cycle * 3, 1)
+        with self.assertRaises(ValueError):
+            OneKingHistory(position, ['9g9f'], 1)
+        white_root = position.replace(' b ', ' w ')
+        self.assertEqual(OneKingHistory(white_root, ['5a4a'], 1).board.turn, shogi.BLACK)
+
 
 if __name__ == '__main__':
     unittest.main()
