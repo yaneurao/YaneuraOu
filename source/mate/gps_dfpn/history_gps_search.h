@@ -23,6 +23,7 @@ class HistoryGpsResult {
     HistoryGpsStatus status() const { return status_; }
     std::uint64_t nodes() const { return nodes_; }
     int plies() const { return plies_; }
+    std::size_t record_bytes_peak() const { return record_bytes_peak_; }
     HistoryGpsOutcome outcome() const {
         if (status_ != HistoryGpsStatus::Complete) return HistoryGpsOutcome::Unresolved;
         if (record_.proof_disproof.is_checkmate_success()) return HistoryGpsOutcome::MateWithinDepth;
@@ -42,17 +43,19 @@ class HistoryGpsResult {
     Record record_;
     std::uint64_t nodes_ = 0;
     int plies_ = -1;
+    std::size_t record_bytes_peak_ = 0;
 };
 
 // 研究用。結果は常に指定手数以内の判定であり、循環や資源上限は未確定。
-// 履歴の合法性と根局面は呼び出し側が検証する。記録表の上限は件数・履歴長であり、バイト上限ではない。
+// 履歴の合法性と根局面は呼び出し側が検証する。record_bytes指定時は局面表の所有領域にバイト上限を適用する。
+// 履歴、探索中の局面・手・一時Recordなどはその上限外。0なら表のバイト上限なし。
 // 合流、持駒優越、oracle、最短手順復元には対応しない。通常のソルバーには接続しない。
 // 指定手数以内の結論と詰み初手だけを返し、内部のRecordや仮の反証駒は公開しない。
 class HistoryGpsSearch {
    public:
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
-                         const std::atomic<bool>* stop = nullptr) {
+                         const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
@@ -65,7 +68,11 @@ class HistoryGpsSearch {
             return {HistoryGpsStatus::Invalid, initial, nodes_};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
-        HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1);
+        std::atomic<std::size_t> record_peak{0};
+        BoundedArena record_arena(record_bytes, nullptr, &record_peak);
+        if (record_bytes && !record_arena.capacity()) return {HistoryGpsStatus::TableLimit, initial, nodes_};
+        HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
+                                     record_bytes ? &record_arena : nullptr);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         RecordTable records(attacker);
@@ -75,6 +82,7 @@ class HistoryGpsSearch {
                              ProofDisproof(RootProofThreshold, RootDisproofThreshold), Move::none(), PIECE_NB);
         result.nodes_ = nodes_;
         result.plies_ = plies;
+        result.record_bytes_peak_ = record_peak.load(std::memory_order_relaxed);
         if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
             result.status_ = HistoryGpsStatus::Unknown;
         return result;

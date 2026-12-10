@@ -43,9 +43,13 @@ def main():
     parser.add_argument('positions')
     parser.add_argument('--depth', type=int, choices=(1, 3, 5), default=1)
     parser.add_argument('--timeout', type=int, default=120, help='solver timeout in seconds')
+    parser.add_argument('--table-mib', type=int, default=0, help='bounded record-table size; 0 uses the existing table')
+    parser.add_argument('--compare-unbounded', action='store_true', help='compare all outputs with the existing table')
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error('--timeout must be positive')
+    if args.table_mib < 0 or (args.compare_unbounded and not args.table_mib):
+        parser.error('--table-mib must be nonnegative and positive for --compare-unbounded')
     with open(args.positions, encoding='utf-8') as source:
         positions = [line.strip() for line in source if line.strip()]
     if not positions:
@@ -54,10 +58,21 @@ def main():
         if not cshogi.Board(position).is_ok():
             raise ValueError(f'not a legal two-king position: {position}')
     environment = dict(os.environ, GPS_HISTORY_GPS_DEPTH=str(args.depth))
+    environment.pop('GPS_HISTORY_GPS_RECORD_BYTES', None)
+    if args.table_mib:
+        environment['GPS_HISTORY_GPS_RECORD_BYTES'] = str(args.table_mib * 1024 * 1024)
     result = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=environment,
                             input='\n'.join(positions) + '\n', text=True,
                             capture_output=True, check=True, timeout=args.timeout)
     lines = result.stdout.splitlines()
+    if args.compare_unbounded:
+        unbounded_environment = dict(environment)
+        del unbounded_environment['GPS_HISTORY_GPS_RECORD_BYTES']
+        unbounded = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=unbounded_environment,
+                                   input='\n'.join(positions) + '\n', text=True, capture_output=True,
+                                   check=True, timeout=args.timeout)
+        if lines != unbounded.stdout.splitlines():
+            raise AssertionError('bounded and unbounded record tables produced different results')
     if len(lines) != len(positions):
         raise AssertionError(f'expected {len(positions)} results, got {len(lines)}: {result.stderr}')
     counts = {'mate': 0, 'no-mate-within-depth': 0, 'unknown': 0}

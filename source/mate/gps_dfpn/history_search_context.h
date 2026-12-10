@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 
+#include "bounded_history_record_table.h"
 #include "history_record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -15,8 +17,11 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // まだGPS df-pnには接続しない。探索設定や残り手数等の意味は呼び出し側が固定する。
 class HistorySearchContext {
    public:
-    HistorySearchContext(std::size_t max_records, std::size_t max_context)
-        : records_(max_records, max_context) {}
+    // arena指定時、記録の所有領域はその上限内。arenaはcontextより長く生存させる。
+    HistorySearchContext(std::size_t max_records, std::size_t max_context, BoundedArena* arena = nullptr)
+        : records_(max_records, max_context) {
+        if (arena) bounded_records_.emplace(*arena, max_records, max_context);
+    }
     HistorySearchContext(const HistorySearchContext&) = delete;
     HistorySearchContext& operator=(const HistorySearchContext&) = delete;
     HistorySearchContext(HistorySearchContext&&) = delete;
@@ -25,6 +30,7 @@ class HistorySearchContext {
     HistoryStatus start(const Position& root, const std::vector<ExactHistoryPosition>& replayed,
                         Color attacker, std::size_t history_limit, std::size_t path_limit) {
         records_.clear();
+        if (bounded_records_) bounded_records_->clear();
         active_ = false;
         path_tokens_.clear();
         last_fourfold_ = FourfoldCheck::None;
@@ -104,7 +110,7 @@ class HistorySearchContext {
     // 異なる経路やstart()の再実行で同じ局面に戻っても以前の値を再利用しない。
     std::uint64_t path_token() const { return active_ && !path_tokens_.empty() ? path_tokens_.back() : 0; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
-    std::size_t record_count() const { return records_.size(); }
+    std::size_t record_count() const { return bounded_records_ ? bounded_records_->size() : records_.size(); }
     // 借用時は別の履歴vectorを取り違えない。
     bool owns_history(const std::vector<ExactHistoryPosition>& history) const {
         return active_ && &history == &path_.positions();
@@ -129,11 +135,13 @@ class HistorySearchContext {
 
     bool store(const Position& pos, int remaining, Move incoming, Piece captured, const Record& record) {
         if (!current(pos)) return false;
-        return records_.store({path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured}, record);
+        const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
+        return bounded_records_ ? bounded_records_->store(context, record) : records_.store(context, record);
     }
     bool probe(const Position& pos, int remaining, Move incoming, Piece captured, Record& record) const {
         if (!current(pos)) return false;
-        return records_.probe({path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured}, record);
+        const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
+        return bounded_records_ ? bounded_records_->probe(context, record) : records_.probe(context, record);
     }
 
    private:
@@ -147,6 +155,7 @@ class HistorySearchContext {
 
     ExactRepetitionHistory path_;
     HistoryRecordTable records_;
+    std::optional<BoundedHistoryRecordTable> bounded_records_;
     Color attacker_ = BLACK;
     int root_ply_ = 0;
     std::size_t root_size_ = 0;

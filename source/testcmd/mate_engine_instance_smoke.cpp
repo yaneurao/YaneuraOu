@@ -3694,9 +3694,16 @@ int main(int argc, char** argv) {
         }
         HistoryGpsSearch gpsHistoryStudy;
         const auto gpsHistoryResult = gpsHistoryStudy.run(*root, trace, 1, 100000, 100000, 128);
+        constexpr std::size_t boundedBytes = 16 * 1024 * 1024;
+        const auto boundedHistoryResult = gpsHistoryStudy.run(*root, trace, 1, 100000, 100000, 128,
+                                                               nullptr, boundedBytes);
         if (gpsHistoryResult.outcome() != HistoryGpsOutcome::MateWithinDepth
             || gpsHistoryResult.mate_move() != historyMate.line.moves[0]
-            || gpsHistoryResult.nodes() > 100000 || gpsHistoryResult.plies() != 1) {
+            || gpsHistoryResult.nodes() > 100000 || gpsHistoryResult.plies() != 1
+            || boundedHistoryResult.outcome() != gpsHistoryResult.outcome()
+            || boundedHistoryResult.mate_move() != gpsHistoryResult.mate_move()
+            || boundedHistoryResult.nodes() != gpsHistoryResult.nodes()
+            || !boundedHistoryResult.record_bytes_peak() || boundedHistoryResult.record_bytes_peak() > boundedBytes) {
             std::cerr << "history GPS study missed the alternative to a checking repetition: "
                       << int(gpsHistoryResult.status()) << '\n';
             return 1;
