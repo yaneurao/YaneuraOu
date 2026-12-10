@@ -7,6 +7,10 @@
 `gps_history_gps_replay.py CORPUS_BINARY` は平手から118手の履歴を再生し、連続王手の千日手候補がある局面で、別の1手詰めをcshogiで検証する。3種類の記録表の結果と不正な手順の拒否も確認する。比較用プログラムの `historygpsstudy` は、SFENの後にタブとUSI指し手列を指定すると、その手順を履歴として再生する。
 
 `gps_history_gps_fourfold.py CORPUS_BINARY` は人工的に作った11手の循環履歴5件について、7手以内の不詰をcshogiによる独立探索で確認し、試験用の千日手判定の有無を比較する。`GPS_HISTORY_GPS_ADJUDICATE=1` は通常の千日手と攻方の連続王手を不詰として扱う試験設定で、判定できない循環は未確定のままである。
+
+`gps_history_gps_cycle_corpus.py CORPUS_BINARY` は、4手の合法な循環を人工的に反復した13局面について、5手以内の不詰と別の詰み手順を履歴付きcshogi探索で検証する。索引あり・線形走査・従来表の結果を照合し、千日手判定の有無も比較する。各SFEN以前の履歴は不明である。
+
+`gps_history_gps_one_king.py CORPUS_BINARY` は攻方の玉がない局面について、人工的な連続王手の履歴を持つ8局面と別の1手詰めを、python-shogi 1.1.1による独立探索と照合する。連続王手を避ける詰み初手の全応手と手順も確認する。SFEN以前の履歴は不明である。
 `--table-mib N --compare-unbounded` は記録表にN MiBの上限を指定した結果・ノード数・初手を、従来の記録表と照合する。指定領域は表の保存領域のみで、履歴や一時データは含まない。
 `--table-mib N --compare-linear` は同じ上限の索引付きと線形走査を照合する。索引は保存領域の1/8以下で確保できる場合だけ使う。
 
