@@ -1009,16 +1009,30 @@ int main(int argc, char* argv[]) {
                                 BoundedArena arena(16777216, &flatUsed);
                                 HistoryDfpnPairedFlatSearch search;
                                 {
+                                    std::atomic<bool> done{false}, ready{false}, valid{true};
+                                    std::thread progress([&] {
+                                        std::uint64_t previous = 0;
+                                        ready.store(true, std::memory_order_release);
+                                        while (!done.load(std::memory_order_acquire)) {
+                                            const auto current = search.nodes_searched();
+                                            if (current < previous || current > nodeLimit) valid.store(false);
+                                            previous = current;
+                                        }
+                                    });
+                                    while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
                                     const auto directPair = search.run(*proofPos, replayedHistory, pairedDepth,
                                         nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
                                         historyMateCertificateNodes, historyRefutationCertificateNodes,
                                         historyCandidateBytes, &stopped);
+                                    done.store(true, std::memory_order_release);
+                                    progress.join();
                                     if (directPair.nodes != result.nodes || directPair.initial_depth != result.initial_depth
                                         || directPair.target_depth != result.target_depth
                                         || directPair.verification.mate_status != checked.mate_status
                                         || directPair.verification.refutation_status != checked.refutation_status
                                         || directPair.verification.line_status != checked.line_status
-                                        || directPair.verification.line != checked.line) {
+                                        || directPair.verification.line != checked.line || !valid.load()
+                                        || search.nodes_searched() != directPair.nodes) {
                                         std::cerr << "direct-pair mismatch: nodes=" << directPair.nodes << '/' << result.nodes
                                             << " depth=" << directPair.initial_depth << ',' << directPair.target_depth
                                             << '/' << result.initial_depth << ',' << result.target_depth
@@ -1029,6 +1043,8 @@ int main(int argc, char* argv[]) {
                                             << int(directPair.verification.line_status) << '\n';
                                         return 1;
                                     }
+                                    search.reset_progress();
+                                    if (search.nodes_searched() != 0) return 1;
                                 }
                                 if (flatUsed.load(std::memory_order_relaxed) != 0) return 1;
                                 if (result.target_depth == 1) {
