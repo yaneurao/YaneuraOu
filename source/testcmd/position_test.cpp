@@ -3485,12 +3485,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             fullCopy->set_hirate();
             const auto beforeFailure = fullCopy->sfen();
             const auto keyBeforeFailure = fullCopy->key();
-            const bool historyLimitRejected = !fullCopy->copy_mate_history_from(*original, historyLimit - 1, MAX_PLY);
-            const bool capacityRejected = !fullCopy->copy_mate_history_from(*original, historyLimit, Position::MAX_HIST);
-            const bool selfRejected = !original->copy_mate_history_from(*original, historyLimit, MAX_PLY);
-            const bool failedUnchanged = fullCopy->sfen() == beforeFailure && fullCopy->key() == keyBeforeFailure;
-            const bool fullCopied = fullCopy->copy_mate_history_from(*original, historyLimit, MAX_PLY);
             const auto maxFuture = Position::MAX_HIST - 1 - static_cast<usize>(original->rep_window());
+            const auto testFuture = std::min<std::size_t>(MAX_PLY, maxFuture);
+            const bool historyLimitRejected = !fullCopy->copy_mate_history_from(*original, historyLimit - 1, testFuture);
+            const bool capacityRejected = !fullCopy->copy_mate_history_from(*original, historyLimit, Position::MAX_HIST);
+            const bool selfRejected = !original->copy_mate_history_from(*original, historyLimit, testFuture);
+            const bool failedUnchanged = fullCopy->sfen() == beforeFailure && fullCopy->key() == keyBeforeFailure;
+            const bool fullCopied = fullCopy->copy_mate_history_from(*original, historyLimit, testFuture);
             const bool boundaryAccepted = fullCopy->copy_mate_history_from(*original, historyLimit, maxFuture);
             const bool overBoundaryRejected = !fullCopy->copy_mate_history_from(*original, historyLimit, maxFuture + 1);
             bool fullKeysMatch = fullCopied && fullCopy->rep_window() == original->rep_window();
