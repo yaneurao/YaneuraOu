@@ -34,6 +34,19 @@ class OneKingHistory:
 
     fourfold = HistoryVerifier.fourfold
 
+    def checking_moves(self):
+        # 黒玉がないので自玉の王手放置は起きない。python-shogiの通常の
+        # 合法手生成と同じ打歩詰め判定を適用し、王手だけを集める。
+        if self.board.turn != self.attacker or self.board.king_squares[self.attacker] is not None:
+            raise ValueError('checking-move shortcut requires the kingless attacker')
+        moves = set()
+        for move in list(self.board.generate_pseudo_legal_moves()):
+            self.board.push(move)
+            if self.board.is_check() and not self.board.was_check_by_dropping_pawn(move):
+                moves.add(move)
+            self.board.pop()
+        return moves
+
 
 def legal_move(board, token):
     try:

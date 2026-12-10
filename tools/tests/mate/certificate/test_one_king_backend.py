@@ -36,6 +36,16 @@ class OneKingBackendTest(unittest.TestCase):
 
             self.assertEqual(checks(missing, lambda move: move.usi()),
                              checks(augmented, cshogi.move_to_usi))
+            path = OneKingHistory(original, (), 1)
+            expected = set()
+            for move in list(path.board.legal_moves):
+                path.push(move)
+                if path.board.is_check():
+                    expected.add(move)
+                path.pop()
+            before = path.board.sfen(), list(path.states)
+            self.assertEqual(path.checking_moves(), expected)
+            self.assertEqual((path.board.sfen(), path.states), before)
 
     def test_unsupported_inputs(self):
         one_king = '4k4/9/3LGL3/9/9/9/9/9/9 b G 1'
@@ -46,6 +56,16 @@ class OneKingBackendTest(unittest.TestCase):
             OneKingHistory(one_king, ('5a4a',), 1)
         with self.assertRaises(ValueError):
             OneKingHistory(one_king.replace(' b ', ' w '), (), 1)
+
+    def test_pawn_drop_mate(self):
+        pawn = shogi.Move.from_usi('P*5b')
+        mate = OneKingHistory('4k4/9/3LGL3/9/9/9/9/9/9 b P 1', (), 1)
+        escape = OneKingHistory('4k4/9/9/9/9/9/9/9/9 b P 1', (), 1)
+        self.assertTrue(mate.board.is_pseudo_legal(pawn))
+        self.assertFalse(mate.board.is_legal(pawn))
+        self.assertNotIn(pawn, mate.checking_moves())
+        self.assertTrue(escape.board.is_legal(pawn))
+        self.assertIn(pawn, escape.checking_moves())
 
 
 if __name__ == '__main__':

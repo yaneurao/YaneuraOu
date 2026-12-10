@@ -36,7 +36,8 @@ def verify_refutation(position, rows, max_plies, *, history=(),
                 raise ValueError('repetition must be a leaf')
             return
         attacking = path.board.turn == path.attacker
-        legal = list(path.board.legal_moves)
+        shortcut = attacking and hasattr(path, 'checking_moves')
+        legal = [] if shortcut else list(path.board.legal_moves)
         if not attacking:
             if not path.board.is_check():
                 raise ValueError('defender is not in check')
@@ -47,12 +48,15 @@ def verify_refutation(position, rows, max_plies, *, history=(),
                 raise ValueError('depth limit must be a leaf')
             return
         if attacking:
-            attacks = set()
-            for move in legal:
-                path.push(move)
-                if path.board.is_check():
-                    attacks.add(move)
-                path.pop()
+            if shortcut:
+                attacks = path.checking_moves()
+            else:
+                attacks = set()
+                for move in legal:
+                    path.push(move)
+                    if path.board.is_check():
+                        attacks.add(move)
+                    path.pop()
             if len(children) != len(attacks):
                 raise ValueError('missing or extra checking attack')
         elif len(children) != 1:
