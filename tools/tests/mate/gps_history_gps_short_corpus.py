@@ -42,7 +42,10 @@ def main():
     parser.add_argument('engine')
     parser.add_argument('positions')
     parser.add_argument('--depth', type=int, choices=(1, 3, 5), default=1)
+    parser.add_argument('--timeout', type=int, default=120, help='solver timeout in seconds')
     args = parser.parse_args()
+    if args.timeout < 1:
+        parser.error('--timeout must be positive')
     with open(args.positions, encoding='utf-8') as source:
         positions = [line.strip() for line in source if line.strip()]
     if not positions:
@@ -53,7 +56,7 @@ def main():
     environment = dict(os.environ, GPS_HISTORY_GPS_DEPTH=str(args.depth))
     result = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=environment,
                             input='\n'.join(positions) + '\n', text=True,
-                            capture_output=True, check=True, timeout=120)
+                            capture_output=True, check=True, timeout=args.timeout)
     lines = result.stdout.splitlines()
     if len(lines) != len(positions):
         raise AssertionError(f'expected {len(positions)} results, got {len(lines)}: {result.stderr}')
