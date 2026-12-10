@@ -1939,6 +1939,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto fiveBefore = search.run(pos, fiveHistory, 5, five.nodes(), 10000, 0);
             constexpr std::size_t tableBytes = 16 * 1024 * 1024;
             const auto fiveBounded = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes);
+            const auto fiveScan = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 0);
             const auto tinyTable = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, BoundedArena::minimum_capacity());
             tester.test("GPS history recursion proves a mate requiring five plies",
                         five.status() == HistoryGpsStatus::Complete && five.outcome() == HistoryGpsOutcome::MateWithinDepth
@@ -1950,6 +1951,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && fiveBounded.outcome() == five.outcome() && fiveBounded.mate_move() == five.mate_move()
                         && fiveBounded.nodes() == five.nodes() && fiveBounded.record_bytes_peak() > 0
                         && fiveBounded.record_bytes_peak() <= tableBytes
+                        && fiveScan.outcome() == fiveBounded.outcome() && fiveScan.mate_move() == fiveBounded.mate_move()
+                        && fiveScan.nodes() == fiveBounded.nodes() && fiveScan.record_bytes_peak() <= tableBytes
                         && tinyTable.status() == HistoryGpsStatus::TableLimit
                         && tinyTable.outcome() == HistoryGpsOutcome::Unresolved && !tinyTable.mate_move().is_ok()
                         && tinyTable.record_bytes_peak() <= BoundedArena::minimum_capacity() && pos.sfen() == fiveSfen);
@@ -4939,6 +4942,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS bounded history records enforce arena limits and isolate exact contexts",
                             saved && retrieved && independent && isolated && updated && failureAtomic && rejects && bounded
                             && table.size() == 0 && used.load() == 0 && !table.probe(recordContext, read) && smallFailure);
+            }
+            {
+                std::atomic<std::size_t> used{0};
+                BoundedArena arena(65536, &used);
+                bool indexed = false;
+                {
+                    // 全て同じbucketに入れ、キー・盤面・王手状態を完全照合する。
+                    BoundedHistoryRecordTable table(arena, 2, trace.size(), 1);
+                    Record first = record, second = record, read;
+                    first.proof_disproof = ProofDisproof(3, 4);
+                    second.proof_disproof = ProofDisproof(7, 8);
+                    const bool inserted = table.index_slots() == 1 && table.store(recordContext, first)
+                                       && table.store(contextFor(freshContext), second);
+                    const bool exact = table.probe(recordContext, read) && read.proof_disproof == first.proof_disproof
+                                    && table.probe(contextFor(freshContext), read) && read.proof_disproof == second.proof_disproof
+                                    && !table.probe(contextFor(collidingPast), read)
+                                    && !table.probe(contextFor(differentPastCheck), read);
+                    table.clear();
+                    const bool reused = table.size() == 0 && table.index_slots() == 1
+                                     && table.store(recordContext, first) && table.probe(recordContext, read)
+                                     && read.proof_disproof == first.proof_disproof;
+                    indexed = inserted && exact && reused;
+                }
+                const bool released = used.load() == 0;
+                BoundedHistoryRecordTable fallback(arena, 1, trace.size(), 1000000);
+                Record read;
+                const bool linearFallback = fallback.index_slots() == 0 && fallback.store(recordContext, record)
+                                         && fallback.probe(recordContext, read)
+                                         && read.proof_disproof == record.proof_disproof;
+                tester.test("GPS bounded history index handles collisions, reset and allocation fallback",
+                            indexed && released && linearFallback);
             }
             HistorySearchContext scopedHistory(2, trace.size() + 1);
             const auto started = scopedHistory.start(*historyPos, trace, historyPos->side_to_move(), 4, 1);

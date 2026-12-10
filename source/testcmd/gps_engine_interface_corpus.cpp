@@ -626,14 +626,21 @@ int main(int argc, char* argv[]) {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
             const auto before = pos->sfen();
             std::size_t recordBytes = 0;
+            std::size_t indexSlots = 4096;
             if (const char* configured = std::getenv("GPS_HISTORY_GPS_RECORD_BYTES"))
             {
                 const std::string input(configured);
                 const auto parsed = std::from_chars(input.data(), input.data() + input.size(), recordBytes);
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !recordBytes) return 1;
             }
+            if (const char* configured = std::getenv("GPS_HISTORY_GPS_INDEX_SLOTS"))
+            {
+                const std::string input(configured);
+                const auto parsed = std::from_chars(input.data(), input.data() + input.size(), indexSlots);
+                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()) return 1;
+            }
             HistoryGpsSearch search;
-            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0, nullptr, recordBytes);
+            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0, nullptr, recordBytes, indexSlots);
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
             const auto move = result.mate_move();

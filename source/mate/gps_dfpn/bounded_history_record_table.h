@@ -18,6 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class BoundedHistoryRecordTable {
     struct Entry {
         Entry* next = nullptr;
+        Entry* bucket_next = nullptr;
         ExactHistoryPosition* history = nullptr;
         std::size_t history_size = 0;
         ChildMask::Extra* solved_extra = nullptr;
@@ -35,9 +36,22 @@ class BoundedHistoryRecordTable {
 
    public:
     using Context = HistoryRecordTable::Context;
-    BoundedHistoryRecordTable(BoundedArena& arena, std::size_t max_entries, std::size_t max_history)
-        : arena_(arena), max_entries_(max_entries), max_history_(max_history) {}
-    ~BoundedHistoryRecordTable() { clear(); }
+    // 索引の領域もarena内。領域の1/8を超える場合や確保できない場合は線形走査に戻す。
+    BoundedHistoryRecordTable(BoundedArena& arena, std::size_t max_entries, std::size_t max_history,
+                              std::size_t index_slots = 0)
+        : arena_(arena), max_entries_(max_entries), max_history_(max_history) {
+        if (max_entries && index_slots && index_slots <= std::numeric_limits<std::size_t>::max() / sizeof(Entry*)
+            && index_slots * sizeof(Entry*) <= arena_.capacity() / 8)
+        {
+            buckets_ = static_cast<Entry**>(arena_.allocate(index_slots * sizeof(Entry*)));
+            if (buckets_)
+            {
+                bucket_count_ = index_slots;
+                for (std::size_t i = 0; i < bucket_count_; ++i) ::new (static_cast<void*>(buckets_ + i)) Entry*(nullptr);
+            }
+        }
+    }
+    ~BoundedHistoryRecordTable() { clear(); arena_.release(buckets_); }
     BoundedHistoryRecordTable(const BoundedHistoryRecordTable&) = delete;
     BoundedHistoryRecordTable& operator=(const BoundedHistoryRecordTable&) = delete;
 
@@ -73,6 +87,12 @@ class BoundedHistoryRecordTable {
             ::new (static_cast<void*>(history + i)) ExactHistoryPosition(context.history[i]);
         auto* entry = ::new (entryMemory) Entry;
         entry->next = head_;
+        if (buckets_)
+        {
+            const auto bucket = bucket_for(context);
+            entry->bucket_next = buckets_[bucket];
+            buckets_[bucket] = entry;
+        }
         entry->history = history;
         entry->history_size = context.history.size();
         entry->solved_extra = solved;
@@ -100,6 +120,7 @@ class BoundedHistoryRecordTable {
         return true;
     }
     std::size_t size() const { return size_; }
+    std::size_t index_slots() const { return bucket_count_; }
     void clear() {
         while (head_)
         {
@@ -112,6 +133,7 @@ class BoundedHistoryRecordTable {
             arena_.release(entry);
         }
         size_ = 0;
+        for (std::size_t i = 0; i < bucket_count_; ++i) buckets_[i] = nullptr;
     }
 
    private:
@@ -121,7 +143,8 @@ class BoundedHistoryRecordTable {
             && context.remaining >= 0 && context.game_ply >= 0;
     }
     Entry* find(const Context& context) const {
-        for (Entry* entry = head_; entry; entry = entry->next)
+        for (Entry* entry = buckets_ ? buckets_[bucket_for(context)] : head_; entry;
+             entry = buckets_ ? entry->bucket_next : entry->next)
         {
             if (entry->attacker != context.attacker || entry->remaining != context.remaining
                 || entry->game_ply != context.game_ply || entry->last_move != context.last_move
@@ -133,6 +156,10 @@ class BoundedHistoryRecordTable {
         }
         return nullptr;
     }
+    std::size_t bucket_for(const Context& context) const {
+        const auto key = static_cast<u64>(context.history.back().key);
+        return static_cast<std::size_t>((key ^ (key >> 32)) % bucket_count_);
+    }
     ChildMask::Extra* copy_extra(const ChildMask::Extra* source) {
         if (!source) return nullptr;
         void* memory = arena_.allocate(sizeof(ChildMask::Extra));
@@ -141,6 +168,8 @@ class BoundedHistoryRecordTable {
     BoundedArena& arena_;
     std::size_t max_entries_, max_history_, size_ = 0;
     Entry* head_ = nullptr;
+    Entry** buckets_ = nullptr;
+    std::size_t bucket_count_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

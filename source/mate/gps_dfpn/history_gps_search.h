@@ -3,6 +3,7 @@
 #define GPS_DFPN_HISTORY_GPS_SEARCH_H_INCLUDED
 
 #include <atomic>
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -55,7 +56,8 @@ class HistoryGpsSearch {
    public:
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
-                         const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0) {
+                         const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
+                         std::size_t record_index_slots = 4096) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
@@ -72,7 +74,8 @@ class HistoryGpsSearch {
         BoundedArena record_arena(record_bytes, nullptr, &record_peak);
         if (record_bytes && !record_arena.capacity()) return {HistoryGpsStatus::TableLimit, initial, nodes_};
         HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
-                                     record_bytes ? &record_arena : nullptr);
+                                     record_bytes ? &record_arena : nullptr,
+                                     record_bytes ? std::min(record_limit, record_index_slots) : 0);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         RecordTable records(attacker);

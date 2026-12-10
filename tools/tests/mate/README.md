@@ -2,6 +2,7 @@
 
 `gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5` で3・5手以内も試せる。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
 `--table-mib N --compare-unbounded` は記録表にN MiBの上限を指定した結果・ノード数・初手を、従来の記録表と照合する。指定領域は表の保存領域のみで、履歴や一時データは含まない。
+`--table-mib N --compare-linear` は同じ上限の索引付きと線形走査を照合する。索引は保存領域の1/8以下で確保できる場合だけ使う。
 
 `gps_mate_engine_smoke.py ENGINE` はGPSExperimentalのUSI応答、制限、停止、ソルバー切り替えを確認する。通常の `YANEURAOU_MATE_ENGINE` ビルドに対して実行する。
 

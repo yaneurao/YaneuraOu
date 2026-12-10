@@ -18,9 +18,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class HistorySearchContext {
    public:
     // arena指定時、記録の所有領域はその上限内。arenaはcontextより長く生存させる。
-    HistorySearchContext(std::size_t max_records, std::size_t max_context, BoundedArena* arena = nullptr)
+    HistorySearchContext(std::size_t max_records, std::size_t max_context, BoundedArena* arena = nullptr,
+                         std::size_t index_slots = 0)
         : records_(max_records, max_context) {
-        if (arena) bounded_records_.emplace(*arena, max_records, max_context);
+        if (arena) bounded_records_.emplace(*arena, max_records, max_context, index_slots);
     }
     HistorySearchContext(const HistorySearchContext&) = delete;
     HistorySearchContext& operator=(const HistorySearchContext&) = delete;
