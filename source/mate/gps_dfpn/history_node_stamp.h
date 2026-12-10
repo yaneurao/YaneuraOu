@@ -19,5 +19,15 @@ struct HistoryNodeStamp {
     }
 };
 
+// 履歴と残り手数を完全照合する試験表だけで使う0手境界。
+// HAND_ZEROは既存のGPS集約APIに必要な仮の値であり、持駒優越による再利用には使えない。
+// この記録と、その結果から得た祖先の不詰は指定手数以内の結論である。
+inline bool set_history_depth_refutation(Record& record) {
+    if (record.pieces_type != RecordBase::PiecesType::Unset) return false;
+    record.set_disproof_pieces(HAND_ZERO);
+    record.proof_disproof = ProofDisproof::no_checkmate();
+    return true;
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // GPS_DFPN_HISTORY_NODE_STAMP_H_INCLUDED

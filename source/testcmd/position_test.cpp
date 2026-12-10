@@ -1925,7 +1925,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto onePly = search.run(pos, exactThreeHistory, 1, 10000, 10000, 0);
             const auto threePly = search.run(pos, exactThreeHistory, 3, 10000, 10000, 0);
             tester.test("GPS history recursion handles a mate requiring three plies",
-                        !(onePly.status == HistoryGpsStatus::Complete && onePly.record.proof_disproof.is_checkmate_success())
+                        onePly.status == HistoryGpsStatus::Complete && onePly.record.proof_disproof.is_checkmate_fail()
                         && threePly.status == HistoryGpsStatus::Complete && threePly.record.proof_disproof.is_checkmate_success()
                         && threePly.record.best_move == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
             pos_init("4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1");
@@ -2522,8 +2522,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                       &historyRecords, 5);
             const auto limitedExpansion = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
                                                                nullptr, &noPath, 5);
-            const auto invalidDepth = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
-                                                          nullptr, &historyRecords, 0);
+            const auto zeroDepth = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
+                                                       nullptr, &historyRecords, 0);
             const auto foundMove = std::find_if(expanded.children.begin(), expanded.children.end(),
                                                [&](const auto& child) { return child.move == checkingDrop; });
             tester.test("GPS attack child probes records under exact history",
@@ -2546,7 +2546,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && foundMove->state.record.proof_disproof == ProofDisproof::no_checkmate()
                         && limitedExpansion.status == AttackNodeStatus::Unsupported
                         && !save_history_attack_node(pos, noPath, limitedExpansion)
-                        && invalidDepth.status == AttackNodeStatus::Unsupported
+                        && zeroDepth.status == AttackNodeStatus::Final
+                        && zeroDepth.record.proof_disproof == ProofDisproof::no_checkmate()
+                        && zeroDepth.record.pieces_type == RecordBase::PiecesType::Disproof
                         && pos.sfen() == rootSfen && pos.key() == rootKey);
         }
         const PathEncoding rootPath(BLACK);
@@ -2973,6 +2975,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                        false, nullptr, &historyRecords, 5);
             const auto limitedExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
                                                                 nullptr, false, nullptr, &noPath, 5);
+            const auto zeroDepth = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                        nullptr, false, nullptr, &historyRecords, 0);
             const auto partialExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
                                                                 &fixedEscapes, true, nullptr, &historyRecords, 5);
             const auto foundMove = std::find_if(expanded.children.begin(), expanded.children.end(),
@@ -2996,6 +3000,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && foundMove->state.record.proof_disproof == ProofDisproof::checkmate()
                         && limitedExpansion.status == DefenseNodeStatus::Unsupported
                         && !save_history_defense_node(pos, noPath, limitedExpansion)
+                        && zeroDepth.status == DefenseNodeStatus::Final
+                        && zeroDepth.record.proof_disproof == ProofDisproof::no_checkmate()
+                        && zeroDepth.record.pieces_type == RecordBase::PiecesType::Disproof
                         && partialExpansion.status == DefenseNodeStatus::Unsupported
                         && pos.sfen() == defenseSfen && pos.key() == defenseKey);
         }

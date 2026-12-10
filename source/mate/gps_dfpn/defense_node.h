@@ -51,7 +51,7 @@ struct DefenseNode {
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 // history指定時は履歴付き表だけを使い、4回目の一致を未確定の子として残す。partial・容量不足はUnsupported。
-// 残り0手では終端以外をUnsupportedとする。
+// 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
@@ -135,7 +135,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     }
     if (history && remaining == 0)
     {
-        node.status = DefenseNodeStatus::Unsupported;
+        node.status = set_history_depth_refutation(node.record) ? DefenseNodeStatus::Final : DefenseNodeStatus::Unsupported;
         return node;
     }
     if (escapes.moves.size() > MAX_MOVES)

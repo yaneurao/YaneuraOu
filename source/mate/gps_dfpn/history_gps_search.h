@@ -19,9 +19,10 @@ struct HistoryGpsResult {
     std::uint64_t nodes = 0;
 };
 
-// 研究用。指定手数以内に終端を証明できない場合、循環や上限は未確定。
+// 研究用。結果は常に指定手数以内の判定であり、循環や資源上限は未確定。
 // 履歴の合法性と根局面は呼び出し側が検証する。記録表の上限は件数・履歴長であり、バイト上限ではない。
 // 合流、持駒優越、oracle、最短手順復元には対応しない。通常のソルバーには接続しない。
+// 戻り値のRecordはこの履歴と手数の結果であり、駒の優越による再利用や通常のGPS局面表へ渡してはならない。
 class HistoryGpsSearch {
    public:
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,

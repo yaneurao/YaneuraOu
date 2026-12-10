@@ -49,7 +49,7 @@ struct AttackNode {
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 // historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
-// 4回目の一致は未確定の子として残す。容量不足と残り0手で終端でない局面はUnsupported。
+// 4回目の一致は未確定の子として残す。残り0手は指定手数以内の不詰とする。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                       const std::vector<Move>* ordered_moves = nullptr,
@@ -109,7 +109,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
     }
     if (history && remaining == 0)
     {
-        node.status = AttackNodeStatus::Unsupported;
+        node.status = set_history_depth_refutation(node.record) ? AttackNodeStatus::Final : AttackNodeStatus::Unsupported;
         return node;
     }
     if (checks.moves.size() > MAX_MOVES)
