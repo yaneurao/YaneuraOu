@@ -15,6 +15,9 @@
 #include "../mate.h"
 #include "history_dfpn_prototype.h"
 #include "history_dfpn_iterative.h"
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+#include "history_dfpn_paired.h"
+#endif
 #include "history_proof.h"
 #include "pv_progress.h"
 
@@ -42,6 +45,10 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     void set_frontier_test(bool enabled) { frontier_test_ = enabled; }
     // 試験用。設定は探索していないときに変更する。
     void set_iterative_test(bool enabled) { iterative_test_ = enabled; }
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+    // 検証済みの詰み・反証の両証明木から最善手順を作る試験経路。
+    void set_paired_test(bool enabled) { paired_test_ = enabled; }
+#endif
     // 木の領域はUSI_Hashなどのバイト数と木ノード数の双方で制限する。
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MiB = 1024 * 1024;
@@ -58,14 +65,24 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     Move mate_dfpn(const Position& root, u64 nodes_limit) override {
         prototype_.reset_progress();
         iterative_.reset_progress();
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+        paired_.reset_progress();
+#endif
         const auto goal = config_set_ ? config_.goal : Dfpn::MateGoal::AnyMate;
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+        active_paired_.store(paired_test_ && goal != Dfpn::MateGoal::AnyMate, std::memory_order_relaxed);
+#endif
         active_iterative_.store(iterative_test_ && goal != Dfpn::MateGoal::AnyMate, std::memory_order_relaxed);
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
         out_of_memory_ = false;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
-        const bool frontier = frontier_test_ || iterative_test_;
+        const bool frontier = frontier_test_ || iterative_test_
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+                           || paired_test_
+#endif
+                           ;
         const int maxDepth = frontier ? HistoryDfpnPrototype::FrontierTestMaxPlies : HistoryDfpnPrototype::MaxPlies;
         int depth = frontier ? HistoryDfpnPrototype::FrontierTestDefaultPlies : maxDepth;
         if (max_game_ply_ > 0)
@@ -86,6 +103,39 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+        if (active_paired_.load(std::memory_order_relaxed))
+        {
+            // 木ノードと候補検査の上限は設けるが、証明木等の確保はUSI_Hash外。
+            // この経路は明示ビルド・明示選択時のみ使う。
+            auto paired = paired_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit,
+                                      tree_bytes_, tree_limit_, tree_limit_, &stop,
+                                      nullptr, nullptr, tree_bytes_);
+            if (paired.verification.line_status == PairedLineStatus::Complete
+                && !paired.verification.line.empty())
+                pv_ = std::move(paired.verification.line);
+            else if (goal != Dfpn::MateGoal::OptimalLine
+                     && paired.mate.status == HistoryDfpnStatus::Mate && !paired.mate.witness.empty())
+                pv_ = std::move(paired.mate.witness);
+            else {
+                if (paired.mate.status == HistoryDfpnStatus::AllocationFailure)
+                    out_of_memory_ = true;
+                else if (paired.mate.status == HistoryDfpnStatus::NodeLimit || paired.nodes == limit)
+                    reason_ = "history paired dfpn node limit reached";
+                else if (paired.mate.status == HistoryDfpnStatus::TreeLimit)
+                    reason_ = "history paired dfpn tree limit reached";
+                else if (paired.mate.status == HistoryDfpnStatus::MemoryLimit)
+                    reason_ = "history paired dfpn tree memory limit reached";
+                else if (paired.mate.status != HistoryDfpnStatus::Stopped)
+                    reason_ = paired.mate.status == HistoryDfpnStatus::Mate
+                            ? "history paired dfpn optimal line not verified"
+                            : "history paired dfpn not resolved within depth limit";
+                return Move::none();
+            }
+            pv_progress_.publish(pv_);
+            return pv_.front();
+        }
+#endif
         auto result = active_iterative_.load(std::memory_order_relaxed)
             ? iterative_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit, &stop, tree_bytes_)
             : prototype_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit, &stop,
@@ -114,6 +164,9 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override {
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+        if (active_paired_.load(std::memory_order_relaxed)) return paired_.nodes_searched();
+#endif
         return active_iterative_.load(std::memory_order_relaxed) ? iterative_.nodes_searched() : prototype_.nodes_searched();
     }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
@@ -124,6 +177,11 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
    private:
     HistoryDfpnPrototype prototype_;
     HistoryDfpnIterative iterative_;
+#if defined(GPS_DFPN_REFUTATION_STUDY)
+    HistoryDfpnPairedSearch paired_;
+    bool paired_test_ = false;
+    std::atomic<bool> active_paired_{false};
+#endif
     PvProgress pv_progress_;
     bool origin_ = false, assume_sfen_root_ = false, frontier_test_ = false, iterative_test_ = false;
     std::atomic<bool> active_iterative_{false};
