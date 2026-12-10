@@ -4452,6 +4452,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history search context tracks entered positions and isolates records",
                         started == HistoryStatus::Ready && rootStored && visitChecks && scopedHistory.record_count() == 2
                         && historyPos->sfen() == before && historyPos->key() == originalKey);
+            bool calledChild = false;
+            bool rejectedGrandchild = false;
+            const auto visitStatus = scopedHistory.visit_child(*historyPos, visitMove, [&](HistoryStatus state) {
+                calledChild = state == HistoryStatus::Ready && scopedHistory.path_size() == trace.size() + 1;
+                const MoveList<LEGAL_ALL> replies(*historyPos);
+                if (replies.size())
+                {
+                    bool calledGrandchild = false;
+                    const auto childSfen = historyPos->sfen();
+                    const auto limitedStatus = scopedHistory.visit_child(*historyPos, *replies.begin(),
+                        [&](HistoryStatus) { calledGrandchild = true; });
+                    rejectedGrandchild = limitedStatus == HistoryStatus::PathLimit && !calledGrandchild
+                                      && historyPos->sfen() == childSfen;
+                }
+            });
+            bool invalidCalled = false;
+            const auto invalidVisit = scopedHistory.visit_child(*historyPos, Move::none(),
+                [&](HistoryStatus) { invalidCalled = true; });
+            tester.test("GPS scoped child visit restores position and history on path limit",
+                        visitStatus == HistoryStatus::Ready && calledChild && rejectedGrandchild
+                        && invalidVisit == HistoryStatus::InvalidHistory && !invalidCalled
+                        && scopedHistory.path_size() == trace.size() && historyPos->sfen() == before
+                        && historyPos->key() == originalKey
+                        && scopedHistory.probe(*historyPos, 5, Move::none(), NO_PIECE, copied));
             const auto rootChecks = generate_check_moves(*freshPos).moves;
             HistoryBoundedProof hintProof;
             const auto hintLine = hintProof.run(*freshPos, 5, 1000000, 0, nullptr, &freshContext, true,
@@ -4519,6 +4543,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto ready = path.start(*historyPos, 8, 4);
             ExactRepetitionHistory exactPath;
             const auto exactReady = exactPath.start(*historyPos, trace, 8, 4);
+            HistorySearchContext scopedCycle(0, 0);
+            const auto scopedReady = scopedCycle.start(*historyPos, trace, BLACK, 8, 4);
+            bool sawFourfold = false;
+            auto checkScopedCycle = [&](auto&& self, int index) -> bool {
+                const auto beforeVisit = historyPos->sfen();
+                const auto beforeSize = scopedCycle.path_size();
+                const auto move = USIEngine::to_move(*historyPos, cycle[index]);
+                bool inside = false;
+                const auto status = scopedCycle.visit_child(*historyPos, move, [&](HistoryStatus state) {
+                    if (index == 3)
+                    {
+                        sawFourfold = state == HistoryStatus::Fourfold
+                                   && scopedCycle.last_fourfold_check() == FourfoldCheck::Neither;
+                        inside = sawFourfold;
+                    }
+                    else
+                        inside = state == HistoryStatus::Ready && self(self, index + 1);
+                });
+                return inside && status == (index == 3 ? HistoryStatus::Fourfold : HistoryStatus::Ready)
+                    && historyPos->sfen() == beforeVisit && scopedCycle.path_size() == beforeSize;
+            };
+            const bool cycleRestored = scopedReady == HistoryStatus::Ready && checkScopedCycle(checkScopedCycle, 0);
+            tester.test("GPS scoped child visit restores nested path after fourfold", cycleRestored && sawFourfold);
             bool entered = true;
             std::vector<Move> moves;
             for (int i = 0; i < 4; ++i)

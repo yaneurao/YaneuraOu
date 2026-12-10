@@ -49,6 +49,21 @@ class HistorySearchContext {
         last_fourfold_ = FourfoldCheck::None;
         return true;
     }
+    // 合法な着手を一時的に進める。callbackはReadyまたはFourfoldの子で呼び、
+    // 局面と履歴を変更前に戻してから状態を返す。着手の合法性と局面の空きは呼び出し側が保証する。
+    // callbackは再帰後に子の局面と履歴を復元する。Fourfoldでは子を履歴に追加せず、
+    // callback内でlast_fourfold_check()を参照できる。
+    template<typename Callback>
+    HistoryStatus visit_child(Position& pos, Move move, Callback&& callback) {
+        if (!current(pos) || !move.is_ok()) return HistoryStatus::InvalidHistory;
+        pos.do_move(move);
+        auto status = enter(pos);
+        if (status == HistoryStatus::Ready || status == HistoryStatus::Fourfold)
+            callback(status);
+        if (status == HistoryStatus::Ready && !leave(pos)) status = HistoryStatus::InvalidHistory;
+        pos.undo_move(move);
+        return status;
+    }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }

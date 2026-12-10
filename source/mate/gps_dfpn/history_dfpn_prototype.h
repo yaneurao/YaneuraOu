@@ -1252,19 +1252,15 @@ class HistoryDfpnPrototype {
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
             if (!pos.remaining_state_capacity()) return VisitStatus::Unsupported;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-            pos.do_move(child.move);
-            const auto entered = context.enter(pos);
             VisitStatus childStatus = VisitStatus::Ready;
-            if (entered == HistoryStatus::Fourfold)
-                child.value = history_fourfold_numbers(context.last_fourfold_check(), attacker_);
-            else if (entered == HistoryStatus::Ready)
-            {
-                childStatus = visit(pos, context, arena, child, remaining - 1, selected.child_threshold);
-                if (!context.leave(pos)) childStatus = VisitStatus::Unsupported;
-            }
-            else
+            const auto entered = context.visit_child(pos, child.move, [&](HistoryStatus status) {
+                if (status == HistoryStatus::Fourfold)
+                    child.value = history_fourfold_numbers(context.last_fourfold_check(), attacker_);
+                else
+                    childStatus = visit(pos, context, arena, child, remaining - 1, selected.child_threshold);
+            });
+            if (entered != HistoryStatus::Ready && entered != HistoryStatus::Fourfold)
                 childStatus = VisitStatus::Unsupported;
-            pos.undo_move(child.move);
             if (childStatus != VisitStatus::Ready) return childStatus;
             // 同じ閾値で進展しない場合は循環せず未確定で戻る。
             if (same_value(previous, child.value)) return VisitStatus::Ready;
