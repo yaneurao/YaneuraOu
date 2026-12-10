@@ -592,7 +592,7 @@ int main(int argc, char* argv[]) {
     {
         std::string moves_text, hint_text;
         if (mode == "estimate" || mode == "graphmoves" || mode == "numbertrace" || mode == "checktrace" || mode == "suittrace" || mode == "escapetrace" || mode == "escapetrace-delay" || mode == "escapetrace-cheap"
-            || (mode == "historybounded5" && sfen.find('\t') != std::string::npos))
+            || ((mode == "historybounded5" || mode == "historygpsstudy") && sfen.find('\t') != std::string::npos))
         {
             const auto tab = sfen.find('\t');
             if (tab == std::string::npos)
@@ -623,7 +623,17 @@ int main(int argc, char* argv[]) {
                     || (depth != 1 && depth != 3 && depth != 5))
                     return 1;
             }
-            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
+            std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
+            std::istringstream historyMoves(moves_text);
+            std::string historyMove;
+            while (historyMoves >> historyMove)
+            {
+                if (history.size() > ValidatedHistoryLimit || !pos->remaining_state_capacity()) return 1;
+                const Move move = USIEngine::to_move(*pos, historyMove);
+                if (!move.is_ok() || !pos->pseudo_legal(move, true) || !pos->legal(move)) return 1;
+                pos->do_move(move);
+                history.emplace_back(*pos);
+            }
             const auto before = pos->sfen();
             std::size_t recordBytes = 0;
             std::size_t indexSlots = 4096;
@@ -641,7 +651,8 @@ int main(int argc, char* argv[]) {
             }
             HistoryGpsSearch search;
             const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
-            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0, nullptr, recordBytes, indexSlots, fullLine);
+            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, ValidatedHistoryLimit,
+                                           nullptr, recordBytes, indexSlots, fullLine);
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
             const auto move = result.mate_move();
