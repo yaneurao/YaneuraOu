@@ -6,11 +6,9 @@
 
 #include "types.h"
 
-#if !STOCKFISH
 // -------------------------------------
 //             評価関数
 // -------------------------------------
-#endif
 
 namespace YaneuraOu {
 
@@ -37,7 +35,7 @@ namespace Eval {
 // in the Makefile/Fishtest.
 // ビルドとfishtestのため、既定名はnn-[SHA256の先頭12桁].nnueの形式にする。
 // Makefileとfishtestが参照するため、マクロ名と定義位置を変更しない。
-#define EvalFileDefaultName "nn-684d0e60e71d.nnue"
+#define EvalFileDefaultName "nn-cffaa7088d7d.nnue"
 
 namespace NNUE {
 class Network;

@@ -717,17 +717,82 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif // defined(YANEURAOU_MATE_ENGINE)
 
     {
+        auto section = tester.section("PackedSfen missing kings");
+        const char* boards[] = {
+          "4k4/9/4P4/9/9/9/9/9/9",
+          "9/9/4P4/9/9/9/9/9/4K4",
+          "9/9/4P4/9/9/9/9/9/9",
+          "8P/9/9/9/9/9/9/9/9",
+          "9/8P/9/9/9/9/9/9/9",
+          "8P/8P/9/9/9/9/9/9/9",
+          "8L/9/9/9/9/9/9/9/9",
+          "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL",
+        };
+        for (const char* board : boards)
+            for (const char* turn : {"b", "w"}) {
+                auto pos = std::make_unique<Position>();
+                auto restored = std::make_unique<Position>();
+                const string input = string(board) + " " + turn + " - 1";
+                pos->set(input);
+                struct Guarded { PackedSfen value; u8 guard[8]; } packed{};
+                std::fill(std::begin(packed.guard), std::end(packed.guard), u8(0xa5));
+                pos->sfen_pack(packed.value);
+                const bool guardOk = std::all_of(std::begin(packed.guard), std::end(packed.guard),
+                                                 [](u8 v) { return v == 0xa5; });
+                const auto error = restored->set_from_packed_sfen(packed.value, false, 1);
+                const bool same = !error && restored->sfen() == pos->sfen();
+                const bool unpack = Position::sfen_unpack(packed.value) == pos->sfen(0);
+                Piece mirrorBoard[81]{};
+                for (auto sq : SQ) mirrorBoard[Mir(sq)] = pos->piece_on(sq);
+                Hand mirrorHands[2] = {pos->hand_of(BLACK), pos->hand_of(WHITE)};
+                const string mirrorSfen = Position::sfen_from_rawdata(mirrorBoard, mirrorHands,
+                                                                       pos->side_to_move(), 1);
+                const auto mirrorError = restored->set_from_packed_sfen(packed.value, true, 1);
+                const bool mirrorOk = !mirrorError && restored->sfen() == mirrorSfen;
+                const auto flipped = packed.value.flipped();
+                tester.test("roundtrip " + input, guardOk && same && unpack && mirrorOk
+                            && packed.value.color() == pos->side_to_move()
+                            && flipped.color() == ~pos->side_to_move()
+                            && flipped.flipped() == packed.value);
+            }
+        {
+            // 先頭2bitの全組合せを、単なる往復でなく玉欄の値として検証する。
+            const char* boards[] = {"9/9/9/9/9/9/9/9/9", "9/8P/9/9/9/9/9/9/9",
+                                    "8P/9/9/9/9/9/9/9/9", "8L/9/9/9/9/9/9/9/9"};
+            const int bits[][2] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+            for (int i = 0; i < 4; ++i) {
+                auto pos = std::make_unique<Position>();
+                pos->set(string(boards[i]) + " b - 1");
+                PackedSfen packed{};
+                pos->sfen_pack(packed);
+                tester.test("zero kings payload bits " + std::to_string(i),
+                            (packed.data[0] >> 1) == SQ_NB + bits[i][0]
+                            && (packed.data[1] & 127) == SQ_NB + bits[i][1]);
+            }
+        }
+        {
+            auto pos = std::make_unique<Position>();
+            auto restored = std::make_unique<Position>();
+            pos->set("4k4/9/4P4/9/9/9/9/9/9 b G2r2b3g4s4n4l17p 1");
+            PackedSfen packed{};
+            pos->sfen_pack(packed);
+            tester.test("one king, complete hands", !restored->set_from_packed_sfen(packed, false, 1)
+                        && restored->sfen() == pos->sfen());
+            packed.data[0] = u8((83 << 1) | (packed.data[0] & 1));
+            tester.test("reject invalid king code", bool(restored->set_from_packed_sfen(packed))
+                        && Position::sfen_unpack(packed).empty());
+            std::fill(std::begin(packed.data), std::end(packed.data), u8(0xff));
+            packed.data[0] = 0; // 先手玉0、後手玉1。以降は不正な駒列。
+            packed.data[1] = 1;
+            tester.test("reject malformed packed position", bool(restored->set_from_packed_sfen(packed))
+                        && Position::sfen_unpack(packed).empty());
+        }
+    }
+
+    {
         auto section = tester.section("StateInfo ring");
         auto root = std::make_unique<Position>();
         auto copy = std::make_unique<Position>();
-        const int oldWindow = max_repetition_ply;
-        tester.test("reject negative history window", !root->set_max_repetition_ply(-1)
-                                                     && max_repetition_ply == oldWindow);
-#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
-        tester.test("reject oversized history window",
-                    !root->set_max_repetition_ply(MAX_HIST) && max_repetition_ply == oldWindow);
-#endif
-        tester.test("accept history window", root->set_max_repetition_ply(oldWindow));
         root->set_hirate();
         const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -744,7 +809,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootRep = root->is_repetition(16);
         copy->copy_from(*root);
         tester.test("private root state", copy->st != root->st);
-        tester.test("copied repetition", rootRep == REPETITION_DRAW
+        tester.test("copied repetition", rootRep == (MAX_REPETITION_PLY >= 4 ? REPETITION_DRAW : REPETITION_NONE)
                                          && copy->is_repetition(16) == rootRep);
         bool ok = true;
         for (int run = 0; run < 4; ++run) {
@@ -898,13 +963,98 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                              pos.pieces() ^ pos.pieces(WHITE, KING));
         tester.test("xattacks_by respects the supplied occupancy",
                     (normal & SQ_55) && !(normal & SQ_66) && (xray & SQ_66));
+
+        // 各升から逆引きした利きと照合し、キャッシュの着手・null move・undoを検証する。
+        auto checkThreats = [&]() {
+            const Color them = ~pos.side_to_move();
+            const Bitboard occ = pos.pieces() & ~pos.pieces(pos.side_to_move(), KING);
+            Bitboard expectedAll(ZERO);
+            for (int type = PAWN; type <= GOLDS; ++type) {
+                if (type == GOLD || (type >= PRO_PAWN && type <= PRO_SILVER))
+                    continue;
+                Bitboard expected(ZERO);
+                for (Square sq : SQ)
+                    if (pos.attackers_to(them, sq, occ) & pos.pieces(them, PieceType(type)))
+                        expected |= sq;
+                if (pos.threats_by(PieceType(type)) != expected)
+                    return false;
+                expectedAll |= expected;
+            }
+            return pos.threats_by(ALL_PIECES) == expectedAll;
+        };
+        tester.test("threats include king xray", checkThreats() && (pos.threats_by(BISHOP) & SQ_66));
+        pos_init("9/9/9/9/4k4/9/9/9/9 w - 1");
+        tester.test("threats with missing opposing king", checkThreats());
+        pos_init("9/9/9/9/4k4/9/9/9/9 b - 1");
+        tester.test("threats with missing side-to-move king", checkThreats());
+        pos_init("4k4/1+p1+l1+n1+s1/1+b1+r5/9/9/9/9/9/4K4 b - 1");
+        tester.test("threats for promoted pieces", checkThreats());
+        pos_init("4k4/1g+p+l+n+s3/9/9/9/9/9/9/4K4 b - 1");
+        tester.test("threats for mixed gold movers", checkThreats());
+        pos_init("4k4/9/4r4/4P4/9/9/9/9/4K4 b - 1");
+        const Move promotionCapture = USIEngine::to_move(pos, "5d5c+");
+        pos.do_move(promotionCapture);
+        const bool promotionThreatsOk = checkThreats();
+        pos.undo_move(promotionCapture);
+        tester.test("threats after promotion capture and undo", promotionThreatsOk && checkThreats());
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b P 1");
+        const Move drop = USIEngine::to_move(pos, "P*5e");
+        pos.do_move(drop);
+        const bool dropThreatsOk = checkThreats();
+        pos.undo_move(drop);
+        tester.test("threats after drop and undo", dropThreatsOk && checkThreats());
+        hirate_init();
+        bool threatsOk = checkThreats();
+        const Move threatMove = USIEngine::to_move(pos, "7g7f");
+        pos.do_move(threatMove);
+        threatsOk &= checkThreats();
+        pos.do_null_move();
+        threatsOk &= checkThreats();
+        pos.undo_null_move();
+        threatsOk &= checkThreats();
+        pos.undo_move(threatMove);
+        threatsOk &= checkThreats();
+        tester.test("threat cache across move and null move", threatsOk);
+        hirate_init();
+        std::vector<Move> threatMoves;
+        u64 threatRng = 0x3ab56279;
+        bool randomThreatsOk = checkThreats();
+        for (int i = 0; i < 256; ++i) {
+            MoveList<LEGAL_ALL> moves(pos);
+            if (!moves.size()) break;
+            threatRng = threatRng * 6364136223846793005ULL + 1;
+            const Move move = moves.begin()[(threatRng >> 32) % moves.size()];
+            pos.do_move(move);
+            threatMoves.push_back(move);
+            randomThreatsOk &= checkThreats();
+        }
+        while (!threatMoves.empty()) {
+            pos.undo_move(threatMoves.back());
+            threatMoves.pop_back();
+            randomThreatsOk &= checkThreats();
+        }
+        tester.test("threat cache across legal game and undo", randomThreatsOk);
         hirate_init();
     }
 
-#if defined(ENABLE_QUICK_DRAW)
-	// ENABLE_QUICK_DRAWを定義していない時は、4回出現しないと千日手として扱わない。
+    // 先手玉が一周し、後手玉が往復する20手・32手周期を設定上限と比較する。
+    for (const std::string route : {"9i8i7i6i5i5h6h7h8h9h", "9i8i7i6i5i4i3i2i2h3h4h5h6h7h8h9h"})
+    {
+        pos_init("8k/9/9/9/9/9/9/9/K8 b - 1");
+        const int period = int(route.size());
+        for (int i = 0; i < period; i += 2)
+        {
+            const auto blackMove = route.substr(i, 2) + route.substr((i + 2) % period, 2);
+            pos.do_move(USIEngine::to_move(pos, blackMove));
+            pos.do_move(USIEngine::to_move(pos, i % 4 == 0 ? "1a2a" : "2a1a"));
+        }
+        const auto expected = period <= MAX_REPETITION_PLY ? REPETITION_DRAW : REPETITION_NONE;
+        tester.test("repetition window at " + std::to_string(period) + " plies",
+                    pos.is_repetition(period + 1) == expected);
+    }
 
-    // 千日手検出のテスト
+    // 同一局面への最短の復帰には4手必要。
+    if constexpr (MAX_REPETITION_PLY >= 4)
     {
         auto section2 = tester.section("is_repetition");
 
@@ -916,6 +1066,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto rep = pos.is_repetition(16, found_ply);
 
         tester.test("REPETITION_DRAW", rep == REPETITION_DRAW && found_ply == 4);
+
+#if ENABLE_QUICK_DRAW
+        tester.test("twofold across root", pos.is_repetition(0) == REPETITION_DRAW);
+        tester.test("bounded repetition distance", pos.is_repetition(3, found_ply) == REPETITION_NONE);
+#else
+        tester.test("twofold at root", pos.is_repetition(4) == REPETITION_NONE);
+#endif
+        for (int i = 0; i < 2; ++i)
+            for (const char* move : {"5i5h", "5a5b", "5h5i", "5b5a"})
+                pos.do_move(USIEngine::to_move(pos, move));
+        tester.test("fourfold across root", pos.is_repetition(0) == REPETITION_DRAW);
+        pos.do_null_move();
+        tester.test("null move clears repetition", pos.is_repetition(16) == REPETITION_NONE);
+        pos.undo_null_move();
+        tester.test("undo restores repetition", pos.is_repetition(0) == REPETITION_DRAW);
 
         // 初期局面から先手の飛車が46,後手玉が54に移動している局面。
         // ここから56飛(46)→44玉(54)→46飛(56)→54玉(44)で先手の反則負け
@@ -950,7 +1115,6 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         draw_value = pos.is_repetition();
         tester.test("REPETITION_WIN", draw_value == REPETITION_WIN);
     }
-#endif
 
     // 入玉のテスト
     {
@@ -3285,8 +3449,6 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto original = std::make_unique<Position>();
             auto copied = std::make_unique<Position>();
             auto fullCopy = std::make_unique<Position>();
-            const int oldWindow = max_repetition_ply;
-            const bool windowSet = original->set_max_repetition_ply(16);
             const bool set = !original->set_hirate().has_value();
             const auto initialSfen = original->sfen();
             const char* tokens[] = {"3i4h", "7a6b", "1i1h", "4a5b", "7i6h", "3a4b", "6g6f", "2c2d",
@@ -3305,19 +3467,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 moves.push_back(move);
                 original->do_move(move);
             }
+            // copy_fromの履歴保持数はビルド時のMAX_REPETITION_PLYで決まる。
+            // その上限を越える合法手を追加し、切り詰めを検証する。
+            const int copyWindow = std::max(16, MAX_REPETITION_PLY);
+            const bool testTruncation = copyWindow < 64;
+            while (legal && testTruncation && original->rep_window() <= copyWindow && moves.size() < 128)
+            {
+                Move next = Move::none();
+                for (Move move : MoveList<LEGAL_ALL>(*original)) { next = move; break; }
+                if (!next.is_ok()) { legal = false; break; }
+                moves.push_back(next);
+                original->do_move(next);
+            }
+            const auto historyLimit = static_cast<std::size_t>(original->rep_window());
             copied->copy_from(*original);
             const bool truncated = copied->rep_window() < original->rep_window();
             fullCopy->set_hirate();
             const auto beforeFailure = fullCopy->sfen();
             const auto keyBeforeFailure = fullCopy->key();
-            const bool historyLimitRejected = !fullCopy->copy_mate_history_from(*original, 19, MAX_PLY);
-            const bool capacityRejected = !fullCopy->copy_mate_history_from(*original, 32, Position::MAX_HIST);
-            const bool selfRejected = !original->copy_mate_history_from(*original, 32, MAX_PLY);
+            const bool historyLimitRejected = !fullCopy->copy_mate_history_from(*original, historyLimit - 1, MAX_PLY);
+            const bool capacityRejected = !fullCopy->copy_mate_history_from(*original, historyLimit, Position::MAX_HIST);
+            const bool selfRejected = !original->copy_mate_history_from(*original, historyLimit, MAX_PLY);
             const bool failedUnchanged = fullCopy->sfen() == beforeFailure && fullCopy->key() == keyBeforeFailure;
-            const bool fullCopied = fullCopy->copy_mate_history_from(*original, 32, MAX_PLY);
+            const bool fullCopied = fullCopy->copy_mate_history_from(*original, historyLimit, MAX_PLY);
             const auto maxFuture = Position::MAX_HIST - 1 - static_cast<usize>(original->rep_window());
-            const bool boundaryAccepted = fullCopy->copy_mate_history_from(*original, 32, maxFuture);
-            const bool overBoundaryRejected = !fullCopy->copy_mate_history_from(*original, 32, maxFuture + 1);
+            const bool boundaryAccepted = fullCopy->copy_mate_history_from(*original, historyLimit, maxFuture);
+            const bool overBoundaryRejected = !fullCopy->copy_mate_history_from(*original, historyLimit, maxFuture + 1);
             bool fullKeysMatch = fullCopied && fullCopy->rep_window() == original->rep_window();
             for (int distance = 0; distance <= original->rep_window(); ++distance)
             {
@@ -3334,22 +3509,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 restoredAfterMove = fullCopy->sfen() == original->sfen()
                                  && fullCopy->rep_window() == original->rep_window();
             }
-            original->set_max_repetition_ply(oldWindow);
             std::vector<ExactHistoryPosition> replayed;
-            const auto originalStatus = replay_exact_history(initialSfen, moves, *original, 32, replayed);
+            const auto originalStatus = replay_exact_history(initialSfen, moves, *original, historyLimit, replayed);
             const bool originalComplete = replayed.size() == moves.size() + 1;
-            const auto fullCopyStatus = replay_exact_history(initialSfen, moves, *fullCopy, 32, replayed);
+            const auto fullCopyStatus = replay_exact_history(initialSfen, moves, *fullCopy, historyLimit, replayed);
             const bool fullCopyComplete = replayed.size() == moves.size() + 1;
-            const auto status = replay_exact_history(initialSfen, moves, *copied, 32, replayed);
-            tester.test("GPS replay rejects history truncated by Position copy",
-                        windowSet && set && legal && moves.size() == std::size(tokens) && truncated
+            const auto status = replay_exact_history(initialSfen, moves, *copied, historyLimit, replayed);
+            tester.test("GPS replay checks Position copy history",
+                        set && legal && truncated == testTruncation
                         && originalStatus == ReplayHistoryStatus::Complete && originalComplete
                         && historyLimitRejected && capacityRejected && selfRejected && failedUnchanged
                         && boundaryAccepted && overBoundaryRejected
                         && fullCopied && fullKeysMatch && fullCopy->sfen() == original->sfen()
                         && restoredAfterMove
                         && fullCopyStatus == ReplayHistoryStatus::Complete && fullCopyComplete
-                        && status == ReplayHistoryStatus::Mismatch && replayed.empty());
+                        && (testTruncation ? status == ReplayHistoryStatus::Mismatch && replayed.empty()
+                                           : status == ReplayHistoryStatus::Complete && replayed.size() == moves.size() + 1));
         }
         {
             auto historyPos = std::make_unique<Position>();
@@ -3415,7 +3590,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto terminalStatus = terminalContext.start(*historyPos, trace, BLACK, 16, 5);
             // 簡易千日手判定は直近の反復だけを見て連続王手とする。
             // 正確な履歴判定は最初の周回も見て通常の千日手とする。
-#if defined(ENABLE_QUICK_DRAW)
+#if ENABLE_QUICK_DRAW
             const auto expectedRepetition = REPETITION_LOSE;
 #else
             const auto expectedRepetition = REPETITION_DRAW;

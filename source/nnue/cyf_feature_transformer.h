@@ -1,0 +1,870 @@
+// Feature transformer for the CYF shogi SFNN editions.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstring>
+#include <istream>
+#include <limits>
+#include <ostream>
+#include <type_traits>
+#include <vector>
+
+#include "../attacks.h"
+#include "../position.h"
+#include "features/half_ka_hm2.h"
+#include "features/index_list.h"
+#include "nnue_accumulator.h"
+#include "nnue_architecture.h"
+#include "nnue_common.h"
+#include "sfnn2_feature_transform.h"
+#include "simd.h"
+
+namespace YaneuraOu::Eval::NNUE {
+
+class FeatureTransformer {
+#if defined(NNUE_SFNN2)
+    using PieceWeight = i8;
+#else
+    using PieceWeight = i16;
+#endif
+    using PieceFeatures = Features::HalfKA_hm2<Features::Side::kFriend>;
+    static constexpr int PieceRows = PieceFeatures::Dimensions;
+#if defined(NNUE_CYF_THREATFULL)
+    static constexpr int ThreatRows = 216720;
+#else
+    static constexpr int ThreatRows = 0;
+#endif
+#if defined(NNUE_CYF_EK)
+    static constexpr int EkRows = 1296;
+#else
+    static constexpr int EkRows = 0;
+#endif
+
+   public:
+    static constexpr int HalfDimensions = kTransformedFeatureDimensions;
+    static constexpr int InputDimensions = PieceRows + ThreatRows + EkRows;
+    static constexpr int BufferSize = HalfDimensions;
+    static constexpr u32 get_hash_value() { return 0x5f134ab8u; }
+
+    bool read_parameters(std::istream& in) {
+        // The Windows release uses -fno-threadsafe-statics. Build the lookup
+        // tables on the loader thread before sharing the network with workers.
+        if constexpr (ThreatRows) (void)threat_table();
+#if defined(NNUE_SFNN2)
+        read_little_endian(in, biases, HalfDimensions);
+        in.read(reinterpret_cast<char*>(pieceWeights), sizeof(pieceWeights));
+        // SFNN2's file format uses symmetric quantization ranges.
+        if (!in) return false;
+        if (std::find(std::begin(biases), std::end(biases), std::numeric_limits<i16>::min()) != std::end(biases)
+            || std::find(std::begin(pieceWeights), std::end(pieceWeights), std::numeric_limits<i8>::min()) != std::end(pieceWeights))
+            return false;
+#else
+        read_leb_128(in, biases, HalfDimensions);
+        read_leb_128(in, pieceWeights, PieceRows * HalfDimensions);
+        if (!in || read_little_endian<u32>(in) != 23) return false;
+#endif
+        in.read(reinterpret_cast<char*>(extraWeights.data()), extraWeights.size());
+#if defined(NNUE_SFNN2)
+        if (!in || std::find(extraWeights.begin(), extraWeights.end(), std::numeric_limits<i8>::min()) != extraWeights.end())
+            return false;
+#endif
+        return bool(in);
+    }
+    bool write_parameters(std::ostream& out) const {
+#if defined(NNUE_SFNN2)
+        write_little_endian(out, biases, HalfDimensions);
+        out.write(reinterpret_cast<const char*>(pieceWeights), sizeof(pieceWeights));
+#else
+        write_block(out, biases, HalfDimensions);
+        write_block(out, pieceWeights, PieceRows * HalfDimensions);
+        write_little_endian<u32>(out, 23);
+#endif
+        out.write(reinterpret_cast<const char*>(extraWeights.data()), extraWeights.size());
+        return bool(out);
+    }
+
+    void ensure_accumulator(const Position& pos, bool refresh, AccumulatorState* st,
+                            AccumulatorCaches& cache) const {
+#if defined(NNUE_SFNN2)
+        // Threat/EK also need their historical edges and king-point rows;
+        // retain the existing complete-state path until those are available.
+        if constexpr (ThreatRows == 0 && EkRows == 0) {
+            if (refresh) update(pos, st, nullptr, cache.kings.get());
+            else if (!st->computed_accumulation)
+                for (Color c : {BLACK, WHITE})
+                    if (!st->computed_view[c]) {
+                        if (auto* base = piece_view_ancestor(st, c))
+                            forward_piece_view(pos, st, base, c);
+                        else
+                            refresh_piece_view(pos, st, c, cache.kings.get());
+                    }
+            return;
+        }
+#endif
+        if (refresh || !st->computed_accumulation)
+            update(pos, st, refresh ? nullptr : computed_ancestor(st), cache.kings.get());
+    }
+    bool update_accumulator_if_possible(const Position& pos, AccumulatorState* st,
+                                        AccumulatorCaches& cache) const {
+#if defined(NNUE_SFNN2)
+        if constexpr (ThreatRows == 0 && EkRows == 0) {
+            if (st->computed_accumulation) return true;
+            AccumulatorState* base[COLOR_NB]{};
+            bool needsRefresh = false;
+            for (Color c : {BLACK, WHITE})
+                if (!st->computed_view[c]) {
+                    base[c] = piece_view_ancestor(st, c);
+                    needsRefresh |= !base[c];
+                }
+            // As in the existing path, a calculated ancestor permits a
+            // refresh for a perspective whose king moved.
+            if (needsRefresh && !computed_ancestor(st)) return false;
+            for (Color c : {BLACK, WHITE})
+                if (!st->computed_view[c]) {
+                    if (base[c]) forward_piece_view(pos, st, base[c], c);
+                    else refresh_piece_view(pos, st, c, cache.kings.get());
+                }
+            return true;
+        }
+#endif
+        if (!st->computed_accumulation) {
+            const auto* base = computed_ancestor(st);
+            if (!base) return false;
+            update(pos, st, base, cache.kings.get());
+        }
+        return true;
+    }
+    void refresh_accumulator_for_test(const Position& pos, AccumulatorState* st) const {
+        update(pos, st, nullptr, nullptr);
+    }
+    void transform(const Position& pos, TransformedFeatureType* out, bool refresh,
+                   AccumulatorState* st, AccumulatorCaches& cache) const {
+        ensure_accumulator(pos, refresh, st, cache);
+        for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
+            const auto* a = st->accumulation[view][0];
+            constexpr int divisorShift =
+#if defined(NNUE_SFNN2)
+              9;
+            constexpr int capValue = 255;
+#else
+              7;
+            constexpr int capValue = 127;
+#endif
+#if defined(USE_AVX512)
+            const auto zero = _mm512_setzero_si512(), cap = _mm512_set1_epi16(capValue);
+            int j = 0;
+            for (; j + 32 <= HalfDimensions / 2; j += 32) {
+                const auto x = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + j)));
+                const auto y = _mm512_min_epi16(cap, _mm512_max_epi16(zero, load(a + HalfDimensions / 2 + j)));
+                const auto v = _mm512_srli_epi16(_mm512_mullo_epi16(x, y), divisorShift);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm512_cvtepi16_epi8(v));
+            }
+            for (; j < HalfDimensions / 2; ++j)
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
+#elif defined(USE_AVX2)
+#if !defined(NNUE_SFNN2)
+            const auto zero = _mm256_setzero_si256(), cap = _mm256_set1_epi16(capValue);
+#endif
+            int j = 0;
+            for (; j + 32 <= HalfDimensions / 2; j += 32) {
+#if defined(NNUE_SFNN2)
+                const auto v = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
+#else
+                auto product = [&](int k) {
+                    const auto x = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + k)));
+                    const auto y = _mm256_min_epi16(cap, _mm256_max_epi16(zero, load(a + HalfDimensions / 2 + k)));
+                    return _mm256_srli_epi16(_mm256_mullo_epi16(x, y), divisorShift);
+                };
+                const auto v = _mm256_packus_epi16(product(j), product(j + 16));
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + j), _mm256_permute4x64_epi64(v, 0xd8));
+#endif
+            }
+            for (; j < HalfDimensions / 2; ++j)
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
+#else
+            for (int j = 0; j < HalfDimensions / 2; ++j)
+                out[j] = std::clamp<int>(a[j], 0, capValue)
+                       * std::clamp<int>(a[j + HalfDimensions / 2], 0, capValue) >> divisorShift;
+#endif
+            out += HalfDimensions / 2;
+        }
+    }
+
+#if defined(NNUE_SFNN2) && (defined(USE_AVX512) || defined(USE_AVX2))
+    // Record nonzero four-byte groups while their transformed values are in registers.
+    void transform(const Position& pos, TransformedFeatureType* out, bool refresh,
+                   AccumulatorState* st, AccumulatorCaches& cache, NNZInfo<1024>& nnz) const {
+        ensure_accumulator(pos, refresh, st, cache);
+        int outputOffset = 0;
+        for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
+            const auto* a = st->accumulation[view][0];
+            auto cursor = nnz.make_cursor(outputOffset != 0);
+            constexpr int OutputChunkSize = sizeof(SIMD::vec_t);
+            for (int j = 0; j < HalfDimensions / 2; j += 2 * OutputChunkSize) {
+                const auto values0 = sfnn2_transform(a + j, a + HalfDimensions / 2 + j);
+                const auto values1 = sfnn2_transform(a + j + OutputChunkSize,
+                                                      a + HalfDimensions / 2 + j + OutputChunkSize);
+                std::memcpy(out + outputOffset + j, &values0, OutputChunkSize);
+                std::memcpy(out + outputOffset + j + OutputChunkSize, &values1, OutputChunkSize);
+                cursor.record2(values0, values1);
+            }
+            outputOffset += HalfDimensions / 2;
+        }
+    }
+#endif
+
+   private:
+#if !defined(NNUE_SFNN2)
+    static void write_block(std::ostream& out, const i16* values, usize count) {
+        std::vector<u8> bytes;
+        bytes.reserve(count);
+        for (usize i = 0; i < count; ++i) {
+            int v = values[i];
+            while (v < -64 || v > 63) {
+                bytes.push_back((v & 127) | 128);
+                v >>= 7;
+            }
+            bytes.push_back(v & 127);
+        }
+        out.write(Leb128MagicString, Leb128MagicStringSize);
+        write_little_endian<u32>(out, u32(bytes.size()));
+        out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }
+#endif
+    // Order in the nn.bin, independent of the engine's PieceType numbering.
+    static constexpr PieceType classes[] = {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK, HORSE, DRAGON};
+    static int piece_class(Piece pc) {
+        switch (type_of(pc)) {
+        case PAWN: return 0;
+        case LANCE: return 1;
+        case KNIGHT: return 2;
+        case SILVER: return 3;
+        case BISHOP: return 5;
+        case ROOK: return 6;
+        case HORSE: return 7;
+        case DRAGON: return 8;
+        default: return 4; // Gold and promoted minors. Kings are excluded by the caller.
+        }
+    }
+
+    struct ThreatTable {
+        unsigned base[2][9][2][9];
+        u16 offset[2][9][SQ_NB][SQ_NB]{};
+        Bitboard steps[PIECE_NB][SQ_NB]{};
+        ThreatTable() {
+            for (Color c : {BLACK, WHITE})
+                for (PieceType pt = PAWN; pt <= DRAGON; ++pt) {
+                    const Piece pc = make_piece(c, pt);
+                    if (has_long_effect(pc)) continue;
+                    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                        steps[pc][sq] = Attacks::attacks_bb(pc, sq, Bitboard(0));
+                }
+            unsigned row = PieceRows;
+            for (int side = 0; side < 2; ++side)
+                for (int ac = 0; ac < 9; ++ac) {
+                    unsigned count = 0;
+                    for (Square from = SQ_ZERO; from < SQ_NB; ++from) {
+                        auto targets = Attacks::attacks_bb(make_piece(Color(side), classes[ac]), from, Bitboard(0));
+                        while (targets) {
+                            const Square to = targets.pop_lsb();
+                            offset[side][ac][from][to] = count++;
+                        }
+                    }
+                    for (auto& sideBases : base[side][ac])
+                        for (auto& b : sideBases) {
+                            b = row;
+                            row += count;
+                        }
+                }
+            assert(row == PieceRows + 216720);
+        }
+    };
+
+    static const ThreatTable& threat_table() {
+        static const ThreatTable table;
+        return table;
+    }
+
+    // A short-range piece has the same geometric attacks in both positions.
+    // Store them by native piece number so the hot path is one table lookup.
+    static Bitboard attacks(Piece pc, Square from, const Bitboard& occ) {
+        return has_long_effect(pc) ? Attacks::attacks_bb(pc, from, occ)
+                              : threat_table().steps[pc][from];
+    }
+    using Context = PieceFeatures::IndexContext;
+
+    static Context context(const Position& pos, Color view) {
+        const auto king = pos.square<KING>(view);
+        return Context(view == BLACK ? king : Inv(king), view);
+    }
+
+    static unsigned edge(const Context& ctx, Piece pc, Square from, Piece target, Square to) {
+        const auto& table = threat_table();
+        const int side = color_of(pc) != ctx.perspective;
+        const int ac = piece_class(pc);
+        return table.base[side][ac][color_of(target) != ctx.perspective][piece_class(target)]
+             + table.offset[side][ac][ctx.squares[from]][ctx.squares[to]];
+    }
+
+    static int points(const Position& pos, Color owner) {
+        const auto camp = pos.pieces(owner) & enemy_field(owner);
+        const Hand h = pos.hand_of(owner);
+        return (camp & ~pos.pieces(KING)).popcount()
+             + 4 * (camp & pos.pieces(owner, BISHOP_HORSE, ROOK_DRAGON)).popcount()
+             + hand_count(h, PAWN) + hand_count(h, LANCE) + hand_count(h, KNIGHT)
+             + hand_count(h, SILVER) + hand_count(h, GOLD)
+             + 5 * (hand_count(h, BISHOP) + hand_count(h, ROOK));
+    }
+
+    static const AccumulatorState* computed_ancestor(const AccumulatorState* st) {
+        for (int i = 0; i < 4; ++i) {
+            st = st->previous;
+            if (!st || st->computed_accumulation) return st;
+        }
+        return nullptr;
+    }
+
+    // Remaining sources keep their square and class. A changed edge must touch
+    // a dirty square or be a ray through one. Removing the blockers gives a
+    // superset of incoming sources in both occupancies.
+    template<class Before, class Emit>
+    static void changed_edges(const Position& pos, Bitboard dirty, Bitboard oldOcc,
+                              Before oldPiece, Emit emit) {
+        const Bitboard occ = pos.pieces();
+        const Bitboard clear = occ & ~dirty;
+        Bitboard sources = dirty;
+        for (auto squares = dirty; squares;) sources |= pos.attackers_to(squares.pop_lsb(), clear);
+        while (sources) {
+            const Square from = sources.pop_lsb();
+            const Piece before = oldPiece(from), after = pos.piece_on(from);
+            Bitboard removed(0), added(0);
+            if (before == after && before && type_of(before) != KING && !has_long_effect(before)) {
+                const auto touched = threat_table().steps[before][from] & dirty;
+                removed = touched & oldOcc;
+                added = touched & occ;
+            } else {
+                if (before && type_of(before) != KING) removed = attacks(before, from, oldOcc) & oldOcc;
+                if (after && type_of(after) != KING) added = attacks(after, from, occ) & occ;
+                if (before == after) {
+                    const auto stable = removed & added & ~dirty;
+                    removed ^= stable;
+                    added ^= stable;
+                }
+            }
+            while (removed) {
+                const auto to = removed.pop_lsb();
+                const auto target = oldPiece(to);
+                if (type_of(target) != KING) emit(false, before, from, target, to);
+            }
+            while (added) {
+                const auto to = added.pop_lsb();
+                const auto target = pos.piece_on(to);
+                if (type_of(target) != KING) emit(true, after, from, target, to);
+            }
+        }
+    }
+
+    // Separate row types allow the tile kernel to sign-extend only i8 rows.
+    // A full refresh has 40 piece slots, eight targets per non-king and two EK rows.
+    template<class T, int Capacity>
+    struct Rows {
+        const T* data[Capacity];
+        unsigned count = 0;
+        void push(const T* row) {
+            assert(count < Capacity);
+#if defined(USE_AVX2) || defined(USE_AVX512)
+            // Stockfish omits next-tile prefetch when there are only two tiles.
+            // Removing this whole-row prefetch for SFNN2 1024 on c8a reduced
+            // bench 1024 1 from 1,305,606 to 1,289,250 NPS (five alternating
+            // pairs after warmup; GCC 15.2, AVX512VNNI, 4sb; 2026-12-08).
+            // Stockfishは2タイル時に次タイルを先読みしないが、全行先読みを
+            // 外した案は上記のc8a計測で約1.25%遅く、現行方式を維持した。
+            for (unsigned offset = 0; offset < HalfDimensions * sizeof(T); offset += CacheLineSize)
+                _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
+#endif
+            data[count++] = row;
+        }
+    };
+    struct RowSet {
+        Rows<PieceWeight, 40> piece;
+        Rows<i8, 38 * 8 + 2> extra;
+    };
+    void record(RowSet& set, unsigned row) const {
+        if (row < PieceRows) set.piece.push(pieceWeights + usize(row) * HalfDimensions);
+        else set.extra.push(extraWeights.data() + usize(row - PieceRows) * HalfDimensions);
+    }
+
+#if defined(USE_AVX512)
+    using TileVec = __m512i;
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm512_load_si512(p);
+        else return _mm512_loadu_si512(p);
+    }
+    static TileVec load(const i8* p) {
+        if constexpr (HalfDimensions % 64 == 0)
+            return _mm512_cvtepi8_epi16(_mm256_load_si256(reinterpret_cast<const __m256i*>(p)));
+        else return _mm512_cvtepi8_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)));
+    }
+    static TileVec plus(TileVec a, TileVec b) { return _mm512_add_epi16(a, b); }
+    static TileVec minus(TileVec a, TileVec b) { return _mm512_sub_epi16(a, b); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm512_store_si512(p, v);
+        else _mm512_storeu_si512(p, v);
+    }
+#elif defined(USE_AVX2)
+    using TileVec = __m256i;
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm256_load_si256(reinterpret_cast<const TileVec*>(p));
+        else return _mm256_loadu_si256(reinterpret_cast<const TileVec*>(p));
+    }
+    static TileVec load(const i8* p) {
+        if constexpr (HalfDimensions % 64 == 0)
+            return _mm256_cvtepi8_epi16(_mm_load_si128(reinterpret_cast<const __m128i*>(p)));
+        else return _mm256_cvtepi8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)));
+    }
+    static TileVec plus(TileVec a, TileVec b) { return _mm256_add_epi16(a, b); }
+    static TileVec minus(TileVec a, TileVec b) { return _mm256_sub_epi16(a, b); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm256_store_si256(reinterpret_cast<TileVec*>(p), v);
+        else _mm256_storeu_si256(reinterpret_cast<TileVec*>(p), v);
+    }
+#elif defined(USE_SSE2) && !defined(__wasm__)
+    using TileVec = __m128i;
+    static TileVec load(const i16* p) {
+        if constexpr (HalfDimensions % 64 == 0) return _mm_load_si128(reinterpret_cast<const TileVec*>(p));
+        else return _mm_loadu_si128(reinterpret_cast<const TileVec*>(p));
+    }
+    static TileVec load(const i8* p) {
+        const auto bytes = _mm_loadl_epi64(reinterpret_cast<const TileVec*>(p));
+        return _mm_unpacklo_epi8(bytes, _mm_cmpgt_epi8(_mm_setzero_si128(), bytes));
+    }
+    static TileVec plus(TileVec a, TileVec b) { return _mm_add_epi16(a, b); }
+    static TileVec minus(TileVec a, TileVec b) { return _mm_sub_epi16(a, b); }
+    static void store(i16* p, TileVec v) {
+        if constexpr (HalfDimensions % 64 == 0) _mm_store_si128(reinterpret_cast<TileVec*>(p), v);
+        else _mm_storeu_si128(reinterpret_cast<TileVec*>(p), v);
+    }
+#else
+    using TileVec = i16;
+    template<class T> static i16 load(const T* p) { return *p; }
+    static i16 plus(i16 a, i16 b) { return i16(a + b); }
+    static i16 minus(i16 a, i16 b) { return i16(a - b); }
+    static void store(i16* p, i16 v) { *p = v; }
+#endif
+    static constexpr int Lanes = sizeof(TileVec) / sizeof(i16);
+#if defined(USE_AVX512)
+    static constexpr int Regs = HalfDimensions % 512 == 0 ? 16 :
+                                HalfDimensions % 256 == 0 ? 8 :
+                                HalfDimensions % 128 == 0 ? 4 : 2;
+#elif defined(USE_AVX2)
+    static constexpr int Regs = HalfDimensions % 128 == 0 ? 8 : 4;
+#else
+    static constexpr int Regs = 8;
+#endif
+    template<bool Add, class T, int Capacity>
+    static void apply(TileVec (&tile)[Regs], unsigned offset, const Rows<T, Capacity>& rows) {
+#if defined(USE_SSE2) && !defined(USE_AVX2) && !defined(USE_AVX512) && !defined(__wasm__)
+        if constexpr (std::is_same_v<T, i8>) {
+            const auto zero = _mm_setzero_si128();
+            for (unsigned i = 0; i < rows.count; ++i) {
+                const T* row = rows.data[i] + offset;
+                for (unsigned r = 0; r < Regs; r += 2) {
+                    const auto* p = reinterpret_cast<const TileVec*>(row + r * Lanes);
+                    const auto bytes = HalfDimensions % 64 == 0 ? _mm_load_si128(p) : _mm_loadu_si128(p);
+                    const auto signs = _mm_cmpgt_epi8(zero, bytes);
+                    auto lo = _mm_unpacklo_epi8(bytes, signs);
+                    auto hi = _mm_unpackhi_epi8(bytes, signs);
+                    tile[r] = Add ? plus(tile[r], lo) : minus(tile[r], lo);
+                    tile[r + 1] = Add ? plus(tile[r + 1], hi) : minus(tile[r + 1], hi);
+                }
+            }
+            return;
+        }
+#endif
+        for (unsigned i = 0; i < rows.count; ++i) {
+            const T* row = rows.data[i] + offset;
+            for (unsigned r = 0; r < Regs; ++r) {
+                auto w = load(row + r * Lanes);
+                tile[r] = Add ? plus(tile[r], w) : minus(tile[r], w);
+            }
+        }
+    }
+
+    void accumulate(i16* dst, const i16* parent, const RowSet& added, const RowSet& removed) const {
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
+        // Common one-move deltas need one row removed/added, or two for a capture.
+        // Threat/EK architectures and longer histories keep the general path.
+        if constexpr (HalfDimensions == 1024 && ThreatRows == 0 && EkRows == 0) {
+            if (parent && !added.extra.count && !removed.extra.count) {
+                if (added.piece.count == 1 && removed.piece.count == 1) {
+                    accumulate_common<1>(dst, parent, added, removed);
+                    return;
+                }
+                if (added.piece.count == 2 && removed.piece.count == 2) {
+                    accumulate_common<2>(dst, parent, added, removed);
+                    return;
+                }
+            }
+        }
+#endif
+        const auto* base = parent ? parent : biases;
+        unsigned j = 0;
+        for (; j + Regs * Lanes <= HalfDimensions; j += Regs * Lanes) {
+            TileVec tile[Regs];
+            for (unsigned r = 0; r < Regs; ++r) {
+                tile[r] = load(base + j + r * Lanes);
+            }
+            apply<false>(tile, j, removed.piece);
+            apply<true>(tile, j, added.piece);
+            apply<false>(tile, j, removed.extra);
+            apply<true>(tile, j, added.extra);
+            for (unsigned r = 0; r < Regs; ++r) store(dst + j + r * Lanes, tile[r]);
+        }
+        for (; j < HalfDimensions; ++j) {
+            u16 value = u16(base[j]);
+            for (unsigned i = 0; i < removed.piece.count; ++i) value -= removed.piece.data[i][j];
+            for (unsigned i = 0; i < added.piece.count; ++i) value += added.piece.data[i][j];
+            for (unsigned i = 0; i < removed.extra.count; ++i) value -= removed.extra.data[i][j];
+            for (unsigned i = 0; i < added.extra.count; ++i) value += added.extra.data[i][j];
+            std::memcpy(dst + j, &value, sizeof(value));
+        }
+    }
+
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
+    template<int Count>
+    static void accumulate_common(i16* dst, const i16* parent,
+                                  const RowSet& added, const RowSet& removed) {
+        const i8* a0 = added.piece.data[0];
+        const i8* r0 = removed.piece.data[0];
+        // Processing four vectors as a Stockfish-style tile averaged 1,309,518
+        // NPS versus 1,315,340 here on c8a (bench 1024 1, AVX512VNNI,
+        // GCC 15.2, 4sb 1024-16-32; five alternating pairs, 2026-12-08).
+        // Speeds drifted during the run, so no improvement was established.
+        // 4ベクトルをまとめる案はc8aの計測で改善を確認できず、現行を維持。
+        for (unsigned i = 0; i < HalfDimensions; i += Lanes) {
+            auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
+            if constexpr (Count == 2)
+                v = plus(minus(v, load(removed.piece.data[1] + i)),
+                         load(added.piece.data[1] + i));
+            store(dst + i, v);
+        }
+    }
+#endif
+
+#if defined(NNUE_SFNN2)
+    static void mark_piece_view(AccumulatorState* state, Color c) {
+        state->computed_view[c] = true;
+        state->computed_accumulation = state->computed_view[BLACK] && state->computed_view[WHITE];
+    }
+
+    // A king move changes this perspective's feature mapping; earlier frames
+    // are not usable even if the king later returns to the same square.
+    static AccumulatorState* piece_view_ancestor(AccumulatorState* state, Color c) {
+        while (state->previous) {
+            const auto& d = state->dirtyPiece;
+            if (d.king_moved() && color_of(d.pc) == c) return nullptr;
+            state = state->previous;
+            if (state->computed_view[c]) return state;
+        }
+        return nullptr;
+    }
+
+    void piece_delta(const Eval::DirtyPiece& d, const Context& ctx,
+                     RowSet& added, RowSet& removed) const {
+        if (!d.count()) return;
+        const auto mover = color_of(d.pc);
+        record(removed, d.from == SQ_NONE ? ctx.hand(mover, raw_type_of(d.pc), d.handSlot)
+                                         : ctx.board(d.pc, d.from));
+        record(added, ctx.board(d.after, d.to));
+        if (d.captured) {
+            record(removed, ctx.board(d.captured, d.to));
+            record(added, ctx.hand(mover, raw_type_of(d.captured), d.handSlot));
+        }
+    }
+
+    void forward_piece_view(const Position& pos, AccumulatorState* state,
+                            AccumulatorState* base, Color c) const {
+        AccumulatorState* path[MAX_PLY + 1];
+        unsigned count = 0;
+        for (auto* frame = state; frame != base; frame = frame->previous) {
+            assert(count < MAX_PLY + 1);
+            path[count++] = frame;
+        }
+        const auto ctx = context(pos, c);
+        while (count) {
+            auto* frame = path[--count];
+            RowSet added, removed;
+            piece_delta(frame->dirtyPiece, ctx, added, removed);
+            accumulate(frame->accumulation[c][0], frame->previous->accumulation[c][0], added, removed);
+            mark_piece_view(frame, c);
+        }
+    }
+
+    void refresh_piece_view(const Position& pos, AccumulatorState* state, Color c,
+                            AccumulatorCaches::KingEntries* kings) const {
+        const auto ctx = context(pos, c);
+        Bitboard dirty(0);
+        bool hit = false;
+        AccumulatorCaches::KingEntry* entry = nullptr;
+        if (kings) entry = select_entry(pos, (*kings)[c][pos.square<KING>(c)], dirty, hit);
+        RowSet added, removed;
+        if (hit)
+            from_king_entry(pos, ctx, *entry, dirty, added, removed);
+        else {
+            Features::IndexList pieces;
+            PieceFeatures::append_active_indices(pos, c, &pieces);
+            for (auto row : pieces) record(added, row);
+        }
+        auto* dst = state->accumulation[c][0];
+        accumulate(dst, hit ? entry->sum : nullptr, added, removed);
+        if (entry) {
+            std::copy_n(dst, HalfDimensions, entry->sum);
+            entry->board = pos.piece_array();
+            entry->occupied = pos.pieces();
+            for (Color owner : {BLACK, WHITE}) entry->hands[owner] = pos.hand_of(owner);
+            entry->valid = true;
+        }
+        mark_piece_view(state, c);
+
+        // After a refresh, reconstruct earlier states until this king moved.
+        for (auto* child = state; child->previous; child = child->previous) {
+            const auto& d = child->dirtyPiece;
+            if (d.king_moved() && color_of(d.pc) == c) break;
+            auto* parent = child->previous;
+            if (parent->computed_view[c]) break;
+            RowSet forwardAdded, forwardRemoved;
+            piece_delta(d, ctx, forwardAdded, forwardRemoved);
+            accumulate(parent->accumulation[c][0], child->accumulation[c][0],
+                       forwardRemoved, forwardAdded);
+            mark_piece_view(parent, c);
+        }
+    }
+#endif
+
+    // A repeated king destination often differs by just a few board squares.
+    // Reuse the previous complete sum for that square, including Threat and EK.
+    static Bitboard changed_squares(const Position& pos, const AccumulatorCaches::KingEntry& e) {
+#if defined(USE_AVX2) || defined(USE_AVX512)
+        static_assert(sizeof(Piece) == 1 && SQ_NB == 81);
+        const auto* now = pos.piece_array().data();
+        const auto* old = e.board.data();
+        auto different = [&](int offset) -> u32 {
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(now + offset));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(old + offset));
+            return ~u32(_mm256_movemask_epi8(_mm256_cmpeq_epi8(a, b)));
+        };
+        // The two bitboard words start at square 0 and square 63. Overlap the
+        // last vector load with the second to keep all reads inside the board.
+        const u64 low = different(0) | (u64(different(32) & 0x7fffffff) << 32);
+        const Bitboard dirty(low, different(49) >> 14);
+#else
+        Bitboard dirty = e.occupied ^ pos.pieces();
+        auto common = e.occupied & pos.pieces();
+        while (common) {
+            auto sq = common.pop_lsb();
+            if (e.board[sq] != pos.piece_on(sq)) dirty |= Bitboard(sq);
+        }
+#endif
+        return dirty;
+    }
+
+    static AccumulatorCaches::KingEntry* select_entry(const Position& pos, AccumulatorCaches::KingBucket& bucket,
+                                                       Bitboard& dirty, bool& hit) {
+        int distance = 82;
+        unsigned closest = 0;
+        for (unsigned i = 0; i < 2; ++i) {
+            const auto& e = bucket.entries[i];
+            if (!e.valid) continue;
+            const auto changed = changed_squares(pos, e);
+            const int n = changed.popcount();
+            if (n < distance) {
+                closest = i;
+                distance = n;
+                dirty = changed;
+            }
+        }
+        hit = distance <= 14;
+        bucket.last = hit ? closest : 1 - bucket.last;
+        return &bucket.entries[bucket.last];
+    }
+
+    void from_king_entry(const Position& pos, const Context& ctx, const AccumulatorCaches::KingEntry& e,
+                         Bitboard dirty, RowSet& added, RowSet& removed) const {
+        int change = pos.pieces().popcount() - e.occupied.popcount();
+        for (auto squares = dirty; squares;) {
+            const auto sq = squares.pop_lsb();
+            if (auto pc = e.board[sq]) record(removed, ctx.board(pc, sq));
+            if (auto pc = pos.piece_on(sq)) record(added, ctx.board(pc, sq));
+        }
+        for (Color c : {BLACK, WHITE}) {
+            const Hand hand = pos.hand_of(c);
+            if (e.hands[c] == hand) continue;
+            for (PieceType pt = PAWN; pt < KING; ++pt) {
+                const int n = hand_count(hand, pt), old = hand_count(e.hands[c], pt);
+                change += n - old;
+                for (int i = old; i < n; ++i) record(added, ctx.hand(c, pt, i));
+                for (int i = n; i < old; ++i) record(removed, ctx.hand(c, pt, i));
+            }
+        }
+        // Missing pieces in handicap positions occupy the zero feature.
+        for (int i = 0; i < change; ++i) record(removed, ctx.zero());
+        for (int i = 0; i < -change; ++i) record(added, ctx.zero());
+        if constexpr (ThreatRows)
+            changed_edges(pos, dirty, e.occupied, [&](Square sq) { return e.board[sq]; },
+                          [&](bool add, Piece pc, Square from, Piece target, Square to) {
+#if defined(NNUE_CYF_NEE)
+                              if (color_of(pc) != ctx.perspective && color_of(target) != ctx.perspective) return;
+#endif
+                              record(add ? added : removed, edge(ctx, pc, from, target, to));
+                          });
+    }
+
+    void update(const Position& pos, AccumulatorState* st, const AccumulatorState* base,
+                AccumulatorCaches::KingEntries* kings) const {
+        const Context ctx[] = {context(pos, BLACK), context(pos, WHITE)};
+        bool reuse[2] = {bool(base), bool(base)};
+        if (base)
+            for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
+                const auto& d = frame->dirtyPiece;
+                if (d.king_moved()) reuse[color_of(d.pc)] = false;
+            }
+        const i16* initial[2]{};
+        AccumulatorCaches::KingEntry* entry[2]{};
+        RowSet adds[2], removes[2];
+        int ekBucket[2]{};
+        if constexpr (EkRows)
+            for (Color c : {BLACK, WHITE}) ekBucket[c] = std::min(7, points(pos, c) / 4);
+        for (Color c : {BLACK, WHITE}) {
+            Bitboard dirty(0);
+            bool hit = false;
+            if (kings && !reuse[c])
+                entry[c] = select_entry(pos, (*kings)[c][pos.square<KING>(c)], dirty, hit);
+            if (reuse[c]) {
+                initial[c] = base->accumulation[c][0];
+                for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
+                    const auto& d = frame->dirtyPiece;
+                    if (!d.count()) continue;
+                    const auto& x = ctx[c];
+                    const auto mover = color_of(d.pc);
+                    record(removes[c], d.from == SQ_NONE ? x.hand(mover, raw_type_of(d.pc), d.handSlot)
+                                                       : x.board(d.pc, d.from));
+                    record(adds[c], x.board(d.after, d.to));
+                    if (d.captured) {
+                        record(removes[c], x.board(d.captured, d.to));
+                        record(adds[c], x.hand(mover, raw_type_of(d.captured), d.handSlot));
+                    }
+                }
+            } else if (hit) {
+                from_king_entry(pos, ctx[c], *entry[c], dirty, adds[c], removes[c]);
+                initial[c] = entry[c]->sum;
+            } else {
+                Features::IndexList pieces;
+                PieceFeatures::append_active_indices(pos, c, &pieces);
+                for (auto row : pieces) record(adds[c], row);
+                if constexpr (ThreatRows) {
+                    const auto nonKings = pos.pieces() ^ pos.pieces(KING);
+                    auto sources = nonKings;
+                    while (sources) {
+                        const Square from = sources.pop_lsb();
+                        const Piece pc = pos.piece_on(from);
+                        auto targets = attacks(pc, from, pos.pieces()) & nonKings;
+#if defined(NNUE_CYF_NEE)
+                        if (color_of(pc) != c) targets &= pos.pieces(c);
+#endif
+                        while (targets) {
+                            const Square to = targets.pop_lsb();
+                            record(adds[c], edge(ctx[c], pc, from, pos.piece_on(to), to));
+                        }
+                    }
+                }
+            }
+            if constexpr (EkRows)
+                for (Color owner : {BLACK, WHITE}) {
+                    const auto row = PieceRows + ThreatRows + ((owner != c) * 8 + ekBucket[owner]) * 81
+                                   + unsigned(ctx[c].squares[pos.square<KING>(owner)]);
+                    st->ekRows[c][owner] = row;
+                    if (initial[c]) {
+                        const auto old = reuse[c] ? base->ekRows[c][owner] : entry[c]->ek[owner];
+                        if (old == row) continue;
+                        record(removes[c], old);
+                    }
+                    record(adds[c], row);
+                }
+        }
+        if constexpr (ThreatRows) {
+            if (base && (reuse[0] || reuse[1])) {
+                auto emit = [&](bool added, Piece pc, Square from, Piece target, Square to) {
+                    for (Color c : {BLACK, WHITE}) {
+                        if (!reuse[c]) continue;
+#if defined(NNUE_CYF_NEE)
+                        if (color_of(pc) != c && color_of(target) != c) continue;
+#endif
+                        auto row = edge(ctx[c], pc, from, target, to);
+                        record(added ? adds[c] : removes[c], row);
+                    }
+                };
+                if (base == st->previous) {
+                    const auto& d = st->dirtyPiece;
+                    if (d.count()) {
+                        Bitboard dirty(d.to), occ = pos.pieces();
+                        if (!d.captured) occ ^= Bitboard(d.to);
+                        if (d.from != SQ_NONE) {
+                            dirty |= Bitboard(d.from);
+                            occ |= Bitboard(d.from);
+                        }
+                        changed_edges(pos, dirty, occ, [&](Square sq) {
+                            return sq == d.to ? d.captured : sq == d.from ? d.pc : pos.piece_on(sq);
+                        }, emit);
+                    }
+                } else {
+                    // Restore only the squares touched since the last evaluated ancestor.
+                    Piece original[SQ_NB];
+                    Bitboard dirty(0), occ = pos.pieces();
+                    for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
+                        const auto& d = frame->dirtyPiece;
+                        if (!d.count()) continue;
+                        original[d.to] = d.captured;
+                        dirty |= Bitboard(d.to);
+                        if (!d.captured) occ ^= Bitboard(d.to);
+                        if (d.from != SQ_NONE) {
+                            original[d.from] = d.pc;
+                            dirty |= Bitboard(d.from);
+                            occ |= Bitboard(d.from);
+                        }
+                    }
+                    changed_edges(pos, dirty, occ, [&](Square sq) {
+                        return dirty.test(sq) ? original[sq] : pos.piece_on(sq);
+                    }, emit);
+                }
+            }
+        }
+        for (Color c : {BLACK, WHITE}) {
+            auto* dst = st->accumulation[c][0];
+            accumulate(dst, initial[c], adds[c], removes[c]);
+            if (auto* e = entry[c]) {
+                std::copy_n(dst, HalfDimensions, e->sum);
+                e->board = pos.piece_array();
+                e->occupied = pos.pieces();
+                for (Color owner : {BLACK, WHITE}) {
+                    e->hands[owner] = pos.hand_of(owner);
+                    if constexpr (EkRows) e->ek[owner] = st->ekRows[c][owner];
+                }
+                e->valid = true;
+            }
+        }
+#if defined(NNUE_SFNN2)
+        st->computed_view[BLACK] = st->computed_view[WHITE] = true;
+#endif
+        st->computed_accumulation = true;
+    }
+
+    alignas(CacheLineSize) i16 biases[HalfDimensions];
+    alignas(CacheLineSize) PieceWeight pieceWeights[PieceRows * HalfDimensions];
+    alignas(CacheLineSize) std::array<i8, (ThreatRows + EkRows) * HalfDimensions> extraWeights;
+};
+} // namespace YaneuraOu::Eval::NNUE

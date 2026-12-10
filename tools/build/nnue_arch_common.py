@@ -59,6 +59,7 @@ NNUE_FEATURES = {
 
 SFNN_BUCKET_ALIASES = {
     "KING3_BY_KING3": "K3K3",
+    "KING5_BY_KING5": "K5K5",
     "KING3Z_BY_KING3Z": "K3K3Z",
     "KING3ZONE_BY_KING3ZONE": "K3K3Z",
     "KING9_BY_KING9": "K9K9",
@@ -81,6 +82,7 @@ SFNN_HAND_BUCKETS = {
 
 SFNN_KING_BUCKETS = {
     "K3K3": (9, 1),
+    "K5K5": (25, 8),
     "K3K3Z": (9, 7),
     "K9K9": (81, 2),
     "K21K21": (441, 3),
@@ -169,3 +171,39 @@ def parse_sfnn_buckets(spec: str) -> SfnnBucketSpec:
         canonical, hand_buckets * king_buckets * progress_buckets,
         hand_buckets, hand_type, king_buckets, king_type, progress_buckets,
     )
+
+
+def cyf_arch_parts(parts, *, allow_any_width=False):
+    """Decode the independent CYF feature switches before the SFNN dimensions."""
+    if parts[:2] == ["SFNN", "FT8"]:
+        raise ValueError("SFNN_FT8 has been removed; use SFNN2")
+    if parts[:1] != ["SFNN"] or "CYF" not in parts:
+        return None
+    feature_index = 1
+    if parts[feature_index:feature_index + 1] != ["HALFKAHM2"]:
+        raise ValueError("CYF architectures require halfkahm2")
+    i = feature_index + 1
+    if parts[i:i + 1] == ["CYF"]:
+        i += 1
+    else:
+        return None
+    options = []
+    if parts[i:i + 1] == ["THREATFULL"]:
+        options.append("THREATFULL")
+        i += 1
+        if parts[i:i + 1] == ["NEE"]:
+            options.append("NEE")
+            i += 1
+        if parts[i:i + 2] == ["CYF", "EK"]:
+            options.append("EK")
+            i += 2
+    elif parts[i:i + 1] == ["EK"]:
+        options.append("EK")
+        i += 1
+    if "NEE" in options and "THREATFULL" not in options:
+        raise ValueError("NEE requires ThreatFull")
+    if len(parts[i:]) < 3 or not all(value.isdigit() and int(value) > 0 for value in parts[i:i + 3]):
+        raise ValueError("expected CYF dimensions FT_H1_H2")
+    if not allow_any_width and int(parts[i]) % 64:
+        raise ValueError("CYF FT width must be a multiple of 64")
+    return options, ["SFNN", parts[feature_index], *parts[i:]]

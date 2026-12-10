@@ -55,12 +55,107 @@
 #include "search_tuning.h"
 #include "../../book/book.h"
 #include "../../extra/tools.h"
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+#include "../../extra/sfen_packer.h"
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <vector>
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #include "../../mate/mate.h"
 
 namespace YaneuraOu {
 
 using namespace Search;
 using namespace Eval;  // Eval::PieceValue
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+namespace {
+// 各探索スレッドのレコードをまとめて追記する。追記単位のみロックする。
+std::mutex sampleWriteMutex;
+class SearchTreeSampler {
+ public:
+    SearchTreeSampler(const OptionsMap& options, usize threadIndex, bool report) :
+        path(std::string(options["SearchTreeSampleFile"])),
+        rng(u64(std::chrono::steady_clock::now().time_since_epoch().count())
+            ^ ((u64(threadIndex) + 1) * 0x9e3779b97f4a7c15ULL)) {
+        const std::string text = options["SearchTreeSampleRate"];
+        char* end = nullptr;
+        errno = 0;
+        rate = std::strtod(text.c_str(), &end);
+        // -ffast-mathでもNaN/Infを確実に拒否する。
+        u64 rateBits;
+        static_assert(sizeof(rateBits) == sizeof(rate));
+        std::memcpy(&rateBits, &rate, sizeof(rate));
+        const bool nonFinite = (rateBits & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL;
+        if (text.empty() || end == text.c_str() || *end || errno == ERANGE
+            || nonFinite || rate < 0.0 || rate > 1.0) {
+            if (report)
+                sync_cout << "info string invalid SearchTreeSampleRate (expected 0.0 to 1.0)" << sync_endl;
+            rate = 0;
+        }
+        if (rate > 0 && !path.empty()) {
+            std::lock_guard<std::mutex> lock(sampleWriteMutex);
+            std::ofstream out(path, std::ios::binary | std::ios::app);
+            if (!out) {
+                if (report)
+                    sync_cout << "info string cannot open SearchTreeSampleFile: " << path << sync_endl;
+                rate = 0;
+            }
+        }
+        buffer.reserve(256);
+    }
+    ~SearchTreeSampler() { flush(); }
+    void sample(const Position& pos, Value value) {
+        if (rate <= 0 || path.empty()) return;
+        rng += 0x9e3779b97f4a7c15ULL;
+        u64 z = rng;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z ^= z >> 31;
+        if (double(z >> 11) * (1.0 / 9007199254740992.0) >= rate) return;
+        PsvRecord record{};
+        pos.sfen_pack(record.sfen);
+        record.score = s16(std::clamp(int(value), int((std::numeric_limits<s16>::min)()),
+                                               int((std::numeric_limits<s16>::max)())));
+        record.move = 0; // MOVE_NONE: この局面の探索結果ではない。
+        record.gamePly = u16(std::clamp(pos.game_ply(), 0, int((std::numeric_limits<u16>::max)())));
+        record.game_result = 0; // 対局結果は不明。PSV互換のため引き分け値を用いる。
+        buffer.push_back(record);
+        if (buffer.size() == 256) flush();
+    }
+ private:
+    void flush() {
+        if (buffer.empty()) return;
+        std::lock_guard<std::mutex> lock(sampleWriteMutex);
+        std::ofstream out(path, std::ios::binary | std::ios::app);
+        if (out) {
+            out.write(reinterpret_cast<const char*>(buffer.data()), std::streamsize(buffer.size() * sizeof(PsvRecord)));
+            out.close();
+        }
+        if (!out) {
+            sync_cout << "info string failed to write SearchTreeSampleFile: " << path << sync_endl;
+            rate = 0;
+        }
+        buffer.clear();
+    }
+    std::string path;
+    double rate = 0;
+    u64 rng;
+    std::vector<PsvRecord> buffer;
+};
+thread_local SearchTreeSampler* activeTreeSampler = nullptr;
+struct SearchTreeSampleScope {
+    SearchTreeSampler sampler;
+    SearchTreeSampler* previous;
+    SearchTreeSampleScope(const OptionsMap& options, usize threadIndex, bool report) :
+        sampler(options, threadIndex, report), previous(activeTreeSampler) { activeTreeSampler = &sampler; }
+    ~SearchTreeSampleScope() { activeTreeSampler = previous; }
+};
+}
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 
 SearchOptions::SearchOptions() {
     max_moves_to_draw        = 100000;
@@ -448,6 +543,7 @@ void Search::Worker::pre_start_searching() {
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
     auto& search_options = searchOptions;
     rootPos.set_ekr(search_options.enteringKingRule);
+    rootPos.set_generate_all_legal_moves(search_options.generate_all_legal_moves);
 
 	// 🌈 入玉宣言ができるならrootMovesに追加する。
 	//    これは、main threadでだけ行えば良い。(main threadに属するWorkerのrootMovesにさえ追加されていれば良いので)
@@ -472,6 +568,10 @@ void Search::Worker::pre_start_searching() {
 #endif
 
 void Search::Worker::start_searching() {
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
+    SearchTreeSampleScope sampleScope(options, threadIdx, is_mainthread());
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
 
     accumulatorStack.reset();
 
@@ -1093,7 +1193,6 @@ bool Search::Worker::iterative_deepening() {
     // increaseDepthがfalseの反復を数え、後で実際の探索深さを調整する。
     // uciPvSentは、現在の反復で最終PVをGUIへ出力済みかを表す。
     int  searchAgainCounter = 0;
-    int  failHighRecovery   = 0;
     u64  totalEffort        = 0;
     bool uciPvSent          = false;
 
@@ -1252,8 +1351,6 @@ bool Search::Worker::iterative_deepening() {
             // fail highした回数
             // 💡 fail highした回数分だけ探索depthを下げてやるほうが強いらしい。
             int failedHighCnt = 0;
-            if (!pvIdx)
-                failHighRecovery = std::max(0, failHighRecovery - 2);
 
             while (true)
             {
@@ -1265,7 +1362,7 @@ bool Search::Worker::iterative_deepening() {
                 // （issue #2717 を参照）。
 
                 // fail highするごとにdepthを下げていく処理
-                Depth adjustedDepth = std::max(1, rootDepth - failedHighCnt - failHighRecovery
+                Depth adjustedDepth = std::max(1, rootDepth - failedHighCnt
                                                     - 3 * (searchAgainCounter + 1) / 4);
                 bestValue = search<Root>(rootPos, ss, alpha, beta, adjustedDepth, false);
 
@@ -1359,11 +1456,6 @@ bool Search::Worker::iterative_deepening() {
 
                 assert(alpha >= -VALUE_INFINITE && beta <= VALUE_INFINITE);
             }
-
-            // Gradually increase depth after reduced depth search
-            // 深さを減らした探索の後、探索深さを段階的に回復する。
-            if (failedHighCnt > 0 && !pvIdx)
-                failHighRecovery = (failedHighCnt + 1) / 2 + 2;
 
             if (threads.stop && pvIdx)
             {
@@ -1757,8 +1849,24 @@ bool Search::Worker::iterative_deepening() {
         {
             const auto bestScore = rootMoves[0].score;
             std::swap(rootMoves[0], *std::find(rootMoves.begin(), rootMoves.end(), pick));
-            if (is_loss(rootMoves[0].score) && rootMoves[0].score < bestScore)
-                rootMoves[0].inexactLower = true;
+            RootMove& rm = rootMoves[0];
+            // Make sure we do not show an exact and too short mated-in score
+            if (rm.score == -VALUE_INFINITE)
+            {
+                if (rm.previousScore != -VALUE_INFINITE && is_loss(rm.previousScore)
+                    && rm.previousScore < bestScore)
+                {
+                    rm.score = rm.uciScore = rm.previousScore;
+                    rm.pv                  = rm.previousPV;
+                    rm.inexactLower        = true;
+                    rm.inexactUpper        = false;
+                }
+            }
+            else if (is_loss(rm.score) && rm.score < bestScore)
+            {
+                rm.inexactLower = true;
+                rm.inexactUpper = false;
+            }
             uciPvSent = false;
         }
     }
@@ -1799,13 +1907,23 @@ void Search::Worker::do_move(
 #endif
 #endif
 
-#if STOCKFISH
     ss.captureToAttacked = capture && bool(pos.threats_by(ALL_PIECES) & to);
-#endif
 
     // RelaxedAtomic increments use a relaxed load/store pair, avoiding locking instructions.
     // RelaxedAtomicの加算はrelaxedなload/storeで行い、ロック命令を避ける。
     ++nodes;
+
+#if !STOCKFISH
+#if defined(NNUE_CYF)
+    // Repeated children of a TT or in-check node can share its FT.
+    auto& parent = accumulatorStack.latest();
+    if (!parent.computed_accumulation) {
+        if (parent.searchedChild)
+            network[numaAccessToken].featureTransformer.ensure_accumulator(pos, false, &parent, refreshTable);
+        parent.searchedChild = true;
+    }
+#endif
+#endif
 
     Dirties& dirties = accumulatorStack.push(pos);
 #if STOCKFISH
@@ -1828,9 +1946,7 @@ void Search::Worker::do_null_move(Position& pos, Stack* const ss) {
 #else
     pos.do_null_move(tt);
 #endif
-#if STOCKFISH
     ss->captureToAttacked             = false;
-#endif
     ss->currentMove                   = Move::null();
     // null moveなので、王手中でも駒取りでもない履歴の番兵を使う。
     ss->continuationHistory           = &continuationHistory[0][0][NO_PIECE][0];
@@ -1923,6 +2039,7 @@ Value Worker::qsearch_pv(Position& pos, PVMoves& pv) {
     ss->ttHit       = false;
 
     pos.set_ekr(searchOptions.enteringKingRule);
+    pos.set_generate_all_legal_moves(searchOptions.generate_all_legal_moves);
 
     return qsearch<PV, false>(pos, ss, -VALUE_INFINITE, VALUE_INFINITE);
 }
@@ -2889,7 +3006,7 @@ SYSV_ABI Value Search::Worker::search(
 
     // 静的評価などの条件を満たすcut nodeでは、1手パスしてもbeta以上になるか試す。
     if (cutNode
-        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 13 * depth - 46 * improving + 390
+        && ss->staticEval + 50 * ss->priorNMPFailHigh >= beta - 14 * depth - 46 * improving + 368
         && !excludedMove
 #if STOCKFISH
         && pos.non_pawn_material(us)
@@ -2980,6 +3097,13 @@ SYSV_ABI Value Search::Worker::search(
                 return nullValue;
             }
         }
+        // If the null move search only just failed low, a real move is likely
+        // to hold beta, so search the rest of the node one ply shallower.
+        // null moveのfail lowが小さいとき、残りの探索を1手浅くする。
+        // An unproven winning null score also reaches this branch.
+        // null moveで得た未証明の勝ちスコアもこの分岐に入る。
+        else if (nullValue >= beta - 57 && depth >= 2)
+            depth--;
     }
 
 	// ここでimproving計算しなおす。
@@ -3026,12 +3150,7 @@ SYSV_ABI Value Search::Worker::search(
         ASSERT_LV3(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
 #endif
 
-#if STOCKFISH
         MovePicker mp(pos, ttData.move, probCutBeta - ss->staticEval, &captureHistory);
-#else
-        MovePicker mp(pos, ttData.move, probCutBeta - ss->staticEval, &captureHistory,
-                      search_options.generate_all_legal_moves);
-#endif
 
         Depth      probCutDepth = depth - (improving ? 5 : 3);
 
@@ -3106,11 +3225,7 @@ moves_loop:  // When in check, search starts here
 
 
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
-#if STOCKFISH
                   &sharedHistory, ss->ply);
-#else
-                  &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
-#endif
 
     value = bestValue;
 
@@ -3243,8 +3358,9 @@ moves_loop:  // When in check, search starts here
                 const int   captHist =
                   captureHistory[movedPiece][move.to_sq()][toAttacked][type_of(capturedPiece)];
 #else
+                const bool toAttacked = bool(pos.threats_by(ALL_PIECES) & move.to_sq());
                 Piece capturedPiece = pos.piece_on(move.to_sq());
-                int   captHist = captureHistory[movedPiece][move.to_sq()][type_of(capturedPiece)];
+                int   captHist = captureHistory[movedPiece][move.to_sq()][toAttacked][type_of(capturedPiece)];
 #endif
 
                 // Futility pruning for captures
@@ -3511,101 +3627,96 @@ moves_loop:  // When in check, search starts here
         // Step 18. 遅い指し手の削減量／延長量を計算し、適用する（LMR）
         // -----------------------
 
-        // Decrease reduction for PvNodes (*Scaler)
-        // Pv Nodesに対してreductionを減らす(*Scaler)
+        if (PvNode || depth > 1)
+        {
+            // Decrease reduction for PvNodes (*Scaler)
+            // Pv Nodesに対してreductionを減らす(*Scaler)
 
-        if (ss->ttPv)
-            r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
-               + (ttData.depth >= depth) * (834 + cutNode * 933);
+            if (ss->ttPv)
+                r -= 3188 + PvNode * 986 + (is_valid(ttData.value) && ttData.value > alpha) * 889
+                   + (ttData.depth >= depth) * (834 + cutNode * 933);
 
-        // These reduction adjustments have no proven non-linear scaling
-        // これらの減少量調整には、非線形スケーリングの有効性が証明されていません
+            // These reduction adjustments have no proven non-linear scaling
+            // これらの減少量調整には、非線形スケーリングの有効性が証明されていません
 
-        // Base reduction offset to compensate for other tweaks
-        // 他の調整を補償する、削減量の基準オフセット。
-        r += 696;
+            // Base reduction offset to compensate for other tweaks
+            // 他の調整を補償する、削減量の基準オフセット。
+            r += 696;
 
-        r -= moveCount * 70;
-        r -= std::abs(correctionValue) / 25622;
+            r -= moveCount * 70;
+            r -= std::abs(correctionValue) / 25622;
 
-        // Increase reduction for cut nodes
-        // カットノードのreductionを増やす
+            // Increase reduction for cut nodes
+            // カットノードのreductionを増やす
 
-		/*
-			💡 cut nodeにおいてhistoryの値が悪い指し手に対してはreduction量を増やす。
-			    PVnodeではIID時でもcutNode == trueでは呼ばないことにしたので、
-			        if (cutNode)という条件式は暗黙に && !PvNode を含む。
+            /*
+                💡 cut nodeにおいてhistoryの値が悪い指し手に対してはreduction量を増やす。
+                    PVnodeではIID時でもcutNode == trueでは呼ばないことにしたので、
+                        if (cutNode)という条件式は暗黙に && !PvNode を含む。
 
-			📊 【計測資料 18.】cut nodeのときにreductionを増やすかどうか。
-		*/
+                📊 【計測資料 18.】cut nodeのときにreductionを増やすかどうか。
+            */
 
-        if (cutNode)
-            r += 4267 + 1031 * !ttData.move;
+            if (cutNode)
+                r += 4267 + 1031 * !ttData.move;
 
-        // Increase reduction if ttMove is a capture
-        // ttMove が捕獲する指し手なら、reductionを増やす
+            // Increase reduction if ttMove is a capture
+            // ttMove が捕獲する指し手なら、reductionを増やす
 
-        if (ttCapture)
-            r += 1057;
+            if (ttCapture)
+                r += 1057;
 
-        // Increase reduction if next ply has a lot of fail high
-        // 次の手でfail highが多い場合、reductionを増やす
+            // Increase reduction if next ply has a lot of fail high
+            // 次の手でfail highが多い場合、reductionを増やす
 
-        if ((ss + 1)->cutoffCnt > 1)
-            r += 257 + 1061 * ((ss + 1)->cutoffCnt > 2) + 1154 * allNode;
+            if ((ss + 1)->cutoffCnt > 1)
+                r += 257 + 1061 * ((ss + 1)->cutoffCnt > 2) + 1154 * allNode;
 
-        // For first picked move (ttMove) reduce reduction
-        // 最初に選ばれた指し手（ttMove）ではreductionを減らす
+            // For first picked move (ttMove) reduce reduction
+            // 最初に選ばれた指し手（ttMove）ではreductionを減らす
 
-        else if (move == ttData.move)
-            r -= 1909;
+            else if (move == ttData.move)
+                r -= 1909;
 
-#if STOCKFISH
-        if (capture)
-            ss->statScore = (973 * int(PieceValue[pos.captured_piece()])
-                             + 124
-                                 * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked]
-                                                 [type_of(pos.captured_piece())])
-                          / 128;
-#else
-        if (capture)
-            ss->statScore =
-              (973 * int(PieceValue[pos.captured_piece()])
-               + 124 * captureHistory[movedPiece][move.to_sq()][type_of(pos.captured_piece())])
-              / 128;
-#endif
-        else
-            ss->statScore =
-              (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
-               + 1082 * (*contHist[1])[movedPiece][move.to_sq()])
-              / 1024;
+            if (capture)
+                ss->statScore =
+                  (973 * int(PieceValue[pos.captured_piece()])
+                   + 124 * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked][type_of(pos.captured_piece())])
+                  / 128;
+            else
+                ss->statScore =
+                  (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
+                   + 1082 * (*contHist[1])[movedPiece][move.to_sq()])
+                  / 1024;
 
-        // Decrease/increase reduction for moves with a good/bad history
-        // 良い/悪い履歴を持つ手に対して、reductionを減らす/増やす
+            // Decrease/increase reduction for moves with a good/bad history
+            // 良い/悪い履歴を持つ手に対して、reductionを減らす/増やす
 
-        r -= ss->statScore * 429 / 4096;
+            r -= ss->statScore * 429 / 4096;
 
-        // Reduce less when a quiet move must recover a deficit against alpha.
-        // quietな手ではalphaと評価値の差も削減量に反映する。決着値は除外する。
-        if (!capture && !is_decisive(alpha))
-            r += 3 * std::clamp(alpha - eval, -64, 96);
+            // Reduce less when a quiet move must recover a deficit against alpha.
+            // quietな手ではalphaと評価値の差も削減量に反映する。決着値は除外する。
+            if (!capture && !is_decisive(alpha))
+                r += 3 * std::clamp(alpha - eval, -64, 96);
 
-        // Scale up reductions for expected ALL nodes
-        // ALLノードと見込まれるノードでは、削減量を増やす。
-        if (allNode)
-            r += r * 268 / (256 * depth + 286);
+            // Scale up reductions for expected ALL nodes
+            // ALLノードと見込まれるノードでは、削減量を増やす。
+            if (allNode)
+                r += r * 268 / (256 * depth + 286);
 
-		// -----------------------
-		/*
-			📓 reduction(削減)とは、depthを減らした探索のこと。
-		        late move(遅い指し手)とは、このnodeでMovePickerで生成されたのが、あとのほうの指し手のこと。
-		        Late Move Reductionは、遅い指し手の削減を意味していて、LMRと略される。
-		*/
+            // -----------------------
+            /*
+                📓 reduction(削減)とは、depthを減らした探索のこと。
+                    late move(遅い指し手)とは、このnodeでMovePickerで生成されたのが、あとのほうの指し手のこと。
+                    Late Move Reductionは、遅い指し手の削減を意味していて、LMRと略される。
+            */
 
-        // When seeking a mate, reduce non-checking moves more and checking moves less
-        // 詰み探索モードでは、王手でない手の削減を増やし、王手の削減を減らす。
-        if (seekMate && r > 0)
-            r += (givesCheck ? -r : r) / 4;
+            // When seeking a mate, reduce non-checking moves more and checking moves less
+            // 詰み探索モードでは、王手でない手の削減を増やし、王手の削減を減らす。
+            if (seekMate && r > 0)
+                r += (givesCheck ? -r : r) / 4;
+
+        }
 
         // Apply the computed LMR
         // 計算したLMRを適用する。
@@ -3705,7 +3816,7 @@ moves_loop:  // When in check, search starts here
             // mate finding and retrograde analysis.
             // qsearchへ入る直前なら、1手だけの読み筋や置換表の手を延長する。
             // 決着値の扱いを考慮することで、詰みの発見や逆向きの解析を改善する。
-            if ((rootNode && rootDepth >= 2)
+            if (rootNode
                 || (move == ttData.move
                     && ((is_valid(ttData.value) && is_decisive(ttData.value) && ttData.depth > 0)
                         || ttData.depth > 1)))
@@ -4037,13 +4148,7 @@ moves_loop:  // When in check, search starts here
         assert(priorCapture);
         Piece capturedPiece = pos.captured_piece();
         assert(capturedPiece != NO_PIECE);
-#if STOCKFISH
-        captureHistory[pos.piece_on(prevSq)][prevSq][(ss - 1)->captureToAttacked]
-                      [type_of(capturedPiece)]
-          << 847;
-#else
-        captureHistory[pos.piece_on(prevSq)][prevSq][type_of(capturedPiece)] << 847;
-#endif
+        captureHistory[pos.piece_on(prevSq)][prevSq][(ss - 1)->captureToAttacked][type_of(capturedPiece)] << 847;
     }
 
     // ⚠ 将棋ではtable probeを使っていないので、maxValueは使わない。
@@ -4591,11 +4696,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // 有効なTT手は、捕獲手でなくても指し手生成に先立って調べる。
 
     MovePicker mp(pos, ttData.move, DEPTH_QS, &mainHistory, &lowPlyHistory, &captureHistory,
-#if STOCKFISH
                   contHist, &sharedHistory, ss->ply);
-#else
-                  contHist, &sharedHistory, ss->ply, search_options.generate_all_legal_moves);
-#endif
 
 	// -----------------------
     // Step 5. Loop through all legal moves until no moves remain
@@ -4899,7 +5000,13 @@ Value Search::Worker::evaluate(const Position& pos) {
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
 #else
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
+#if defined(ENABLE_SEARCH_TREE_SAMPLING)
+    const Value sampledValue = Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+    if (activeTreeSampler) activeTreeSampler->sample(pos, sampledValue);
+    return sampledValue;
+#else
     return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+#endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #elif defined(EVAL_KPPT) || defined(EVAL_KPP_KKPT)
     return Eval::evaluate(pos, accumulatorStack);
 #else
@@ -5029,9 +5136,7 @@ void update_all_stats(const Position& pos,
 
     CapturePieceToHistory& captureHistory = workerThread.captureHistory;
     Piece                  movedPiece     = pos.moved_piece(bestMove);
-#if STOCKFISH
     const Bitboard         threats        = pos.threats_by(ALL_PIECES);
-#endif
     PieceType              capturedPiece;
 
     int bonus =
@@ -5069,13 +5174,7 @@ void update_all_stats(const Position& pos,
         // 最善手が捕獲する指し手だった場合、その統計を増加させる
 
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
-#if STOCKFISH
-        captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())]
-                      [capturedPiece]
-          << bonus * 1423 / 1024;
-#else
-        captureHistory[movedPiece][bestMove.to_sq()][capturedPiece] << bonus * 1423 / 1024;
-#endif
+        captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())][capturedPiece] << bonus * 1423 / 1024;
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
@@ -5085,9 +5184,9 @@ void update_all_stats(const Position& pos,
     // かつ反証された場合に追加のペナルティを与えます。
 
     // 📝 (ss-1)->ttHit : 一つ前のnodeで置換表にhitしたか
-    // null moveなどは、呼び出し側でprevSqをSQ_NONEにしている。
+    // null moveやrootの番兵では前のmoveCountが0なので条件を満たさない。
 
-    if (prevSq != SQ_NONE && ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit) && !pos.captured_piece())
+    if ((ss - 1)->moveCount == 1 + (ss - 1)->ttHit && !pos.captured_piece())
         update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq, -malus * 704 / 1024);
 
     // Decrease stats for all non-best capture moves
@@ -5103,12 +5202,7 @@ void update_all_stats(const Position& pos,
 
         movedPiece    = pos.moved_piece(move);
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
-#if STOCKFISH
-        captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece]
-          << -malus * 1380 / 1024;
-#else
-        captureHistory[movedPiece][move.to_sq()][capturedPiece] << -malus * 1380 / 1024;
-#endif
+        captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece] << -malus * 1380 / 1024;
     }
 }
 

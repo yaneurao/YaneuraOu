@@ -271,12 +271,16 @@ int Parameters::bucket_index(const Position& pos, int bucket_count, AccumulatorS
     // 評価関数の構造を表す文字列を取得する
     // GetStructureString()は既存の生成済みarchitectureヘッダーのメタデータAPIなので維持する。
     std::string get_architecture_string() {
+#if defined(NNUE_CYF)
+        return NetworkArchitecture::GetStructureString();
+#else
         const std::string base = "Features=" + FeatureTransformer::GetStructureString() +
 			",Network=" + NetworkArchitecture::GetStructureString();
 #if defined(EVAL_SFNN)
 		return "ModelType=SFNNWithoutPsqt;" + base + "{LayerStack=" + std::to_string(kLayerStacks) + "}";
 #else
 		return base;
+#endif
 #endif
     }
 #endif
@@ -372,6 +376,9 @@ Tools::Result read_parameters(std::istream& stream, T& reference) {
         return Tools::ResultCode::FileReadError;
     // Stockfish rejects a hash mismatch; keep the warning for older shogi evaluation files.
     // Stockfishは不一致をエラーにするが、古い将棋用評価関数との互換性のため警告として扱う。
+#if defined(NNUE_CYF)
+    if (header != T::get_hash_value()) return Tools::ResultCode::FileMismatch;
+#endif
     if (header != T::get_hash_value())
         sync_cout << "info string Warning : nn.bin hash mismatch." << sync_endl;
     // 層内部はStockfishと同じboolを返し、ファイル読み込み境界で従来のエラー種別へ戻す。
@@ -489,7 +496,7 @@ Value Network::evaluate(const Position&    pos,
 
     featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
     const auto positional = network[bucket].propagate(transformedFeatures, nnzInfo);
-    return static_cast<Value>(positional / OutputScale);
+    return static_cast<Value>(positional);
 }
 #endif
 
@@ -559,7 +566,7 @@ NnueEvalTrace Network::trace_evaluate(const Position&    pos,
     for (IndexType b = 0; b < storedLayerStacks; ++b)
     {
         const auto positional = network[b].propagate(transformedFeatures, nnzInfo);
-        t.positional[b]       = static_cast<Value>(positional / OutputScale);
+        t.positional[b]       = static_cast<Value>(positional);
     }
 
     return t;
@@ -675,6 +682,13 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
     return !stream.fail();
 }
 #else
+#if defined(NNUE_SFNN2)
+    constexpr u32 ShogiFileVersion = 0x32534659u;
+#elif defined(NNUE_CYF)
+    constexpr u32 ShogiFileVersion = 0x36544659u;
+#else
+    constexpr u32 ShogiFileVersion = Version;
+#endif
     Tools::Result read_header(std::istream& stream,
         u32* hashValue, std::string* architecture) {
         u32 version = 0, size = 0;
@@ -682,13 +696,34 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
         read_little_endian(stream, hashValue, 1);
         read_little_endian(stream, &size, 1);
 		if (!stream) return Tools::ResultCode::FileReadError;
-        if (version != Version) {
-			sync_cout << "info string NNUE header version mismatch: expected " << Version
+        if (version != ShogiFileVersion) {
+			sync_cout << "info string NNUE header version mismatch: expected " << ShogiFileVersion
 				<< " got " << version << sync_endl;
 			return Tools::ResultCode::FileMismatch;
 		}
+#if defined(NNUE_CYF)
+        const auto expected = get_architecture_string();
+        auto oldOptions = expected;
+        const auto cyfEk = oldOptions.find("_CYF_EK");
+        if (cyfEk != std::string::npos && oldOptions.find("_CYF_THREATFULL") != std::string::npos)
+            oldOptions.erase(cyfEk, 4);
+        if ((size != expected.size() && size != oldOptions.size()) || *hashValue != Network::hash)
+            return Tools::ResultCode::FileMismatch;
+#endif
         architecture->resize(size);
-        stream.read(&(*architecture)[0], size);
+        stream.read(architecture->data(), size);
+#if defined(NNUE_CYF)
+        if (*architecture != expected && *architecture != oldOptions) {
+            // Previously written CYF files use a different spelling for the same board features.
+            auto legacy = oldOptions;
+            const auto feature = legacy.find("_HALFKAHM2_CYF_");
+            if (feature == std::string::npos)
+                return Tools::ResultCode::FileMismatch;
+            legacy.replace(feature + 1, 9, "HALFKA_HM");
+            if (*architecture != legacy)
+                return Tools::ResultCode::FileMismatch;
+        }
+#endif
 		return !stream.fail() ? Tools::ResultCode::Ok : Tools::ResultCode::FileReadError;
     }
 #endif
@@ -712,7 +747,7 @@ bool Network::write_header(std::ostream& stream, u32 hashValue, const std::strin
 #else
     bool write_header(std::ostream& stream,
         u32 hashValue, const std::string& architecture) {
-        write_little_endian(stream, Version);
+        write_little_endian(stream, ShogiFileVersion);
         write_little_endian(stream, hashValue);
         const u32 size = static_cast<u32>(architecture.size());
         write_little_endian(stream, size);
@@ -816,12 +851,14 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         || (NNUE_SFNN_HAND_BUCKET_TYPE == NNUE_SFNN_HAND_BUCKET_TYPE_HAND1024 && NNUE_SFNN_HAND_BUCKETS == 1024),
         "NNUE_SFNN_HAND_BUCKET_TYPE does not match NNUE_SFNN_HAND_BUCKETS");
     static_assert(NNUE_SFNN_KING_BUCKETS == 1 || NNUE_SFNN_KING_BUCKETS == 9
+        || NNUE_SFNN_KING_BUCKETS == 25
         || NNUE_SFNN_KING_BUCKETS == 81 || NNUE_SFNN_KING_BUCKETS == 169
         || NNUE_SFNN_KING_BUCKETS == 441 || NNUE_SFNN_KING_BUCKETS == 841,
         "unsupported NNUE_SFNN_KING_BUCKETS");
     static_assert(
         (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_NONE && NNUE_SFNN_KING_BUCKETS == 1)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3 && NNUE_SFNN_KING_BUCKETS == 9)
+        || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5 && NNUE_SFNN_KING_BUCKETS == 25)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9 && NNUE_SFNN_KING_BUCKETS == 81)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K21K21 && NNUE_SFNN_KING_BUCKETS == 441)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K29K29 && NNUE_SFNN_KING_BUCKETS == 841)
@@ -912,6 +949,17 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         const auto f_sq = stm == BLACK ? f_king : Inv(f_king);
         const auto e_sq = stm == BLACK ? Inv(e_king) : e_king;
         return SingleBucket(f_sq) * BucketCount + SingleBucket(e_sq);
+    }
+
+    // k5k5: 先手視点の段を1～3、4～6、7、8、9段の順に0～4に分ける。
+    // 後手玉は反転し、手番側を上位にして own * 5 + enemy とする。
+    static int king5_single_bucket(Square sq) {
+        const int rank = int(sq) % 9;
+        return rank < 6 ? rank / 3 : rank - 4;
+    }
+
+    static int king5_by_king5_bucket(const Position& pos) {
+        return king_pair_bucket<5, king5_single_bucket>(pos);
     }
 
     // レイヤースタックの選択。玉1つを9 zoneに分け、双方の玉で81通りに分岐させる。
@@ -1108,6 +1156,8 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         idx = idx * 9 + king3_by_king3_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3Z
         idx = idx * 9 + king3_zone_by_king3_zone_bucket(pos);
+#elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5
+        idx = idx * 25 + king5_by_king5_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9
         idx = idx * 81 + king9_by_king9_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9Z
@@ -1147,8 +1197,20 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
 #else
         alignas(CacheLineSize) TransformedFeatureType
             transformed_features[FeatureTransformer::BufferSize];
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && (defined(USE_AVX512) || defined(USE_AVX2))
+        const NetworkArchitecture::OutputType* output;
+        if constexpr (NetworkArchitecture::SupportsNnz) {
+            NNZInfo<1024> nnz;
+            network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable, nnz);
+            output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
+        } else {
+            network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
+            output = network.network[bucket].propagate(transformed_features, buffer);
+        }
+#else
         network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable);
         const auto output = network.network[bucket].propagate(transformed_features, buffer);
+#endif
 #endif
 #else
         alignas(CacheLineSize) TransformedFeatureType
@@ -1169,7 +1231,12 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         // しかし、教師生成時などdepth固定で探索するときに探索から戻ってこなくなるので
         // そのスレッドの計算時間を無駄にする。またdepth固定対局でtime-outするようになる。
 
+#if defined(NNUE_SFNN2)
+        const auto scaled = i64(output[0]) * 600 * 16 / (i64(16384) * FV_SCALE);
+        auto score = static_cast<Value>(std::clamp<i64>(scaled, -VALUE_MAX_EVAL, VALUE_MAX_EVAL));
+#else
         auto score = static_cast<Value>(output[0] / FV_SCALE);
+#endif
 
         // ここ、下手にclipすると学習時には影響があるような気もするが…。
         score = std::clamp(score, -VALUE_MAX_EVAL, VALUE_MAX_EVAL);

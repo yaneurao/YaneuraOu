@@ -1,10 +1,8 @@
 ﻿// Definition of layer SqrClippedReLU of NNUE evaluation function
 // NNUE評価関数の層SqrClippedReLUの定義
 
-#if STOCKFISH
 // Definition of layer ClippedReLU of NNUE evaluation function
 // Stockfish原文の層名はClippedReLUだが、このファイルはSqrClippedReLUを定義する。
-#endif
 #ifndef NNUE_LAYERS_SQR_CLIPPED_RELU_H_INCLUDED
 #define NNUE_LAYERS_SQR_CLIPPED_RELU_H_INCLUDED
 
@@ -53,12 +51,10 @@ class SqrClippedReLU {
     static constexpr u32 get_hash_value(u32 prevHash) {
         u32 hashValue = 0x538D24C7u;
         hashValue += prevHash;
-#if STOCKFISH
         // TODO: consider including WeightScaleBitsLocal in the hash value.
         // For now omitted on purpose because not written by trainer (yet)
         // WeightScaleBitsLocalをハッシュに含めることを検討する。
         // 現時点では学習器が書き出していないため、意図的に含めていない。
-#endif
         return hashValue;
     }
 

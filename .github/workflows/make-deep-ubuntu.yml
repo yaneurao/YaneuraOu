@@ -105,7 +105,7 @@ jobs:
 
       - name: Run dual-engine test with mock evaluation
         if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_ORT_CPU' }}
-        run: python3 main/tools/build/tests/dual_engine_mock_smoke.py "${ONNXRUNTIME_ROOT}" "${{ matrix.compiler }}"
+        run: python3 main/tools/tests/deep/dual_engine_mock_smoke.py "${ONNXRUNTIME_ROOT}" "${{ matrix.compiler }}"
 
       - name: Cross-build dual-engine test for Windows x64
         if: ${{ matrix.edition == 'YANEURAOU_ENGINE_DEEP_ORT_CPU' }}

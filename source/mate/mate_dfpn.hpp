@@ -1158,7 +1158,7 @@ namespace Mate::Dfpn32
 			}
 
 			int plies_from_root = pos.game_ply() - root_game_ply;
-			auto rep = mate_repetition(pos, plies_from_root, MAX_REPETITION_PLY, or_node);
+			auto rep = mate_repetition(pos, plies_from_root, MATE_REPETITION_PLY, or_node);
 
 			// node->init()がand nodeならpn,dnを入れ替えてくれるので場合分け不要。
 

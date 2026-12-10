@@ -23,7 +23,6 @@
 #include "../nnue_common.h"
 #include "../simd.h"
 
-#if STOCKFISH
 /*
   This file contains the definition for a fully connected layer (aka affine transform).
 
@@ -36,7 +35,6 @@
 // Stockfishの全結合層はパディング後32要素・実入力32要素以下の小さい層を想定する。
 // このサイズのため、AVX512の実装は難しい。入力は4要素ずつ処理する。
 // 対応する重みを転置し、int32に直接累積する。
-#endif
 
 namespace YaneuraOu::Eval::NNUE::Layers {
 

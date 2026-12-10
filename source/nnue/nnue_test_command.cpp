@@ -25,6 +25,7 @@
 #include "../movegen.h"
 #include "../position.h"
 #include "../types.h"
+#include "../usi.h"
 #include "network.h"
 #if defined(EVAL_SFNN)
 #include "layers/affine_transform_sparse_input.h"
@@ -217,6 +218,38 @@ void test_accumulator(const Network& network, std::istream& stream) {
   auto undo_move = [&](Move move) { pos.undo_move(move); stack->pop(); };
   auto evaluate = [&]() { return Eval::evaluate(network, pos, *stack, refreshTable); };
   auto fresh_evaluate = [&]() { return Eval::evaluate(network, pos); };
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) \
+    && !defined(NNUE_CYF_THREATFULL) && !defined(NNUE_CYF_EK)
+  // Evaluate after a king move with two earlier unevaluated frames: only
+  // WHITE can be propagated through the king move at first.
+  pos.set_hirate();
+  stack->reset();
+  network.featureTransformer.ensure_accumulator(pos, true, current_state(), refreshTable);
+  std::vector<Move> view_sequence;
+  AccumulatorState* before_king = nullptr;
+  for (const char* text : {"7g7f", "3c3d", "5i6h", "8c8d"}) {
+    const Move move = USIEngine::to_move(pos, text);
+    if (move == Move::none() || !pos.legal(move)) {
+      std::cout << "test_accumulator FAILED view test setup " << text << std::endl;
+      return;
+    }
+    if (std::string(text) == "5i6h") before_king = current_state();
+    do_move(move);
+    view_sequence.push_back(move);
+  }
+  if (evaluate() != fresh_evaluate() || !before_king->computed_view[WHITE]
+      || before_king->computed_view[BLACK]) {
+    std::cout << "test_accumulator FAILED partial view propagation" << std::endl;
+    return;
+  }
+  for (auto it = view_sequence.rbegin(); it != view_sequence.rend(); ++it) {
+    undo_move(*it);
+    if (evaluate() != fresh_evaluate()) {
+      std::cout << "test_accumulator FAILED partial view undo" << std::endl;
+      return;
+    }
+  }
+#endif
   PRNG prng(20261025);
   u64 moves = 0, pawn_moves = 0, pawn_captures = 0, promotions = 0, king_moves = 0, checksum = 0;
   for (int game = 0; game < games; ++game) {

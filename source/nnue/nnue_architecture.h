@@ -6,6 +6,11 @@
 
 #include "../config.h"
 
+#if !STOCKFISH
+// NNUE/SFNN/SFNN2のarch名、入力特徴、LayerStack、nn.bin形式:
+// architectures/README.md
+#endif
+
 #include <cstdint>
 #if STOCKFISH
 #include <iosfwd>
@@ -124,10 +129,10 @@ struct NetworkArchitecture {
         fwdOut += skip_0;
 
         // fwdOut is such that 1.0 is equal to HiddenOneVal*(1<<WeightScaleBits)*2 in
-        // quantized form, but we want 1.0 to be equal to 600*OutputScale
+        // quantized form, but we want 1.0 to be equal to 600
         // to make overflow impossible we cast to int64_t
         // 量子化された出力を目標スケールへ変換する。オーバーフロー防止のためint64_tに変換する。
-        constexpr i64 multiplier = 600 * OutputScale;
+        constexpr i64 multiplier = 600;
         constexpr i64 denominator =
           static_cast<i64>(HiddenOneVal) * static_cast<i64>(1U << WeightScaleBits) * 2;
 
@@ -214,6 +219,7 @@ struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
 #define NNUE_SFNN_KING_BUCKET_TYPE_K9K9Z 5
 #define NNUE_SFNN_KING_BUCKET_TYPE_K13K13Z 6
 #define NNUE_SFNN_KING_BUCKET_TYPE_K3K3Z 7
+#define NNUE_SFNN_KING_BUCKET_TYPE_K5K5 8
 
 #define NNUE_SFNN_HAND_BUCKET_TYPE_NONE 0
 #define NNUE_SFNN_HAND_BUCKET_TYPE_HAND4 1
@@ -249,6 +255,8 @@ struct std::hash<YaneuraOu::Eval::NNUE::NetworkArchitecture> {
 #ifndef NNUE_SFNN_KING_BUCKET_TYPE
 #if NNUE_SFNN_KING_BUCKETS == 9
 #define NNUE_SFNN_KING_BUCKET_TYPE NNUE_SFNN_KING_BUCKET_TYPE_K3K3
+#elif NNUE_SFNN_KING_BUCKETS == 25
+#define NNUE_SFNN_KING_BUCKET_TYPE NNUE_SFNN_KING_BUCKET_TYPE_K5K5
 #elif NNUE_SFNN_KING_BUCKETS == 81
 #define NNUE_SFNN_KING_BUCKET_TYPE NNUE_SFNN_KING_BUCKET_TYPE_K9K9
 #elif NNUE_SFNN_KING_BUCKETS == 169
@@ -289,7 +297,9 @@ class A2;
 	constexpr int kLayerStacks = 1;
 #endif
 
+#if !defined(NNUE_SFNN2)
 	static_assert(kTransformedFeatureDimensions % MaxSimdWidth == 0, "");
+#endif
 	static_assert(NetworkArchitecture::OutputDimensions == 1, "");
 	static_assert(std::is_same_v<NetworkArchitecture::OutputType, i32>, "");
 

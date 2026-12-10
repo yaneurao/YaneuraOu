@@ -17,12 +17,17 @@ struct PackedSfen {
 
 	// 盤面を180度回転し、先後と手番を入れ替える。
 	// SFEN文字列やPosition::set()を経由せず、packed sfen上で変換する。
+	// 不正な入力の場合、無効な全ゼロのPackedSfenを返す。
 	void flip();
 	PackedSfen flipped() const;
 
 	// 手番を返す。
 	Color color() const {
-		// これは、data[0]のbit0に格納されていることは保証されている。
+		// 片玉では先頭bitを盤面に使い、手番は不在側の玉欄(81/82)に入る。
+		const int blackKing = data[0] >> 1;
+		const int whiteKing = data[1] & 127;
+		if ((blackKing >= SQ_NB) != (whiteKing >= SQ_NB))
+			return Color((blackKing >= SQ_NB ? blackKing : whiteKing) - SQ_NB);
 		return Color(data[0] & 1);
 	}
 

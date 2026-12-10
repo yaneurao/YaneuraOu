@@ -16,9 +16,7 @@ namespace YaneuraOu {
 using Eval::PieceValue;
 #endif
 
-#if !STOCKFISH
 // 指し手生成・返却の段階。headerの前方宣言と同じYaneuraOu名前空間で定義する。
-#endif
 enum Stages : i8 {
     TT,
     INIT_FIRST_STAGE,
@@ -34,7 +32,6 @@ enum Stages : i8 {
     PROBCUT,
 };
 
-#if !STOCKFISH
 /*
 状態遷移（有効なTT手がなければINIT_FIRST_STAGEから開始する）。
 
@@ -56,7 +53,6 @@ enum Stages : i8 {
      r300, 2585 - 62 - 2993(46.34% R - 25.46)[2016/08/19]
     b1000, 1051 - 43 - 1256(45.56% R - 30.95)[2016/08/19]
 */
-#endif
 
 namespace {
 
@@ -122,22 +118,6 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
     if (end - begin <= 1)
         return;
 
-#if !STOCKFISH
-	// 🌈 これもやったほうが良いようだ。
-
-    // With two moves, avoid setting up the vector sorter.
-    // 2手なら必要な場合だけ交換し、ベクトルソーターの準備を省く。
-    if (end - begin == 2)
-    {
-        if (begin[1].value >= limit && begin[0].value < begin[1].value)
-        {
-            const ExtMove first = begin[0];
-            begin[0] = begin[1];
-            begin[1] = first;
-        }
-        return;
-    }
-#endif
 
     ExtMove *sortedEnd = begin, *p = begin;
 
@@ -172,9 +152,7 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
 
 } // namespace
 
-#if !STOCKFISH
 // 指し手オーダリング器
-#endif
 
 // Constructors of the MovePicker class. As arguments, we pass information
 // to decide which class of moves to emit, to help sorting the (presumably)
@@ -184,7 +162,6 @@ void partial_insertion_sort(ExtMove* begin, ExtMove* end, int limit) {
 
 // MovePicker constructor for the main search and for the quiescence search
 // 通常探索と静止探索で用いるMovePickerのコンストラクタ。
-#if STOCKFISH
 MovePicker::MovePicker(const Position&              p,
                        Move                         ttm,
                        Depth                        d,
@@ -194,18 +171,6 @@ MovePicker::MovePicker(const Position&              p,
                        const PieceToHistory**       ch,
                        const SharedHistories*       sh,
                        int                          pl) :
-#else
-MovePicker::MovePicker(const Position&              p,
-                       Move                         ttm,
-                       Depth                        d,
-                       const ButterflyHistory*      mh,
-                       const LowPlyHistory*         lph,
-                       const CapturePieceToHistory* cph,
-                       const PieceToHistory**       ch,
-                       const SharedHistories*       sh,
-                       int                          pl,
-                       bool                         generate_all_legal_moves) :
-#endif
     pos(p),
     mainHistory(mh),
     lowPlyHistory(lph),
@@ -214,11 +179,9 @@ MovePicker::MovePicker(const Position&              p,
     sharedHistory(sh),
     ttMove(ttm),
     depth(d),
-#if STOCKFISH
     ply(pl) {
-#else
-    ply(pl),
-    generate_all_legal_moves(generate_all_legal_moves) {
+#if !STOCKFISH
+    generate_all_legal_moves = p.generate_all_legal_moves();
 #endif
     // 王手中は王手回避、王手なしではdepth > 0なら通常探索、それ以外は静止探索。
     first_stage = pos.checkers() ? EVASION : depth > 0 ? GOOD_CAPTURE : QSEARCH;
@@ -230,38 +193,24 @@ MovePicker::MovePicker(const Position&              p,
     stage = ttm && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
 #endif
 
-#if !STOCKFISH
     // TT手はpseudo_legalとlegalの両方を満たすなら最初に返す。静止探索でも捕獲手には限定しない。
     // TT手が無効なら、対応する指し手生成の段階から開始する。
     // 生成手はselect()で返却直前に合法性を確認する。千日手への対処は探索側で行う。
-#endif
 }
 
 // MovePicker constructor for ProbCut: we generate captures with Static Exchange
 // Evaluation (SEE) greater than or equal to the given threshold.
 // ProbCut用のコンストラクタ。SEEが指定された閾値以上の捕獲手を返す。
-#if !STOCKFISH
 // thresholdは呼び出し元が指定する枝刈りの閾値（probCutBeta - ss->staticEval）。
 // ただし、先に返すTT手は捕獲手かつ合法手であることを確認し、SEEでは制限しない。
-#endif
 
-#if STOCKFISH
 MovePicker::MovePicker(const Position& p, Move ttm, int th, const CapturePieceToHistory* cph) :
-#else
-MovePicker::MovePicker(const Position& p,
-                       Move ttm,
-                       int th,
-                       const CapturePieceToHistory* cph,
-                       bool generate_all_legal_moves) :
-#endif
     pos(p),
     captureHistory(cph),
     ttMove(ttm),
-#if STOCKFISH
     threshold(th) {
-#else
-    threshold(th),
-    generate_all_legal_moves(generate_all_legal_moves) {
+#if !STOCKFISH
+    generate_all_legal_moves = p.generate_all_legal_moves();
 #endif
 
     // ProbCutから呼び出されているので王手はかかっていないはず。
@@ -277,12 +226,10 @@ MovePicker::MovePicker(const Position& p,
 #if STOCKFISH
     stage       = ttm && pos.capture_stage(ttm) && pos.legal(ttm) ? TT : INIT_FIRST_STAGE;
 #else
-    stage = ttm && pos.capture(ttm) && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm)
+    stage = ttm && pos.capture_stage(ttm) && pos.pseudo_legal(ttm, generate_all_legal_moves) && pos.legal(ttm)
               ? TT : INIT_FIRST_STAGE;
 #endif
-#if !STOCKFISH
     // TT手にはSEEの閾値を適用しない。生成した捕獲手にはPROBCUT段階で適用する。
-#endif
 }
 
 // Assigns a numerical value to each move in a list, used for sorting.
@@ -293,9 +240,7 @@ MovePicker::MovePicker(const Position& p,
 // 捕獲手は取る駒の価値（MVV）と履歴を用いて採点する。
 // quietな手は履歴テーブルなどを用いて採点する。
 
-#if !STOCKFISH
 // QUIETS、EVASIONS、CAPTURESの指し手のオーダリングのためのスコアリング。似た処理なので一本化。
-#endif
 template<GenType Type>
 ExtMove* MovePicker::generate_and_score() {
 
@@ -321,17 +266,51 @@ ExtMove* MovePicker::generate_and_score() {
         threatByLesser[KING]  = 0;
     }
 #else
-    // 将棋版では歩の脅威だけを使う案を試したが、強くならなかった（2022/04/26）。
+    // 指し手の駒より価値の低い敵駒の利きを、駒種ごとにまとめる。
+    [[maybe_unused]] Bitboard threatByLesser[PIECE_TYPE_NB];
 #endif
 
-#if STOCKFISH
     const MoveList<Type> ml(pos);  // move generation
+                                  // 指し手を生成する。
 
+#if STOCKFISH
     [[maybe_unused]] const Bitboard threats =
       Type == CAPTURES && ml.size() ? pos.threats_by(ALL_PIECES) : 0;
 #else
-    MoveList<Type> ml(pos);  // move generation
-                            // 指し手を生成する。
+    [[maybe_unused]] const Bitboard threats =
+      (Type == CAPTURES || Type == CAPTURES_ALL) && ml.size() ? pos.threats_by(ALL_PIECES) : Bitboard(ZERO);
+    if constexpr (Type == QUIETS || Type == QUIETS_ALL)
+        if (ml.size()) {
+            // 同じ駒価値は同じ利きの集合を使う。価値順にまとめて和を作り、
+            // 全駒種の組合せでbitboardを重複してORしない。
+            // 通常の駒価値順を先に並べ、値が変更されている場合だけsortする。
+            // 金と成駒4種の駒価値は常に同じものとして扱う。
+            ASSERT_LV3(PieceValue[GOLD] == PieceValue[PRO_PAWN]
+                       && PieceValue[GOLD] == PieceValue[PRO_LANCE]
+                       && PieceValue[GOLD] == PieceValue[PRO_KNIGHT]
+                       && PieceValue[GOLD] == PieceValue[PRO_SILVER]);
+            std::array<PieceType, 9> order = {
+              PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, HORSE, ROOK, DRAGON};
+            const auto lessValue = [](PieceType a, PieceType b) { return PieceValue[a] < PieceValue[b]; };
+            if (!std::is_sorted(order.begin(), order.end(), lessValue))
+                std::sort(order.begin(), order.end(), lessValue);
+            const usize count = order.size();
+            Bitboard lower(ZERO);
+            threatByLesser[KING] = Bitboard(ZERO);
+            for (usize first = 0; first < count;) {
+                usize last = first + 1;
+                while (last < count && PieceValue[order[first]] == PieceValue[order[last]])
+                    ++last;
+                for (usize i = first; i < last; ++i)
+                    threatByLesser[order[i]] = lower;
+                for (usize i = first; i < last; ++i)
+                    lower |= pos.threats_by(order[i] == GOLD ? GOLDS : order[i]);
+                first = last;
+            }
+            // 金と成駒4種は同じ駒価値なので、低価値の敵駒の利きも同じ。
+            threatByLesser[PRO_PAWN] = threatByLesser[PRO_LANCE] =
+              threatByLesser[PRO_KNIGHT] = threatByLesser[PRO_SILVER] = threatByLesser[GOLD];
+        }
 #endif
 
 #if STOCKFISH
@@ -358,19 +337,11 @@ ExtMove* MovePicker::generate_and_score() {
 #endif
 
     ExtMove* it = cur;
-#if STOCKFISH
     for (const Move move : ml)
-#else
-    for (auto move : ml)
-#endif
     {
         ExtMove& m = *it++;
         m          = move;
 
-#if !STOCKFISH
-        // 将棋側ではfromを採点に使わないが、from_sq()のデバッグ検査は維持する。
-        [[maybe_unused]]
-#endif
         const Square    from          = m.from_sq();
         const Square    to            = m.to_sq();
         const Piece     pc            = pos.moved_piece(m);
@@ -382,10 +353,8 @@ ExtMove* MovePicker::generate_and_score() {
 #else
         if constexpr (Type == CAPTURES || Type == CAPTURES_ALL)
 #endif
-#if !STOCKFISH
             // MVVとcaptureHistoryで採点する。ここではSEEを呼ばない。
             // CAPTURESは捕獲手だけを生成し、駒を取らない歩の成りは含めない。
-#endif
 
 #if STOCKFISH
             m.value = (*captureHistory)[pc][to][bool(threats & to)][type_of(capturedPiece)]
@@ -394,15 +363,13 @@ ExtMove* MovePicker::generate_and_score() {
         {
             // やねうら王ではQ8化する。係数は256倍し、合算後に整数へ戻す。
             const int captureScoreQ8 =
-              256 * int((*captureHistory)[pc][to][type_of(capturedPiece)])
+              256 * int((*captureHistory)[pc][to][bool(threats & to)][type_of(capturedPiece)])
               + 1792 * PieceValue[capturedPiece];
             m.value = captureScoreQ8 / 256;
         }
 #endif
-#if !STOCKFISH
             // GOOD_CAPTUREでは、このスコアからSEEの閾値（-cur->value / 18）を求める。
             // 駒の価値だけでなくcaptureHistoryも、良い捕獲手と後回しにする捕獲手の分類に影響する。
-#endif
 
 #if STOCKFISH
         else if constexpr (Type == QUIETS)
@@ -451,7 +418,12 @@ ExtMove* MovePicker::generate_and_score() {
 
             int v = 20 * (bool(threatByLesser[pt] & from) - bool(threatByLesser[pt] & to));
             value += PieceValue[pt] * v;
-
+#else
+            // 打ち手には移動元がない。成りは移動元の元の駒と移動先の成駒を別々に扱う。
+            const bool fromThreatened = !m.is_drop()
+                                     && bool(threatByLesser[type_of(pos.piece_on(from))] & from);
+            const bool toThreatened = bool(threatByLesser[pt] & to);
+            value += PieceValue[pt] * 20 * (int(fromThreatened) - int(toThreatened));
 #endif
 
             // lowPlyHistoryも加算
@@ -473,9 +445,7 @@ ExtMove* MovePicker::generate_and_score() {
         }
 
         else  // Type == EVASIONS
-#if !STOCKFISH
              // || EVASIONS_ALL
-#endif
         {
             // 王手回避の指し手をスコアリングする。
             if (pos.capture_stage(m))
@@ -519,11 +489,9 @@ Move MovePicker::select(Pred filter) {
 // picking the move with the highest score from a list of generated moves.
 // MovePickerの中心となるメソッド。呼び出しごとに合法手を一手返し、
 // 指し手が尽きるとMove::none()を返す。各段階の採点と並び順に従って選ぶ。
-#if !STOCKFISH
 // 通常探索ではquietを部分ソートするため、全体の厳密なスコア降順とは限らない。
 // TT手は最初に返し、それ以降は重複を除外する。
 // skipQuietsなら通常探索のquietを省くが、TT手と王手回避手は対象外。
-#endif
 SYSV_ABI Move MovePicker::next_move() {
 
     constexpr int goodQuietThreshold = -14000;
@@ -574,7 +542,6 @@ dispatch:
         {
             // initialize quiet moves
             // quietな指し手を生成するための初期化。
-#if !STOCKFISH
             /*
             指し手バッファ（区間はすべて半開区間）。
 
@@ -591,7 +558,6 @@ dispatch:
             BAD_MOVESでは[moves, endBadMoves)を走査する。
             quietをskipする場合はendBadCapturesまでに縮める。
             */
-#endif
             cur    = endBadMoves;
 #if STOCKFISH
             endCur = generate_and_score<QUIETS>();
