@@ -62,7 +62,7 @@ inline int history_certificate_candidate_bound(const std::vector<HistoryMateCert
     return count == nodes.size() ? deepest : -1;
 }
 
-enum class HistoryMateCertificateStatus { Verified, Invalid, Cycle, HistoryUnsupported, PlyLimit, NodeLimit, Stopped };
+enum class HistoryMateCertificateStatus { Verified, Invalid, Cycle, HistoryUnsupported, PlyLimit, NodeLimit, Stopped, MemoryLimit };
 
 // A verified certificate proves mate, not shortest play. A cycle or any resource
 // limit is inconclusive. The caller supplies a legal root and its validated history.

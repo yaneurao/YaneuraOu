@@ -73,7 +73,7 @@ class HistoryPairedCertificateVerifier {
     Position& root, const std::vector<ExactHistoryPosition>& trace,
     const MateView& mate, const RefutationView& refutation,
     int refuted_plies, std::uint64_t node_limit, std::size_t history_limit,
-    const std::atomic<bool>* stop = nullptr) {
+    const std::atomic<bool>* stop = nullptr, const RefutationVisitedScratch* visited = nullptr) {
     begin_stage(0, false);
     HistoryPairedVerificationResult result;
     if (stop && stop->load(std::memory_order_relaxed)) {
@@ -96,8 +96,11 @@ class HistoryPairedCertificateVerifier {
         || mate_verifier_.mate_bound() > refuted_plies + 2 || result.mate_nodes == node_limit)
         return result;
     begin_stage(result.mate_nodes, true);
-    result.refutation_status = refutation_verifier_.run_view(root, trace, refutation, refuted_plies,
-        node_limit - result.mate_nodes, history_limit, stop);
+    result.refutation_status = visited
+        ? refutation_verifier_.run_view_bounded(root, trace, refutation, refuted_plies,
+            node_limit - result.mate_nodes, history_limit, visited->data, visited->size, stop)
+        : refutation_verifier_.run_view(root, trace, refutation, refuted_plies,
+            node_limit - result.mate_nodes, history_limit, stop);
     result.refutation_nodes = refutation_verifier_.nodes_searched();
     if (result.refutation_status == HistoryMateCertificateStatus::Stopped)
         result.line_status = PairedLineStatus::Stopped;

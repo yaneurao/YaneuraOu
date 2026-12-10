@@ -123,6 +123,7 @@ const char* certificate_validation_name(HistoryMateCertificateStatus status) {
     case HistoryMateCertificateStatus::PlyLimit: return "ply-limit";
     case HistoryMateCertificateStatus::NodeLimit: return "node-limit";
     case HistoryMateCertificateStatus::Stopped: return "stopped";
+    case HistoryMateCertificateStatus::MemoryLimit: return "memory-limit";
     }
     return "invalid";
 }
@@ -865,6 +866,58 @@ int main(int argc, char* argv[]) {
                                 if (invalidVerifier.run_view(*proofPos, replayedHistory, InvalidRootView{flatRef},
                                                              result.target_depth - 2, nodeLimit, fullHistoryLimit)
                                     != HistoryMateCertificateStatus::Invalid) return 1;
+                                // visitedの領域不足、ちょうどの大きさ、異常入力と停止を確認する。
+                                std::vector<std::uint8_t> scratch(flatRef.size() + 2, 0xff);
+                                auto* scratchData = scratch.data() + 1;
+                                const auto scratchSize = flatRef.size();
+                                HistoryRefutationCertificateVerifier boundedVerifier;
+                                const auto bounded = [&](const auto& view, std::size_t bytes,
+                                                         const std::atomic<bool>* stop = nullptr) {
+                                    return boundedVerifier.run_view_bounded(*proofPos, replayedHistory, view,
+                                        result.target_depth - 2, nodeLimit, fullHistoryLimit,
+                                        scratchData, bytes, stop);
+                                };
+                                if (bounded(flatRef, scratchSize - 1) != HistoryMateCertificateStatus::MemoryLimit
+                                    || boundedVerifier.nodes_searched() != 0
+                                    || bounded(flatRef, scratchSize) != HistoryMateCertificateStatus::Verified
+                                    || boundedVerifier.nodes_searched() != checked.refutation_nodes
+                                    || scratch.front() != 0xff || scratch.back() != 0xff
+                                    || bounded(InvalidRootView{flatRef}, scratchSize) != HistoryMateCertificateStatus::Invalid
+                                    || bounded(flatRef, scratchSize, &flatStop) != HistoryMateCertificateStatus::Stopped
+                                    || boundedVerifier.run_view_bounded(*proofPos, replayedHistory, flatRef,
+                                        result.target_depth - 2, nodeLimit, fullHistoryLimit, nullptr, scratchSize)
+                                        != HistoryMateCertificateStatus::MemoryLimit)
+                                    return 1;
+                                const RefutationVisitedScratch visited{scratchData, scratchSize};
+                                const auto pairedBounded = flatVerifier.run_view(*proofPos, replayedHistory, flatMate, flatRef,
+                                    result.target_depth - 2, nodeLimit, fullHistoryLimit, nullptr, &visited);
+                                if (pairedBounded.mate_status != flat.mate_status
+                                    || pairedBounded.refutation_status != flat.refutation_status
+                                    || pairedBounded.line_status != flat.line_status || pairedBounded.line != flat.line
+                                    || pairedBounded.mate_nodes != flat.mate_nodes
+                                    || pairedBounded.refutation_nodes != flat.refutation_nodes) return 1;
+                                const RefutationVisitedScratch shortVisited{scratchData, scratchSize - 1};
+                                const auto pairedLimited = flatVerifier.run_view(*proofPos, replayedHistory, flatMate, flatRef,
+                                    result.target_depth - 2, nodeLimit, fullHistoryLimit, nullptr, &shortVisited);
+                                if (pairedLimited.refutation_status != HistoryMateCertificateStatus::MemoryLimit
+                                    || pairedLimited.line_status == PairedLineStatus::Complete || !pairedLimited.line.empty()) return 1;
+                                struct StopDuringView {
+                                    const BoundedCertificateScratch& tree;
+                                    std::atomic<bool>& stop;
+                                    std::size_t size() const { return tree.size(); }
+                                    Move move(std::size_t i) const {
+                                        if (i) stop.store(true, std::memory_order_relaxed);
+                                        return tree.move(i);
+                                    }
+                                    std::size_t child_count(std::size_t i) const { return tree.child_count(i); }
+                                    std::size_t child(std::size_t i, std::size_t j) const { return tree.child(i, j); }
+                                };
+                                std::atomic<bool> duringStop{false};
+                                const auto rootBefore = proofPos->sfen();
+                                if (bounded(StopDuringView{flatRef, duringStop}, scratchSize, &duringStop)
+                                        != HistoryMateCertificateStatus::Stopped
+                                    || !duringStop.load(std::memory_order_relaxed) || proofPos->sfen() != rootBefore)
+                                    return 1;
                             }
                             std::cerr << "flat-view=verified ";
                         }
@@ -882,7 +935,8 @@ int main(int argc, char* argv[]) {
                             };
                             std::size_t completeNodes = 0;
                             const auto verify_export = [&](int depth, bool expectMate, std::size_t bytes,
-                                                           std::size_t maxNodes, HistoryFlatCertificateStatus expected) {
+                                                           std::size_t maxNodes, HistoryFlatCertificateStatus expected,
+                                                           bool withVector = true) {
                                 std::atomic<std::size_t> used{0};
                                 BoundedArena exportArena(bytes, &used);
                                 HistoryFlatCertificateExport flat{&exportArena, maxNodes};
@@ -891,19 +945,31 @@ int main(int argc, char* argv[]) {
                                 HistoryDfpnPrototype direct;
                                 const auto directResult = direct.run(*proofPos, replayedHistory, depth, nodeLimit,
                                     historyTreeNodes, fullHistoryLimit, &stopped, false, true, historyTreeBytes,
-                                    nullptr, nullptr, expectMate ? &vectorMate : nullptr
+                                    nullptr, nullptr, expectMate && withVector ? &vectorMate : nullptr
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
                                     , historyCertificateBytes
 #endif
-                                    , expectMate ? nullptr : &vectorRef,
+                                    , !expectMate && withVector ? &vectorRef : nullptr,
                                     expectMate ? &flat : nullptr, expectMate ? nullptr : &flat);
                                 if (directResult.status != (expectMate ? HistoryDfpnStatus::Mate
                                                                       : HistoryDfpnStatus::RefutedWithinDepth)
                                     || flat.status != expected) return false;
                                 if (expected == HistoryFlatCertificateStatus::Complete) {
                                     if (!flat.tree || !flat.tree->complete()
-                                        || !same_tree(expectMate ? vectorMate.nodes : vectorRef.nodes, *flat.tree)) return false;
+                                        || (withVector && !same_tree(expectMate ? vectorMate.nodes : vectorRef.nodes, *flat.tree))) return false;
                                     completeNodes = flat.tree->size();
+                                    if (expectMate) {
+                                        HistoryMateCertificateVerifier verifier;
+                                        if (verifier.run_view(*proofPos, replayedHistory, *flat.tree, depth,
+                                                              nodeLimit, fullHistoryLimit)
+                                            != HistoryMateCertificateStatus::Verified) return false;
+                                    } else {
+                                        std::vector<std::uint8_t> scratch(completeNodes);
+                                        HistoryRefutationCertificateVerifier verifier;
+                                        if (verifier.run_view_bounded(*proofPos, replayedHistory, *flat.tree, depth,
+                                                nodeLimit, fullHistoryLimit, scratch.data(), scratch.size())
+                                            != HistoryMateCertificateStatus::Verified) return false;
+                                    }
                                     flat.tree.reset();
                                     return used.load(std::memory_order_relaxed) == 0;
                                 }
@@ -920,7 +986,7 @@ int main(int argc, char* argv[]) {
                                 || !verify_export(result.target_depth, true, 16777216, mateNodes - 1,
                                                   HistoryFlatCertificateStatus::NodeLimit)
                                 || !verify_export(result.target_depth, true, 16777216, mateNodes,
-                                                  HistoryFlatCertificateStatus::Complete)) return 1;
+                                                  HistoryFlatCertificateStatus::Complete, false)) return 1;
                             if (result.target_depth > 1) {
                                 if (!verify_export(result.target_depth - 2, false, 16777216, historyTreeNodes,
                                                    HistoryFlatCertificateStatus::Complete)) return 1;
@@ -933,7 +999,7 @@ int main(int argc, char* argv[]) {
                                     || !verify_export(result.target_depth - 2, false, 16777216, refNodes - 1,
                                                       HistoryFlatCertificateStatus::NodeLimit)
                                     || !verify_export(result.target_depth - 2, false, 16777216, refNodes,
-                                                      HistoryFlatCertificateStatus::Complete)) return 1;
+                                                      HistoryFlatCertificateStatus::Complete, false)) return 1;
                             }
                             std::cerr << "direct-flat=verified ";
                         }

@@ -23,7 +23,7 @@ g++ -std=c++17 -O2 -DYANEURAOU_MATE_ENGINE -ffunction-sections -fdata-sections \
 
 `gps_paired_flat_views.py` は、比較用エンジンを `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` でビルドし、その実行ファイルを引数に渡す。1・11・19手の実局面で、詰み証明・反証の検証結果、ノード数、最善手順を両形式で照合し、停止、ノード上限、不正な子番号も確認する。平坦領域への移し替えはテスト用であり、実探索中の証明木のバイト上限を実現するものではない。
 
-さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けてビルドし、実行時に `--direct` を指定すると、探索木から制限付き領域へ直接出力した詰み証明・反証を従来のvector形式と照合する。メモリ不足・節数上限と、出力の解放も確認する。`--long` を併用すると23手の両玉・片玉局面も対象になる。この直接出力は実験用であり、通常の探索経路や証明検証の作業領域にはまだ適用していない。
+さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けてビルドし、実行時に `--direct` を指定すると、探索木から制限付き領域へ直接出力した詰み証明・反証を従来のvector形式と照合し、そのまま検証する。メモリ不足・節数上限と、出力の解放も確認する。反証検証で訪問済み記録を外部領域に置く場合について、必要量ちょうど・1バイト不足・不正入力・停止を試す。`--long` を併用すると23手の両玉・片玉局面も対象になる。この直接出力は実験用であり、通常の探索経路にはまだ適用していない。履歴など、訪問済み記録以外の検証作業領域は別管理である。
 
 ```sh
 make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
