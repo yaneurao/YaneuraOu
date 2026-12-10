@@ -14,7 +14,7 @@ def main():
     parser.add_argument('engine', help='mate engine with the experimental history df-pn solver')
     parser.add_argument('--iterative', action='store_true', help='use the experimental iterative solver')
     args = parser.parse_args()
-    position = (Path(__file__).with_name('data') / 'gps_nineteen_okamoto.sfen').read_text().strip()
+    position = (Path(__file__).parent.parent / 'data' / 'gps_nineteen_okamoto.sfen').read_text().strip()
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(120, process.kill)

@@ -16,7 +16,7 @@ def main():
     args = parser.parse_args()
     if args.verify_nodes < 1:
         parser.error('verify-nodes must be positive')
-    rows = (Path(__file__).with_name('data') / 'gps_fifteen_history.tsv').read_text().splitlines()
+    rows = (Path(__file__).parent.parent / 'data' / 'gps_fifteen_history.tsv').read_text().splitlines()
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     watchdog = threading.Timer(180, process.kill)
@@ -83,7 +83,7 @@ def main():
             if search(position, 'go mate 30000 nodes 1000000 depth 15')[-1] != output[-1]:
                 raise RuntimeError('search did not recover after stop')
             print(f'{solver}: 15-ply line independently verified, {verifier.nodes} verification nodes', flush=True)
-        long_history = (Path(__file__).with_name('data') / 'gps_startpos_513.moves').read_text().split()
+        long_history = (Path(__file__).parent.parent / 'data' / 'gps_startpos_513.moves').read_text().split()
         ready('HistoryDfpnIterativeExperimental')
         for length, message in ((512, 'history dfpn not resolved within depth limit'),
                                 (513, 'history dfpn could not validate input history')):

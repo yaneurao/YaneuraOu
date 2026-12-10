@@ -48,7 +48,7 @@ def main():
         read_until('usiok')
         for option in ('USI_Hash value 128', 'Threads value 1', 'HistoryDfpnTreeNodes value 2000000'):
             send('setoption name ' + option)
-        data = Path(__file__).with_name('data')
+        data = Path(__file__).parent.parent / 'data'
         for fixture, solver in (('gps_seventeen_history.tsv', 'HistoryDfpnIterativeExperimental'),
                                 ('gps_seventeen_problem_history.tsv', 'HistoryDfpnIterativeSfenExperimental'),
                                 ('gps_seventeen_problem_history_alt.tsv', 'HistoryDfpnIterativeSfenExperimental')):
