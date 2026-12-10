@@ -148,12 +148,13 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
                     reason_ = "history paired dfpn node limit reached";
                 else if (paired.mate_certificate.status == HistoryFlatCertificateStatus::MemoryLimit
                          || paired.refutation_certificate.status == HistoryFlatCertificateStatus::MemoryLimit
+                         || paired.candidate_status == CertificateCandidateStatus::MemoryLimit
                          || paired.verification.refutation_status == HistoryMateCertificateStatus::MemoryLimit)
                     reason_ = "bounded paired dfpn certificate memory limit reached";
                 else if (paired.mate_certificate.status == HistoryFlatCertificateStatus::NodeLimit
                          || paired.refutation_certificate.status == HistoryFlatCertificateStatus::NodeLimit)
                     reason_ = "bounded paired dfpn certificate node limit reached";
-                else if (paired.mate.status != HistoryDfpnStatus::Stopped)
+                else if (!stop.load(std::memory_order_relaxed) && paired.mate.status != HistoryDfpnStatus::Stopped)
                     reason_ = "bounded paired dfpn did not verify an optimal line";
                 return Move::none();
             }
