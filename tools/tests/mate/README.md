@@ -6,6 +6,8 @@
 
 `--solver TanukiMate` はtanuki詰将棋エンジンを直接起動する。このエンジンは `depth` を探索上限として扱わないため、指定手数を超える詰み手順は `mate-outside-depth` として分けて記録する。独立探索が、表示手順と指定手数の長い方以内で詰みを確認できなかった場合は `not-proven-within-depth` と記録する。より長い詰みを否定するものではない。やねうら王側との同一手数制限の比較ではない。
 
+`gps_reverify_public_corpus.py POSITIONS.sfen RESULTS.tsv --solver TanukiMate --depth 7 --output /tmp/reverified.tsv` は、元と同じ局面リストと比較結果を使い、独立検証が未確定だった詰み初手をエンジン探索をやり直さずに再確認する。`--verify-nodes` で独立検証の上限を変えられる。元の比較時と同じソルバー名・手数を指定する。
+
 以下の既存の研究用USIソルバーを選択する試験は、`GPS_DFPN_RESEARCH_OPTIONS` を定義したビルドで行う。通常ビルドの `SolverType` には表示しない。
 
 `gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5` で3・5手以内も試せる。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
