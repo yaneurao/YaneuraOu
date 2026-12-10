@@ -53,6 +53,7 @@
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_attack_child.h"
+#include "../mate/gps_dfpn/history_defense_child.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -2734,6 +2735,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense child probe preserves mate and path",
                     knownDefense.record.proof_disproof == ProofDisproof::checkmate()
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        {
+            HistorySearchContext historyRecords(1, 2);
+            const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
+            const auto ready = historyRecords.start(pos, rootHistory, WHITE, 0, 1);
+            const auto unknownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
+            bool stored = false;
+            const auto visit = historyRecords.visit_child(pos, interpose, [&](HistoryStatus status) {
+                if (status == HistoryStatus::Ready)
+                    stored = historyRecords.store(pos, 4, interpose, NO_PIECE, savedDefense);
+            });
+            const auto knownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
+            const auto otherDepth = probe_history_defense_child(pos, interpose, 3, historyRecords);
+            HistorySearchContext noPath(0, 0);
+            const auto noPathReady = noPath.start(pos, rootHistory, WHITE, 0, 0);
+            const auto limited = probe_history_defense_child(pos, interpose, 4, noPath);
+            tester.test("GPS defense child probes records under exact history",
+                        ready == HistoryStatus::Ready && unknownHistory.status == HistoryStatus::Ready
+                        && !unknownHistory.found && unknownHistory.child
+                        && unknownHistory.child->record.proof_disproof == ProofDisproof::unknown()
+                        && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
+                        && knownHistory.child->record.proof_disproof == ProofDisproof::checkmate()
+                        && !knownHistory.child->path && otherDepth.child && !otherDepth.found
+                        && otherDepth.child->record.proof_disproof == ProofDisproof::unknown()
+                        && noPathReady == HistoryStatus::Ready && limited.status == HistoryStatus::PathLimit
+                        && !limited.child && pos.sfen() == defenseSfen && pos.key() == defenseKey);
+        }
         Record defenseRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
         defenseRoot.need_full_width = 2;
         defenseRecords.store(pos.board_key(), defenseRoot);
@@ -3559,6 +3586,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto historyPos = std::make_unique<Position>();
             const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
             const bool flipped = !historyPos->flip().has_value();
+            const auto initialSfen = historyPos->sfen();
             std::vector<ExactHistoryPosition> trace;
             trace.emplace_back(*historyPos);
             const char* moves[] = {"4d3c", "5d3b", "3c4d", "3b5d", "4d3c", "5d3b",
@@ -3575,6 +3603,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 historyPos->do_move(move);
                 trace.emplace_back(*historyPos);
             }
+            auto shifted = std::make_unique<Position>();
+            bool shiftedSet = !shifted->set(initialSfen).has_value();
+            if (shiftedSet)
+            {
+                const auto first = USIEngine::to_move(*shifted, moves[0]);
+                shiftedSet = first.is_ok() && shifted->legal(first);
+                if (shiftedSet)
+                {
+                    shifted->do_move(first);
+                    const auto afterFirst = shifted->sfen();
+                    shiftedSet = !shifted->set(afterFirst).has_value();
+                }
+            }
+            std::vector<ExactHistoryPosition> shiftedTrace;
+            bool shiftedLegal = shiftedSet;
+            if (shiftedSet) shiftedTrace.emplace_back(*shifted);
+            for (int i = 1; shiftedLegal && i <= 11; ++i)
+            {
+                const auto next = USIEngine::to_move(*shifted, moves[i % 4]);
+                if (!next.is_ok() || !shifted->legal(next)) { shiftedLegal = false; break; }
+                shifted->do_move(next);
+                shiftedTrace.emplace_back(*shifted);
+            }
+            HistorySearchContext defenseContext(0, 0);
+            bool defenseFourfold = false;
+            if (shiftedLegal && defenseContext.start(*shifted, shiftedTrace, BLACK, 16, 1) == HistoryStatus::Ready)
+            {
+                const auto defenseMove = USIEngine::to_move(*shifted, moves[0]);
+                if (defenseMove.is_ok() && shifted->checkers() && shifted->legal(defenseMove))
+                {
+                    const auto before = shifted->sfen();
+                    const auto result = probe_history_defense_child(*shifted, defenseMove, 4, defenseContext);
+                    defenseFourfold = result.status == HistoryStatus::Fourfold
+                                   && result.fourfold == FourfoldCheck::BlackOnly && !result.child && !result.found
+                                   && shifted->sfen() == before && defenseContext.path_size() == shiftedTrace.size();
+                }
+            }
             ExactRepetitionHistory exactPath;
             const auto ready = exactPath.start(*historyPos, trace, 16, 5);
             // 同じキーでも盤面が異なる履歴を人工的に作り、キーだけで一致させない。
@@ -3583,6 +3648,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ExactRepetitionHistory collisionPath;
             const auto collisionReady = collisionPath.start(*historyPos, collisionTrace, 16, 5);
             const auto move = USIEngine::to_move(*historyPos, "3b5d");
+            HistorySearchContext attackContext(0, 0);
+            const auto attackReady = attackContext.start(*historyPos, trace, BLACK, 16, 5);
+            bool attackFourfold = false;
+            if (move.is_ok() && historyPos->legal(move) && historyPos->gives_check(move))
+            {
+                const auto before = historyPos->sfen();
+                const auto result = probe_history_attack_child(*historyPos, move, 4, attackContext);
+                attackFourfold = result.status == HistoryStatus::Fourfold && result.fourfold == FourfoldCheck::BlackOnly
+                               && !result.child && !result.found && historyPos->sfen() == before
+                               && attackContext.path_size() == trace.size();
+            }
             if (move.is_ok()) historyPos->do_move(move);
             const auto status = move.is_ok() ? exactPath.enter(*historyPos) : HistoryStatus::InvalidHistory;
             const auto collisionStatus = move.is_ok() ? collisionPath.enter(*historyPos) : HistoryStatus::InvalidHistory;
@@ -3591,6 +3667,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         set && flipped && legal && ready == HistoryStatus::Ready && move.is_ok()
                         && status == HistoryStatus::Fourfold
                         && collisionReady == HistoryStatus::Ready && collisionStatus == HistoryStatus::Ready && collisionLeft
+                        && attackReady == HistoryStatus::Ready && attackFourfold && defenseFourfold
                         && exactPath.last_fourfold_check() == FourfoldCheck::BlackOnly
                         && historyPos->is_repetition(0) == REPETITION_WIN);
         }
