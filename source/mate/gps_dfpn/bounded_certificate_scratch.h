@@ -22,6 +22,14 @@ class BoundedCertificateScratch {
     static_assert(std::is_trivially_destructible_v<Node>);
 
    public:
+    // 2つの証明木と、候補深さまたは反証検証のvisited領域を同時に保持する上限。
+    // 個別の証明木がそれぞれnodes節以下である場合に使う。
+    static constexpr std::size_t paired_arena_bytes(std::size_t nodes) {
+        constexpr auto perNode = 2 * (sizeof(Node) + sizeof(std::size_t)) + 1;
+        constexpr auto overhead = 8 * BoundedArena::max_allocation_overhead();
+        constexpr auto largest = std::numeric_limits<std::size_t>::max();
+        return nodes > (largest - overhead) / perNode ? largest : nodes * perNode + overhead;
+    }
     BoundedCertificateScratch(BoundedArena& arena, std::size_t nodes, std::size_t edges) : arena_(arena) {
         if (!nodes || nodes > Missing / sizeof(Node) || edges > Missing / sizeof(std::size_t)) return;
         nodes_ = static_cast<Node*>(arena_.allocate(nodes * sizeof(Node)));

@@ -4,6 +4,7 @@
 #include "../../../source/mate/gps_dfpn/history_paired_certificate_line.h"
 
 #include <atomic>
+#include <limits>
 #include <vector>
 
 using namespace YaneuraOu;
@@ -65,5 +66,8 @@ int main() {
         || used.load() != 0
         || bounded_certificate_candidate_view_in_arena(flatMate, 5, temporary, &stop).status != CertificateCandidateStatus::Stopped
         || used.load() != 0) return 9;
+    if (BoundedCertificateScratch::paired_arena_bytes(1) <= BoundedCertificateScratch::paired_arena_bytes(0)
+        || BoundedCertificateScratch::paired_arena_bytes(std::numeric_limits<std::size_t>::max())
+               != std::numeric_limits<std::size_t>::max()) return 10;
     return 0;
 }

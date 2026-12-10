@@ -123,8 +123,11 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         {
             // USI_Hashを探索木と証明・反証領域に半分ずつ割り当てる試験。
             // 履歴、手順などはこの上限外。
-            const auto certificate_bytes = tree_bytes_ / 2;
-            const auto search_bytes = tree_bytes_ - certificate_bytes;
+            // ノード数だけで割り当てられた場合、SIZE_MAXをそのままarenaに要求しない。
+            const bool node_only = tree_bytes_ == std::numeric_limits<std::size_t>::max();
+            const auto certificate_bytes = node_only ? BoundedCertificateScratch::paired_arena_bytes(tree_limit_)
+                                                     : tree_bytes_ / 2;
+            const auto search_bytes = node_only ? tree_bytes_ : tree_bytes_ - certificate_bytes;
             BoundedArena certificate_arena(certificate_bytes);
             auto paired = flat_paired_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit,
                                            search_bytes, certificate_arena, tree_limit_, tree_limit_, &stop);

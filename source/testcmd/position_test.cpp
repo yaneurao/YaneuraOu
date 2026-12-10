@@ -3999,6 +3999,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
             }
             tester.test("GPS history dfpn prototype matches bounded short positions", prototypeMatches);
+#if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
+            {
+                const std::string sfen = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1";
+                auto position = std::make_unique<Position>();
+                const bool valid = !position->set(sfen).has_value();
+                HistoryDfpnSolver adapter;
+                adapter.set_history(false, sfen, {}, true);
+                adapter.set_flat_paired_test(true);
+                adapter.alloc_by_nodes_limit(1000);
+                Mate::Dfpn::MateConfig config;
+                config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                config.max_depth = 3;
+                config.max_nodes = 10000;
+                adapter.set_config(config);
+                const auto move = adapter.mate_dfpn(*position);
+                const bool onePly = valid && move.is_ok() && adapter.get_pv().size() == 1
+                                 && adapter.get_nodes_searched() <= config.max_nodes;
+                const std::string threeSfen = "3sks3/9/4+P4/9/9/+B8/9/9/K8 b S2rb4gs4n4l17p 1";
+                const bool threeValid = !position->set(threeSfen).has_value();
+                adapter.set_history(false, threeSfen, {}, true);
+                const auto threeMove = adapter.mate_dfpn(*position);
+                tester.test("GPS bounded paired solver accepts node-only allocation",
+                            onePly && threeValid && threeMove.is_ok() && adapter.get_pv().size() == 3
+                            && adapter.get_nodes_searched() <= config.max_nodes);
+            }
+#endif
             {
                 const std::string sfen = "6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110";
                 auto position = std::make_unique<Position>();
