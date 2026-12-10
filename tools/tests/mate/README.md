@@ -4,6 +4,8 @@
 
 `certificate/gps_paired_variable_depth_check.py GPS_CORPUS_BINARY` は11・19手の証明と反証をcshogiで独立検証し、異なる探索上限や不正な手数も確認する。同じ `certificate/` 内の `gps_verify_certificate_cshogi.py`、`gps_verify_refutation_cshogi.py`、`gps_verify_history_mate.py`、`gps_combine_mate_refutation.py`、`gps_shortest_five_verify.py` はその検証用モジュール。比較用バイナリには `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` を指定する。
 
+`certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY POSITIONS.sfen` は1行1局面のSFENについて詰み・反証の全枝をcshogiで独立検証し、直接出力した平坦な証明とも照合する。さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けた比較用バイナリを使う。既定は先頭20局面、各10万ノード、深さ11で、未確定は未確定として数える。
+
 `certificate/gps_iterative_history_usi.py ENGINE` と `certificate/gps_iterative_seventeen_usi.py ENGINE` は履歴付き15手・17手局面で探索結果を独立検証し、履歴と探索制限も確認する。`certificate/gps_nineteen_dfpn_usi.py ENGINE --iterative` は19手局面と制限を確認する。いずれもcshogiと詰将棋エンジンのビルドが必要。
 
 `gps_paired_usi_smoke.py` は、明示的に `GPS_DFPN_REFUTATION_STUDY` を有効にした `YANEURAOU_MATE_ENGINE` のUSI接続を検査する。合法手と短手数の最短性の確認には `cshogi` が必要。
