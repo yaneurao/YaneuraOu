@@ -1,6 +1,6 @@
 """Independently check completed short history-GPS results with cshogi.
 
-Usage: python3 tools/tests/mate/gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen [--depth 1|3]
+Usage: python3 tools/tests/mate/gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen [--depth 1|3|5]
 Requires cshogi and the GPS_ENGINE_INTERFACE_CORPUS=1 build. Each line must be
 a legal two-king position; SFEN is treated as the start of the known history.
 Unknown results are counted, not treated as no mate.
@@ -41,7 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
     parser.add_argument('positions')
-    parser.add_argument('--depth', type=int, choices=(1, 3), default=1)
+    parser.add_argument('--depth', type=int, choices=(1, 3, 5), default=1)
     args = parser.parse_args()
     with open(args.positions, encoding='utf-8') as source:
         positions = [line.strip() for line in source if line.strip()]

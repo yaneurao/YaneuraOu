@@ -619,7 +619,8 @@ int main(int argc, char* argv[]) {
             {
                 const std::string input(configured);
                 const auto parsed = std::from_chars(input.data(), input.data() + input.size(), depth);
-                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || (depth != 1 && depth != 3))
+                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
+                    || (depth != 1 && depth != 3 && depth != 5))
                     return 1;
             }
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
