@@ -86,6 +86,40 @@ inline ChildUpdateStatus update_defense_child(const Position& pos, DefenseNode& 
     return ChildUpdateStatus::Continue;
 }
 
+// 履歴付き試験では子が保存した記録を、実際の着手を再現して照合する。
+// 循環、容量不足、記録なしは親の値を変更せず未対応にする。
+// 対象の着手が合法であり、子局面の空きがあることは呼び出し側が保証する。
+// 記録の結論はnode.history.remaining手以内の結果に限り、無制限の不詰と解釈しない。
+inline ChildUpdateStatus update_history_attack_child(Position& pos, AttackNode& node, std::size_t index,
+                                                      HistorySearchContext& history) {
+    if (node.status != AttackNodeStatus::Ready || !node.history.matches(pos, history)
+        || node.history.remaining < 1 || node.record.dag_moves.count() || node.record.false_branch
+        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped
+        || node.record.solved.test(index) || node.children[index].state.path)
+        return ChildUpdateStatus::Unsupported;
+    const Move move = node.children[index].move;
+    const auto child = history.probe_child(pos, move, node.history.remaining - 1, pos.piece_on(move.to_sq()));
+    if (child.status != HistoryStatus::Ready || !child.found || child.record.proof_disproof.is_loop_detection()
+        || child.record.dag_moves.count() || child.record.false_branch)
+        return ChildUpdateStatus::Unsupported;
+    return update_attack_child(pos, node, index, child.record, nullptr);
+}
+
+inline ChildUpdateStatus update_history_defense_child(Position& pos, DefenseNode& node, std::size_t index,
+                                                       HistorySearchContext& history) {
+    if (node.status != DefenseNodeStatus::Ready || !node.history.matches(pos, history)
+        || node.history.remaining < 1 || node.record.dag_moves.count() || node.record.false_branch || node.move_subset
+        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped
+        || node.record.solved.test(index) || node.children[index].state.path)
+        return ChildUpdateStatus::Unsupported;
+    const Move move = node.children[index].move;
+    const auto child = history.probe_child(pos, move, node.history.remaining - 1, pos.piece_on(move.to_sq()));
+    if (child.status != HistoryStatus::Ready || !child.found || child.record.proof_disproof.is_loop_detection()
+        || child.record.dag_moves.count() || child.record.false_branch)
+        return ChildUpdateStatus::Unsupported;
+    return update_defense_child(pos, node, index, child.record, nullptr);
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_CHILD_UPDATE_H_INCLUDED

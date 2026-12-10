@@ -2418,16 +2418,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto historyReady = historyRecords.start(pos, rootHistory, BLACK, 0, 1);
             const auto unknownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
             const PathEncoding historyPath(BLACK);
-            const auto initialExpansion = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
-                                                              nullptr, &historyRecords, 5);
+            auto initialExpansion = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
+                                                        nullptr, &historyRecords, 5);
             const auto initialMove = std::find_if(initialExpansion.children.begin(), initialExpansion.children.end(),
                                                   [&](const auto& child) { return child.move == checkingDrop; });
+            const auto initialIndex = std::size_t(initialMove - initialExpansion.children.begin());
+            const auto missingUpdate = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
                     stored = historyRecords.store(pos, 4, checkingDrop, NO_PIECE, savedChild);
             });
             const auto knownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
+            const auto updatedChild = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
+            const auto repeatedUpdate = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
             const auto otherHistoryDepth = probe_history_attack_child(pos, checkingDrop, 3, historyRecords);
             HistorySearchContext noPath(0, 0);
             const auto noPathReady = noPath.start(pos, rootHistory, BLACK, 0, 0);
@@ -2447,7 +2451,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && unknownHistory.child->proof_cost == firstChild->proof_cost
                         && initialExpansion.status == AttackNodeStatus::Ready
                         && initialMove != initialExpansion.children.end()
-                        && initialMove->state.record.proof_disproof == firstChild->record.proof_disproof
+                        && missingUpdate == ChildUpdateStatus::Unsupported && updatedChild == ChildUpdateStatus::Continue
+                        && repeatedUpdate == ChildUpdateStatus::Unsupported && initialExpansion.record.solved.test(initialIndex)
+                        && initialMove->state.record.proof_disproof == ProofDisproof::no_checkmate()
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
                         && knownHistory.child->record.proof_disproof == ProofDisproof::no_checkmate()
                         && !knownHistory.child->path && otherHistoryDepth.child && !otherHistoryDepth.found
@@ -2863,16 +2869,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
             const auto ready = historyRecords.start(pos, rootHistory, WHITE, 0, 1);
             const auto unknownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
-            const auto initialExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
-                                                              nullptr, false, nullptr, &historyRecords, 5);
+            auto initialExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                         nullptr, false, nullptr, &historyRecords, 5);
             const auto initialMove = std::find_if(initialExpansion.children.begin(), initialExpansion.children.end(),
                                                   [&](const auto& child) { return child.move == interpose; });
+            const auto initialIndex = std::size_t(initialMove - initialExpansion.children.begin());
+            const auto missingUpdate = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, interpose, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
                     stored = historyRecords.store(pos, 4, interpose, NO_PIECE, savedDefense);
             });
             const auto knownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
+            const auto updatedChild = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
+            const auto repeatedUpdate = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
             const auto otherDepth = probe_history_defense_child(pos, interpose, 3, historyRecords);
             HistorySearchContext noPath(0, 0);
             const auto noPathReady = noPath.start(pos, rootHistory, WHITE, 0, 0);
@@ -2891,7 +2901,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && unknownHistory.child->record.proof_disproof == ProofDisproof::unknown()
                         && initialExpansion.status == DefenseNodeStatus::Ready
                         && initialMove != initialExpansion.children.end()
-                        && initialMove->state.record.proof_disproof == ProofDisproof::unknown()
+                        && missingUpdate == ChildUpdateStatus::Unsupported && updatedChild == ChildUpdateStatus::Continue
+                        && repeatedUpdate == ChildUpdateStatus::Unsupported && initialExpansion.record.solved.test(initialIndex)
+                        && initialMove->state.record.proof_disproof == ProofDisproof::checkmate()
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
                         && knownHistory.child->record.proof_disproof == ProofDisproof::checkmate()
                         && !knownHistory.child->path && otherDepth.child && !otherDepth.found
@@ -3809,6 +3821,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const auto before = shifted->sfen();
                     const auto result = probe_history_defense_child(*shifted, defenseMove, 4, defenseContext);
+                    DefenseNode pending;
+                    pending.history = {&defenseContext, defenseContext.path_token(), 5, Move::none(), PIECE_NB};
+                    pending.children.push_back({defenseMove, {}, false});
+                    const auto cycleUpdate = update_history_defense_child(*shifted, pending, 0, defenseContext);
                     RecordTable records(BLACK);
                     PathTable paths(BLACK);
                     const PathEncoding path(shifted->side_to_move());
@@ -3816,6 +3832,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                false, nullptr, &defenseContext, 5);
                     defenseFourfold = result.status == HistoryStatus::Fourfold
                                    && result.fourfold == FourfoldCheck::BlackOnly && !result.child && !result.found
+                                   && cycleUpdate == ChildUpdateStatus::Unsupported
+                                   && pending.record.proof_disproof == ProofDisproof::unknown()
                                    && expanded.status == DefenseNodeStatus::Unsupported
                                    && shifted->sfen() == before && defenseContext.path_size() == shiftedTrace.size();
                 }
@@ -3835,12 +3853,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {
                 const auto before = historyPos->sfen();
                 const auto result = probe_history_attack_child(*historyPos, move, 4, attackContext);
+                AttackNode pending;
+                pending.history = {&attackContext, attackContext.path_token(), 5, Move::none(), PIECE_NB};
+                pending.children.push_back({move, {}, false});
+                const auto cycleUpdate = update_history_attack_child(*historyPos, pending, 0, attackContext);
                 RecordTable records(BLACK);
                 PathTable paths(BLACK);
                 const PathEncoding path(historyPos->side_to_move());
                 const auto expanded = prepare_attack_node(*historyPos, records, paths, path, false, nullptr,
                                                           nullptr, &attackContext, 5);
                 attackFourfold = result.status == HistoryStatus::Fourfold && result.fourfold == FourfoldCheck::BlackOnly
+                               && cycleUpdate == ChildUpdateStatus::Unsupported
+                               && pending.record.proof_disproof == ProofDisproof::unknown()
                                && expanded.status == AttackNodeStatus::Unsupported
                                && !result.child && !result.found && historyPos->sfen() == before
                                && attackContext.path_size() == trace.size();
