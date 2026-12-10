@@ -9,6 +9,7 @@
 `--progress` は証明と反証の検証中、それぞれ1万節ごとに進捗を標準エラーへ出す。
 `--one-king-python-shogi` は検証する根局面で攻方が黒玉を持たない場合に、`python-shogi` の合法手生成を使う。`python-shogi==1.1.1` が別途必要。指定されたSFEN以降の指し手を履歴として扱い、SFEN以前の履歴は扱わない。`data/gps_one_king_short.sfen` は1手・3手の確認用。
 `data/gps_one_king_history21.tsv` は片玉23手局面から2手進めた履歴付き21手局面で、同じ検証コマンドに `--depth 21` を指定して使える。
+`certificate/gps_paired_budget_history_usi.py ENGINE` は同じ局面で平坦領域版のUSI探索を実行し、`PreferShort` の詰み手順と `OptimalLine` の最短手順が得られるノード数の境界、およびノード上限を確認する。上記の3つの研究マクロを指定したエンジンと `python-shogi==1.1.1` が必要。手順の合法性と詰み上がりを独立確認するが、このテスト単体では最短性の全枝検証は行わない。
 `certificate/test_one_king_backend.py` はその短手数局面の根で、離れた位置に玉を補ったcshogi局面との王手集合、打歩詰めの拒否と合法な歩打ち、通常の千日手と攻方の連続王手による4回一致、未対応入力の拒否を確認する。
 片玉23手局面の検証例（純Pythonによる反証の全枝検証は時間がかかる）:
 
