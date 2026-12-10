@@ -2385,6 +2385,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
             const auto historyReady = historyRecords.start(pos, rootHistory, BLACK, 0, 1);
             const auto unknownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
+            const PathEncoding historyPath(BLACK);
+            const auto initialExpansion = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
+                                                              nullptr, &historyRecords, 5);
+            const auto initialMove = std::find_if(initialExpansion.children.begin(), initialExpansion.children.end(),
+                                                  [&](const auto& child) { return child.move == checkingDrop; });
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
@@ -2395,17 +2400,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             HistorySearchContext noPath(0, 0);
             const auto noPathReady = noPath.start(pos, rootHistory, BLACK, 0, 0);
             const auto limited = probe_history_attack_child(pos, checkingDrop, 4, noPath);
+            const auto expanded = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr, nullptr,
+                                                      &historyRecords, 5);
+            const auto limitedExpansion = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
+                                                               nullptr, &noPath, 5);
+            const auto invalidDepth = prepare_attack_node(pos, gpsRecords, gpsPaths, historyPath, false, nullptr,
+                                                          nullptr, &historyRecords, 0);
+            const auto foundMove = std::find_if(expanded.children.begin(), expanded.children.end(),
+                                               [&](const auto& child) { return child.move == checkingDrop; });
             tester.test("GPS attack child probes records under exact history",
                         historyReady == HistoryStatus::Ready && unknownHistory.status == HistoryStatus::Ready
                         && !unknownHistory.found && unknownHistory.child && firstChild
                         && unknownHistory.child->record.proof_disproof == firstChild->record.proof_disproof
                         && unknownHistory.child->proof_cost == firstChild->proof_cost
+                        && initialExpansion.status == AttackNodeStatus::Ready
+                        && initialMove != initialExpansion.children.end()
+                        && initialMove->state.record.proof_disproof == firstChild->record.proof_disproof
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
                         && knownHistory.child->record.proof_disproof == ProofDisproof::no_checkmate()
                         && !knownHistory.child->path && otherHistoryDepth.child && !otherHistoryDepth.found
                         && otherHistoryDepth.child->record.proof_disproof == firstChild->record.proof_disproof
                         && noPathReady == HistoryStatus::Ready && limited.status == HistoryStatus::PathLimit
-                        && !limited.child && pos.sfen() == rootSfen && pos.key() == rootKey);
+                        && !limited.child && expanded.status == AttackNodeStatus::Ready
+                        && foundMove != expanded.children.end()
+                        && foundMove->state.record.proof_disproof == ProofDisproof::no_checkmate()
+                        && limitedExpansion.status == AttackNodeStatus::Unsupported
+                        && invalidDepth.status == AttackNodeStatus::Unsupported
+                        && pos.sfen() == rootSfen && pos.key() == rootKey);
         }
         const PathEncoding rootPath(BLACK);
         {
@@ -2740,6 +2761,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
             const auto ready = historyRecords.start(pos, rootHistory, WHITE, 0, 1);
             const auto unknownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
+            const auto initialExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                              nullptr, false, nullptr, &historyRecords, 5);
+            const auto initialMove = std::find_if(initialExpansion.children.begin(), initialExpansion.children.end(),
+                                                  [&](const auto& child) { return child.move == interpose; });
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, interpose, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
@@ -2750,16 +2775,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             HistorySearchContext noPath(0, 0);
             const auto noPathReady = noPath.start(pos, rootHistory, WHITE, 0, 0);
             const auto limited = probe_history_defense_child(pos, interpose, 4, noPath);
+            const auto expanded = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false, nullptr,
+                                                       false, nullptr, &historyRecords, 5);
+            const auto limitedExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                                nullptr, false, nullptr, &noPath, 5);
+            const auto partialExpansion = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                                &fixedEscapes, true, nullptr, &historyRecords, 5);
+            const auto foundMove = std::find_if(expanded.children.begin(), expanded.children.end(),
+                                               [&](const auto& child) { return child.move == interpose; });
             tester.test("GPS defense child probes records under exact history",
                         ready == HistoryStatus::Ready && unknownHistory.status == HistoryStatus::Ready
                         && !unknownHistory.found && unknownHistory.child
                         && unknownHistory.child->record.proof_disproof == ProofDisproof::unknown()
+                        && initialExpansion.status == DefenseNodeStatus::Ready
+                        && initialMove != initialExpansion.children.end()
+                        && initialMove->state.record.proof_disproof == ProofDisproof::unknown()
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
                         && knownHistory.child->record.proof_disproof == ProofDisproof::checkmate()
                         && !knownHistory.child->path && otherDepth.child && !otherDepth.found
                         && otherDepth.child->record.proof_disproof == ProofDisproof::unknown()
                         && noPathReady == HistoryStatus::Ready && limited.status == HistoryStatus::PathLimit
-                        && !limited.child && pos.sfen() == defenseSfen && pos.key() == defenseKey);
+                        && !limited.child && expanded.status == DefenseNodeStatus::Ready
+                        && foundMove != expanded.children.end()
+                        && foundMove->state.record.proof_disproof == ProofDisproof::checkmate()
+                        && limitedExpansion.status == DefenseNodeStatus::Unsupported
+                        && partialExpansion.status == DefenseNodeStatus::Unsupported
+                        && pos.sfen() == defenseSfen && pos.key() == defenseKey);
         }
         Record defenseRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
         defenseRoot.need_full_width = 2;
@@ -3635,8 +3676,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const auto before = shifted->sfen();
                     const auto result = probe_history_defense_child(*shifted, defenseMove, 4, defenseContext);
+                    RecordTable records(BLACK);
+                    PathTable paths(BLACK);
+                    const PathEncoding path(shifted->side_to_move());
+                    const auto expanded = prepare_defense_node(*shifted, records, paths, path, false, nullptr,
+                                                               false, nullptr, &defenseContext, 5);
                     defenseFourfold = result.status == HistoryStatus::Fourfold
                                    && result.fourfold == FourfoldCheck::BlackOnly && !result.child && !result.found
+                                   && expanded.status == DefenseNodeStatus::Unsupported
                                    && shifted->sfen() == before && defenseContext.path_size() == shiftedTrace.size();
                 }
             }
@@ -3655,7 +3702,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {
                 const auto before = historyPos->sfen();
                 const auto result = probe_history_attack_child(*historyPos, move, 4, attackContext);
+                RecordTable records(BLACK);
+                PathTable paths(BLACK);
+                const PathEncoding path(historyPos->side_to_move());
+                const auto expanded = prepare_attack_node(*historyPos, records, paths, path, false, nullptr,
+                                                          nullptr, &attackContext, 5);
                 attackFourfold = result.status == HistoryStatus::Fourfold && result.fourfold == FourfoldCheck::BlackOnly
+                               && expanded.status == AttackNodeStatus::Unsupported
                                && !result.child && !result.found && historyPos->sfen() == before
                                && attackContext.path_size() == trace.size();
             }

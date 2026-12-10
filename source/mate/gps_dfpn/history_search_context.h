@@ -88,6 +88,7 @@ class HistorySearchContext {
         return child;
     }
     FourfoldCheck last_fourfold_check() const { return last_fourfold_; }
+    bool matches_position(const Position& pos) const { return current(pos); }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
     std::size_t record_count() const { return records_.size(); }
     // 借用時は別の履歴vectorを取り違えない。

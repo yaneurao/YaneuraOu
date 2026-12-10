@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "attack_child.h"
+#include "history_attack_child.h"
 #include "check_moves.h"
 #include "record_move_order.h"
 #include "terminal.h"
@@ -43,13 +44,29 @@ struct AttackNode {
 // 固定順で保存された子の印を探索順に変換する。保存時はrecord_for_tableを使う。
 // generated_checksを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
+// historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
+// remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
+// 循環・容量不足・残り0手はUnsupported。これは履歴付き探索全体の完成を意味しない。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                       const std::vector<Move>* ordered_moves = nullptr,
-                                      const CheckMoves* generated_checks = nullptr) {
+                                      const CheckMoves* generated_checks = nullptr,
+                                      HistorySearchContext* history = nullptr, int remaining = 0,
+                                      Move incoming = Move::none(), Piece captured = PIECE_NB) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
-    node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+    if (history)
+    {
+        if (remaining < 1 || !history->matches_position(pos))
+        {
+            node.status = AttackNodeStatus::Unsupported;
+            return node;
+        }
+        node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        history->probe(pos, remaining, incoming, captured, node.record);
+    }
+    else
+        node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (node.record.proof_disproof.is_final())
     {
         node.status = AttackNodeStatus::Final;
@@ -96,7 +113,20 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             node.children.push_back({move, {}, true});
             continue;
         }
-        auto child = probe_attack_child(pos, move, records, paths, &liberty_mask);
+        std::optional<AttackChild> child;
+        if (history)
+        {
+            const auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
+            // 循環・容量不足は、この暫定経路では確定値にせず探索側へ返す。
+            if (probed.status != HistoryStatus::Ready)
+            {
+                node.status = AttackNodeStatus::Unsupported;
+                return node;
+            }
+            child = probed.child;
+        }
+        else
+            child = probe_attack_child(pos, move, records, paths, &liberty_mask);
         if (!child)
         {
             node.status = AttackNodeStatus::Unsupported;

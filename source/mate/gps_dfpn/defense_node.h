@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "defense_child.h"
+#include "history_defense_child.h"
 #include "escape_moves.h"
 #include "node_result.h"
 #include "record_move_order.h"
@@ -46,13 +47,28 @@ struct DefenseNode {
 // 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
+// history指定時は履歴付き表だけを使う研究経路となり、partial・循環・容量不足・残り0手はUnsupported。
+// remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                         const std::vector<Move>* ordered_moves = nullptr, bool partial = false,
-                                        const EscapeMoves* generated_escapes = nullptr) {
+                                        const EscapeMoves* generated_escapes = nullptr,
+                                        HistorySearchContext* history = nullptr, int remaining = 0,
+                                        Move incoming = Move::none(), Piece captured = PIECE_NB) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
-    node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+    if (history)
+    {
+        if (remaining < 1 || !history->matches_position(pos) || partial)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+        node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        history->probe(pos, remaining, incoming, captured, node.record);
+    }
+    else
+        node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (node.record.proof_disproof.is_final())
     {
         node.status = DefenseNodeStatus::Final;
@@ -121,7 +137,19 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
             node.children.push_back({move, {}, true});
             continue;
         }
-        auto child = probe_defense_child(pos, move, records, paths);
+        DefenseChild child;
+        if (history)
+        {
+            const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
+            if (probed.status != HistoryStatus::Ready || !probed.child)
+            {
+                node.status = DefenseNodeStatus::Unsupported;
+                return node;
+            }
+            child = *probed.child;
+        }
+        else
+            child = probe_defense_child(pos, move, records, paths);
         if (child.record.proof_disproof.is_checkmate_fail())
         {
             if (child.record.proof_disproof.is_loop_detection()
