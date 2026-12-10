@@ -37,11 +37,13 @@ def verify_refutation(position, rows, max_plies, *, history=(),
             return
         attacking = path.board.turn == path.attacker
         shortcut = attacking and hasattr(path, 'checking_moves')
-        legal = [] if shortcut else list(path.board.legal_moves)
+        legal = list(path.board.legal_moves) if attacking and not shortcut else []
         if not attacking:
             if not path.board.is_check():
                 raise ValueError('defender is not in check')
-            if not legal:
+            # 玉方は反証に使う一手だけを後で個別に検証する。
+            # 終端を含め、合法な逃げが少なくとも1手あることだけ先に確かめる。
+            if next(iter(path.board.legal_moves), None) is None:
                 raise ValueError('mate is not a refutation')
         if depth == max_plies:
             if children:
