@@ -49,7 +49,8 @@ struct DefenseNode {
 // 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
-// history指定時は履歴付き表だけを使う研究経路となり、partial・循環・容量不足・残り0手はUnsupported。
+// history指定時は履歴付き表だけを使う研究経路となり、partial・循環・容量不足はUnsupported。
+// 残り0手では終端以外をUnsupportedとする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
@@ -61,7 +62,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     DefenseNode node;
     if (history)
     {
-        if (remaining < 1 || !history->matches_position(pos) || partial)
+        if (remaining < 0 || !history->matches_position(pos) || partial)
         {
             node.status = DefenseNodeStatus::Unsupported;
             return node;
@@ -129,6 +130,11 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         }
         node.status = set_defense_leaf(pos, escapes, node.record) ? DefenseNodeStatus::Final
                                                                   : DefenseNodeStatus::Unsupported;
+        return node;
+    }
+    if (history && remaining == 0)
+    {
+        node.status = DefenseNodeStatus::Unsupported;
         return node;
     }
     if (escapes.moves.size() > MAX_MOVES)

@@ -1,0 +1,85 @@
+"""Independently check completed short history-GPS results with cshogi.
+
+Usage: python3 tools/tests/mate/gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen [--depth 1|3]
+Requires cshogi and the GPS_ENGINE_INTERFACE_CORPUS=1 build. Each line must be
+a legal two-king position; SFEN is treated as the start of the known history.
+Unknown results are counted, not treated as no mate.
+"""
+import argparse
+import os
+import subprocess
+
+import cshogi
+
+
+def forced_mate(board, remaining, attacker):
+    moves = list(board.legal_moves)
+    if board.turn != attacker and board.is_check() and not moves:
+        return True
+    if remaining == 0:
+        return False
+    if board.turn == attacker:
+        for move in moves:
+            board.push(move)
+            matched = board.is_check() and forced_mate(board, remaining - 1, attacker)
+            board.pop()
+            if matched:
+                return True
+        return False
+    if not board.is_check() or not moves:
+        return False
+    for move in moves:
+        board.push(move)
+        matched = forced_mate(board, remaining - 1, attacker)
+        board.pop()
+        if not matched:
+            return False
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('engine')
+    parser.add_argument('positions')
+    parser.add_argument('--depth', type=int, choices=(1, 3), default=1)
+    args = parser.parse_args()
+    with open(args.positions, encoding='utf-8') as source:
+        positions = [line.strip() for line in source if line.strip()]
+    if not positions:
+        raise ValueError('no positions supplied')
+    for position in positions:
+        if not cshogi.Board(position).is_ok():
+            raise ValueError(f'not a legal two-king position: {position}')
+    environment = dict(os.environ, GPS_HISTORY_GPS_DEPTH=str(args.depth))
+    result = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=environment,
+                            input='\n'.join(positions) + '\n', text=True,
+                            capture_output=True, check=True, timeout=120)
+    lines = result.stdout.splitlines()
+    if len(lines) != len(positions):
+        raise AssertionError(f'expected {len(positions)} results, got {len(lines)}: {result.stderr}')
+    counts = {'mate': 0, 'no-mate-within-depth': 0, 'unknown': 0}
+    for index, (position, line) in enumerate(zip(positions, lines), 1):
+        status, nodes, text = line.split('\t')
+        if status not in counts or not 0 <= int(nodes) <= 10000:
+            raise AssertionError(f'{index}: invalid result {line}')
+        board = cshogi.Board(position)
+        if status == 'mate':
+            move = board.move_from_usi(text)
+            if not board.is_legal(move):
+                raise AssertionError(f'{index}: invalid mate move {text}: {position}')
+            attacker = board.turn
+            board.push(move)
+            mate = board.is_check() and forced_mate(board, args.depth - 1, attacker)
+            board.pop()
+            if not mate:
+                raise AssertionError(f'{index}: move does not force mate within {args.depth}: {text}: {position}')
+        elif status == 'no-mate-within-depth':
+            if forced_mate(board, args.depth, board.turn):
+                raise AssertionError(f'{index}: mate within {args.depth} exists: {position}')
+        counts[status] += 1
+    print(f"{len(positions)} positions: {counts['mate']} mate, "
+          f"{counts['no-mate-within-depth']} no mate within {args.depth}, {counts['unknown']} unknown")
+
+
+if __name__ == '__main__':
+    main()

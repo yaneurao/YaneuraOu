@@ -54,6 +54,7 @@
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
+#include "../mate/gps_dfpn/history_gps_search.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -1868,6 +1869,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL piece numbers follow capture promotion and drop and undo", traceOk);
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
+        {
+            using namespace Mate::GpsDfpn;
+            HistoryGpsSearch search;
+            pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+            const auto noCheckSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> noCheckHistory{ExactHistoryPosition(pos)};
+            const auto noCheck = search.run(pos, noCheckHistory, 0, 100, 10, 0);
+            const auto noTable = search.run(pos, noCheckHistory, 0, 100, 0, 0);
+            std::atomic<bool> stopped{true};
+            const auto interrupted = search.run(pos, noCheckHistory, 0, 100, 10, 0, &stopped);
+            tester.test("GPS history recursion handles terminal, table limit and stop",
+                        noCheck.status == HistoryGpsStatus::Complete && noCheck.nodes == 1
+                        && noCheck.record.proof_disproof.is_checkmate_fail()
+                        && noTable.status == HistoryGpsStatus::TableLimit && noTable.nodes == 1
+                        && interrupted.status == HistoryGpsStatus::Stopped && interrupted.nodes == 0
+                        && pos.sfen() == noCheckSfen);
+            pos_init("4k4/9/3LGL3/9/9/9/9/9/9 b G 1");
+            const auto mateSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> mateHistory{ExactHistoryPosition(pos)};
+            const auto mate = search.run(pos, mateHistory, 1, 10000, 10000, 0);
+            const auto limited = search.run(pos, mateHistory, 1, 1, 10000, 0);
+            tester.test("GPS history recursion proves a one-ply mate within its limits",
+                        mate.status == HistoryGpsStatus::Complete && mate.record.proof_disproof.is_checkmate_success()
+                        && mate.record.best_move.is_ok() && limited.status == HistoryGpsStatus::NodeLimit
+                        && limited.nodes <= 1 && pos.sfen() == mateSfen);
+            pos_init("8k/9/6G2/9/4B4/9/9/9/K8 b - 1");
+            const auto threeSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> threeHistory{ExactHistoryPosition(pos)};
+            const auto shallow = search.run(pos, threeHistory, 1, 10000, 10000, 0);
+            const auto three = search.run(pos, threeHistory, 3, 10000, 10000, 0);
+            tester.test("GPS history recursion proves a three-ply mate",
+                        !(shallow.status == HistoryGpsStatus::Complete && shallow.record.proof_disproof.is_checkmate_success())
+                        && three.status == HistoryGpsStatus::Complete && three.record.proof_disproof.is_checkmate_success()
+                        && three.record.best_move == USIEngine::to_move(pos, "3c2c") && pos.sfen() == threeSfen);
+        }
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
         const auto promotionChecks = generate_check_moves(pos).moves;
         const Move promoteCheck = make_move_promote(SQ_43, SQ_53, B_ROOK);
@@ -4859,6 +4895,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             const auto rootSfen = historyPos->sfen();
             const auto rootKey = historyPos->key();
+            HistoryGpsSearch historyGps;
+            const auto historicalLeaf = historyGps.run(*historyPos, trace, 0, 100, 10, 8);
+            const auto shortHistoryLimit = historyGps.run(*historyPos, trace, 0, 100, 10, 7);
+            tester.test("GPS history recursion uses the replayed root history",
+                        historicalLeaf.status == HistoryGpsStatus::Complete
+                        && historicalLeaf.record.proof_disproof.is_checkmate_fail()
+                        && shortHistoryLimit.status == HistoryGpsStatus::Invalid
+                        && historyPos->sfen() == rootSfen && historyPos->key() == rootKey);
             const bool freshSet = !freshPos->set(rootSfen).has_value();
             copiedPos->copy_from(*historyPos);
             HASH_KEY currentKey, copiedKey, unchanged = rootKey;

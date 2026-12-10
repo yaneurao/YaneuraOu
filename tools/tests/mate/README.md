@@ -1,5 +1,7 @@
 # 詰み探索のテスト
 
+`gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3` で3手以内も試せる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
+
 `gps_mate_engine_smoke.py ENGINE` はGPSExperimentalのUSI応答、制限、停止、ソルバー切り替えを確認する。通常の `YANEURAOU_MATE_ENGINE` ビルドに対して実行する。
 
 `certificate/gps_paired_variable_depth_check.py GPS_CORPUS_BINARY` は11・19手の証明と反証をcshogiで独立検証し、異なる探索上限や不正な手数も確認する。同じ `certificate/` 内の `gps_verify_certificate_cshogi.py`、`gps_verify_refutation_cshogi.py`、`gps_verify_history_mate.py`、`gps_combine_mate_refutation.py`、`gps_shortest_five_verify.py` はその検証用モジュール。比較用バイナリには `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` を指定する。

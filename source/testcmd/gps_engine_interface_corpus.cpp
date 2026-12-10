@@ -6,6 +6,7 @@
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_solver.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
+#include "../mate/gps_dfpn/history_gps_search.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_dfpn_paired.h"
 #if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
@@ -310,7 +311,7 @@ int main(int argc, char* argv[]) {
         || (sharedFallback && argc != 6 && argc != 7) || (mode == "cyclegraphshared" && argc != 5 && argc != 6) || (mode == "cyclegraphbounded" && argc < 5) || argc > 7 || (argc == 7 && !sharedFallback) || (argc == 6 && mode != "partialdagoraclecycle" && mode != "cyclegraphbounded" && mode != "cyclegraphshared")
         || (argc == 5 && !dagOracleThreeMode && !cycleGraphMode && mode != "partialdagoraclecycle")
         || (argc == 4 && !cycleGraphMode && mode != "partialdagoraclecycle" && !proofTreeSevenMode)
-        || (mode != "default" && mode != "quick" && mode != "blocking" && mode != "historybounded5"
+        || (mode != "default" && mode != "quick" && mode != "blocking" && mode != "historybounded5" && mode != "historygpsstudy"
                      && mode != "grandparent" && mode != "both" && mode != "iterate" && mode != "tree"
                      && mode != "diagnostic" && !cycleGraphMode && mode != "estimate" && mode != "cyclerootcheck" && mode != "graphmoves" && mode != "checks" && mode != "escapes" && mode != "tiny"
                      && mode != "small" && mode != "root3" && mode != "root3tree" && mode != "defense3"
@@ -610,6 +611,30 @@ int main(int argc, char* argv[]) {
         {
             std::cerr << "Invalid SFEN at line " << index + 1 << '\n';
             return 1;
+        }
+        if (requestedMode == "historygpsstudy")
+        {
+            int depth = 1;
+            if (const char* configured = std::getenv("GPS_HISTORY_GPS_DEPTH"))
+            {
+                const std::string input(configured);
+                const auto parsed = std::from_chars(input.data(), input.data() + input.size(), depth);
+                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || (depth != 1 && depth != 3))
+                    return 1;
+            }
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
+            const auto before = pos->sfen();
+            HistoryGpsSearch search;
+            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0);
+            const char* status = result.status == HistoryGpsStatus::Complete
+                               ? (result.record.proof_disproof.is_checkmate_success() ? "mate" : "no-mate-within-depth")
+                               : "unknown";
+            const auto move = result.record.best_move;
+            std::cout << status << '\t' << result.nodes << '\t'
+                      << (move.is_ok() ? USIEngine::move(move) : "none") << '\n';
+            if (pos->sfen() != before) return 1;
+            ++index;
+            continue;
         }
         std::vector<ExactHistoryPosition> replayedHistory;
         std::vector<Move> replayedMoves;
