@@ -20,7 +20,7 @@
 #if defined(USE_MATE_DFPN)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 試験専用。指定手数以内の不詰を無制限の不詰に変換しない。
+// 試験的な公開ソルバー。指定手数以内の不詰を無制限の不詰に変換しない。
 // 表の領域だけをバイト数で制限する。履歴・局面・手順・再帰の一時領域は上限外。
 // 設定と完了後のPV・理由の参照は、探索していない間に限る。
 class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {

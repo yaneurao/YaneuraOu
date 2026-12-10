@@ -14,7 +14,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // replay_exact_history等で検証済みの履歴を使い、同一探索中だけ記録を保持する。
 // enter()がReadyのときだけleave()する。いずれも対応するdo_move()/undo_move()の間に呼ぶ。
 // 現局面の照合だけでは同一局面に至る別経路を区別できないため、経路との同期は呼び出し側が保証する。
-// まだGPS df-pnには接続しない。探索設定や残り手数等の意味は呼び出し側が固定する。
+// GPSの履歴付き探索で使う。探索設定や残り手数等の意味は呼び出し側が固定する。
 class HistorySearchContext {
    public:
     // arena指定時、記録の所有領域はその上限内。arenaはcontextより長く生存させる。
