@@ -88,6 +88,17 @@ class OneKingBackendTest(unittest.TestCase):
         white_root = position.replace(' b ', ' w ')
         self.assertEqual(OneKingHistory(white_root, ['5a4a'], 1).board.turn, shogi.BLACK)
 
+    def test_continuous_check_fourfold(self):
+        position = '5k3/9/4R4/9/9/9/9/9/9 b - 1'
+        cycle = ['5c4c', '4a5a', '4c5c', '5a4a']
+        path = OneKingHistory(position, cycle * 2, 1)
+        for index, token in enumerate(cycle):
+            move = shogi.Move.from_usi(token)
+            self.assertTrue(path.board.is_legal(move))
+            path.push(move)
+            self.assertEqual(path.board.is_check(), index % 2 == 0)
+        self.assertEqual(path.fourfold(), 'not-mate')
+
 
 if __name__ == '__main__':
     unittest.main()
