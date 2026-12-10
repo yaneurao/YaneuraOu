@@ -97,6 +97,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     {
         const auto& child = node.children[i];
         if (exactHistory && child.state.path) return out;
+        if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
         if (node.record.solved.test(i))
             continue;
         if (child.skipped)

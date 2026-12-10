@@ -27,6 +27,7 @@
 #include "../mate/gps_dfpn/simple_futility_study.h"
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../mate/gps_dfpn/history_search_context.h"
+#include "../mate/gps_dfpn/history_gps_search.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -3689,6 +3690,16 @@ int main(int argc, char** argv) {
             || sensitiveResult.witness != historyMate.line.moves || sensitiveResult.nodes > 100000
             || sensitiveResult.tree_nodes > 100000) {
             std::cerr << "history dfpn prototype missed history-sensitive mate: " << int(sensitiveResult.status) << '\n';
+            return 1;
+        }
+        HistoryGpsSearch gpsHistoryStudy;
+        const auto gpsHistoryResult = gpsHistoryStudy.run(*root, trace, 1, 100000, 100000, 128);
+        if (gpsHistoryResult.status != HistoryGpsStatus::Complete
+            || !gpsHistoryResult.record.proof_disproof.is_checkmate_success()
+            || gpsHistoryResult.record.best_move != historyMate.line.moves[0]
+            || gpsHistoryResult.nodes > 100000) {
+            std::cerr << "history GPS study missed the alternative to a checking repetition: "
+                      << int(gpsHistoryResult.status) << '\n';
             return 1;
         }
         std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';

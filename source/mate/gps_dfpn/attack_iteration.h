@@ -62,6 +62,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     {
         const auto& child = node.children[i];
         if (exactHistory && child.state.path) return out;
+        if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
         if (node.record.solved.test(i))
             continue;
         if (child.skipped)

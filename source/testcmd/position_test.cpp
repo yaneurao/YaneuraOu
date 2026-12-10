@@ -3919,11 +3919,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const PathEncoding path(shifted->side_to_move());
                     const auto expanded = prepare_defense_node(*shifted, records, paths, path, false, nullptr,
                                                                false, nullptr, &defenseContext, 5);
+                    const auto blockedMove = std::find_if(expanded.children.begin(), expanded.children.end(),
+                                                          [&](const auto& child) { return child.move == defenseMove; });
+                    const auto unguarded = select_defense_iteration(*shifted, expanded, path, 0,
+                                                                    ProofDisproof(1000, 1000), 1, 0, 10000, false);
+                    ChildMask blocked;
+                    for (std::size_t i = 0; i < expanded.children.size(); ++i)
+                        if (expanded.children[i].history_blocked) blocked.set(i);
+                    const auto guarded = select_defense_iteration(*shifted, expanded, path, 0,
+                                                                  ProofDisproof(1000, 1000), 1, 0, 10000, false, &blocked);
                     defenseFourfold = result.status == HistoryStatus::Fourfold
                                    && result.fourfold == FourfoldCheck::BlackOnly && !result.child && !result.found
                                    && cycleUpdate == ChildUpdateStatus::Unsupported
                                    && pending.record.proof_disproof == ProofDisproof::unknown()
-                                   && expanded.status == DefenseNodeStatus::Unsupported
+                                   && expanded.status == DefenseNodeStatus::Ready && blockedMove != expanded.children.end()
+                                   && blockedMove->history_blocked && !blockedMove->state.record.proof_disproof.is_final()
+                                   && unguarded.status == DefenseIterationStatus::Unsupported
+                                   && guarded.status != DefenseIterationStatus::Unsupported
                                    && shifted->sfen() == before && defenseContext.path_size() == shiftedTrace.size();
                 }
             }
@@ -3951,10 +3963,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const PathEncoding path(historyPos->side_to_move());
                 const auto expanded = prepare_attack_node(*historyPos, records, paths, path, false, nullptr,
                                                           nullptr, &attackContext, 5);
+                const auto blockedMove = std::find_if(expanded.children.begin(), expanded.children.end(),
+                                                      [&](const auto& child) { return child.move == move; });
+                const auto unguarded = select_attack_iteration(*historyPos, expanded, path,
+                                                               ProofDisproof(1000, 1000), 1, 0, 10000, false);
+                ChildMask blocked;
+                for (std::size_t i = 0; i < expanded.children.size(); ++i)
+                    if (expanded.children[i].history_blocked) blocked.set(i);
+                const auto guarded = select_attack_iteration(*historyPos, expanded, path,
+                                                             ProofDisproof(1000, 1000), 1, 0, 10000, false, 0, &blocked);
+                HistoryGpsSearch search;
+                const auto searched = search.run(*historyPos, trace, 1, 10000, 10000, 16);
                 attackFourfold = result.status == HistoryStatus::Fourfold && result.fourfold == FourfoldCheck::BlackOnly
                                && cycleUpdate == ChildUpdateStatus::Unsupported
                                && pending.record.proof_disproof == ProofDisproof::unknown()
-                               && expanded.status == AttackNodeStatus::Unsupported
+                               && expanded.status == AttackNodeStatus::Ready && blockedMove != expanded.children.end()
+                               && blockedMove->history_blocked && !blockedMove->state.record.proof_disproof.is_final()
+                               && unguarded.status == AttackIterationStatus::Unsupported
+                               && guarded.status != AttackIterationStatus::Unsupported
+                               && searched.status != HistoryGpsStatus::Invalid
+                               && !(searched.status == HistoryGpsStatus::Complete && searched.record.proof_disproof.is_checkmate_fail())
                                && !result.child && !result.found && historyPos->sfen() == before
                                && attackContext.path_size() == trace.size();
             }

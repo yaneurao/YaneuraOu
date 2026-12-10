@@ -79,6 +79,8 @@ class HistoryGpsSearch {
                     node.record};
         bool first = true;
         ChildMask blocked;
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+            if (node.children[i].history_blocked) blocked.set(i);
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};
@@ -141,6 +143,8 @@ class HistoryGpsSearch {
                     node.record};
         bool first = true;
         ChildMask blocked;
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+            if (node.children[i].history_blocked) blocked.set(i);
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};

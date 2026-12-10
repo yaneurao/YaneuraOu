@@ -26,6 +26,7 @@ struct DefenseNode {
         Move move;
         DefenseChild state;
         bool skipped = false;
+        bool history_blocked = false;
     };
     Record record;
     std::vector<Child> children;
@@ -49,7 +50,7 @@ struct DefenseNode {
 // 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
-// history指定時は履歴付き表だけを使う研究経路となり、partial・循環・容量不足はUnsupported。
+// history指定時は履歴付き表だけを使い、4回目の一致を未確定の子として残す。partial・容量不足はUnsupported。
 // 残り0手では終端以外をUnsupportedとする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
@@ -155,6 +156,11 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         if (history)
         {
             const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
+            if (probed.status == HistoryStatus::Fourfold)
+            {
+                node.children.push_back({move, DefenseChild{}, false, true});
+                continue;
+            }
             if (probed.status != HistoryStatus::Ready || !probed.child)
             {
                 node.status = DefenseNodeStatus::Unsupported;

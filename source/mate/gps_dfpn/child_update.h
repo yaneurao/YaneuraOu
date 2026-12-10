@@ -94,7 +94,7 @@ inline ChildUpdateStatus update_history_attack_child(Position& pos, AttackNode& 
                                                       HistorySearchContext& history) {
     if (node.status != AttackNodeStatus::Ready || !node.history.matches(pos, history)
         || node.history.remaining < 1 || node.record.dag_moves.count() || node.record.false_branch
-        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped
+        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped || node.children[index].history_blocked
         || node.record.solved.test(index) || node.children[index].state.path)
         return ChildUpdateStatus::Unsupported;
     const Move move = node.children[index].move;
@@ -109,7 +109,7 @@ inline ChildUpdateStatus update_history_defense_child(Position& pos, DefenseNode
                                                        HistorySearchContext& history) {
     if (node.status != DefenseNodeStatus::Ready || !node.history.matches(pos, history)
         || node.history.remaining < 1 || node.record.dag_moves.count() || node.record.false_branch || node.move_subset
-        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped
+        || index >= node.children.size() || index >= MAX_MOVES || node.children[index].skipped || node.children[index].history_blocked
         || node.record.solved.test(index) || node.children[index].state.path)
         return ChildUpdateStatus::Unsupported;
     const Move move = node.children[index].move;

@@ -25,6 +25,7 @@ struct AttackNode {
         Move move;
         AttackChild state;
         bool skipped = false;
+        bool history_blocked = false;
     };
     Record record;
     std::vector<Child> children;
@@ -48,7 +49,7 @@ struct AttackNode {
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 // historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
-// 循環・容量不足、および残り0手で終端でない局面はUnsupported。
+// 4回目の一致は未確定の子として残す。容量不足と残り0手で終端でない局面はUnsupported。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                       const std::vector<Move>* ordered_moves = nullptr,
@@ -130,7 +131,13 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         if (history)
         {
             const auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
-            // 循環・容量不足は、この暫定経路では確定値にせず探索側へ返す。
+            if (probed.status == HistoryStatus::Fourfold)
+            {
+                node.children.push_back({move, AttackChild{Record{}, nullptr, attack_proof_cost(pos, move), false},
+                                         false, true});
+                continue;
+            }
+            // 容量不足は、この暫定経路では確定値にせず探索側へ返す。
             if (probed.status != HistoryStatus::Ready)
             {
                 node.status = AttackNodeStatus::Unsupported;
