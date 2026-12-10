@@ -1,5 +1,9 @@
 # 詰み探索のテスト
 
+`gps_mate_engine_smoke.py ENGINE` はGPSExperimentalのUSI応答、制限、停止、ソルバー切り替えを確認する。通常の `YANEURAOU_MATE_ENGINE` ビルドに対して実行する。
+
+`certificate/gps_paired_variable_depth_check.py GPS_CORPUS_BINARY` は11・19手の証明と反証をcshogiで独立検証し、異なる探索上限や不正な手数も確認する。同じ `certificate/` 内の `gps_verify_certificate_cshogi.py`、`gps_verify_refutation_cshogi.py`、`gps_verify_history_mate.py`、`gps_combine_mate_refutation.py`、`gps_shortest_five_verify.py` はその検証用モジュール。比較用バイナリには `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` を指定する。
+
 `gps_paired_usi_smoke.py` は、明示的に `GPS_DFPN_REFUTATION_STUDY` を有効にした `YANEURAOU_MATE_ENGINE` のUSI接続を検査する。合法手と短手数の最短性の確認には `cshogi` が必要。
 
 ```sh
