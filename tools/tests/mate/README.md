@@ -23,6 +23,7 @@ python3 tools/tests/mate/certificate/gps_paired_certificate_corpus.py GPS_CORPUS
 `--defenses N` を指定すると、それらの王手後の局面を最大N個生成し、玉方の合法な応手集合も比較する。
 `certificate/gps_compare_one_king_history.py GPS_CORPUS_BINARY` は片玉での通常の千日手と攻方の連続王手について、履歴の4回一致をやねうら王とpython-shogi側で照合する。
 簡易千日手を有効にした比較用バイナリには `--quick` を指定する。2回目の一致では簡易判定のみ引き分け、厳密な履歴判定は未成立であることも確認する。
+また、次の王手が連続王手の4回目となる履歴付き局面を、履歴付きの独立全幅探索と3手以内で比較する。同じ盤面を履歴なしとして扱えば、その王手は4回目ではないことも確認する。
 証明再利用の `GPS_DFPN_CERTIFICATE_STUDY` を有効にすると、比較用バイナリの `historydfpnpairedauto` は初回の詰み探索と最後の短手数探索それぞれの照会・ヒット・適用回数と、照会・保存時の検証ノード数を標準エラーに出力する。短手数探索を複数回行う場合の合計ではない。
 
 `certificate/gps_iterative_history_usi.py ENGINE` と `certificate/gps_iterative_seventeen_usi.py ENGINE` は履歴付き15手・17手局面で探索結果を独立検証し、履歴と探索制限も確認する。`certificate/gps_nineteen_dfpn_usi.py ENGINE --iterative` は19手局面と制限を確認する。いずれもcshogiと詰将棋エンジンのビルドが必要。

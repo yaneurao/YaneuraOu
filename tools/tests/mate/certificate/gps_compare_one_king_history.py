@@ -9,6 +9,18 @@ import subprocess
 import shogi
 
 from gps_verify_one_king_shogi import OneKingHistory
+from gps_verify_history_mate import HistoryVerifier, UNKNOWN
+
+
+class IndependentSearch(OneKingHistory):
+    search = HistoryVerifier.search
+
+    def __init__(self, position, history):
+        super().__init__(position, history, 1)
+        self.nodes = 0
+        self.node_limit = 100000
+        self.prune_longer_attacks = False
+        self.any_mate = False
 
 
 def main():
@@ -49,6 +61,30 @@ def main():
                                 text=True, capture_output=True, timeout=30, check=True)
         if result.stdout.strip().split('\t') != ['0', 'fourfold', category, repetition, side]:
             raise AssertionError(f'engine classification differs: {result.stdout!r}')
+    # 最後の王手の直前を根とし、同じ履歴を保持した全幅探索と比較する。
+    history = checking_cycle * 2 + checking_cycle[:3]
+    independent = IndependentSearch(checking_start, history)
+    repeated = shogi.Move.from_usi('5c4c')
+    if not independent.board.is_legal(repeated):
+        raise AssertionError('repetition move is illegal')
+    without_history = OneKingHistory(independent.board.sfen(), (), 1)
+    without_history.push(repeated)
+    if without_history.fourfold() is not None:
+        raise AssertionError('the same move repeated without prior history')
+    independent.push(repeated)
+    if independent.fourfold() != 'not-mate':
+        raise AssertionError('checking move did not reach perpetual check')
+    independent.pop()
+    outcome = independent.search(3)
+    if outcome is UNKNOWN or outcome is not None:
+        raise AssertionError('independent search did not refute mate within three plies')
+    result = subprocess.run([args.engine, 'historydfpn3', '100000'],
+                            input=checking_start + '\t' + ' '.join(history) + '\n',
+                            text=True, capture_output=True, timeout=30, check=True)
+    fields = result.stdout.strip().split('\t')
+    if (len(fields) != 5 or fields[0] != '0' or int(fields[1]) > 100000
+            or fields[2:] != ['1', 'none', 'none'] or 'status=refuted-within-depth' not in result.stderr):
+        raise AssertionError(f'engine search differs: {result.stdout!r} {result.stderr!r}')
     print('one-king normal repetition and perpetual check match')
 
 
