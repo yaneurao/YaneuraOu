@@ -6,6 +6,10 @@
 
 `certificate/gps_paired_certificate_corpus.py GPS_CORPUS_BINARY POSITIONS.sfen` は1行1局面のSFENについて詰み・反証の全枝をcshogiで独立検証し、直接出力した平坦な証明とも照合する。さらに `GPS_DFPN_FLAT_CERTIFICATE_STUDY` を付けた比較用バイナリを使う。既定は先頭20局面、各10万ノード、深さ11で、未確定は未確定として数える。
 `--verbose` は局面ごとの結果、探索と証明木のノード数、手順と証明木のSHA-256も出力し、設定間の比較に使える。長手数の場合、`--depth`、`--nodes`、`--tree-mib`、`--tree-nodes` で各上限を指定する。
+`--progress` は証明と反証の検証中、それぞれ1万節ごとに進捗を標準エラーへ出す。
+`--one-king-python-shogi` は攻方が黒で玉を持たないSFENを `python-shogi` の合法手生成で検証する。`python-shogi==1.1.1` が別途必要で、SFEN以前の履歴は扱わない。`data/gps_one_king_short.sfen` は1手・3手の確認用。
+`certificate/test_one_king_backend.py` はその短手数局面の根で、離れた位置に玉を補ったcshogi局面との王手集合と、未対応入力の拒否を確認する。
+`certificate/gps_compare_shogi_backends.py POSITIONS.sfen` は両玉の合法な入力局面で、python-shogiとcshogiの合法手集合を比較する。各入力の根局面だけの確認であり、片玉局面の合法手生成を直接比較するものではない。
 証明再利用の `GPS_DFPN_CERTIFICATE_STUDY` を有効にすると、比較用バイナリの `historydfpnpairedauto` は初回の詰み探索と最後の短手数探索それぞれの照会・ヒット・適用回数と、照会・保存時の検証ノード数を標準エラーに出力する。短手数探索を複数回行う場合の合計ではない。
 
 `certificate/gps_iterative_history_usi.py ENGINE` と `certificate/gps_iterative_seventeen_usi.py ENGINE` は履歴付き15手・17手局面で探索結果を独立検証し、履歴と探索制限も確認する。`certificate/gps_nineteen_dfpn_usi.py ENGINE --iterative` は19手局面と制限を確認する。いずれもcshogiと詰将棋エンジンのビルドが必要。

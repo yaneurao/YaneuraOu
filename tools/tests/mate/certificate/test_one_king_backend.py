@@ -1,0 +1,52 @@
+"""Check one-king python-shogi adapter against an inert added king.
+
+Requires cshogi and python-shogi 1.1.1. These checks cover the root positions
+and selected input validation; they do not prove equivalence at every node.
+"""
+from pathlib import Path
+import unittest
+
+import cshogi
+import shogi
+
+from gps_verify_one_king_shogi import OneKingHistory
+
+
+class OneKingBackendTest(unittest.TestCase):
+    def test_root_checking_moves(self):
+        data = Path(__file__).parent.parent / 'data' / 'gps_one_king_short.sfen'
+        for line in data.read_text(encoding='utf-8').splitlines():
+            original = line.strip()
+            fields = original.split()
+            if not fields[0].endswith('/9'):
+                self.fail('fixture needs an empty ninth rank')
+            fields[0] = fields[0][:-1] + 'K8'
+            missing = shogi.Board(original)
+            augmented = cshogi.Board(' '.join(fields))
+            self.assertTrue(augmented.is_ok())
+
+            def checks(board, to_usi):
+                result = set()
+                for move in list(board.legal_moves):
+                    board.push(move)
+                    if board.is_check():
+                        result.add(to_usi(move))
+                    board.pop()
+                return result
+
+            self.assertEqual(checks(missing, lambda move: move.usi()),
+                             checks(augmented, cshogi.move_to_usi))
+
+    def test_unsupported_inputs(self):
+        one_king = '4k4/9/3LGL3/9/9/9/9/9/9 b G 1'
+        both_kings = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
+        with self.assertRaises(ValueError):
+            OneKingHistory(both_kings, (), 1)
+        with self.assertRaises(ValueError):
+            OneKingHistory(one_king, ('5a4a',), 1)
+        with self.assertRaises(ValueError):
+            OneKingHistory(one_king.replace(' b ', ' w '), (), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

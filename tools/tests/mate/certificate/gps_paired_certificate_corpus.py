@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 
 from gps_combine_mate_refutation import combine_verified_trees
 from gps_paired_variable_depth_check import legal_line
@@ -28,6 +29,9 @@ def main():
     parser.add_argument('--tree-nodes', type=int, default=1000000)
     parser.add_argument('--tree-mib', type=int, default=128)
     parser.add_argument('--verbose', action='store_true')
+    parser.add_argument('--progress', action='store_true', help='report each 10000 verified certificate nodes')
+    parser.add_argument('--one-king-python-shogi', action='store_true',
+                        help='use python-shogi for a black attacker without a king')
     args = parser.parse_args()
     if (args.count < 1 or args.nodes < 1 or args.tree_nodes < 1 or args.tree_mib < 1
             or args.depth < 1 or args.depth > 31 or args.depth % 2 != 1):
@@ -35,6 +39,12 @@ def main():
     env = dict(os.environ, GPS_CORPUS_PAIRED_DIRECT_FLAT='1', GPS_CORPUS_PAIRED_FLAT_VIEW='1',
                GPS_CORPUS_HISTORY_TREE_BYTES=str(args.tree_mib * 1024 * 1024),
                GPS_CORPUS_HISTORY_TREE_NODES=str(args.tree_nodes), GPS_CORPUS_PAIR_DEPTH=str(args.depth))
+    validation = {}
+    line_checker = legal_line
+    if args.one_king_python_shogi:
+        from gps_verify_one_king_shogi import OneKingHistory, legal_line as one_king_line, legal_move
+        validation = {'path_factory': OneKingHistory, 'move_lookup': legal_move}
+        line_checker = one_king_line
     checked = verified = 0
     with open(args.positions, encoding='utf-8') as source:
         for position in source:
@@ -69,13 +79,16 @@ def main():
                 if int(cells[1]) != len(rows):
                     raise AssertionError('non-sequential certificate node')
                 rows.append((cells[2], [int(child) for child in cells[3:]]))
-            mate_nodes, _ = verify_certificate(position, trees['paired-mate'], depth)
+            mate_progress = (lambda count, total: print(f'mate {count}/{total}', file=sys.stderr, flush=True)) if args.progress else None
+            ref_progress = (lambda count, total: print(f'refutation {count}/{total}', file=sys.stderr, flush=True)) if args.progress else None
+            mate_nodes, _ = verify_certificate(position, trees['paired-mate'], depth, progress=mate_progress, **validation)
             refutation_nodes = 0
             if depth > 1:
-                refutation_nodes, _ = verify_refutation(position, trees['paired-refutation'], depth - 2)
+                refutation_nodes, _ = verify_refutation(position, trees['paired-refutation'], depth - 2,
+                                                        progress=ref_progress, **validation)
                 if combine_verified_trees(trees['paired-mate'], trees['paired-refutation'], depth - 2) != fields[4].split():
                     raise AssertionError('certificate line mismatch')
-            if not legal_line(position, fields[4].split()):
+            if not line_checker(position, fields[4].split()):
                 raise AssertionError('invalid mating line')
             verified += 1
             if args.verbose:

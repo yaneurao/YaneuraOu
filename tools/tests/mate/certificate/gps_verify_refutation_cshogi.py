@@ -10,11 +10,12 @@ except ImportError:
     from gps_verify_history_mate import HistoryVerifier, UNKNOWN
 
 
-def verify_refutation(position, rows, max_plies, *, history=()):
+def verify_refutation(position, rows, max_plies, *, history=(),
+                      path_factory=HistoryVerifier, move_lookup=legal_move, progress=None):
     """Check all attacks and one defense per node; return count and deepest ply."""
     if not rows or rows[0][0] != 'root' or max_plies < 0:
         raise ValueError('invalid refutation root or depth')
-    path = HistoryVerifier(position, history, 1)
+    path = path_factory(position, history, 1)
     visited = set()
     deepest = 0
 
@@ -23,6 +24,8 @@ def verify_refutation(position, rows, max_plies, *, history=()):
         if not 0 <= index < len(rows) or index in visited or depth > max_plies:
             raise ValueError('invalid or reused refutation node')
         visited.add(index)
+        if progress and len(visited) % 10000 == 0:
+            progress(len(visited), len(rows))
         deepest = max(deepest, depth)
         _, children = rows[index]
         repetition = path.fourfold()
@@ -59,7 +62,7 @@ def verify_refutation(position, rows, max_plies, *, history=()):
             if not 0 <= child < len(rows):
                 raise ValueError('invalid child index')
             token = rows[child][0]
-            move = legal_move(path.board, token)
+            move = move_lookup(path.board, token)
             if move is None or move in seen:
                 raise ValueError('illegal or duplicate move')
             seen.add(move)
