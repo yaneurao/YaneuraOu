@@ -76,12 +76,14 @@ def main():
             raise AssertionError(f'unexpected public solver choices: {solver}')
         send('setoption name USI_Hash value 8')
         send('setoption name Threads value 1')
+        simple = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
         select('32bitNodeSolver')
+        mate(simple, [])
         send('setoption name Threads value 4')
         select('GPSHistoryExperimental')
-        simple = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
         mate(simple, [])
         select('64bitNodeSolver')
+        mate(simple, [])
         select('GPSHistoryExperimental')
         mate(simple, [])
         history = (Path(__file__).parent / 'data' / 'gps_history_sensitive_118.moves').read_text().split()
