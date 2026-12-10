@@ -51,6 +51,7 @@
 #include "../mate/gps_dfpn/history_bounded_proof.h"
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_record_table.h"
+#include "../mate/gps_dfpn/bounded_history_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
@@ -4876,6 +4877,60 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && differentPly && differentMove && differentCapture && refusedLoop && refusedBusy
                         && refusedHands && refusedLimits && full && updated
                         && historyRecords.size() == 0 && !historyRecords.probe(recordContext, copied));
+            {
+                std::atomic<std::size_t> used{0}, peak{0};
+                BoundedArena arena(65536, &used, &peak);
+                BoundedHistoryRecordTable table(arena, 1, trace.size());
+                Record extended = record;
+                extended.solved.set(1);
+                extended.solved.set(65);
+                extended.dag_moves.set(66);
+                extended.node_count = 123;
+                extended.best_move = Move::resign();
+                extended.last_captured = B_PAWN;
+                const bool saved = table.store(recordContext, extended);
+                Record read;
+                const bool retrieved = table.probe(recordContext, read) && read.solved.test(1) && read.solved.test(65)
+                                    && read.dag_moves.test(66) && read.proof_disproof == extended.proof_disproof
+                                    && read.node_count == 123 && read.best_move == Move::resign()
+                                    && read.last_captured == B_PAWN && read.stands == extended.stands;
+                read.solved.reset();
+                const bool independent = table.probe(recordContext, read) && read.solved.test(65);
+                const bool isolated = !table.probe(contextFor(differentPastCheck), read)
+                                   && !table.probe(contextFor(collidingPast), read)
+                                   && !table.probe(contextFor(differentHand), read)
+                                   && !table.probe(contextFor(differentOrder), read)
+                                   && !table.probe(attackContext, read) && !table.probe(depthContext, read)
+                                   && !table.probe(plyContext, read) && !table.probe(moveContext, read)
+                                   && !table.probe(captureContext, read)
+                                   && !table.store(contextFor(freshContext), record);
+                auto replacement = extended;
+                replacement.proof_disproof = ProofDisproof(7, 11);
+                const bool updated = table.store(recordContext, replacement)
+                                  && table.probe(recordContext, read) && read.proof_disproof == replacement.proof_disproof;
+                std::vector<void*> fillers;
+                while (void* memory = arena.allocate(1)) fillers.push_back(memory);
+                auto failedReplacement = replacement;
+                failedReplacement.proof_disproof = ProofDisproof(12, 13);
+                const bool failureAtomic = !table.store(recordContext, failedReplacement)
+                                        && table.probe(recordContext, read)
+                                        && read.proof_disproof == replacement.proof_disproof
+                                        && read.solved.test(65) && read.dag_moves.test(66);
+                for (void* memory : fillers) arena.release(memory);
+                auto loop = record;
+                loop.proof_disproof = ProofDisproof::loop_detection();
+                const bool rejects = !table.store(recordContext, loop) && !table.store(recordContext, busyRecord)
+                                  && !table.store(recordContext, wrongStands);
+                const bool bounded = used.load() <= arena.capacity() && peak.load() <= arena.capacity();
+                table.clear();
+                std::atomic<std::size_t> smallUsed{0};
+                BoundedArena smallArena(512, &smallUsed);
+                BoundedHistoryRecordTable small(smallArena, 1, trace.size());
+                const bool smallFailure = !small.store(recordContext, extended) && small.size() == 0 && smallUsed.load() == 0;
+                tester.test("GPS bounded history records enforce arena limits and isolate exact contexts",
+                            saved && retrieved && independent && isolated && updated && failureAtomic && rejects && bounded
+                            && table.size() == 0 && used.load() == 0 && !table.probe(recordContext, read) && smallFailure);
+            }
             HistorySearchContext scopedHistory(2, trace.size() + 1);
             const auto started = scopedHistory.start(*historyPos, trace, historyPos->side_to_move(), 4, 1);
             const bool rootStored = scopedHistory.store(*historyPos, 5, Move::none(), NO_PIECE, record);
