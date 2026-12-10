@@ -7,6 +7,7 @@ mate, not an independent proof of shortest play or of unsolved positions.
 """
 import argparse
 import subprocess
+import threading
 
 import cshogi
 
@@ -37,17 +38,23 @@ class Engine:
         raise RuntimeError(f'engine exited awaiting {prefix}: {lines[-10:]}')
 
     def run(self, position):
-        self.send('position sfen ' + position)
-        self.send('go mate 30000 nodes 100000 depth 11')
-        lines = self.until('checkmate ')
+        watchdog = threading.Timer(45, self.process.kill)
+        watchdog.start()
+        try:
+            self.send('position sfen ' + position)
+            self.send('go mate 30000 nodes 100000 depth 11')
+            lines = self.until('checkmate ')
+        finally:
+            watchdog.cancel()
         info = [line for line in lines if line.startswith('info time ') and ' nodes ' in line]
         if not info:
             raise RuntimeError('missing final node count')
         return lines[-1], int(info[-1].split(' nodes ')[1].split()[0])
 
     def close(self):
-        self.send('quit')
-        self.process.wait(timeout=10)
+        if self.process.poll() is None:
+            self.send('quit')
+            self.process.wait(timeout=10)
 
 
 def verify_line(position, answer):
