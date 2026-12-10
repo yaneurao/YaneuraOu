@@ -3694,12 +3694,11 @@ int main(int argc, char** argv) {
         }
         HistoryGpsSearch gpsHistoryStudy;
         const auto gpsHistoryResult = gpsHistoryStudy.run(*root, trace, 1, 100000, 100000, 128);
-        if (gpsHistoryResult.status != HistoryGpsStatus::Complete
-            || !gpsHistoryResult.record.proof_disproof.is_checkmate_success()
-            || gpsHistoryResult.record.best_move != historyMate.line.moves[0]
-            || gpsHistoryResult.nodes > 100000) {
+        if (gpsHistoryResult.outcome() != HistoryGpsOutcome::MateWithinDepth
+            || gpsHistoryResult.mate_move() != historyMate.line.moves[0]
+            || gpsHistoryResult.nodes() > 100000 || gpsHistoryResult.plies() != 1) {
             std::cerr << "history GPS study missed the alternative to a checking repetition: "
-                      << int(gpsHistoryResult.status) << '\n';
+                      << int(gpsHistoryResult.status()) << '\n';
             return 1;
         }
         std::cout << "GPS_HISTORY_SENSITIVE_INPUT " << history118.substr(std::string("startpos moves ").size()) << '\n';

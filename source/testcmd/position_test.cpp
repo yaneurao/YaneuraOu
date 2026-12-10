@@ -1880,10 +1880,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::atomic<bool> stopped{true};
             const auto interrupted = search.run(pos, noCheckHistory, 0, 100, 10, 0, &stopped);
             tester.test("GPS history recursion handles terminal, table limit and stop",
-                        noCheck.status == HistoryGpsStatus::Complete && noCheck.nodes == 1
-                        && noCheck.record.proof_disproof.is_checkmate_fail()
-                        && noTable.status == HistoryGpsStatus::TableLimit && noTable.nodes == 1
-                        && interrupted.status == HistoryGpsStatus::Stopped && interrupted.nodes == 0
+                        noCheck.status() == HistoryGpsStatus::Complete && noCheck.nodes() == 1 && noCheck.plies() == 0
+                        && noCheck.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && noTable.status() == HistoryGpsStatus::TableLimit && noTable.nodes() == 1
+                        && noTable.outcome() == HistoryGpsOutcome::Unresolved && !noTable.mate_move().is_ok()
+                        && interrupted.status() == HistoryGpsStatus::Stopped && interrupted.nodes() == 0
+                        && interrupted.outcome() == HistoryGpsOutcome::Unresolved && !interrupted.mate_move().is_ok()
                         && pos.sfen() == noCheckSfen);
             pos_init("4k4/9/3LGL3/9/9/9/9/9/9 b G 1");
             const auto mateSfen = pos.sfen();
@@ -1891,18 +1893,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto mate = search.run(pos, mateHistory, 1, 10000, 10000, 0);
             const auto limited = search.run(pos, mateHistory, 1, 1, 10000, 0);
             tester.test("GPS history recursion proves a one-ply mate within its limits",
-                        mate.status == HistoryGpsStatus::Complete && mate.record.proof_disproof.is_checkmate_success()
-                        && mate.record.best_move.is_ok() && limited.status == HistoryGpsStatus::NodeLimit
-                        && limited.nodes <= 1 && pos.sfen() == mateSfen);
+                        mate.status() == HistoryGpsStatus::Complete && mate.outcome() == HistoryGpsOutcome::MateWithinDepth && mate.plies() == 1
+                        && mate.mate_move().is_ok() && limited.status() == HistoryGpsStatus::NodeLimit
+                        && limited.nodes() <= 1 && pos.sfen() == mateSfen);
             pos_init("8k/9/6G2/9/4B4/9/9/9/K8 b - 1");
             const auto threeSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> threeHistory{ExactHistoryPosition(pos)};
             const auto shallow = search.run(pos, threeHistory, 1, 10000, 10000, 0);
             const auto three = search.run(pos, threeHistory, 3, 10000, 10000, 0);
             tester.test("GPS history recursion proves mate within three plies",
-                        shallow.status == HistoryGpsStatus::Complete && shallow.record.proof_disproof.is_checkmate_success()
-                        && three.status == HistoryGpsStatus::Complete && three.record.proof_disproof.is_checkmate_success()
-                        && three.record.best_move == USIEngine::to_move(pos, "3c2c") && pos.sfen() == threeSfen);
+                        shallow.status() == HistoryGpsStatus::Complete && shallow.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && three.status() == HistoryGpsStatus::Complete && three.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && three.mate_move() == USIEngine::to_move(pos, "3c2c") && pos.sfen() == threeSfen);
             std::vector<ExactHistoryPosition> replayed{ExactHistoryPosition(pos)};
             bool legal = true;
             for (const char* text : {"9i8i", "1a1b", "8i9i", "1b1a"})
@@ -1915,9 +1917,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto withHistorySfen = pos.sfen();
             const auto withHistory = search.run(pos, replayed, 3, 10000, 10000, 4);
             tester.test("GPS history recursion solves mate within three plies after a legal cycle",
-                        legal && replayed.size() == 5 && withHistory.status == HistoryGpsStatus::Complete
-                        && withHistory.record.proof_disproof.is_checkmate_success()
-                        && withHistory.record.best_move == USIEngine::to_move(pos, "3c2c")
+                        legal && replayed.size() == 5 && withHistory.status() == HistoryGpsStatus::Complete
+                        && withHistory.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && withHistory.mate_move() == USIEngine::to_move(pos, "3c2c")
                         && pos.sfen() == withHistorySfen);
             pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
             const auto exactThreeSfen = pos.sfen();
@@ -1925,22 +1927,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto onePly = search.run(pos, exactThreeHistory, 1, 10000, 10000, 0);
             const auto threePly = search.run(pos, exactThreeHistory, 3, 10000, 10000, 0);
             tester.test("GPS history recursion handles a mate requiring three plies",
-                        onePly.status == HistoryGpsStatus::Complete && onePly.record.proof_disproof.is_checkmate_fail()
-                        && threePly.status == HistoryGpsStatus::Complete && threePly.record.proof_disproof.is_checkmate_success()
-                        && threePly.record.best_move == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
+                        onePly.status() == HistoryGpsStatus::Complete && onePly.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && threePly.status() == HistoryGpsStatus::Complete && threePly.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && threePly.mate_move() == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
             pos_init("4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1");
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
             const auto five = search.run(pos, fiveHistory, 5, 10000, 10000, 0);
-            const auto fiveExact = search.run(pos, fiveHistory, 5, five.nodes + 1, 10000, 0);
-            const auto fiveBefore = search.run(pos, fiveHistory, 5, five.nodes, 10000, 0);
+            const auto fiveExact = search.run(pos, fiveHistory, 5, five.nodes() + 1, 10000, 0);
+            const auto fiveBefore = search.run(pos, fiveHistory, 5, five.nodes(), 10000, 0);
             tester.test("GPS history recursion proves a mate requiring five plies",
-                        five.status == HistoryGpsStatus::Complete && five.record.proof_disproof.is_checkmate_success()
-                        && five.record.best_move == USIEngine::to_move(pos, "R*5c")
-                        && five.nodes > 1 && fiveExact.status == HistoryGpsStatus::Complete
-                        && fiveExact.record.proof_disproof.is_checkmate_success() && fiveExact.nodes == five.nodes
-                        && fiveBefore.status == HistoryGpsStatus::NodeLimit
-                        && fiveBefore.nodes < five.nodes && pos.sfen() == fiveSfen);
+                        five.status() == HistoryGpsStatus::Complete && five.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && five.mate_move() == USIEngine::to_move(pos, "R*5c")
+                        && five.nodes() > 1 && fiveExact.status() == HistoryGpsStatus::Complete
+                        && fiveExact.outcome() == HistoryGpsOutcome::MateWithinDepth && fiveExact.nodes() == five.nodes()
+                        && fiveBefore.status() == HistoryGpsStatus::NodeLimit
+                        && fiveBefore.nodes() < five.nodes() && pos.sfen() == fiveSfen);
         }
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
         const auto promotionChecks = generate_check_moves(pos).moves;
@@ -4001,8 +4003,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                && blockedMove->history_blocked && !blockedMove->state.record.proof_disproof.is_final()
                                && unguarded.status == AttackIterationStatus::Unsupported
                                && guarded.status != AttackIterationStatus::Unsupported
-                               && searched.status != HistoryGpsStatus::Invalid
-                               && !(searched.status == HistoryGpsStatus::Complete && searched.record.proof_disproof.is_checkmate_fail())
+                               && searched.status() != HistoryGpsStatus::Invalid
+                               && searched.outcome() != HistoryGpsOutcome::NoMateWithinDepth
                                && !result.child && !result.found && historyPos->sfen() == before
                                && attackContext.path_size() == trace.size();
             }
@@ -5000,9 +5002,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto historicalLeaf = historyGps.run(*historyPos, trace, 0, 100, 10, 8);
             const auto shortHistoryLimit = historyGps.run(*historyPos, trace, 0, 100, 10, 7);
             tester.test("GPS history recursion uses the replayed root history",
-                        historicalLeaf.status == HistoryGpsStatus::Complete
-                        && historicalLeaf.record.proof_disproof.is_checkmate_fail()
-                        && shortHistoryLimit.status == HistoryGpsStatus::Invalid
+                        historicalLeaf.status() == HistoryGpsStatus::Complete
+                        && historicalLeaf.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && shortHistoryLimit.status() == HistoryGpsStatus::Invalid
                         && historyPos->sfen() == rootSfen && historyPos->key() == rootKey);
             const bool freshSet = !freshPos->set(rootSfen).has_value();
             copiedPos->copy_from(*historyPos);

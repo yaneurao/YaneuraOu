@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 #include "attack_iteration.h"
 #include "child_update.h"
@@ -13,16 +14,40 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class HistoryGpsStatus { Complete, Unknown, NodeLimit, TableLimit, Stopped, Invalid };
-struct HistoryGpsResult {
-    HistoryGpsStatus status = HistoryGpsStatus::Unknown;
-    Record record;
-    std::uint64_t nodes = 0;
+enum class HistoryGpsOutcome { MateWithinDepth, NoMateWithinDepth, Unresolved };
+
+// 履歴と手数に依存する内部Recordを外へ出さない。
+class HistoryGpsResult {
+   public:
+    HistoryGpsResult() = default;
+    HistoryGpsStatus status() const { return status_; }
+    std::uint64_t nodes() const { return nodes_; }
+    int plies() const { return plies_; }
+    HistoryGpsOutcome outcome() const {
+        if (status_ != HistoryGpsStatus::Complete) return HistoryGpsOutcome::Unresolved;
+        if (record_.proof_disproof.is_checkmate_success()) return HistoryGpsOutcome::MateWithinDepth;
+        if (record_.proof_disproof.is_checkmate_fail() && !record_.proof_disproof.is_loop_detection())
+            return HistoryGpsOutcome::NoMateWithinDepth;
+        return HistoryGpsOutcome::Unresolved;
+    }
+    Move mate_move() const {
+        return outcome() == HistoryGpsOutcome::MateWithinDepth ? record_.best_move : Move::none();
+    }
+
+   private:
+    friend class HistoryGpsSearch;
+    HistoryGpsResult(HistoryGpsStatus status, Record record, std::uint64_t nodes = 0)
+        : status_(status), record_(std::move(record)), nodes_(nodes) {}
+    HistoryGpsStatus status_ = HistoryGpsStatus::Unknown;
+    Record record_;
+    std::uint64_t nodes_ = 0;
+    int plies_ = -1;
 };
 
 // 研究用。結果は常に指定手数以内の判定であり、循環や資源上限は未確定。
 // 履歴の合法性と根局面は呼び出し側が検証する。記録表の上限は件数・履歴長であり、バイト上限ではない。
 // 合流、持駒優越、oracle、最短手順復元には対応しない。通常のソルバーには接続しない。
-// 戻り値のRecordはこの履歴と手数の結果であり、駒の優越による再利用や通常のGPS局面表へ渡してはならない。
+// 指定手数以内の結論と詰み初手だけを返し、内部のRecordや仮の反証駒は公開しない。
 class HistoryGpsSearch {
    public:
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
@@ -48,9 +73,10 @@ class HistoryGpsSearch {
         const PathEncoding path(attacker);
         auto result = attack(pos, context, records, paths, path, plies,
                              ProofDisproof(RootProofThreshold, RootDisproofThreshold), Move::none(), PIECE_NB);
-        result.nodes = nodes_;
-        if (result.status == HistoryGpsStatus::Complete && !result.record.proof_disproof.is_final())
-            result.status = HistoryGpsStatus::Unknown;
+        result.nodes_ = nodes_;
+        result.plies_ = plies;
+        if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
+            result.status_ = HistoryGpsStatus::Unknown;
         return result;
     }
 
@@ -112,13 +138,13 @@ class HistoryGpsSearch {
                     child = defense(pos, context, records, paths, next_path, remaining - 1,
                                     *it.child_threshold, move, captured_child);
             });
-            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status == HistoryGpsStatus::Unknown))
+            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Unknown))
             {
                 blocked.set(index);
                 continue;
             }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
-            if (child.status != HistoryGpsStatus::Complete) return {child.status, node.record};
+            if (child.status_ != HistoryGpsStatus::Complete) return {child.status_, node.record};
             const auto updated = update_history_attack_child(pos, node, index, context);
             if (updated == ChildUpdateStatus::Unsupported || updated == ChildUpdateStatus::Loop)
                 return {HistoryGpsStatus::Unknown, node.record};
@@ -177,13 +203,13 @@ class HistoryGpsSearch {
                     child = attack(pos, context, records, paths, next_path, remaining - 1,
                                    *it.child_threshold, move, captured_child);
             });
-            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status == HistoryGpsStatus::Unknown))
+            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Unknown))
             {
                 blocked.set(index);
                 continue;
             }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
-            if (child.status != HistoryGpsStatus::Complete) return {child.status, node.record};
+            if (child.status_ != HistoryGpsStatus::Complete) return {child.status_, node.record};
             const auto updated = update_history_defense_child(pos, node, index, context);
             if (updated == ChildUpdateStatus::Unsupported || updated == ChildUpdateStatus::Loop)
                 return {HistoryGpsStatus::Unknown, node.record};

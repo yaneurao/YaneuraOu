@@ -627,11 +627,10 @@ int main(int argc, char* argv[]) {
             const auto before = pos->sfen();
             HistoryGpsSearch search;
             const auto result = search.run(*pos, history, depth, nodeLimit, 10000, 0);
-            const char* status = result.status == HistoryGpsStatus::Complete
-                               ? (result.record.proof_disproof.is_checkmate_success() ? "mate" : "no-mate-within-depth")
-                               : "unknown";
-            const auto move = result.record.best_move;
-            std::cout << status << '\t' << result.nodes << '\t'
+            const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
+                               : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
+            const auto move = result.mate_move();
+            std::cout << status << '\t' << result.nodes() << '\t'
                       << (move.is_ok() ? USIEngine::move(move) : "none") << '\n';
             if (pos->sfen() != before) return 1;
             ++index;
