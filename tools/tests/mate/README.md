@@ -11,3 +11,22 @@ python3 tools/tests/mate/gps_paired_usi_smoke.py /tmp/gps-paired-engine
 ```
 
 23手の両玉・片玉局面と探索中の進捗・停止も試す場合は、さらに `GPS_DFPN_LONG_DEPTH_STUDY` を指定した別のOBJDIRにビルドし、実行時に `--long` を付ける。片玉局面はcshogiの通常の合法局面として扱えないため、同テストではcshogiによる全手の照合を行わない。`USI_Hash` は探索木のみの上限であり、この試験では証明木や一時領域はその外に残る。
+
+`gps_certificate_views_test.cpp` はvectorと制限付き平坦領域の証明木ビューで手順復元・候補深さ・異常入力の判定を照合する。Linux/g++での単独実行例:
+
+```sh
+g++ -std=c++17 -O2 -DYANEURAOU_MATE_ENGINE -ffunction-sections -fdata-sections \
+  -I source tools/tests/mate/gps_certificate_views_test.cpp source/memory.cpp \
+  -Wl,--gc-sections -o /tmp/gps-certificate-views-test
+/tmp/gps-certificate-views-test
+```
+
+`gps_paired_flat_views.py` は、比較用エンジンを `GPS_ENGINE_INTERFACE_CORPUS=1`、`GPS_DFPN_REFUTATION_STUDY`、`GPS_DFPN_LONG_DEPTH_STUDY` でビルドし、その実行ファイルを引数に渡す。1・11・19手の実局面で、詰み証明・反証の検証結果、ノード数、最善手順を両形式で照合し、停止、ノード上限、不正な子番号も確認する。平坦領域への移し替えはテスト用であり、実探索中の証明木のバイト上限を実現するものではない。
+
+```sh
+make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
+  YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE GPS_ENGINE_INTERFACE_CORPUS=1 \
+  EXTRA_CPPFLAGS='-DGPS_DFPN_REFUTATION_STUDY -DGPS_DFPN_LONG_DEPTH_STUDY' \
+  OBJDIR=/tmp/gps-paired-corpus-obj TARGET=/tmp/gps-paired-corpus
+python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
+```

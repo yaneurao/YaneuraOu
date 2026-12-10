@@ -22,12 +22,13 @@ struct CertificateCandidateResult {
 
 // 試験用。max_pliesを制限して再帰のスタックも有限にする。
 // 形状から候補を得るだけで、詰みの証明には別の検証が必要。
-inline CertificateCandidateResult bounded_certificate_candidate(
-    const std::vector<HistoryMateCertificateNode>& nodes, int max_plies, std::size_t scratch_bytes,
+template<typename View>
+inline CertificateCandidateResult bounded_certificate_candidate_view(
+    const View& nodes, int max_plies, std::size_t scratch_bytes,
     const std::atomic<bool>* stop = nullptr) {
     using Status = CertificateCandidateStatus;
     if (stop && stop->load(std::memory_order_relaxed)) return {Status::Stopped, -1};
-    if (nodes.empty() || nodes[0].move != Move::none() || max_plies < 0 || max_plies > 127)
+    if (!nodes.size() || nodes.move(0) != Move::none() || max_plies < 0 || max_plies > 127)
         return {Status::Invalid, -1};
     constexpr auto overhead = BoundedArena::max_allocation_overhead();
     const auto largest = std::numeric_limits<std::size_t>::max();
@@ -43,11 +44,11 @@ inline CertificateCandidateResult bounded_certificate_candidate(
         if (index >= nodes.size() || visited[index] || depth > max_plies) return Status::Invalid;
         visited[index] = 1;
         ++count;
-        if (nodes[index].children.empty()) deepest = std::max(deepest, depth);
+        if (!nodes.child_count(index)) deepest = std::max(deepest, depth);
         else {
             if (depth == max_plies) return Status::Invalid;
-            for (const auto child : nodes[index].children) {
-                const auto status = self(self, child, depth + 1);
+            for (std::size_t i = 0; i < nodes.child_count(index); ++i) {
+                const auto status = self(self, nodes.child(index, i), depth + 1);
                 if (status != Status::Complete) return status;
             }
         }
@@ -56,6 +57,12 @@ inline CertificateCandidateResult bounded_certificate_candidate(
     auto status = visit(visit, 0, 0);
     if (status == Status::Complete && count != nodes.size()) status = Status::Invalid;
     return {status, status == Status::Complete ? deepest : -1};
+}
+
+inline CertificateCandidateResult bounded_certificate_candidate(
+    const std::vector<HistoryMateCertificateNode>& nodes, int max_plies, std::size_t scratch_bytes,
+    const std::atomic<bool>* stop = nullptr) {
+    return bounded_certificate_candidate_view(HistoryMateCertificateVectorView{nodes}, max_plies, scratch_bytes, stop);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

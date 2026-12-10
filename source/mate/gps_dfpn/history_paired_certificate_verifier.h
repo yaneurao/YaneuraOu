@@ -25,6 +25,14 @@ class HistoryPairedCertificateVerifier {
     Position& root, const std::vector<ExactHistoryPosition>& trace,
     const std::vector<HistoryMateCertificateNode>& mate, std::uint64_t node_limit,
     std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
+        return run_one_ply_view(root, trace, HistoryMateCertificateVectorView{mate}, node_limit, history_limit, stop);
+    }
+
+    template<typename MateView>
+    HistoryPairedVerificationResult run_one_ply_view(
+    Position& root, const std::vector<ExactHistoryPosition>& trace,
+    const MateView& mate, std::uint64_t node_limit,
+    std::size_t history_limit, const std::atomic<bool>* stop = nullptr) {
         begin_stage(0, false);
         HistoryPairedVerificationResult result;
         if (stop && stop->load(std::memory_order_relaxed)) {
@@ -33,19 +41,19 @@ class HistoryPairedCertificateVerifier {
             return result;
         }
         if (!node_limit) return result;
-        result.mate_status = mate_verifier_.run(root, trace, mate, 1, node_limit, history_limit, stop);
+        result.mate_status = mate_verifier_.run_view(root, trace, mate, 1, node_limit, history_limit, stop);
         result.mate_nodes = mate_verifier_.nodes_searched();
         if (result.mate_status == HistoryMateCertificateStatus::Stopped) {
             result.line_status = PairedLineStatus::Stopped;
             return result;
         }
         if (result.mate_status != HistoryMateCertificateStatus::Verified || mate_verifier_.mate_bound() != 1
-            || mate.size() != 2 || mate[0].children.size() != 1 || mate[0].children[0] != 1) return result;
+            || mate.size() != 2 || mate.child_count(0) != 1 || mate.child(0, 0) != 1) return result;
         if (stop && stop->load(std::memory_order_relaxed)) {
             result.line_status = PairedLineStatus::Stopped;
             return result;
         }
-        result.line.push_back(mate[mate[0].children[0]].move);
+        result.line.push_back(mate.move(mate.child(0, 0)));
         result.line_status = PairedLineStatus::Complete;
         return result;
     }
@@ -54,6 +62,16 @@ class HistoryPairedCertificateVerifier {
     Position& root, const std::vector<ExactHistoryPosition>& trace,
     const std::vector<HistoryMateCertificateNode>& mate,
     const std::vector<HistoryMateCertificateNode>& refutation,
+    int refuted_plies, std::uint64_t node_limit, std::size_t history_limit,
+    const std::atomic<bool>* stop = nullptr) {
+        return run_view(root, trace, HistoryMateCertificateVectorView{mate},
+                        HistoryMateCertificateVectorView{refutation}, refuted_plies, node_limit, history_limit, stop);
+    }
+
+    template<typename MateView, typename RefutationView>
+    HistoryPairedVerificationResult run_view(
+    Position& root, const std::vector<ExactHistoryPosition>& trace,
+    const MateView& mate, const RefutationView& refutation,
     int refuted_plies, std::uint64_t node_limit, std::size_t history_limit,
     const std::atomic<bool>* stop = nullptr) {
     begin_stage(0, false);
@@ -69,7 +87,7 @@ class HistoryPairedCertificateVerifier {
         return result;
     }
     if (!node_limit) return result;
-    result.mate_status = mate_verifier_.run(root, trace, mate, refuted_plies + 2,
+    result.mate_status = mate_verifier_.run_view(root, trace, mate, refuted_plies + 2,
                                            node_limit, history_limit, stop);
     result.mate_nodes = mate_verifier_.nodes_searched();
     if (result.mate_status == HistoryMateCertificateStatus::Stopped)
@@ -78,13 +96,13 @@ class HistoryPairedCertificateVerifier {
         || mate_verifier_.mate_bound() > refuted_plies + 2 || result.mate_nodes == node_limit)
         return result;
     begin_stage(result.mate_nodes, true);
-    result.refutation_status = refutation_verifier_.run(root, trace, refutation, refuted_plies,
+    result.refutation_status = refutation_verifier_.run_view(root, trace, refutation, refuted_plies,
         node_limit - result.mate_nodes, history_limit, stop);
     result.refutation_nodes = refutation_verifier_.nodes_searched();
     if (result.refutation_status == HistoryMateCertificateStatus::Stopped)
         result.line_status = PairedLineStatus::Stopped;
     if (result.refutation_status == HistoryMateCertificateStatus::Verified)
-        result.line_status = combine_verified_history_certificates(mate, refutation, refuted_plies, result.line, stop);
+        result.line_status = combine_verified_history_certificate_views(mate, refutation, refuted_plies, result.line, stop);
     return result;
     }
 

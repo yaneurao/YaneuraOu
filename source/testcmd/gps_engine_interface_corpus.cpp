@@ -1,4 +1,4 @@
-// Direct GPS solver reference for the USI corpus comparison tool.
+﻿// Direct GPS solver reference for the USI corpus comparison tool.
 #include "../attacks.h"
 #include "../bitboard.h"
 #include "../mate/gps_dfpn/engine_solver.h"
@@ -8,6 +8,7 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_iterative.h"
 #include "../mate/gps_dfpn/history_dfpn_paired.h"
+#include "../mate/gps_dfpn/bounded_certificate_scratch.h"
 #include "../mate/gps_dfpn/history_paired_certificate_line.h"
 #include "../mate/gps_dfpn/history_paired_certificate_verifier.h"
 #include "../mate/gps_dfpn/history_refutation_certificate.h"
@@ -804,6 +805,69 @@ int main(int argc, char* argv[]) {
                             if (pairedSearch.nodes_searched()) return 1;
                         }
                         const auto& checked = result.verification;
+                        // 試験用: 制限付き領域のビューとvectorで同じ証明検証・手順を得る。
+                        if (std::getenv("GPS_CORPUS_PAIRED_FLAT_VIEW")
+                            && checked.line_status == PairedLineStatus::Complete) {
+                            const auto& mate = result.mate_certificate.nodes;
+                            const auto& ref = result.refutation_certificate.nodes;
+                            auto edges = [](const auto& nodes) {
+                                std::size_t count = 0;
+                                for (const auto& node : nodes) count += node.children.size();
+                                return count;
+                            };
+                            const auto mateEdges = edges(mate), refEdges = edges(ref);
+                            // この窓口は自分で生成した制限付き試験データだけを受け取る。
+                            if (mate.size() > nodeLimit || ref.size() > nodeLimit
+                                || mateEdges > nodeLimit || refEdges > nodeLimit) return 1;
+                            const auto bytes = (mate.size() + ref.size()) * sizeof(HistoryMateCertificateNode)
+                                             + (mateEdges + refEdges) * sizeof(std::size_t) + 1024;
+                            BoundedArena flatArena(bytes);
+                            BoundedCertificateScratch flatMate(flatArena, mate.size(), mateEdges);
+                            BoundedCertificateScratch flatRef(flatArena, std::max<std::size_t>(1, ref.size()), refEdges);
+                            auto copyTree = [](const auto& nodes, auto& flat) {
+                                for (std::size_t i = 0; i < nodes.size(); ++i) {
+                                    std::size_t index;
+                                    if (!flat.append(nodes[i].move, nodes[i].children.size(), index) || index != i) return false;
+                                }
+                                for (std::size_t i = 0; i < nodes.size(); ++i)
+                                    for (std::size_t j = 0; j < nodes[i].children.size(); ++j)
+                                        if (!flat.set_child(i, j, nodes[i].children[j])) return false;
+                                return flat.complete();
+                            };
+                            if (!copyTree(mate, flatMate) || (!ref.empty() && !copyTree(ref, flatRef))) return 1;
+                            HistoryPairedCertificateVerifier flatVerifier;
+                            const auto flat = result.target_depth == 1
+                                ? flatVerifier.run_one_ply_view(*proofPos, replayedHistory, flatMate, nodeLimit, fullHistoryLimit)
+                                : flatVerifier.run_view(*proofPos, replayedHistory, flatMate, flatRef,
+                                                        result.target_depth - 2, nodeLimit, fullHistoryLimit);
+                            if (flat.mate_status != checked.mate_status || flat.refutation_status != checked.refutation_status
+                                || flat.line_status != checked.line_status || flat.mate_nodes != checked.mate_nodes
+                                || flat.refutation_nodes != checked.refutation_nodes || flat.line != checked.line) return 1;
+                            // 上限・停止や範囲外の子を持つビューも確定として受け取らない。
+                            std::atomic<bool> flatStop{true};
+                            const auto stopped = flatVerifier.run_one_ply_view(*proofPos, replayedHistory, flatMate,
+                                                                               nodeLimit, fullHistoryLimit, &flatStop);
+                            if (stopped.line_status != PairedLineStatus::Stopped || !stopped.line.empty()) return 1;
+                            const auto limited = flatVerifier.run_one_ply_view(*proofPos, replayedHistory, flatMate,
+                                                                               1, fullHistoryLimit);
+                            if (limited.line_status == PairedLineStatus::Complete || !limited.line.empty()) return 1;
+                            struct InvalidRootView {
+                                const BoundedCertificateScratch& tree;
+                                std::size_t size() const { return tree.size(); }
+                                Move move(std::size_t i) const { return tree.move(i); }
+                                std::size_t child_count(std::size_t i) const { return tree.child_count(i); }
+                                std::size_t child(std::size_t i, std::size_t j) const {
+                                    return i == 0 && j == 0 ? size() : tree.child(i, j);
+                                }
+                            };
+                            if (result.target_depth > 1) {
+                                HistoryRefutationCertificateVerifier invalidVerifier;
+                                if (invalidVerifier.run_view(*proofPos, replayedHistory, InvalidRootView{flatRef},
+                                                             result.target_depth - 2, nodeLimit, fullHistoryLimit)
+                                    != HistoryMateCertificateStatus::Invalid) return 1;
+                            }
+                            std::cerr << "flat-view=verified ";
+                        }
                         std::cerr << "candidate-depth=" << result.initial_depth
                                   << " final-candidate-depth=" << result.target_depth
                                   << " shorter-search-nodes=" << result.shorter_nodes
