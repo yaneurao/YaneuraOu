@@ -23,17 +23,13 @@ struct CertificateCandidateResult {
 // 試験用。max_pliesを制限して再帰のスタックも有限にする。
 // 形状から候補を得るだけで、詰みの証明には別の検証が必要。
 template<typename View>
-inline CertificateCandidateResult bounded_certificate_candidate_view(
-    const View& nodes, int max_plies, std::size_t scratch_bytes,
+inline CertificateCandidateResult bounded_certificate_candidate_view_in_arena(
+    const View& nodes, int max_plies, BoundedArena& arena,
     const std::atomic<bool>* stop = nullptr) {
     using Status = CertificateCandidateStatus;
     if (stop && stop->load(std::memory_order_relaxed)) return {Status::Stopped, -1};
     if (!nodes.size() || nodes.move(0) != Move::none() || max_plies < 0 || max_plies > 127)
         return {Status::Invalid, -1};
-    constexpr auto overhead = BoundedArena::max_allocation_overhead();
-    const auto largest = std::numeric_limits<std::size_t>::max();
-    const auto needed = nodes.size() > largest - overhead ? largest : nodes.size() + overhead;
-    BoundedArena arena(std::min(scratch_bytes, needed));
     auto* visited = static_cast<std::uint8_t*>(arena.allocate(nodes.size()));
     if (!visited) return {Status::MemoryLimit, -1};
     std::fill_n(visited, nodes.size(), std::uint8_t{0});
@@ -56,7 +52,22 @@ inline CertificateCandidateResult bounded_certificate_candidate_view(
     };
     auto status = visit(visit, 0, 0);
     if (status == Status::Complete && count != nodes.size()) status = Status::Invalid;
+    arena.release(visited);
     return {status, status == Status::Complete ? deepest : -1};
+}
+
+template<typename View>
+inline CertificateCandidateResult bounded_certificate_candidate_view(
+    const View& nodes, int max_plies, std::size_t scratch_bytes,
+    const std::atomic<bool>* stop = nullptr) {
+    if (stop && stop->load(std::memory_order_relaxed)) return {CertificateCandidateStatus::Stopped, -1};
+    if (!nodes.size() || nodes.move(0) != Move::none() || max_plies < 0 || max_plies > 127)
+        return {CertificateCandidateStatus::Invalid, -1};
+    constexpr auto overhead = BoundedArena::max_allocation_overhead();
+    const auto largest = std::numeric_limits<std::size_t>::max();
+    const auto needed = nodes.size() > largest - overhead ? largest : nodes.size() + overhead;
+    BoundedArena arena(std::min(scratch_bytes, needed));
+    return bounded_certificate_candidate_view_in_arena(nodes, max_plies, arena, stop);
 }
 
 inline CertificateCandidateResult bounded_certificate_candidate(

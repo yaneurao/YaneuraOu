@@ -56,5 +56,14 @@ int main() {
     if (combine_verified_history_certificate_views(flatMate, flatRef, 3, actual, &stop) != PairedLineStatus::Stopped
         || !actual.empty() || bounded_certificate_candidate_view(flatMate, 5, 4096, &stop).status
                               != CertificateCandidateStatus::Stopped) return 8;
+    std::atomic<std::size_t> used{0};
+    BoundedArena temporary(4096, &used), empty(0);
+    const auto shared = bounded_certificate_candidate_view_in_arena(flatMate, 5, temporary);
+    if (shared.status != CertificateCandidateStatus::Complete || shared.depth != 5 || used.load() != 0
+        || bounded_certificate_candidate_view_in_arena(flatMate, 5, empty).status != CertificateCandidateStatus::MemoryLimit
+        || bounded_certificate_candidate_view_in_arena(flatCycle, 5, temporary).status != CertificateCandidateStatus::Invalid
+        || used.load() != 0
+        || bounded_certificate_candidate_view_in_arena(flatMate, 5, temporary, &stop).status != CertificateCandidateStatus::Stopped
+        || used.load() != 0) return 9;
     return 0;
 }

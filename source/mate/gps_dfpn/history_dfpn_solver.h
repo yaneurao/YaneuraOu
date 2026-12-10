@@ -122,13 +122,12 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         if (active_flat_paired_.load(std::memory_order_relaxed))
         {
             // USI_Hashを探索木と証明・反証領域に半分ずつ割り当てる試験。
-            // 候補深さの一時領域、履歴、手順などはこの上限外。
+            // 履歴、手順などはこの上限外。
             const auto certificate_bytes = tree_bytes_ / 2;
             const auto search_bytes = tree_bytes_ - certificate_bytes;
             BoundedArena certificate_arena(certificate_bytes);
             auto paired = flat_paired_.run(*copy, trace, depth, limit, tree_limit_, HistoryLimit,
-                                           search_bytes, certificate_arena, tree_limit_, tree_limit_,
-                                           certificate_bytes, &stop);
+                                           search_bytes, certificate_arena, tree_limit_, tree_limit_, &stop);
             if (paired.verification.line_status == PairedLineStatus::Complete
                 && !paired.verification.line.empty())
                 pv_ = std::move(paired.verification.line);

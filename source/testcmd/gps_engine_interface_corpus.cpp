@@ -1022,8 +1022,7 @@ int main(int argc, char* argv[]) {
                                     while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
                                     const auto directPair = search.run(*proofPos, replayedHistory, pairedDepth,
                                         nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
-                                        historyMateCertificateNodes, historyRefutationCertificateNodes,
-                                        historyCandidateBytes, &stopped);
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, &stopped);
                                     done.store(true, std::memory_order_release);
                                     progress.join();
                                     if (directPair.nodes != result.nodes || directPair.initial_depth != result.initial_depth
@@ -1051,18 +1050,18 @@ int main(int argc, char* argv[]) {
                                     BoundedArena noMemory(0);
                                     const auto limited = search.run(*proofPos, replayedHistory, pairedDepth,
                                         nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, noMemory,
-                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &stopped);
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, &stopped);
                                     if (limited.mate_certificate.status != HistoryFlatCertificateStatus::MemoryLimit
                                         || limited.verification.line_status == PairedLineStatus::Complete) return 1;
                                     const auto nodeLimited = search.run(*proofPos, replayedHistory, pairedDepth,
                                         1, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
-                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &stopped);
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, &stopped);
                                     if (nodeLimited.nodes > 1 || nodeLimited.verification.line_status == PairedLineStatus::Complete)
                                         return 1;
                                     std::atomic<bool> alreadyStopped{true};
                                     const auto interrupted = search.run(*proofPos, replayedHistory, pairedDepth,
                                         nodeLimit, historyTreeNodes, fullHistoryLimit, historyTreeBytes, arena,
-                                        historyMateCertificateNodes, historyRefutationCertificateNodes, historyCandidateBytes, &alreadyStopped);
+                                        historyMateCertificateNodes, historyRefutationCertificateNodes, &alreadyStopped);
                                     if (interrupted.verification.line_status == PairedLineStatus::Complete) return 1;
                                 }
                             }

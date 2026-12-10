@@ -7,7 +7,7 @@
 #if defined(GPS_DFPN_FLAT_CERTIFICATE_STUDY)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// arenaは結果より長く生存させる。履歴、探索木、候補深さの一時領域、
+// arenaは結果より長く生存させる。履歴、探索木、
 // 結果オブジェクト、手順および検証時の履歴はこのarenaの上限に含まれない。
 struct HistoryPairedFlatResult {
     HistoryDfpnResult mate, refutation;
@@ -22,7 +22,7 @@ class HistoryDfpnPairedFlatSearch {
    public:
     HistoryPairedFlatResult run(Position& root, const std::vector<ExactHistoryPosition>& trace, int max_plies,
         std::uint64_t node_limit, std::size_t tree_limit, std::size_t history_limit, std::size_t tree_bytes,
-        BoundedArena& arena, std::size_t mate_nodes, std::size_t refutation_nodes, std::size_t candidate_bytes,
+        BoundedArena& arena, std::size_t mate_nodes, std::size_t refutation_nodes,
         const std::atomic<bool>* stop = nullptr) {
         begin_stage(0, false);
         HistoryPairedFlatResult result;
@@ -38,7 +38,7 @@ class HistoryDfpnPairedFlatSearch {
         result.nodes = result.mate.nodes;
         if (result.mate.status != HistoryDfpnStatus::Mate
             || result.mate_certificate.status != HistoryFlatCertificateStatus::Complete) return result;
-        auto candidate = bounded_certificate_candidate_view(*result.mate_certificate.tree, max_plies, candidate_bytes, stop);
+        auto candidate = bounded_certificate_candidate_view_in_arena(*result.mate_certificate.tree, max_plies, arena, stop);
         result.candidate_status = candidate.status;
         result.initial_depth = result.target_depth = candidate.depth;
         while (result.target_depth >= 3 && (result.target_depth & 1) && result.nodes < node_limit
@@ -56,7 +56,7 @@ class HistoryDfpnPairedFlatSearch {
             if (!result.refutation.witness.empty() && result.refutation.witness.size() < result.mate.witness.size())
                 result.mate.witness = result.refutation.witness;
             candidate = shorter.status == HistoryFlatCertificateStatus::Complete
-                ? bounded_certificate_candidate_view(*shorter.tree, result.target_depth - 2, candidate_bytes, stop)
+                ? bounded_certificate_candidate_view_in_arena(*shorter.tree, result.target_depth - 2, arena, stop)
                 : CertificateCandidateResult{};
             result.candidate_status = candidate.status;
             if (candidate.depth < 1 || !(candidate.depth & 1) || candidate.depth >= result.target_depth) break;
