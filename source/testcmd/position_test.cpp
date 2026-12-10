@@ -1899,8 +1899,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const std::vector<ExactHistoryPosition> threeHistory{ExactHistoryPosition(pos)};
             const auto shallow = search.run(pos, threeHistory, 1, 10000, 10000, 0);
             const auto three = search.run(pos, threeHistory, 3, 10000, 10000, 0);
-            tester.test("GPS history recursion proves a three-ply mate",
-                        !(shallow.status == HistoryGpsStatus::Complete && shallow.record.proof_disproof.is_checkmate_success())
+            tester.test("GPS history recursion proves mate within three plies",
+                        shallow.status == HistoryGpsStatus::Complete && shallow.record.proof_disproof.is_checkmate_success()
                         && three.status == HistoryGpsStatus::Complete && three.record.proof_disproof.is_checkmate_success()
                         && three.record.best_move == USIEngine::to_move(pos, "3c2c") && pos.sfen() == threeSfen);
             std::vector<ExactHistoryPosition> replayed{ExactHistoryPosition(pos)};
@@ -1914,11 +1914,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             const auto withHistorySfen = pos.sfen();
             const auto withHistory = search.run(pos, replayed, 3, 10000, 10000, 4);
-            tester.test("GPS history recursion solves a three-ply mate after a legal cycle",
+            tester.test("GPS history recursion solves mate within three plies after a legal cycle",
                         legal && replayed.size() == 5 && withHistory.status == HistoryGpsStatus::Complete
                         && withHistory.record.proof_disproof.is_checkmate_success()
                         && withHistory.record.best_move == USIEngine::to_move(pos, "3c2c")
                         && pos.sfen() == withHistorySfen);
+            pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
+            const auto exactThreeSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> exactThreeHistory{ExactHistoryPosition(pos)};
+            const auto onePly = search.run(pos, exactThreeHistory, 1, 10000, 10000, 0);
+            const auto threePly = search.run(pos, exactThreeHistory, 3, 10000, 10000, 0);
+            tester.test("GPS history recursion handles a mate requiring three plies",
+                        !(onePly.status == HistoryGpsStatus::Complete && onePly.record.proof_disproof.is_checkmate_success())
+                        && threePly.status == HistoryGpsStatus::Complete && threePly.record.proof_disproof.is_checkmate_success()
+                        && threePly.record.best_move == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
         }
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
         const auto promotionChecks = generate_check_moves(pos).moves;
@@ -1953,6 +1962,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::uint64_t sum = 0;
             for (const auto& child : node.children) sum += child.state.record.proof_disproof.disproof();
             const bool countedAll = result.disproof_sum == restrict_sum(sum, result.minimum, RootDisproofThreshold);
+            auto pair = node;
+            pair.children.resize(2);
+            pair.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            for (auto& child : pair.children) { child.state.record.proof_disproof = ProofDisproof(1, 1); child.state.proof_cost = 0; }
+            ChildMask blocked;
+            blocked.set(0);
+            const auto alternate = select_attack_iteration(pos, pair, promotionPath, ProofDisproof(99, 199),
+                                                           1, 0, 10000, false, 0, &blocked);
+            blocked.set(1);
+            const auto allBlocked = select_attack_iteration(pos, pair, promotionPath, ProofDisproof(99, 199),
+                                                            1, 0, 10000, false, 0, &blocked);
             node.record.dag_moves.set(0);
             const auto badDag = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
                                                         1, 0, 10000, false);
@@ -1970,6 +1990,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history attack iteration counts both promotion choices",
                         ready == HistoryStatus::Ready && node.status == AttackNodeStatus::Ready
                         && result.status == AttackIterationStatus::Descend && countedAll
+                        && alternate.status == AttackIterationStatus::Descend && alternate.selected == 1
+                        && alternate.minimum == 1 && alternate.disproof_sum == 2
+                        && allBlocked.status == AttackIterationStatus::Blocked
                         && result.dag_moves.count() == 0 && badDag.status == AttackIterationStatus::Unsupported
                         && noDagSave && cleanSave && taintedStored && rejectedRecord.status == AttackNodeStatus::Unsupported
                         && restarted == HistoryStatus::Ready && stale.status == AttackIterationStatus::Unsupported);
@@ -3143,6 +3166,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             node.history = {&context, context.path_token(), 5, Move::none(), PIECE_NB};
             const auto result = select_defense_iteration(pos, node, rootPath, 0,
                                                          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            auto pair = node;
+            pair.children.push_back(pair.children.front());
+            pair.children[0].state.record.proof_disproof = ProofDisproof(1, 1);
+            pair.children[1].state.record.proof_disproof = ProofDisproof(1, 1);
+            ChildMask blocked;
+            blocked.set(0);
+            const auto alternate = select_defense_iteration(pos, pair, rootPath, 0,
+                                                            ProofDisproof(1000, 1000), 1, 0, 10000, false, &blocked);
+            blocked.set(1);
+            const auto allBlocked = select_defense_iteration(pos, pair, rootPath, 0,
+                                                             ProofDisproof(1000, 1000), 1, 0, 10000, false, &blocked);
             node.record.false_branch = true;
             const auto badBranch = select_defense_iteration(pos, node, rootPath, 0,
                                                             ProofDisproof(1000, 1000), 1, 0, 10000, false);
@@ -3159,6 +3193,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             tester.test("GPS history defense iteration does not merge false branches",
                         ready == HistoryStatus::Ready && result.status == DefenseIterationStatus::Descend
+                        && alternate.status == DefenseIterationStatus::Descend && alternate.selected == 1
+                        && alternate.minimum == 1 && alternate.proof_sum == 2
+                        && allBlocked.status == DefenseIterationStatus::Blocked
                         && !result.false_branch && badBranch.status == DefenseIterationStatus::Unsupported
                         && noBranchSave && cleanSave && taintedStored && rejectedRecord.status == DefenseNodeStatus::Unsupported
                         && restarted == HistoryStatus::Ready && stale.status == DefenseIterationStatus::Unsupported

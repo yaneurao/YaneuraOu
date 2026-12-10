@@ -78,13 +78,15 @@ class HistoryGpsSearch {
             return {save_history_attack_node(pos, context, node) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
         bool first = true;
+        ChildMask blocked;
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};
-            const auto it = select_attack_iteration(pos, node, path, threshold, 1, nodes_, limit_, first);
+            const auto it = select_attack_iteration(pos, node, path, threshold, 1, nodes_, limit_, first, 0, &blocked);
             first = false;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported) return {HistoryGpsStatus::Unknown, node.record};
+            if (it.status == AttackIterationStatus::Blocked) return {HistoryGpsStatus::Unknown, node.record};
             if (it.status == AttackIterationStatus::NodeLimit) return {HistoryGpsStatus::NodeLimit, node.record};
             if (it.status != AttackIterationStatus::Descend)
             {
@@ -107,6 +109,11 @@ class HistoryGpsSearch {
                     child = defense(pos, context, records, paths, next_path, remaining - 1,
                                     *it.child_threshold, move, captured_child);
             });
+            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status == HistoryGpsStatus::Unknown))
+            {
+                blocked.set(index);
+                continue;
+            }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
             if (child.status != HistoryGpsStatus::Complete) return {child.status, node.record};
             const auto updated = update_history_attack_child(pos, node, index, context);
@@ -116,7 +123,7 @@ class HistoryGpsSearch {
                 return {save_history_attack_node(pos, context, node) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
             if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old)
-                return {HistoryGpsStatus::Unknown, node.record};
+                blocked.set(index);
         }
     }
     HistoryGpsResult defense(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
@@ -133,14 +140,16 @@ class HistoryGpsSearch {
             return {save_history_defense_node(pos, context, node) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
         bool first = true;
+        ChildMask blocked;
         while (true)
         {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};
-            const auto it = select_defense_iteration(pos, node, path, 0, threshold, 1, nodes_, limit_, first);
+            const auto it = select_defense_iteration(pos, node, path, 0, threshold, 1, nodes_, limit_, first, &blocked);
             first = false;
             threshold = it.threshold;
             if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::Loop
                 || it.status == DefenseIterationStatus::FinalChild) return {HistoryGpsStatus::Unknown, node.record};
+            if (it.status == DefenseIterationStatus::Blocked) return {HistoryGpsStatus::Unknown, node.record};
             if (it.status == DefenseIterationStatus::NodeLimit) return {HistoryGpsStatus::NodeLimit, node.record};
             if (it.status != DefenseIterationStatus::Descend)
             {
@@ -163,6 +172,11 @@ class HistoryGpsSearch {
                     child = attack(pos, context, records, paths, next_path, remaining - 1,
                                    *it.child_threshold, move, captured_child);
             });
+            if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status == HistoryGpsStatus::Unknown))
+            {
+                blocked.set(index);
+                continue;
+            }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
             if (child.status != HistoryGpsStatus::Complete) return {child.status, node.record};
             const auto updated = update_history_defense_child(pos, node, index, context);
@@ -172,7 +186,7 @@ class HistoryGpsSearch {
                 return {save_history_defense_node(pos, context, node) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
             if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old)
-                return {HistoryGpsStatus::Unknown, node.record};
+                blocked.set(index);
         }
     }
     std::uint64_t nodes_ = 0, limit_ = 0;

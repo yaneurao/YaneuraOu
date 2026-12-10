@@ -16,7 +16,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class DefenseIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, Loop, FinalChild, Unsupported };
+enum class DefenseIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, Blocked, Loop, FinalChild, Unsupported };
 
 struct DefenseIteration {
     DefenseIterationStatus status = DefenseIterationStatus::Unsupported;
@@ -67,11 +67,12 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
 
 // 受方の1巡を集計する。再帰探索・表への保存と距離の更新は呼び出し側が担う。
 // false_branchの結果は呼び出し側がnode.recordに反映する。
+// blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
 inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNode& node,
                                                   const PathEncoding& path, int parent_distance,
                                                   ProofDisproof threshold, std::uint32_t disproof_average,
                                                   std::uint64_t nodes, std::uint64_t node_limit,
-                                                  bool first_iteration) {
+                                                  bool first_iteration, const ChildMask* blocked = nullptr) {
     DefenseIteration out;
     out.threshold = threshold;
     out.false_branch = node.record.false_branch;
@@ -82,10 +83,12 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         return out;
     // 同じ盤面への合流でも履歴が違い得るため、履歴付き試験では合流補正を使わない。
     const bool exactHistory = node.history.context != nullptr;
+    if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch || node.move_subset))
         return out;
     ChildSelection selection(node.record.min_pdp);
+    ChildSelection available(node.record.min_pdp);
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
@@ -150,6 +153,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
             out.max_child_distance = parent_distance + 1;
         targets.push_back(i);
         selection.add(i, value.disproof(), proof, value.proof());
+        if (blocked && !blocked->test(i))
+            available.add(i, value.disproof(), proof, value.proof());
         if (!value.is_final() && (child.state.record.node_count == 0
             || !child.state.record.best_move.is_ok() || child.move.is_drop()
             || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))
@@ -157,11 +162,11 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         max_proof = std::max<std::uint64_t>(max_proof, proof);
     }
     out.minimum = selection.minimum();
-    out.second = selection.second();
-    out.selected = selection.selected();
+    out.second = blocked ? available.second() : selection.second();
+    out.selected = blocked ? available.selected() : selection.selected();
     if (!out.selected)
     {
-        out.status = DefenseIterationStatus::NoCandidate;
+        out.status = blocked && selection.selected() ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
         return out;
     }
     if (possible_false_branch)
@@ -182,6 +187,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     out.proof_sum = sum;
     if (out.minimum >= out.threshold.disproof() || sum >= out.threshold.proof())
         out.status = DefenseIterationStatus::Threshold;
+    else if (blocked && available.minimum() >= out.threshold.disproof())
+        out.status = DefenseIterationStatus::Blocked;
     else if (nodes >= node_limit || sum >= node_limit - nodes)
         out.status = DefenseIterationStatus::NodeLimit;
     else

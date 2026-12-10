@@ -17,7 +17,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class AttackIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, Unsupported };
+enum class AttackIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, Blocked, Unsupported };
 
 struct AttackIteration {
     AttackIterationStatus status = AttackIterationStatus::Unsupported;
@@ -34,11 +34,12 @@ struct AttackIteration {
 // 攻方の1巡を集計する。子局面の再帰探索・表への保存、距離の更新、
 // 合流の発見・シミュレーションは行わない。成・不成の順序がOSLと
 // 逆の場合はUnsupportedを返す。平均値は呼び出し側で用意する。
+// blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
 inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
                                                 std::uint64_t node_limit, bool first_iteration,
-                                                int parent_distance = 0) {
+                                                int parent_distance = 0, const ChildMask* blocked = nullptr) {
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = node.record.dag_moves;
@@ -49,10 +50,12 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         return out;
     // 履歴付き試験では合流を仮定せず、成・不成の両候補を集計する。
     const bool exactHistory = node.history.context != nullptr;
+    if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
         return out;
     ChildSelection selection(node.record.min_pdp);
+    ChildSelection available(node.record.min_pdp);
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -107,10 +110,12 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         }
         selection.add(i, static_cast<std::uint32_t>(proof), disproof,
                       value.disproof());
+        if (blocked && !blocked->test(i))
+            available.add(i, static_cast<std::uint32_t>(proof), disproof, value.disproof());
     }
     out.minimum = selection.minimum();
-    out.second = selection.second();
-    out.selected = selection.selected();
+    out.second = blocked ? available.second() : selection.second();
+    out.selected = blocked ? available.selected() : selection.selected();
     auto sum = selection.sum() + long_checks.adjustment() + dag_max;
     if (first_iteration && sum >= threshold.disproof() && sum > 100)
     {
@@ -120,11 +125,15 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     }
     sum = restrict_sum(sum, out.minimum, RootDisproofThreshold);
     out.disproof_sum = sum;
-    if (!out.selected)
+    if (!out.selected && blocked && selection.selected())
+        out.status = AttackIterationStatus::Blocked;
+    else if (!out.selected)
         out.status = AttackIterationStatus::NoCandidate;
     else if (out.minimum >= out.threshold.proof() || sum >= out.threshold.disproof())
         out.status = AttackIterationStatus::Threshold;
-    else if (nodes >= node_limit || out.minimum >= node_limit - nodes)
+    else if (blocked && available.minimum() >= out.threshold.proof())
+        out.status = AttackIterationStatus::Blocked;
+    else if (nodes >= node_limit || (blocked ? available.minimum() : out.minimum) >= node_limit - nodes)
         out.status = AttackIterationStatus::NodeLimit;
     else
     {
