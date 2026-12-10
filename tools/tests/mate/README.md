@@ -20,6 +20,8 @@ python3 tools/tests/mate/gps_paired_usi_smoke.py /tmp/gps-paired-engine
 
 `GPS_DFPN_FLAT_CERTIFICATE_STUDY` も指定したエンジンでは、`--flat` で平坦領域版のUSI経路を試す。この経路の `PreferShort` と `OptimalLine` は、`USI_Hash` を探索木と証明・反証の領域に半分ずつ割り当て、候補深さの検査にも後者を使う試験設定である。履歴、局面、手順などはその上限外。`AnyMate` は証明木を使わず従来の探索を行う。
 
+`gps_paired_compare_corpus.py ENGINE POSITIONS.sfen` は1行1局面のSFENを両方式で解き、最終応答とノード数を照合する。条件は1スレッド、`USI_Hash=128` MiB、10万ノード、11手以内。返った手順はcshogiで合法性と詰み上がりを確認するが、最短性を独立に証明する試験ではない。
+
 `gps_certificate_views_test.cpp` はvectorと制限付き平坦領域の証明木ビューで手順復元・候補深さ・異常入力の判定を照合する。Linux/g++での単独実行例:
 
 ```sh
