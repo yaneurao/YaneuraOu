@@ -1932,9 +1932,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
             const auto five = search.run(pos, fiveHistory, 5, 10000, 10000, 0);
+            const auto fiveExact = search.run(pos, fiveHistory, 5, five.nodes + 1, 10000, 0);
+            const auto fiveBefore = search.run(pos, fiveHistory, 5, five.nodes, 10000, 0);
             tester.test("GPS history recursion proves a mate requiring five plies",
                         five.status == HistoryGpsStatus::Complete && five.record.proof_disproof.is_checkmate_success()
-                        && five.record.best_move == USIEngine::to_move(pos, "R*5c") && pos.sfen() == fiveSfen);
+                        && five.record.best_move == USIEngine::to_move(pos, "R*5c")
+                        && five.nodes > 1 && fiveExact.status == HistoryGpsStatus::Complete
+                        && fiveExact.record.proof_disproof.is_checkmate_success() && fiveExact.nodes == five.nodes
+                        && fiveBefore.status == HistoryGpsStatus::NodeLimit
+                        && fiveBefore.nodes < five.nodes && pos.sfen() == fiveSfen);
         }
         pos_init("4k4/9/5R3/9/9/9/9/9/K8 b - 1");
         const auto promotionChecks = generate_check_moves(pos).moves;
