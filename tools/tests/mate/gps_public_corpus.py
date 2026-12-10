@@ -7,6 +7,7 @@ TanukiMate ignores the depth setting, so its results are not a same-depth compar
 """
 import argparse
 from collections import Counter
+import hashlib
 from pathlib import Path
 import queue
 import re
@@ -130,7 +131,9 @@ def main():
                 check = validate(sfen, tokens, max(args.depth, len(tokens)) if outside_depth else args.depth,
                                  args.verify_nodes, args.solver != 'TanukiMate')
             counts[(status, check)] += 1
-            results_file.write(f'{index}\t{status}\t{nodes}\t{check}\t{text}\t{reason}\n')
+            digest = hashlib.sha256(sfen.encode('utf-8')).hexdigest()
+            results_file.write(f'{index}\t{status}\t{nodes}\t{check}\t{text}\t{reason}'
+                               f'\t{digest}\t{args.solver}\t{args.depth}\n')
             results_file.flush()
         send('quit')
         if process.wait(timeout=10):
