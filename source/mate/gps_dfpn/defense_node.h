@@ -12,6 +12,7 @@
 #include "defense_child.h"
 #include "history_defense_child.h"
 #include "history_node_stamp.h"
+#include "history_bounded_proof.h"
 #include "escape_moves.h"
 #include "node_result.h"
 #include "record_move_order.h"
@@ -58,7 +59,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
                                         const std::vector<Move>* ordered_moves = nullptr, bool partial = false,
                                         const EscapeMoves* generated_escapes = nullptr,
                                         HistorySearchContext* history = nullptr, int remaining = 0,
-                                        Move incoming = Move::none(), Piece captured = PIECE_NB) {
+                                        Move incoming = Move::none(), Piece captured = PIECE_NB,
+                                        bool adjudicate_fourfold = false) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (history)
@@ -135,7 +137,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     }
     if (history && remaining == 0)
     {
-        node.status = set_history_depth_refutation(node.record) ? DefenseNodeStatus::Final : DefenseNodeStatus::Unsupported;
+        node.status = set_history_refutation(node.record) ? DefenseNodeStatus::Final : DefenseNodeStatus::Unsupported;
         return node;
     }
     if (escapes.moves.size() > MAX_MOVES)
@@ -158,6 +160,21 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
             const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
             if (probed.status == HistoryStatus::Fourfold)
             {
+                if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, ~pos.side_to_move()))
+                {
+                    // 仮の反証駒は完全な履歴で照合する表の外に流用しない。
+                    Record refutation;
+                    if (!set_history_refutation(refutation))
+                        node.status = DefenseNodeStatus::Unsupported;
+                    else
+                    {
+                        set_no_checkmate_defense(node.record, ~pos.side_to_move(), refutation, move,
+                                                 pos.piece_on(move.to_sq()));
+                        node.status = DefenseNodeStatus::Final;
+                    }
+                    node.children.push_back({move, DefenseChild{refutation, nullptr}});
+                    return node;
+                }
                 node.children.push_back({move, DefenseChild{}, false, true});
                 continue;
             }

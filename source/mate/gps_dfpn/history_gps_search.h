@@ -51,20 +51,23 @@ class HistoryGpsResult {
     std::vector<Move> line_;
 };
 
-// 研究用。結果は常に指定手数以内の判定であり、循環や資源上限は未確定。
+// 研究用。結果は常に指定手数以内の判定。資源上限と分類できない循環は未確定。
 // 履歴の合法性と根局面は呼び出し側が検証する。record_bytes指定時は局面表の所有領域にバイト上限を適用する。
 // 履歴、探索中の局面・手・一時Recordなどはその上限外。0なら表のバイト上限なし。
 // 合流、持駒優越、oracle、最短手順復元には対応しない。通常のソルバーには接続しない。
 // 指定時に詰み手順の一例を復元する。手順は表と別領域で、復元もノード上限を共有する。
+// adjudicate_fourfoldは実験用で、攻方の連続王手と通常の千日手だけを不詰として扱う。
 class HistoryGpsSearch {
    public:
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
-                         std::size_t record_index_slots = 4096, bool need_line = false) {
+                         std::size_t record_index_slots = 4096, bool need_line = false,
+                         bool adjudicate_fourfold = false) {
         nodes_ = 0;
         limit_ = node_limit;
         stop_ = stop;
+        adjudicate_fourfold_ = adjudicate_fourfold;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (plies < 0 || plies >= MAX_PLY || !node_limit || trace.empty()
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
@@ -164,7 +167,7 @@ class HistoryGpsSearch {
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
         auto node = prepare_attack_node(pos, records, paths, path, false, nullptr, nullptr,
-                                        &context, remaining, incoming, captured);
+                                        &context, remaining, incoming, captured, adjudicate_fourfold_);
         if (node.status == AttackNodeStatus::Unsupported) return {HistoryGpsStatus::Unknown, empty};
         if (node.status == AttackNodeStatus::Final)
             return {save_history_attack_node(pos, context, node) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
@@ -226,7 +229,7 @@ class HistoryGpsSearch {
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
         auto node = prepare_defense_node(pos, records, paths, path, false, nullptr, false, nullptr,
-                                         &context, remaining, incoming, captured);
+                                         &context, remaining, incoming, captured, adjudicate_fourfold_);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck
             || node.status == DefenseNodeStatus::Loop || node.status == DefenseNodeStatus::NeedsFullWidth)
             return {HistoryGpsStatus::Unknown, empty};
@@ -287,6 +290,7 @@ class HistoryGpsSearch {
     }
     std::uint64_t nodes_ = 0, limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
+    bool adjudicate_fourfold_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

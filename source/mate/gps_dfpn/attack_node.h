@@ -12,6 +12,7 @@
 #include "attack_child.h"
 #include "history_attack_child.h"
 #include "history_node_stamp.h"
+#include "history_bounded_proof.h"
 #include "check_moves.h"
 #include "record_move_order.h"
 #include "terminal.h"
@@ -49,13 +50,15 @@ struct AttackNode {
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 // historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
-// 4回目の一致は未確定の子として残す。残り0手は指定手数以内の不詰とする。
+// 四回目の一致は通常未確定。adjudicate_fourfold指定時のみ確実な不詰を反証する。
+// 残り0手は指定手数以内の不詰とする。
 inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                       const std::vector<Move>* ordered_moves = nullptr,
                                       const CheckMoves* generated_checks = nullptr,
                                       HistorySearchContext* history = nullptr, int remaining = 0,
-                                      Move incoming = Move::none(), Piece captured = PIECE_NB) {
+                                      Move incoming = Move::none(), Piece captured = PIECE_NB,
+                                      bool adjudicate_fourfold = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     if (history)
@@ -109,7 +112,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
     }
     if (history && remaining == 0)
     {
-        node.status = set_history_depth_refutation(node.record) ? AttackNodeStatus::Final : AttackNodeStatus::Unsupported;
+        node.status = set_history_refutation(node.record) ? AttackNodeStatus::Final : AttackNodeStatus::Unsupported;
         return node;
     }
     if (checks.moves.size() > MAX_MOVES)
@@ -133,6 +136,17 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
             const auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
             if (probed.status == HistoryStatus::Fourfold)
             {
+                if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, pos.side_to_move()))
+                {
+                    // 仮の反証駒は完全な履歴で照合する表の外に流用しない。
+                    Record refutation;
+                    if (!set_history_refutation(refutation)
+                        || !add_no_checkmate_child_in_attack(node.record, refutation, i))
+                        node.status = AttackNodeStatus::Unsupported;
+                    node.children.push_back({move, AttackChild{refutation, nullptr, attack_proof_cost(pos, move), false}});
+                    if (node.status != AttackNodeStatus::Ready) return node;
+                    continue;
+                }
                 node.children.push_back({move, AttackChild{Record{}, nullptr, attack_proof_cost(pos, move), false},
                                          false, true});
                 continue;

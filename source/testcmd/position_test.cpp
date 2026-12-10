@@ -1873,6 +1873,42 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             using namespace Mate::GpsDfpn;
             HistoryGpsSearch search;
+            pos_init("l+B1g1ks1l/1+P2g4/p3ppng1/3p1b2p/9/2p5P/PG1P3K1/5+r3/LN6L w R2SN3Psn5p 86");
+            std::vector<ExactHistoryPosition> defenseHistory{ExactHistoryPosition(pos)};
+            Move lastDefenseHistoryMove = Move::none();
+            bool defenseReplay = true;
+            for (const char* token : {"4h5g", "2g2h", "5g4h", "2h2g", "4h5g", "2g2h",
+                                      "5g4h", "2h2g", "4h5g", "2g2h", "5g4h"})
+            {
+                const Move move = USIEngine::to_move(pos, token);
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) { defenseReplay = false; break; }
+                pos.do_move(move);
+                defenseHistory.emplace_back(pos);
+                lastDefenseHistoryMove = move;
+            }
+            if (defenseReplay)
+            {
+                HistorySearchContext context(100, 32);
+                const auto started = context.start(pos, defenseHistory, WHITE, 11, 1);
+                RecordTable records(WHITE);
+                PathTable paths(WHITE);
+                PathEncoding path(WHITE);
+                path.push(lastDefenseHistoryMove);
+                const auto prior = pos.sfen();
+                const auto pending = prepare_defense_node(pos, records, paths, path, false, nullptr, false,
+                                                          nullptr, &context, 1);
+                const auto adjudicated = prepare_defense_node(pos, records, paths, path, false, nullptr, false,
+                                                              nullptr, &context, 1, Move::none(), PIECE_NB, true);
+                const Move repetitionMove = USIEngine::to_move(pos, "2h2g");
+                const auto repetition = context.probe_child(pos, repetitionMove, 0, pos.piece_on(repetitionMove.to_sq()));
+                defenseReplay = started == HistoryStatus::Ready && repetition.status == HistoryStatus::Fourfold
+                             && repetition.fourfold == FourfoldCheck::WhiteOnly
+                             && pending.status == DefenseNodeStatus::Ready
+                             && adjudicated.status == DefenseNodeStatus::Final
+                             && adjudicated.record.proof_disproof.is_checkmate_fail()
+                             && adjudicated.record.best_move == repetitionMove && pos.sfen() == prior;
+            }
+            tester.test("GPS history defense adjudicates a checking repetition", defenseReplay);
             pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
             const auto noCheckSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> noCheckHistory{ExactHistoryPosition(pos)};

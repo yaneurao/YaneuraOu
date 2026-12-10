@@ -620,7 +620,7 @@ int main(int argc, char* argv[]) {
                 const std::string input(configured);
                 const auto parsed = std::from_chars(input.data(), input.data() + input.size(), depth);
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
-                    || (depth != 1 && depth != 3 && depth != 5))
+                    || (depth != 1 && depth != 3 && depth != 5 && depth != 7))
                     return 1;
             }
             std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
@@ -636,7 +636,14 @@ int main(int argc, char* argv[]) {
             }
             const auto before = pos->sfen();
             std::size_t recordBytes = 0;
+            std::size_t recordLimit = 10000;
             std::size_t indexSlots = 4096;
+            if (const char* configured = std::getenv("GPS_HISTORY_GPS_RECORD_LIMIT"))
+            {
+                const std::string input(configured);
+                const auto parsed = std::from_chars(input.data(), input.data() + input.size(), recordLimit);
+                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !recordLimit) return 1;
+            }
             if (const char* configured = std::getenv("GPS_HISTORY_GPS_RECORD_BYTES"))
             {
                 const std::string input(configured);
@@ -651,8 +658,9 @@ int main(int argc, char* argv[]) {
             }
             HistoryGpsSearch search;
             const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
-            const auto result = search.run(*pos, history, depth, nodeLimit, 10000, ValidatedHistoryLimit,
-                                           nullptr, recordBytes, indexSlots, fullLine);
+            const bool adjudicate = std::getenv("GPS_HISTORY_GPS_ADJUDICATE") != nullptr;
+            const auto result = search.run(*pos, history, depth, nodeLimit, recordLimit, ValidatedHistoryLimit,
+                                           nullptr, recordBytes, indexSlots, fullLine, adjudicate);
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
             const auto move = result.mate_move();
