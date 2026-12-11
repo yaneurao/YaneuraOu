@@ -14,6 +14,8 @@
 
 `gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSHistoryExperimental --count 10000 --expected-plies 7` は1スレッドで連続して解き、USI経由の総経過時間と各局面の結果を記録する。既定は `USI_Hash` 64 MiB、各局面30秒、ノード上限なし。20局面のウォームアップ後に `isready` で表を初期化してから計測する。`--cpu` はLinuxでエンジンを指定CPUに固定する。表示手順の合法性と終局は計測後にcshogiで検査するが、全応手を網羅した独立証明ではない。未解決がある場合、経過時間は全問を解く時間ではない。表示手順の長さは玉方最長を保証しないため、問題の最短手数と同一とは限らない。GPSは最大19手、tanukiや既存ソルバーは手数無制限である。
 
+`gps_benchmark_failures.py POSITIONS.sfen OUTPUT_DIR failures.jsonl` は上記の計測結果から未確定・異常終了などと検証に失敗した手順を抽出し、元SFEN・行番号・理由・手順をJSON Lines形式で保存する。元ファイルのSHA-256と件数を集計結果と照合し、出力先は上書きしない。
+
 以下の既存の研究用USIソルバーを選択する試験は、`GPS_DFPN_RESEARCH_OPTIONS` を定義したビルドで行う。通常ビルドの `SolverType` には表示しない。
 
 `gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5` で3・5手以内も試せる。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
