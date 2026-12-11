@@ -760,6 +760,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && flipped.flipped() == packed.value);
             }
         {
+            // 不在側と手番、盤面の先頭bitを独立に変えて符号化を検証する。
+            for (int missing = 0; missing < 2; ++missing)
+                for (int firstBit = 0; firstBit < 2; ++firstBit)
+                    for (int turn = 0; turn < 2; ++turn) {
+                        const string board = string(firstBit ? "8P" : "9")
+                            + (missing == BLACK ? "/9/9/9/4k4/9/9/9/9" : "/9/9/9/4K4/9/9/9/9");
+                        auto pos = std::make_unique<Position>();
+                        auto restored = std::make_unique<Position>();
+                        pos->set(board + (turn ? " w - 1" : " b - 1"));
+                        PackedSfen packed{};
+                        pos->sfen_pack(packed);
+                        const int absent = missing == BLACK ? packed.data[0] >> 1 : packed.data[1] & 127;
+                        const auto error = restored->set_from_packed_sfen(packed, false, 1);
+                        tester.test("one king payload and turn " + std::to_string(missing)
+                                        + std::to_string(firstBit) + std::to_string(turn),
+                                    (packed.data[0] & 1) == turn && absent == SQ_NB + firstBit
+                                        && !error && restored->sfen() == pos->sfen());
+                    }
+        }
+        {
             // 先頭2bitの全組合せを、単なる往復でなく玉欄の値として検証する。
             const char* boards[] = {"9/9/9/9/9/9/9/9/9", "9/8P/9/9/9/9/9/9/9",
                                     "8P/9/9/9/9/9/9/9/9", "8L/9/9/9/9/9/9/9/9"};

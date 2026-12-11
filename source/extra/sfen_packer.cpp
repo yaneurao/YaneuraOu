@@ -189,7 +189,7 @@ struct SfenPacker
 	// PackedSfen は 32 bytes、bit は各 byte の下位から先に並ぶ。
 	// 双玉は従来どおり [手番1][先手玉7][後手玉7][盤・手駒・駒箱241]。
 	// 玉のない盤面では、盤面の空升が玉1枚につき1bit増える。
-	// 玉1枚: 不在側の玉欄を 81+手番 とし、bit 0 に盤面列の先頭1bitを置く。
+	// 玉1枚: 手番bitはそのまま。不在側の玉欄を 81+盤面列の先頭bit とする。
 	// 玉0枚: 手番bitはそのまま。先手玉欄を 81+盤面列の先頭bit、
 	//        後手玉欄を 81+盤面列の次のbit とする。
 	// いずれも bit 15..255 は、取り出したbitに続く盤・手駒・駒箱241bit。
@@ -226,8 +226,7 @@ struct SfenPacker
 		std::memcpy(data, expanded, 32);
 		if (!missing) return;
 		if (missing == 1) {
-			set_king_field(data, k0 == SQ_NB ? 1 : 8, SQ_NB + bit(expanded, 0));
-			set_bit(data, 0, bit(expanded, 15));
+			set_king_field(data, k0 == SQ_NB ? 1 : 8, SQ_NB + bit(expanded, 15));
 		} else {
 			set_king_field(data, 1, SQ_NB + bit(expanded, 15));
 			set_king_field(data, 8, SQ_NB + bit(expanded, 16));
@@ -242,8 +241,7 @@ struct SfenPacker
 		std::memset(expanded, 0, sizeof(expanded));
 		std::memcpy(expanded, data, 32);
 		if (missing == 1) {
-			set_bit(expanded, 0, (k0 >= SQ_NB ? k0 : k1) - SQ_NB);
-			set_bit(expanded, 15, bit(data, 0));
+			set_bit(expanded, 15, (k0 >= SQ_NB ? k0 : k1) - SQ_NB);
 		} else if (missing == 2) {
 			set_bit(expanded, 15, k0 - SQ_NB);
 			set_bit(expanded, 16, k1 - SQ_NB);
