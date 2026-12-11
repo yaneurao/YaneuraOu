@@ -3531,13 +3531,21 @@ moves_loop:  // When in check, search starts here
 				int corrValAdj   = std::abs(correctionValue) / 201447;
                 int doubleMargin = -2 + 191 * PvNode - 161 * !ttCapture - corrValAdj
                                  - 383 * ttMoveHistory / 32768 - (ss->ply > rootDepth) * 37;
+#if STOCKFISH
                 int tripleMargin = 70 + 267 * PvNode - 198 * !ttCapture + 79 * ss->ttPv - corrValAdj
                                  - (ss->ply > rootDepth) * 42;
+#endif
 
                 // 📝 2重延長を制限して探索の組合せ爆発を回避する必要がある。
 
+#if STOCKFISH
                 extension =
                     1 + (value < singularBeta - doubleMargin) + (value < singularBeta - tripleMargin);
+#else
+                // 🌈 No triple extensions in shogi: with the larger branching factor
+                //    they are detrimental (about +20 Elo without them).
+                extension = 1 + (value < singularBeta - doubleMargin);
+#endif
 
                 depth++;
             }
