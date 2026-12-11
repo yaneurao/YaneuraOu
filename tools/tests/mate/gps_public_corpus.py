@@ -54,13 +54,13 @@ def main():
     parser.add_argument('--solver', choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental', 'TanukiMate'),
                         default='GPSHistoryExperimental')
     parser.add_argument('--depth', type=int, default=7)
-    parser.add_argument('--nodes', type=int, default=50000)
+    parser.add_argument('--nodes', type=int, default=50000, help='0 leaves the node count unrestricted')
     parser.add_argument('--hash-mib', type=int, default=64)
     parser.add_argument('--verify-nodes', type=int, default=1000000)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    if min(args.depth, args.nodes, args.hash_mib, args.verify_nodes) < 1:
-        parser.error('limits must be positive')
+    if min(args.depth, args.hash_mib, args.verify_nodes) < 1 or args.nodes < 0:
+        parser.error('depth, hash and verification limits must be positive; nodes must be nonnegative')
     if args.positions.resolve() == args.output.resolve():
         parser.error('output must differ from the input positions file')
     positions = [line.strip() for line in args.positions.read_text(encoding='utf-8').splitlines() if line.strip()]
@@ -107,7 +107,8 @@ def main():
         for index, sfen in enumerate(positions, 1):
             send('position sfen ' + sfen)
             depth_option = '' if args.solver == 'TanukiMate' else f' depth {args.depth}'
-            send(f'go mate 30000 nodes {args.nodes}' + depth_option)
+            nodes_option = f' nodes {args.nodes}' if args.nodes else ''
+            send('go mate 30000' + nodes_option + depth_option)
             lines = until('checkmate ')
             tokens = lines[-1].split()[1:]
             matches = [re.search(r'\bnodes (\d+)', line) for line in lines if re.match(r'info\s+time\s+', line)]
