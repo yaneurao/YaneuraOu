@@ -10,6 +10,13 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 経路全体の128-bit識別値。通常の局面hashと同様、衝突確率はゼロではない。
+struct HistoryDigest {
+    u64 first = 0x243f6a8885a308d3ULL;
+    u64 second = 0x13198a2e03707344ULL;
+    bool operator==(const HistoryDigest& other) const { return first == other.first && second == other.second; }
+};
+
 // 同じ探索設定・同じ根からの1探索に限る。呼び出し側が合法な履歴を保証する。
 // 盤面・双方の手駒・手番・王手状態を全履歴で照合し、ハッシュ一致だけでは共有しない。
 // 持駒の優越、別経路、異なる攻方・残り手数や直前手の間では共有しない。
@@ -23,6 +30,7 @@ class HistoryRecordTable {
         int game_ply;
         Move last_move;
         Piece captured;
+        const HistoryDigest* digest = nullptr;
     };
 
     HistoryRecordTable(std::size_t max_entries, std::size_t max_history)

@@ -163,12 +163,16 @@ class YaneuraOuMateWorker: public Generic::Worker {
                        : selected == mate_goal_list[2] ? MateGoal::OptimalLine : MateGoal::AnyMate;
         }
         MateConfig config;
+        // 他の既存ソルバーは従来の独自の履歴判定を使う。
+        config.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
         config.max_nodes = nodes_limit;
         // 従来の履歴付きUSI試験では深さ未指定時を11手としていた。
         config.max_depth = limits.depth ? int(limits.depth)
                                       : activeGoal == MateGoal::OptimalLine && !configurableGoal
                                           ? Mate::GpsDfpn::HistoryProofSolver::DefaultProofPlies : 0;
-        config.max_time_ms = limits.mate > 0 ? u64(limits.mate) : 0;
+        // このWorkerが時間切れを監視してdfpn_stop()を呼ぶ。
+        // 共通APIの監視スレッドを探索ごとに重複して起動しない。
+        config.max_time_ms = 0;
         config.goal = activeGoal;
         solver.set_config(config);
 
@@ -273,11 +277,15 @@ class YaneuraOuMateEngine: public Engine {
     std::optional<PositionSetError> set_position(const std::string& sfen,
                                                   const std::vector<std::string>& moves) override {
         startposOrigin = false;
-        return Engine::set_position(sfen, moves);
+        validatedSfenRoot = false;
+        auto error = Engine::set_position(sfen, moves);
+        if (!error && moves.empty()) validatedSfenRoot = true;
+        return error;
     }
 
     std::optional<PositionSetError> set_position_from_startpos(const std::vector<std::string>& moves) override {
         startposOrigin = false;
+        validatedSfenRoot = false;
         auto error = Engine::set_position(StartSFEN, moves);
         if (!error) startposOrigin = true;
         return error;
@@ -285,6 +293,7 @@ class YaneuraOuMateEngine: public Engine {
 
     std::optional<PositionSetError> flip() override {
         startposOrigin = false;
+        validatedSfenRoot = false;
         return Engine::flip();
     }
 
@@ -313,7 +322,10 @@ class YaneuraOuMateEngine: public Engine {
 
     void go(LimitsType& limits) override {
         wait_for_search_finished();
-        if (useHistoryGps) configure_history_solver(historyGpsSolver, true);
+        if (useHistoryGps) {
+            configure_history_solver(historyGpsSolver, true);
+            if (validatedSfenRoot) historyGpsSolver.set_validated_sfen_root(pos);
+        }
         else if (useRecursiveWitness) configure_history_solver(recursiveWitnessSolver, assumeSfenRoot);
         else if (useHistoryDfpn) configure_history_solver(historyDfpnSolver, assumeSfenRoot);
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
@@ -357,6 +369,8 @@ class YaneuraOuMateEngine: public Engine {
 
    private:
     bool startposOrigin = false;
+    // Engine::set_position()でSFENを検証し、指し手なしで設定できた場合に限る。
+    bool validatedSfenRoot = false;
     // Workerより先に生成し、Workerを破棄した後まで保持する。
     MateDfpnSolver solver{DfpnSolverType::None};
     Mate::GpsDfpn::HistoryProofSolver historySolver;

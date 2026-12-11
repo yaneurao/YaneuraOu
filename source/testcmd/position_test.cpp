@@ -21,6 +21,10 @@
 #include "../extra/sfen_packer.h"
 #include "../misc.h"
 #include "../movegen.h"
+#if defined(USE_MATE_DFPN)
+#include "../mate/mate.h"
+#include "../mate/gps_dfpn/shared_mate_table.h"
+#endif
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
@@ -56,6 +60,7 @@
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
 #include "../mate/gps_dfpn/history_gps_search.h"
+#include "../mate/gps_dfpn/history_gps_solver.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
@@ -831,6 +836,66 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = root->sfen();
         const auto rootKey = root->key();
         const auto rootRep = root->is_repetition(16);
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+        HASH_KEY oldKey;
+        bool oldChecked = true;
+        const bool wrappedKey = root->mate_history_key_and_check(16, oldKey, oldChecked)
+            && oldKey == rootKey && !oldChecked;
+        const bool wrappedCopy = copy->copy_mate_history_from(*root, MAX_HIST, 0)
+            && copy->key() == rootKey && copy->rep_window() == root->rep_window();
+        tester.test("mate history reads and copies across ring wrap", wrappedKey && wrappedCopy);
+#endif
+#if defined(USE_MATE_DFPN)
+        const bool fresh = copy->copy_mate_root_from(*root, 16);
+        bool freshCycle = fresh && copy->rep_window() == 0 && copy->sfen() == rootSfen
+                       && copy->key() == rootKey && copy->is_repetition(16) == REPETITION_NONE;
+        for (int i = 0; i < 12 && freshCycle; ++i)
+            copy->do_move(USIEngine::to_move(*copy, cycle[i % 4]));
+        freshCycle &= copy->rep_window() == 12;
+        tester.test("mate root discards prior history but keeps new history", freshCycle);
+        auto longRoot = std::make_unique<Position>();
+        longRoot->set_hirate();
+        for (int i = 0; i < 60; ++i) longRoot->do_move(USIEngine::to_move(*longRoot, cycle[i % 4]));
+        bool retainedReset = copy->copy_mate_history_from(*longRoot, 60, 16);
+        for (int run = 0; run < 3 && retainedReset; ++run) {
+            copy->reset_to_mate_root(*longRoot);
+            HASH_KEY previous;
+            retainedReset &= copy->rep_window() == 60 && copy->key() == longRoot->key()
+                && copy->mate_history_key(40, previous) && previous == longRoot->key();
+            for (int i = 0; i < 8; ++i) copy->do_move(USIEngine::to_move(*copy, cycle[i % 4]));
+        }
+        tester.test("mate root reset preserves long retained history", retainedReset);
+#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+        auto extendedRoot = std::make_unique<Position>();
+        extendedRoot->set_hirate();
+        const char* kingCycles[2][4] = {
+            {"5i6h", "5a6b", "6h5i", "6b5a"},
+            {"5i4h", "5a4b", "4h5i", "4b5a"}
+        };
+        for (int i = 0; i < 300; ++i)
+            extendedRoot->do_move(USIEngine::to_move(*extendedRoot, kingCycles[(i / 4) % 3 == 0][i % 4]));
+        const bool oldLimitRejected = !copy->copy_mate_history_from(*extendedRoot, Position::MAX_HIST, MAX_PLY);
+        bool extendedRestored = copy->copy_mate_history_from(*extendedRoot, Position::MAX_HIST, 0);
+        for (int i = 0; i < 211 && extendedRestored; ++i)
+            copy->do_move(USIEngine::to_move(*copy, kingCycles[(i / 4) % 3 == 0][i % 4]));
+        copy->reset_to_mate_root(*extendedRoot);
+        for (int distance = 0; distance <= 300 && extendedRestored; ++distance) {
+            HASH_KEY originalKey, restoredKey;
+            extendedRestored &= extendedRoot->mate_history_key(distance, originalKey)
+                && copy->mate_history_key(distance, restoredKey) && originalKey == restoredKey;
+        }
+        for (int i = 0; i < 220 && extendedRestored; ++i)
+            copy->do_move(USIEngine::to_move(*copy, kingCycles[(i / 4) % 3 == 0][i % 4]));
+        copy->reset_to_mate_root(*extendedRoot);
+        extendedRestored &= copy->rep_window() == 300 && copy->key() == extendedRoot->key();
+        for (int distance = 0; distance <= 300 && extendedRestored; ++distance) {
+            HASH_KEY originalKey, restoredKey;
+            extendedRestored &= extendedRoot->mate_history_key(distance, originalKey)
+                && copy->mate_history_key(distance, restoredKey) && originalKey == restoredKey;
+        }
+        tester.test("mate history is restored after long rollout wraps ring", oldLimitRejected && extendedRestored);
+#endif
+#endif
         copy->copy_from(*root);
         tester.test("private root state", copy->st != root->st);
         tester.test("copied repetition", rootRep == (MAX_REPETITION_PLY >= 4 ? REPETITION_DRAW : REPETITION_NONE)
@@ -862,6 +927,147 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("rollout reset and do/undo", ok && copy->sfen() == rootSfen);
         tester.test("source root unchanged", root->key() == rootKey && root->sfen() == rootSfen);
     }
+
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE)
+    {
+        auto section = tester.section("GPS solver for normal engine");
+        auto root = std::make_unique<Position>();
+        const bool valid = !root->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
+        Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+        solver.alloc_by_nodes_limit(100);
+        Mate::Dfpn::MateConfig config;
+        config.max_nodes = 100;
+        config.max_depth = 1;
+        config.need_pv = false;
+        config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+        solver.set_config(config);
+        Mate::GpsDfpn::SharedMateTable table(1024);
+        const bool attached = table.available() && solver.set_shared_mate_table(&table);
+        const auto move = solver.mate_dfpn(*root);
+        tester.test("bounded synchronous search returns a checking move",
+                    valid && attached && move.is_ok() && root->legal(move) && root->gives_check(move)
+                        && solver.get_pv().size() == 1 && solver.get_nodes_searched() <= 100);
+    }
+#endif
+
+#if defined(USE_MATE_DFPN)
+    {
+        auto section = tester.section("GPS prior Position history");
+        auto root = std::make_unique<Position>();
+        root->set_hirate();
+        std::vector<Move> played;
+        for (const char* move : {"5i6h", "5a6b", "6h5i", "6b5a"}) {
+            const auto parsed = USIEngine::to_move(*root, move);
+            played.push_back(parsed);
+            root->do_move(parsed);
+        }
+        Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+        solver.alloc_by_nodes_limit(100);
+        Mate::Dfpn::MateConfig config;
+        config.max_nodes = 100;
+        config.max_depth = 1;
+        config.need_pv = false;
+        config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+        config.position_history_plies = 4;
+        solver.set_config(config);
+        const auto move = solver.mate_dfpn(*root);
+        const bool searched = move == Move::none() && solver.get_nodes_searched() > 0;
+#if defined(YANEURAOU_MATE_ENGINE)
+        const auto positionNodes = solver.get_nodes_searched();
+        Mate::GpsDfpn::HistoryGpsSolver replaySolver;
+        replaySolver.alloc_by_nodes_limit(100);
+        replaySolver.set_history(true, StartSFEN, played);
+        auto replayConfig = config;
+        replayConfig.position_history_plies = -1;
+        replaySolver.set_config(replayConfig);
+        const bool replayMatches = replaySolver.mate_dfpn(*root) == move
+            && replaySolver.get_nodes_searched() == positionNodes;
+        tester.test("retained Position history matches replayed history", replayMatches);
+#endif
+        config.position_history_plies = 3;
+        solver.set_config(config);
+        const bool rejected = solver.mate_dfpn(*root) == Move::none() && solver.get_nodes_searched() == 0
+            && solver.incomplete_reason() != nullptr;
+        config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+        solver.set_config(config);
+        const bool badCombination = solver.mate_dfpn(*root) == Move::none() && solver.config_error() != nullptr;
+        for (int repeat = 0; repeat < 2; ++repeat)
+            for (const char* next : {"5i6h", "5a6b", "6h5i", "6b5a"})
+                root->do_move(USIEngine::to_move(*root, next));
+        config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+        config.position_history_plies = 12;
+        solver.set_config(config);
+        const bool fourfoldRejected = solver.mate_dfpn(*root) == Move::none()
+            && solver.get_nodes_searched() == 0;
+        tester.test("uses declared retained history and rejects missing or incompatible history",
+                    searched && rejected && badCombination && fourfoldRejected);
+    }
+#endif
+
+#if defined(YANEURAOU_MATE_ENGINE) && defined(USE_MATE_DFPN)
+    {
+        auto section = tester.section("GPS retained long checking history");
+        // 同じ手順はtools/tests/mate/data/gps_history_sensitive_118.movesでも使う。
+        std::istringstream input(
+            "2g2f 3c3d 7g7f 4c4d 3i4h 3a3b 7i7h 3b4c 2f2e 2b3c 3g3f 9c9d "
+            "4i5h 9d9e 5i6h 8b4b 5g5f 5a6b 6h7i 4a5b 4h5g 7a7b 8g8f 4b3b "
+            "7h8g 6c6d 6i7h 7c7d 8h7g 8c8d 6g6f 3c5a 2h3h 3b2b 3h2h 2b3b "
+            "5g4f 4d4e 4f3g 3d3e 3f3e 3b3e 7i8h 5a1e 2h3h 3e2e P*2f 2e3e "
+            "5h6g 3e3b 6f6e 1e3c 6e6d 3c7g+ 8i7g 4e4f 4g4f B*4g 3h3i P*6f "
+            "6g6f 4g2i+ 3i2i 3b3g+ B*8b N*5d B*5e 3g3h 2i6i S*5h 6i6h 5d6f "
+            "6h6f G*6g 5e1a+ 6b5a 8b9a+ 6g6f 1a6f R*6i L*3i 3h4i 6f8d 7b7c "
+            "9a7c 8a7c G*7i 6i7i+ 7h7i B*6h 8d7c P*6b R*3a 5a4b N*5d 5c5d "
+            "8h9h 6h7i+ S*3c 4b3a P*3b 3a4a L*4b 5b4b 3b3a+ 4a3a 3c4b 3a2b "
+            "4b3c 2b3a 3c4b 3a2b 4b3c 2b3a 3c4b 3a2b 4b3c 2b3a");
+        auto root = std::make_unique<Position>();
+        bool legal = !root->set_hirate().has_value();
+        std::vector<Move> moves;
+        std::string text;
+        while (legal && input >> text) {
+            const auto move = USIEngine::to_move(*root, text);
+            legal = move.is_ok() && root->pseudo_legal(move, true) && root->legal(move);
+            if (legal) { moves.push_back(move); root->do_move(move); }
+        }
+        Mate::GpsDfpn::HistoryGpsSolver replay, retained;
+        replay.alloc(8);
+        retained.alloc(8);
+        Mate::Dfpn::MateConfig config;
+        config.max_nodes = 100000;
+        config.max_depth = 1;
+        config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+        replay.set_history(true, StartSFEN, moves);
+        replay.set_config(config);
+        config.position_history_plies = int(moves.size());
+        retained.set_config(config);
+        const auto expected = USIEngine::to_move(*root, "G*4b");
+        const auto replayMove = replay.mate_dfpn(*root);
+        const auto retainedMove = retained.mate_dfpn(*root);
+        tester.test("118-ply retained history matches replay and expected mate",
+                    legal && moves.size() == 118 && expected.is_ok() && replayMove == expected
+                        && retainedMove == replayMove && retained.get_pv() == replay.get_pv()
+                        && retained.get_nodes_searched() == replay.get_nodes_searched());
+        Mate::GpsDfpn::SharedMateTable table(4096);
+        config.need_pv = false;
+        retained.set_config(config);
+        retained.set_shared_mate_table(&table);
+        const auto first = retained.mate_dfpn(*root);
+        const auto firstNodes = retained.get_nodes_searched();
+        config.position_history_plies = -1;
+        replay.set_config(config);
+        replay.set_shared_mate_table(&table);
+        const auto second = replay.mate_dfpn(*root);
+        const bool sharedHistory = first == expected && firstNodes > 0 && second == expected
+            && replay.get_nodes_searched() == 0;
+        auto fresh = std::make_unique<Position>();
+        const bool setFresh = !fresh->set(root->sfen()).has_value();
+        config.position_history_plies = 0;
+        retained.set_config(config);
+        const auto freshMove = retained.mate_dfpn(*fresh);
+        const bool distinctHistory = setFresh && fresh->key() == root->key() && freshMove == expected
+            && retained.get_nodes_searched() == 0;
+        tester.test("GPS shared one-ply mate validates and reuses a different history", sharedHistory && distinctHistory);
+    }
+#endif
 
 
     Position  pos;
@@ -4205,10 +4411,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto historyPos = std::make_unique<Position>();
             auto freshPos = std::make_unique<Position>();
-            const bool set = !historyPos->set("l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115").has_value();
+            const std::string initialSfen = "l3p4/4g2k1/2pl2nsl/pn1P3p1/1p3P3/3K+b4/PP2PSG2/6S2/5Nr2 b B5Pr2gsnl3p 115";
+            const bool set = !historyPos->set(initialSfen).has_value();
             const char* history[] = {"6f7g", "5f7h", "7g6f", "7h5f", "6f7g", "5f7h",
                                      "7g6f", "7h5f", "6f7g", "5f7h", "7g6f"};
             std::vector<ExactHistoryPosition> trace;
+            std::vector<Move> playedHistory;
             trace.emplace_back(*historyPos);
             bool legal = true;
             for (const char* text : history)
@@ -4219,6 +4427,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     legal = false;
                     break;
                 }
+                playedHistory.push_back(move);
                 historyPos->do_move(move);
                 trace.emplace_back(*historyPos);
             }
@@ -4240,6 +4449,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto adjudicatedCount = proof.repetitions_adjudicated();
             const auto withoutTrace = proof.run(*historyPos, 5, 1000000, 16, nullptr, nullptr, true);
             const auto withoutHistory = proof.run(*freshPos, 5, 1000000, 0);
+            HistoryGpsSolver replaySolver, retainedSolver;
+            replaySolver.alloc_by_nodes_limit(10000);
+            retainedSolver.alloc_by_nodes_limit(10000);
+            Mate::Dfpn::MateConfig config;
+            config.max_nodes = 10000;
+            config.max_depth = 5;
+            config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+            replaySolver.set_history(false, initialSfen, playedHistory, true);
+            replaySolver.set_config(config);
+            config.position_history_plies = int(playedHistory.size());
+            retainedSolver.set_config(config);
+            const auto replayMove = replaySolver.mate_dfpn(*historyPos);
+            const auto retainedMove = retainedSolver.mate_dfpn(*historyPos);
+            const bool retainedMatchesReplay = retainedMove == replayMove
+                && retainedSolver.get_nodes_searched() == replaySolver.get_nodes_searched()
+                && retainedSolver.get_pv() == replaySolver.get_pv();
+            tester.test("GPS retained checking history matches replayed history", retainedMatchesReplay);
             tester.test("GPS bounded proof leaves repeated checking history unresolved",
                         set && legal && fresh && repeated && historyPos->rep_window() == 11
                         && exactReady == HistoryStatus::Ready && exactRepeated == HistoryStatus::Fourfold
@@ -4825,6 +5051,956 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && position->sfen() == "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
             }
 #if defined(USE_MATE_DFPN)
+            {
+                const std::string sfen = "4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1";
+                auto root = std::make_unique<Position>();
+                auto other = std::make_unique<Position>();
+                const bool valid = !root->set(sfen).has_value()
+                    && !other->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 2").has_value();
+                HistoryGpsSolver adapter;
+                adapter.alloc(8);
+                Mate::Dfpn::MateConfig config;
+                config.max_depth = 1;
+                config.max_nodes = 100000;
+                config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                adapter.set_config(config);
+                adapter.set_history(false, sfen, {}, true);
+                const auto normal = adapter.mate_dfpn(*root);
+                const auto normalPv = adapter.get_pv();
+                const auto normalNodes = adapter.get_nodes_searched();
+                SharedMateTable hints(4096);
+                hints.store(root->key(), BLACK, normal);
+                const bool attackerKey = hints.available() && hints.probe(root->key(), BLACK) == normal
+                    && hints.probe(root->key(), WHITE) == Move::none();
+                SharedMateTable collision(1);
+                SharedMateTable predecessor(4096);
+                const auto predecessorKey = root->key();
+                const bool noPredecessor = !predecessor.store_predecessor_hint(*root, normal);
+                root->do_move(normal);
+                const bool predecessorStored = predecessor.store_predecessor_hint(*root, normal)
+                    && predecessor.probe(predecessorKey, WHITE) == normal
+                    && predecessor.probe(predecessorKey, BLACK) == Move::none();
+                root->undo_move(normal);
+                tester.test("GPS predecessor hint uses the child attacker and previous key",
+                            noPredecessor && predecessorStored && root->key() == predecessorKey);
+                auto precedingGame = std::make_unique<Position>();
+                precedingGame->set_hirate();
+                const auto ancestorKey = precedingGame->key();
+                const auto firstGameMove = USIEngine::to_move(*precedingGame, "7g7f");
+                precedingGame->do_move(firstGameMove);
+                const auto defenseKeyForHint = precedingGame->key();
+                const auto secondGameMove = USIEngine::to_move(*precedingGame, "3c3d");
+                precedingGame->do_move(secondGameMove);
+                SharedMateTable predecessorChain(65536);
+                const bool chainStored = predecessorChain.store_predecessor_hint(*precedingGame, secondGameMove);
+                tester.test("GPS predecessor hint marks the two-ply ancestor only as candidate",
+                            chainStored && predecessorChain.probe(defenseKeyForHint, BLACK) == secondGameMove
+                                && predecessorChain.has_no_mate_hint(ancestorKey, BLACK)
+                                && !predecessorChain.has_no_mate_hint(ancestorKey, WHITE)
+                                && !predecessorChain.probe_proven_no_mate(ancestorKey, BLACK, true, 10, 100,
+                                                                          0, 0, 0));
+                SharedMateTable candidateOnly(4096);
+                candidateOnly.mark_no_mate_candidate(root->key(), BLACK);
+                HistoryGpsSolver candidateSolver;
+                candidateSolver.alloc(1);
+                auto candidateConfig = config;
+                candidateConfig.max_depth = 3;
+                candidateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                candidateConfig.need_pv = false;
+                candidateSolver.set_config(candidateConfig);
+                candidateSolver.set_shared_mate_table(&candidateOnly);
+                tester.test("GPS no-mate candidate alone does not refute a mate",
+                            candidateSolver.mate_dfpn(*root) == normal);
+                collision.store_no_checks(root->key(), BLACK, true);
+                collision.store(root->key(), BLACK, normal);
+                const auto snapshot = collision.probe_attack(root->key(), BLACK);
+                const bool preservedTerminal = snapshot.no_checks == 1 && snapshot.move == normal
+                    && collision.probe_attack(root->key(), WHITE).no_checks == -1;
+                collision.store(root->key(), WHITE, normal);
+                tester.test("GPS shared hints distinguish attackers on collision",
+                            preservedTerminal && collision.probe_no_checks(root->key(), BLACK) < 0
+                                && collision.probe(root->key(), BLACK) == Move::none()
+                                && collision.probe(root->key(), WHITE) == normal);
+                collision.store_no_escapes(root->key(), BLACK);
+                const bool escapeAttacker = collision.probe_no_escapes(root->key(), BLACK)
+                    && !collision.probe_no_escapes(root->key(), WHITE);
+                collision.store(root->key(), WHITE, normal);
+                tester.test("GPS shared no-escape collision clears terminal", escapeAttacker
+                            && !collision.probe_no_escapes(root->key(), BLACK)
+                            && !collision.probe_no_escapes(root->key(), WHITE));
+#if !defined(__EMSCRIPTEN__)
+                std::atomic<bool> concurrentOk{true};
+                std::vector<std::thread> hintThreads;
+                const auto hintKey = root->key();
+                for (int i = 0; i < 4; ++i)
+                    hintThreads.emplace_back([&] {
+                        for (int n = 0; n < 5000; ++n) {
+                            hints.store(hintKey, BLACK, normal);
+                            if (hints.probe(hintKey, BLACK) != normal) concurrentOk.store(false);
+                        }
+                    });
+                for (auto& t : hintThreads) t.join();
+                tester.test("GPS shared hints concurrent access", concurrentOk.load());
+                // すべてのキーを1バケットに衝突させ、読み出した各フィールドが
+                // 別の攻め方・履歴から混入しないことを並行置換中に確認する。
+                SharedMateTable contested(1, 1);
+                auto collisionPosition = std::make_unique<Position>();
+                const bool collisionSet = !collisionPosition->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+                const HASH_KEY contestedKeys[2] = {root->key(), collisionPosition->key()};
+                const Color contestedAttackers[2] = {BLACK, WHITE};
+                const Move contestedMoves[2] = {normal, make_move_drop(PAWN, SQ_52, BLACK)};
+                std::atomic<bool> contestedOk{true};
+                std::vector<std::thread> contestedThreads;
+                for (int id = 0; id < 2; ++id)
+                    contestedThreads.emplace_back([&, id] {
+                        for (int n = 0; n < 5000; ++n) {
+                            const auto key = contestedKeys[id];
+                            const auto attacker = contestedAttackers[id];
+                            const u64 first = 101 + id, second = 201 + id;
+                            contested.store(key, attacker, contestedMoves[id]);
+                            contested.store_no_checks(key, attacker, id != 0);
+                            contested.store_history_mate(key, attacker, 3, first, second, 4, contestedMoves[id]);
+                            contested.store_proven_no_mate(key, attacker, false, 7 + id, 2, first, second, 4);
+                        }
+                    });
+                for (int id = 0; id < 2; ++id)
+                    contestedThreads.emplace_back([&, id] {
+                        const auto key = contestedKeys[id];
+                        const auto attacker = contestedAttackers[id];
+                        const u64 first = 101 + id, second = 201 + id;
+                        for (int n = 0; n < 10000; ++n) {
+                            const auto entry = contested.probe_attack(key, attacker);
+                            const auto mate = contested.probe_history_mate(key, attacker, 3, first, second, 4);
+                            const auto proof = contested.probe_proven_no_mate(key, attacker, false, 2, 20,
+                                                                              first, second, 4);
+                            if ((entry.move.is_ok() && entry.move != contestedMoves[id])
+                                || (entry.no_checks >= 0 && entry.no_checks != id)
+                                || (mate.is_ok() && mate != contestedMoves[id])
+                                || (proof != 0 && proof != unsigned(7 + id))
+                                || contested.probe_history_mate(key, attacker, 3, first + 10, second, 4).is_ok())
+                                contestedOk.store(false, std::memory_order_relaxed);
+                        }
+                    });
+                for (auto& t : contestedThreads) t.join();
+                tester.test("GPS shared table concurrent collision keeps attacker and history separate",
+                            collisionSet && contestedKeys[0] != contestedKeys[1] && contestedOk.load());
+#endif
+                const auto checks = generate_check_moves(*root);
+                const auto different = std::find_if(checks.moves.begin(), checks.moves.end(),
+                                                    [&](Move m) { return m != normal; });
+                if (different != checks.moves.end()) hints.store(root->key(), BLACK, *different);
+                adapter.set_shared_mate_table(&hints);
+                const bool hintSearch = different != checks.moves.end()
+                    && adapter.mate_dfpn(*root) == normal && !adapter.get_pv().empty();
+                hints.store(root->key(), BLACK, Move(1));
+                const bool illegalHint = adapter.mate_dfpn(*root) == normal && !adapter.get_pv().empty();
+                adapter.set_shared_mate_table(nullptr);
+                adapter.set_validated_sfen_root(*root);
+                const auto fast = adapter.mate_dfpn(*root);
+                const bool same = fast == normal && adapter.get_pv() == normalPv
+                    && adapter.get_nodes_searched() == normalNodes;
+                const auto mismatch = adapter.mate_dfpn(*other);
+                const bool rejectedPly = mismatch == Move::none() && adapter.incomplete_reason()
+                    && adapter.get_nodes_searched() == 0 && adapter.get_pv().empty();
+                adapter.set_history(false, StartSFEN, {}, true);
+                const bool invalidated = adapter.mate_dfpn(*root) == Move::none()
+                    && adapter.incomplete_reason() && adapter.get_nodes_searched() == 0;
+                config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                adapter.set_config(config);
+                const bool fromRoot = adapter.mate_dfpn(*root) == normal && adapter.get_pv() == normalPv;
+                hints.store(root->key(), BLACK, normal);
+                adapter.set_shared_mate_table(&hints);
+                const bool rerootHint = other->key() == root->key()
+                    && adapter.mate_dfpn(*other) == normal && adapter.get_pv() == normalPv;
+                auto noCheckRoot = std::make_unique<Position>();
+                const bool noCheckValid = !noCheckRoot->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+                const bool noCheckFirst = adapter.mate_dfpn(*noCheckRoot) == Move::null()
+                    && hints.probe_no_checks(noCheckRoot->key(), BLACK) >= 0
+                    && hints.probe_no_checks(noCheckRoot->key(), WHITE) < 0;
+                const bool noCheckReuse = adapter.mate_dfpn(*noCheckRoot) == Move::null()
+                    && adapter.get_pv().empty() && adapter.get_nodes_searched() == 0;
+                tester.test("GPS shared no-check terminal is attacker-specific and reusable",
+                            noCheckValid && noCheckFirst && noCheckReuse);
+                auto noCheckCycle = std::make_unique<Position>();
+                bool cycleValid = !noCheckCycle->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+                const char* kingCycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
+                for (int i = 0; i < 4 && cycleValid; ++i) {
+                    const auto move = USIEngine::to_move(*noCheckCycle, kingCycle[i % 4]);
+                    cycleValid = move.is_ok() && noCheckCycle->pseudo_legal(move, true) && noCheckCycle->legal(move);
+                    if (cycleValid) noCheckCycle->do_move(move);
+                }
+                config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                config.position_history_plies = 4;
+                adapter.set_config(config);
+                const bool differentNoCheckHistory = adapter.mate_dfpn(*noCheckCycle) == Move::null()
+                    && adapter.get_nodes_searched() == 0;
+                for (int i = 4; i < 12 && cycleValid; ++i) {
+                    const auto move = USIEngine::to_move(*noCheckCycle, kingCycle[i % 4]);
+                    cycleValid = move.is_ok() && noCheckCycle->pseudo_legal(move, true) && noCheckCycle->legal(move);
+                    if (cycleValid) noCheckCycle->do_move(move);
+                }
+                config.position_history_plies = 12;
+                adapter.set_config(config);
+                const bool rejectFourfold = adapter.mate_dfpn(*noCheckCycle) == Move::none();
+                tester.test("GPS no-check shortcut validates prior fourfold", cycleValid && differentNoCheckHistory
+                            && rejectFourfold);
+                config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                config.position_history_plies = -1;
+                adapter.set_config(config);
+                SharedMateTable mateTerminals(4096);
+                adapter.set_shared_mate_table(&mateTerminals);
+                const bool firstMate = adapter.mate_dfpn(*root) == normal;
+                root->do_move(normal);
+                const bool cachedMateLeaf = mateTerminals.probe_no_escapes(root->key(), BLACK)
+                    && !mateTerminals.probe_no_escapes(root->key(), WHITE);
+                root->undo_move(normal);
+                const bool secondMate = adapter.mate_dfpn(*root) == normal && adapter.get_pv() == normalPv;
+                tester.test("GPS shared no-escape leaf is reusable", firstMate && cachedMateLeaf && secondMate);
+                adapter.set_shared_mate_table(&hints);
+                SharedMateTable rootProofs(4096);
+                HistoryGpsSolver proofSolver;
+                proofSolver.alloc(8);
+                Mate::Dfpn::MateConfig proofConfig;
+                proofConfig.max_depth = 1;
+                proofConfig.max_nodes = 100000;
+                proofConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                proofConfig.need_pv = false;
+                proofSolver.set_config(proofConfig);
+                proofSolver.set_shared_mate_table(&rootProofs);
+                const auto proofFirst = proofSolver.mate_dfpn(*root);
+                const auto proofNodes = proofSolver.get_nodes_searched();
+                HistoryGpsSolver otherSolver;
+                otherSolver.alloc(1);
+                otherSolver.set_config(proofConfig);
+                otherSolver.set_shared_mate_table(&rootProofs);
+                const auto proofAgain = otherSolver.mate_dfpn(*other);
+                const bool reusedRootProof = proofFirst == normal && proofNodes > 0
+                    && proofAgain == normal && otherSolver.get_nodes_searched() == 0
+                    && otherSolver.get_pv().size() == 1;
+                proofConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                proofConfig.position_history_plies = 0;
+                proofSolver.set_config(proofConfig);
+                // 1手詰めの別履歴向け検証を通らないよう、通常のヒントだけ不正にする。
+                rootProofs.store(root->key(), BLACK, Move(1));
+                const bool noCrossPolicy = proofSolver.mate_dfpn(*root) == normal
+                    && proofSolver.get_nodes_searched() > 0;
+                proofConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                proofConfig.position_history_plies = -1;
+                proofConfig.need_pv = true;
+                proofSolver.set_config(proofConfig);
+                const bool fullPvSearch = proofSolver.mate_dfpn(*root) == normal
+                    && proofSolver.get_nodes_searched() > 0 && proofSolver.get_pv() == normalPv;
+                proofConfig.need_pv = false;
+                proofSolver.set_config(proofConfig);
+                rootProofs.store_root_mate(root->key(), BLACK, 0, Move(1));
+                rootProofs.store(root->key(), BLACK, Move(1));
+                const bool illegalProofMove = proofSolver.mate_dfpn(*root) == normal
+                    && proofSolver.get_nodes_searched() > 0;
+                tester.test("GPS root proof reuse respects history and PV policy",
+                            reusedRootProof && noCrossPolicy && fullPvSearch && illegalProofMove);
+                SharedMateTable proofCollision(1);
+                proofCollision.store_root_mate(root->key(), BLACK, 5, normal);
+                const bool depths = proofCollision.probe_root_mate(root->key(), BLACK, 4) == Move::none()
+                    && proofCollision.probe_root_mate(root->key(), BLACK, 5) == normal
+                    && proofCollision.probe_root_mate(root->key(), BLACK, 6) == normal;
+                proofCollision.store(root->key(), WHITE, normal);
+                tester.test("GPS root proof respects depth, attacker and collision", depths
+                            && proofCollision.probe_root_mate(root->key(), BLACK, 5) == Move::none()
+                            && proofCollision.probe_root_mate(root->key(), WHITE, 5) == Move::none());
+                proofCollision.store_history_mate(root->key(), BLACK, 5, 11, 22, 3, normal);
+                const bool historyIdentity = proofCollision.probe_history_mate(root->key(), BLACK, 5, 11, 22, 3) == normal
+                    && proofCollision.probe_history_mate(root->key(), BLACK, 4, 11, 22, 3) == Move::none()
+                    && proofCollision.probe_history_mate(root->key(), BLACK, 5, 12, 22, 3) == Move::none()
+                    && proofCollision.probe_history_mate(root->key(), BLACK, 5, 11, 23, 3) == Move::none()
+                    && proofCollision.probe_history_mate(root->key(), BLACK, 5, 11, 22, 4) == Move::none()
+                    && proofCollision.probe_history_mate(root->key(), WHITE, 5, 11, 22, 3) == Move::none();
+                proofCollision.store_no_checks(root->key(), WHITE, false);
+                tester.test("GPS history proof respects digest, length, depth and collision", historyIdentity
+                            && proofCollision.probe_history_mate(root->key(), BLACK, 5, 11, 22, 3) == Move::none());
+                proofCollision.store_history_no_mate(root->key(), BLACK, 5, 11, 22, 3);
+                const bool historyRefutation = proofCollision.probe_history_no_mate(root->key(), BLACK, 5, 11, 22, 3)
+                    && proofCollision.probe_history_no_mate(root->key(), BLACK, 4, 11, 22, 3)
+                    && !proofCollision.probe_history_no_mate(root->key(), BLACK, 6, 11, 22, 3)
+                    && !proofCollision.probe_history_no_mate(root->key(), BLACK, 5, 11, 23, 3)
+                    && !proofCollision.probe_history_no_mate(root->key(), WHITE, 5, 11, 22, 3);
+                proofCollision.store_history_mate(root->key(), BLACK, 5, 33, 44, 3, normal);
+                tester.test("GPS bounded history refutation checks depth and identity", historyRefutation
+                            && !proofCollision.probe_history_no_mate(root->key(), BLACK, 5, 11, 22, 3)
+                            && !proofCollision.probe_history_no_mate(root->key(), BLACK, 5, 33, 44, 3));
+                SharedMateTable provenCandidate(1);
+                provenCandidate.store_proven_no_mate(root->key(), BLACK, false, 5, 2, 11, 22, 3);
+                tester.test("GPS proven no-mate is a revalidation candidate for other histories",
+                            provenCandidate.has_no_mate_hint(root->key(), BLACK)
+                                && !provenCandidate.has_no_mate_hint(root->key(), WHITE)
+                                && !provenCandidate.probe_proven_no_mate(root->key(), BLACK, false, 3, 100,
+                                                                         12, 22, 3));
+                auto boundedRoot = std::make_unique<Position>();
+                const bool boundedValid = !boundedRoot->set("4k4/9/9/9/9/9/9/9/R3K4 b - 1").has_value();
+                SharedMateTable boundedTable(4096);
+                HistoryGpsSolver boundedSolver;
+                boundedSolver.alloc(1);
+                Mate::Dfpn::MateConfig boundedConfig;
+                boundedConfig.max_depth = 1;
+                boundedConfig.max_nodes = 100000;
+                boundedConfig.need_pv = false;
+                boundedConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                boundedSolver.set_config(boundedConfig);
+                boundedSolver.set_shared_mate_table(&boundedTable);
+                const auto boundedFirst = boundedSolver.mate_dfpn(*boundedRoot);
+                const auto boundedNodes = boundedSolver.get_nodes_searched();
+                const auto boundedSecond = boundedSolver.mate_dfpn(*boundedRoot);
+                const bool boundedReuse = boundedValid && boundedFirst == Move::none() && boundedNodes > 0
+                    && boundedSecond == Move::none() && boundedSolver.get_nodes_searched() == 0;
+                boundedConfig.max_depth = 3;
+                boundedSolver.set_config(boundedConfig);
+                boundedSolver.mate_dfpn(*boundedRoot);
+                tester.test("GPS bounded refutation reuse never reports unbounded no mate", boundedReuse
+                            && boundedSolver.get_nodes_searched() > 0);
+                boundedConfig.max_depth = 1;
+                boundedConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                boundedConfig.position_history_plies = 0;
+                boundedSolver.set_config(boundedConfig);
+                const auto priorFirst = boundedSolver.mate_dfpn(*boundedRoot);
+                const auto priorFirstNodes = boundedSolver.get_nodes_searched();
+                const auto priorSecond = boundedSolver.mate_dfpn(*boundedRoot);
+                tester.test("GPS bounded refutation keeps history policy separate",
+                            priorFirst == Move::none() && priorFirstNodes > 0 && priorSecond == Move::none()
+                                && boundedSolver.get_nodes_searched() == 0);
+                const std::string noMateSfen = "9/3k4g/1G7/9/9/r8/9/9/4K4 b - 1";
+                auto noMateRoot = std::make_unique<Position>();
+                auto noMateCycled = std::make_unique<Position>();
+                bool noMateValid = !noMateRoot->set(noMateSfen).has_value() && !noMateCycled->set(noMateSfen).has_value();
+                for (const char* text : {"8c8b", "1b1a", "8b8c", "1a1b"}) {
+                    const auto move = USIEngine::to_move(*noMateCycled, text);
+                    if (!move.is_ok() || !noMateCycled->pseudo_legal(move, true) || !noMateCycled->legal(move)) {
+                        noMateValid = false;
+                        break;
+                    }
+                    noMateCycled->do_move(move);
+                }
+                SharedMateTable noMateTable(65536), missingNoMateTable(65536);
+                HistoryGpsSolver noMateSource, noMateTarget, noMateMissing;
+                noMateSource.alloc(8);
+                noMateTarget.alloc(8);
+                noMateMissing.alloc(8);
+                Mate::Dfpn::MateConfig noMateConfig;
+                noMateConfig.max_nodes = 100000;
+                noMateConfig.max_depth = 3;
+                noMateConfig.need_pv = false;
+                noMateConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                noMateConfig.position_history_plies = 0;
+                noMateSource.set_config(noMateConfig);
+                noMateSource.set_shared_mate_table(&noMateTable);
+                const auto noMateFirst = noMateSource.mate_dfpn(*noMateRoot);
+                const bool sourceHint = noMateTable.has_no_mate_hint(noMateRoot->key(), BLACK);
+                SharedMateTable naturalTable(65536);
+                HistoryGpsSolver naturalSource, naturalRefutation;
+                naturalSource.alloc(8);
+                naturalRefutation.alloc(8);
+                naturalSource.set_config(noMateConfig);
+                naturalSource.set_shared_mate_table(&naturalTable);
+                naturalSource.mate_dfpn(*noMateRoot);
+                const auto naturalSameHistory = naturalSource.mate_dfpn(*noMateRoot);
+                tester.test("GPS promotes a bounded refutation when all checks are stopped",
+                            naturalSameHistory == Move::null() && naturalSource.get_nodes_searched() == 0);
+                auto naturalConfig = noMateConfig;
+                naturalConfig.position_history_plies = 4;
+                naturalRefutation.set_config(naturalConfig);
+                naturalRefutation.set_shared_mate_table(&naturalTable);
+                const auto naturalResult = naturalRefutation.mate_dfpn(*noMateCycled);
+                tester.test("GPS naturally shares unbounded refutation across different histories",
+                            noMateValid && noMateFirst == Move::none() && naturalResult == Move::null()
+                                && naturalRefutation.get_nodes_searched() == 0);
+                missingNoMateTable.store_history_no_mate(noMateRoot->key(), BLACK, 3, 11, 22, 1);
+                const auto allChecks = generate_check_moves(*noMateRoot);
+                bool seededAll = !allChecks.moves.empty();
+                std::size_t seededChecks = 0;
+                for (const auto check : allChecks.moves) {
+                    noMateRoot->do_move(check);
+                    const auto defenderKey = noMateRoot->key();
+                    const auto defenses = generate_escape_moves(*noMateRoot);
+                    bool seeded = false;
+                    for (const auto defense : defenses.moves) {
+                        noMateRoot->do_move(defense);
+                        const auto nextChecks = generate_check_moves(*noMateRoot);
+                        if (nextChecks.moves.empty()) {
+                            noMateTable.store_no_checks(noMateRoot->key(), BLACK, nextChecks.has_pawn_checkmate);
+                            if (seededChecks == 0)
+                                missingNoMateTable.store_no_checks(noMateRoot->key(), BLACK, nextChecks.has_pawn_checkmate);
+                            seeded = true;
+                        }
+                        noMateRoot->undo_move(defense);
+                        if (seeded) {
+                            noMateTable.store(defenderKey, BLACK, defense);
+                            if (seededChecks == 0) missingNoMateTable.store(defenderKey, BLACK, defense);
+                            break;
+                        }
+                    }
+                    noMateRoot->undo_move(check);
+                    seededAll &= seeded;
+                    ++seededChecks;
+                }
+                noMateConfig.position_history_plies = 4;
+                noMateTarget.set_config(noMateConfig);
+                noMateTarget.set_shared_mate_table(&noMateTable);
+                noMateMissing.set_config(noMateConfig);
+                noMateMissing.set_shared_mate_table(&missingNoMateTable);
+                const auto noMateReused = noMateTarget.mate_dfpn(*noMateCycled);
+                const auto incompleteRefutation = noMateMissing.mate_dfpn(*noMateCycled);
+                tester.test("GPS verifies unbounded no mate under a different history",
+                            noMateValid && noMateCycled->key() == noMateRoot->key() && allChecks.moves.size() > 1
+                                && seededAll && sourceHint && noMateFirst == Move::none()
+                                && noMateReused == Move::null() && noMateTarget.get_nodes_searched() == 0);
+                tester.test("GPS searches if a shared refutation omits a checking move",
+                            incompleteRefutation != Move::null() && noMateMissing.get_nodes_searched() > 0);
+                if (!allChecks.moves.empty()) {
+                    noMateRoot->do_move(allChecks.moves.front());
+                    noMateTable.store(noMateRoot->key(), BLACK, Move(1));
+                    noMateRoot->undo_move(allChecks.moves.front());
+                }
+                const auto exactHistoryProof = noMateTarget.mate_dfpn(*noMateCycled);
+                tester.test("GPS reuses verified unbounded refutation for the same history",
+                            noMateReused == Move::null() && exactHistoryProof == Move::null()
+                                && noMateTarget.get_nodes_searched() == 0);
+                HistoryGpsSolver differentHistoryProof;
+                differentHistoryProof.alloc(1);
+                auto differentHistoryConfig = noMateConfig;
+                differentHistoryConfig.position_history_plies = 0;
+                differentHistoryProof.set_config(differentHistoryConfig);
+                differentHistoryProof.set_shared_mate_table(&noMateTable);
+                tester.test("GPS does not reuse unbounded refutation with different history",
+                            differentHistoryProof.mate_dfpn(*noMateRoot) != Move::null()
+                                && differentHistoryProof.get_nodes_searched() > 0);
+                HistoryGpsSolver noMateLimited;
+                noMateLimited.alloc(1);
+                noMateLimited.set_shared_mate_table(&noMateTable);
+                noMateConfig.max_depth = 1;
+                noMateLimited.set_config(noMateConfig);
+                const bool noMateDepthLimit = noMateLimited.mate_dfpn(*noMateCycled) == Move::none();
+                noMateConfig.max_depth = 3;
+                noMateConfig.max_nodes = 1;
+                noMateLimited.set_config(noMateConfig);
+                const bool noMateNodeLimit = noMateLimited.mate_dfpn(*noMateCycled) == Move::none()
+                    && noMateLimited.get_nodes_searched() <= 1;
+                tester.test("GPS shared unbounded refutation respects depth and node limits",
+                            noMateDepthLimit && noMateNodeLimit);
+                const std::string ancestorSfen = "9/1K7/3r5/9/8k/9/6G2/9/5g3 b - 1";
+                auto ancestor = std::make_unique<Position>();
+                bool ancestorValid = !ancestor->set(ancestorSfen).has_value();
+                SharedMateTable ancestorTable(65536);
+                HistoryGpsSolver ancestorSolver, childProofSolver;
+                ancestorSolver.alloc(8);
+                childProofSolver.alloc(8);
+                Mate::Dfpn::MateConfig ancestorConfig;
+                ancestorConfig.max_nodes = 100000;
+                ancestorConfig.max_depth = 5;
+                ancestorConfig.need_pv = false;
+                ancestorConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                ancestorConfig.position_history_plies = 0;
+                ancestorSolver.set_config(ancestorConfig);
+                ancestorSolver.set_shared_mate_table(&ancestorTable);
+                const bool ancestorInitiallyUnknown = !ancestorTable.has_no_mate_hint(ancestor->key(), BLACK);
+                const auto ancestorCheck = USIEngine::to_move(*ancestor, "3g2f");
+                ancestorValid &= ancestorCheck.is_ok() && ancestor->pseudo_legal(ancestorCheck, true)
+                    && ancestor->legal(ancestorCheck) && ancestor->gives_check(ancestorCheck);
+                if (ancestorValid) ancestor->do_move(ancestorCheck);
+                const auto ancestorDefense = ancestorValid ? USIEngine::to_move(*ancestor, "1e2d") : Move::none();
+                ancestorValid &= ancestorDefense.is_ok() && ancestor->pseudo_legal(ancestorDefense, true)
+                    && ancestor->legal(ancestorDefense);
+                if (ancestorValid) {
+                    ancestor->do_move(ancestorDefense);
+                }
+                auto childConfig = ancestorConfig;
+                childConfig.max_depth = 3;
+                childConfig.position_history_plies = 2;
+                childProofSolver.set_config(childConfig);
+                childProofSolver.set_shared_mate_table(&ancestorTable);
+                auto childProof = ancestorValid ? childProofSolver.mate_dfpn(*ancestor) : Move::none();
+                if (ancestorValid && childProof != Move::null()) {
+                    // 候補は合法手生成で組み立て、検証側が全枝を照合する。
+                    ancestorTable.store_history_no_mate(ancestor->key(), BLACK, 3, 11, 22, 1);
+                    const auto childChecks = generate_check_moves(*ancestor);
+                    for (const auto check : childChecks.moves) {
+                        ancestor->do_move(check);
+                        const auto defenderKey = ancestor->key();
+                        const auto defenses = generate_escape_moves(*ancestor);
+                        for (const auto defense : defenses.moves) {
+                            ancestor->do_move(defense);
+                            const auto nextChecks = generate_check_moves(*ancestor);
+                            const bool terminal = nextChecks.moves.empty();
+                            if (terminal)
+                                ancestorTable.store_no_checks(ancestor->key(), BLACK, nextChecks.has_pawn_checkmate);
+                            ancestor->undo_move(defense);
+                            if (terminal) {
+                                ancestorTable.store(defenderKey, BLACK, defense);
+                                break;
+                            }
+                        }
+                        ancestor->undo_move(check);
+                    }
+                    childProof = childProofSolver.mate_dfpn(*ancestor);
+                }
+                const bool childPredecessorHint = ancestorValid && childProof == Move::null()
+                    && ancestorTable.store_predecessor_hint(*ancestor, ancestorDefense);
+                if (ancestorValid) {
+                    ancestor->undo_move(ancestorDefense);
+                    ancestor->undo_move(ancestorCheck);
+                }
+                const auto ancestorProof = ancestorValid ? ancestorSolver.mate_dfpn(*ancestor) : Move::none();
+                const bool sharedAncestor = ancestorValid && ancestorInitiallyUnknown
+                    && childProof == Move::null() && childPredecessorHint && ancestorProof == Move::null()
+                    && ancestorSolver.get_nodes_searched() == 0;
+                ancestorConfig.max_depth = 3;
+                ancestorSolver.set_config(ancestorConfig);
+                const auto shallowAncestor = ancestorValid ? ancestorSolver.mate_dfpn(*ancestor) : Move::win();
+                ancestorConfig.max_depth = 5;
+                ancestorConfig.max_nodes = 1;
+                ancestorSolver.set_config(ancestorConfig);
+                const auto lowBudgetAncestor = ancestorValid ? ancestorSolver.mate_dfpn(*ancestor) : Move::win();
+                auto otherAncestor = std::make_unique<Position>();
+                bool otherValid = !otherAncestor->set(ancestorSfen).has_value();
+                for (const char* text : {"3g3f", "4i4h", "3f3g", "4h4i"}) {
+                    const auto move = USIEngine::to_move(*otherAncestor, text);
+                    if (!move.is_ok() || !otherAncestor->pseudo_legal(move, true) || !otherAncestor->legal(move)) {
+                        otherValid = false;
+                        break;
+                    }
+                    otherAncestor->do_move(move);
+                }
+                HistoryGpsSolver otherAncestorSolver;
+                otherAncestorSolver.alloc(8);
+                ancestorConfig.max_nodes = 100000;
+                ancestorConfig.position_history_plies = 4;
+                otherAncestorSolver.set_config(ancestorConfig);
+                otherAncestorSolver.set_shared_mate_table(&ancestorTable);
+                std::vector<ExactHistoryPosition> otherTrace;
+                for (int distance = 4; distance > 0 && otherValid; --distance) {
+                    HASH_KEY key;
+                    bool checked = false;
+                    otherValid &= otherAncestor->mate_history_key_and_check(distance, key, checked);
+                    if (otherValid)
+                        otherTrace.emplace_back(key, (distance & 1) ? ~otherAncestor->side_to_move()
+                                                                     : otherAncestor->side_to_move(), checked);
+                }
+                if (otherValid) otherTrace.emplace_back(*otherAncestor);
+                const auto otherDigest = HistorySearchContext::digest_of(otherTrace);
+                const bool otherNotCached = otherValid && !ancestorTable.probe_proven_no_mate(
+                    otherAncestor->key(), BLACK, false, 5, 100000,
+                    otherDigest.first, otherDigest.second, otherTrace.size());
+                bool otherChildNotCached = false;
+                if (otherValid) {
+                    otherAncestor->do_move(ancestorCheck);
+                    ancestorTable.store(otherAncestor->key(), BLACK, ancestorDefense);
+                    otherAncestor->do_move(ancestorDefense);
+                    std::vector<ExactHistoryPosition> childTrace;
+                    for (int distance = 6; distance > 0 && otherValid; --distance) {
+                        HASH_KEY key;
+                        bool checked = false;
+                        otherValid &= otherAncestor->mate_history_key_and_check(distance, key, checked);
+                        if (otherValid)
+                            childTrace.emplace_back(key, (distance & 1) ? ~otherAncestor->side_to_move()
+                                                                         : otherAncestor->side_to_move(), checked);
+                    }
+                    if (otherValid) childTrace.emplace_back(*otherAncestor);
+                    const auto childDigest = HistorySearchContext::digest_of(childTrace);
+                    otherChildNotCached = otherValid && !ancestorTable.probe_proven_no_mate(
+                        otherAncestor->key(), BLACK, false, 3, 100000,
+                        childDigest.first, childDigest.second, childTrace.size());
+                    otherAncestor->undo_move(ancestorDefense);
+                    otherAncestor->undo_move(ancestorCheck);
+                }
+                const auto otherAncestorResult = otherValid ? otherAncestorSolver.mate_dfpn(*otherAncestor) : Move::win();
+                tester.test("GPS ancestor fixture legal", ancestorValid);
+                tester.test("GPS ancestor starts without a no-mate candidate", ancestorInitiallyUnknown);
+                tester.test("GPS child unbounded proof exists", childProof == Move::null());
+                tester.test("GPS ancestor unbounded proof exists", ancestorProof == Move::null());
+                tester.test("GPS ancestor depth cap enforced", shallowAncestor != Move::null());
+                tester.test("GPS ancestor predecessor hint present", childPredecessorHint);
+                tester.test("GPS ancestor direct proof reused", sharedAncestor);
+                tester.test("GPS ancestor low budget is unknown", lowBudgetAncestor == Move::none());
+                tester.test("GPS ancestor alternative history legal", otherValid && otherAncestor->key() == ancestor->key());
+                tester.test("GPS ancestor alternative history does not reuse exact proof", otherNotCached
+                            && otherAncestorResult != Move::win());
+                tester.test("GPS revalidates the child refutation for a different history",
+                            otherNotCached && otherChildNotCached && otherAncestorResult == Move::null()
+                                && otherAncestorSolver.get_nodes_searched() == 0);
+                auto limitedOtherConfig = ancestorConfig;
+                limitedOtherConfig.max_depth = 3;
+                otherAncestorSolver.set_config(limitedOtherConfig);
+                const bool otherShallow = otherAncestorSolver.mate_dfpn(*otherAncestor) != Move::null();
+                limitedOtherConfig.max_depth = 5;
+                limitedOtherConfig.max_nodes = 1;
+                otherAncestorSolver.set_config(limitedOtherConfig);
+                const bool otherNodeLimit = otherAncestorSolver.mate_dfpn(*otherAncestor) != Move::null()
+                    && otherAncestorSolver.get_nodes_searched() <= 1;
+                tester.test("GPS revalidated child proof respects parent limits", otherShallow && otherNodeLimit);
+                bool missingChildBranch = otherValid;
+                if (missingChildBranch) {
+                    // 親と子の保存済み証明を外し、子の王手一枝だけ候補応手を無効化する。
+                    ancestorTable.store_history_no_mate(otherAncestor->key(), BLACK, 5, 901, 902, 1);
+                    otherAncestor->do_move(ancestorCheck);
+                    ancestorTable.store(otherAncestor->key(), BLACK, ancestorDefense);
+                    otherAncestor->do_move(ancestorDefense);
+                    ancestorTable.store_history_no_mate(otherAncestor->key(), BLACK, 3, 903, 904, 1);
+                    const auto missingChecks = generate_check_moves(*otherAncestor);
+                    missingChildBranch = !missingChecks.moves.empty();
+                    if (missingChildBranch) {
+                        otherAncestor->do_move(missingChecks.moves[0]);
+                        ancestorTable.store(otherAncestor->key(), BLACK, Move(1));
+                        otherAncestor->undo_move(missingChecks.moves[0]);
+                    }
+                    otherAncestor->undo_move(ancestorDefense);
+                    otherAncestor->undo_move(ancestorCheck);
+                }
+                HistoryGpsSolver missingChildSolver;
+                missingChildSolver.alloc(8);
+                missingChildSolver.set_config(ancestorConfig);
+                missingChildSolver.set_shared_mate_table(&ancestorTable);
+                const auto missingChildResult = missingChildBranch ? missingChildSolver.mate_dfpn(*otherAncestor)
+                                                                    : Move::win();
+                tester.test("GPS searches if a revalidated child lacks an escape proof",
+                            missingChildBranch && missingChildResult != Move::null()
+                                && missingChildSolver.get_nodes_searched() > 0);
+                tester.test("GPS propagates a proven child no-mate to the prior leaf",
+                            sharedAncestor && shallowAncestor != Move::null() && lowBudgetAncestor == Move::none()
+                                && otherValid && otherAncestor->key() == ancestor->key()
+                                && otherNotCached && otherAncestorResult != Move::win());
+                auto pawnRoot = std::make_unique<Position>();
+                const bool pawnValid = !pawnRoot->set("4k4/9/9/9/9/9/9/9/4K4 b P 1").has_value();
+                const auto pawnHint = USIEngine::to_move(*pawnRoot, "P*5b");
+                SharedMateTable pawnTable(4096);
+                pawnTable.store(pawnRoot->key(), BLACK, pawnHint);
+                pawnRoot->do_move(pawnHint);
+                // 不正な終端情報を注入しても、歩打ちを1手詰めとして使わない。
+                pawnTable.store_no_escapes(pawnRoot->key(), BLACK);
+                pawnRoot->undo_move(pawnHint);
+                HistoryGpsSolver pawnSolver;
+                pawnSolver.alloc(1);
+                Mate::Dfpn::MateConfig pawnConfig;
+                pawnConfig.max_depth = 1;
+                pawnConfig.max_nodes = 100;
+                pawnConfig.need_pv = false;
+                pawnConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                pawnSolver.set_config(pawnConfig);
+                pawnSolver.set_shared_mate_table(&pawnTable);
+                tester.test("GPS shared one-ply shortcut rejects pawn drop", pawnValid && pawnHint.is_ok()
+                            && pawnSolver.mate_dfpn(*pawnRoot) != pawnHint);
+                auto continuation = std::make_unique<Position>();
+                const bool continuationValid = !continuation->set(
+                    "+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2LP2p 1").has_value();
+                SharedMateTable continuationTable(65536);
+                HistoryGpsSolver parentSolver, leafSolver;
+                parentSolver.alloc(8);
+                leafSolver.alloc(8);
+                Mate::Dfpn::MateConfig continuationConfig;
+                continuationConfig.max_nodes = 100000;
+                continuationConfig.max_depth = 3;
+                continuationConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                continuationConfig.position_history_plies = 0;
+                parentSolver.set_config(continuationConfig);
+                parentSolver.set_shared_mate_table(&continuationTable);
+                const auto parentMove = parentSolver.mate_dfpn(*continuation);
+                const auto parentLine = parentSolver.get_pv();
+                auto forcedRoot = std::make_unique<Position>();
+                auto cycledRoot = std::make_unique<Position>();
+                const std::string forcedSfen = "l3k3l/4g1G2/p1npsp+P1p/4p3g/2p3K1B/P1P1P2GP/4+n+rP2/9/L+p3+ns1L w rb2sn5p 136";
+                bool cycledValid = !cycledRoot->set(forcedSfen).has_value() && !forcedRoot->set(forcedSfen).has_value();
+                for (const char* text : {"5c6b", "3b3a", "6b5c", "3a3b"}) {
+                    const auto move = USIEngine::to_move(*cycledRoot, text);
+                    if (!move.is_ok() || !cycledRoot->pseudo_legal(move, true) || !cycledRoot->legal(move)) {
+                        cycledValid = false;
+                        break;
+                    }
+                    cycledRoot->do_move(move);
+                }
+                HistoryGpsSolver cycledSolver;
+                HistoryGpsSolver forcedSolver;
+                cycledSolver.alloc(8);
+                forcedSolver.alloc(8);
+                SharedMateTable forcedTable(65536);
+                forcedSolver.set_config(continuationConfig);
+                forcedSolver.set_shared_mate_table(&forcedTable);
+                const auto forcedMove = forcedSolver.mate_dfpn(*forcedRoot);
+                const auto forcedLine = forcedSolver.get_pv();
+                bool oneDefense = false;
+                if (forcedLine.size() == 3) {
+                    forcedRoot->do_move(forcedLine[0]);
+                    oneDefense = generate_escape_moves(*forcedRoot).moves.size() == 1;
+                    forcedRoot->undo_move(forcedLine[0]);
+                }
+                auto cycledConfig = continuationConfig;
+                cycledConfig.position_history_plies = 4;
+                cycledConfig.need_pv = false;
+                cycledSolver.set_config(cycledConfig);
+                cycledSolver.set_shared_mate_table(&forcedTable);
+                const auto cycledMove = cycledSolver.mate_dfpn(*cycledRoot);
+                tester.test("GPS verifies forced three-ply mate under a different history",
+                            cycledValid && cycledRoot->key() == forcedRoot->key() && forcedLine.size() == 3
+                                && oneDefense && cycledMove == forcedMove && cycledSolver.get_nodes_searched() == 0);
+                HistoryGpsSolver limitedSharedSolver;
+                limitedSharedSolver.alloc(1);
+                auto limitedSharedConfig = cycledConfig;
+                limitedSharedConfig.max_depth = 1;
+                limitedSharedSolver.set_config(limitedSharedConfig);
+                limitedSharedSolver.set_shared_mate_table(&forcedTable);
+                const bool depthRespected = limitedSharedSolver.mate_dfpn(*cycledRoot) == Move::none();
+                limitedSharedConfig.max_depth = 3;
+                limitedSharedConfig.max_nodes = 1;
+                limitedSharedSolver.set_config(limitedSharedConfig);
+                const bool nodesRespected = limitedSharedSolver.mate_dfpn(*cycledRoot) == Move::none()
+                    && limitedSharedSolver.get_nodes_searched() <= 1;
+                tester.test("GPS shared three-ply verification respects depth and node limits",
+                            depthRespected && nodesRespected);
+                auto branchedRoot = std::make_unique<Position>();
+                bool branchedValid = !branchedRoot->set(
+                    "+B+R5n1/5gk2/p1pps1gp1/4ppnsK/6pP1/1PPSP3L/PR1P1PP2/6S2/L2G1G3 w B2N2LP2p 1").has_value();
+                for (const char* text : {"5c6b", "6f7e", "6b5c", "7e6f"}) {
+                    const auto move = USIEngine::to_move(*branchedRoot, text);
+                    if (!move.is_ok() || !branchedRoot->pseudo_legal(move, true) || !branchedRoot->legal(move)) {
+                        branchedValid = false;
+                        break;
+                    }
+                    branchedRoot->do_move(move);
+                }
+                bool multipleDefenses = false;
+                if (branchedValid && parentLine.size() == 3) {
+                    branchedRoot->do_move(parentLine[0]);
+                    multipleDefenses = generate_escape_moves(*branchedRoot).moves.size() > 1;
+                    branchedRoot->undo_move(parentLine[0]);
+                }
+                HistoryGpsSolver branchedSolver;
+                HistoryGpsSolver branchedParent;
+                branchedSolver.alloc(8);
+                branchedParent.alloc(8);
+                SharedMateTable branchedTable(65536);
+                branchedParent.set_config(continuationConfig);
+                branchedParent.set_shared_mate_table(&branchedTable);
+                branchedParent.mate_dfpn(*continuation);
+                branchedSolver.set_config(cycledConfig);
+                branchedSolver.set_shared_mate_table(&branchedTable);
+                const auto branchedMove = branchedSolver.mate_dfpn(*branchedRoot);
+                tester.test("GPS verifies every defense when reusing three-ply mate",
+                            branchedValid && multipleDefenses && branchedMove.is_ok()
+                                && branchedSolver.get_nodes_searched() == 0);
+                if (branchedValid && multipleDefenses) {
+                    branchedRoot->do_move(parentLine[0]);
+                    const auto escapes = generate_escape_moves(*branchedRoot);
+                    branchedRoot->do_move(escapes.moves[0]);
+                    branchedTable.store(branchedRoot->key(), branchedRoot->side_to_move(), Move(1));
+                    branchedRoot->undo_move(escapes.moves[0]);
+                    branchedRoot->undo_move(parentLine[0]);
+                }
+                const auto afterMissing = branchedSolver.mate_dfpn(*branchedRoot);
+                tester.test("GPS searches when a defense has no usable shared proof",
+                            branchedValid && multipleDefenses && afterMissing.is_ok()
+                                && branchedSolver.get_nodes_searched() > 0);
+                bool continuationHit = continuationValid && parentMove.is_ok() && parentLine.size() == 3;
+                if (continuationHit) {
+                    continuation->do_move(parentLine[0]);
+                    continuation->do_move(parentLine[1]);
+                    continuationConfig.max_depth = 1;
+                    continuationConfig.position_history_plies = 2;
+                    continuationConfig.need_pv = false;
+                    leafSolver.set_config(continuationConfig);
+                    leafSolver.set_shared_mate_table(&continuationTable);
+                    const auto leafMove = leafSolver.mate_dfpn(*continuation);
+                    continuationHit = leafMove == parentLine[2] && leafSolver.get_nodes_searched() == 0;
+                    auto freshLeaf = std::make_unique<Position>();
+                    const bool freshValid = !freshLeaf->set(continuation->sfen()).has_value();
+                    continuationTable.store(freshLeaf->key(), freshLeaf->side_to_move(), Move(1));
+                    continuationConfig.position_history_plies = 0;
+                    leafSolver.set_config(continuationConfig);
+                    const auto freshMove = leafSolver.mate_dfpn(*freshLeaf);
+                    continuationHit &= freshValid && freshLeaf->key() == continuation->key()
+                        && freshMove.is_ok() && leafSolver.get_nodes_searched() > 0;
+                }
+                tester.test("GPS shares an internal proof with a later leaf root", continuationHit);
+                SharedMateTable refutationTable(65536);
+                HistoryGpsSolver refutationParent, refutationLeaf;
+                refutationParent.alloc(8);
+                refutationLeaf.alloc(8);
+                Mate::Dfpn::MateConfig refutationConfig;
+                refutationConfig.max_nodes = 100000;
+                refutationConfig.max_depth = 3;
+                refutationConfig.need_pv = false;
+                refutationConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                refutationConfig.position_history_plies = 0;
+                refutationParent.set_config(refutationConfig);
+                refutationParent.set_shared_mate_table(&refutationTable);
+                const auto parentRefutation = refutationParent.mate_dfpn(*boundedRoot);
+                bool refutationHit = false;
+                bool sharedDefense = false;
+                const auto checkingMoves = generate_check_moves(*boundedRoot);
+                std::vector<ExactHistoryPosition> refutationTrace;
+                refutationTrace.emplace_back(*boundedRoot);
+                for (Move check : checkingMoves.moves) {
+                    boundedRoot->do_move(check);
+                    refutationTrace.emplace_back(*boundedRoot);
+                    const auto escapes = generate_escape_moves(*boundedRoot);
+                    const auto defenseHint = refutationTable.probe(boundedRoot->key(), BLACK);
+                    sharedDefense |= defenseHint.is_ok()
+                        && std::find(escapes.moves.begin(), escapes.moves.end(), defenseHint) != escapes.moves.end()
+                        && refutationTable.probe(boundedRoot->key(), WHITE) == Move::none();
+                    for (Move escape : escapes.moves) {
+                        boundedRoot->do_move(escape);
+                        refutationTrace.emplace_back(*boundedRoot);
+                        const auto digest = HistorySearchContext::digest_of(refutationTrace);
+                        if (refutationTable.probe_history_no_mate(boundedRoot->key(), boundedRoot->side_to_move(),
+                                                                  1, digest.first, digest.second, refutationTrace.size())) {
+                            refutationConfig.max_depth = 1;
+                            refutationConfig.position_history_plies = 2;
+                            refutationLeaf.set_config(refutationConfig);
+                            refutationLeaf.set_shared_mate_table(&refutationTable);
+                            refutationHit = refutationLeaf.mate_dfpn(*boundedRoot) == Move::none()
+                                && refutationLeaf.get_nodes_searched() == 0;
+                        }
+                        refutationTrace.pop_back();
+                        boundedRoot->undo_move(escape);
+                        if (refutationHit) break;
+                    }
+                    refutationTrace.pop_back();
+                    boundedRoot->undo_move(check);
+                    if (refutationHit) break;
+                }
+                tester.test("GPS shares an internal bounded refutation with a later leaf root",
+                            parentRefutation == Move::none() && refutationHit);
+                tester.test("GPS shares a legal defensive hint with the attacker key", sharedDefense);
+                SharedMateTable defenseOrder(65536);
+                bool seededDefense = false;
+                HASH_KEY defenseKey{};
+                for (Move check : checkingMoves.moves) {
+                    boundedRoot->do_move(check);
+                    const auto escapes = generate_escape_moves(*boundedRoot);
+                    if (escapes.moves.size() > 1) {
+                        defenseOrder.store(boundedRoot->key(), BLACK, escapes.moves.back());
+                        defenseKey = boundedRoot->key();
+                        seededDefense = true;
+                    }
+                    boundedRoot->undo_move(check);
+                    if (seededDefense) break;
+                }
+                HistoryGpsSolver orderedDefense;
+                orderedDefense.alloc(8);
+                refutationConfig.max_depth = 3;
+                refutationConfig.position_history_plies = 0;
+                orderedDefense.set_config(refutationConfig);
+                orderedDefense.set_shared_mate_table(&defenseOrder);
+                const auto orderedResult = orderedDefense.mate_dfpn(*boundedRoot);
+                tester.test("GPS defensive hint ordering preserves bounded refutation",
+                            seededDefense && orderedResult == parentRefutation && orderedDefense.get_nodes_searched() > 0);
+                SharedMateTable invalidDefenseOrder(65536);
+                invalidDefenseOrder.store(defenseKey, BLACK, Move(1));
+                HistoryGpsSolver invalidDefense;
+                invalidDefense.alloc(8);
+                invalidDefense.set_config(refutationConfig);
+                invalidDefense.set_shared_mate_table(&invalidDefenseOrder);
+                tester.test("GPS ignores an illegal defensive hint", seededDefense
+                            && invalidDefense.mate_dfpn(*boundedRoot) == parentRefutation
+                            && invalidDefense.get_nodes_searched() > 0);
+                Mate::Dfpn::MateDfpnSolver wrapped(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+                wrapped.alloc(8);
+                wrapped.set_config(config);
+                const bool attached = wrapped.set_shared_mate_table(&hints);
+                const auto wrappedMove = wrapped.mate_dfpn(*root);
+                config.need_pv = false;
+                wrapped.set_config(config);
+                const auto firstMoveOnly = wrapped.mate_dfpn(*root);
+                const bool shortResult = firstMoveOnly == normal && wrapped.get_pv().size() == 1;
+                config.need_pv = true;
+                Mate::Dfpn::MateDfpnSolver legacy(Mate::Dfpn::DfpnSolverType::Node32bit);
+                legacy.set_config(config);
+                const bool legacyRejected = legacy.mate_dfpn(*root, 100) == Move::none()
+                    && legacy.config_error() != nullptr;
+                Mate::Dfpn::MateDfpnSolver nodesOnly(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+                nodesOnly.alloc_by_nodes_limit(100);
+                nodesOnly.set_config(config);
+                const bool nodeAllocation = nodesOnly.mate_dfpn(*root) == normal;
+                tester.test("GPS shared table and history policy through common solver interface",
+                            attached && wrapped.supports_history_policy(Mate::Dfpn::MateHistoryPolicy::FromRoot)
+                                && wrappedMove == normal && shortResult && nodeAllocation
+                                && legacyRejected && !legacy.set_shared_mate_table(&hints)
+                                && !legacy.supports_history_policy(Mate::Dfpn::MateHistoryPolicy::FromRoot)
+                                && !legacy.supports_history_policy(Mate::Dfpn::MateHistoryPolicy::IncludePrior)
+                                && legacy.supports_history_policy(Mate::Dfpn::MateHistoryPolicy::Legacy));
+#if !defined(__EMSCRIPTEN__)
+                std::atomic<bool> solversOk{true};
+                std::vector<std::thread> solverThreads;
+                for (int i = 0; i < 4; ++i)
+                    solverThreads.emplace_back([&] {
+                        Mate::Dfpn::MateDfpnSolver local(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+                        auto localRoot = std::make_unique<Position>();
+                        if (!localRoot->copy_mate_root_from(*root, 19)) { solversOk.store(false); return; }
+                        local.alloc_by_nodes_limit(100);
+                        auto localConfig = config;
+                        localConfig.need_pv = false;
+                        local.set_config(localConfig);
+                        if (!local.set_shared_mate_table(&hints)) { solversOk.store(false); return; }
+                        for (int n = 0; n < 64; ++n) {
+                            const auto found = local.mate_dfpn(*localRoot);
+                            if (!found.is_ok() || !localRoot->legal(found) || !localRoot->gives_check(found))
+                                solversOk.store(false);
+                        }
+                    });
+                for (auto& t : solverThreads) t.join();
+                tester.test("GPS independent solvers share a table concurrently", solversOk.load());
+                SharedMateTable tinyShared(1, 1);
+                std::atomic<bool> tinyOk{true};
+                std::vector<std::thread> tinyThreads;
+                for (int id = 0; id < 4; ++id)
+                    tinyThreads.emplace_back([&, id] {
+                        auto position = std::make_unique<Position>();
+                        const bool mateCase = (id % 2) == 0;
+                        const auto problem = mateCase ? sfen : "4k4/9/9/9/9/9/9/9/4K4 b - 1";
+                        if (position->set(problem).has_value()) { tinyOk.store(false); return; }
+                        Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
+                        solver.alloc_by_nodes_limit(100);
+                        Mate::Dfpn::MateConfig localConfig;
+                        localConfig.max_nodes = 100;
+                        localConfig.max_depth = 1;
+                        localConfig.need_pv = false;
+                        localConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                        solver.set_config(localConfig);
+                        if (!solver.set_shared_mate_table(&tinyShared)) { tinyOk.store(false); return; }
+                        bool solvedMate = false;
+                        for (int n = 0; n < 100; ++n) {
+                            if (n % 10 == 0) {
+                                solver.dfpn_stop(true);
+                                if (solver.mate_dfpn(*position) != Move::none()) tinyOk.store(false);
+                                solver.dfpn_stop(false);
+                            }
+                            const auto result = solver.mate_dfpn(*position);
+                            if (mateCase) {
+                                if (result == Move::null()) tinyOk.store(false);
+                                if (result.is_ok()) {
+                                    if (!position->pseudo_legal(result, true) || !position->legal(result)
+                                        || !position->gives_check(result)) { tinyOk.store(false); continue; }
+                                    position->do_move(result);
+                                    const auto escapes = generate_escape_moves(*position);
+                                    if (!escapes.in_check || !escapes.moves.empty()) tinyOk.store(false);
+                                    position->undo_move(result);
+                                    solvedMate = true;
+                                }
+                            } else if (result.is_ok()) tinyOk.store(false);
+                        }
+                        if (mateCase && !solvedMate) tinyOk.store(false);
+                    });
+                for (auto& t : tinyThreads) t.join();
+                tester.test("GPS solvers tolerate concurrent shared-table collisions and stop/resume", tinyOk.load());
+#endif
+                adapter.set_shared_mate_table(nullptr);
+                config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                adapter.set_config(config);
+                adapter.set_history(false, sfen, {}, true);
+                adapter.set_validated_sfen_root(*root);
+                adapter.dfpn_stop(true);
+                const bool stopped = adapter.mate_dfpn(*root) == Move::none()
+                    && adapter.get_nodes_searched() == 0 && adapter.get_pv().empty();
+                adapter.dfpn_stop(false);
+                const bool resumed = adapter.mate_dfpn(*root) == normal && adapter.get_pv() == normalPv;
+                tester.test("GPS validated SFEN root preserves mismatch stop and replay behavior",
+                            valid && normal.is_ok() && attackerKey && hintSearch && illegalHint && same && rejectedPly
+                                && invalidated && fromRoot && rerootHint && stopped && resumed);
+            }
             bool verifiedPreferFallback = false;
             for (const auto& caseSfen : {"6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110",
                                          "l4k1nl/4g1g2/p5sp1/PBpsp1p2/5P1Pp/3p2P2/N1P1PSN2/4N4/L3K1S+rL w Br2g5p 88"})
@@ -5067,11 +6243,91 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS bounded history index handles collisions, reset and allocation fallback",
                             indexed && released && linearFallback);
             }
+            {
+                BoundedArena arena(65536);
+                BoundedHistoryRecordTable table(arena, 3, trace.size(), 1);
+                Record shallow = record, deep = record, terminal = record, read;
+                shallow.proof_disproof = ProofDisproof(3, 4);
+                shallow.node_count = 2;
+                deep.proof_disproof = ProofDisproof(5, 6);
+                deep.node_count = 20;
+                terminal.proof_disproof = ProofDisproof::checkmate();
+                terminal.node_count = 1;
+                const bool inserted = table.store(recordContext, shallow)
+                    && table.store(contextFor(freshContext), deep) && table.store(depthContext, terminal);
+                const auto removed = table.collect_small_trees(10);
+                const bool retained = !table.probe(recordContext, read)
+                    && table.probe(contextFor(freshContext), read) && read.node_count == 20
+                    && table.probe(depthContext, read) && read.proof_disproof.is_checkmate_success();
+                const bool reused = table.store(recordContext, shallow) && table.probe(recordContext, read);
+                tester.test("GPS garbage collection keeps final and large trees under bucket collisions",
+                            inserted && removed == 1 && retained && reused && table.size() == 3);
+            }
+            {
+                BoundedArena arena(65536);
+                HistorySearchContext gcContext(1, trace.size(), &arena, 1, true, true);
+                Record shallow = record, terminal = record, read;
+                shallow.proof_disproof = ProofDisproof(3, 4);
+                shallow.node_count = 20;
+                terminal.proof_disproof = ProofDisproof::checkmate();
+                const bool ready = gcContext.start(*historyPos, trace, BLACK, trace.size(), 0) == HistoryStatus::Ready;
+                const bool inserted = ready && gcContext.store(*historyPos, 5, Move::none(), NO_PIECE, shallow);
+                const bool recovered = inserted && gcContext.store(*historyPos, 4, Move::none(), NO_PIECE, terminal)
+                    && !gcContext.probe(*historyPos, 5, Move::none(), NO_PIECE, read)
+                    && gcContext.probe(*historyPos, 4, Move::none(), NO_PIECE, read)
+                    && read.proof_disproof.is_checkmate_success();
+                const bool finalPreserved = !gcContext.store(*historyPos, 5, Move::none(), NO_PIECE, shallow)
+                    && gcContext.probe(*historyPos, 4, Move::none(), NO_PIECE, read);
+                tester.test("GPS garbage collection retries a full table and preserves final records",
+                            ready && inserted && recovered && finalPreserved);
+            }
+            {
+                std::atomic<std::size_t> exactUsed{0}, digestUsed{0};
+                BoundedArena exactArena(65536, &exactUsed), digestArena(65536, &digestUsed);
+                BoundedHistoryRecordTable exact(exactArena, 2, trace.size(), 1);
+                BoundedHistoryRecordTable hashed(digestArena, 2, trace.size(), 1);
+                HistoryDigest digest, otherDigest;
+                otherDigest.second ^= 1;
+                auto hashedContext = recordContext;
+                hashedContext.digest = &digest;
+                auto differentDigest = hashedContext;
+                differentDigest.digest = &otherDigest;
+                Record read;
+                const bool saved = exact.store(recordContext, record) && hashed.store(hashedContext, record);
+                const bool hit = hashed.probe(hashedContext, read) && read.proof_disproof == record.proof_disproof;
+                const bool isolated = !hashed.probe(differentDigest, read) && !hashed.probe(recordContext, read);
+                tester.test("GPS digest table avoids history copies and isolates paths",
+                            saved && hit && isolated && digestUsed.load() < exactUsed.load());
+            }
             HistorySearchContext scopedHistory(2, trace.size() + 1);
             const auto started = scopedHistory.start(*historyPos, trace, historyPos->side_to_move(), 4, 1);
             const bool rootStored = scopedHistory.store(*historyPos, 5, Move::none(), NO_PIECE, record);
             const MoveList<LEGAL_ALL> legalMoves(*historyPos);
             const Move visitMove = legalMoves.size() ? *legalMoves.begin() : Move::none();
+            {
+                BoundedArena arena(65536);
+                HistorySearchContext digestHistory(16, trace.size() + 2, &arena, 16, true);
+                bool savedChild = false, recoveredChild = false;
+                const auto digestStart = digestHistory.start(*historyPos, trace, historyPos->side_to_move(), 4, 2);
+                const auto rootBefore = historyPos->sfen();
+                if (digestStart == HistoryStatus::Ready && visitMove.is_ok()) {
+                    const auto captured = historyPos->piece_on(visitMove.to_sq());
+                    digestHistory.visit_child(*historyPos, visitMove, [&](HistoryStatus state) {
+                        if (state != HistoryStatus::Ready) return;
+                        Record child(historyPos->hand_of(BLACK), historyPos->hand_of(WHITE));
+                        child.proof_disproof = ProofDisproof(4, 5);
+                        savedChild = digestHistory.store(*historyPos, 4, visitMove, captured, child);
+                    });
+                    digestHistory.visit_child(*historyPos, visitMove, [&](HistoryStatus state) {
+                        if (state != HistoryStatus::Ready) return;
+                        Record child;
+                        recoveredChild = digestHistory.probe(*historyPos, 4, visitMove, captured, child)
+                            && child.proof_disproof == ProofDisproof(4, 5);
+                    });
+                }
+                tester.test("GPS digest is restored after leaving and revisiting a path",
+                            savedChild && recoveredChild && historyPos->sfen() == rootBefore);
+            }
             bool visitChecks = false;
             if (visitMove.is_ok())
             {
@@ -5314,6 +6570,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && otherSide == HistoryStatus::Ready);
         }
         {
+            // UCTの短い循環判定と、GPSの実際の四回一致は異なる方針。
+            auto cyclePos = std::make_unique<Position>();
+            const bool set = !cyclePos->set_hirate().has_value();
+            std::vector<ExactHistoryPosition> initial{ExactHistoryPosition(*cyclePos)};
+            ExactRepetitionHistory gpsHistory;
+            bool states = gpsHistory.start(*cyclePos, initial, 0, 12) == HistoryStatus::Ready;
+            const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
+            bool shortLoop = false;
+            for (int i = 0; i < 12 && states; ++i) {
+                const auto move = USIEngine::to_move(*cyclePos, cycle[i % 4]);
+                cyclePos->do_move(move);
+                const auto status = gpsHistory.enter(*cyclePos);
+                states &= status == (i == 11 ? HistoryStatus::Fourfold : HistoryStatus::Ready);
+                if (i == 3 && MAX_REPETITION_PLY >= 4)
+                    shortLoop = cyclePos->is_repetition(16) == REPETITION_DRAW && status == HistoryStatus::Ready;
+            }
+            tester.test("GPS fourfold and UCT short-loop policies remain distinct",
+                        set && states && (MAX_REPETITION_PLY < 4 || shortLoop)
+                            && gpsHistory.last_fourfold_check() == FourfoldCheck::Neither);
+        }
+        {
             // 履歴のない根からでも、王手と応手の12手で4回目に達する。
             auto root = std::make_unique<Position>();
             const bool set = !root->set("ln1g3nl/1Bskg4/3pps1pp/1ppP5/p8/1PPGPP1P1/PSN3+r1P/1KG6/L6RL b B3Psn 67").has_value();
@@ -5334,9 +6611,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 valid &= status == (i == 11 ? HistoryStatus::Fourfold : HistoryStatus::Ready);
             }
             const auto check = path.last_fourfold_check();
+            auto retained = std::make_unique<Position>();
+            bool retainedOk = retained->copy_mate_history_from(*root, 12, 1);
+            std::vector<ExactHistoryPosition> retainedTrace;
+            for (int distance = 12; retainedOk && distance > 0; --distance) {
+                HASH_KEY key;
+                bool checked = false;
+                retainedOk = retained->mate_history_key_and_check(distance, key, checked);
+                if (retainedOk)
+                    retainedTrace.emplace_back(key, (distance & 1) ? ~retained->side_to_move()
+                                                                  : retained->side_to_move(), checked);
+            }
+            ExactRepetitionHistory retainedPath;
+            if (retainedOk) {
+                retainedTrace.emplace_back(*retained);
+                retainedOk = retainedPath.start(*retained, retainedTrace, 12, 1) == HistoryStatus::Fourfold
+                    && retainedPath.last_fourfold_check() == FourfoldCheck::BlackOnly;
+            }
             while (!played.empty()) { root->undo_move(played.back()); played.pop_back(); }
             tester.test("GPS fresh root detects continuous-check repetition at ply twelve",
-                        set && valid && check == FourfoldCheck::BlackOnly && root->sfen() == initial);
+                        set && valid && retainedOk && check == FourfoldCheck::BlackOnly && root->sfen() == initial);
         }
         {
             auto historyPos = std::make_unique<Position>();

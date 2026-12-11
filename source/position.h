@@ -722,6 +722,8 @@ class Position {
 #if defined(USE_MATE_DFPN)
     // 保持履歴の局面キーを取得する。0は現在局面、範囲外はfalse。
     bool mate_history_key(int distance, HASH_KEY& result) const;
+    // 保持された過去局面のキーと手番側の王手状態。保持範囲外はfalse。
+    bool mate_history_key_and_check(int distance, HASH_KEY& result, bool& checked) const;
 #endif // defined(USE_MATE_DFPN)
 #endif // !STOCKFISH
 #if STOCKFISH
@@ -763,6 +765,12 @@ class Position {
     // 保持履歴を切り詰めずコピーする。上限・必要な将来手数に収まらない場合は変更せずfalse。
     // reset_to_root()は通常のcopy_from()用であり、このコピーに対しては使えない。
     bool copy_mate_history_from(const Position& other, usize history_limit, usize future_states);
+    // 現局面を新たな根とし、それ以前の反復履歴を引き継がない。
+    bool copy_mate_root_from(const Position& other, usize future_states);
+    // copy_mate_history_from()後のプレイアウトから根へ戻す。
+    // undo_move()せず進んだ手数で履歴の上書きを判定するため、途中で巻き戻してはならない。
+    // 通常版はリングを上書きした場合に履歴を再コピーする。
+    void reset_to_mate_root(const Position& root);
 #endif // defined(USE_MATE_DFPN)
     // Used for repeated UCT rollouts after copy_from(), without copying history again.
     // copy_from()後のUCT反復では、履歴を再コピーせず盤面と履歴の位置だけ戻す。

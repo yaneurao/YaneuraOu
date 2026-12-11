@@ -13,7 +13,8 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 記録、履歴と拡張マスクの所有領域は全てarena内。取得先Recordと照合元履歴はarena外。
+// 記録、完全照合時の履歴と拡張マスクの所有領域はarena内。取得先Recordと照合元履歴はarena外。
+// digest指定時は履歴コピーを保存せず、128-bit経路識別値を照合する（hash衝突はあり得る）。
 // arenaは表より長く生存し、単一スレッドで使用する。別経路・持駒優越では共有しない。
 class BoundedHistoryRecordTable {
     struct Entry {
@@ -21,6 +22,8 @@ class BoundedHistoryRecordTable {
         Entry* bucket_next = nullptr;
         ExactHistoryPosition* history = nullptr;
         std::size_t history_size = 0;
+        HistoryDigest digest{};
+        bool uses_digest = false;
         ChildMask::Extra* solved_extra = nullptr;
         ChildMask::Extra* dag_extra = nullptr;
         Color attacker = BLACK;
@@ -55,10 +58,13 @@ class BoundedHistoryRecordTable {
     BoundedHistoryRecordTable(const BoundedHistoryRecordTable&) = delete;
     BoundedHistoryRecordTable& operator=(const BoundedHistoryRecordTable&) = delete;
 
+    bool can_store(const Context& context, const Record& record) const {
+        return valid(context) && !record.proof_disproof.is_loop_detection() && !record.working_threads
+            && record.stands[BLACK] == context.history.back().black
+            && record.stands[WHITE] == context.history.back().white;
+    }
     bool store(const Context& context, const Record& record) {
-        if (!valid(context) || record.proof_disproof.is_loop_detection() || record.working_threads
-            || record.stands[BLACK] != context.history.back().black
-            || record.stands[WHITE] != context.history.back().white) return false;
+        if (!can_store(context, record)) return false;
         Entry* existing = find(context);
         if (!existing && size_ >= max_entries_) return false;
         // 更新に失敗しても元の記録を保持するため、新しい拡張マスクを先に確保する。
@@ -81,10 +87,13 @@ class BoundedHistoryRecordTable {
         {
             arena_.release(entryMemory); arena_.release(solved); arena_.release(dag); return false;
         }
-        auto* history = static_cast<ExactHistoryPosition*>(arena_.allocate(context.history.size() * sizeof(ExactHistoryPosition)));
-        if (!history) { arena_.release(entryMemory); arena_.release(solved); arena_.release(dag); return false; }
-        for (std::size_t i = 0; i < context.history.size(); ++i)
-            ::new (static_cast<void*>(history + i)) ExactHistoryPosition(context.history[i]);
+        ExactHistoryPosition* history = nullptr;
+        if (!context.digest) {
+            history = static_cast<ExactHistoryPosition*>(arena_.allocate(context.history.size() * sizeof(ExactHistoryPosition)));
+            if (!history) { arena_.release(entryMemory); arena_.release(solved); arena_.release(dag); return false; }
+            for (std::size_t i = 0; i < context.history.size(); ++i)
+                ::new (static_cast<void*>(history + i)) ExactHistoryPosition(context.history[i]);
+        }
         auto* entry = ::new (entryMemory) Entry;
         entry->next = head_;
         if (buckets_)
@@ -95,6 +104,8 @@ class BoundedHistoryRecordTable {
         }
         entry->history = history;
         entry->history_size = context.history.size();
+        entry->uses_digest = context.digest != nullptr;
+        if (context.digest) entry->digest = *context.digest;
         entry->solved_extra = solved;
         entry->dag_extra = dag;
         entry->attacker = context.attacker;
@@ -118,6 +129,44 @@ class BoundedHistoryRecordTable {
         if (entry->dag_extra) copy.dag_moves.set_extended_words(*entry->dag_extra);
         output = std::move(copy);
         return true;
+    }
+    // GPSのsmallTreeGCと同じく、確定済みと探索量の多い記録は残す。
+    // 呼び出し元は記録への参照を保持しない。各バケットと全件リストの両方から外す。
+    std::size_t collect_small_trees(std::uint32_t threshold) {
+        const auto removable = [threshold](const Entry* entry) {
+            return !entry->record.proof_disproof.is_final() && !entry->record.working_threads
+                && entry->record.node_count < threshold;
+        };
+        for (std::size_t i = 0; i < bucket_count_; ++i) {
+            Entry** link = &buckets_[i];
+            while (*link) {
+                Entry* entry = *link;
+                if (removable(entry)) *link = entry->bucket_next;
+                else link = &entry->bucket_next;
+            }
+        }
+        std::size_t removed = 0;
+        Entry** link = &head_;
+        while (*link) {
+            Entry* entry = *link;
+            if (!removable(entry)) { link = &entry->next; continue; }
+            *link = entry->next;
+            arena_.release(entry->history);
+            arena_.release(entry->solved_extra);
+            arena_.release(entry->dag_extra);
+            entry->~Entry();
+            arena_.release(entry);
+            ++removed;
+        }
+        size_ -= removed;
+        return removed;
+    }
+    std::uint32_t minimum_unresolved_nodes() const {
+        auto minimum = std::numeric_limits<std::uint32_t>::max();
+        for (const Entry* entry = head_; entry; entry = entry->next)
+            if (!entry->record.proof_disproof.is_final() && !entry->record.working_threads)
+                minimum = std::min(minimum, entry->record.node_count);
+        return minimum;
     }
     std::size_t size() const { return size_; }
     std::size_t index_slots() const { return bucket_count_; }
@@ -149,6 +198,11 @@ class BoundedHistoryRecordTable {
             if (entry->attacker != context.attacker || entry->remaining != context.remaining
                 || entry->game_ply != context.game_ply || entry->last_move != context.last_move
                 || entry->captured != context.captured || entry->history_size != context.history.size()) continue;
+            if (entry->uses_digest != bool(context.digest)) continue;
+            if (context.digest) {
+                if (entry->digest == *context.digest) return entry;
+                continue;
+            }
             std::size_t i = 0;
             while (i < entry->history_size && entry->history[i] == context.history[i]
                    && entry->history[i].checked == context.history[i].checked) ++i;

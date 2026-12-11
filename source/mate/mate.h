@@ -238,17 +238,27 @@ namespace Mate {
 
 #if defined(USE_MATE_DFPN)
 
+namespace Mate::GpsDfpn { class SharedMateTable; }
+
 namespace Mate::Dfpn
 {
 	// AnyMate: 詰む初手を優先。PreferShort: 制限内で短い詰みも探す。
 	// OptimalLine: 攻方最短・玉方最長の手順を証明する。
 	enum class MateGoal { AnyMate, PreferShort, OptimalLine };
+	// Legacyは従来ソルバー固有の判定。FromRootでも探索中の千日手は判定する。
+	enum class MateHistoryPolicy { Legacy, FromRoot, IncludePrior };
 
 	struct MateConfig {
 		u64 max_nodes = 0;    // 0は制限なし。
 		int max_depth = 0;    // 根からの最大手数。0は制限なし。
 		u64 max_time_ms = 0;  // ミリ秒。0は制限なし。
 		MateGoal goal = MateGoal::AnyMate;
+		bool need_pv = true; // falseでは初手のみ必要。対応可否はソルバーによる。
+		// Legacyは後方互換用で、IncludePriorと同一の履歴保証ではない。
+		MateHistoryPolicy history = MateHistoryPolicy::Legacy;
+		// IncludePriorでPositionの保持履歴を使う場合、その起点からの手数。
+		// -1は従来の入力手順の再生を使う。呼び出し元が履歴起点を保証する。
+		int position_history_plies = -1;
 		int max_game_ply = 0; // 対局の終局手数による絶対上限。0は制限なし。
 	};
 
@@ -272,12 +282,19 @@ namespace Mate::Dfpn
 		// 設定は探索していない間に変更する。各上限のうち最初に到達したものを適用する。
 		virtual void set_config(const MateConfig& config) { config_ = config; config_set_ = true; }
 		virtual bool supports_goal(MateGoal goal) const { return goal == MateGoal::AnyMate; }
+		virtual bool supports_history_policy(MateHistoryPolicy policy) const { return policy == MateHistoryPolicy::Legacy; }
+		virtual bool supports_position_history() const { return false; }
+		// 外部所有の共有表。探索停止中に設定し、利用中は表を破棄しない。
+		virtual bool set_shared_mate_table(Mate::GpsDfpn::SharedMateTable*) { return false; }
 		const char* config_error() const { return config_error_; }
 
 		// 設定済み条件で探索する。従来の2引数版は既存呼び出しとの互換用。
 		Move mate_dfpn(const Position& pos) {
 			config_error_ = nullptr;
-			if (config_.max_depth < 0 || config_.max_game_ply < 0 || !supports_goal(config_.goal)) {
+			if (config_.max_depth < 0 || config_.max_game_ply < 0 || config_.position_history_plies < -1
+			    || !supports_goal(config_.goal) || !supports_history_policy(config_.history)
+			    || (config_.position_history_plies >= 0
+			        && (config_.history != MateHistoryPolicy::IncludePrior || !supports_position_history()))) {
 				config_error_ = "unsupported mate configuration";
 				return Move::none();
 			}
@@ -404,6 +421,8 @@ namespace Mate::Dfpn
 		Node64bitWithHash,
 		Node48bitOrderingWithHash,
 
+        GpsHistoryExperimental, // 履歴方針と任意指定の共有表を持つ試験用ソルバー。
+
 #if defined(YANEURAOU_MATE_ENGINE)
         GpsExperimental,  // GPS将棋df-pnの試験用移植。
         GpsStagedExperimental, // 段階的な応手展開を使う試験用移植。
@@ -435,6 +454,11 @@ namespace Mate::Dfpn
 			if (impl) impl->set_config(config);
 		}
 		bool supports_goal(MateGoal goal) const override { return impl && impl->supports_goal(goal); }
+		bool supports_history_policy(MateHistoryPolicy policy) const override { return impl && impl->supports_history_policy(policy); }
+		bool supports_position_history() const override { return impl && impl->supports_position_history(); }
+		bool set_shared_mate_table(Mate::GpsDfpn::SharedMateTable* table) override {
+			return impl && impl->set_shared_mate_table(table);
+		}
 
 		// このクラスを用いるには、この関数を呼び出して事前にdf-pn用のメモリを確保する必要がある。
 		// size_mb [MB] だけ探索用のメモリを確保する。
@@ -454,7 +478,17 @@ namespace Mate::Dfpn
 		// nodes_limit内に解ければその初手が返る。
 		// 不詰が証明できれば、MOVE_NULL、解がわからなかった場合は、MOVE_NONEが返る。
 		// nodes_limit : ノード制限。0を指定するとノード制限なし。(ただしメモリの制限から解けないことはある)
-		Move mate_dfpn(const Position& pos, u64 nodes_limit) override { return impl->mate_dfpn(pos, nodes_limit); }
+		Move mate_dfpn(const Position& pos, u64 nodes_limit) override {
+			config_error_ = nullptr;
+			if (!impl || (config_set_ && (!supports_history_policy(config_.history)
+			    || config_.position_history_plies < -1
+			    || (config_.position_history_plies >= 0 && (config_.history != MateHistoryPolicy::IncludePrior
+			        || !supports_position_history()))))) {
+				config_error_ = "unsupported mate history policy";
+				return Move::none();
+			}
+			return impl->mate_dfpn(pos, nodes_limit);
+		}
 
 		// 最大探索深さ。これを超えた局面は不詰扱いとする。
 		// Position::game_ply()がこれを超えた時点で不詰扱い。

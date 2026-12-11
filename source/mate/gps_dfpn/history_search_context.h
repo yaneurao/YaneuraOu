@@ -14,13 +14,14 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // replay_exact_history等で検証済みの履歴を使い、同一探索中だけ記録を保持する。
 // enter()がReadyのときだけleave()する。いずれも対応するdo_move()/undo_move()の間に呼ぶ。
 // 現局面の照合だけでは同一局面に至る別経路を区別できないため、経路との同期は呼び出し側が保証する。
+// use_digest指定時、表の経路照合は局面hashから計算した128-bit識別値を使い、衝突の可能性がある。
 // GPSの履歴付き探索で使う。探索設定や残り手数等の意味は呼び出し側が固定する。
 class HistorySearchContext {
    public:
     // arena指定時、記録の所有領域はその上限内。arenaはcontextより長く生存させる。
     HistorySearchContext(std::size_t max_records, std::size_t max_context, BoundedArena* arena = nullptr,
-                         std::size_t index_slots = 0)
-        : records_(max_records, max_context) {
+                         std::size_t index_slots = 0, bool use_digest = false, bool enable_gc = false)
+        : records_(max_records, max_context), use_digest_(use_digest), enable_gc_(enable_gc) {
         if (arena) bounded_records_.emplace(*arena, max_records, max_context, index_slots);
     }
     HistorySearchContext(const HistorySearchContext&) = delete;
@@ -34,8 +35,10 @@ class HistorySearchContext {
         if (bounded_records_) bounded_records_->clear();
         active_ = false;
         path_tokens_.clear();
+        digests_.clear();
         last_fourfold_ = FourfoldCheck::None;
         if (attacker != BLACK && attacker != WHITE) return HistoryStatus::InvalidHistory;
+        path_.set_hash_only(use_digest_);
         const auto status = path_.start(root, replayed, history_limit, path_limit);
         if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
         if (status == HistoryStatus::Ready)
@@ -44,6 +47,11 @@ class HistorySearchContext {
             attacker_ = attacker;
             root_ply_ = root.game_ply();
             root_size_ = path_.size();
+            if (use_digest_) {
+                HistoryDigest digest;
+                for (const auto& state : path_.positions()) digest = extend_digest(digest, state);
+                digests_.push_back(digest);
+            }
             path_tokens_.push_back(++next_token_);
             active_ = true;
         }
@@ -57,13 +65,17 @@ class HistorySearchContext {
             return HistoryStatus::InvalidHistory;
         if (next_token_ == std::numeric_limits<std::uint64_t>::max()) return HistoryStatus::InvalidHistory;
         const auto status = path_.enter(pos);
-        if (status == HistoryStatus::Ready) path_tokens_.push_back(++next_token_);
+        if (status == HistoryStatus::Ready) {
+            path_tokens_.push_back(++next_token_);
+            if (use_digest_) digests_.push_back(extend_digest(digests_.back(), path_.positions().back()));
+        }
         if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
         return status;
     }
     bool leave(const Position& pos) {
         if (!current(pos) || path_tokens_.size() <= 1 || !path_.leave()) return false;
         path_tokens_.pop_back();
+        if (use_digest_) digests_.pop_back();
         last_fourfold_ = FourfoldCheck::None;
         return true;
     }
@@ -111,7 +123,17 @@ class HistorySearchContext {
     // 異なる経路やstart()の再実行で同じ局面に戻っても以前の値を再利用しない。
     std::uint64_t path_token() const { return active_ && !path_tokens_.empty() ? path_tokens_.back() : 0; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
+    bool below_root() const { return active_ && path_.size() > root_size_; }
+    HistoryDigest path_digest() const {
+        return use_digest_ && !digests_.empty() ? digests_.back() : digest_of(path_.positions());
+    }
     std::size_t record_count() const { return bounded_records_ ? bounded_records_->size() : records_.size(); }
+    // 根の履歴と探索内の履歴記録で同一の識別規則を使う。局面hash由来の衝突はあり得る。
+    static HistoryDigest digest_of(const std::vector<ExactHistoryPosition>& history) {
+        HistoryDigest digest;
+        for (const auto& state : history) digest = extend_digest(digest, state);
+        return digest;
+    }
     // 借用時は別の履歴vectorを取り違えない。
     bool owns_history(const std::vector<ExactHistoryPosition>& history) const {
         return active_ && &history == &path_.positions();
@@ -137,21 +159,68 @@ class HistorySearchContext {
     bool store(const Position& pos, int remaining, Move incoming, Piece captured, const Record& record) {
         if (!current(pos)) return false;
         const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
-        return bounded_records_ ? bounded_records_->store(context, record) : records_.store(context, record);
+        if (bounded_records_ && use_digest_) {
+            auto hashed = context;
+            hashed.digest = &digests_.back();
+            return store_bounded(hashed, record);
+        }
+        return bounded_records_ ? store_bounded(context, record) : records_.store(context, record);
     }
     bool probe(const Position& pos, int remaining, Move incoming, Piece captured, Record& record) const {
         if (!current(pos)) return false;
         const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
+        if (bounded_records_ && use_digest_) {
+            auto hashed = context;
+            hashed.digest = &digests_.back();
+            return bounded_records_->probe(hashed, record);
+        }
         return bounded_records_ ? bounded_records_->probe(context, record) : records_.probe(context, record);
     }
 
    private:
+    bool store_bounded(const HistoryRecordTable::Context& context, const Record& record) {
+        if (!bounded_records_->can_store(context, record)) return false;
+        while (!bounded_records_->store(context, record)) {
+            if (!enable_gc_) return false;
+            auto removed = bounded_records_->collect_small_trees(gc_threshold_);
+            if (!removed) {
+                const auto minimum = bounded_records_->minimum_unresolved_nodes();
+                if (minimum == std::numeric_limits<std::uint32_t>::max()) return false;
+                gc_threshold_ = minimum + 1;
+                removed = bounded_records_->collect_small_trees(gc_threshold_);
+            }
+            if (!removed) return false;
+            if (gc_threshold_ <= std::numeric_limits<std::uint32_t>::max() - 15) gc_threshold_ += 15;
+        }
+        return true;
+    }
+    bool enable_gc_ = false;
+    std::uint32_t gc_threshold_ = 10;
+    static u64 mix_digest(u64 value) {
+        value ^= value >> 30; value *= 0xbf58476d1ce4e5b9ULL;
+        value ^= value >> 27; value *= 0x94d049bb133111ebULL;
+        return value ^ (value >> 31);
+    }
+    static HistoryDigest extend_digest(HistoryDigest digest, const ExactHistoryPosition& state) {
+        const u64 low = static_cast<u64>(state.key);
+        u64 high = 0;
+#if HASH_KEY_BITS > 64
+        high ^= state.key.template extract64<1>();
+#endif
+#if HASH_KEY_BITS > 128
+        high ^= mix_digest(state.key.template extract64<2>()) ^ mix_digest(state.key.template extract64<3>());
+#endif
+        digest.first = mix_digest(digest.first ^ low ^ (state.checked ? 0x9e3779b97f4a7c15ULL : 0));
+        digest.second = mix_digest(digest.second ^ high ^ mix_digest(low + 0x517cc1b727220a95ULL)
+                                   ^ (state.checked ? 0x94d049bb133111ebULL : 0));
+        return digest;
+    }
     bool current(const Position& pos) const {
         if (!active_ || path_.positions().empty()) return false;
         const auto& last = path_.positions().back();
         return std::int64_t(pos.game_ply()) == std::int64_t(root_ply_)
                                                    + std::int64_t(path_.size() - root_size_)
-            && last == ExactHistoryPosition(pos) && last.checked == bool(pos.checkers());
+            && last == ExactHistoryPosition(pos, use_digest_) && last.checked == bool(pos.checkers());
     }
 
     ExactRepetitionHistory path_;
@@ -162,6 +231,8 @@ class HistorySearchContext {
     std::size_t root_size_ = 0;
     std::uint64_t next_token_ = 0;
     std::vector<std::uint64_t> path_tokens_;
+    std::vector<HistoryDigest> digests_;
+    bool use_digest_ = false;
     FourfoldCheck last_fourfold_ = FourfoldCheck::None;
     bool active_ = false;
 };

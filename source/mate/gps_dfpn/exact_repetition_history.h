@@ -18,22 +18,30 @@ struct ExactHistoryPosition {
     Hand black, white;
     Color turn;
     bool checked;
+    // Positionの過去状態から取得した場合は盤面ではなく局面hashで比較する。
+    bool key_only = false;
 
-    explicit ExactHistoryPosition(const Position& pos)
-        : key(pos.key()), black(pos.hand_of(BLACK)), white(pos.hand_of(WHITE)), turn(pos.side_to_move()),
-          checked(bool(pos.checkers())) {
-        for (int square = 0; square < SQ_NB; ++square)
-            board[square] = pos.piece_on(static_cast<Square>(square));
+    explicit ExactHistoryPosition(const Position& pos, bool hash_only = false)
+        : key(pos.key()), board{}, black(pos.hand_of(BLACK)), white(pos.hand_of(WHITE)), turn(pos.side_to_move()),
+          checked(bool(pos.checkers())), key_only(hash_only) {
+        if (!hash_only)
+            for (int square = 0; square < SQ_NB; ++square)
+                board[square] = pos.piece_on(static_cast<Square>(square));
     }
 
+    ExactHistoryPosition(const HASH_KEY& history_key, Color history_turn, bool history_checked)
+        : key(history_key), board{}, black(HAND_ZERO), white(HAND_ZERO), turn(history_turn),
+          checked(history_checked), key_only(true) {}
+
     bool operator==(const ExactHistoryPosition& other) const {
-        return key == other.key && turn == other.turn && black == other.black && white == other.white
-            && board == other.board;
+        if (key != other.key || turn != other.turn) return false;
+        return key_only || other.key_only || (black == other.black && white == other.white && board == other.board);
     }
 };
 
 // 局面の反復判定ではcheckedを比較しないが、履歴文脈では各手の王手状態も比較する。
-// 完全に再生・検証済みの履歴だけに使う。探索条件や攻方の一致は別途必要。
+// 盤面付きの履歴は完全照合し、key_onlyの過去局面はhashで照合する。
+// 探索条件や攻方の一致は別途必要。
 inline bool same_exact_history_context(const std::vector<ExactHistoryPosition>& left,
                                        const std::vector<ExactHistoryPosition>& right) {
     if (left.empty() || left.size() != right.size()) return false;
@@ -46,10 +54,13 @@ inline bool same_exact_history_context(const std::vector<ExactHistoryPosition>& 
 // 当事者の勝敗は判定せず、4回目の一致の間に各側が王手を継続したかを記録する。
 enum class FourfoldCheck { None, Neither, BlackOnly, WhiteOnly, Both, InvalidTrace };
 
-// traceは初期局面から合法手を実際に再生して得た全局面とする。
+// traceは再生した履歴、または呼び出し側が範囲を保証したPositionの保持履歴とする。
+// Positionの保持履歴では過去盤面の比較に局面hashを用い、衝突し得る。
 // 初期SFENより前の履歴は不明で、連続王手の勝敗は判定しない。
 class ExactRepetitionHistory {
    public:
+    // 検索中の反復を局面hashで判定する。呼び出し元はhash衝突を考慮する。
+    void set_hash_only(bool enabled) { hash_only_ = enabled; }
     HistoryStatus start(const Position& root, const std::vector<ExactHistoryPosition>& trace,
                         std::size_t history_limit, std::size_t path_limit) {
         positions_.clear();
@@ -96,7 +107,7 @@ class ExactRepetitionHistory {
         last_fourfold_ = FourfoldCheck::None;
         if (!initial_size_) return HistoryStatus::InvalidHistory;
         if (positions_.size() - initial_size_ >= path_limit_) return HistoryStatus::PathLimit;
-        const ExactHistoryPosition current(pos);
+        const ExactHistoryPosition current(pos, hash_only_);
         if (positions_.back().turn == current.turn) return HistoryStatus::InvalidHistory;
         if (has_three_matches(current))
         {
@@ -190,6 +201,7 @@ class ExactRepetitionHistory {
     std::vector<std::size_t> previous_;
     std::array<std::size_t, BucketCount> heads_{};
     bool indexed_ = false;
+    bool hash_only_ = false;
     std::size_t initial_size_ = 0;
     std::size_t path_limit_ = 0;
     FourfoldCheck last_fourfold_ = FourfoldCheck::None;
