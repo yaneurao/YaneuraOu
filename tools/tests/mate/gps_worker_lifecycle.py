@@ -54,29 +54,30 @@ def main():
         send('usi')
         until('usiok')
         send('setoption name USI_Hash value 8')
-        send('setoption name Threads value 4')
-        for solver in ('32bitNodeSolver', 'GPSHistoryExperimental',
-                       '64bitNodeSolver', 'GPSHistoryExperimental'):
-            send('setoption name SolverType value ' + solver)
-            send('isready')
-            until('readyok')
-            for _ in range(20):
+        for threads in (1, 4):
+            send('setoption name Threads value ' + str(threads))
+            for solver in ('32bitNodeSolver', 'GPSHistoryExperimental',
+                           '64bitNodeSolver', 'GPSHistoryExperimental'):
+                send('setoption name SolverType value ' + solver)
+                send('isready')
+                until('readyok')
+                for _ in range(20):
+                    easy_mate()
+                hard = HARD_GPS if solver == 'GPSHistoryExperimental' else HARD
+                send('position sfen ' + hard)
+                send('go mate 10000')
+                time.sleep(0.02)
+                send('stop')
+                lines = until('checkmate ')
+                if lines[-1] != 'checkmate none':
+                    raise AssertionError(f'{solver}: expected stopped search: {lines}')
+                send('position sfen ' + hard)
+                send('go mate 1')
+                lines = until('checkmate ')
+                if lines[-1] != 'checkmate timeout':
+                    raise AssertionError(f'{solver}: expected timeout: {lines}')
                 easy_mate()
-            hard = HARD_GPS if solver == 'GPSHistoryExperimental' else HARD
-            send('position sfen ' + hard)
-            send('go mate 10000')
-            time.sleep(0.02)
-            send('stop')
-            lines = until('checkmate ')
-            if lines[-1] != 'checkmate none':
-                raise AssertionError(f'{solver}: expected stopped search: {lines}')
-            send('position sfen ' + hard)
-            send('go mate 1')
-            lines = until('checkmate ')
-            if lines[-1] != 'checkmate timeout':
-                raise AssertionError(f'{solver}: expected timeout: {lines}')
-            easy_mate()
-            print(f'{solver}: passed', flush=True)
+                print(f'{solver}, Threads={threads}: passed', flush=True)
         send('quit')
         if process.wait(timeout=10):
             raise AssertionError('engine exited with an error')
