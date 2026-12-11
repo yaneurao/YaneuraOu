@@ -102,6 +102,8 @@ struct SearchOptions {
     // 0 = 呼び出さない。
     // エンジンオプションの"LeafDfpnNodesLimit"の値。
     int leaf_dfpn_nodes_limit = 40;
+    // isready時にGPS試験版と共有表を初期化する。既定は従来版。
+    bool leaf_dfpn_use_gps = false;
 };
 
 } // namespace dlshogi

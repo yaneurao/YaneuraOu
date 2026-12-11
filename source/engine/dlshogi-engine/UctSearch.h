@@ -222,7 +222,7 @@ public:
 		mt(std::move(o.mt)),
 		packed_features1(o.packed_features1),packed_features2(o.packed_features2),
 		features1(o.features1),features2(o.features2),y1(o.y1),y2(o.y2),
-		mate_solver(std::move(o.mate_solver))
+		mate_solver(std::move(o.mate_solver)), gps_leaf_active(o.gps_leaf_active)
 	{
 		o.packed_features1 = nullptr;
 		o.packed_features2 = nullptr;
@@ -259,7 +259,7 @@ public:
 
 	// leaf node用の詰め将棋ルーチンの初期化(alloc)を行う。"isready"に対して行う。
 	// ※　SetLimits()が"go"に対してしか呼び出されていないからmax_moves_to_drawは未確定なのでここで設定するわけにはいかない。
-	void InitMateSearcher(const SearchOptions& options);
+	void InitMateSearcher(const SearchOptions& options, YaneuraOu::Mate::GpsDfpn::SharedMateTable* shared);
 
 	// "go"に対して探索を開始する時に呼び出す。
 	// "go"に対してしかmax_moves_to_drawは未確定なので、それが確定してから呼び出す。
@@ -351,6 +351,7 @@ private:
 
 	// leaf node用のdf-pn solver
 	Mate::Dfpn::MateDfpnSolver mate_solver;
+    bool gps_leaf_active = false;
 };
 
 // 訪問回数が最大の子ノードを選択

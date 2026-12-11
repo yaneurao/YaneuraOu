@@ -184,6 +184,9 @@ namespace dlshogi {
 		// エンジンオプションで設定された値
 		SearchOptions& search_options;
 
+        // isreadyで生成し、全GPUのleaf探索スレッドが共有する。
+        YaneuraOu::Mate::GpsDfpn::SharedMateTable* leaf_mate_table() const { return leaf_mate_table_.get(); }
+
 		// RootNodeを展開する時に使うmutex。
 		// UCTSearcher::ParallelUctSearch()で用いる。
 		std::mutex mutex_expand;
@@ -224,6 +227,8 @@ namespace dlshogi {
         std::vector<Move>& movesFromGameRoot;
 
 	private:
+
+        std::unique_ptr<YaneuraOu::Mate::GpsDfpn::SharedMateTable> leaf_mate_table_;
 
 		// Root Node(探索開始局面)を展開する。
 		// generate_all : 歩の不成なども生成する。

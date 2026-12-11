@@ -57,7 +57,11 @@ void FukauraOuEngine::go(Search::LimitsType& limits) {
     for (std::size_t i = 0; i < threads.num_threads(); ++i) {
         threads.run_on_thread(i, [&, i] {
             auto& worker = static_cast<FukauraOuWorker&>(threads.worker(i));
-            worker.rootPos.copy_from(pos);
+            // GPS leaf用には開始局面以前の履歴をできるだけ維持する。
+            // 保持上限に収まらない場合は従来どおり切り詰め、leaf側で不足を検出する。
+            if (!(searcher.leaf_mate_table()
+                  && worker.rootPos.copy_mate_history_from(pos, Position::MAX_HIST, 0)))
+                worker.rootPos.copy_from(pos);
             worker.limits = limits;
         });
     }

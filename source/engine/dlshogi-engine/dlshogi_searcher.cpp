@@ -13,6 +13,7 @@
 
 #include "../../search.h"
 #include "../../mate/mate.h"
+#include "../../mate/gps_dfpn/shared_mate_table.h"
 #include "../../extra/generic_thread.h"
 #include "../../usioption.h"
 
@@ -87,9 +88,20 @@ void DlshogiSearcher::InitGPU(const std::string& model_path, const std::string& 
 	// 詰将棋探索系の初期化
 	// ----------------------
 
+	// 全GPUのleaf solverから共有する。isready時は探索停止中。
+    if (search_options.leaf_dfpn_use_gps) {
+        if (!leaf_mate_table_)
+            leaf_mate_table_.reset(new (std::nothrow) YaneuraOu::Mate::GpsDfpn::SharedMateTable(65536));
+        if (!leaf_mate_table_ || !leaf_mate_table_->available()) {
+            leaf_mate_table_.reset();
+            sync_cout << "info string GPS leaf mate table allocation failed; using legacy solver" << sync_endl;
+        }
+    } else
+        leaf_mate_table_.reset();
+
 	// leaf nodeでの詰み探索用のMateSolverの初期化
 	for (auto& uct_searcher : thread_id_to_uct_searcher)
-		uct_searcher->InitMateSearcher(search_options);
+		uct_searcher->InitMateSearcher(search_options, leaf_mate_table_.get());
 
 #if defined(USE_POLICY_BOOK)
 	policy_book.read_book();

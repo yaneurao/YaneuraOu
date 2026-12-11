@@ -14,6 +14,7 @@
 
 #include "../../usi.h"
 #include "../../mate/mate.h"
+#include "../../mate/gps_dfpn/shared_mate_table.h"
 #include "../../extra/generic_thread.h"
 
 #include <limits>           // max<T>()
@@ -315,7 +316,7 @@ bool UctSearcher::QueuingNode(const Position *pos, Node* node, float* value_win)
 // leaf node用の詰め将棋ルーチンの初期化(alloc)を行う。
 // ※　SetLimits()が"go"に対してしか呼び出されていないからmax_moves_to_drawは未確定なので
 //     ここでそれを用いた設定をするわけにはいかない。
-void UctSearcher::InitMateSearcher(const SearchOptions& options)
+void UctSearcher::InitMateSearcher(const SearchOptions& options, YaneuraOu::Mate::GpsDfpn::SharedMateTable* shared)
 {
 	// -- leaf nodeでdf-pn solverを用いる時はメモリの確保が必要
 
@@ -324,7 +325,17 @@ void UctSearcher::InitMateSearcher(const SearchOptions& options)
 	// NPSが約5%改善した。これは当時の計測結果で、現在の既定値を示すものではない。
 	// 現在のノード数上限はLeafDfpnNodesLimit(既定値40)で指定し、0なら末端のdf-pn探索を省略する。
 	// 下のalloc(1)はメモリ量1MiBの指定であり、探索ノード数の上限とは別。
+    gps_leaf_active = options.leaf_dfpn_use_gps && shared;
+    mate_solver.ChangeSolverType(gps_leaf_active ? Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental
+                                                : Mate::Dfpn::DfpnSolverType::Node16bitOrdering);
+	// isready時のソルバー切り替えで、以前のGPS設定を旧ソルバーへ残さない。
+    mate_solver.set_config(Mate::Dfpn::MateConfig{});
 	mate_solver.alloc(1);
+    if (gps_leaf_active && !mate_solver.set_shared_mate_table(shared)) {
+        gps_leaf_active = false;
+        mate_solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node16bitOrdering);
+        mate_solver.alloc(1);
+    }
 }
 
 // "go"に対して探索を開始する時に呼び出す。
@@ -478,10 +489,11 @@ void UctSearcher::ParallelUctSearch(const Position& rootPos) {
     visitor_batch.reserve(policy_value_batch_maxsize);
     trajectories_batch_discarded.reserve(policy_value_batch_maxsize);
 
-    // Prepare private root history once; each rollout resets only the board.
-    // ルート以前の履歴は一度だけ準備し、各プレイアウトでは盤面だけ戻す。
+    // 長い履歴ではプレイアウト中にリングが折り返す可能性がある。
+    // reset_to_mate_root()は履歴が上書きされた場合だけ復元する。
     Position pos;
-    pos.copy_from(rootPos);
+    const bool retainedMateHistory = gps_leaf_active && pos.copy_mate_history_from(rootPos, Position::MAX_HIST, 0);
+    if (!retainedMateHistory) pos.copy_from(rootPos);
 
     // 探索回数が閾値を超える, または探索が打ち切られたらループを抜ける
     while (!stop())
@@ -501,7 +513,8 @@ void UctSearcher::ParallelUctSearch(const Position& rootPos) {
             for (int i = 0; i < policy_value_batch_maxsize && !stop(); i++)
             {
 
-                pos.reset_to_root(rootPos);
+                if (retainedMateHistory) pos.reset_to_mate_root(rootPos);
+                else pos.reset_to_root(rootPos);
 
                 // 1回プレイアウトする
                 visitor_batch.emplace_back();
@@ -719,9 +732,33 @@ float UctSearcher::UctSearch(Position* pos, ChildNode* parent , Node* current, N
 					// Move::none()(詰み不明) , Move::null()(不詰)ではない 。これらはis_ok(m) == false
 					const int horizon = ds->search_limits.game_ply + MAX_PLY - 1;
                     mate_solver.set_max_game_ply(std::min(options.max_moves_to_draw, horizon));
-                    Move mate_move = mate_solver.mate_dfpn(*pos, options.leaf_dfpn_nodes_limit);
+                    Move mate_move = Move::none();
+                    if (gps_leaf_active) {
+                        // Positionに残る履歴が、USIの開始局面と現在のleafの間を
+                        // すべて含む場合だけ使用する。切り詰められていれば未確定。
+                        const auto depth = std::int64_t(pos->game_ply()) - ds->search_limits.game_ply;
+                        const auto prior = ds->movesFromGameRoot.size();
+                        if (depth >= 0 && prior <= std::size_t(std::numeric_limits<int>::max())
+                            && depth <= std::numeric_limits<int>::max() - std::int64_t(prior)) {
+                            const int expected = int(std::int64_t(prior) + depth);
+                            if (pos->rep_window() == expected) {
+                                Mate::Dfpn::MateConfig config;
+                                config.max_nodes = options.leaf_dfpn_nodes_limit;
+                                config.need_pv = false;
+                                config.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                                config.position_history_plies = expected;
+                                mate_solver.set_config(config);
+                                mate_move = mate_solver.mate_dfpn(*pos, options.leaf_dfpn_nodes_limit);
+                            }
+                        }
+                    } else
+                        mate_move = mate_solver.mate_dfpn(*pos, options.leaf_dfpn_nodes_limit);
 					if (mate_move == Move::null())
 					{
+						// このleafが不詰なら、その直前の受方の着手も共有表の候補にする。
+						// 後で用いる際は合法な応手であることと履歴を改めて検証する。
+                        if (gps_leaf_active && ds->leaf_mate_table())
+                            ds->leaf_mate_table()->store_predecessor_hint(*pos, uct_child[next_index].move);
 						// 不詰を証明したので、このnodeでは詰み探索をしたことを記録しておく。
 						// (そうするとPvMateでmate探索が端折れる)
 						// Depth-limited disproof must not survive a change of root.

@@ -179,6 +179,11 @@ void SearchOptions::add_options(OptionsMap& options) {
           return std::nullopt;
       }));
 
+    options.add("LeafDfpnUseGPS", Option(false, [&](const Option& o) {
+        leaf_dfpn_use_gps = o;
+        return std::nullopt;
+    }));
+
     // PV lineの即詰みを調べるスレッドの数と1局面当たりの最大探索ノード数。
     options.add("PV_Mate_Search_Threads", Option(1, 0, 256));
     options.add("PV_Mate_Search_Nodes", Option(500000, 0, UINT32_MAX));
