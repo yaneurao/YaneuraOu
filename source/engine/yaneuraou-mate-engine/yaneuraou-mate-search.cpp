@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <sstream>
+#include <thread>
 
 #include "../../usi.h"
 #include "../../search.h"
@@ -59,7 +61,21 @@ class YaneuraOuMateWorker: public Generic::Worker {
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
                         MateGoal goal, bool configurableGoal, bool configurableDfpnGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal) {}
+        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal) {
+        if (index == 0)
+            searchThread = std::thread([this] { search_loop(); });
+    }
+
+    ~YaneuraOuMateWorker() override {
+        if (searchThread.joinable()) {
+            {
+                std::lock_guard<std::mutex> lock(searchMutex);
+                searchShutdown = true;
+            }
+            searchCv.notify_one();
+            searchThread.join();
+        }
+    }
 
     std::uint64_t nodes_searched() const override {
         return index == 0 && hasSearched && !rejectNullHistory ? solver.get_nodes_searched() : 0;
@@ -80,6 +96,41 @@ class YaneuraOuMateWorker: public Generic::Worker {
     bool configurableGoal;
     bool configurableDfpnGoal;
     std::atomic_bool hasSearched{false};
+    std::mutex searchMutex;
+    std::condition_variable searchCv;
+    std::function<void()> searchJob;
+    bool searchBusy = false;
+    bool searchShutdown = false;
+    std::thread searchThread;
+
+    // 探索完了の監視と停止通知はWorker側で行い、探索用スレッドは次の局面でも再利用する。
+    void search_loop() {
+        std::unique_lock<std::mutex> lock(searchMutex);
+        for (;;) {
+            searchCv.wait(lock, [this] { return searchShutdown || searchBusy; });
+            if (searchShutdown) return;
+            auto job = std::move(searchJob);
+            lock.unlock();
+            job();
+            lock.lock();
+            searchBusy = false;
+            searchCv.notify_all();
+        }
+    }
+
+    void start_search_job(std::function<void()> job) {
+        {
+            std::lock_guard<std::mutex> lock(searchMutex);
+            searchJob = std::move(job);
+            searchBusy = true;
+        }
+        searchCv.notify_one();
+    }
+
+    void wait_search_job() {
+        std::unique_lock<std::mutex> lock(searchMutex);
+        searchCv.wait(lock, [this] { return !searchBusy; });
+    }
 
    public:
 
@@ -128,8 +179,8 @@ class YaneuraOuMateWorker: public Generic::Worker {
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
         TimePoint completedAt = 0;
 
-        // 探索完了を監視側へ通知する。完了時刻はjoin後に参照する。
-        auto thread = std::thread([&]() {
+        // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
+        start_search_job([&]() {
             auto result = solver.mate_dfpn(rootPos);
             {
                 std::lock_guard<std::mutex> lock(completionMutex);
@@ -180,7 +231,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 
         if (threads.stop || time_up())
             solver.dfpn_stop(true);
-        thread.join();
+        wait_search_job();
 
         // 最後に必ず1回PVを出力する。
         print_pv();

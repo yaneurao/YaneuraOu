@@ -2,6 +2,8 @@
 
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
+`gps_worker_lifecycle.py MATE_ENGINE` は複数の公開ソルバーを切り替えながら連続探索、探索中の `stop`、時間切れとその後の再探索を確認する。
+
 `gps_public_one_king_usi.py MATE_ENGINE` は攻方の玉がない1手詰めを先手・後手それぞれ、3手詰めを先手で公開GPSソルバーに解かせる。python-shogi 1.1.1で手順の合法性と終局を検証し、3手詰めは初手に対する玉方の全合法応手も確認する。
 
 `gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定できる。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string`・局面のSHA-256・ソルバー・手数を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
