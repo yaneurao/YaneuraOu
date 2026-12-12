@@ -7137,6 +7137,61 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && shared.probe(ctx, read) && read.need_full_width == 2;
                 tester.test("GPS concurrent record retains widened defense state", ok);
             }
+#if !defined(__EMSCRIPTEN__)
+            {
+                // A worker saves an old partial snapshot after a second worker
+                // has widened the node, and again after it has been finalized.
+                BoundedArena arena(1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record initial = record;
+                initial.proof_disproof = ProofDisproof(1, 1);
+                initial.need_full_width = 0;
+                bool ready = shared.store(ctx, initial) && shared.activate_parallel();
+                std::atomic<int> phase{0};
+                std::atomic<bool> ok{ready};
+                auto wait = [&](int n) {
+                    while (phase.load(std::memory_order_acquire) < n) std::this_thread::yield();
+                };
+                std::thread staleWorker([&] {
+                    Record stale;
+                    if (!shared.probe(ctx, stale)) ok.store(false);
+                    phase.store(1, std::memory_order_release);
+                    wait(2);
+                    stale.solved.set(1);
+                    if (!shared.store(ctx, stale)) ok.store(false);
+                    phase.store(3, std::memory_order_release);
+                    wait(4);
+                    if (!shared.store(ctx, stale)) ok.store(false);
+                    phase.store(5, std::memory_order_release);
+                });
+                std::thread fullWorker([&] {
+                    wait(1);
+                    Record widened = initial;
+                    widened.need_full_width = 1;
+                    widened.solved.set(2);
+                    if (!shared.store(ctx, widened)) ok.store(false);
+                    phase.store(2, std::memory_order_release);
+                    wait(3);
+                    Record merged;
+                    if (!shared.probe(ctx, merged) || merged.need_full_width != 1
+                        || !merged.solved.test(1) || !merged.solved.test(2)) ok.store(false);
+                    merged.proof_disproof = ProofDisproof::checkmate();
+                    merged.set_proof_pieces(HAND_ZERO);
+                    if (!shared.store(ctx, merged)) ok.store(false);
+                    phase.store(4, std::memory_order_release);
+                    wait(5);
+                });
+                staleWorker.join();
+                fullWorker.join();
+                Record final;
+                tester.test("GPS stale partial worker cannot undo widened or final record",
+                            ok.load() && shared.probe(ctx, final) && final.need_full_width == 1
+                            && final.proof_disproof.is_checkmate_success()
+                            && final.solved.test(1) && final.solved.test(2));
+            }
+#endif
             {
                 std::atomic<std::size_t> used{0}, peak{0};
                 BoundedArena arena(256 * 1024, &used, &peak);
