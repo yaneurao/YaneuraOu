@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -28,7 +29,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 設定と完了後のPV・理由の参照は、探索していない間に限る。
 class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
    public:
-    static constexpr int MaxPlies = 19;
+    // 探索とPositionの固定領域が許す最大深さ。根の履歴分は探索開始時に差し引く。
+    static constexpr int MaxPlies = MAX_PLY - 1;
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
 
     // 他の探索器との共有は呼び出し元が管理し、探索中には変更・破棄しない。
@@ -39,7 +41,19 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot
             || policy == Dfpn::MateHistoryPolicy::IncludePrior;
     }
+    bool supports_repetition_policy(Dfpn::MateRepetitionPolicy policy) const override {
+        return policy == Dfpn::MateRepetitionPolicy::SolverDefault || policy == Dfpn::MateRepetitionPolicy::Twofold
+            || policy == Dfpn::MateRepetitionPolicy::Fourfold;
+    }
     bool supports_position_history() const override { return true; }
+    // 探索停止中に設定する。executorは全ワーカーが終了するまで戻らない。
+    using ParallelTask = std::function<void(std::size_t)>;
+    using ParallelExecutor = std::function<void(std::size_t, const ParallelTask&)>;
+    void set_parallel_executor(std::size_t count, ParallelExecutor executor) {
+        parallel_workers_ = count;
+        parallel_positions_.resize(count);
+        parallel_executor_ = std::move(executor);
+    }
     void set_history(bool origin, std::string sfen, std::vector<Move> moves, bool assume_sfen_root = false) {
         origin_ = origin;
         sfen_ = std::move(sfen);
@@ -69,7 +83,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MiB
                      ? std::numeric_limits<std::size_t>::max() : size_mb * MiB;
         if (!table_bytes_) return;
-        arena_.reset(new (std::nothrow) BoundedArena(table_bytes_, nullptr, &record_peak_));
+        arena_.reset(new (std::nothrow) BoundedArena(table_bytes_, &record_used_, &record_peak_));
         if (!arena_ || !arena_->capacity()) {
             arena_.reset();
             allocation_failed_ = true;
@@ -95,16 +109,25 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         reason_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
         if (config_set_ && (!supports_goal(config_.goal) || !supports_history_policy(config_.history)
+            || !supports_repetition_policy(config_.repetition)
             || config_.position_history_plies < -1
             || (config_.position_history_plies >= 0 && config_.history != Dfpn::MateHistoryPolicy::IncludePrior))) {
             reason_ = "history GPS configuration not supported";
             return Move::none();
         }
-        int depth = MaxPlies;
+        const bool fromRoot = config_set_ && config_.history == Dfpn::MateHistoryPolicy::FromRoot;
+        // 詰将棋用Positionは履歴を固定長で保持する。1手分は終端判定の補助着手に残す。
+        const int rootHistory = fromRoot ? 0 : root.rep_window();
+        if (rootHistory < 0 || std::size_t(rootHistory) + 2 >= Position::MAX_HIST) {
+            reason_ = "history GPS has no room for search";
+            return Move::none();
+        }
+        const int capacityDepth = static_cast<int>(Position::MAX_HIST - 2 - std::size_t(rootHistory));
+        int depth = std::min(MaxPlies, capacityDepth);
         if (max_game_ply_ > 0) {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;
             if (remaining <= 0) { reason_ = "history GPS depth limit reached"; return Move::none(); }
-            depth = static_cast<int>(std::min<std::int64_t>(remaining, MaxPlies));
+            depth = static_cast<int>(std::min<std::int64_t>(remaining, depth));
         }
         if (allocation_failed_) {
             out_of_memory_.store(true, std::memory_order_relaxed);
@@ -116,12 +139,12 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         }
         // Positionは履歴用の大きな領域を持つ。探索中は一つの呼び出しだけが使うため、
         // 終了後も確保した領域を再利用し、各探索では必要な履歴だけをコピーする。
-        if (!working_position_) working_position_.reset(new (std::nothrow) Position());
+        // 使用前に必ず必要な状態をコピーするので、履歴全体のゼロ埋めは不要。
+        if (!working_position_) working_position_.reset(new (std::nothrow) Position);
         if (!working_position_) { out_of_memory_.store(true, std::memory_order_relaxed); return Move::none(); }
         auto* copy = working_position_.get();
         std::vector<ExactHistoryPosition> trace;
         ReplayHistoryStatus history;
-        const bool fromRoot = config_set_ && config_.history == Dfpn::MateHistoryPolicy::FromRoot;
         const bool fromPosition = config_set_ && config_.history == Dfpn::MateHistoryPolicy::IncludePrior
             && config_.position_history_plies >= 0;
         const bool useValidatedRoot = !fromRoot && !fromPosition && validated_sfen_root_ && root.rep_window() == 0
@@ -178,6 +201,20 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         const auto limit = nodes_limit ? nodes_limit : std::numeric_limits<u64>::max();
+        // 共有候補の検証も通常探索と同じノード予算を消費する。
+        bool budgetExhausted = false;
+        const auto enterVerificationNode = [&]() {
+            if (stop.load(std::memory_order_relaxed)) return false;
+            const auto count = progress_.load(std::memory_order_relaxed);
+            if (count >= limit) { budgetExhausted = true; return false; }
+            progress_.store(count + 1, std::memory_order_relaxed);
+            return true;
+        };
+        const auto verificationFailed = [&]() {
+            if (budgetExhausted) reason_ = "history GPS node limit reached";
+            return budgetExhausted || stop.load(std::memory_order_relaxed);
+        };
+        const bool twofold = !config_set_ || config_.repetition != Dfpn::MateRepetitionPolicy::Fourfold;
         const bool needPv = !config_set_ || config_.need_pv;
         const bool includePrior = config_set_ && config_.history == Dfpn::MateHistoryPolicy::IncludePrior;
         HistoryDigest historyDigest;
@@ -191,6 +228,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
             && root.square<KING>(~root.side_to_move()) != SQ_NB
             && rootHint.no_checks >= 0) {
             HistorySearchContext context(0, 0);
+            context.set_twofold_search(twofold);
             if (context.start(*copy, trace, root.side_to_move(), ValidatedHistoryLimit, 0) == HistoryStatus::Ready
                 && !stop.load(std::memory_order_relaxed))
                 return Move::null();
@@ -199,9 +237,9 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         // 詰み証明を再利用できる。異なる履歴の途中局面には使わない。
         if ((fromRoot || includePrior) && !needPv && shared_hints_) {
             const auto cached = fromRoot
-                ? shared_hints_->probe_root_mate(root.key(), root.side_to_move(), depth)
+                ? shared_hints_->probe_root_mate(root.key(), root.side_to_move(), depth, twofold)
                 : shared_hints_->probe_history_mate(root.key(), root.side_to_move(), depth,
-                                                    historyDigest.first, historyDigest.second, trace.size());
+                                                    historyDigest.first, historyDigest.second, trace.size(), twofold);
             if (!stop.load(std::memory_order_relaxed) && cached.is_ok()
                 && root.pseudo_legal(cached, true) && root.legal(cached) && root.gives_check(cached)) {
                 pv_ = {cached};
@@ -211,15 +249,15 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if ((fromRoot || includePrior) && shared_hints_
             && shared_hints_->probe_proven_no_mate(root.key(), root.side_to_move(), fromRoot, depth, limit,
-                                                   historyDigest.first, historyDigest.second, trace.size())
+                                                   historyDigest.first, historyDigest.second, trace.size(), nullptr, twofold)
             && !stop.load(std::memory_order_relaxed))
             return Move::null();
         bool cachedNoMateWithinDepth = false;
         if ((fromRoot || includePrior) && shared_hints_) {
             cachedNoMateWithinDepth = fromRoot
-                ? shared_hints_->probe_root_no_mate(root.key(), root.side_to_move(), depth)
+                ? shared_hints_->probe_root_no_mate(root.key(), root.side_to_move(), depth, twofold)
                 : shared_hints_->probe_history_no_mate(root.key(), root.side_to_move(), depth,
-                                                       historyDigest.first, historyDigest.second, trace.size());
+                                                       historyDigest.first, historyDigest.second, trace.size(), twofold);
         }
         // 短い詰みは、別履歴でも全応手と千日手を検証できる場合だけ再利用する。
         // 応手数を制限し、共有表の候補が欠ける場合は通常探索に戻る。
@@ -231,6 +269,9 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                 std::array<std::array<Move, 3>, MaxSharedDefenses> lines{};
                 std::size_t lineCount = 0;
                 int lineLength = 0;
+                if (!enterVerificationNode() || !enterVerificationNode()) {
+                    verificationFailed(); return Move::none();
+                }
                 copy->do_move(hint);
                 const bool noEscape = shared_hints_->probe_no_escapes(copy->key(), root.side_to_move());
                 if (noEscape && result_after_move(ProofDisproof::no_escape(), hint).is_checkmate_success()) {
@@ -245,12 +286,16 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                         bool allMated = true;
                         for (const auto escape : escapes.moves) {
                             if (stop.load(std::memory_order_relaxed)) { allMated = false; break; }
+                            if (!enterVerificationNode()) { allMated = false; break; }
                             copy->do_move(escape);
                             const auto next = shared_hints_->probe(copy->key(), root.side_to_move());
                             bool mated = false;
                             if (next.is_ok() && copy->pseudo_legal(next, true) && copy->legal(next)
                                 && copy->gives_check(next)
                                 && result_after_move(ProofDisproof::no_escape(), next).is_checkmate_success()) {
+                                if (!enterVerificationNode()) {
+                                    allMated = false; copy->undo_move(escape); break;
+                                }
                                 copy->do_move(next);
                                 mated = shared_hints_->probe_no_escapes(copy->key(), root.side_to_move());
                                 copy->undo_move(next);
@@ -265,11 +310,13 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                 copy->undo_move(hint);
                 if (lineLength) {
                     HistorySearchContext context(0, 0);
+                    context.set_twofold_search(twofold);
                     if (context.start(*copy, trace, root.side_to_move(), ValidatedHistoryLimit,
                                       static_cast<std::size_t>(lineLength)) == HistoryStatus::Ready) {
                         const auto verify = [&](auto&& self, const std::array<Move, 3>& line, int index) -> bool {
                             if (stop.load(std::memory_order_relaxed)) return false;
                             if (index == lineLength) return true;
+                            if (!enterVerificationNode()) return false;
                             bool valid = false;
                             const auto status = context.visit_child(*copy, line[index], [&](HistoryStatus state) {
                                 if (state == HistoryStatus::Ready) valid = self(self, line, index + 1);
@@ -288,16 +335,19 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                 }
             }
         }
+        if (verificationFailed()) return Move::none();
         // 全王手に対して、合法な応手の後に王手が存在しないことを再検証できれば、
         // 別履歴で得た候補手を使っても現在の履歴における無制限の不詰を証明できる。
         if ((fromRoot || includePrior) && shared_hints_ && depth >= 2
             && root.square<KING>(~root.side_to_move()) != SQ_NB
             && shared_hints_->has_no_mate_hint(root.key(), root.side_to_move())) {
+            if (!enterVerificationNode()) { verificationFailed(); return Move::none(); }
             constexpr std::size_t MaxSharedChecks = 8;
             const auto checks = generate_check_moves(*copy);
             if (!checks.moves.empty() && checks.moves.size() <= MaxSharedChecks
                 && limit >= 1 + 2 * checks.moves.size()) {
                 HistorySearchContext context(0, 0);
+                context.set_twofold_search(twofold);
                 if (context.start(*copy, trace, root.side_to_move(), ValidatedHistoryLimit,
                                   depth >= 4 ? 4 : 2) == HistoryStatus::Ready) {
                     bool allRefuted = true;
@@ -322,6 +372,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                         for (const auto childCheck : childChecks.moves) {
                             if (stop.load(std::memory_order_relaxed)) return false;
                             bool childRefuted = false;
+                            if (!enterVerificationNode()) return false;
                             const auto childStatus = context.visit_child(*copy, childCheck, [&](HistoryStatus state) {
                                 if (state != HistoryStatus::Ready) return;
                                 const auto response = shared_hints_->probe(copy->key(), root.side_to_move());
@@ -329,6 +380,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                                 if (!responses.in_check
                                     || std::find(responses.moves.begin(), responses.moves.end(), response) == responses.moves.end())
                                     return;
+                                if (!enterVerificationNode()) return;
                                 const auto responseStatus = context.visit_child(*copy, response, [&](HistoryStatus next) {
                                     if (next == HistoryStatus::Ready)
                                         childRefuted = shared_hints_->probe_no_checks(copy->key(), root.side_to_move()) >= 0;
@@ -342,12 +394,13 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                         proofDepth = std::max(proofDepth, 4u);
                         shared_hints_->store_proven_no_mate(childKey, root.side_to_move(), false,
                                                             static_cast<unsigned>(1 + extra), 2,
-                                                            childDigest.first, childDigest.second, childHistorySize);
+                                                            childDigest.first, childDigest.second, childHistorySize, twofold);
                         return true;
                     };
                     for (const auto check : checks.moves) {
                         if (stop.load(std::memory_order_relaxed)) { allRefuted = false; break; }
                         bool refuted = false;
+                        if (!enterVerificationNode()) { allRefuted = false; break; }
                         const auto checkStatus = context.visit_child(*copy, check, [&](HistoryStatus state) {
                             if (state != HistoryStatus::Ready) return;
                             const auto escape = shared_hints_->probe(copy->key(), root.side_to_move());
@@ -355,6 +408,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                             if (!escapes.in_check
                                 || std::find(escapes.moves.begin(), escapes.moves.end(), escape) == escapes.moves.end())
                                 return;
+                            if (!enterVerificationNode()) return;
                             const auto escapeStatus = context.visit_child(*copy, escape, [&](HistoryStatus next) {
                                 if (next == HistoryStatus::Ready) {
                                     refuted = shared_hints_->probe_no_checks(copy->key(), root.side_to_move()) >= 0;
@@ -363,7 +417,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                                         unsigned childDepth = 0;
                                         const auto childBudget = shared_hints_->probe_proven_no_mate(
                                             copy->key(), root.side_to_move(), false, depth - 2, limit - proofBudget,
-                                            digest.first, digest.second, context.path_size(), &childDepth);
+                                            digest.first, digest.second, context.path_size(), &childDepth, twofold);
                                         if (childBudget) {
                                             proofBudget += childBudget;
                                             proofDepth = std::max(proofDepth, 2 + childDepth);
@@ -381,19 +435,93 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                         if (proofBudget <= std::numeric_limits<unsigned>::max())
                             shared_hints_->store_proven_no_mate(root.key(), root.side_to_move(), fromRoot,
                                                                 static_cast<unsigned>(proofBudget), proofDepth, historyDigest.first,
-                                                                historyDigest.second, trace.size());
+                                                                historyDigest.second, trace.size(), twofold);
                         return Move::null();
                     }
                 }
             }
         }
+        if (verificationFailed()) return Move::none();
         if (cachedNoMateWithinDepth && !stop.load(std::memory_order_relaxed)) {
             reason_ = "history GPS not resolved within depth limit";
             return Move::none();
         }
-        HistoryGpsSearch search;
-        const auto result = search.run(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit, &stop,
-                                       0, 4096, needPv, true, &progress_, arena_.get(), &record_peak_, shared_hints_);
+        HistoryGpsResult result;
+        if (parallel_workers_ > 1 && parallel_executor_) {
+            // 短い探索では補助ワーカーを起こさない。並列開始後も同じ表を使う。
+            record_peak_.store(0, std::memory_order_relaxed);
+            ConcurrentHistoryRecordTable records(*arena_, record_limit_, ValidatedHistoryLimit + std::size_t(depth) + 1,
+                                                 std::min<std::size_t>(record_limit_, 4096), false);
+            constexpr u64 SerialPilotNodes = 512;
+            const auto alreadyVisited = progress_.load(std::memory_order_relaxed);
+            const auto pilotLimit = alreadyVisited + std::min(limit - alreadyVisited, SerialPilotNodes);
+            // 詰探索では同一局面の2回目を反復として扱う。
+            HistoryGpsSearch pilot;
+            pilot.set_twofold_search(twofold);
+            result = pilot.run(*copy, trace, depth, pilotLimit, record_limit_, ValidatedHistoryLimit, &stop,
+                               0, 4096, false, true, &progress_, nullptr, nullptr, shared_hints_, &records,
+                               nullptr, nullptr, 0, alreadyVisited);
+            const bool pilotProvedMate = result.outcome() == HistoryGpsOutcome::MateWithinDepth;
+            if (pilotProvedMate && needPv)
+                pilot.restore_shared_line(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit,
+                                          &stop, records, progress_, result);
+            if (!pilotProvedMate && result.status() == HistoryGpsStatus::NodeLimit && pilotLimit < limit
+                && !stop.load(std::memory_order_relaxed)) {
+                // 短い探索では通知領域も不要。ワーカーを起こす直前に確保する。
+                if (!records.configure_workers(parallel_workers_) || !records.activate_parallel()) {
+                    out_of_memory_.store(true, std::memory_order_relaxed);
+                    return Move::none();
+                }
+                const auto runStage = [&](std::size_t workers, u64 stageLimit) {
+                    for (std::size_t i = 0; i < workers; ++i) {
+                        if (!parallel_positions_[i])
+                            parallel_positions_[i].reset(new (std::nothrow) Position);
+                        if (!parallel_positions_[i]) { out_of_memory_.store(true, std::memory_order_relaxed); return; }
+                        if (!parallel_positions_[i]->copy_mate_history_from(*copy, ValidatedHistoryLimit, static_cast<std::size_t>(depth))) {
+                            reason_ = "history GPS could not copy parallel root";
+                            return;
+                        }
+                    }
+                    std::atomic<bool> finished{false};
+                    std::vector<HistoryGpsResult> results(workers);
+                    parallel_executor_(workers, [&](std::size_t i) {
+                        HistoryGpsSearch search;
+                        search.set_twofold_search(twofold);
+                        results[i] = search.run(*parallel_positions_[i], trace, depth, stageLimit, record_limit_, ValidatedHistoryLimit, &stop,
+                                                0, 4096, false, true, nullptr, nullptr, nullptr, shared_hints_, &records,
+                                                &progress_, &finished, static_cast<unsigned>(i));
+                        if (results[i].outcome() != HistoryGpsOutcome::Unresolved)
+                            finished.store(true, std::memory_order_relaxed);
+                    });
+                    result = HistoryGpsResult();
+                    for (const auto& candidate : results)
+                        if (candidate.outcome() != HistoryGpsOutcome::Unresolved) { result = candidate; break; }
+                    if (result.status() == HistoryGpsStatus::Unknown)
+                        for (const auto& candidate : results)
+                            if (candidate.status() != HistoryGpsStatus::Stopped) { result = candidate; break; }
+                    if (needPv && result.outcome() == HistoryGpsOutcome::MateWithinDepth) {
+                        HistoryGpsSearch restorer;
+                        restorer.set_twofold_search(twofold);
+                        restorer.restore_shared_line(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit,
+                                                     &stop, records, progress_, result);
+                    }
+                };
+                // まず少数のワーカーで分担し、長引く場合にだけ残りを参加させる。
+                const auto firstWorkers = std::min<std::size_t>(parallel_workers_, 4);
+                const auto firstLimit = firstWorkers < parallel_workers_ ? std::min<u64>(limit, 65536) : limit;
+                runStage(firstWorkers, firstLimit);
+                if (result.outcome() == HistoryGpsOutcome::Unresolved && firstWorkers < parallel_workers_
+                    && !out_of_memory_.load(std::memory_order_relaxed) && !stop.load(std::memory_order_relaxed)
+                    && progress_.load(std::memory_order_relaxed) < limit)
+                    runStage(parallel_workers_, limit);
+            }
+        } else {
+            HistoryGpsSearch search;
+            search.set_twofold_search(twofold);
+            result = search.run(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit, &stop,
+                                0, 4096, needPv, true, &progress_, arena_.get(), &record_peak_, shared_hints_,
+                                nullptr, nullptr, nullptr, 0, progress_.load(std::memory_order_relaxed));
+        }
         // 王手候補が全くない終端は手数上限や探索開始前の履歴に依存しない。
         // それ以外の指定手数以内の不詰は無制限の不詰に変換しない。
         if (result.outcome() == HistoryGpsOutcome::NoMateWithinDepth && shared_hints_
@@ -402,10 +530,10 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         if (result.outcome() == HistoryGpsOutcome::NoMateWithinDepth && shared_hints_
             && !stop.load(std::memory_order_relaxed)) {
             if (fromRoot)
-                shared_hints_->store_root_no_mate(root.key(), root.side_to_move(), depth);
+                shared_hints_->store_root_no_mate(root.key(), root.side_to_move(), depth, twofold);
             else if (includePrior)
                 shared_hints_->store_history_no_mate(root.key(), root.side_to_move(), depth,
-                                                     historyDigest.first, historyDigest.second, trace.size());
+                                                     historyDigest.first, historyDigest.second, trace.size(), twofold);
         }
         if (result.outcome() != HistoryGpsOutcome::MateWithinDepth || !result.mate_move().is_ok()
             || (needPv && result.mate_line().empty())) {
@@ -419,27 +547,38 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         if (needPv) pv_ = result.mate_line();
         else pv_ = {result.mate_move()};
         if (fromRoot && shared_hints_ && !stop.load(std::memory_order_relaxed))
-            shared_hints_->store_root_mate(root.key(), root.side_to_move(), depth, result.mate_move());
+            shared_hints_->store_root_mate(root.key(), root.side_to_move(), depth, result.mate_move(), twofold);
         else if (includePrior && shared_hints_ && !stop.load(std::memory_order_relaxed))
             shared_hints_->store_history_mate(root.key(), root.side_to_move(), depth,
-                                              historyDigest.first, historyDigest.second, trace.size(), result.mate_move());
+                                              historyDigest.first, historyDigest.second, trace.size(), result.mate_move(), twofold);
         pv_progress_.publish(pv_);
         return pv_.front();
     }
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override { return progress_.load(std::memory_order_relaxed); }
+    // 現状は返した一手順の長さであり、玉方が最長に逃げた場合の保証手数ではない。
+    // need_pv=false では初手しか保存しないため、この値を詰み手数として使用しない。
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return reason_; }
-    int hashfull() const override { return 0; }
+    int hashfull() const override {
+        if (!table_bytes_) return 0;
+        // 読み出しは探索中も可能。値は局面表arenaの現在使用量の千分率。
+        const auto used = record_used_.load(std::memory_order_relaxed);
+        return static_cast<int>(std::min<long double>(1000, static_cast<long double>(used) * 1000 / table_bytes_));
+    }
 
    private:
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<bool> out_of_memory_{false};
+    std::atomic<std::size_t> record_used_{0};
     std::atomic<std::size_t> record_peak_{0};
     std::unique_ptr<BoundedArena> arena_;
     std::unique_ptr<Position> working_position_;
+    std::size_t parallel_workers_ = 0;
+    std::vector<std::unique_ptr<Position>> parallel_positions_;
+    ParallelExecutor parallel_executor_;
     SharedMateTable* shared_hints_ = nullptr;
     PvProgress pv_progress_;
     bool origin_ = false, assume_sfen_root_ = false;

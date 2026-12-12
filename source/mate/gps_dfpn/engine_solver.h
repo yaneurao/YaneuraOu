@@ -85,7 +85,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             out_of_memory_.store(true, std::memory_order_relaxed);
             return Move::none();
         }
-        auto pos = std::unique_ptr<Position>(new (std::nothrow) Position());
+        // copy_fromが使用する状態を初期化するため、全履歴のゼロ埋めを避ける。
+        auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
         if (!pos)
         {
             out_of_memory_.store(true, std::memory_order_relaxed);

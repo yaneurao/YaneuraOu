@@ -30,7 +30,8 @@ inline ReplayHistoryStatus replay_exact_history(const std::string& sfen, const s
     output.clear();
     if (stop && stop->load(std::memory_order_relaxed)) return ReplayHistoryStatus::Stopped;
     if (moves.size() > history_limit || moves.size() >= Position::MAX_HIST) return ReplayHistoryStatus::Limit;
-    auto position = std::unique_ptr<Position>(new (std::nothrow) Position());
+    // set()が使う状態を初期化するため、履歴領域全体のゼロ埋めは不要。
+    auto position = std::unique_ptr<Position>(new (std::nothrow) Position);
     if (!position) return ReplayHistoryStatus::AllocationFailure;
     if (position->set(sfen).has_value()) return ReplayHistoryStatus::InvalidSfen;
     if (position->game_ply() > std::numeric_limits<int>::max() - static_cast<int>(moves.size()))

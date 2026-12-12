@@ -16,7 +16,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class HistoryGpsStatus { Complete, Unknown, NodeLimit, TableLimit, AllocationFailure, Stopped, Invalid };
+enum class HistoryGpsStatus { Complete, Unknown, NodeLimit, TableLimit, AllocationFailure, Stopped, Invalid, Restart };
 enum class HistoryGpsOutcome { MateWithinDepth, NoMateWithinDepth, Unresolved };
 
 // 履歴と手数に依存する内部Recordを外へ出さない。
@@ -61,24 +61,35 @@ class HistoryGpsResult {
 // adjudicate_fourfoldは実験用で、攻方の連続王手と通常の千日手だけを不詰として扱う。
 class HistoryGpsSearch {
    public:
+    void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
                          std::size_t record_index_slots = 4096, bool need_line = false,
                          bool adjudicate_fourfold = false, std::atomic<std::uint64_t>* progress = nullptr,
                          BoundedArena* external_arena = nullptr, std::atomic<std::size_t>* external_peak = nullptr,
-                         SharedMateTable* shared_hints = nullptr) {
+                         SharedMateTable* shared_hints = nullptr,
+                         ConcurrentHistoryRecordTable* shared_records = nullptr,
+                         std::atomic<std::uint64_t>* shared_nodes = nullptr,
+                         const std::atomic<bool>* parallel_done = nullptr, unsigned worker_id = 0,
+                         // 非共有カウンター使用時、呼び出し前に消費したノード数。
+                         std::uint64_t initial_nodes = 0) {
         nodes_ = 0;
+        initial_nodes_ = initial_nodes;
         limit_ = node_limit;
         stop_ = stop;
+        parallel_done_ = parallel_done;
+        shared_nodes_ = shared_nodes;
         progress_ = progress;
-        if (progress_) progress_->store(0, std::memory_order_relaxed);
+        if (progress_ && !shared_nodes_) progress_->store(initial_nodes_, std::memory_order_relaxed);
         adjudicate_fourfold_ = adjudicate_fourfold;
         shared_hints_ = shared_hints;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        if (plies < 0 || plies >= MAX_PLY || !node_limit || trace.empty()
+        if (plies < 0 || plies >= MAX_PLY || !node_limit || initial_nodes_ > node_limit || trace.empty()
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
+        // 反復処理が受け取るnodes_はこのrun()内の局所値。
+        iteration_limit_ = shared_nodes_ ? limit_ : limit_ - initial_nodes_;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() < std::size_t(plies) + 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
@@ -87,17 +98,19 @@ class HistoryGpsSearch {
         attacker_ = attacker;
         std::atomic<std::size_t> record_peak{0};
         BoundedArena record_arena(external_arena ? 0 : record_bytes, nullptr, &record_peak);
-        auto* arena = external_arena ? external_arena : record_bytes ? &record_arena : nullptr;
-        if (external_arena && (!external_arena->capacity() || external_arena->used() || !external_peak
+        auto* arena = shared_records ? nullptr : external_arena ? external_arena : record_bytes ? &record_arena : nullptr;
+        if (!shared_records && external_arena && (!external_arena->capacity() || external_arena->used() || !external_peak
                                || !external_arena->observes_peak(external_peak)))
             return {HistoryGpsStatus::Invalid, initial, nodes_};
-        if (external_arena) external_peak->store(0, std::memory_order_relaxed);
-        if (!external_arena && record_bytes && !record_arena.capacity())
+        if (!shared_records && external_arena) external_peak->store(0, std::memory_order_relaxed);
+        if (!shared_records && !external_arena && record_bytes && !record_arena.capacity())
             return {record_bytes < BoundedArena::minimum_capacity() ? HistoryGpsStatus::TableLimit
                                                                    : HistoryGpsStatus::AllocationFailure,
                     initial, nodes_};
         HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
-                                     arena, arena ? std::min(record_limit, record_index_slots) : 0, arena != nullptr, arena != nullptr);
+                                     arena, arena ? std::min(record_limit, record_index_slots) : 0,
+                                     arena != nullptr || shared_records != nullptr, arena != nullptr, shared_records, worker_id);
+        context.set_twofold_search(twofold_search_);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         RecordTable records(attacker);
@@ -112,10 +125,44 @@ class HistoryGpsSearch {
         }
         result.nodes_ = nodes_;
         result.plies_ = plies;
-        result.record_bytes_peak_ = (external_arena ? external_peak : &record_peak)->load(std::memory_order_relaxed);
+        result.record_bytes_peak_ = shared_records ? shared_records->peak_bytes()
+            : (external_arena ? external_peak : &record_peak)->load(std::memory_order_relaxed);
         if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
             result.status_ = HistoryGpsStatus::Unknown;
         return result;
+    }
+
+    // 証明済みの共有表から、一人だけが残りのノード予算で手順を復元する。
+    // ワーカーはすべて停止済みとし、共有ノード数には先行探索も含める。
+    void restore_shared_line(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
+                             std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
+                             const std::atomic<bool>* stop, ConcurrentHistoryRecordTable& shared_records,
+                             std::atomic<std::uint64_t>& shared_nodes, HistoryGpsResult& result) {
+        nodes_ = 0;
+        limit_ = node_limit;
+        iteration_limit_ = node_limit;
+        stop_ = stop;
+        parallel_done_ = nullptr;
+        shared_nodes_ = &shared_nodes;
+        progress_ = nullptr;
+        result.line_.clear();
+        if (result.outcome() != HistoryGpsOutcome::MateWithinDepth || plies < 0 || plies >= MAX_PLY
+            || trace.empty() || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1) {
+            result.status_ = HistoryGpsStatus::Invalid;
+            return;
+        }
+        HistorySearchContext context(record_limit, history_limit + std::size_t(plies) + 1,
+                                     nullptr, 0, true, false, &shared_records, 0);
+        context.set_twofold_search(twofold_search_);
+        if (context.start(pos, trace, pos.side_to_move(), history_limit, std::size_t(plies)) != HistoryStatus::Ready) {
+            result.status_ = HistoryGpsStatus::Invalid;
+            return;
+        }
+        result.status_ = reconstruct(pos, context, pos.side_to_move(), plies, Move::none(), PIECE_NB, result.line_);
+        result.nodes_ += nodes_;
+        // 復元中にも共有表を更新するため、探索終了時の最大使用量を取り直す。
+        result.record_bytes_peak_ = shared_records.peak_bytes();
+        if (result.status_ != HistoryGpsStatus::Complete) result.line_.clear();
     }
 
    private:
@@ -125,11 +172,20 @@ class HistoryGpsSearch {
             || ((disproof == 0) == (proof < ProofDisproof::PROOF_LIMIT))) return std::nullopt;
         return ProofDisproof(static_cast<std::uint32_t>(proof), static_cast<std::uint32_t>(disproof));
     }
+    bool stopped() const {
+        return (stop_ && stop_->load(std::memory_order_relaxed))
+            || (parallel_done_ && parallel_done_->load(std::memory_order_relaxed));
+    }
     HistoryGpsStatus enter_node() {
-        if (stop_ && stop_->load(std::memory_order_relaxed)) return HistoryGpsStatus::Stopped;
-        if (nodes_ >= limit_) return HistoryGpsStatus::NodeLimit;
+        if (stopped()) return HistoryGpsStatus::Stopped;
+        if (shared_nodes_) {
+            auto count = shared_nodes_->load(std::memory_order_relaxed);
+            do {
+                if (count >= limit_) return HistoryGpsStatus::NodeLimit;
+            } while (!shared_nodes_->compare_exchange_weak(count, count + 1, std::memory_order_relaxed));
+        } else if (nodes_ >= limit_ - initial_nodes_) return HistoryGpsStatus::NodeLimit;
         ++nodes_;
-        if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
+        if (progress_ && !shared_nodes_) progress_->store(initial_nodes_ + nodes_, std::memory_order_relaxed);
         return HistoryGpsStatus::Complete;
     }
     HistoryGpsStatus reconstruct(Position& pos, HistorySearchContext& context, Color attacker, int remaining,
@@ -194,10 +250,10 @@ class HistoryGpsSearch {
             const auto digest = context.path_digest();
             if (node.record.proof_disproof.is_checkmate_success() && node.record.best_move.is_ok())
                 shared_hints_->store_history_mate(pos.key(), attacker_, node.history.remaining,
-                                                  digest.first, digest.second, context.path_size(), node.record.best_move);
+                                                  digest.first, digest.second, context.path_size(), node.record.best_move, twofold_search_);
             else if (node.record.proof_disproof.is_checkmate_fail() && !node.children.empty())
                 shared_hints_->store_history_no_mate(pos.key(), attacker_, node.history.remaining,
-                                                     digest.first, digest.second, context.path_size());
+                                                     digest.first, digest.second, context.path_size(), twofold_search_);
         }
         return true;
     }
@@ -216,6 +272,7 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+        auto working = context.mark_working();
         CheckMoves checks;
         std::vector<Move> ordered;
         const CheckMoves* generated = nullptr;
@@ -251,14 +308,28 @@ class HistoryGpsSearch {
         if (node.status == AttackNodeStatus::Final)
             return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
+        const auto average = attack_frontier_proof_average(node);
         bool first = true;
-        ChildMask blocked;
+        ChildMask blocked, retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
             if (node.children[i].history_blocked) blocked.set(i);
         while (true)
         {
-            if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};
-            const auto it = select_attack_iteration(pos, node, path, threshold, 1, nodes_, limit_, first, 0, &blocked);
+            if (stopped()) return {HistoryGpsStatus::Stopped, node.record};
+            // 通知された局面まで探索を戻す。対象がすでに経路から外れて
+            // いれば、根で通知を捨てて探索を続ける。
+            std::uint64_t pending = 0;
+            if (context.restart_pending(pending)) {
+                if (pending == context.scheduling_key()) {
+                    context.clear_restart(pending);
+                    Record read;
+                    if (context.probe(pos, remaining, incoming, captured, read) && read.proof_disproof.is_final())
+                        return {HistoryGpsStatus::Complete, read};
+                } else if (context.below_root()) return {HistoryGpsStatus::Restart, node.record};
+                else context.clear_restart(pending);
+            }
+            // OSL: 担当中の子を除外せず、担当人数を証明数/反証数に加える。
+            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_, first, 0, &blocked, context.has_shared_records());
             first = false;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported) return {HistoryGpsStatus::Unknown, node.record};
@@ -276,6 +347,7 @@ class HistoryGpsSearch {
             const auto index = *it.selected;
             const auto move = node.children[index].move;
             const auto old = node.children[index].state.record.proof_disproof;
+            const auto old_solved = node.children[index].state.record.solved.count();
             const Piece captured_child = pos.piece_on(move.to_sq());
             PathEncoding next_path = path;
             next_path.push(move);
@@ -285,6 +357,19 @@ class HistoryGpsSearch {
                     child = defense(pos, context, records, paths, next_path, remaining - 1,
                                     *it.child_threshold, move, captured_child);
             });
+            if (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Restart) {
+                std::uint64_t target = 0;
+                if (context.restart_pending(target)) {
+                    if (target == context.scheduling_key()) {
+                        context.clear_restart(target);
+                        Record read;
+                        if (context.probe(pos, remaining, incoming, captured, read) && read.proof_disproof.is_final())
+                            return {HistoryGpsStatus::Complete, read};
+                    } else if (context.below_root()) return {HistoryGpsStatus::Restart, node.record};
+                    else context.clear_restart(target);
+                }
+                continue;
+            }
             if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Unknown))
             {
                 blocked.set(index);
@@ -292,13 +377,14 @@ class HistoryGpsSearch {
             }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
             if (child.status_ != HistoryGpsStatus::Complete) return {child.status_, node.record};
-            const auto updated = update_history_attack_child(pos, node, index, context);
+            const auto updated = update_history_attack_child(pos, node, index, context, &child.record_);
             if (updated == ChildUpdateStatus::Unsupported || updated == ChildUpdateStatus::Loop)
                 return {HistoryGpsStatus::Unknown, node.record};
             if (updated == ChildUpdateStatus::Final)
                 return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
-            if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old)
+            if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old
+                && !retry_after_solved_progress(index, old_solved, node.children[index].state.record.solved, retried))
                 blocked.set(index);
         }
     }
@@ -308,6 +394,7 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+        auto working = context.mark_working();
         EscapeMoves escapes{};
         const EscapeMoves* generated = nullptr;
         std::vector<Move> ordered;
@@ -340,13 +427,24 @@ class HistoryGpsSearch {
             return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
         bool first = true;
-        ChildMask blocked;
+        ChildMask blocked, retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
             if (node.children[i].history_blocked) blocked.set(i);
         while (true)
         {
-            if (stop_ && stop_->load(std::memory_order_relaxed)) return {HistoryGpsStatus::Stopped, node.record};
-            const auto it = select_defense_iteration(pos, node, path, 0, threshold, 1, nodes_, limit_, first, &blocked);
+            if (stopped()) return {HistoryGpsStatus::Stopped, node.record};
+            std::uint64_t pending = 0;
+            if (context.restart_pending(pending)) {
+                if (pending == context.scheduling_key()) {
+                    context.clear_restart(pending);
+                    Record read;
+                    if (context.probe(pos, remaining, incoming, captured, read) && read.proof_disproof.is_final())
+                        return {HistoryGpsStatus::Complete, read};
+                } else if (context.below_root()) return {HistoryGpsStatus::Restart, node.record};
+                else context.clear_restart(pending);
+            }
+            // OSL: 担当中の子を除外せず、担当人数を証明数/反証数に加える。
+            const auto it = select_defense_iteration(pos, node, path, 0, threshold, 1, nodes_, iteration_limit_, first, &blocked, context.has_shared_records());
             first = false;
             threshold = it.threshold;
             if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::Loop
@@ -365,6 +463,7 @@ class HistoryGpsSearch {
             const auto index = *it.selected;
             const auto move = node.children[index].move;
             const auto old = node.children[index].state.record.proof_disproof;
+            const auto old_solved = node.children[index].state.record.solved.count();
             const Piece captured_child = pos.piece_on(move.to_sq());
             PathEncoding next_path = path;
             next_path.push(move);
@@ -374,6 +473,19 @@ class HistoryGpsSearch {
                     child = attack(pos, context, records, paths, next_path, remaining - 1,
                                    *it.child_threshold, move, captured_child);
             });
+            if (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Restart) {
+                std::uint64_t target = 0;
+                if (context.restart_pending(target)) {
+                    if (target == context.scheduling_key()) {
+                        context.clear_restart(target);
+                        Record read;
+                        if (context.probe(pos, remaining, incoming, captured, read) && read.proof_disproof.is_final())
+                            return {HistoryGpsStatus::Complete, read};
+                    } else if (context.below_root()) return {HistoryGpsStatus::Restart, node.record};
+                    else context.clear_restart(target);
+                }
+                continue;
+            }
             if (status == HistoryStatus::Fourfold || (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Unknown))
             {
                 blocked.set(index);
@@ -381,22 +493,27 @@ class HistoryGpsSearch {
             }
             if (status != HistoryStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
             if (child.status_ != HistoryGpsStatus::Complete) return {child.status_, node.record};
-            const auto updated = update_history_defense_child(pos, node, index, context);
+            const auto updated = update_history_defense_child(pos, node, index, context, &child.record_);
             if (updated == ChildUpdateStatus::Unsupported || updated == ChildUpdateStatus::Loop)
                 return {HistoryGpsStatus::Unknown, node.record};
             if (updated == ChildUpdateStatus::Final)
                 return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
-            if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old)
+            if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old
+                && !retry_after_solved_progress(index, old_solved, node.children[index].state.record.solved, retried))
                 blocked.set(index);
         }
     }
-    std::uint64_t nodes_ = 0, limit_ = 0;
+    std::uint64_t nodes_ = 0, limit_ = 0, iteration_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
+    const std::atomic<bool>* parallel_done_ = nullptr;
+    std::uint64_t initial_nodes_ = 0;
+    std::atomic<std::uint64_t>* shared_nodes_ = nullptr;
     std::atomic<std::uint64_t>* progress_ = nullptr;
     SharedMateTable* shared_hints_ = nullptr;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
+    bool twofold_search_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

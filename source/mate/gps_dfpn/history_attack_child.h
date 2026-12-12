@@ -31,7 +31,7 @@ inline HistoryAttackChild probe_history_attack_child(Position& pos, Move move, i
     result.found = probe.found;
     if (probe.status == HistoryStatus::Ready)
     {
-        AttackChild child{probe.record, nullptr, cost, false};
+        AttackChild child{probe.record, nullptr, cost, false, probe.working};
         if (initialize_attack_child(pos, move, child, liberty_mask_cache)) result.child = child;
     }
     return result;

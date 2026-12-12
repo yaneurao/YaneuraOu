@@ -18,6 +18,7 @@
 #include "dag_source.h"
 #include "grandparent_oracle.h"
 #include "node_visit.h"
+#include "osl_attack_estimate.h"
 #include "osl_check_raw_order.h"
 #include "osl_delay_history.h"
 #include "osl_escape_phase.h"
@@ -93,6 +94,18 @@ struct ShortSearchConfig {
     bool proof_tree_eleven_ply_root = false; // 試験用。根の11手以内を全幅で確認する。
     bool proof_tree_require_shortest = false; // 試験用。最短と確認できない手順は返さない。
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
+    bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
+    bool osl_no_store_attack_leaf = false; // 試験用。王手なしの末端を局面表に保存しない。
+    bool osl_immediate_filter = false; // 試験用。本家1手詰めの候補条件の一部を適用。
+    bool oracle_three_ply_fallback = false; // 試験用。オラクル不足時に3手以内を確認。
+    bool oracle_osl_immediate_order = false; // 試験用。3手探索の最後の1手をOSL順にする。
+    bool oracle_reuse_defense_proof = false; // 試験用。表のNoEscapeを終端確認後に再利用する。
+    bool oracle_verify_unmatched_defense = false; // 試験用。証明元にない応手を独立に検証する。
+    bool oracle_osl_defense_one_ply = false; // 試験用。応手の対応づけ前に1手詰めを確認。
+    bool oracle_record_paths = false; // 試験用。オラクルの訪問を探索スレッドの経路表に記録。
+    bool oracle_osl_attack_three_ply_precheck = false; // 試験用。証明元の参照前に3手探索。
+    bool oracle_osl_skip_store_short_proof = false; // 試験用。根の短手数証明は子の集約だけに使う。
+    bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -169,9 +182,13 @@ struct ExperimentalResult {
     std::uint64_t blocking_oracle_attempts = 0;
     std::uint64_t blocking_oracle_proven = 0;
     std::uint64_t blocking_oracle_nodes = 0;
+    std::uint64_t blocking_source_positions = 0;
+    std::uint64_t oracle_direct_short_not_stored = 0;
     std::uint64_t grandparent_oracle_attempts = 0;
     std::uint64_t grandparent_oracle_proven = 0;
     std::uint64_t grandparent_oracle_nodes = 0;
+    std::uint64_t grandparent_frames = 0, grandparent_frames_skipped = 0;
+    std::uint64_t grandparent_position_loads = 0;
 };
 
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
@@ -221,7 +238,11 @@ class ExperimentalSolver {
         dag_final_attempts_ = dag_final_found_ = 0;
         dag_self_attempts_ = dag_self_found_ = 0;
         blocking_oracle_attempts_ = blocking_oracle_proven_ = blocking_oracle_nodes_ = 0;
+        blocking_source_positions_ = 0;
+        oracle_direct_short_not_stored_ = 0;
         grandparent_oracle_attempts_ = grandparent_oracle_proven_ = grandparent_oracle_nodes_ = 0;
+        grandparent_frames_ = grandparent_frames_skipped_ = 0;
+        grandparent_position_loads_ = 0;
         record_collection_ = record_collection;
         last_record_collection_check_ = 0;
         record_collections_ = 0;
@@ -311,9 +332,14 @@ class ExperimentalSolver {
         output.blocking_oracle_attempts = blocking_oracle_attempts_;
         output.blocking_oracle_proven = blocking_oracle_proven_;
         output.blocking_oracle_nodes = blocking_oracle_nodes_;
+        output.blocking_source_positions = blocking_source_positions_;
+        output.oracle_direct_short_not_stored = oracle_direct_short_not_stored_;
         output.grandparent_oracle_attempts = grandparent_oracle_attempts_;
         output.grandparent_oracle_proven = grandparent_oracle_proven_;
         output.grandparent_oracle_nodes = grandparent_oracle_nodes_;
+        output.grandparent_frames = grandparent_frames_;
+        output.grandparent_frames_skipped = grandparent_frames_skipped_;
+        output.grandparent_position_loads = grandparent_position_loads_;
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -592,10 +618,12 @@ class ExperimentalSolver {
     // 証明済みの合駒から同じ升の未確定応手を検証する。
     // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
     ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
-                                          RecordTable& records, const PathTable& paths, int depth) {
+                                          RecordTable& records, PathTable& paths, int depth) {
         const Move source = node.children[source_index].move;
         if (!short_search_.blocking_oracle_node_limit || !source.is_drop())
             return ExperimentalStatus::Complete;
+        // この呼び出し中は親局面と証明元の合駒が固定される。
+        std::unique_ptr<Position> source_cache;
         for (std::size_t i = 0; i < node.children.size(); ++i)
         {
             auto& child = node.children[i];
@@ -608,12 +636,49 @@ class ExperimentalSolver {
                 return ExperimentalStatus::NodeLimit;
             const auto allowance = std::min(short_search_.blocking_oracle_node_limit, limit_ - nodes_);
             ++blocking_oracle_attempts_;
+            OracleVerifierConfig oracle_config{true, &paths, {progress_nodes_, nodes_}};
+            oracle_config.three_ply_fallback = short_search_.oracle_three_ply_fallback;
+            oracle_config.osl_immediate_order = short_search_.oracle_osl_immediate_order;
+            oracle_config.osl_immediate_filter = short_search_.osl_immediate_filter;
+            oracle_config.reuse_defense_proof = short_search_.oracle_reuse_defense_proof;
+            oracle_config.verify_unmatched_defense = short_search_.oracle_verify_unmatched_defense;
+            oracle_config.osl_defense_one_ply = short_search_.oracle_osl_defense_one_ply;
+            oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
+            oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
+            if (short_search_.oracle_record_paths)
+            {
+                const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+                if (!parentPath || parentPath->distance >= PathRecord::MaxDistance - 1)
+                    return ExperimentalStatus::Unsupported;
+                oracle_config.visit_paths = &paths;
+                oracle_config.max_path_records = table_limits_.path_records;
+                oracle_config.initial_distance = parentPath->distance + 1;
+            }
+            const bool sourceWasReady = bool(source_cache);
             auto proof = verify_blocking_oracle(pos, source, child.move, records, allowance,
-                                                depth_limit_ - depth - 1, stop_, {true, &paths, {progress_nodes_, nodes_}});
+                                                depth_limit_ - depth - 1, stop_, oracle_config, &source_cache);
+            if (!sourceWasReady && source_cache) ++blocking_source_positions_;
+            peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
             blocking_oracle_nodes_ += proof.nodes;
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
+            if (short_search_.osl_fixed_depth_estimate && proof.status == OracleVerifyStatus::Incomplete
+                && proof.nodes)
+            {
+                // 本家のシミュレーションは未確定でも対象局面の表記録を返す。
+                // 検証器のIncompleteのRecordは初期値の場合があるので、直接採用せず
+                // 同じ対象局面を参照し、確定値ではない探索優先度だけを反映する。
+                pos.do_move(child.move);
+                const auto target = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                // 合駒シミュレーションが未確定でも、訪問済みの経路は後の
+                // 合駒集計と循環判定で使う。経路記録を有効にした設定のみ。
+                if (short_search_.oracle_record_paths)
+                    child.state.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+                pos.undo_move(child.move);
+                if (!target.proof_disproof.is_final())
+                    child.state.record.proof_disproof = target.proof_disproof;
+            }
             if (proof.status == OracleVerifyStatus::Proven)
             {
                 proof.record.node_count = static_cast<std::uint32_t>(
@@ -621,7 +686,9 @@ class ExperimentalSolver {
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
                 proof.record.set_last_move(child.move, pos.captured_piece());
-                const bool stored = store_record(pos, records, proof.record);
+                const bool skipStore = short_search_.oracle_osl_skip_store_short_proof && proof.direct_short_proof;
+                if (skipStore) ++oracle_direct_short_not_stored_;
+                const bool stored = skipStore || store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -638,15 +705,19 @@ class ExperimentalSolver {
 
     ExperimentalStatus simulate_grandparent(Position& pos, DefenseNode& node, Move incoming_check,
                                              const GrandparentFrame* frame, RecordTable& records,
-                                             const PathTable& paths, int depth) {
+                                             PathTable& paths, int depth,
+                                             std::unique_ptr<Position>& grandparent,
+                                             std::optional<std::size_t> only_child = std::nullopt) {
         if (!frame || frame->sfen.empty() || !frame->node || depth != frame->depth + 2
             || depth >= depth_limit_
             || !well_formed_oracle_move(incoming_check) || incoming_check.is_drop()
             || frame->previous_check.to_sq() != incoming_check.from_sq()
             || frame->defense.to_sq() != incoming_check.to_sq())
             return ExperimentalStatus::Complete;
-        std::unique_ptr<Position> grandparent;
-        for (std::size_t i = 0; i < node.children.size(); ++i)
+        const std::size_t first = only_child ? *only_child : 0;
+        const std::size_t end = only_child ? first + 1 : node.children.size();
+        assert(end <= node.children.size());
+        for (std::size_t i = first; i < end; ++i)
         {
             auto& child = node.children[i];
             if (child.skipped || node.record.solved.test(i)
@@ -660,6 +731,16 @@ class ExperimentalSolver {
                     && (frame->node->record.solved.test(j)
                         || ancestor_child.state.record.proof_disproof.is_checkmate_success()))
                 {
+                    if (!grandparent)
+                    {
+                        // setが使用する状態を初期化する。全履歴のゼロ埋めは不要。
+                        grandparent.reset(new Position);
+                        if (grandparent->set(frame->sfen).has_value())
+                            return ExperimentalStatus::Unsupported;
+                        ++grandparent_position_loads_;
+                    }
+                    if (!same_grandparent_capture(pos, *grandparent, child.move))
+                        continue;
                     source_proven = true;
                     break;
                 }
@@ -670,17 +751,30 @@ class ExperimentalSolver {
                 return ExperimentalStatus::Stopped;
             if (nodes_ >= limit_)
                 return ExperimentalStatus::NodeLimit;
-            if (!grandparent)
-            {
-                grandparent = std::make_unique<Position>();
-                if (grandparent->set(frame->sfen).has_value())
-                    return ExperimentalStatus::Unsupported;
-            }
             const auto allowance = std::min(short_search_.grandparent_oracle_node_limit, limit_ - nodes_);
             ++grandparent_oracle_attempts_;
+            OracleVerifierConfig oracle_config{true, &paths, {progress_nodes_, nodes_}};
+            oracle_config.three_ply_fallback = short_search_.oracle_three_ply_fallback;
+            oracle_config.osl_immediate_order = short_search_.oracle_osl_immediate_order;
+            oracle_config.osl_immediate_filter = short_search_.osl_immediate_filter;
+            oracle_config.reuse_defense_proof = short_search_.oracle_reuse_defense_proof;
+            oracle_config.verify_unmatched_defense = short_search_.oracle_verify_unmatched_defense;
+            oracle_config.osl_defense_one_ply = short_search_.oracle_osl_defense_one_ply;
+            oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
+            oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
+            if (short_search_.oracle_record_paths)
+            {
+                const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+                if (!parentPath || parentPath->distance >= PathRecord::MaxDistance - 1)
+                    return ExperimentalStatus::Unsupported;
+                oracle_config.visit_paths = &paths;
+                oracle_config.max_path_records = table_limits_.path_records;
+                oracle_config.initial_distance = parentPath->distance + 1;
+            }
             auto proof = verify_grandparent_oracle(pos, *grandparent, frame->previous_check,
                                                     frame->defense, incoming_check, child.move, records,
-                                                    allowance, depth_limit_ - depth - 1, stop_, {true, &paths, {progress_nodes_, nodes_}});
+                                                    allowance, depth_limit_ - depth - 1, stop_, oracle_config);
+            peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
             grandparent_oracle_nodes_ += proof.nodes;
             if (proof.status == OracleVerifyStatus::Stopped)
@@ -692,7 +786,9 @@ class ExperimentalSolver {
                                           std::numeric_limits<std::uint32_t>::max()));
                 pos.do_move(child.move);
                 proof.record.set_last_move(child.move, pos.captured_piece());
-                const bool stored = store_record(pos, records, proof.record);
+                const bool skipStore = short_search_.oracle_osl_skip_store_short_proof && proof.direct_short_proof;
+                if (skipStore) ++oracle_direct_short_not_stored_;
+                const bool stored = skipStore || store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
                     return ExperimentalStatus::TableLimit;
@@ -829,6 +925,9 @@ class ExperimentalSolver {
         node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == AttackNodeStatus::Final)
         {
+            // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
+            if (short_search_.osl_no_store_attack_leaf && node.no_checks)
+                return {ExperimentalStatus::Complete, node.record};
             if (!save_attack_node(pos, records, visit, node, start, true))
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
@@ -837,15 +936,7 @@ class ExperimentalSolver {
         const auto dagStatus = trace_dag_children(pos, node, records);
         if (dagStatus != ExperimentalStatus::Complete)
             return {dagStatus, node.record};
-        std::uint64_t average_sum = 0, average_count = 0;
-        for (const auto& child : node.children)
-            if (!child.skipped && !child.state.record.proof_disproof.is_final()
-                && child.state.record.node_count == 0)
-            {
-                average_sum += child.state.record.proof_disproof.proof();
-                ++average_count;
-            }
-        const auto average = static_cast<std::uint32_t>(average_count ? average_sum / average_count : 1);
+        const auto average = attack_frontier_proof_average(node);
         bool first = true;
         while (true)
         {
@@ -1015,11 +1106,21 @@ class ExperimentalSolver {
         const auto dagStatus = trace_dag_children(pos, node, records);
         if (dagStatus != ExperimentalStatus::Complete)
             return {dagStatus, node.record};
-        const auto grandparent_result = simulate_grandparent(pos, node, incoming_check, grandparent,
-                                                              records, paths, depth);
-        if (grandparent_result != ExperimentalStatus::Complete)
-            return {grandparent_result, node.record};
+        // OSLでは各応手の短手数探索と初期値設定の後に、未確定の子だけを検証する。
+        const bool defer_grandparent = short_search_.osl_fixed_depth_estimate && short_search_.defense_children
+                                    && !short_search_.defense_three_ply && depth + 2 <= depth_limit_;
+        // 複数応手で同じ祖父局面を参照する間だけ再利用し、再帰前に解放する。
+        std::unique_ptr<Position> grandparent_position;
+        if (!defer_grandparent)
+        {
+            const auto result = simulate_grandparent(pos, node, incoming_check, grandparent, records, paths, depth, grandparent_position);
+            if (result != ExperimentalStatus::Complete)
+                return {result, node.record};
+        }
         // OSLのCHECKMATE_D2を参考に、応手の先で短手数の詰みを調べる。
+        // 本家はここで未解決だった子を、その子の過去の探索ノード数に関係なく
+        // 反証数の平均に加える。祖父局面の証明再利用より前の値を使う。
+        std::uint64_t d2_disproof_sum = 0, d2_frontier_count = 0;
         if (short_search_.defense_children && depth + 2 <= depth_limit_)
         {
             const bool three_ply = short_search_.defense_three_ply && depth_limit_ - depth >= 4;
@@ -1071,7 +1172,9 @@ class ExperimentalSolver {
                                   ? find_three_ply_mate(pos, allowance, stop_, {progress_nodes_, nodes_}, &paths)
                                   : short_search_.defense_quick_only
                                     ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
-                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
+                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_},
+                                                        nullptr, nullptr, nullptr, nullptr,
+                                                        short_search_.osl_immediate_filter);
                 add_nodes(short_result.nodes);
                 short_search_nodes_ += short_result.nodes;
                 if (three_ply)
@@ -1089,6 +1192,16 @@ class ExperimentalSolver {
                         stored = store_record(pos, records, short_result.record);
                         if (stored)
                             ++defense_children_cached_;
+                    }
+                }
+                if (!three_ply && short_search_.osl_fixed_depth_estimate
+                    && short_result.status == ShortMateStatus::NotFound)
+                {
+                    child.state.record.proof_disproof = osl_attack_estimate(pos);
+                    if (defer_grandparent)
+                    {
+                        d2_disproof_sum += child.state.record.proof_disproof.disproof();
+                        ++d2_frontier_count;
                     }
                 }
                 pos.undo_move(child.move);
@@ -1121,8 +1234,16 @@ class ExperimentalSolver {
                 }
                 if (nodes_ >= limit_)
                     return {ExperimentalStatus::NodeLimit, node.record};
+                if (defer_grandparent)
+                {
+                    const auto result = simulate_grandparent(pos, node, incoming_check, grandparent,
+                                                              records, paths, depth, grandparent_position, i);
+                    if (result != ExperimentalStatus::Complete)
+                        return {result, node.record};
+                }
             }
         }
+        grandparent_position.reset();
         std::uint64_t average_sum = 0, average_count = 0;
         for (const auto& child : node.children)
             if (!child.skipped && !child.state.record.proof_disproof.is_final()
@@ -1131,7 +1252,9 @@ class ExperimentalSolver {
                 average_sum += child.state.record.proof_disproof.disproof();
                 ++average_count;
             }
-        const auto average = static_cast<std::uint32_t>(average_count ? average_sum / average_count : 1);
+        const auto average = static_cast<std::uint32_t>(defer_grandparent
+          ? (d2_frontier_count ? d2_disproof_sum / d2_frontier_count : 1)
+          : (average_count ? average_sum / average_count : 1));
         bool first = true;
         while (true)
         {
@@ -1194,14 +1317,22 @@ class ExperimentalSolver {
             next_path.push(move);
             const auto path_generation = paths.generation();
             GrandparentFrame frame;
+            // 証明済み応手がなければ祖父局面シミュレーションは成立しない。
+            // このフレームが生存中に祖先のsolvedは変わらない（DAG追跡はdag_movesのみ変更）。
             if (short_search_.grandparent_oracle_node_limit && well_formed_oracle_move(incoming_check)
                 && pos.piece_on(move.to_sq()) == NO_PIECE)
             {
-                frame.node = &node;
-                frame.sfen = pos.sfen();
-                frame.previous_check = incoming_check;
-                frame.defense = move;
-                frame.depth = depth;
+                if (node.record.solved == 0)
+                    ++grandparent_frames_skipped_;
+                else
+                {
+                    ++grandparent_frames_;
+                    frame.node = &node;
+                    frame.sfen = pos.sfen();
+                    frame.previous_check = incoming_check;
+                    frame.defense = move;
+                    frame.depth = depth;
+                }
             }
             if (pv_progress_) active_line_.push_back(move);
             std::optional<OslPieceNumbers::Undo> number_undo;
@@ -1268,7 +1399,11 @@ class ExperimentalSolver {
     std::uint64_t partial_defense_widened_ = 0;
     std::uint64_t partial_defense_empty_ = 0;
     std::uint64_t blocking_oracle_attempts_ = 0, blocking_oracle_proven_ = 0, blocking_oracle_nodes_ = 0;
+    std::uint64_t blocking_source_positions_ = 0;
+    std::uint64_t oracle_direct_short_not_stored_ = 0;
     std::uint64_t grandparent_oracle_attempts_ = 0, grandparent_oracle_proven_ = 0, grandparent_oracle_nodes_ = 0;
+    std::uint64_t grandparent_frames_ = 0, grandparent_frames_skipped_ = 0;
+    std::uint64_t grandparent_position_loads_ = 0;
     PathCollectionConfig collection_;
     RecordCollectionConfig record_collection_;
     std::uint64_t last_record_collection_check_ = 0, record_collections_ = 0;

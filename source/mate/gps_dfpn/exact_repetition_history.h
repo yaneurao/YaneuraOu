@@ -51,7 +51,7 @@ inline bool same_exact_history_context(const std::vector<ExactHistoryPosition>& 
     return true;
 }
 
-// 当事者の勝敗は判定せず、4回目の一致の間に各側が王手を継続したかを記録する。
+// 一致区間で各側が王手を継続したかを記録する。探索中は2回一致にも使う。
 enum class FourfoldCheck { None, Neither, BlackOnly, WhiteOnly, Both, InvalidTrace };
 
 // traceは再生した履歴、または呼び出し側が範囲を保証したPositionの保持履歴とする。
@@ -61,6 +61,8 @@ class ExactRepetitionHistory {
    public:
     // 検索中の反復を局面hashで判定する。呼び出し元はhash衝突を考慮する。
     void set_hash_only(bool enabled) { hash_only_ = enabled; }
+    // 探索中の判定のみ切り替える。入力履歴は実際の4回一致で検証する。
+    void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
     HistoryStatus start(const Position& root, const std::vector<ExactHistoryPosition>& trace,
                         std::size_t history_limit, std::size_t path_limit) {
         positions_.clear();
@@ -80,7 +82,9 @@ class ExactRepetitionHistory {
         if (indexed_) heads_.fill(NoIndex);
         for (std::size_t index = 0; index < trace.size(); ++index)
         {
-            if (index && trace[index - 1].turn == trace[index].turn)
+            // 手番は配列の添字にも使う。交互であるだけでは、範囲外の値を検出できない。
+            if ((trace[index].turn != BLACK && trace[index].turn != WHITE)
+                || (index && trace[index - 1].turn == trace[index].turn))
             {
                 positions_.clear();
                 return HistoryStatus::InvalidHistory;
@@ -91,9 +95,9 @@ class ExactRepetitionHistory {
                 positions_.clear();
                 return HistoryStatus::InvalidHistory;
             }
-            if (has_three_matches(trace[index]))
+            if (has_matches(trace[index], 3))
             {
-                last_fourfold_ = classify_fourfold(trace[index]);
+                last_fourfold_ = classify_repetition(trace[index], 3);
                 positions_.clear();
                 return HistoryStatus::Fourfold;
             }
@@ -109,9 +113,10 @@ class ExactRepetitionHistory {
         if (positions_.size() - initial_size_ >= path_limit_) return HistoryStatus::PathLimit;
         const ExactHistoryPosition current(pos, hash_only_);
         if (positions_.back().turn == current.turn) return HistoryStatus::InvalidHistory;
-        if (has_three_matches(current))
+        const unsigned previous_matches = twofold_search_ ? 1 : 3;
+        if (has_matches(current, previous_matches))
         {
-            last_fourfold_ = classify_fourfold(current);
+            last_fourfold_ = classify_repetition(current, previous_matches);
             return HistoryStatus::Fourfold;
         }
         append(current);
@@ -152,11 +157,11 @@ class ExactRepetitionHistory {
         const auto low = static_cast<u64>(key);
         return static_cast<std::size_t>((low ^ (low >> 32)) & (BucketCount - 1));
     }
-    bool has_three_matches(const ExactHistoryPosition& state) const {
-        if (!indexed_) return std::count(positions_.begin(), positions_.end(), state) >= 3;
+    bool has_matches(const ExactHistoryPosition& state, unsigned required) const {
+        if (!indexed_) return std::count(positions_.begin(), positions_.end(), state) >= static_cast<std::ptrdiff_t>(required);
         unsigned matches = 0;
         for (auto i = heads_[bucket(state.key)]; i != NoIndex; i = previous_[i])
-            if (positions_[i] == state && ++matches >= 3) return true;
+            if (positions_[i] == state && ++matches >= required) return true;
         return false;
     }
     void append(const ExactHistoryPosition& state) {
@@ -167,11 +172,11 @@ class ExactRepetitionHistory {
         heads_[slot] = positions_.size() - 1;
     }
 
-    FourfoldCheck classify_fourfold(const ExactHistoryPosition& current) const {
+    FourfoldCheck classify_repetition(const ExactHistoryPosition& current, unsigned required) const {
         std::size_t first = positions_.size();
         int matches = 0;
         for (std::size_t index = positions_.size(); index > 0; --index)
-            if (positions_[index - 1] == current && ++matches == 3)
+            if (positions_[index - 1] == current && ++matches == required)
             {
                 first = index - 1;
                 break;
@@ -202,6 +207,7 @@ class ExactRepetitionHistory {
     std::array<std::size_t, BucketCount> heads_{};
     bool indexed_ = false;
     bool hash_only_ = false;
+    bool twofold_search_ = false;
     std::size_t initial_size_ = 0;
     std::size_t path_limit_ = 0;
     FourfoldCheck last_fourfold_ = FourfoldCheck::None;

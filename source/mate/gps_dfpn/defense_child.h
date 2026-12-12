@@ -15,6 +15,7 @@ struct DefenseChild {
     Record record;
     // PathTableの回収・クリアにより参照は無効になり得る。
     const PathRecord* path = nullptr;
+    unsigned working = 0;
 };
 
 // 合法な応手を一時的に進め、子の局面・手順表を参照して元に戻す。

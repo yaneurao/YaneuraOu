@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <limits>
 #include <memory>
+#include <new>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -73,6 +75,7 @@
 #include "../mate/gps_dfpn/liberty_pattern.h"
 #include "../mate/gps_dfpn/king_liberty.h"
 #include "../mate/gps_dfpn/liberty_estimate.h"
+#include "../mate/gps_dfpn/osl_attack_estimate.h"
 #include "../mate/gps_dfpn/attack_child.h"
 #include "../mate/gps_dfpn/defense_child.h"
 #include "../mate/gps_dfpn/attack_node.h"
@@ -1028,6 +1031,69 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             legal = move.is_ok() && root->pseudo_legal(move, true) && root->legal(move);
             if (legal) { moves.push_back(move); root->do_move(move); }
         }
+        std::vector<Mate::GpsDfpn::ExactHistoryPosition> longTrace;
+        const auto replayedHistory = Mate::GpsDfpn::replay_exact_history(StartSFEN, moves, *root, 118, longTrace);
+        bool invalidTurnsRejected = legal && moves.size() == 118
+            && replayedHistory == Mate::GpsDfpn::ReplayHistoryStatus::Complete && longTrace.size() == 119;
+        Mate::GpsDfpn::ExactRepetitionHistory longPath;
+        if (invalidTurnsRejected) {
+            for (std::size_t index : {std::size_t(0), std::size_t(1), std::size_t(63), std::size_t(64),
+                                      std::size_t(116), std::size_t(117), std::size_t(118)}) {
+                for (unsigned color : {2u, 3u, 255u}) {
+                    auto invalid = longTrace;
+                    invalid[index].turn = Color(color);
+                    invalidTurnsRejected &= longPath.start(*root, invalid, 118, 1) == Mate::GpsDfpn::HistoryStatus::InvalidHistory
+                        && longPath.size() == 0
+                        && longPath.start(*root, longTrace, 118, 1) == Mate::GpsDfpn::HistoryStatus::Ready;
+                }
+            }
+        }
+        tester.test("GPS indexed long history rejects invalid turns and remains reusable", invalidTurnsRejected);
+        {
+            // 同一局面・直近の同一循環を、索引ありの長い履歴と短い履歴で比較する。
+            auto longRoot = std::make_unique<Position>();
+            auto shortRoot = std::make_unique<Position>();
+            bool prepared = legal && moves.size() == 118 && !longRoot->set_hirate().has_value();
+            for (std::size_t i = 0; i < 112 && prepared; ++i) longRoot->do_move(moves[i]);
+            prepared = prepared && !shortRoot->set(longRoot->sfen()).has_value();
+            std::vector<Mate::GpsDfpn::ExactHistoryPosition> shortTrace;
+            if (prepared) shortTrace.emplace_back(*shortRoot);
+            for (std::size_t i = 112; i < 115 && prepared; ++i) {
+                const Move move = moves[i];
+                prepared = longRoot->pseudo_legal(move, true) && longRoot->legal(move)
+                    && shortRoot->pseudo_legal(move, true) && shortRoot->legal(move);
+                if (prepared) {
+                    longRoot->do_move(move);
+                    shortRoot->do_move(move);
+                    shortTrace.emplace_back(*shortRoot);
+                }
+            }
+            Mate::GpsDfpn::ExactRepetitionHistory indexedPath, linearPath;
+            indexedPath.set_twofold_search(true);
+            linearPath.set_twofold_search(true);
+            bool equivalent = false;
+            if (prepared) {
+                std::vector<Mate::GpsDfpn::ExactHistoryPosition> prefix(longTrace.begin(), longTrace.begin() + 116);
+                const auto indexedReady = indexedPath.start(*longRoot, prefix, 115, 1);
+                const auto linearReady = linearPath.start(*shortRoot, shortTrace, 3, 1);
+                const Move next = moves[115];
+                const bool nextLegal = longRoot->pseudo_legal(next, true) && longRoot->legal(next)
+                    && shortRoot->pseudo_legal(next, true) && shortRoot->legal(next);
+                if (indexedReady == Mate::GpsDfpn::HistoryStatus::Ready
+                    && linearReady == Mate::GpsDfpn::HistoryStatus::Ready && nextLegal) {
+                    longRoot->do_move(next);
+                    shortRoot->do_move(next);
+                    const auto indexed = indexedPath.enter(*longRoot);
+                    const auto linear = linearPath.enter(*shortRoot);
+                    equivalent = indexed == Mate::GpsDfpn::HistoryStatus::Fourfold && indexed == linear
+                        && indexedPath.last_fourfold_check() == linearPath.last_fourfold_check()
+                        && indexedPath.last_fourfold_check() != Mate::GpsDfpn::FourfoldCheck::InvalidTrace;
+                    longRoot->undo_move(next);
+                    shortRoot->undo_move(next);
+                }
+            }
+            tester.test("GPS twofold detection agrees for indexed and short history", equivalent);
+        }
         Mate::GpsDfpn::HistoryGpsSolver replay, retained;
         replay.alloc(8);
         retained.alloc(8);
@@ -1046,6 +1112,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     legal && moves.size() == 118 && expected.is_ok() && replayMove == expected
                         && retainedMove == replayMove && retained.get_pv() == replay.get_pv()
                         && retained.get_nodes_searched() == replay.get_nodes_searched());
+        // 深さ未指定でも、過去履歴と探索の状態領域を両方確保できる。
+        config.max_depth = 0;
+        retained.set_config(config);
+        const auto unboundedMove = retained.mate_dfpn(*root);
+        tester.test("GPS default depth leaves room for long retained history",
+                    unboundedMove == expected && retained.incomplete_reason() == nullptr);
+        config.max_depth = 1;
         Mate::GpsDfpn::SharedMateTable table(4096);
         config.need_pv = false;
         retained.set_config(config);
@@ -1064,7 +1137,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         retained.set_config(config);
         const auto freshMove = retained.mate_dfpn(*fresh);
         const bool distinctHistory = setFresh && fresh->key() == root->key() && freshMove == expected
-            && retained.get_nodes_searched() == 0;
+            && retained.get_nodes_searched() > 0;
         tester.test("GPS shared one-ply mate validates and reuses a different history", sharedHistory && distinctHistory);
     }
 #endif
@@ -1832,7 +1905,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             Mate::GpsDfpn::order_osl_segments(pos, discoveredChecks);
         tester.test("GPS OSL initial order for lance discovered check",
                     discoveredSorted && USIEngine::move(discoveredChecks)
-                        == " 1g2h+ 1g2f+ 3e3h+ 1g2h 3e3h 1g2f");
+                        == " 1g2h+ 1g2f+ 3e3h+ 1g2h 1g2f 3e3h");
+        // muso008: 玉の隣の角を動かして香の利きを開く。成・不成の間に飛車手が入る。
+        pos_init("1p3k1nn/R4Bg1p/4l4/5Ll1L/6p1R/6g2/4+p2N1/9/9 b b2g4sn14p 9");
+        const auto lanceBishopNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceBishopMoves = generate_check_moves(pos).moves;
+        const bool lanceBishopOrdered = lanceBishopNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceBishopNumbers, lanceBishopMoves);
+        const bool lanceBishopRaw = lanceBishopOrdered && USIEngine::move(lanceBishopMoves)
+            == " 4b5a+ 4b3c+ 4b2d+ 4b3a+ 4b5c+ 9b5b+ 4b5a 4b3c 4b2d 4b3a 4b5c";
+        if (lanceBishopOrdered)
+            Mate::GpsDfpn::order_osl_segments(pos, lanceBishopMoves);
+        tester.test("GPS OSL order for bishop opening a lance check",
+                    lanceBishopRaw && USIEngine::move(lanceBishopMoves)
+                        == " 4b2d+ 4b5c+ 4b3c+ 4b5a+ 4b3a+ 9b5b+ 4b2d 4b5c 4b3c 4b5a 4b3a");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
@@ -1975,6 +2061,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     partialReady && mergedPartial && mergedPartial->solved.count() == 2
                     && omittedIt != delayInput.end()
                     && mergedPartial->solved.test(std::size_t(omittedIt - delayInput.begin())));
+        {
+            using namespace Mate::GpsDfpn;
+            const std::vector<ExactHistoryPosition> hist{ExactHistoryPosition(pos)};
+            HistorySearchContext context(100, 32);
+            const auto started = context.start(pos, hist, BLACK, 0, 3);
+            Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            if (omittedIt != delayInput.end()) initial.solved.set(std::size_t(omittedIt - delayInput.begin()));
+            const bool initialSaved = context.store(pos, 3, Move::none(), PIECE_NB, initial);
+            auto part = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                             delayedCheap ? &*delayedCheap : nullptr, true, nullptr,
+                                             &context, 3);
+            bool ok = started == HistoryStatus::Ready && initialSaved && part.status == DefenseNodeStatus::Ready
+                   && part.children.size() == 1;
+            if (ok) {
+                const auto iteration = select_defense_iteration(pos, part, delayPath, 0, ProofDisproof(100, 100),
+                                                                 1, 0, 100, true);
+                ok = iteration.status == DefenseIterationStatus::Descend && iteration.selected == 0;
+            }
+            Record childResult;
+            childResult.proof_disproof = ProofDisproof(3, 4);
+            if (ok) ok = update_history_defense_child(pos, part, 0, context, &childResult) == ChildUpdateStatus::Continue
+                      && part.children[0].state.record.proof_disproof == childResult.proof_disproof;
+            if (ok) part.record.solved.set(0);
+            if (ok) {
+                const auto exhausted = select_defense_iteration(pos, part, delayPath, 0, ProofDisproof(100, 100),
+                                                                 1, 0, 100, true);
+                ok = exhausted.status == DefenseIterationStatus::NoCandidate;
+            }
+            ok = ok && save_history_defense_node(pos, context, part);
+            Record restored;
+            ok = ok && context.probe(pos, 3, Move::none(), PIECE_NB, restored)
+               && restored.solved.count() == 2
+               && omittedIt != delayInput.end() && restored.solved.test(std::size_t(omittedIt - delayInput.begin()));
+            part.record.proof_disproof = ProofDisproof::checkmate();
+            ok = ok && !save_history_defense_node(pos, context, part);
+            tester.test("GPS history partial escape preserves canonical children and rejects partial mate", ok);
+        }
         partialDefense.record.need_full_width = 1;
         partialDefense.record.last_to = SQ_98;
         partialDefense.record.node_count = 100;
@@ -2202,6 +2325,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             constexpr std::size_t tableBytes = 16 * 1024 * 1024;
             const auto fiveBounded = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes);
             const auto fiveScan = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes, 0);
+            std::atomic<std::uint64_t> carriedProgress{0};
+            const auto carriedLimit = search.run(pos, fiveHistory, 5, 7, 10000, 0, nullptr, tableBytes,
+                                                 4096, false, false, &carriedProgress,
+                                                 nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 7);
+            const bool carriedAtLimit = carriedLimit.status() == HistoryGpsStatus::NodeLimit
+                && carriedProgress.load(std::memory_order_relaxed) == 7 && carriedLimit.nodes() == 0;
+            const auto carriedOne = search.run(pos, fiveHistory, 5, 8, 10000, 0, nullptr, tableBytes,
+                                               4096, false, false, &carriedProgress,
+                                               nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 7);
+            tester.test("GPS search consumes remaining budget after earlier work", carriedAtLimit
+                        && carriedOne.status() == HistoryGpsStatus::NodeLimit
+                        && carriedProgress.load(std::memory_order_relaxed) == 8 && carriedOne.nodes() == 1);
+            bool equivalentBudgets = true;
+            for (std::uint64_t budget = 1; budget <= 32; ++budget) {
+                const auto fresh = search.run(pos, fiveHistory, 5, budget, 10000, 0, nullptr, tableBytes);
+                const auto carried = search.run(pos, fiveHistory, 5, budget + 7, 10000, 0, nullptr, tableBytes,
+                                                4096, false, false, &carriedProgress,
+                                                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 7);
+                equivalentBudgets &= fresh.status() == carried.status() && fresh.nodes() == carried.nodes()
+                    && fresh.outcome() == carried.outcome() && fresh.mate_move() == carried.mate_move()
+                    && carriedProgress.load(std::memory_order_relaxed) == 7 + carried.nodes();
+            }
+            tester.test("GPS earlier work preserves decisions for the same remaining node budget", equivalentBudgets);
             std::atomic<std::uint64_t> lineProgress{999};
             const auto fiveLine = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, tableBytes,
                                              4096, true, false, &lineProgress);
@@ -2211,6 +2357,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                4096, true, false, nullptr, &sharedArena, &sharedPeak);
             const auto sharedAgain = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
                                                 4096, true, false, nullptr, &sharedArena, &sharedPeak);
+            std::atomic<std::size_t> parallelPeak{0};
+            BoundedArena parallelArena(tableBytes, nullptr, &parallelPeak);
+            ConcurrentHistoryRecordTable parallelRecords(parallelArena, 10000, 6, 256, false);
+            const auto pilotResult = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
+                                                4096, false, false, nullptr, nullptr, nullptr, nullptr, &parallelRecords);
+            const bool activated = parallelRecords.activate_parallel();
+            const auto parallelResult = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
+                                                   4096, false, false, nullptr, nullptr, nullptr, nullptr, &parallelRecords);
+            tester.test("GPS shared history search reports arena peak before and after parallel activation",
+                        activated && pilotResult.outcome() == five.outcome() && parallelResult.outcome() == five.outcome()
+                        && pilotResult.record_bytes_peak() > 0 && parallelResult.record_bytes_peak() > 0
+                        && pilotResult.record_bytes_peak() <= parallelResult.record_bytes_peak()
+                        && parallelResult.record_bytes_peak() == parallelPeak.load(std::memory_order_relaxed)
+                        && parallelResult.record_bytes_peak() <= tableBytes);
+            void* peakMarker = parallelArena.allocate(1024 * 1024);
+            std::atomic<std::uint64_t> restoreNodes{pilotResult.nodes()};
+            auto restoredPilot = pilotResult;
+            search.restore_shared_line(pos, fiveHistory, 5, 10000, 10000, 0, nullptr,
+                                       parallelRecords, restoreNodes, restoredPilot);
+            tester.test("GPS shared line restoration refreshes arena peak",
+                        peakMarker && parallelPeak.load(std::memory_order_relaxed) > pilotResult.record_bytes_peak()
+                        && restoredPilot.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && !restoredPilot.mate_line().empty()
+                        && restoredPilot.record_bytes_peak() == parallelPeak.load(std::memory_order_relaxed));
+            parallelArena.release(peakMarker);
             void* occupied = sharedArena.allocate(32);
             const auto occupiedResult = search.run(pos, fiveHistory, 5, 10000, 10000, 0, nullptr, 0,
                                                    4096, true, false, nullptr, &sharedArena, &sharedPeak);
@@ -2428,6 +2599,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("k3r4/9/9/9/4g4/4G4/9/9/4K4 b - 1");
         tester.test("GPS frontier estimate for gold capture",
                     attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(3, 2));
+        // OSL 3528a3fのProofNumberTable::attackEstimationを同じ局面で実行した値。
+        // 双玉・片玉、先後、持駒と玉の位置が異なる局面を含む。
+        struct AttackEstimateCase { const char* sfen; std::uint32_t proof, disproof; };
+        const AttackEstimateCase oslAttackCases[] = {
+            {"nn1S1R3/1L2p+b3/9/kL1R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2sl15p 3", 1, 1},
+            {"nn1S1R3/1L2p+b3/1k7/3R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2s2l15p 5", 1, 2},
+            {"nn3R3/1LS1p+b3/2k6/3R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2s2l15p 7", 1, 3},
+            {"1n3R3/1L2p+b3/1k7/3R1g3/5l3/+nP1G5/3n5/2P2+B3/9 b N2g4s2l15p 13", 2, 1},
+            {"nn3R3/1LS1p+b3/+S8/R4g3/5l3/+n1k6/3n5/2P2+B3/9 b 3g2s2l16p 15", 3, 1},
+            {"9/9/7G1/6+p1n/9/8P/5BkBp/8N/6+r2 b Pr3g4s2n4l14p 15", 4, 1},
+            {"9/9/6k2/7+pn/9/6+B1P/6L1p/6B2/8+r b NPr4g4s2n3l14p 17", 6, 1},
+            {"2p1g+P3/1P1p1pp2/l1P1g1S+r1/P1B1P1+p2/1p3l3/2k6/9/N1+B6/1r7 b GSN2Pg2s2n2l5p 3", 1, 6},
+            {"l2g3nl/1k5b1/2s1+B+PPgp/p1p6/2s4p1/P3Kp3/3P4P/1P+rS5/LN2S3L w RN4P2gn3p 100", 4, 1},
+            {"l2g3nl/1k5b1/2s1+B+PPgp/p1p6/2s1K2p1/P1+r2p3/3P4P/1P1S5/LN2S3L w RN4P2gn3p 102", 2, 2},
+            {"l7l/3gk4/pl2p1npp/1N1p1gp2/Pn5P1/4PS3/1K1P4P/1P7/1s1+r4L w RBGSNbgs6p 134", 1, 9},
+            {"l2gk2g1/6s2/pB+L1pp1pp/2p3P2/4+B2P1/P1+s6/3PP1K1P/1p1S5/L1G2+r1NL w RNgs2n5p 78", 3, 6},
+        };
+        bool estimatesMatch = true;
+        for (const auto& sample : oslAttackCases) {
+            pos_init(sample.sfen);
+            const auto estimate = osl_attack_estimate(pos);
+            estimatesMatch &= estimate.proof() == sample.proof && estimate.disproof() == sample.disproof;
+        }
+        tester.test("GPS OSL fixed-depth attack estimates match reference", estimatesMatch);
+        pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
+        tester.test("GPS fixed-depth estimate without defender king is unknown",
+                    osl_attack_estimate(pos) == ProofDisproof::unknown());
         auto shortRook = liberty_pattern(ROOK, 1, false, 0xff);
         auto longRookPattern = liberty_pattern(ROOK, 1, true, 0xff);
         auto shortGold = liberty_pattern(GOLD, 1, false, 0xff);
@@ -2782,6 +2980,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const Move checkingDrop = make_move_drop(ROOK, SQ_57, BLACK);
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
+        {
+            ChildMask solved, retried;
+            solved.set(1); solved.set(65);
+            const bool retry = retry_after_solved_progress(65, 1, solved, retried);
+            const bool noSecondRetry = !retry_after_solved_progress(65, 0, solved, retried);
+            const bool noProgress = !retry_after_solved_progress(3, 2, solved, retried);
+            const bool outOfRange = !retry_after_solved_progress(MAX_MOVES, 0, solved, retried);
+            tester.test("GPS retries a child with solved progress at most once",
+                        retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
+        }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         std::optional<std::uint8_t> cachedLiberty;
         const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
@@ -2826,13 +3034,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                   [&](const auto& child) { return child.move == checkingDrop; });
             const auto initialIndex = std::size_t(initialMove - initialExpansion.children.begin());
             const auto missingUpdate = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
+            auto fallbackExpansion = initialExpansion;
+            const auto fallbackUpdate = update_history_attack_child(pos, fallbackExpansion, initialIndex, historyRecords, &savedChild);
+            const bool fallbackUsed = fallbackUpdate == ChildUpdateStatus::Continue
+                && fallbackExpansion.record.solved.test(initialIndex)
+                && fallbackExpansion.children[initialIndex].state.record.proof_disproof == ProofDisproof::no_checkmate();
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, checkingDrop, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
                     stored = historyRecords.store(pos, 4, checkingDrop, NO_PIECE, savedChild);
             });
             const auto knownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
-            const auto updatedChild = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
+            Record staleAttack = savedChild; staleAttack.proof_disproof = ProofDisproof(3, 4);
+            const auto updatedChild = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords, &staleAttack);
             const auto repeatedUpdate = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);
             const auto otherHistoryDepth = probe_history_attack_child(pos, checkingDrop, 3, historyRecords);
             HistorySearchContext noPath(0, 0);
@@ -2853,7 +3067,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && unknownHistory.child->proof_cost == firstChild->proof_cost
                         && initialExpansion.status == AttackNodeStatus::Ready
                         && initialMove != initialExpansion.children.end()
-                        && missingUpdate == ChildUpdateStatus::Unsupported && updatedChild == ChildUpdateStatus::Continue
+                        && missingUpdate == ChildUpdateStatus::Unsupported && fallbackUsed && updatedChild == ChildUpdateStatus::Continue
                         && repeatedUpdate == ChildUpdateStatus::Unsupported && initialExpansion.record.solved.test(initialIndex)
                         && initialMove->state.record.proof_disproof == ProofDisproof::no_checkmate()
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
@@ -3114,6 +3328,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !attackNode.record.solved.test(*attackIteration.selected)
                     && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0
                     && attackIteration.max_child_distance == 1);
+        AttackNode frontierNode;
+        AttackChild frontierChild;
+        frontierChild.record.proof_disproof = ProofDisproof(1, 2);
+        frontierNode.children.push_back({checkingDrop, frontierChild, false});
+        frontierChild.record.proof_disproof = ProofDisproof(5, 2);
+        frontierNode.children.push_back({checkingDrop, frontierChild, false});
+        frontierChild.record.proof_disproof = ProofDisproof(99, 2);
+        frontierNode.children.push_back({checkingDrop, frontierChild, true});
+        frontierNode.children.push_back({checkingDrop, frontierChild, false, true});
+        frontierChild.record.node_count = 1;
+        frontierNode.children.push_back({checkingDrop, frontierChild, false});
+        frontierChild.record.node_count = 0;
+        frontierChild.record.proof_disproof = ProofDisproof::checkmate();
+        frontierNode.children.push_back({checkingDrop, frontierChild, false});
+        const auto frontierAverage = attack_frontier_proof_average(frontierNode);
+        frontierNode.children.clear();
+        tester.test("GPS attack frontier average excludes resolved and unavailable children",
+                    frontierAverage == 3 && attack_frontier_proof_average(frontierNode) == 1);
         // 回収後に子の手順記録がなくなっても、距離は未取得の子として集計する。
         AttackNode collectedLoopNode;
         AttackChild collectedLoopChild;
@@ -3279,13 +3511,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                   [&](const auto& child) { return child.move == interpose; });
             const auto initialIndex = std::size_t(initialMove - initialExpansion.children.begin());
             const auto missingUpdate = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
+            auto fallbackExpansion = initialExpansion;
+            const auto fallbackUpdate = update_history_defense_child(pos, fallbackExpansion, initialIndex, historyRecords, &savedDefense);
+            const bool fallbackUsed = fallbackUpdate == ChildUpdateStatus::Continue
+                && fallbackExpansion.record.solved.test(initialIndex)
+                && fallbackExpansion.children[initialIndex].state.record.proof_disproof == ProofDisproof::checkmate();
             bool stored = false;
             const auto visit = historyRecords.visit_child(pos, interpose, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Ready)
                     stored = historyRecords.store(pos, 4, interpose, NO_PIECE, savedDefense);
             });
             const auto knownHistory = probe_history_defense_child(pos, interpose, 4, historyRecords);
-            const auto updatedChild = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
+            Record staleDefense = savedDefense; staleDefense.proof_disproof = ProofDisproof(3, 4);
+            const auto updatedChild = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords, &staleDefense);
             const auto repeatedUpdate = update_history_defense_child(pos, initialExpansion, initialIndex, historyRecords);
             const auto otherDepth = probe_history_defense_child(pos, interpose, 3, historyRecords);
             HistorySearchContext noPath(0, 0);
@@ -3307,7 +3545,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && unknownHistory.child->record.proof_disproof == ProofDisproof::unknown()
                         && initialExpansion.status == DefenseNodeStatus::Ready
                         && initialMove != initialExpansion.children.end()
-                        && missingUpdate == ChildUpdateStatus::Unsupported && updatedChild == ChildUpdateStatus::Continue
+                        && missingUpdate == ChildUpdateStatus::Unsupported && fallbackUsed && updatedChild == ChildUpdateStatus::Continue
                         && repeatedUpdate == ChildUpdateStatus::Unsupported && initialExpansion.record.solved.test(initialIndex)
                         && initialMove->state.record.proof_disproof == ProofDisproof::checkmate()
                         && visit == HistoryStatus::Ready && stored && knownHistory.found && knownHistory.child
@@ -3323,7 +3561,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && zeroDepth.status == DefenseNodeStatus::Final
                         && zeroDepth.record.proof_disproof == ProofDisproof::no_checkmate()
                         && zeroDepth.record.pieces_type == RecordBase::PiecesType::Disproof
-                        && partialExpansion.status == DefenseNodeStatus::Unsupported
+                        && partialExpansion.status == DefenseNodeStatus::Ready
                         && pos.sfen() == defenseSfen && pos.key() == defenseKey);
         }
         Record defenseRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -3357,13 +3595,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && updateDefense.record.best_move == interpose
                     && updateDefense.record.proof_disproof == ProofDisproof::no_checkmate());
         auto loopDefenseUpdate = prepare_defense_node(pos, RecordTable(WHITE), defensePaths, rootPath);
+        loopDefenseUpdate.record.proof_disproof = ProofDisproof(17, 1);
         Record returnedDefenseLoop = loopDefenseUpdate.children[defenseIndex].state.record;
         returnedDefenseLoop.proof_disproof = ProofDisproof::loop_detection();
         tester.test("GPS defense child update propagates loop separately",
                     update_defense_child(pos, loopDefenseUpdate, defenseIndex, returnedDefenseLoop, &defensePath)
                         == ChildUpdateStatus::Loop
                     && loopDefenseUpdate.status == DefenseNodeStatus::Loop
-                    && loopDefenseUpdate.record.proof_disproof == ProofDisproof::unknown());
+                    && loopDefenseUpdate.record.proof_disproof == ProofDisproof(17, 1));
         // 部分展開の一手を解決してから別の手が循環した場合、記録を全幅順に戻す。
         // 異なる手順で再訪しても、解決済みの手だけを省き、循環した手は調べ直す。
         bool loopRevisitValid = fixedEscapes.size() >= 2;
@@ -3711,6 +3950,358 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !extraEscape.record.proof_disproof.is_final()
                     && pos.key() == extraEscapeKey && pos.sfen() == extraEscapeSfen
                     && oracleSource->key() == sourceKey && oracleSource->sfen() == sourceSfen);
+        {
+            // 本家の合駒シミュレーションで生じた、証明元にない対象局面の応手。
+            auto missingSource = std::make_unique<Position>();
+            auto missingTarget = std::make_unique<Position>();
+            missingSource->set("l2s1k3/2p1l4/sl1pn4/2N1p2B1/L1+B6/9/1pP6/9/9 b R2NPr4g2s12p 13");
+            missingTarget->set("l2s1k3/2p1l4/sl1ps4/2N1p2B1/L1+B6/9/1pP6/9/9 b R2NPr4gsn12p 13");
+            const auto beforeSource = missingSource->sfen();
+            const auto beforeTarget = missingTarget->sfen();
+            const Move suggested = USIEngine::to_move(*missingSource, "R*4b");
+            Record suggestedProof(missingSource->hand_of(BLACK), missingSource->hand_of(WHITE));
+            suggestedProof.proof_disproof = ProofDisproof::checkmate();
+            suggestedProof.set_proof_pieces(HAND_ZERO);
+            suggestedProof.best_move = suggested;
+            RecordTable missingSourceTable(BLACK);
+            const bool stored = suggested.is_ok() && missingSourceTable.store(missingSource->board_key(), suggestedProof);
+            OracleVerifierConfig unmatchedConfig;
+            unmatchedConfig.one_ply_fallback = true;
+            unmatchedConfig.three_ply_fallback = true;
+            unmatchedConfig.verify_unmatched_defense = true;
+            const auto unmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource, missingSourceTable,
+                                                                 100000, 9, nullptr, unmatchedConfig);
+            auto rejectUnmatchedConfig = unmatchedConfig;
+            rejectUnmatchedConfig.verify_unmatched_defense = false;
+            const auto rejectUnmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource,
+                                                                       missingSourceTable, 100000, 9, nullptr,
+                                                                       rejectUnmatchedConfig);
+            auto d2Config = rejectUnmatchedConfig;
+            d2Config.osl_defense_one_ply = true;
+            const auto d2Unmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource,
+                                                                   missingSourceTable, 100000, 9, nullptr,
+                                                                   d2Config);
+            const auto limitedUnmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource,
+                                                                        missingSourceTable, 1, 9, nullptr,
+                                                                        unmatchedConfig);
+            std::atomic<bool> stopUnmatched{true};
+            const auto stoppedUnmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource,
+                                                                        missingSourceTable, 100000, 9,
+                                                                        &stopUnmatched, unmatchedConfig);
+            PathTable unmatchedAncestors(BLACK);
+            bool markedUnmatched = false;
+            const Move targetCheck = USIEngine::to_move(*missingTarget, "R*4b");
+            if (suggested.is_ok() && targetCheck.is_ok() && missingSource->pseudo_legal(suggested, true)
+                && missingSource->legal(suggested) && missingTarget->pseudo_legal(targetCheck, true)
+                && missingTarget->legal(targetCheck))
+            {
+                missingSource->do_move(suggested);
+                missingTarget->do_move(targetCheck);
+                const auto sourceEscapes = generate_escape_moves(*missingSource);
+                const auto targetEscapes = generate_escape_moves(*missingTarget);
+                for (const Move targetEscape : targetEscapes.moves)
+                {
+                    bool match = false;
+                    for (const Move sourceEscape : sourceEscapes.moves)
+                        if (sourceEscape.to_sq() == targetEscape.to_sq()
+                            && sourceEscape.is_drop() == targetEscape.is_drop()
+                            && sourceEscape.moved_after_piece() == targetEscape.moved_after_piece()
+                            && (sourceEscape.is_drop()
+                                  ? sourceEscape.move_dropped_piece() == targetEscape.move_dropped_piece()
+                                  : sourceEscape.from_sq() == targetEscape.from_sq()
+                                      && sourceEscape.is_promote() == targetEscape.is_promote()))
+                            match = true;
+                    if (match)
+                        continue;
+                    missingTarget->do_move(targetEscape);
+                    LoopToDominance loop;
+                    unmatchedAncestors.allocate(missingTarget->board_key(), missingTarget->hand_of(BLACK), 2, loop)
+                      .visiting = true;
+                    missingTarget->undo_move(targetEscape);
+                    markedUnmatched = true;
+                    break;
+                }
+                missingTarget->undo_move(targetCheck);
+                missingSource->undo_move(suggested);
+            }
+            auto repeatUnmatchedConfig = unmatchedConfig;
+            repeatUnmatchedConfig.ancestor_paths = &unmatchedAncestors;
+            const auto repeatUnmatched = guidedVerifier.verify_guided(*missingTarget, *missingSource,
+                                                                      missingSourceTable, 100000, 9, nullptr,
+                                                                      repeatUnmatchedConfig);
+            auto repeatD2Config = d2Config;
+            repeatD2Config.ancestor_paths = &unmatchedAncestors;
+            const auto repeatD2 = guidedVerifier.verify_guided(*missingTarget, *missingSource, missingSourceTable,
+                                                               100000, 9, nullptr, repeatD2Config);
+            const auto limitedD2 = guidedVerifier.verify_guided(*missingTarget, *missingSource, missingSourceTable,
+                                                                1, 9, nullptr, d2Config);
+            bool validD2 = d2Unmatched.status == OracleVerifyStatus::Proven && d2Unmatched.line_complete
+                        && !d2Unmatched.line.empty();
+            std::size_t d2Applied = 0;
+            for (const Move move : d2Unmatched.line)
+            {
+                if (!move.is_ok() || !missingTarget->pseudo_legal(move, true) || !missingTarget->legal(move)
+                    || (missingTarget->side_to_move() == BLACK && !missingTarget->gives_check(move)))
+                {
+                    validD2 = false;
+                    break;
+                }
+                missingTarget->do_move(move);
+                ++d2Applied;
+            }
+            if (validD2)
+            {
+                const auto escapes = generate_escape_moves(*missingTarget);
+                validD2 = escapes.in_check && escapes.moves.empty();
+            }
+            while (d2Applied)
+                missingTarget->undo_move(d2Unmatched.line[--d2Applied]);
+            bool validLine = unmatched.status == OracleVerifyStatus::Proven && unmatched.line_complete
+                          && !unmatched.line.empty();
+            std::size_t applied = 0;
+            for (const Move move : unmatched.line)
+            {
+                if (!move.is_ok() || !missingTarget->pseudo_legal(move, true) || !missingTarget->legal(move)
+                    || (missingTarget->side_to_move() == BLACK && !missingTarget->gives_check(move)))
+                {
+                    validLine = false;
+                    break;
+                }
+                missingTarget->do_move(move);
+                ++applied;
+            }
+            if (validLine)
+            {
+                const auto escapes = generate_escape_moves(*missingTarget);
+                validLine = escapes.in_check && escapes.moves.empty();
+            }
+            while (applied)
+                missingTarget->undo_move(unmatched.line[--applied]);
+            tester.test("GPS guided oracle independently verifies an unmatched defense",
+                        stored && validLine && markedUnmatched
+                        && validD2 && repeatD2.status == OracleVerifyStatus::Incomplete
+                        && limitedD2.status == OracleVerifyStatus::NodeLimit
+                        && repeatUnmatched.status == OracleVerifyStatus::Incomplete
+                        && rejectUnmatched.status == OracleVerifyStatus::Incomplete
+                        && limitedUnmatched.status == OracleVerifyStatus::NodeLimit
+                        && stoppedUnmatched.status == OracleVerifyStatus::Stopped
+                        && missingSource->sfen() == beforeSource
+                        && missingTarget->sfen() == beforeTarget);
+        }
+        {
+            // muso008: 桂合いの証明を金合いに転用すると、金による飛車取りが新たに生じる。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("1p2lG1nn/R5gkp/6n2/5+Bl1L/6p1R/6g2/4+p2N1/9/5L3 b Bg4s14p 5");
+            target->set("1p2lG1nn/R5gkp/6g2/5+Bl1L/6p1R/6g2/4+p2N1/9/5L3 b B4sn14p 5");
+            const auto sourceBefore = source->sfen();
+            const auto targetBefore = target->sfen();
+            RecordTable hints(BLACK);
+            const Move first = USIEngine::to_move(*source, "1d1b+");
+            bool setup = first.is_ok() && source->pseudo_legal(first, true) && source->legal(first);
+            if (setup)
+            {
+                Record hint(source->hand_of(BLACK), source->hand_of(WHITE));
+                hint.proof_disproof = ProofDisproof::checkmate();
+                hint.set_proof_pieces(HAND_ZERO);
+                hint.best_move = first;
+                setup &= hints.store(source->board_key(), hint);
+                source->do_move(first);
+                const Move escape = USIEngine::to_move(*source, "2b2c");
+                setup &= escape.is_ok() && source->pseudo_legal(escape, true) && source->legal(escape);
+                if (setup)
+                {
+                    source->do_move(escape);
+                    const Move second = USIEngine::to_move(*source, "9b3b+");
+                    Record hint2(source->hand_of(BLACK), source->hand_of(WHITE));
+                    hint2.proof_disproof = ProofDisproof::checkmate();
+                    hint2.set_proof_pieces(HAND_ZERO);
+                    hint2.best_move = second;
+                    setup &= second.is_ok() && hints.store(source->board_key(), hint2);
+                    source->undo_move(escape);
+                }
+                source->undo_move(first);
+            }
+            OracleVerifierConfig config;
+            config.one_ply_fallback = true;
+            config.three_ply_fallback = true;
+            config.verify_unmatched_defense = true;
+            const auto proof = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, config);
+            config.verify_unmatched_defense = false;
+            const auto without = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, config);
+            tester.test("GPS oracle verifies the extra gold defense in muso008",
+                        setup && proof.status == OracleVerifyStatus::Proven
+                        && without.status == OracleVerifyStatus::Incomplete
+                        && source->sfen() == sourceBefore && target->sfen() == targetBefore);
+        }
+        {
+            // muso008: 祖父局面の応手は証明済みでも、子の短手数証明は表にない。
+            auto ancestor = std::make_unique<Position>();
+            ancestor->set("1p2lk1nn/R2+B4p/5g3/5Ll1L/6p1R/6g2/4+p2N1/9/9 b B2g4sn14p 5");
+            const Move previous = USIEngine::to_move(*ancestor, "6b6c");
+            bool setup = previous.is_ok() && ancestor->pseudo_legal(previous, true) && ancestor->legal(previous);
+            if (setup)
+                ancestor->do_move(previous);
+            const auto ancestorBefore = ancestor->sfen();
+            const Move defense = USIEngine::to_move(*ancestor, "5a5b");
+            const Move shared = USIEngine::to_move(*ancestor, "4a3a");
+            auto current = std::make_unique<Position>();
+            current->set("1p3k1nn/R3+B3p/5g3/5Ll1L/6p1R/6g2/4+p2N1/9/9 w BL2g4sn14p 8");
+            const auto currentBefore = current->sfen();
+            const Move recapture = make_move(SQ_63, SQ_52, B_HORSE);
+            setup &= shared.is_ok() && current->pseudo_legal(shared, true) && current->legal(shared);
+            RecordTable empty(BLACK);
+            OracleVerifierConfig config;
+            config.osl_attack_three_ply_precheck = true;
+            const auto proof = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                        shared, empty, 100000, 9, nullptr, config);
+            const auto limited = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                          shared, empty, 1, 9, nullptr, config);
+            std::atomic<bool> stopped{true};
+            const auto stoppedProof = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                               shared, empty, 100000, 9, &stopped, config);
+            PathTable ancestors(BLACK);
+            if (setup)
+            {
+                current->do_move(shared);
+                LoopToDominance loop;
+                ancestors.allocate(current->board_key(), current->hand_of(BLACK), 0, loop).visiting = true;
+                current->undo_move(shared);
+            }
+            auto repeatConfig = config;
+            repeatConfig.ancestor_paths = &ancestors;
+            const auto repeated = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                           shared, empty, 100000, 9, nullptr, repeatConfig);
+            config.osl_attack_three_ply_precheck = false;
+            const auto without = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                          shared, empty, 100000, 9, nullptr, config);
+            tester.test("GPS grandparent oracle prechecks target without a source record",
+                        setup && proof.status == OracleVerifyStatus::Proven && proof.direct_short_proof
+                        && limited.status == OracleVerifyStatus::NodeLimit
+                        && stoppedProof.status == OracleVerifyStatus::Stopped
+                        && repeated.status == OracleVerifyStatus::Incomplete
+                        && without.status == OracleVerifyStatus::Incomplete
+                        && ancestor->sfen() == ancestorBefore && current->sfen() == currentBefore);
+        }
+        {
+            // 合駒が歩から飛車に変わると、対象には証明元にない 2b4b がある。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("l2s2k2/2p4p1/sl1pl1G1+B/2N1p4/L8/9/1pP6/9/9 b 2NP2rb3g2sn11p 19");
+            target->set("l2s2k2/2p4r1/sl1pl1G1+B/2N1p4/L8/9/1pP6/9/9 b 2NPrb3g2sn12p 19");
+            const auto sourceBefore = source->sfen();
+            const auto targetBefore = target->sfen();
+            RecordTable hints(BLACK);
+            const Move first = USIEngine::to_move(*source, "N*4c");
+            bool setup = first.is_ok() && source->pseudo_legal(first, true) && source->legal(first);
+            if (setup)
+            {
+                Record hint(source->hand_of(BLACK), source->hand_of(WHITE));
+                hint.proof_disproof = ProofDisproof::checkmate();
+                hint.set_proof_pieces(HAND_ZERO);
+                hint.best_move = first;
+                setup &= hints.store(source->board_key(), hint);
+                source->do_move(first);
+                const Move escape = USIEngine::to_move(*source, "3a4a");
+                setup &= escape.is_ok() && source->pseudo_legal(escape, true) && source->legal(escape);
+                if (setup)
+                {
+                    source->do_move(escape);
+                    const Move second = USIEngine::to_move(*source, "P*4b");
+                    Record nextHint(source->hand_of(BLACK), source->hand_of(WHITE));
+                    nextHint.proof_disproof = ProofDisproof::checkmate();
+                    nextHint.set_proof_pieces(HAND_ZERO);
+                    nextHint.best_move = second;
+                    setup &= second.is_ok() && hints.store(source->board_key(), nextHint);
+                    source->undo_move(escape);
+                }
+                source->undo_move(first);
+            }
+            // 一つの応手が未確定でも、設定時は残りの応手を訪問する。
+            RecordTable sparseHints(BLACK);
+            Record rootHint(source->hand_of(BLACK), source->hand_of(WHITE));
+            rootHint.proof_disproof = ProofDisproof::checkmate();
+            rootHint.set_proof_pieces(HAND_ZERO);
+            rootHint.best_move = first;
+            const bool sparseStored = setup && sparseHints.store(source->board_key(), rootHint);
+            const auto early = guidedVerifier.verify(*source, sparseHints, 1000, 9);
+            PathTable continuedPaths(BLACK);
+            OracleVerifierConfig continuedConfig;
+            continuedConfig.ancestor_paths = &continuedPaths;
+            continuedConfig.visit_paths = &continuedPaths;
+            continuedConfig.osl_continue_after_unresolved = true;
+            const auto continued = guidedVerifier.verify(*source, sparseHints, 1000, 9, nullptr, continuedConfig);
+            const auto limitedContinue = guidedVerifier.verify(*source, sparseHints, early.nodes, 9, nullptr,
+                                                                 continuedConfig);
+            const auto* rootPath = continuedPaths.probe(source->board_key(), source->hand_of(BLACK));
+            tester.test("GPS oracle continues after unresolved without claiming mate",
+                        sparseStored && early.status == OracleVerifyStatus::Incomplete
+                        && continued.status == OracleVerifyStatus::Incomplete
+                        && !continued.record.proof_disproof.is_final() && continued.nodes > early.nodes
+                        && limitedContinue.status == OracleVerifyStatus::NodeLimit
+                        && rootPath && !rootPath->visiting && source->sfen() == sourceBefore);
+            OracleVerifierConfig config;
+            config.osl_defense_one_ply = true;
+            config.osl_attack_three_ply_precheck = true;
+            const auto prechecked = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, config);
+            const auto limited = guidedVerifier.verify_guided(*target, *source, hints, 1, 9, nullptr, config);
+            std::atomic<bool> stopped{true};
+            const auto stoppedResult = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, &stopped, config);
+            PathTable ancestors(BLACK);
+            std::vector<Move> ancestorMoves;
+            bool marked = true;
+            for (const char* text : {"N*4c", "3a4a", "P*4b", "2b4b"})
+            {
+                const Move move = USIEngine::to_move(*target, text);
+                if (!move.is_ok() || !target->pseudo_legal(move, true) || !target->legal(move))
+                {
+                    marked = false;
+                    break;
+                }
+                target->do_move(move);
+                ancestorMoves.push_back(move);
+            }
+            if (marked)
+            {
+                LoopToDominance loop;
+                ancestors.allocate(target->board_key(), target->hand_of(BLACK), 4, loop).visiting = true;
+            }
+            while (!ancestorMoves.empty())
+            {
+                target->undo_move(ancestorMoves.back());
+                ancestorMoves.pop_back();
+            }
+            auto repeatConfig = config;
+            repeatConfig.ancestor_paths = &ancestors;
+            const auto repeated = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, repeatConfig);
+            auto withoutPrecheck = config;
+            withoutPrecheck.osl_attack_three_ply_precheck = false;
+            const auto rejected = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr,
+                                                                 withoutPrecheck);
+            bool valid = setup && prechecked.status == OracleVerifyStatus::Proven
+                      && prechecked.line_complete && !prechecked.line.empty();
+            std::size_t count = 0;
+            for (Move move : prechecked.line)
+            {
+                if (!move.is_ok() || !target->pseudo_legal(move, true) || !target->legal(move)
+                    || (target->side_to_move() == BLACK && !target->gives_check(move)))
+                {
+                    valid = false;
+                    break;
+                }
+                target->do_move(move);
+                ++count;
+            }
+            valid &= target->side_to_move() == WHITE && target->checkers()
+                  && MoveList<LEGAL_ALL>(*target).size() == 0;
+            while (count) target->undo_move(prechecked.line[--count]);
+            tester.test("GPS oracle prechecks unmatched defense without source move",
+                        valid && rejected.status == OracleVerifyStatus::Incomplete
+                        && marked && repeated.status == OracleVerifyStatus::Incomplete
+                        && limited.status == OracleVerifyStatus::NodeLimit
+                        && stoppedResult.status == OracleVerifyStatus::Stopped
+                        && source->sfen() == sourceBefore && target->sfen() == targetBefore);
+        }
         pos_init("4k4/9/9/9/4r4/9/5g3/3P1P3/3LKL3 b GS 1");
         const auto blockingSfen = pos.sfen();
         const auto blockingKey = pos.key();
@@ -3751,8 +4342,99 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> blockStop{true};
         const auto blockStopped = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
                                                           &blockStop, {true});
+        std::unique_ptr<Position> blockingSourceCache;
+        const auto cachedBlock = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
+                                                        nullptr, {}, &blockingSourceCache);
+        const Position* cachedAddress = blockingSourceCache.get();
+        const auto cachedSourceSfen = blockingSourceCache ? blockingSourceCache->sfen() : std::string();
+        const auto cachedAgain = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
+                                                        nullptr, {}, &blockingSourceCache);
+        const auto cachedStopped = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
+                                                          &blockStop, {}, &blockingSourceCache);
+        tester.test("GPS blocking oracle reuses and restores the source position",
+                    cachedAddress && cachedAddress == blockingSourceCache.get()
+                    && blockingSourceCache->sfen() == cachedSourceSfen
+                    && cachedBlock.status == blockProof.status && cachedAgain.status == blockProof.status
+                    && cachedBlock.line == blockProof.line && cachedAgain.line == blockProof.line
+                    && cachedBlock.nodes == blockProof.nodes && cachedAgain.nodes == blockProof.nodes
+                    && cachedStopped.status == OracleVerifyStatus::Stopped
+                    && pos.key() == blockingKey && pos.sfen() == blockingSfen);
+        {
+            // 同じ証明元に対し、異なる二種類の合駒を続けて検証する。
+            auto parent = std::make_unique<Position>();
+            parent->set("4k4/9/9/9/4r4/9/5g3/3P1P3/3LKL3 b GSP 1");
+            const auto before = parent->sfen();
+            const Move source = make_move_drop(GOLD, SQ_58, BLACK);
+            const Move silver = make_move_drop(SILVER, SQ_58, BLACK);
+            const Move pawn = make_move_drop(PAWN, SQ_58, BLACK);
+            const bool legal = parent->checkers() && parent->pseudo_legal(source, true) && parent->legal(source)
+                            && parent->pseudo_legal(silver, true) && parent->legal(silver)
+                            && parent->pseudo_legal(pawn, true) && parent->legal(pawn);
+            RecordTable empty(WHITE);
+            OracleVerifierConfig config;
+            config.osl_attack_three_ply_precheck = true;
+            std::unique_ptr<Position> cache;
+            const auto uncachedSilver = verify_blocking_oracle(*parent, source, silver, empty, 10000, 3, nullptr, config);
+            const auto uncachedPawn = verify_blocking_oracle(*parent, source, pawn, empty, 10000, 3, nullptr, config);
+            const auto cachedSilver = verify_blocking_oracle(*parent, source, silver, empty, 10000, 3, nullptr, config, &cache);
+            const Position* address = cache.get();
+            const auto saved = cache ? cache->sfen() : std::string();
+            const auto cachedPawn = verify_blocking_oracle(*parent, source, pawn, empty, 10000, 3, nullptr, config, &cache);
+            tester.test("GPS blocking source cache handles different interpositions",
+                        legal && address && address == cache.get() && cache->sfen() == saved && parent->sfen() == before
+                        && cachedSilver.status == uncachedSilver.status && cachedSilver.line == uncachedSilver.line
+                        && cachedSilver.nodes == uncachedSilver.nodes && cachedPawn.status == uncachedPawn.status
+                        && cachedPawn.line == uncachedPawn.line && cachedPawn.nodes == uncachedPawn.nodes);
+        }
         RecordTable missingBlockingTable(WHITE);
         const auto blockMissing = verify_blocking_oracle(pos, goldBlock, silverBlock, missingBlockingTable, 1000, 3);
+        OracleVerifierConfig precheckConfig;
+        precheckConfig.osl_attack_three_ply_precheck = true;
+        const auto precheckedBlock = verify_blocking_oracle(pos, goldBlock, silverBlock, missingBlockingTable,
+                                                             10000, 3, nullptr, precheckConfig);
+        RecordTable exploredBlockingTable(WHITE);
+        bool exploredStored = blocksLegal;
+        if (blocksLegal)
+        {
+            pos.do_move(silverBlock);
+            Record explored(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            explored.node_count = 1;
+            exploredStored = exploredBlockingTable.store(pos.board_key(), explored);
+            pos.undo_move(silverBlock);
+        }
+        const auto precheckedExplored = verify_blocking_oracle(pos, goldBlock, silverBlock, exploredBlockingTable,
+                                                               10000, 3, nullptr, precheckConfig);
+        const auto precheckedLimited = verify_blocking_oracle(pos, goldBlock, silverBlock, missingBlockingTable,
+                                                               1, 3, nullptr, precheckConfig);
+        const auto precheckedStopped = verify_blocking_oracle(pos, goldBlock, silverBlock, missingBlockingTable,
+                                                               10000, 3, &blockStop, precheckConfig);
+        bool precheckedLine = blocksLegal && precheckedBlock.status == OracleVerifyStatus::Proven
+                           && precheckedBlock.line_complete && !precheckedBlock.line.empty();
+        if (precheckedLine)
+        {
+            pos.do_move(silverBlock);
+            std::size_t applied = 0;
+            for (Move move : precheckedBlock.line)
+            {
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move))
+                {
+                    precheckedLine = false;
+                    break;
+                }
+                pos.do_move(move);
+                ++applied;
+            }
+            precheckedLine &= pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+            while (applied) pos.undo_move(precheckedBlock.line[--applied]);
+            pos.undo_move(silverBlock);
+        }
+        tester.test("GPS blocking oracle prechecks target with no source proof",
+                    precheckedLine && precheckedBlock.direct_short_proof && !blockProof.direct_short_proof
+                    && blockMissing.status == OracleVerifyStatus::Incomplete
+                    && exploredStored && precheckedExplored.status == OracleVerifyStatus::Incomplete
+                    && precheckedLimited.status == OracleVerifyStatus::NodeLimit
+                    && precheckedStopped.status == OracleVerifyStatus::Stopped
+                    && pos.key() == blockingKey && pos.sfen() == blockingSfen);
         const auto blockOtherSquare = verify_blocking_oracle(pos, goldBlock,
                                                               make_move_drop(SILVER, SQ_57, BLACK),
                                                               blockingTable, 1000, 3);
@@ -4431,6 +5113,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 historyPos->do_move(move);
                 trace.emplace_back(*historyPos);
             }
+            auto once = std::make_unique<Position>();
+            const bool onceSet = !once->set(initialSfen).has_value();
+            std::vector<ExactHistoryPosition> onceTrace{ExactHistoryPosition(*once)};
+            bool onceLegal = true;
+            for (int i = 0; i < 3; ++i) {
+                const auto move = USIEngine::to_move(*once, history[i]);
+                if (!move.is_ok() || !once->pseudo_legal(move, true) || !once->legal(move)) { onceLegal = false; break; }
+                once->do_move(move);
+                onceTrace.emplace_back(*once);
+            }
+            ExactRepetitionHistory twice, four;
+            twice.set_twofold_search(true);
+            const auto twiceReady = twice.start(*once, onceTrace, 16, 5);
+            const auto fourReady = four.start(*once, onceTrace, 16, 5);
+            const auto finalMove = USIEngine::to_move(*once, history[3]);
+            once->do_move(finalMove);
+            const auto twiceStatus = twice.enter(*once);
+            const auto fourStatus = four.enter(*once);
+            tester.test("GPS twofold search cuts first checking cycle while fourfold continues",
+                        onceSet && onceLegal && twiceReady == HistoryStatus::Ready && fourReady == HistoryStatus::Ready
+                        && twiceStatus == HistoryStatus::Fourfold && twice.last_fourfold_check() == FourfoldCheck::WhiteOnly
+                        && fourStatus == HistoryStatus::Ready);
+            once->undo_move(finalMove);
             const auto before = historyPos->sfen();
             const auto key = historyPos->key();
             const bool fresh = !freshPos->set(before).has_value();
@@ -4555,6 +5260,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto badPastTurn = trace;
             badPastTurn[1].turn = badPastTurn[0].turn;
             const auto invalidPastTurn = proof.run(*historyPos, 5, 1000000, 4, nullptr, &badPastTurn);
+            auto invalidColorTrace = trace;
+            invalidColorTrace[1].turn = COLOR_NB;
+            ExactRepetitionHistory invalidColorHistory;
+            const auto invalidColor = invalidColorHistory.start(*historyPos, invalidColorTrace, 4, 5);
+            const bool invalidColorCleared = invalidColorHistory.size() == 0;
+            const auto validAfterInvalidColor = invalidColorHistory.start(*historyPos, trace, 4, 5);
+            tester.test("GPS history rejects invalid turn values and remains reusable",
+                        legal && invalidColor == HistoryStatus::InvalidHistory && invalidColorCleared
+                        && validAfterInvalidColor == HistoryStatus::Ready);
             auto colliding = trace.front();
             colliding.turn = ~colliding.turn; // キーは同じでも手番が違う。
             auto collidingBoard = trace.front();
@@ -5402,7 +6116,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 naturalSource.mate_dfpn(*noMateRoot);
                 const auto naturalSameHistory = naturalSource.mate_dfpn(*noMateRoot);
                 tester.test("GPS promotes a bounded refutation when all checks are stopped",
-                            naturalSameHistory == Move::null() && naturalSource.get_nodes_searched() == 0);
+                            naturalSameHistory == Move::null() && naturalSource.get_nodes_searched() > 0);
                 auto naturalConfig = noMateConfig;
                 naturalConfig.position_history_plies = 4;
                 naturalRefutation.set_config(naturalConfig);
@@ -5410,7 +6124,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto naturalResult = naturalRefutation.mate_dfpn(*noMateCycled);
                 tester.test("GPS naturally shares unbounded refutation across different histories",
                             noMateValid && noMateFirst == Move::none() && naturalResult == Move::null()
-                                && naturalRefutation.get_nodes_searched() == 0);
+                                && naturalRefutation.get_nodes_searched() > 0);
                 missingNoMateTable.store_history_no_mate(noMateRoot->key(), BLACK, 3, 11, 22, 1);
                 const auto allChecks = generate_check_moves(*noMateRoot);
                 bool seededAll = !allChecks.moves.empty();
@@ -5447,10 +6161,58 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 noMateMissing.set_shared_mate_table(&missingNoMateTable);
                 const auto noMateReused = noMateTarget.mate_dfpn(*noMateCycled);
                 const auto incompleteRefutation = noMateMissing.mate_dfpn(*noMateCycled);
+                bool fallbackBudget = true;
+                for (u64 budget = 1; budget <= 12; ++budget) {
+                    HistoryGpsSolver limited;
+                    limited.alloc(1);
+                    auto config = noMateConfig; config.max_nodes = budget;
+                    limited.set_config(config);
+                    limited.set_shared_mate_table(&missingNoMateTable);
+                    const auto result = limited.mate_dfpn(*noMateCycled);
+                    fallbackBudget &= result != Move::null() && limited.get_nodes_searched() <= budget;
+                }
+                tester.test("GPS failed shared verification and fallback share node budget", fallbackBudget);
+                {
+                    auto parallelRoot = std::make_unique<Position>();
+                    const bool validRoot = !parallelRoot->set(
+                        "9/1r6l/3pk2g1/1+bP1nN1g1/5p1pp/KP7/1G7/4s4/1+l5RL w BG2S2NLPs11p 138").has_value();
+                    const auto checks = generate_check_moves(*parallelRoot);
+                    SharedMateTable hints(65536);
+                    if (!checks.moves.empty()) hints.store(parallelRoot->key(), parallelRoot->side_to_move(), checks.moves[0]);
+                    HistoryGpsSolver solver;
+                    solver.alloc(8);
+                    Mate::Dfpn::MateConfig config;
+                    config.max_nodes = 600;
+                    config.max_depth = 19;
+                    config.need_pv = false;
+                    config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                    solver.set_config(config);
+                    solver.set_shared_mate_table(&hints);
+                    std::atomic<unsigned> workers{0};
+                    solver.set_parallel_executor(4, [&](std::size_t count, const HistoryGpsSolver::ParallelTask& task) {
+                        std::vector<std::thread> threads;
+                        for (std::size_t i = 0; i < count; ++i)
+                            threads.emplace_back([&, i] { workers.fetch_add(1, std::memory_order_relaxed); task(i); });
+                        for (auto& thread : threads) thread.join();
+                    });
+                    const auto first = validRoot && !checks.moves.empty() ? solver.mate_dfpn(*parallelRoot) : Move::win();
+                    const auto firstNodes = solver.get_nodes_searched();
+                    const auto firstWorkers = workers.load(std::memory_order_relaxed);
+                    solver.dfpn_stop(true);
+                    const auto stopped = solver.mate_dfpn(*parallelRoot);
+                    const auto stoppedNodes = solver.get_nodes_searched();
+                    solver.dfpn_stop(false);
+                    const auto resumed = solver.mate_dfpn(*parallelRoot);
+                    tester.test("GPS shared verification budget survives parallel start and stop/restart",
+                                validRoot && !checks.moves.empty() && first == Move::none() && firstNodes == 600
+                                && firstWorkers == 4 && stopped == Move::none() && stoppedNodes == 0
+                                && resumed == Move::none() && solver.get_nodes_searched() <= 600
+                                && workers.load(std::memory_order_relaxed) >= 8);
+                }
                 tester.test("GPS verifies unbounded no mate under a different history",
                             noMateValid && noMateCycled->key() == noMateRoot->key() && allChecks.moves.size() > 1
                                 && seededAll && sourceHint && noMateFirst == Move::none()
-                                && noMateReused == Move::null() && noMateTarget.get_nodes_searched() == 0);
+                                && noMateReused == Move::null() && noMateTarget.get_nodes_searched() > 0);
                 tester.test("GPS searches if a shared refutation omits a checking move",
                             incompleteRefutation != Move::null() && noMateMissing.get_nodes_searched() > 0);
                 if (!allChecks.moves.empty()) {
@@ -5549,7 +6311,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto ancestorProof = ancestorValid ? ancestorSolver.mate_dfpn(*ancestor) : Move::none();
                 const bool sharedAncestor = ancestorValid && ancestorInitiallyUnknown
                     && childProof == Move::null() && childPredecessorHint && ancestorProof == Move::null()
-                    && ancestorSolver.get_nodes_searched() == 0;
+                    && ancestorSolver.get_nodes_searched() > 0;
                 ancestorConfig.max_depth = 3;
                 ancestorSolver.set_config(ancestorConfig);
                 const auto shallowAncestor = ancestorValid ? ancestorSolver.mate_dfpn(*ancestor) : Move::win();
@@ -5623,7 +6385,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && otherAncestorResult != Move::win());
                 tester.test("GPS revalidates the child refutation for a different history",
                             otherNotCached && otherChildNotCached && otherAncestorResult == Move::null()
-                                && otherAncestorSolver.get_nodes_searched() == 0);
+                                && otherAncestorSolver.get_nodes_searched() > 0);
                 auto limitedOtherConfig = ancestorConfig;
                 limitedOtherConfig.max_depth = 3;
                 otherAncestorSolver.set_config(limitedOtherConfig);
@@ -5733,10 +6495,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 cycledConfig.need_pv = false;
                 cycledSolver.set_config(cycledConfig);
                 cycledSolver.set_shared_mate_table(&forcedTable);
+                bool verificationBudget = true;
+                for (u64 budget = 1; budget <= 8; ++budget) {
+                    SharedMateTable budgetTable(65536);
+                    HistoryGpsSolver seedSolver, budgetSolver;
+                    seedSolver.alloc(1); budgetSolver.alloc(1);
+                    seedSolver.set_config(continuationConfig);
+                    seedSolver.set_shared_mate_table(&budgetTable);
+                    const auto seeded = seedSolver.mate_dfpn(*forcedRoot);
+                    auto budgetConfig = cycledConfig; budgetConfig.max_nodes = budget;
+                    budgetSolver.set_config(budgetConfig);
+                    budgetSolver.set_shared_mate_table(&budgetTable);
+                    const auto result = budgetSolver.mate_dfpn(*cycledRoot);
+                    verificationBudget &= seeded == forcedMove && (result == Move::none() || result == forcedMove)
+                        && budgetSolver.get_nodes_searched() <= budget
+                        && (budget > 1 || (result == Move::none() && budgetSolver.get_nodes_searched() == 1));
+                }
+                tester.test("GPS shared mate verification charges and respects small node budgets", verificationBudget);
                 const auto cycledMove = cycledSolver.mate_dfpn(*cycledRoot);
                 tester.test("GPS verifies forced three-ply mate under a different history",
                             cycledValid && cycledRoot->key() == forcedRoot->key() && forcedLine.size() == 3
-                                && oneDefense && cycledMove == forcedMove && cycledSolver.get_nodes_searched() == 0);
+                                && oneDefense && cycledMove == forcedMove && cycledSolver.get_nodes_searched() > 0);
                 HistoryGpsSolver limitedSharedSolver;
                 limitedSharedSolver.alloc(1);
                 auto limitedSharedConfig = cycledConfig;
@@ -5781,7 +6560,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto branchedMove = branchedSolver.mate_dfpn(*branchedRoot);
                 tester.test("GPS verifies every defense when reusing three-ply mate",
                             branchedValid && multipleDefenses && branchedMove.is_ok()
-                                && branchedSolver.get_nodes_searched() == 0);
+                                && branchedSolver.get_nodes_searched() > 0);
                 if (branchedValid && multipleDefenses) {
                     branchedRoot->do_move(parentLine[0]);
                     const auto escapes = generate_escape_moves(*branchedRoot);
@@ -5846,7 +6625,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         refutationTrace.emplace_back(*boundedRoot);
                         const auto digest = HistorySearchContext::digest_of(refutationTrace);
                         if (refutationTable.probe_history_no_mate(boundedRoot->key(), boundedRoot->side_to_move(),
-                                                                  1, digest.first, digest.second, refutationTrace.size())) {
+                                                                  1, digest.first, digest.second, refutationTrace.size(), true)) {
                             refutationConfig.max_depth = 1;
                             refutationConfig.position_history_plies = 2;
                             refutationLeaf.set_config(refutationConfig);
@@ -5864,6 +6643,76 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
                 tester.test("GPS shares an internal bounded refutation with a later leaf root",
                             parentRefutation == Move::none() && refutationHit);
+                {
+                    SharedMateTable isolated(64);
+                    const auto k = boundedRoot->key();
+                    const auto legalHint = checkingMoves.moves.empty() ? Move::none() : checkingMoves.moves.front();
+                    isolated.store(k, BLACK, legalHint);
+                    isolated.store_no_checks(k, BLACK, false);
+                    isolated.store_root_no_mate(k, BLACK, 5);
+                    const bool fourOnly = isolated.probe_root_no_mate(k, BLACK, 5)
+                        && !isolated.probe_root_no_mate(k, BLACK, 5, true);
+                    isolated.store_root_no_mate(k, BLACK, 3, true);
+                    const bool twoOnly = isolated.probe_root_no_mate(k, BLACK, 3, true)
+                        && !isolated.probe_root_no_mate(k, BLACK, 3)
+                        && isolated.probe(k, BLACK) == legalHint && isolated.probe_no_checks(k, BLACK) == 0;
+                    isolated.store_root_no_mate(k, BLACK, 2);
+                    const bool switchedBack = isolated.probe_root_no_mate(k, BLACK, 2)
+                        && !isolated.probe_root_no_mate(k, BLACK, 2, true);
+                    tester.test("GPS shared proof cache isolates repetition policies", fourOnly && twoOnly && switchedBack);
+                    isolated.store_history_mate(k, BLACK, 3, 11, 17, 2, legalHint, true);
+                    const bool matePolicy = isolated.probe_history_mate(k, BLACK, 3, 11, 17, 2, true) == legalHint
+                        && !isolated.probe_history_mate(k, BLACK, 3, 11, 17, 2).is_ok();
+                    isolated.store_history_no_mate(k, BLACK, 4, 11, 17, 2);
+                    const bool historyPolicy = isolated.probe_history_no_mate(k, BLACK, 4, 11, 17, 2)
+                        && !isolated.probe_history_no_mate(k, BLACK, 4, 11, 17, 2, true)
+                        && !isolated.probe_history_mate(k, BLACK, 3, 11, 17, 2, true).is_ok();
+                    isolated.store_proven_no_mate(k, BLACK, true, 8, 4, 0, 0, 0, true);
+                    const bool provenPolicy = isolated.probe_proven_no_mate(k, BLACK, true, 4, 8, 0, 0, 0, nullptr, true) == 8
+                        && !isolated.probe_proven_no_mate(k, BLACK, true, 4, 8, 0, 0, 0);
+                    tester.test("GPS history and proven caches isolate repetition policies", matePolicy && historyPolicy && provenPolicy);
+#if !defined(__EMSCRIPTEN__)
+                    SharedMateTable concurrent(64);
+                    concurrent.store(k, BLACK, legalHint);
+                    concurrent.store_no_checks(k, BLACK, false);
+                    std::atomic<bool> begin{false}, noCrossPolicy{legalHint.is_ok()};
+                    std::thread fourWriter([&] {
+                        while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+                        for (int i = 0; i < 2000; ++i) {
+                            concurrent.store_root_mate(k, BLACK, 5, legalHint);
+                            if (concurrent.probe_root_mate(k, BLACK, 5, true).is_ok())
+                                noCrossPolicy.store(false, std::memory_order_relaxed);
+                        }
+                    });
+                    std::thread twoWriter([&] {
+                        while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+                        for (int i = 0; i < 2000; ++i) {
+                            concurrent.store_root_no_mate(k, BLACK, 5, true);
+                            if (concurrent.probe_root_no_mate(k, BLACK, 5))
+                                noCrossPolicy.store(false, std::memory_order_relaxed);
+                        }
+                    });
+                    begin.store(true, std::memory_order_release);
+                    fourWriter.join();
+                    twoWriter.join();
+                    tester.test("GPS concurrent shared proofs isolate repetition policies",
+                                noCrossPolicy.load(std::memory_order_relaxed)
+                                && concurrent.probe(k, BLACK) == legalHint && concurrent.probe_no_checks(k, BLACK) == 0);
+#endif // !defined(__EMSCRIPTEN__)
+                }
+                {
+                    HistoryGpsSolver usage;
+                    const bool initiallyEmpty = usage.hashfull() == 0;
+                    usage.alloc(1);
+                    void* allocated = usage.arena_ ? usage.arena_->allocate(256 * 1024) : nullptr;
+                    const int occupied = usage.hashfull();
+                    if (allocated) usage.arena_->release(allocated);
+                    const bool released = usage.hashfull() == 0;
+                    usage.release();
+                    tester.test("GPS hashfull reports current arena usage",
+                                initiallyEmpty && allocated && occupied >= 250 && occupied <= 251
+                                && released && usage.hashfull() == 0);
+                }
                 tester.test("GPS shares a legal defensive hint with the attacker key", sharedDefense);
                 SharedMateTable defenseOrder(65536);
                 bool seededDefense = false;
@@ -5906,11 +6755,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 wrapped.set_config(config);
                 const auto firstMoveOnly = wrapped.mate_dfpn(*root);
                 const bool shortResult = firstMoveOnly == normal && wrapped.get_pv().size() == 1;
+                auto fourConfig = config;
+                fourConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Fourfold;
+                wrapped.set_config(fourConfig);
+                const auto fourMove = wrapped.mate_dfpn(*root);
+                auto twoConfig = config;
+                twoConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Twofold;
+                wrapped.set_config(twoConfig);
+                const auto twoMove = wrapped.mate_dfpn(*root);
+                auto invalidConfig = config;
+                invalidConfig.repetition = static_cast<Mate::Dfpn::MateRepetitionPolicy>(99);
+                wrapped.set_config(invalidConfig);
+                const bool invalidRejected = wrapped.mate_dfpn(*root) == Move::none() && wrapped.config_error();
+                tester.test("GPS common interface switches repetition policy safely",
+                            wrapped.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Twofold)
+                            && wrapped.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Fourfold)
+                            && fourMove == normal && twoMove == normal && invalidRejected);
                 config.need_pv = true;
                 Mate::Dfpn::MateDfpnSolver legacy(Mate::Dfpn::DfpnSolverType::Node32bit);
                 legacy.set_config(config);
                 const bool legacyRejected = legacy.mate_dfpn(*root, 100) == Move::none()
                     && legacy.config_error() != nullptr;
+                auto unsupportedRepetition = config;
+                unsupportedRepetition.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
+                unsupportedRepetition.repetition = Mate::Dfpn::MateRepetitionPolicy::Fourfold;
+                legacy.set_config(unsupportedRepetition);
+                const bool repetitionRejected = legacy.mate_dfpn(*root, 100) == Move::none()
+                    && legacy.config_error() != nullptr;
+                tester.test("GPS explicit repetition policy rejects unsupported solver", repetitionRejected);
                 Mate::Dfpn::MateDfpnSolver nodesOnly(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
                 nodesOnly.alloc_by_nodes_limit(100);
                 nodesOnly.set_config(config);
@@ -6159,6 +7031,243 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && refusedHands && refusedLimits && full && updated
                         && historyRecords.size() == 0 && !historyRecords.probe(recordContext, copied));
             {
+                // ダイジェストを使わない完全履歴の再索引付けも検査する。
+                BoundedArena arena(2 * 1024 * 1024);
+                BoundedHistoryRecordTable table(arena, 128, trace.size(), 1);
+                bool ok = true;
+                for (int i = 0; i < 64 && ok; ++i) {
+                    auto ctx = recordContext; ctx.remaining = i;
+                    Record value = record; value.node_count = i + 1;
+                    ok = table.store(ctx, value);
+                }
+                for (int i = 0; i < 64 && ok; ++i) {
+                    auto ctx = recordContext; ctx.remaining = i;
+                    Record value;
+                    ok = table.probe(ctx, value) && value.node_count == static_cast<unsigned>(i + 1);
+                }
+                tester.test("GPS full history survives dynamic reindex", ok && table.size() == 64);
+            }
+            {
+                // 索引を拡張する領域がなくても、既存の記録を失わず検索できる。
+                BoundedArena arena(8192);
+                BoundedHistoryRecordTable table(arena, 128, trace.size(), 1);
+                bool ok = true;
+                for (int i = 0; i < 15 && ok; ++i) {
+                    HistoryDigest digest{}; digest.first = i;
+                    auto ctx = recordContext; ctx.digest = &digest;
+                    Record value(trace.back().black, trace.back().white); value.node_count = i + 1;
+                    ok = table.store(ctx, value);
+                }
+                const auto free = arena.capacity() - arena.used();
+                void* filler = free > 512 ? arena.allocate(free - 480) : nullptr;
+                ok = ok && filler;
+                for (int i = 15; i < 16 && ok; ++i) {
+                    HistoryDigest digest{}; digest.first = i;
+                    auto ctx = recordContext; ctx.digest = &digest;
+                    Record value(trace.back().black, trace.back().white); value.node_count = i + 1;
+                    ok = table.store(ctx, value);
+                }
+                arena.release(filler);
+                for (int i = 0; i < 16 && ok; ++i) {
+                    HistoryDigest digest{}; digest.first = i;
+                    auto ctx = recordContext; ctx.digest = &digest;
+                    Record value;
+                    ok = table.probe(ctx, value) && value.node_count == static_cast<unsigned>(i + 1);
+                }
+                tester.test("GPS index allocation failure preserves records", ok && table.size() == 16);
+            }
+            {
+                // 全エントリを同じ区画へ入れ、段階的な再索引付け後に全件照合する。
+                BoundedArena arena(2 * 1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 4096, trace.size(), 1);
+                bool ok = true;
+                for (std::uint64_t i = 0; i < 1000 && ok; ++i) {
+                    HistoryDigest digest{}; digest.first = (i << 13) ^ trace.size(); digest.second = 0;
+                    auto ctx = recordContext; ctx.digest = &digest;
+                    Record value = record; value.node_count = static_cast<std::uint32_t>(i + 1);
+                    ok = shared.store(ctx, value);
+                }
+                for (std::uint64_t i = 0; i < 1000 && ok; ++i) {
+                    HistoryDigest digest{}; digest.first = (i << 13) ^ trace.size(); digest.second = 0;
+                    auto ctx = recordContext; ctx.digest = &digest;
+                    Record value;
+                    ok = shared.probe(ctx, value) && value.node_count == i + 1;
+                }
+                tester.test("GPS dynamic shard index preserves colliding records", ok && shared.size() == 1000);
+            }
+#if !defined(__EMSCRIPTEN__)
+            {
+                BoundedArena arena(4 * 1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 4096, trace.size(), 1);
+                std::atomic<bool> ok{true};
+                std::vector<std::thread> threads;
+                for (unsigned id = 0; id < 4; ++id) threads.emplace_back([&, id] {
+                    for (unsigned i = 0; i < 512; ++i) {
+                        const std::uint64_t n = id * 512 + i;
+                        HistoryDigest digest{}; digest.first = (n << 13) ^ trace.size(); digest.second = 0;
+                        auto ctx = recordContext; ctx.digest = &digest;
+                        Record value = record, read; value.node_count = static_cast<std::uint32_t>(n + 1);
+                        if (!shared.store(ctx, value) || !shared.probe(ctx, read) || read.node_count != n + 1)
+                            ok.store(false, std::memory_order_relaxed);
+                    }
+                });
+                for (auto& thread : threads) thread.join();
+                tester.test("GPS concurrent dynamic shard reindex preserves records",
+                            ok.load(std::memory_order_relaxed) && shared.size() == 2048);
+            }
+#endif
+            {
+                // Simulate workers saving snapshots in reverse order, both before
+                // and after the table is moved into its parallel shards.
+                BoundedArena arena(1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record stale = record;
+                stale.proof_disproof = ProofDisproof(1, 1);
+                stale.need_full_width = 0;
+                Record widened = stale;
+                widened.need_full_width = 1;
+                Record read;
+                bool ok = shared.store(ctx, widened) && shared.store(ctx, stale)
+                       && shared.probe(ctx, read) && read.need_full_width == 1;
+                ok = ok && shared.activate_parallel();
+                widened.need_full_width = 2;
+                ok = ok && shared.store(ctx, widened) && shared.store(ctx, stale)
+                   && shared.probe(ctx, read) && read.need_full_width == 2;
+                tester.test("GPS concurrent record retains widened defense state", ok);
+            }
+            {
+                std::atomic<std::size_t> used{0}, peak{0};
+                BoundedArena arena(256 * 1024, &used, &peak);
+                ConcurrentHistoryRecordTable shared(arena, 10000, trace.size(), 256, false);
+                Record input = record;
+                input.proof_disproof = ProofDisproof::checkmate();
+                input.solved.set(2); input.solved.set(65);
+                input.dag_moves.set(4); input.dag_moves.set(66);
+                input.best_move = Move::resign(); input.last_move = Move::null();
+                input.node_count = 123; input.tried_oracle = 17; input.min_pdp = 19;
+                input.pieces = Hand(3); input.pieces_candidate = Hand(8);
+                input.pieces_type = RecordBase::PiecesType::Proof;
+                input.last_to = SQ_11; input.need_full_width = 2; input.false_branch = true;
+                input.dag_terminal = true; input.last_captured = B_PAWN;
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                const bool saved = shared.store(ctx, input);
+                Record output;
+                const bool restored = shared.probe(ctx, output)
+                    && output.proof_disproof == input.proof_disproof && output.solved.test(2) && output.solved.test(65)
+                    && output.dag_moves.test(4) && output.dag_moves.test(66)
+                    && output.best_move == input.best_move && output.last_move == input.last_move
+                    && output.node_count == input.node_count && output.tried_oracle == input.tried_oracle
+                    && output.min_pdp == input.min_pdp && output.last_to == input.last_to
+                    && output.pieces == input.pieces && output.pieces_candidate == input.pieces_candidate
+                    && output.pieces_type == input.pieces_type && output.need_full_width == input.need_full_width && output.false_branch == input.false_branch
+                    && output.dag_terminal == input.dag_terminal && output.last_captured == input.last_captured
+                    && output.stands == input.stands && output.working_threads == 0;
+                std::size_t count = saved ? 1 : 0;
+                for (std::size_t i = 1; i < 10000; ++i) {
+                    digest.first = i;
+                    Record compact = record; compact.proof_disproof = ProofDisproof::checkmate();
+                    compact.solved.reset(); compact.dag_moves.reset();
+                    compact.node_count = static_cast<std::uint32_t>(i);
+                    if (!shared.store(ctx, compact)) break;
+                    ++count;
+                }
+                bool preserved = shared.activate_parallel();
+                for (std::size_t i = 1; i < count && preserved; ++i) {
+                    digest.first = i;
+                    Record found;
+                    preserved = shared.probe(ctx, found) && found.node_count == i;
+                }
+                std::size_t baselineCount = 0;
+                {
+                    BoundedArena baselineArena(256 * 1024);
+                    BoundedHistoryRecordTable baseline(baselineArena, 10000, trace.size(), 256);
+                    HistoryDigest baselineDigest{};
+                    auto baselineContext = recordContext; baselineContext.digest = &baselineDigest;
+                    if (baseline.store(baselineContext, input)) ++baselineCount;
+                    for (std::size_t i = 1; i < 10000; ++i) {
+                        baselineDigest.first = i;
+                        Record compact = record; compact.proof_disproof = ProofDisproof::checkmate();
+                        compact.solved.reset(); compact.dag_moves.reset();
+                        compact.node_count = static_cast<std::uint32_t>(i);
+                        if (!baseline.store(baselineContext, compact)) break;
+                        ++baselineCount;
+                    }
+                }
+                tester.test("GPS compact pool preserves fields and increases bounded capacity",
+                            saved && restored && count > baselineCount && preserved && peak.load() <= arena.capacity());
+            }
+            {
+                BoundedArena arena(4096);
+                BoundedHistoryRecordTable table(arena, 1, trace.size(), 1);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record plain = record; plain.solved.reset(); plain.dag_moves.reset();
+                plain.proof_disproof = ProofDisproof(3, 4);
+                const bool saved = table.store(ctx, plain);
+                const auto plainBytes = arena.used();
+                Record rare = plain;
+                rare.tried_oracle = 17; rare.last_move = Move::null();
+                rare.last_to = SQ_11; rare.last_captured = B_PAWN;
+                Record output;
+                const bool rareSaved = table.store(ctx, rare) && table.probe(ctx, output)
+                    && output.tried_oracle == rare.tried_oracle && output.last_move == rare.last_move
+                    && output.last_to == rare.last_to && output.last_captured == rare.last_captured;
+                const bool reset = table.store(ctx, plain) && table.probe(ctx, output)
+                    && output.tried_oracle == plain.tried_oracle && output.last_move == plain.last_move
+                    && output.last_to == plain.last_to && output.last_captured == plain.last_captured
+                    && arena.used() == plainBytes;
+                std::vector<void*> fillers;
+                while (void* memory = arena.allocate(1)) fillers.push_back(memory);
+                const bool failure = !table.store(ctx, rare) && table.probe(ctx, output)
+                    && output.tried_oracle == plain.tried_oracle && output.last_move == plain.last_move
+                    && output.last_to == plain.last_to && output.last_captured == plain.last_captured;
+                for (void* memory : fillers) arena.release(memory);
+                tester.test("GPS rare record fields round trip and preserve old data on allocation failure",
+                            saved && rareSaved && reset && failure);
+            }
+            {
+                BoundedArena arena(4096);
+                BoundedHistoryRecordTable table(arena, 1, trace.size(), 1);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record plain = record; plain.solved.reset(); plain.dag_moves.reset();
+                plain.proof_disproof = ProofDisproof(3, 4);
+                const bool saved = table.store(ctx, plain);
+                void* reserve = arena.allocate(sizeof(ChildMask::Extra));
+                std::vector<void*> fillers;
+                while (void* memory = arena.allocate(1)) fillers.push_back(memory);
+                arena.release(reserve);
+                Record extended = plain; extended.solved.set(65);
+                const bool rejected = !table.store(ctx, extended);
+                Record output;
+                const bool unchanged = table.probe(ctx, output) && output.proof_disproof == plain.proof_disproof
+                    && !output.solved.has_extended_words();
+                for (void* memory : fillers) arena.release(memory);
+                tester.test("GPS extra metadata allocation failure preserves old record",
+                            saved && reserve && rejected && unchanged);
+            }
+            {
+                BoundedArena arena(65536);
+                BoundedHistoryRecordTable::EntryPool pool(arena);
+                void* a = pool.allocate();
+                void* b = pool.allocate();
+                void* c = pool.allocate();
+                const auto before = arena.used();
+                if (a) pool.release(a);
+                pool.trim();
+                const auto after = arena.used();
+                void* d = pool.allocate();
+                const bool ok = a && b && c && d && after < before && arena.used() <= arena.capacity();
+                if (b) pool.release(b);
+                if (c) pool.release(c);
+                if (d) pool.release(d);
+                pool.trim();
+                tester.test("GPS shared fixed record pool trims empty blocks without losing live slots", ok && arena.used() == 0);
+            }
+            {
                 std::atomic<std::size_t> used{0}, peak{0};
                 BoundedArena arena(65536, &used, &peak);
                 BoundedHistoryRecordTable table(arena, 1, trace.size());
@@ -6280,6 +7389,300 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && gcContext.probe(*historyPos, 4, Move::none(), NO_PIECE, read);
                 tester.test("GPS garbage collection retries a full table and preserves final records",
                             ready && inserted && recovered && finalPreserved);
+            }
+            {
+                BoundedArena arena(65536);
+                HistorySearchContext context(1, trace.size(), &arena, 1, true, true);
+                Record saturated = record, terminal = record, read;
+                saturated.proof_disproof = ProofDisproof(3, 4);
+                saturated.node_count = std::numeric_limits<std::uint32_t>::max();
+                const bool ready = context.start(*historyPos, trace, BLACK, trace.size(), 0) == HistoryStatus::Ready;
+                const bool stored = ready && context.store(*historyPos, 5, Move::none(), NO_PIECE, saturated);
+                const bool collected = stored && context.store(*historyPos, 4, Move::none(), NO_PIECE, terminal)
+                    && !context.probe(*historyPos, 5, Move::none(), NO_PIECE, read)
+                    && context.probe(*historyPos, 4, Move::none(), NO_PIECE, read)
+                    && read.proof_disproof.is_checkmate_success();
+                tester.test("GPS single-thread GC can evict saturated unresolved records", ready && collected);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 1, trace.size(), 1);
+                HistoryDigest firstDigest{}, secondDigest{};
+                ++secondDigest.first;
+                auto first = recordContext; first.digest = &firstDigest;
+                auto second = recordContext; second.digest = &secondDigest;
+                Record saturated = record, terminal = record, read;
+                saturated.proof_disproof = ProofDisproof(3, 4);
+                saturated.node_count = std::numeric_limits<std::uint32_t>::max();
+                terminal.node_count = saturated.node_count;
+                const bool stored = shared.store(first, saturated);
+                bool protectedEntry = false;
+                {
+                    ConcurrentHistoryRecordTable::WorkGuard guard(
+                        &shared, ConcurrentHistoryRecordTable::scheduling_key(firstDigest, trace.size()));
+                    protectedEntry = !shared.store(second, terminal) && shared.probe(first, read);
+                }
+                const bool collected = shared.store(second, terminal) && !shared.probe(first, read)
+                    && shared.probe(second, read) && read.proof_disproof.is_checkmate_success();
+                const bool finalProtected = !shared.store(first, saturated) && shared.probe(second, read);
+                tester.test("GPS parallel GC protects active and final saturated records", stored && protectedEntry
+                            && collected && finalProtected);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 2, trace.size(), 1);
+                HistoryDigest digests[3]{};
+                for (unsigned i = 0; i < 3; ++i) {
+                    digests[i].first = (i * 3000u + 10u) ^ trace.size();
+                    digests[i].second = 0;
+                }
+                auto active = recordContext; active.digest = &digests[0];
+                auto old = recordContext; old.digest = &digests[1];
+                auto replacement = recordContext; replacement.digest = &digests[2];
+                Record pending = record, saturated = record, final = record, read;
+                pending.proof_disproof = ProofDisproof(3, 4);
+                saturated.proof_disproof = ProofDisproof(3, 4);
+                saturated.node_count = std::numeric_limits<std::uint32_t>::max();
+                const auto key = ConcurrentHistoryRecordTable::scheduling_key(digests[0], trace.size());
+                bool ok = shared.configure_workers(2) && shared.store(active, pending) && shared.store(old, saturated);
+                {
+                    ConcurrentHistoryRecordTable::WorkGuard first(&shared, key, 0);
+                    ConcurrentHistoryRecordTable::WorkGuard second(&shared, key, 1);
+                    std::uint64_t target = 0;
+                    std::atomic<bool> start{false}, published{false}, replaced{false};
+                    std::thread publisher([&] {
+                        while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                        published.store(shared.store(active, final, 0), std::memory_order_relaxed);
+                    });
+                    std::thread collector([&] {
+                        while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                        replaced.store(shared.store(replacement, pending, 1), std::memory_order_relaxed);
+                    });
+                    start.store(true, std::memory_order_release);
+                    publisher.join(); collector.join();
+                    ok = ok && published.load(std::memory_order_relaxed) && replaced.load(std::memory_order_relaxed)
+                        && !shared.probe(old, read)
+                        && shared.probe(active, read) && read.proof_disproof.is_checkmate_success()
+                        && shared.probe(replacement, read) && shared.restart_pending(1, target) && target == key;
+                    shared.clear_restart(1, key);
+                    ok = ok && !shared.restart_pending(1, target);
+                }
+                tester.test("GPS saturated GC preserves final record and pending restart", ok && shared.size() == 2);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 4, trace.size(), 1);
+                HistorySearchContext ctx(4, trace.size(), nullptr, 0, true, false, &shared);
+                Record bad = record, out;
+                const auto king = historyPos->square<KING>(historyPos->side_to_move());
+                bad.best_move = make_move_drop(PAWN, king, historyPos->side_to_move());
+                const bool ready = king != SQ_NB
+                    && ctx.start(*historyPos, trace, BLACK, trace.size(), 0) == HistoryStatus::Ready;
+                const bool stored = ready && ctx.store(*historyPos, 5, Move::none(), NO_PIECE, bad);
+                tester.test("GPS shared history refuses illegal cached best move",
+                            stored && !ctx.probe(*historyPos, 5, Move::none(), NO_PIECE, out));
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 4, trace.size(), 1, false);
+                HistoryDigest digest;
+                auto ctx = recordContext;
+                ctx.digest = &digest;
+                Record pending = record, found;
+                pending.proof_disproof = ProofDisproof(3, 4);
+                const bool pilot = shared.store(ctx, pending) && shared.size() == 1
+                    && shared.probe(ctx, found) && found.proof_disproof == pending.proof_disproof;
+                const bool activated = shared.activate_parallel() && shared.parallel_active();
+                const bool preserved = shared.probe(ctx, found) && shared.size() == 1
+                    && found.proof_disproof == pending.proof_disproof;
+                tester.test("GPS parallel activation preserves pilot records", pilot && activated && preserved);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
+                std::array<HistoryDigest, 32> digests{};
+                bool ok = true;
+                for (std::size_t i = 0; i < digests.size(); ++i) {
+                    digests[i].first = i * 8192 + (i % 7);
+                    digests[i].second = i * 31;
+                    auto ctx = recordContext; ctx.digest = &digests[i];
+                    Record value = record; value.proof_disproof = ProofDisproof(3, 4); value.node_count = i + 1;
+                    ok = shared.store(ctx, value) && ok;
+                }
+                ok = ok && shared.size() == digests.size() && shared.activate_parallel();
+                for (std::size_t i = 0; i < digests.size(); ++i) {
+                    auto ctx = recordContext; ctx.digest = &digests[i];
+                    Record out;
+                    ok = shared.probe(ctx, out) && out.node_count == i + 1 && ok;
+                }
+                tester.test("GPS parallel migration retains multiple indexed records", ok && shared.size() == digests.size());
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 4, trace.size(), 1);
+                HistoryDigest digest;
+                auto context = recordContext;
+                context.digest = &digest;
+                const auto key = ConcurrentHistoryRecordTable::scheduling_key(digest, trace.size());
+                std::uint64_t target = 0;
+                bool notified = shared.configure_workers(2);
+                {
+                    ConcurrentHistoryRecordTable::WorkGuard first(&shared, key, 0);
+                    ConcurrentHistoryRecordTable::WorkGuard second(&shared, key, 1);
+                    Record observed;
+                    unsigned working = 0;
+                    const bool missing = !shared.probe(context, observed, &working) && working == 2;
+                    notified = notified && missing && shared.working_count(key) == 2
+                        && shared.store(context, record, 0)
+                        && shared.probe(context, observed, &working) && working == 2
+                        && shared.restart_pending(1, target) && target == key
+                        && !shared.restart_pending(0, target);
+                    shared.clear_restart(1, key ^ 1);
+                    notified = notified && shared.restart_pending(1, target) && target == key;
+                    shared.clear_restart(1, key);
+                    notified = notified && !shared.restart_pending(1, target);
+                }
+                tester.test("GPS final record notifies its other workers", notified && !shared.working_count(key));
+            }
+            {
+                // 通知された局面を離れた後に別の根の探索が始まった場合、
+                // 根で古い通知を破棄し、未解決にせず探索を続ける。
+                const std::string sfen =
+                    "9/1r6l/3pk2g1/1+bP1nN1g1/5p1pp/KP7/1G7/4s4/1+l5RL w BG2S2NLPs11p 138";
+                auto position = std::make_unique<Position>();
+                bool success = !position->set(sfen).has_value();
+                std::vector<ExactHistoryPosition> rootTrace;
+                if (success) rootTrace.emplace_back(*position);
+                BoundedArena arena(4 * 1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 65536, 8, 16);
+                success = success && shared.configure_workers(2);
+                if (success) {
+                    auto digest = HistorySearchContext::digest_of(rootTrace);
+                    digest.first ^= 1;
+                    const auto key = ConcurrentHistoryRecordTable::scheduling_key(digest, rootTrace.size());
+                    HistoryRecordTable::Context fake{rootTrace, position->side_to_move(), 7,
+                                                    position->game_ply(), Move::none(), NO_PIECE, &digest};
+                    Record final(position->hand_of(BLACK), position->hand_of(WHITE));
+                    final.proof_disproof = ProofDisproof::checkmate();
+                    {
+                        ConcurrentHistoryRecordTable::WorkGuard oldPath(&shared, key, 1);
+                        success = shared.store(fake, final, 0);
+                    }
+                    std::uint64_t pending = 0;
+                    success = success && shared.restart_pending(1, pending) && pending == key;
+                    if (success) {
+                        HistoryGpsSearch search;
+                        const auto result = search.run(*position, rootTrace, 7, 1000000, 65536, 0,
+                                                       nullptr, 0, 4096, false, true, nullptr, nullptr,
+                                                       nullptr, nullptr, &shared, nullptr, nullptr, 1);
+                        success = result.outcome() == HistoryGpsOutcome::MateWithinDepth
+                            && !shared.restart_pending(1, pending);
+                    }
+                }
+                tester.test("GPS discards stale restart outside the active path", success);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 16, trace.size(), 1);
+                HistoryDigest digest;
+                auto sharedContext = recordContext;
+                sharedContext.digest = &digest;
+                Record pending = record, final = record, read;
+                pending.proof_disproof = ProofDisproof(3, 4);
+                final.proof_disproof = ProofDisproof::checkmate();
+                std::atomic<bool> valid{true};
+                std::vector<std::thread> threads;
+                for (int i = 0; i < 4; ++i)
+                    threads.emplace_back([&, i] {
+                        for (int n = 0; n < 1000; ++n) {
+                            if (!shared.store(sharedContext, (i == 0 && n == 50) ? final : pending))
+                                valid.store(false, std::memory_order_relaxed);
+                            Record observed;
+                            if (!shared.probe(sharedContext, observed)) valid.store(false, std::memory_order_relaxed);
+                        }
+                    });
+                for (auto& thread : threads) thread.join();
+                const bool retained = shared.probe(sharedContext, read) && read.proof_disproof.is_checkmate_success();
+                auto otherTrace = trace;
+                otherTrace.back().turn = ~otherTrace.back().turn;
+                HistoryRecordTable::Context other{otherTrace, BLACK, 5, historyPos->game_ply(),
+                                                  Move::none(), NO_PIECE, &digest};
+                tester.test("GPS parallel history table preserves final records and isolates turns",
+                            valid.load() && retained && !shared.probe(other, read) && shared.size() == 1);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 1, trace.size(), 1, false);
+                HistoryDigest firstDigest{}, secondDigest{};
+                firstDigest.second = secondDigest.second = 0;
+                firstDigest.first = 8000 ^ trace.size();
+                secondDigest.first = 4 ^ trace.size();
+                auto first = recordContext; first.digest = &firstDigest;
+                auto second = recordContext; second.digest = &secondDigest;
+                Record pending = record, read;
+                pending.proof_disproof = ProofDisproof(3, 4);
+                pending.node_count = 1;
+                const bool migrated = shared.store(first, pending) && shared.activate_parallel();
+                bool protectedEntry = false;
+                {
+                    ConcurrentHistoryRecordTable::WorkGuard guard(
+                        &shared, ConcurrentHistoryRecordTable::scheduling_key(firstDigest, trace.size()));
+                    protectedEntry = !shared.store(second, pending) && shared.probe(first, read);
+                }
+                const bool forward = shared.store(second, pending) && shared.probe(second, read)
+                    && !shared.probe(first, read);
+                const bool wrap = shared.store(first, pending) && shared.probe(first, read)
+                    && !shared.probe(second, read);
+                tester.test("GPS sparse shard GC retains pilot and reused shard visibility",
+                            migrated && protectedEntry && forward && wrap && shared.size() == 1);
+            }
+            {
+                BoundedArena arena(65536);
+                ConcurrentHistoryRecordTable shared(arena, 1, trace.size(), 1);
+                HistoryDigest firstDigest, secondDigest;
+                ++secondDigest.first;
+                auto first = recordContext;
+                first.digest = &firstDigest;
+                auto second = recordContext;
+                second.digest = &secondDigest;
+                Record pending = record, read;
+                pending.proof_disproof = ProofDisproof(3, 4);
+                pending.node_count = 1;
+                const bool inserted = shared.store(first, pending);
+                bool protectedFromGc = false;
+                {
+                    ConcurrentHistoryRecordTable::WorkGuard working(
+                        &shared, ConcurrentHistoryRecordTable::scheduling_key(firstDigest, trace.size()));
+                    protectedFromGc = !shared.store(second, pending) && shared.probe(first, read);
+                }
+                const bool released = shared.store(second, pending) && !shared.probe(first, read)
+                    && shared.probe(second, read);
+                tester.test("GPS parallel GC preserves records currently being explored",
+                            inserted && protectedFromGc && released);
+            }
+            {
+                std::atomic<std::size_t> peak{0};
+                BoundedArena arena(256 * 1024, nullptr, &peak);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 16);
+                std::atomic<bool> ok{true};
+                std::vector<std::thread> threads;
+                for (unsigned id = 0; id < 4; ++id) threads.emplace_back([&, id] {
+                    for (unsigned i = 0; i < 300; ++i) {
+                        HistoryDigest digest{}; digest.first = 1 + id * 100000 + i;
+                        auto ctx = recordContext; ctx.digest = &digest;
+                        const auto key = ConcurrentHistoryRecordTable::scheduling_key(digest, trace.size());
+                        ConcurrentHistoryRecordTable::WorkGuard guard(&shared, key, id);
+                        Record input = record; input.solved.reset(); input.dag_moves.reset();
+                        input.proof_disproof = ProofDisproof(3, 4); input.node_count = 1;
+                        Record output;
+                        if (!shared.store(ctx, input, id) || !shared.probe(ctx, output)
+                            || output.proof_disproof != input.proof_disproof)
+                            ok.store(false, std::memory_order_relaxed);
+                    }
+                });
+                for (auto& thread : threads) thread.join();
+                tester.test("GPS compact pool concurrent GC protects active records",
+                            ok.load(std::memory_order_relaxed) && peak.load() <= arena.capacity());
             }
             {
                 std::atomic<std::size_t> exactUsed{0}, digestUsed{0};
@@ -7951,12 +9354,113 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("ln5kl/2r6/p1ps2+N1p/4p1pg1/3l3p1/P1P1PPP1P/1P1P1G3/2GS2+n2/+b2K1s2L b RGS2Pbn2p 101");
         const auto blockingSearchSfen = pos.sfen();
         const auto blockingSearchKey = pos.key();
+        {
+            // 未使用のStateInfoがゼロでなくても、copy_from/set後の着手に影響しない。
+            void* storage = ::operator new(sizeof(Position), std::align_val_t{alignof(Position)});
+            std::memset(storage, 0xa5, sizeof(Position));
+            Position* dirty = ::new (storage) Position;
+            const auto moves = MoveList<LEGAL_ALL>(pos);
+            bool valid = moves.size() > 0;
+            if (valid)
+            {
+                const Move first = *moves.begin();
+                pos.do_move(first);
+                dirty->copy_from(pos);
+                valid &= dirty->sfen() == pos.sfen() && dirty->key() == pos.key()
+                      && dirty->rep_window() == pos.rep_window();
+                const auto replies = MoveList<LEGAL_ALL>(pos);
+                if (replies.size() > 0)
+                {
+                    const Move reply = *replies.begin();
+                    valid &= dirty->pseudo_legal(reply, true) && dirty->legal(reply);
+                    if (valid)
+                    {
+                        dirty->do_move(reply);
+                        pos.do_move(reply);
+                        valid &= dirty->sfen() == pos.sfen() && dirty->key() == pos.key();
+                        pos.undo_move(reply);
+                        dirty->undo_move(reply);
+                    }
+                }
+                const auto resetPoison = [&] {
+                    dirty->~Position();
+                    std::memset(storage, 0xa5, sizeof(Position));
+                    dirty = ::new (storage) Position;
+                };
+                resetPoison();
+                const bool copiedHistory = dirty->copy_mate_history_from(pos, Position::MAX_HIST, 3);
+                valid &= copiedHistory;
+                if (copiedHistory)
+                    valid &= dirty->sfen() == pos.sfen() && dirty->key() == pos.key()
+                          && dirty->rep_window() == pos.rep_window();
+                resetPoison();
+                const bool copiedRoot = dirty->copy_mate_root_from(pos, 3);
+                valid &= copiedRoot;
+                if (copiedRoot)
+                    valid &= dirty->sfen() == pos.sfen() && dirty->key() == pos.key()
+                          && dirty->rep_window() == 0;
+                pos.undo_move(first);
+                resetPoison();
+                valid &= !dirty->set(blockingSearchSfen).has_value()
+                      && dirty->sfen() == blockingSearchSfen && dirty->key() == blockingSearchKey;
+            }
+            dirty->~Position();
+            ::operator delete(storage, std::align_val_t{alignof(Position)});
+            tester.test("GPS Position initialization does not require zeroed history storage",
+                        valid && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
+        }
         const auto blockingBaseline = experimental.search(pos, 5000, 50);
         const ShortSearchConfig blockingConfig{false, false, true, true, true, false, 64};
         std::atomic<std::uint64_t> progress{123};
         const auto blockingSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingConfig);
         const auto blockingProgress = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                           blockingConfig, &progress);
+        ShortSearchConfig blockingWithPaths = blockingConfig;
+        blockingWithPaths.oracle_record_paths = true;
+        const auto blockingPaths = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingWithPaths);
+        auto blockingOslEstimate = blockingWithPaths;
+        blockingOslEstimate.osl_fixed_depth_estimate = true;
+        const auto blockingOsl = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingOslEstimate);
+        tester.test("GPS OSL blocking estimates preserve the proven result",
+                    blockingOsl.status == ExperimentalStatus::Complete
+                    && blockingOsl.record.proof_disproof.is_checkmate_success()
+                    && blockingOsl.blocking_oracle_attempts > 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
+        ShortSearchConfig blockingWithoutShortStore = blockingWithPaths;
+        blockingWithoutShortStore.oracle_osl_attack_three_ply_precheck = true;
+        blockingWithoutShortStore.oracle_osl_skip_store_short_proof = true;
+        const auto blockingNoShortStore = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                               blockingWithoutShortStore);
+        bool noStoreLineValid = blockingNoShortStore.line.status == ProofLineStatus::Complete
+                             && !blockingNoShortStore.line.moves.empty();
+        const Color noStoreAttacker = pos.side_to_move();
+        std::size_t noStoreApplied = 0;
+        for (Move move : blockingNoShortStore.line.moves)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == noStoreAttacker && !pos.gives_check(move)))
+            {
+                noStoreLineValid = false;
+                break;
+            }
+            pos.do_move(move);
+            ++noStoreApplied;
+        }
+        noStoreLineValid &= pos.side_to_move() != noStoreAttacker && pos.checkers()
+                         && MoveList<LEGAL_ALL>(pos).size() == 0;
+        while (noStoreApplied) pos.undo_move(blockingNoShortStore.line.moves[--noStoreApplied]);
+        tester.test("GPS blocking oracle can avoid storing direct short proofs",
+                    blockingNoShortStore.status == ExperimentalStatus::Complete
+                    && blockingNoShortStore.record.proof_disproof.is_checkmate_success()
+                    && noStoreLineValid && blockingNoShortStore.blocking_oracle_attempts > 0
+                    && blockingNoShortStore.oracle_direct_short_not_stored > 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
+        tester.test("GPS blocking oracle can record paths during search",
+                    blockingPaths.status == ExperimentalStatus::Complete
+                    && blockingPaths.record.proof_disproof.is_checkmate_success()
+                    && blockingPaths.blocking_oracle_attempts > 0
+                    && blockingPaths.blocking_oracle_nodes > 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         tester.test("GPS search progress includes blocking oracle nodes",
                     blockingProgress.nodes == blockingSearch.nodes
                     && blockingProgress.blocking_oracle_nodes > 0
@@ -7982,6 +9486,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto grandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, grandparentConfig);
         const auto grandparentProgress = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                              grandparentConfig, &progress);
+        ShortSearchConfig orderedGrandparent = grandparentConfig;
+        orderedGrandparent.osl_fixed_depth_estimate = true;
+        const auto orderedGrandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
+                                                                  orderedGrandparent);
+        tester.test("GPS grandparent simulation after fixed-depth estimate",
+                    orderedGrandparentSearch.status == ExperimentalStatus::Complete
+                    && orderedGrandparentSearch.record.proof_disproof.is_checkmate_success()
+                    && orderedGrandparentSearch.line.status == ProofLineStatus::Complete
+                    && grandparentSearch.grandparent_oracle_attempts > 0
+                    && grandparentSearch.grandparent_frames > 0 && grandparentSearch.grandparent_frames_skipped > 0
+                    && grandparentSearch.grandparent_position_loads > 0
+                    && grandparentSearch.grandparent_position_loads <= grandparentSearch.grandparent_oracle_attempts
+                    && orderedGrandparentSearch.grandparent_oracle_attempts == 0
+                    && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         tester.test("GPS search progress includes grandparent oracle nodes",
                     grandparentProgress.nodes == grandparentSearch.nodes
                     && grandparentProgress.grandparent_oracle_nodes > 0
@@ -8062,6 +9580,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && blockingSearch.status == ExperimentalStatus::Complete
                     && blockingSearch.record.proof_disproof.is_checkmate_success()
                     && blockingSearch.blocking_oracle_attempts > 0
+                    && blockingSearch.blocking_source_positions > 0
+                    && blockingSearch.blocking_source_positions < blockingSearch.blocking_oracle_attempts
                     && blockingSearch.blocking_oracle_proven > 0
                     && blockingSearch.blocking_oracle_nodes <= blockingSearch.nodes
                     && blockingSearchLine && blockingLimited.status == ExperimentalStatus::NodeLimit
@@ -8123,6 +9643,217 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threeChild.defense_three_ply_proven > 0
                     && threeChild.line.status == ProofLineStatus::Complete
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        // 先読みで詰みを見つけない子の推定値を変えても、証明・局面復元を保つ。
+        auto estimatedDefenseConfig = defenseThreeConfig;
+        estimatedDefenseConfig.defense_three_ply = false;
+        estimatedDefenseConfig.osl_fixed_depth_estimate = true;
+        const auto estimatedDefense = experimental.search(pos, 100000, 50, 0, nullptr, {}, {}, {}, estimatedDefenseConfig);
+        tester.test("GPS OSL fixed-depth estimate preserves mate search",
+                    estimatedDefense.status == ExperimentalStatus::Complete
+                    && estimatedDefense.record.proof_disproof.is_checkmate_success()
+                    && estimatedDefense.line.status == ProofLineStatus::Complete
+                    && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
+        // 受方の応手後に得た片玉局面。OSLの生成順では歩打ちから3手詰めを証明する。
+        pos_init("l2s5/2p1l+R3/sk1p5/2NBp4/Ll+B3+r2/9/1pP6/9/9 b GN2P3g2s2n11p 13");
+        const auto fixedOrderSfen = pos.sfen();
+        const auto fixedOrderNumbers = OslPieceNumbers::from_position(pos);
+        const auto fixedOrderMate = fixedOrderNumbers
+            ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*fixedOrderNumbers)
+            : ShortMateResult{};
+        tester.test("GPS OSL fixed-depth check order finds reference mate",
+                    fixedOrderNumbers && fixedOrderMate.status == ShortMateStatus::Found
+                    && fixedOrderMate.record.best_move == USIEngine::to_move(pos, "P*8d")
+                    && pos.sfen() == fixedOrderSfen);
+        // 本家は王手のない末端を返すが、その局面を表には保存しない。
+        pos_init("l1ks5/2p6/sl1pl4/4p+R3/L5+r2/9/1pP6/9/9 b 3NP2b4g2sn12p 7");
+        ShortSearchConfig noStoreLeafConfig;
+        noStoreLeafConfig.osl_no_store_attack_leaf = true;
+        const auto noStoreLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, noStoreLeafConfig);
+        const auto storedLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, {});
+        tester.test("GPS OSL attack leaf can skip transposition table storage",
+                    noStoreLeaf.status == ExperimentalStatus::Complete
+                    && noStoreLeaf.record.proof_disproof.is_checkmate_fail()
+                    && noStoreLeaf.peak_position_records == 0
+                    && storedLeaf.status == ExperimentalStatus::Complete
+                    && storedLeaf.record.proof_disproof.is_checkmate_fail()
+                    && storedLeaf.peak_position_records > 0);
+        // 馬を動かすと角の利きが開くが、OSLの高速検出はその新しい利きを数えない。
+        pos_init("l2s5/2pkl+R3/sl7/3+Bp4/L3B1+r2/9/1pP6/9/9 b 3N2P4g2sn12p 9");
+        const auto discoveredSfen = pos.sfen();
+        const Move discoveredMate = USIEngine::to_move(pos, "6d5c");
+        const auto fullImmediate = find_one_ply_mate(pos, 10000);
+        const auto oslFiltered = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr, nullptr, true);
+        tester.test("GPS OSL immediate filter rejects newly uncovered protection",
+                    discoveredMate.is_ok() && !osl_immediate_matches_static_effects(pos, discoveredMate)
+                    && fullImmediate.status == ShortMateStatus::Found
+                    && fullImmediate.record.best_move == discoveredMate
+                    && oslFiltered.status == ShortMateStatus::NotFound && pos.sfen() == discoveredSfen);
+        // muso008: 角が移動すると香の利きが逃げ道5a・5bに通る。
+        pos_init("1p3k1nn/7G+L/4B4/4L1l2/6p1R/6g2/4+p2N1/9/9 b Prb2g4snl14p 21");
+        const auto openedLanceSfen = pos.sfen();
+        const Move openedLanceMate = USIEngine::to_move(pos, "5c3a+");
+        const auto fullOpenedLance = find_one_ply_mate(pos, 10000);
+        const auto oslOpenedLance = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                      nullptr, true);
+        tester.test("GPS OSL immediate filter matches pre-move escape effects",
+                    openedLanceMate.is_ok() && !osl_immediate_matches_static_effects(pos, openedLanceMate)
+                    && fullOpenedLance.status == ShortMateStatus::Found
+                    && fullOpenedLance.record.best_move == openedLanceMate
+                    && oslOpenedLance.status == ShortMateStatus::NotFound && pos.sfen() == openedLanceSfen);
+        // muso008: 龍が3cへの利きを失う代わりに、5aの馬の利きが開く。
+        pos_init("1p2+B2nn/5+R2p/7k1/5Ll1L/6p1R/6g2/4+p2N1/9/9 b BGL2g4sn14p 9");
+        const auto openedBishopSfen = pos.sfen();
+        const Move openedBishopMate = USIEngine::to_move(pos, "4b1b");
+        const bool filteredBishopMate = openedBishopMate.is_ok()
+            && !osl_immediate_matches_static_effects(pos, openedBishopMate);
+        bool openedBishopIsMate = false;
+        if (openedBishopMate.is_ok() && pos.pseudo_legal(openedBishopMate, true)
+            && pos.legal(openedBishopMate) && pos.gives_check(openedBishopMate))
+        {
+            pos.do_move(openedBishopMate);
+            const auto replies = generate_escape_moves(pos);
+            openedBishopIsMate = replies.in_check && replies.moves.empty();
+            pos.undo_move(openedBishopMate);
+        }
+        tester.test("GPS OSL immediate filter rejects replaced escape protection",
+                    filteredBishopMate && openedBishopIsMate && pos.sfen() == openedBishopSfen);
+        CheckMoves bishopChecks;
+        std::vector<EscapeMoves> bishopEscapes;
+        const auto bishopFiltered = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, &bishopChecks,
+                                                       &bishopEscapes, nullptr, true);
+        const auto bishopCheckIt = std::find(bishopChecks.moves.begin(), bishopChecks.moves.end(), openedBishopMate);
+        const auto bishopCheckIndex = std::size_t(bishopCheckIt - bishopChecks.moves.begin());
+        tester.test("GPS OSL filtered check still generates escapes for deeper search",
+                    bishopCheckIt != bishopChecks.moves.end() && bishopCheckIndex < bishopEscapes.size()
+                    && bishopEscapes[bishopCheckIndex].in_check && bishopEscapes[bishopCheckIndex].moves.empty()
+                    && bishopFiltered.status != ShortMateStatus::NodeLimit && pos.sfen() == openedBishopSfen);
+        const auto filteredBishopThree = find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr, nullptr, false, true);
+        tester.test("GPS OSL three-ply precheck applies immediate filter",
+                    filteredBishopThree.status != ShortMateStatus::NodeLimit
+                    && !(filteredBishopThree.status == ShortMateStatus::Found && filteredBishopThree.proof_plies == 1
+                         && filteredBishopThree.record.best_move == openedBishopMate)
+                    && pos.sfen() == openedBishopSfen);
+        // 同じ升の銀打ちと金打ちがともに詰み。本家は金打ちを先に選ぶ。
+        pos_init("2ks5/2p6/ll1pl4/2N1p4/L8/9/1pP6/9/9 b RGS2NPr2b3g2sn12p 15");
+        const auto orderedImmediateSfen = pos.sfen();
+        const auto ordinaryImmediate = find_one_ply_mate(pos, 10000);
+        const auto orderedImmediate = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                        nullptr, false, nullptr, true);
+        tester.test("GPS OSL immediate order prioritizes gold drop",
+                    ordinaryImmediate.status == ShortMateStatus::Found
+                    && ordinaryImmediate.record.best_move == USIEngine::to_move(pos, "S*8b")
+                    && orderedImmediate.status == ShortMateStatus::Found
+                    && orderedImmediate.record.best_move == USIEngine::to_move(pos, "G*8b")
+                    && pos.sfen() == orderedImmediateSfen);
+        // 本家は7e9cに対する9a9cの応手にG*8bを選び、金を証明駒に含める。
+        pos_init("l1ks5/2p6/sl1pl4/2N1p4/L1+B6/9/1pP6/9/9 b RG2NPrb3g2sn12p 13");
+        const auto proofOrderSfen = pos.sfen();
+        const auto proofOrderNumbers = OslPieceNumbers::from_position(pos);
+        const auto proofOrder = proofOrderNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*proofOrderNumbers, nullptr, true)
+          : ShortMateResult{};
+        const auto proofOrderFiltered = proofOrderNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*proofOrderNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL immediate order preserves gold in three-ply proof",
+                    proofOrder.status == ShortMateStatus::Found
+                    && proofOrder.record.best_move == USIEngine::to_move(pos, "7e9c")
+                    && hand_count(proofOrder.record.proof_pieces(), GOLD) == 1
+                    && proofOrderFiltered.status == ShortMateStatus::Found
+                    && proofOrderFiltered.record.best_move == proofOrder.record.best_move
+                    && hand_count(proofOrderFiltered.record.proof_pieces(), GOLD) == 1
+                    && pos.sfen() == proofOrderSfen);
+        // 本家が合駒のシミュレーション中に3手探索で証明した局面。
+        pos_init("l2sk4/2p1lr3/sl1pn1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2N2P4g2s11p 1");
+        const auto oracleThreeSfen = pos.sfen();
+        RecordTable emptyOracle(BLACK);
+        OracleProofVerifier shortOracle;
+        OracleVerifierConfig shortOracleConfig;
+        shortOracleConfig.three_ply_fallback = true;
+        const auto oracleThree = shortOracle.verify(pos, emptyOracle, 100000, 3, nullptr, shortOracleConfig);
+        const auto oracleThreeLimited = shortOracle.verify(pos, emptyOracle, 1, 3, nullptr, shortOracleConfig);
+        bool oracleThreeLine = oracleThree.status == OracleVerifyStatus::Proven && !oracleThree.line.empty();
+        std::size_t oracleThreeApplied = 0;
+        for (const Move move : oracleThree.line)
+        {
+            if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                || (pos.side_to_move() == BLACK && !pos.gives_check(move)))
+            {
+                oracleThreeLine = false;
+                break;
+            }
+            pos.do_move(move);
+            ++oracleThreeApplied;
+        }
+        if (oracleThreeLine)
+        {
+            const auto escapes = generate_escape_moves(pos);
+            oracleThreeLine = escapes.in_check && escapes.moves.empty();
+        }
+        while (oracleThreeApplied)
+            pos.undo_move(oracleThree.line[--oracleThreeApplied]);
+        tester.test("GPS oracle verifier three-ply fallback returns a legal mate line",
+                    oracleThreeLine && oracleThree.record.proof_disproof.is_checkmate_success()
+                    && oracleThreeLimited.status == OracleVerifyStatus::NodeLimit
+                    && pos.sfen() == oracleThreeSfen);
+        PathTable forbiddenOraclePaths(BLACK);
+        for (const Move check : generate_check_moves(pos).moves)
+        {
+            pos.do_move(check);
+            LoopToDominance loop;
+            forbiddenOraclePaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, loop).visiting = true;
+            pos.undo_move(check);
+        }
+        auto repeatingOracleConfig = shortOracleConfig;
+        repeatingOracleConfig.ancestor_paths = &forbiddenOraclePaths;
+        const auto repeatingOracle = shortOracle.verify(pos, emptyOracle, 100000, 3, nullptr, repeatingOracleConfig);
+        const auto localRepetition = find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                         &forbiddenOraclePaths);
+        tester.test("GPS oracle three-ply fallback rejects ancestor repetitions",
+                    repeatingOracle.status == OracleVerifyStatus::Incomplete
+                    && localRepetition.status == ShortMateStatus::NotFound && pos.sfen() == oracleThreeSfen);
+        bool otherBlocksProven = true;
+        for (const char* sfen : {
+               "l2sk4/2p1ls3/sl1pn1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2N2Pr4gs11p 1",
+               "l2sk4/2p1lg3/sl1pn1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2N2Pr3g2s11p 1"})
+        {
+            pos_init(sfen);
+            const auto result = shortOracle.verify(pos, emptyOracle, 100000, 3, nullptr, shortOracleConfig);
+            bool valid = result.status == OracleVerifyStatus::Proven && !result.line.empty();
+            std::size_t applied = 0;
+            for (const Move move : result.line)
+            {
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                    || (pos.side_to_move() == BLACK && !pos.gives_check(move)))
+                {
+                    valid = false;
+                    break;
+                }
+                pos.do_move(move);
+                ++applied;
+            }
+            if (valid)
+            {
+                const auto escapes = generate_escape_moves(pos);
+                valid = escapes.in_check && escapes.moves.empty();
+            }
+            while (applied)
+                pos.undo_move(result.line[--applied]);
+            otherBlocksProven &= valid && pos.sfen() == sfen;
+        }
+        tester.test("GPS oracle three-ply fallback verifies other blocking pieces", otherBlocksProven);
+        auto capturePawn = std::make_unique<Position>();
+        auto captureSilver = std::make_unique<Position>();
+        capturePawn->set("4k4/9/9/9/9/9/4p4/4G4/4K4 b - 1");
+        captureSilver->set("4k4/9/9/9/9/9/4s4/4G4/4K4 b - 1");
+        const Move sharedCapture = USIEngine::to_move(*capturePawn, "5h5g");
+        tester.test("GPS grandparent matching distinguishes captured pieces",
+                    sharedCapture.is_ok() && capturePawn->pseudo_legal(sharedCapture, true)
+                    && captureSilver->pseudo_legal(sharedCapture, true)
+                    && same_grandparent_capture(*capturePawn, *capturePawn, sharedCapture)
+                    && !same_grandparent_capture(*capturePawn, *captureSilver, sharedCapture));
+        // 後続の既存検査は直前に用意した局面を使用する。
+        pos_init(threeChildSfen);
         ShortSearchConfig oslOrderConfig;
         oslOrderConfig.osl_move_order = true;
         const auto orderedChecks = generate_check_moves(pos, true).moves;
@@ -8343,6 +10074,176 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             pos.undo_move(check);
         }
+        // オラクル検証の経路記録は探索後も残るが、訪問中フラグは必ず解除される。
+        PathTable oracleVisitPaths(WHITE);
+        OracleVerifierConfig oracleVisitConfig;
+        oracleVisitConfig.ancestor_paths = &oracleVisitPaths;
+        oracleVisitConfig.visit_paths = &oracleVisitPaths;
+        oracleVisitConfig.initial_distance = 7;
+        OracleProofVerifier visitVerifier;
+        const auto visitProof = visitVerifier.verify(pos, oracleTree, 1000, 3, nullptr, oracleVisitConfig);
+        const auto* visitRoot = oracleVisitPaths.probe(pos.board_key(), pos.hand_of(BLACK));
+        bool visitRecordsOK = visitRoot && !visitRoot->visiting && visitRoot->distance == 7;
+        if (threeProof.record.best_move.is_ok())
+        {
+            pos.do_move(threeProof.record.best_move);
+            const auto* visitChild = oracleVisitPaths.probe(pos.board_key(), pos.hand_of(BLACK));
+            visitRecordsOK &= visitChild && !visitChild->visiting && visitChild->distance == 8;
+            pos.undo_move(threeProof.record.best_move);
+        }
+        // 既存の子記録が短い距離を持つ場合、その次の距離も短い値から算出する。
+        PathTable shorterVisitPaths(WHITE);
+        auto shorterVisitConfig = oracleVisitConfig;
+        shorterVisitConfig.ancestor_paths = &shorterVisitPaths;
+        shorterVisitConfig.visit_paths = &shorterVisitPaths;
+        bool shorterVisitReady = threeProof.record.best_move.is_ok();
+        Move shorterEscape = Move::none();
+        if (shorterVisitReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            LoopToDominance loop;
+            shorterVisitPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 2, loop);
+            const auto escapes = generate_escape_moves(pos);
+            shorterVisitReady = !escapes.moves.empty();
+            if (shorterVisitReady) shorterEscape = escapes.moves.front();
+            pos.undo_move(threeProof.record.best_move);
+        }
+        const auto shorterVisit = visitVerifier.verify(pos, oracleTree, 1000, 3, nullptr, shorterVisitConfig);
+        if (shorterVisitReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            pos.do_move(shorterEscape);
+            const auto* grandchild = shorterVisitPaths.probe(pos.board_key(), pos.hand_of(BLACK));
+            shorterVisitReady = grandchild && !grandchild->visiting && grandchild->distance == 3;
+            pos.undo_move(shorterEscape);
+            pos.undo_move(threeProof.record.best_move);
+        }
+        tester.test("GPS oracle path distance follows the existing parent record",
+                    shorterVisitReady && shorterVisit.status == OracleVerifyStatus::Proven
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        PathTable limitedVisitPaths(WHITE);
+        auto limitedVisitConfig = oracleVisitConfig;
+        limitedVisitConfig.ancestor_paths = &limitedVisitPaths;
+        limitedVisitConfig.visit_paths = &limitedVisitPaths;
+        limitedVisitConfig.max_path_records = 1;
+        const auto limitedVisit = visitVerifier.verify(pos, oracleTree, 1000, 3, nullptr, limitedVisitConfig);
+        const auto* limitedRoot = limitedVisitPaths.probe(pos.board_key(), pos.hand_of(BLACK));
+        PathTable stoppedVisitPaths(WHITE);
+        auto stoppedVisitConfig = oracleVisitConfig;
+        stoppedVisitConfig.ancestor_paths = &stoppedVisitPaths;
+        stoppedVisitConfig.visit_paths = &stoppedVisitPaths;
+        std::atomic<bool> visitStop{true};
+        const auto stoppedVisit = visitVerifier.verify(pos, oracleTree, 1000, 3, &visitStop, stoppedVisitConfig);
+        auto mismatchedVisitConfig = oracleVisitConfig;
+        mismatchedVisitConfig.ancestor_paths = &stoppedVisitPaths;
+        const auto mismatchedVisit = visitVerifier.verify(pos, oracleTree, 1000, 3, nullptr, mismatchedVisitConfig);
+        LoopToDominance activeLoop;
+        auto& activeRoot = stoppedVisitPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 2, activeLoop);
+        activeRoot.visiting = true;
+        const auto repeatedVisit = visitVerifier.verify(pos, oracleTree, 1000, 3, nullptr, stoppedVisitConfig);
+        const bool ancestorPreserved = activeRoot.visiting;
+        activeRoot.visiting = false;
+        tester.test("GPS oracle shared path records release visits and honor bounds",
+                    oracleChildrenStored && visitProof.status == OracleVerifyStatus::Proven && visitRecordsOK
+                    && limitedVisit.status == OracleVerifyStatus::Incomplete && limitedRoot && !limitedRoot->visiting
+                    && limitedVisitPaths.size() == 1 && stoppedVisit.status == OracleVerifyStatus::Stopped
+                    && mismatchedVisit.status == OracleVerifyStatus::Unsupported
+                    && repeatedVisit.status == OracleVerifyStatus::Incomplete && ancestorPreserved
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        // 手数のない受方局面の証明は、指定手数内の詰みとして再利用できない。
+        RecordTable cachedDefenseTree(WHITE);
+        bool cachedDefenseReady = oracleChildrenStored && cachedDefenseTree.store(oracleRootBoard, threeProof.record);
+        PathTable cachedDefenseAncestors(WHITE);
+        if (cachedDefenseReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            Record defenseProof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const auto escapes = generate_escape_moves(pos);
+            for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+            {
+                pos.do_move(escapes.moves[i]);
+                const auto child = find_one_ply_mate(pos, 10000);
+                pos.undo_move(escapes.moves[i]);
+                cachedDefenseReady &= child.status == ShortMateStatus::Found
+                                   && add_checkmate_child_in_defense(defenseProof, child.record, i);
+            }
+            if (cachedDefenseReady)
+            {
+                defenseProof.proof_disproof = ProofDisproof::checkmate();
+                set_checkmate_defense(defenseProof, WHITE, unblockable_check(pos));
+                cachedDefenseReady &= cachedDefenseTree.store(pos.board_key(), defenseProof);
+            }
+            LoopToDominance loop;
+            cachedDefenseAncestors.allocate(pos.board_key(), pos.hand_of(BLACK), 1, loop).visiting = true;
+            pos.undo_move(threeProof.record.best_move);
+        }
+        OracleProofVerifier cachedDefenseVerifier;
+        OracleVerifierConfig reuseDefenseConfig;
+        reuseDefenseConfig.reuse_defense_proof = true;
+        const auto reusedDefense = cachedDefenseVerifier.verify(pos, cachedDefenseTree, 1000, 3, nullptr,
+                                                                 reuseDefenseConfig);
+        const auto shallowCachedDefense = cachedDefenseVerifier.verify(pos, cachedDefenseTree, 1000, 1, nullptr,
+                                                                        reuseDefenseConfig);
+        const auto boundedDefense = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 3, nullptr,
+                                                                  reuseDefenseConfig);
+        const auto shallowBoundedDefense = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 1, nullptr,
+                                                                         reuseDefenseConfig);
+        RecordTable falseTerminalTree(WHITE);
+        bool falseTerminalReady = falseTerminalTree.store(oracleRootBoard, threeProof.record);
+        if (falseTerminalReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            Record falseTerminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            falseTerminal.proof_disproof = ProofDisproof::no_escape();
+            falseTerminal.set_proof_pieces(HAND_ZERO);
+            falseTerminalReady = !generate_escape_moves(pos).moves.empty()
+                              && falseTerminalTree.store(pos.board_key(), falseTerminal);
+            pos.undo_move(threeProof.record.best_move);
+        }
+        const auto falseTerminalReuse = cachedDefenseVerifier.verify(pos, falseTerminalTree, 1000, 1, nullptr,
+                                                                       reuseDefenseConfig);
+        auto repeatDefenseConfig = reuseDefenseConfig;
+        repeatDefenseConfig.ancestor_paths = &cachedDefenseAncestors;
+        const auto repeatingDefense = cachedDefenseVerifier.verify(pos, cachedDefenseTree, 1000, 3, nullptr,
+                                                                    repeatDefenseConfig);
+        tester.test("GPS oracle does not reuse unbounded defense proof as depth-limited mate",
+                    cachedDefenseReady && oneBeforeThree.status == ShortMateStatus::NotFound
+                    && reusedDefense.status != OracleVerifyStatus::Proven
+                    && shallowCachedDefense.status != OracleVerifyStatus::Proven
+                    && boundedDefense.status == OracleVerifyStatus::Proven && boundedDefense.line_complete
+                    && shallowBoundedDefense.status != OracleVerifyStatus::Proven
+                    && falseTerminalReady && falseTerminalReuse.status != OracleVerifyStatus::Proven
+                    && repeatingDefense.status == OracleVerifyStatus::Incomplete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        {
+            auto onePlyPosition = std::make_unique<Position>();
+            onePlyPosition->set("3lkl3/3ppp3/3G5/9/4R4/9/9/9/4K4 b - 1");
+            const auto before = onePlyPosition->sfen();
+            const Move check = USIEngine::to_move(*onePlyPosition, "5e5b");
+            RecordTable terminalTable(BLACK);
+            Record parent(onePlyPosition->hand_of(BLACK), onePlyPosition->hand_of(WHITE));
+            bool ready = check.is_ok() && onePlyPosition->legal(check) && onePlyPosition->gives_check(check);
+            if (ready)
+            {
+                const Piece captured = onePlyPosition->piece_on(check.to_sq());
+                onePlyPosition->do_move(check);
+                Record leaf(onePlyPosition->hand_of(BLACK), onePlyPosition->hand_of(WHITE));
+                ready = set_defense_leaf(*onePlyPosition, generate_escape_moves(*onePlyPosition), leaf)
+                     && terminalTable.store(onePlyPosition->board_key(), leaf);
+                onePlyPosition->undo_move(check);
+                if (ready)
+                {
+                    set_checkmate_attack(parent, BLACK, leaf, check, captured);
+                    ready = terminalTable.store(onePlyPosition->board_key(), parent);
+                }
+            }
+            const auto terminalReuse = cachedDefenseVerifier.verify(*onePlyPosition, terminalTable, 1000, 1,
+                                                                      nullptr, reuseDefenseConfig);
+            tester.test("GPS oracle confirms cached terminal defense within one ply",
+                        ready && terminalReuse.status == OracleVerifyStatus::Proven && terminalReuse.line_complete
+                        && terminalReuse.line.size() == 1 && terminalReuse.line.front() == check
+                        && onePlyPosition->sfen() == before);
+        }
         Record missingRootMove = threeProof.record;
         missingRootMove.best_move = Move::none();
         ProofTreeTraversal oracleTreeTraversal;
@@ -8403,6 +10304,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         tester.test("GPS oracle verifier checks every defense of a three-ply proof",
                     oracleChildrenStored && verifiedThreeOracle.status == OracleVerifyStatus::Proven
+                    && verifiedThreeOracle.line_complete
                     && verifiedThreeOracle.record.proof_disproof.is_checkmate_success()
                     && verifiedThreeOracle.record.pieces_type == RecordBase::PiecesType::Proof
                     && hand_is_equal_or_superior(pos.hand_of(WHITE), verifiedThreeOracle.record.proof_pieces())

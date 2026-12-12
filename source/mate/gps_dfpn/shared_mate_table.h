@@ -26,6 +26,8 @@ class SharedMateTable {
         bool pawn_foul = false;
         bool no_escapes = false;
         bool no_mate_candidate = false;
+        // 探索方針が違う確定結果を混同しない。着手ヒントと終端情報は共通。
+        bool proofs_twofold = false;
         Move root_mate = Move::none();
         int root_mate_depth = 0;
         int root_no_mate_depth = -1;
@@ -167,21 +169,22 @@ class SharedMateTable {
 
     // 開始前の履歴を無視した根からの詰み証明だけを保存する。
     // 保存した探索上限以上で、同じ履歴方針の根に限り使える。
-    Move probe_root_mate(const HASH_KEY& key, Color attacker, int depth) const {
+    Move probe_root_mate(const HASH_KEY& key, Color attacker, int depth, bool twofold = false) const {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0) return Move::none();
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         const auto& entry = entries_[index];
-        return entry.valid && entry.attacker == attacker && entry.position_key == key
+        return entry.valid && entry.attacker == attacker && entry.position_key == key && entry.proofs_twofold == twofold
                 && entry.root_mate.is_ok() && depth >= entry.root_mate_depth ? entry.root_mate : Move::none();
     }
 
-    void store_root_mate(const HASH_KEY& key, Color attacker, int depth, Move move) {
+    void store_root_mate(const HASH_KEY& key, Color attacker, int depth, Move move, bool twofold = false) {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0 || !move.is_ok()) return;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        prepare_proof_policy(entry, twofold);
         if (!entry.root_mate.is_ok() || depth < entry.root_mate_depth) {
             entry.root_mate = move;
             entry.root_mate_depth = depth;
@@ -192,12 +195,12 @@ class SharedMateTable {
     }
 
     // 指定手数以内の不詰であり、無制限の不詰ではない。
-    bool probe_root_no_mate(const HASH_KEY& key, Color attacker, int depth) const {
+    bool probe_root_no_mate(const HASH_KEY& key, Color attacker, int depth, bool twofold = false) const {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0) return false;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         const auto& entry = entries_[index];
-        return entry.valid && entry.attacker == attacker && entry.position_key == key
+        return entry.valid && entry.attacker == attacker && entry.position_key == key && entry.proofs_twofold == twofold
             && entry.root_no_mate_depth >= depth;
     }
 
@@ -212,12 +215,13 @@ class SharedMateTable {
                 || entry.root_proven_no_mate_nodes || entry.history_proven_no_mate_nodes);
     }
 
-    void store_root_no_mate(const HASH_KEY& key, Color attacker, int depth) {
+    void store_root_no_mate(const HASH_KEY& key, Color attacker, int depth, bool twofold = false) {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0) return;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        prepare_proof_policy(entry, twofold);
         entry.root_no_mate_depth = std::max(entry.root_no_mate_depth, depth);
         entry.position_key = key;
         entry.attacker = attacker;
@@ -226,26 +230,27 @@ class SharedMateTable {
 
     // 履歴付き根の結果は同一の履歴識別値と履歴長の場合だけ使う。
     Move probe_history_mate(const HASH_KEY& key, Color attacker, int depth, u64 first, u64 second,
-                            std::size_t history_size) const {
+                            std::size_t history_size, bool twofold = false) const {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0 || !history_size)
             return Move::none();
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         const auto& entry = entries_[index];
-        return entry.valid && entry.attacker == attacker && entry.position_key == key
+        return entry.valid && entry.attacker == attacker && entry.position_key == key && entry.proofs_twofold == twofold
                 && entry.history_mate.is_ok() && depth >= entry.history_mate_depth
                 && entry.history_size == history_size && entry.history_digest_first == first
                 && entry.history_digest_second == second ? entry.history_mate : Move::none();
     }
 
     void store_history_mate(const HASH_KEY& key, Color attacker, int depth, u64 first, u64 second,
-                            std::size_t history_size, Move move) {
+                            std::size_t history_size, Move move, bool twofold = false) {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0 || !history_size || !move.is_ok())
             return;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        prepare_proof_policy(entry, twofold);
         if (entry.history_size != history_size || entry.history_digest_first != first
             || entry.history_digest_second != second) {
             entry.history_mate = Move::none();
@@ -267,23 +272,24 @@ class SharedMateTable {
     }
 
     bool probe_history_no_mate(const HASH_KEY& key, Color attacker, int depth, u64 first, u64 second,
-                               std::size_t history_size) const {
+                               std::size_t history_size, bool twofold = false) const {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0 || !history_size) return false;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         const auto& entry = entries_[index];
-        return entry.valid && entry.attacker == attacker && entry.position_key == key
+        return entry.valid && entry.attacker == attacker && entry.position_key == key && entry.proofs_twofold == twofold
             && entry.history_size == history_size && entry.history_digest_first == first
             && entry.history_digest_second == second && entry.history_no_mate_depth >= depth;
     }
 
     void store_history_no_mate(const HASH_KEY& key, Color attacker, int depth, u64 first, u64 second,
-                               std::size_t history_size) {
+                               std::size_t history_size, bool twofold = false) {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0 || !history_size) return;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        prepare_proof_policy(entry, twofold);
         if (entry.history_size != history_size || entry.history_digest_first != first
             || entry.history_digest_second != second) {
             entry.history_mate = Move::none();
@@ -301,13 +307,14 @@ class SharedMateTable {
 
     // 現在の履歴で全王手を検証した無制限不詰。履歴方針と手数・資源条件を照合する。
     unsigned probe_proven_no_mate(const HASH_KEY& key, Color attacker, bool from_root, int depth, u64 nodes,
-                                  u64 first, u64 second, std::size_t history_size, unsigned* required_depth = nullptr) const {
+                                  u64 first, u64 second, std::size_t history_size, unsigned* required_depth = nullptr, bool twofold = false) const {
         if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 2
             || (!from_root && !history_size)) return 0;
         const auto index = bucket(key, attacker);
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         const auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) return 0;
+        if (entry.proofs_twofold != twofold) return 0;
         if (!from_root && (entry.history_size != history_size || entry.history_digest_first != first
                            || entry.history_digest_second != second)) return 0;
         const auto saved = from_root ? entry.root_proven_no_mate_nodes : entry.history_proven_no_mate_nodes;
@@ -318,7 +325,7 @@ class SharedMateTable {
     }
 
     void store_proven_no_mate(const HASH_KEY& key, Color attacker, bool from_root, unsigned nodes, unsigned depth,
-                              u64 first, u64 second, std::size_t history_size) {
+                              u64 first, u64 second, std::size_t history_size, bool twofold = false) {
         if (!available() || (attacker != BLACK && attacker != WHITE) || !nodes || depth < 2
             || (!from_root && !history_size))
             return;
@@ -326,6 +333,7 @@ class SharedMateTable {
         std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
         auto& entry = entries_[index];
         if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        prepare_proof_policy(entry, twofold);
         if (!from_root && (entry.history_size != history_size || entry.history_digest_first != first
                            || entry.history_digest_second != second)) {
             entry.history_mate = Move::none();
@@ -347,6 +355,20 @@ class SharedMateTable {
     }
 
    private:
+    static void prepare_proof_policy(Entry& entry, bool twofold) {
+        if (entry.proofs_twofold == twofold) return;
+        entry.proofs_twofold = twofold;
+        entry.root_mate = Move::none();
+        entry.root_mate_depth = 0;
+        entry.root_no_mate_depth = -1;
+        entry.root_proven_no_mate_nodes = entry.root_proven_no_mate_depth = 0;
+        entry.history_mate = Move::none();
+        entry.history_mate_depth = 0;
+        entry.history_no_mate_depth = -1;
+        entry.history_proven_no_mate_nodes = entry.history_proven_no_mate_depth = 0;
+        entry.history_digest_first = entry.history_digest_second = 0;
+        entry.history_size = 0;
+    }
     std::size_t bucket(const HASH_KEY& key, Color attacker) const {
         // 手番と攻め方は別情報。攻め方もバケットの計算と照合に含める。
         u64 value = static_cast<u64>(key) ^ (attacker == BLACK ? 0x243f6a8885a308d3ULL : 0x13198a2e03707344ULL);

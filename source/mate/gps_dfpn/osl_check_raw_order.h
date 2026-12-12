@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -16,6 +17,26 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 using OslCheckRawKey = std::tuple<int, int, int, int, int, int>;
+
+// 玉の隣の角が香の利きを開く場合、OSLは移動先の王手方向ではなく
+// PieceOnBoardの角移動方向・距離の順に生成する。
+inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move move) {
+    if (!move.is_ok() || move.is_drop() || type_of(pos.piece_on(move.from_sq())) != BISHOP)
+        return std::nullopt;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (king == SQ_NB || !(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE)))
+        return std::nullopt;
+    const int sign = attack == BLACK ? 1 : -1;
+    const int kf = sign * (int(file_of(king)) - int(file_of(move.from_sq())));
+    const int kr = sign * (int(rank_of(king)) - int(rank_of(move.from_sq())));
+    const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+    const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+    if (kf != 0 || kr != -1 || !df || std::abs(df) != std::abs(dr))
+        return std::nullopt;
+    const int direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
+    return direction * 16 + std::abs(df);
+}
 
 // 既に合法と確認された32bit王手を分類する。番号状態は同じ局面に同期していること。
 // 段階・駒番号を特定できない場合は失敗する。手の順序は変更しない。
@@ -36,6 +57,8 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
         if (origin < 0)
             return std::nullopt;
     }
+    if (const auto open_order = osl_lance_open_bishop_order(pos, move))
+        return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
     const bool long_phase = *phase == OslCheckPhase::RookLong || *phase == OslCheckPhase::BishopLong;
     if (long_phase)
         if (const auto generator = osl_check_long_generator(pos, move, *phase))
@@ -145,10 +168,13 @@ inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumber
         const auto square_key = [](Square sq) { return (int(file_of(sq)) + 1) * 16 + int(rank_of(sq)) + 2; };
         const auto from = group * 256 + square_key(move.from_sq());
         // cshogi generateMoves.cpp の pack_osl_check_move_order_key と同じビット配置。
-        const auto packed = (std::uint32_t(phase) << 27)
-                          | (std::uint32_t(std::get<1>(*key)) << 24)
-                          | (std::uint32_t(square_key(move.to_sq())) << 16)
-                          | (std::uint32_t(from) << 1);
+        auto packed = (std::uint32_t(phase) << 27)
+                    | (std::uint32_t(std::get<1>(*key)) << 24)
+                    | (std::uint32_t(square_key(move.to_sq())) << 16)
+                    | (std::uint32_t(from) << 1);
+        // 不成は対応する成り手を列挙した順に、生成列の末尾へ追加される。
+        if (const auto open_order = osl_lance_open_bishop_order(pos, move))
+            packed = (std::uint32_t(*open_order) << 16) | (std::uint32_t(from) << 1);
         deferred.emplace_back(packed, move);
     }
     std::sort(deferred.begin(), deferred.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

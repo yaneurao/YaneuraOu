@@ -51,7 +51,7 @@ struct DefenseNode {
 // 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
-// history指定時は履歴付き表だけを使い、4回目の一致を未確定の子として残す。partial・容量不足はUnsupported。
+// history指定時は履歴付き表だけを使い、循環は設定に従って扱う。容量不足はUnsupported。
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
@@ -65,7 +65,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     DefenseNode node;
     if (history)
     {
-        if (remaining < 0 || !history->matches_position(pos) || partial)
+        if (remaining < 0 || !history->matches_position(pos))
         {
             node.status = DefenseNodeStatus::Unsupported;
             return node;
@@ -224,7 +224,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
 inline bool save_history_defense_node(const Position& pos, HistorySearchContext& history, const DefenseNode& node) {
     if ((node.status != DefenseNodeStatus::Ready && node.status != DefenseNodeStatus::Final)
         || !node.history.matches(pos, history) || node.record.dag_moves.count() || node.record.false_branch
-        || node.move_subset) return false;
+        // 省略した応手を調べる前に詰みを確定してはならない。
+        || (node.move_subset && node.record.proof_disproof.is_checkmate_success())) return false;
     const auto record = node.record_for_table();
     return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }

@@ -52,7 +52,7 @@ class ThreadPool {
     // メインWorkerの探索を非同期に開始する。
     // メインWorkerはstart_searching()で補助Workerを開始し、
     // wait_for_helpers()で自分以外の探索完了を待てる。
-    void start_thinking();
+    void start_thinking(bool prepare_helpers = true);
     void start_searching();
     void wait_for_helpers();
 

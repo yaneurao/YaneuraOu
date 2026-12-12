@@ -12,6 +12,13 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// OSLのMoveには捕獲駒の種類も含まれる。やねうら王のMoveだけを比較すると、
+// 移動元・移動先・成りが同じでも異なる駒を取る応手が一致してしまう。
+inline bool same_grandparent_capture(const Position& current, const Position& grandparent, Move move) {
+    return well_formed_oracle_move(move)
+        && type_of(current.piece_on(move.to_sq())) == type_of(grandparent.piece_on(move.to_sq()));
+}
+
 // 二手前の受方局面で証明した応手を、現在の受方局面で再検証する。
 // 現在の局面がその二手を進めた結果であること、両局面で同じ応手が合法で
 // あることを確認する。成功時のRecordと手順は、その応手の後の攻方局面のもの。
@@ -40,7 +47,8 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
     if (current.remaining_state_capacity() == 0)
         return {OracleVerifyStatus::DepthLimit, initial, 0};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-    auto oracle_pos = std::make_unique<Position>();
+    // copy_fromが使用する状態を初期化する。Position全履歴のゼロ埋めは不要。
+    auto oracle_pos = std::unique_ptr<Position>(new Position);
     oracle_pos->copy_from(grandparent);
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     if (oracle_pos->remaining_state_capacity() < 2)
@@ -63,7 +71,10 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
     oracle_pos->do_move(shared_escape);
     const auto source = records.probe(oracle_pos->board_key(), oracle_pos->hand_of(BLACK),
                                       oracle_pos->hand_of(WHITE));
-    if (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)
+    // OSLの試験設定では、証明元が表に残っていなくても、対象局面に対する
+    // 独立した短手数探索を先に試す。証明できなければ通常どおり未確定で返る。
+    if ((!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)
+        && !config.osl_attack_three_ply_precheck)
         return {OracleVerifyStatus::Incomplete, initial, 0};
     current.do_move(shared_escape);
     OracleProofVerifier verifier;

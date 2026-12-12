@@ -64,6 +64,13 @@ class ChildMask {
         return extra_ && ((*extra_)[index / 64 - 1] & (std::uint64_t(1) << (index % 64)));
     }
 
+    void merge_from(const ChildMask& other) {
+        low_ |= other.low_;
+        if (other.extra_) {
+            if (!extra_) extra_ = std::make_unique<Extra>();
+            for (std::size_t i = 0; i < ExtraWords; ++i) (*extra_)[i] |= (*other.extra_)[i];
+        }
+    }
     void reset() { low_ = 0; extra_.reset(); }
     bool has_extended_words() const { return bool(extra_); }
     std::uint64_t low_bits() const { return low_; }

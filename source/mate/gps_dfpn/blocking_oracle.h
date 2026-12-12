@@ -18,7 +18,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move, Move target_move,
                                                  const RecordTable& records, std::uint64_t node_limit,
                                                  int depth_limit, const std::atomic<bool>* stop = nullptr,
-                                                 OracleVerifierConfig config = {}) {
+                                                 OracleVerifierConfig config = {},
+                                                 std::unique_ptr<Position>* source_cache = nullptr) {
     Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (stop && stop->load(std::memory_order_relaxed))
         return {OracleVerifyStatus::Stopped, initial, 0};
@@ -31,16 +32,28 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
     if (pos.remaining_state_capacity() == 0)
         return {OracleVerifyStatus::DepthLimit, initial, 0};
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-    auto oracle_pos = std::make_unique<Position>();
-    oracle_pos->copy_from(pos);
+    // キャッシュは同一親局面・同一source_moveの連続検証でのみ使う。
+    // 検証器は証明元の局面を復元するため、次の応手にも使える。
+    std::unique_ptr<Position> local_source;
+    auto& oracle_pos = source_cache ? *source_cache : local_source;
+    if (!oracle_pos)
+    {
+        // copy_fromが使用する状態を初期化する。Position全履歴のゼロ埋めは不要。
+        oracle_pos.reset(new Position);
+        oracle_pos->copy_from(pos);
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-    if (oracle_pos->remaining_state_capacity() == 0)
-        return {OracleVerifyStatus::DepthLimit, initial, 0};
+        if (oracle_pos->remaining_state_capacity() == 0)
+        {
+            oracle_pos.reset();
+            return {OracleVerifyStatus::DepthLimit, initial, 0};
+        }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
-    oracle_pos->do_move(source_move);
+        oracle_pos->do_move(source_move);
+    }
     const auto source = records.probe(oracle_pos->board_key(), oracle_pos->hand_of(BLACK),
                                       oracle_pos->hand_of(WHITE));
-    if (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)
+    if (!config.osl_attack_three_ply_precheck
+        && (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof))
         return {OracleVerifyStatus::Incomplete, initial, 0};
     pos.do_move(target_move);
     OracleProofVerifier verifier;

@@ -247,6 +247,8 @@ namespace Mate::Dfpn
 	enum class MateGoal { AnyMate, PreferShort, OptimalLine };
 	// Legacyは従来ソルバー固有の判定。FromRootでも探索中の千日手は判定する。
 	enum class MateHistoryPolicy { Legacy, FromRoot, IncludePrior };
+	// SolverDefaultは各ソルバーの既定値を使う。
+	enum class MateRepetitionPolicy { SolverDefault, Twofold, Fourfold };
 
 	struct MateConfig {
 		u64 max_nodes = 0;    // 0は制限なし。
@@ -260,6 +262,8 @@ namespace Mate::Dfpn
 		// -1は従来の入力手順の再生を使う。呼び出し元が履歴起点を保証する。
 		int position_history_plies = -1;
 		int max_game_ply = 0; // 対局の終局手数による絶対上限。0は制限なし。
+		// 明示指定は対応するソルバーだけが受け付ける。
+		MateRepetitionPolicy repetition = MateRepetitionPolicy::SolverDefault;
 	};
 
 	// df-pn詰将棋ルーチンのinterface
@@ -283,6 +287,7 @@ namespace Mate::Dfpn
 		virtual void set_config(const MateConfig& config) { config_ = config; config_set_ = true; }
 		virtual bool supports_goal(MateGoal goal) const { return goal == MateGoal::AnyMate; }
 		virtual bool supports_history_policy(MateHistoryPolicy policy) const { return policy == MateHistoryPolicy::Legacy; }
+		virtual bool supports_repetition_policy(MateRepetitionPolicy policy) const { return policy == MateRepetitionPolicy::SolverDefault; }
 		virtual bool supports_position_history() const { return false; }
 		// 外部所有の共有表。探索停止中に設定し、利用中は表を破棄しない。
 		virtual bool set_shared_mate_table(Mate::GpsDfpn::SharedMateTable*) { return false; }
@@ -293,6 +298,7 @@ namespace Mate::Dfpn
 			config_error_ = nullptr;
 			if (config_.max_depth < 0 || config_.max_game_ply < 0 || config_.position_history_plies < -1
 			    || !supports_goal(config_.goal) || !supports_history_policy(config_.history)
+			    || !supports_repetition_policy(config_.repetition)
 			    || (config_.position_history_plies >= 0
 			        && (config_.history != MateHistoryPolicy::IncludePrior || !supports_position_history()))) {
 				config_error_ = "unsupported mate configuration";
@@ -455,6 +461,7 @@ namespace Mate::Dfpn
 		}
 		bool supports_goal(MateGoal goal) const override { return impl && impl->supports_goal(goal); }
 		bool supports_history_policy(MateHistoryPolicy policy) const override { return impl && impl->supports_history_policy(policy); }
+		bool supports_repetition_policy(MateRepetitionPolicy policy) const override { return impl && impl->supports_repetition_policy(policy); }
 		bool supports_position_history() const override { return impl && impl->supports_position_history(); }
 		bool set_shared_mate_table(Mate::GpsDfpn::SharedMateTable* table) override {
 			return impl && impl->set_shared_mate_table(table);
@@ -481,6 +488,7 @@ namespace Mate::Dfpn
 		Move mate_dfpn(const Position& pos, u64 nodes_limit) override {
 			config_error_ = nullptr;
 			if (!impl || (config_set_ && (!supports_history_policy(config_.history)
+                || !supports_repetition_policy(config_.repetition)
 			    || config_.position_history_plies < -1
 			    || (config_.position_history_plies >= 0 && (config_.history != MateHistoryPolicy::IncludePrior
 			        || !supports_position_history()))))) {

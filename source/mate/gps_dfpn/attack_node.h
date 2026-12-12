@@ -32,6 +32,7 @@ struct AttackNode {
     std::vector<Child> children;
     std::optional<RecordMoveOrder> move_order;
     AttackNodeStatus status = AttackNodeStatus::Ready;
+    bool no_checks = false; // この呼び出しで王手なしの末端と判定した。
     HistoryNodeStamp history;
 
     // 局面表に保存する記録は固定順に戻す。探索中の記録は変更しない。
@@ -104,6 +105,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
     }
     if (checks.moves.empty())
     {
+        node.no_checks = true;
         if (!set_attack_leaf(pos, checks, node.record))
             node.status = AttackNodeStatus::Unsupported;
         else

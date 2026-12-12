@@ -31,6 +31,19 @@ struct AttackIteration {
     std::optional<ProofDisproof> child_threshold;
 };
 
+// OSLのPROOF_AVERAGE。探索前の未確定・未探索の子だけを対象にする。
+inline std::uint32_t attack_frontier_proof_average(const AttackNode& node) {
+    std::uint64_t sum = 0, count = 0;
+    for (const auto& child : node.children)
+        if (!child.skipped && !child.history_blocked && !child.state.record.proof_disproof.is_final()
+            && child.state.record.node_count == 0)
+        {
+            sum += child.state.record.proof_disproof.proof();
+            ++count;
+        }
+    return static_cast<std::uint32_t>(count ? sum / count : 1);
+}
+
 // 攻方の1巡を集計する。子局面の再帰探索・表への保存、距離の更新、
 // 合流の発見・シミュレーションは行わない。成・不成の順序がOSLと
 // 逆の場合はUnsupportedを返す。平均値は呼び出し側で用意する。
@@ -39,7 +52,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
                                                 std::uint64_t node_limit, bool first_iteration,
-                                                int parent_distance = 0, const ChildMask* blocked = nullptr) {
+                                                int parent_distance = 0, const ChildMask* blocked = nullptr,
+                                                bool use_working = false) {
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = node.record.dag_moves;
@@ -95,7 +109,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             out.max_child_distance = parent_distance + 1;
         std::uint64_t proof = value.proof();
         if (!value.is_final())
+        {
             proof += child.state.proof_cost;
+            if (use_working) proof += child.state.working;
+        }
         if (proof > std::numeric_limits<std::uint32_t>::max())
             return out;
         std::uint32_t disproof = value.disproof();

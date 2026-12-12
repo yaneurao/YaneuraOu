@@ -23,6 +23,7 @@ struct AttackChild {
     const PathRecord* path = nullptr;
     std::uint32_t proof_cost = 0;
     bool pawn_foul = false;
+    unsigned working = 0;
 };
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。

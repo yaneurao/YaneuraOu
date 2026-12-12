@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "node_result.h"
+#include "osl_check_raw_order.h"
 #include "path_table.h"
 #include "terminal.h"
 #if defined(USE_MATE_1PLY)
@@ -33,6 +34,7 @@ struct ShortMateResult {
     Record record;
     std::uint64_t nodes = 0;
     int proof_plies = 0; // Found時の証明手数の上限。その他は0。
+    std::vector<Move> line; // 証明した応手のうち一つの合法な詰み手順。
 };
 
 // 高速な近接王手の検出だけを試す。見つからなくても1手詰めの不在を意味しない。
@@ -105,11 +107,47 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
 // generated_checksとgenerated_escapesを指定した場合は、生成した王手とその応手を返す。
 // 応手は王手と同じ順序。途中で停止した場合や循環を避けた王手には未生成の要素が残る。
+// OSLのImmediateCheckmateは、着手前に王手駒だけが利かせていた玉の隣接升を、
+// 着手後の王手駒も利かせない場合、背後の駒の新しい利きを考慮せず候補を除外する。
+// 着手で新たに開く利きによって逃げ道が塞がる場合も、移動前の利きで除外する。
+// これは本家に合わせる試験用の必要条件の一つであり、OSLの全条件ではない。
+inline bool osl_immediate_matches_static_effects(const Position& pos, Move move) {
+    if (move.is_drop())
+        return true;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    assert(king != SQ_NB);
+    const Bitboard moved_effect = Attacks::attacks_bb(move.moved_after_piece(), move.to_sq());
+    Bitboard occupied_after = pos.pieces();
+    occupied_after ^= move.from_sq();
+    occupied_after |= move.to_sq();
+    Bitboard neighbours = Attacks::kingEffect(king);
+    while (neighbours)
+    {
+        const Square sq = neighbours.pop_lsb();
+        const Piece occupant = pos.piece_on(sq);
+        if (occupant != NO_PIECE && color_of(occupant) != attack)
+            continue;
+        if (sq == move.to_sq() || (moved_effect & sq))
+            continue;
+        const Bitboard attackers = pos.attackers_to(attack, sq);
+        if (!attackers && (pos.attackers_to(attack, sq, occupied_after) & occupied_after))
+            return false;
+        if (attackers.popcount() == 1 && (attackers & move.from_sq()))
+            return false;
+    }
+    return true;
+}
+
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
                                          const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
                                          const PathTable* ancestor_paths = nullptr,
                                          CheckMoves* generated_checks = nullptr,
-                                         std::vector<EscapeMoves>* generated_escapes = nullptr) {
+                                         std::vector<EscapeMoves>* generated_escapes = nullptr,
+                                         const OslPieceNumbers* osl_numbers = nullptr,
+                                         bool osl_immediate_filter = false,
+                                         const PathTable* local_paths = nullptr,
+                                         bool osl_immediate_order = false) {
     ShortMateResult result;
     if (generated_checks)
         *generated_checks = {};
@@ -117,6 +155,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         generated_escapes->clear();
     const Color attack = pos.side_to_move();
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
+    assert(!local_paths || local_paths->attack() == attack);
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
     if (stop && stop->load(std::memory_order_relaxed))
     {
@@ -136,6 +175,35 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     auto checks = generate_check_moves(pos);
+    if (osl_numbers) {
+        auto ordered = checks.moves;
+        if (order_osl_generated_checks(pos, *osl_numbers, ordered))
+            checks.moves = std::move(ordered);
+    }
+    if (osl_immediate_order)
+    {
+        // OSLのImmediateCheckmateは盤上の近接王手、桂馬、その他の打ち駒の順。
+        // 打ち駒はOSLの駒種順（金・歩・香・銀・角・飛）に揃える。
+        // 同一駒種内の方向や盤上駒の順はここでは変更しない。
+        const auto priority = [](Move move) {
+            if (!move.is_drop())
+                return type_of(move.moved_after_piece()) == KNIGHT ? 1 : 0;
+            switch (move.move_dropped_piece())
+            {
+            case KNIGHT: return 1;
+            case GOLD: return 2;
+            case PAWN: return 3;
+            case LANCE: return 4;
+            case SILVER: return 5;
+            case BISHOP: return 6;
+            case ROOK: return 7;
+            default: return 8;
+            }
+        };
+        std::stable_sort(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
+            return priority(a) < priority(b);
+        });
+    }
     if (generated_checks)
         *generated_checks = std::move(checks);
     const auto& moves = generated_checks ? generated_checks->moves : checks.moves;
@@ -161,9 +229,14 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         }
         ++result.nodes;
         progress.publish(result.nodes);
+        const bool immediate_candidate = !osl_immediate_filter || osl_immediate_matches_static_effects(pos, move);
+        // 3手探索に応手を渡すときは、高速1手検査で見送った王手も全幅で調べる。
+        if (!immediate_candidate && !generated_escapes)
+            continue;
         const Piece captured = pos.piece_on(move.to_sq());
         pos.do_move(move);
-        if (ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+        if ((ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+            || (local_paths && local_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK))))
         {
             pos.undo_move(move);
             continue;
@@ -179,11 +252,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             result.status = ShortMateStatus::Stopped;
             return result;
         }
-        if (mate && result_after_move(child.proof_disproof, move).is_checkmate_success())
+        if (immediate_candidate && mate && result_after_move(child.proof_disproof, move).is_checkmate_success())
         {
             set_checkmate_attack(result.record, attack, child, move, captured);
             result.status = ShortMateStatus::Found;
             result.proof_plies = 1;
+            result.line = {move};
             return result;
         }
     }
@@ -199,11 +273,15 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 // 優越関係がある局面を含む候補は保守的に除外する。
 inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
                                            const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
-                                           const PathTable* ancestor_paths = nullptr) {
+                                           const PathTable* ancestor_paths = nullptr,
+                                           const OslPieceNumbers* osl_numbers = nullptr,
+                                           const PathTable* local_paths = nullptr,
+                                           bool osl_immediate_order = false,
+                                           bool osl_immediate_filter = false) {
     CheckMoves checks;
     std::vector<EscapeMoves> escapes_by_check;
     ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks,
-                                               &escapes_by_check);
+                                               &escapes_by_check, osl_numbers, osl_immediate_filter, local_paths);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -215,6 +293,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     const Color attack = pos.side_to_move();
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
+    assert(!local_paths || local_paths->attack() == attack);
     const auto root_board = pos.board_key();
     const Hand root_black = pos.hand_of(BLACK);
     for (std::size_t check_index = 0; check_index < checks.moves.size(); ++check_index)
@@ -234,7 +313,8 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         progress.publish(result.nodes);
         const Piece captured = pos.piece_on(check.to_sq());
         pos.do_move(check);
-        if (ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+        if ((ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+            || (local_paths && local_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK))))
         {
             pos.undo_move(check);
             continue;
@@ -248,6 +328,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             return result;
         }
         bool all_mated = !escapes.moves.empty();
+        std::vector<Move> proof_line;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             if (stop && stop->load(std::memory_order_relaxed))
@@ -270,8 +351,9 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             const bool root_dominates = pos.board_key() == root_board
                                      && (attack == BLACK ? hand_is_equal_or_superior(root_black, black)
                                                          : hand_is_equal_or_superior(black, root_black));
-            const bool repeats = ancestor_paths
-                              && (root_dominates || ancestor_paths->may_repeat(pos.board_key(), black));
+            const bool repeats = root_dominates
+                              || (ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), black))
+                              || (local_paths && local_paths->may_repeat(pos.board_key(), black));
             if (repeats)
             {
                 pos.undo_move(escape);
@@ -279,7 +361,9 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
                 break;
             }
             const auto child = find_one_ply_mate(pos, node_limit - result.nodes, stop,
-                                                 {progress.value, progress.base + result.nodes}, ancestor_paths);
+                                                 {progress.value, progress.base + result.nodes}, ancestor_paths,
+                                                 nullptr, nullptr, nullptr, osl_immediate_filter, local_paths,
+                                                 osl_immediate_order);
             result.nodes += child.nodes;
             progress.publish(result.nodes);
             pos.undo_move(escape);
@@ -300,6 +384,8 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
                 result.status = ShortMateStatus::Unsupported;
                 return result;
             }
+            if (proof_line.empty())
+                proof_line = {check, escape, child.record.best_move};
         }
         if (all_mated)
         {
@@ -317,6 +403,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             set_checkmate_attack(result.record, attack, defense, check, captured);
             result.status = ShortMateStatus::Found;
             result.proof_plies = 3;
+            result.line = std::move(proof_line);
             return result;
         }
     }

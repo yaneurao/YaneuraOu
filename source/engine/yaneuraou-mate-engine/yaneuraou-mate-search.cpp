@@ -331,7 +331,10 @@ class YaneuraOuMateEngine: public Engine {
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = useGpsSolver
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
-        for (std::size_t i = 0; i < mateThreads.num_threads(); ++i)
+        // GPSの補助スレッドはソルバー内の必要な段階だけ参加する。
+        // 毎局面すべてのworkerに根局面を配布する必要はない。
+        const auto rootsToPrepare = useHistoryGps ? std::size_t(1) : mateThreads.num_threads();
+        for (std::size_t i = 0; i < rootsToPrepare; ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
                 if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
@@ -344,7 +347,7 @@ class YaneuraOuMateEngine: public Engine {
                 worker.limits = limits;
             });
         mateThreads.wait_for_search_finished();
-        mateThreads.start_thinking();
+        mateThreads.start_thinking(!useHistoryGps);
     }
 
     void stop() override {
@@ -543,6 +546,12 @@ class YaneuraOuMateEngine: public Engine {
     virtual void resize_threads() override {
         stop();
         const auto count = std::size_t(options["Threads"]);
+        historyGpsSolver.set_parallel_executor(count, [this](std::size_t workers, const Mate::GpsDfpn::HistoryGpsSolver::ParallelTask& task) {
+            for (std::size_t i = 1; i < workers; ++i)
+                mateThreads.run_on_thread(i, [&, i] { task(i); });
+            task(0);
+            mateThreads.wait_for_helpers();
+        });
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {

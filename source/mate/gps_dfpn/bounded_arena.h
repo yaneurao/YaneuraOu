@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <mutex>
 
 #include "../../memory.h"
 
@@ -63,6 +64,8 @@ class BoundedArena {
 
     // 0バイト、上限超過、または分割できる連続領域がない場合は失敗する。
     void* allocate(std::size_t bytes) {
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
         if (!bytes || bytes > std::numeric_limits<std::size_t>::max() - (Alignment - 1))
             return nullptr;
         bytes = (bytes + Alignment - 1) / Alignment * Alignment;
@@ -93,8 +96,9 @@ class BoundedArena {
 
     // 前後の空き領域だけを結合し、後続の探索で再利用できるようにする。
     void release(void* ptr) {
-        if (!ptr)
-            return;
+        if (!ptr) return;
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
         auto* block = static_cast<Block*>(ptr) - 1;
         assert(!block->free && used_ >= sizeof(Block) + block->size);
         used_ -= sizeof(Block) + block->size;
@@ -122,7 +126,11 @@ class BoundedArena {
         publish_usage();
     }
 
+    // 所有者が、利用中のスレッドがないときに設定・解除する。
+    void set_shared_mutex(std::mutex* mutex) { shared_mutex_ = mutex; }
     std::size_t capacity() const { return capacity_; }
+    // 最大使用量の監視が未設定なら0。共有時もatomic経由で参照する。
+    std::size_t peak_usage() const { return peak_ ? peak_->load(std::memory_order_relaxed) : 0; }
     // 所有スレッドからのみ参照する。
     std::size_t used() const { return used_; }
     // arenaの所有スレッドから呼ぶ。進捗の初期化後に現在値を再通知できる。
@@ -158,6 +166,7 @@ class BoundedArena {
     }
     void* storage_ = nullptr;
     Block* free_head_ = nullptr;
+    std::mutex* shared_mutex_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
     std::atomic<std::size_t>* usage_ = nullptr;

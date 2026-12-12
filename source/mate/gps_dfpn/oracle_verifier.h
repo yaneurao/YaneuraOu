@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "node_result.h"
+#include "node_visit.h"
 #include "oracle_adjust.h"
 #include "path_table.h"
 #include "record_table.h"
@@ -25,12 +26,31 @@ struct OracleVerifierConfig {
     const PathTable* ancestor_paths = nullptr;
     NodeProgress progress = {};
     Move source_last_move = Move::none(); // 証明元の根へ進めた手。
+    bool three_ply_fallback = false; // 試験用。オラクルが使えないときに3手以内を確認。
+    bool osl_immediate_order = false; // 試験用。最後の1手詰めの一部をOSLの順にする。
+    bool osl_immediate_filter = false; // 試験用。最後の1手詰めにOSL候補条件の一部を適用。
+    // 試験用。受方のNoEscapeを表から再利用する際も合法な応手がないことを確認する。
+    // 表には詰み手数がないため、応手を含む証明は残り手数以内とはみなせない。
+    bool reuse_defense_proof = false;
+    // 試験用。証明元にない応手を、対象局面だけで別途検証する。
+    bool verify_unmatched_defense = false;
+    bool osl_defense_one_ply = false; // 試験用。応手の対応づけ前に1手詰めを確認する。
+    bool osl_attack_three_ply_precheck = false; // 試験用。未探索局面では証明元参照より先に3手探索。
+    bool osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証する。
+    // 試験用。同じ探索スレッドの経路表へ検証中の訪問を記録する。
+    // ancestor_pathsと同じ表を指定し、検証中は表のGC・clearを行わない。
+    PathTable* visit_paths = nullptr;
+    std::size_t max_path_records = 0; // 0は件数制限なし。確保失敗時は未確定。
+    int initial_distance = 0;
+
 };
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
     Record record;
     std::uint64_t nodes = 0;
     std::vector<Move> line{};
+    bool line_complete = true; // falseなら証明はあるが、lineは末尾まで復元されていない。
+    bool direct_short_proof = false; // 検証の根で短手数探索だけにより証明した。
 };
 
 // 同じ盤面の証明オラクルを攻方の候補手として使い、対象局面の全応手を再検証する。
@@ -67,22 +87,29 @@ class OracleProofVerifier {
         nodes_ = 0;
         stop_ = stop;
         visited_.clear();
+        precheck_only_ = false;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB
             || (config.ancestor_paths && config.ancestor_paths->attack() != attack_)
+            || (config.visit_paths && (config.visit_paths != config.ancestor_paths
+                                       || config.initial_distance < 0
+                                       || config.initial_distance >= PathRecord::MaxDistance
+                                       || depth_limit >= PathRecord::MaxDistance - config.initial_distance))
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
         auto result = walk(pos, config_.source_last_move, 0);
-        return {result.status, result.record, nodes_, std::move(result.line)};
+        return {result.status, result.record, nodes_, std::move(result.line), result.line_complete, result.direct_short_proof};
     }
 
     struct Result {
         OracleVerifyStatus status;
         Record record;
         std::vector<Move> line{};
+        bool line_complete = true;
+        bool direct_short_proof = false;
     };
-    struct Visit { HASH_KEY board; Hand black; };
+    struct Visit { HASH_KEY board; Hand black; int distance; };
 
     Result walk(Position& pos, Move last_move, int depth) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -102,9 +129,36 @@ class OracleProofVerifier {
                 return v.board == board && v.black == black;
             }))
             return {OracleVerifyStatus::Incomplete, empty};
-        visited_.push_back({board, black});
-        auto result = pos.side_to_move() == attack_ ? attack(pos, last_move, depth)
-                                                    : defense(pos, depth);
+        // GCを呼ばない区間でのみ経路表を変更する。RAIIで停止・上限を含む
+        // すべての復帰経路でvisitingを解除し、確保済み記録は表に残す。
+        std::optional<NodeVisit> table_visit;
+        if (config_.visit_paths)
+        {
+            if (config_.max_path_records && config_.visit_paths->size() >= config_.max_path_records
+                && !config_.visit_paths->probe(board, black))
+                return {OracleVerifyStatus::Incomplete, empty};
+            // 既存記録により親の距離が短縮されている場合も、その値から進める。
+            const int distance = visited_.empty() ? config_.initial_distance : visited_.back().distance + 1;
+            table_visit.emplace(*config_.visit_paths, board, black, distance);
+            if (table_visit->status() != NodeVisitStatus::Ready)
+                return {OracleVerifyStatus::Incomplete, empty};
+        }
+        visited_.push_back({board, black, table_visit ? table_visit->path_record().distance : 0});
+        Result result = [&]() -> Result {
+            if (config_.reuse_defense_proof && pos.side_to_move() != attack_)
+            {
+                const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                if (cached.proof_disproof == ProofDisproof::no_escape()
+                    && cached.pieces_type == RecordBase::PiecesType::Proof)
+                {
+                    const auto escapes = generate_escape_moves(pos);
+                    Record terminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    if (set_defense_leaf(pos, escapes, terminal))
+                        return {OracleVerifyStatus::Proven, terminal};
+                }
+            }
+            return pos.side_to_move() == attack_ ? attack(pos, last_move, depth) : defense(pos, depth);
+        }();
         visited_.pop_back();
         return result;
     }
@@ -122,6 +176,19 @@ class OracleProofVerifier {
 
     Result attack(Position& pos, Move last_move, int depth) {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (config_.osl_attack_three_ply_precheck && depth_limit_ - depth >= 3)
+        {
+            const Record target = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            if (target.node_count == 0 && !target.proof_disproof.is_final())
+            {
+                auto checked = try_one_ply(pos, depth, true);
+                if (checked.status != OracleVerifyStatus::Incomplete)
+                    return checked;
+            }
+        }
+        // 証明元に対応する応手がない場合は、事前探索だけを行う。
+        if (precheck_only_)
+            return {OracleVerifyStatus::Incomplete, result};
         const Position& source = oracle_pos_ ? *oracle_pos_ : pos;
         const Record oracle = records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK),
                                                            source.hand_of(WHITE), last_move);
@@ -155,17 +222,30 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::Incomplete, result};
         set_checkmate_attack(result, attack_, child.record, check, captured);
         child.line.insert(child.line.begin(), check);
-        return {OracleVerifyStatus::Proven, result, std::move(child.line)};
+        return {OracleVerifyStatus::Proven, result, std::move(child.line), child.line_complete};
     }
 
-    Result try_one_ply(Position& pos, int depth) {
+    Result try_one_ply(Position& pos, int depth, bool precheck_three_ply = false) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        if (!config_.one_ply_fallback)
+        if (!precheck_three_ply && !config_.one_ply_fallback && !config_.three_ply_fallback)
             return {OracleVerifyStatus::Incomplete, empty};
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, empty};
-        const auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,
-                                             {config_.progress.value, config_.progress.base + nodes_});
+        const bool three_ply = (precheck_three_ply || config_.three_ply_fallback) && depth_limit_ - depth >= 3;
+        // 検証器自身の経路も短手数探索に渡し、内部での循環を証明に使わない。
+        PathTable local_paths(attack_);
+        if (three_ply)
+            for (const auto& visit : visited_)
+            {
+                LoopToDominance loop;
+                local_paths.allocate(visit.board, visit.black, 0, loop).visiting = true;
+            }
+        const auto proof = three_ply
+          ? find_three_ply_mate(pos, limit_ - nodes_, stop_,
+                                {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
+                                nullptr, &local_paths, config_.osl_immediate_order, config_.osl_immediate_filter)
+          : find_one_ply_mate(pos, limit_ - nodes_, stop_,
+                              {config_.progress.value, config_.progress.base + nodes_});
         nodes_ += proof.nodes;
         config_.progress.publish(nodes_);
         if (proof.status == ShortMateStatus::Found)
@@ -179,7 +259,7 @@ class OracleProofVerifier {
                 if (repeats)
                     return {OracleVerifyStatus::Incomplete, empty};
             }
-            return {OracleVerifyStatus::Proven, proof.record, {proof.record.best_move}};
+            return {OracleVerifyStatus::Proven, proof.record, proof.line, true, true};
         }
         if (proof.status == ShortMateStatus::NodeLimit)
             return {OracleVerifyStatus::NodeLimit, empty};
@@ -209,10 +289,80 @@ class OracleProofVerifier {
             return {OracleVerifyStatus::Unsupported, result};
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
+        std::vector<std::optional<ShortMateResult>> immediate;
+        if (config_.osl_defense_one_ply && depth_limit_ - depth >= 2
+            && records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)).node_count == 0)
+        {
+            immediate.resize(escapes.moves.size());
+            PathTable local_paths(attack_);
+            for (const auto& visit : visited_)
+            {
+                LoopToDominance loop;
+                local_paths.allocate(visit.board, visit.black, 0, loop).visiting = true;
+            }
+            for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+            {
+                if (stop_ && stop_->load(std::memory_order_relaxed))
+                    return {OracleVerifyStatus::Stopped, result};
+                if (nodes_ >= limit_)
+                    return {OracleVerifyStatus::NodeLimit, result};
+                pos.do_move(escapes.moves[i]);
+                const bool repeats = local_paths.may_repeat(pos.board_key(), pos.hand_of(BLACK))
+                  || (config_.ancestor_paths && config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)));
+                if (repeats)
+                {
+                    pos.undo_move(escapes.moves[i]);
+                    return {OracleVerifyStatus::Incomplete, result};
+                }
+                const Record child_record = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                if (child_record.node_count == 0)
+                {
+                    ++nodes_;
+                    config_.progress.publish(nodes_);
+                    auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,
+                        {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
+                        nullptr, nullptr, nullptr, config_.osl_immediate_filter, &local_paths,
+                        config_.osl_immediate_order);
+                    nodes_ += proof.nodes;
+                    config_.progress.publish(nodes_);
+                    pos.undo_move(escapes.moves[i]);
+                    if (proof.status == ShortMateStatus::Stopped) return {OracleVerifyStatus::Stopped, result};
+                    if (proof.status == ShortMateStatus::NodeLimit) return {OracleVerifyStatus::NodeLimit, result};
+                    if (proof.status == ShortMateStatus::PlyLimit) return {OracleVerifyStatus::DepthLimit, result};
+                    if (proof.status == ShortMateStatus::Unsupported) return {OracleVerifyStatus::Unsupported, result};
+                    if (proof.status == ShortMateStatus::Found) immediate[i] = std::move(proof);
+                }
+                else
+                    pos.undo_move(escapes.moves[i]);
+            }
+        }
         std::vector<Move> longest;
+        bool longest_complete = true;
+        bool unresolved = false;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
+            if (!immediate.empty() && immediate[i])
+            {
+                if (!add_checkmate_child_in_defense(result, immediate[i]->record, i))
+                    return {OracleVerifyStatus::Incomplete, result};
+                auto line = immediate[i]->line;
+                line.insert(line.begin(), escape);
+                if (line.size() > longest.size())
+                {
+                    longest = std::move(line);
+                    longest_complete = true;
+                }
+                continue;
+            }
+            // OSLでは未確定が出た後、攻方が利かせている一部の応手を省く。
+            // 省いた場合もunresolvedは残るため、この局面を詰みとはしない。
+            if (unresolved && pos.attackers_to(attack_, escape.to_sq()))
+            {
+                const int defenders = pos.attackers_to(~attack_, escape.to_sq()).popcount();
+                if (defenders == 0 || (defenders == 1 && !escape.is_drop()))
+                    continue;
+            }
             Move source_escape = escape;
             if (oracle_pos_)
             {
@@ -227,31 +377,61 @@ class OracleProofVerifier {
                         source_escape = candidate;
                         break;
                     }
-                if (!source_escape.is_ok())
-                    return {OracleVerifyStatus::Incomplete, result};
+                if (!source_escape.is_ok() && !config_.verify_unmatched_defense
+                    && !config_.osl_attack_three_ply_precheck)
+                {
+                    if (!config_.osl_continue_after_unresolved)
+                        return {OracleVerifyStatus::Incomplete, result};
+                    unresolved = true;
+                    continue;
+                }
             }
             pos.do_move(escape);
-            if (oracle_pos_)
+            Position* saved_oracle = oracle_pos_;
+            const bool unmatched = oracle_pos_ && !source_escape.is_ok();
+            const bool saved_precheck_only = precheck_only_;
+            if (unmatched)
+            {
+                oracle_pos_ = nullptr;
+                precheck_only_ = !config_.verify_unmatched_defense;
+            }
+            else if (oracle_pos_)
                 oracle_pos_->do_move(source_escape);
-            auto child = walk(pos, source_escape, depth + 1);
-            if (oracle_pos_)
+            auto child = walk(pos, unmatched ? escape : source_escape, depth + 1);
+            if (unmatched)
+            {
+                oracle_pos_ = saved_oracle;
+                precheck_only_ = saved_precheck_only;
+            }
+            else if (oracle_pos_)
                 oracle_pos_->undo_move(source_escape);
             pos.undo_move(escape);
             if (child.status != OracleVerifyStatus::Proven)
-                return {child.status, result};
+            {
+                if (child.status != OracleVerifyStatus::Incomplete || !config_.osl_continue_after_unresolved)
+                    return {child.status, result};
+                unresolved = true;
+                continue;
+            }
             if (!add_checkmate_child_in_defense(result, child.record, i))
                 return {OracleVerifyStatus::Incomplete, result};
             child.line.insert(child.line.begin(), escape);
             if (child.line.size() > longest.size())
+            {
                 longest = std::move(child.line);
+                longest_complete = child.line_complete;
+            }
         }
+        if (unresolved)
+            return {OracleVerifyStatus::Incomplete, result};
         result.proof_disproof = ProofDisproof::checkmate();
         set_checkmate_defense(result, attack_, unblockable_check(pos));
-        return {OracleVerifyStatus::Proven, result, std::move(longest)};
+        return {OracleVerifyStatus::Proven, result, std::move(longest), longest_complete};
     }
 
     const RecordTable* records_ = nullptr;
     Position* oracle_pos_ = nullptr;
+    bool precheck_only_ = false;
     OracleVerifierConfig config_;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;

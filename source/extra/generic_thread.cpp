@@ -159,11 +159,12 @@ Worker& ThreadPool::worker(std::size_t index) {
     return *workers[index];
 }
 
-void ThreadPool::start_thinking() {
+void ThreadPool::start_thinking(bool prepare_helpers) {
     assert(!threads.empty() && workers.size() == threads.size());
     wait_for_search_finished();
     stop = false;
-    for (std::size_t i = 0; i < workers.size(); ++i)
+    const auto prepared = prepare_helpers ? workers.size() : std::size_t(1);
+    for (std::size_t i = 0; i < prepared; ++i)
         run_on_thread(i, [this, i] { workers[i]->pre_start_searching(); });
     wait_for_search_finished();
     run_on_thread(0, [this] { workers[0]->start_searching(); });

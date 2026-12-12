@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "bounded_history_record_table.h"
+#include "concurrent_history_record_table.h"
 #include "history_record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -20,10 +21,13 @@ class HistorySearchContext {
    public:
     // arena指定時、記録の所有領域はその上限内。arenaはcontextより長く生存させる。
     HistorySearchContext(std::size_t max_records, std::size_t max_context, BoundedArena* arena = nullptr,
-                         std::size_t index_slots = 0, bool use_digest = false, bool enable_gc = false)
-        : records_(max_records, max_context), use_digest_(use_digest), enable_gc_(enable_gc) {
-        if (arena) bounded_records_.emplace(*arena, max_records, max_context, index_slots);
+                         std::size_t index_slots = 0, bool use_digest = false, bool enable_gc = false,
+                         ConcurrentHistoryRecordTable* shared_records = nullptr, unsigned worker_id = 0)
+        : records_(max_records, max_context), shared_records_(shared_records),
+          use_digest_(use_digest), enable_gc_(enable_gc), worker_id_(worker_id) {
+        if (arena && !shared_records_) bounded_records_.emplace(*arena, max_records, max_context, index_slots);
     }
+    void set_twofold_search(bool enabled) { path_.set_twofold_search(enabled); }
     HistorySearchContext(const HistorySearchContext&) = delete;
     HistorySearchContext& operator=(const HistorySearchContext&) = delete;
     HistorySearchContext(HistorySearchContext&&) = delete;
@@ -98,6 +102,7 @@ class HistorySearchContext {
         HistoryStatus status = HistoryStatus::InvalidHistory;
         FourfoldCheck fourfold = FourfoldCheck::None;
         bool found = false;
+        unsigned working = 0;
         Record record;
     };
     // GPSの子の下見用。記録がなくても子の持駒を持つ初期記録を返す。
@@ -111,7 +116,9 @@ class HistorySearchContext {
             else
             {
                 child.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-                child.found = probe(pos, remaining, move, captured, child.record);
+                // 子の局面と表をすでに参照しているので、担当数も同じ区画ロックで取得する。
+                child.found = probe(pos, remaining, move, captured, child.record,
+                                    has_shared_records() ? &child.working : nullptr);
             }
         });
         if (child.status != HistoryStatus::Ready) child.found = false;
@@ -123,11 +130,23 @@ class HistorySearchContext {
     // 異なる経路やstart()の再実行で同じ局面に戻っても以前の値を再利用しない。
     std::uint64_t path_token() const { return active_ && !path_tokens_.empty() ? path_tokens_.back() : 0; }
     std::size_t path_size() const { return active_ ? path_.size() : 0; }
+    bool has_shared_records() const { return shared_records_ && shared_records_->parallel_active(); }
+    std::uint64_t scheduling_key() const {
+        const auto digest = path_digest();
+        return ConcurrentHistoryRecordTable::scheduling_key(digest, path_.size());
+    }
+    ConcurrentHistoryRecordTable::WorkGuard mark_working() {
+        auto* active = has_shared_records() ? shared_records_ : nullptr;
+        return ConcurrentHistoryRecordTable::WorkGuard(active, active ? scheduling_key() : 0, worker_id_);
+    }
+    bool restart_pending(std::uint64_t& key) const { return has_shared_records() && shared_records_->restart_pending(worker_id_, key); }
+    void clear_restart(std::uint64_t key) { if (has_shared_records()) shared_records_->clear_restart(worker_id_, key); }
     bool below_root() const { return active_ && path_.size() > root_size_; }
     HistoryDigest path_digest() const {
         return use_digest_ && !digests_.empty() ? digests_.back() : digest_of(path_.positions());
     }
-    std::size_t record_count() const { return bounded_records_ ? bounded_records_->size() : records_.size(); }
+    std::size_t record_count() const { return shared_records_ ? shared_records_->size()
+        : bounded_records_ ? bounded_records_->size() : records_.size(); }
     // 根の履歴と探索内の履歴記録で同一の識別規則を使う。局面hash由来の衝突はあり得る。
     static HistoryDigest digest_of(const std::vector<ExactHistoryPosition>& history) {
         HistoryDigest digest;
@@ -159,22 +178,36 @@ class HistorySearchContext {
     bool store(const Position& pos, int remaining, Move incoming, Piece captured, const Record& record) {
         if (!current(pos)) return false;
         const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
-        if (bounded_records_ && use_digest_) {
+        if ((bounded_records_ || shared_records_) && use_digest_) {
             auto hashed = context;
             hashed.digest = &digests_.back();
-            return store_bounded(hashed, record);
+            return shared_records_ ? shared_records_->store(hashed, record, worker_id_) : store_bounded(hashed, record);
         }
+        if (shared_records_) return shared_records_->store(context, record, worker_id_);
         return bounded_records_ ? store_bounded(context, record) : records_.store(context, record);
     }
-    bool probe(const Position& pos, int remaining, Move incoming, Piece captured, Record& record) const {
+    bool probe(const Position& pos, int remaining, Move incoming, Piece captured, Record& record,
+               unsigned* working = nullptr) const {
+        if (working) *working = 0;
         if (!current(pos)) return false;
         const HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply(), incoming, captured};
-        if (bounded_records_ && use_digest_) {
+        Record found;
+        bool hit;
+        if ((bounded_records_ || shared_records_) && use_digest_) {
             auto hashed = context;
             hashed.digest = &digests_.back();
-            return bounded_records_->probe(hashed, record);
-        }
-        return bounded_records_ ? bounded_records_->probe(context, record) : records_.probe(context, record);
+            hit = shared_records_ ? shared_records_->probe(hashed, found, working) : bounded_records_->probe(hashed, found);
+        } else if (shared_records_)
+            hit = shared_records_->probe(context, found, working);
+        else
+            hit = bounded_records_ ? bounded_records_->probe(context, found) : records_.probe(context, found);
+        // hash衝突では別局面の手が混ざる。生成された手の手番は表の照合で保証し、
+        // 局面に対する擬似合法性・自殺手・攻方の王手をここで確認する。
+        if (!hit || (found.best_move.is_ok()
+            && (!pos.pseudo_legal(found.best_move, true) || !pos.legal(found.best_move)
+                || (pos.side_to_move() == attacker_ && !pos.gives_check(found.best_move))))) return false;
+        record = std::move(found);
+        return true;
     }
 
    private:
@@ -185,17 +218,18 @@ class HistorySearchContext {
             auto removed = bounded_records_->collect_small_trees(gc_threshold_);
             if (!removed) {
                 const auto minimum = bounded_records_->minimum_unresolved_nodes();
-                if (minimum == std::numeric_limits<std::uint32_t>::max()) return false;
+                if (minimum == std::numeric_limits<std::uint64_t>::max()) return false;
                 gc_threshold_ = minimum + 1;
                 removed = bounded_records_->collect_small_trees(gc_threshold_);
             }
             if (!removed) return false;
-            if (gc_threshold_ <= std::numeric_limits<std::uint32_t>::max() - 15) gc_threshold_ += 15;
+            if (gc_threshold_ <= std::numeric_limits<std::uint64_t>::max() - 15) gc_threshold_ += 15;
         }
         return true;
     }
+    unsigned worker_id_ = 0;
     bool enable_gc_ = false;
-    std::uint32_t gc_threshold_ = 10;
+    std::uint64_t gc_threshold_ = 10;
     static u64 mix_digest(u64 value) {
         value ^= value >> 30; value *= 0xbf58476d1ce4e5b9ULL;
         value ^= value >> 27; value *= 0x94d049bb133111ebULL;
@@ -226,6 +260,7 @@ class HistorySearchContext {
     ExactRepetitionHistory path_;
     HistoryRecordTable records_;
     std::optional<BoundedHistoryRecordTable> bounded_records_;
+    ConcurrentHistoryRecordTable* shared_records_ = nullptr;
     Color attacker_ = BLACK;
     int root_ply_ = 0;
     std::size_t root_size_ = 0;

@@ -72,7 +72,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                                                   const PathEncoding& path, int parent_distance,
                                                   ProofDisproof threshold, std::uint32_t disproof_average,
                                                   std::uint64_t nodes, std::uint64_t node_limit,
-                                                  bool first_iteration, const ChildMask* blocked = nullptr) {
+                                                  bool first_iteration, const ChildMask* blocked = nullptr,
+                                                  bool use_working = false) {
     DefenseIteration out;
     out.threshold = threshold;
     out.false_branch = node.record.false_branch;
@@ -85,7 +86,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     const bool exactHistory = node.history.context != nullptr;
     if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
-                         || node.record.false_branch || node.move_subset))
+                         || node.record.false_branch))
         return out;
     ChildSelection selection(node.record.min_pdp);
     ChildSelection available(node.record.min_pdp);
@@ -153,9 +154,12 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         else
             out.max_child_distance = parent_distance + 1;
         targets.push_back(i);
-        selection.add(i, value.disproof(), proof, value.proof());
+        std::uint64_t disproof = value.disproof();
+        if (!value.is_final() && use_working) disproof += child.state.working;
+        if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
+        selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (blocked && !blocked->test(i))
-            available.add(i, value.disproof(), proof, value.proof());
+            available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (!value.is_final() && (child.state.record.node_count == 0
             || !child.state.record.best_move.is_ok() || child.move.is_drop()
             || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))

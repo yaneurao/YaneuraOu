@@ -27,7 +27,7 @@ inline HistoryDefenseChild probe_history_defense_child(Position& pos, Move move,
     result.status = probe.status;
     result.fourfold = probe.fourfold;
     result.found = probe.found;
-    if (probe.status == HistoryStatus::Ready) result.child = DefenseChild{probe.record, nullptr};
+    if (probe.status == HistoryStatus::Ready) result.child = DefenseChild{probe.record, nullptr, probe.working};
     return result;
 }
 
