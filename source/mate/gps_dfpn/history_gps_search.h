@@ -12,6 +12,7 @@
 #include "attack_iteration.h"
 #include "child_update.h"
 #include "defense_iteration.h"
+#include "osl_escape_phase.h"
 #include "shared_mate_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -62,6 +63,9 @@ class HistoryGpsResult {
 class HistoryGpsSearch {
    public:
     void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
+    // 研究用。公開ソルバーではまだ有効にしない。
+    void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
+    std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
@@ -75,6 +79,7 @@ class HistoryGpsSearch {
                          // 非共有カウンター使用時、呼び出し前に消費したノード数。
                          std::uint64_t initial_nodes = 0) {
         nodes_ = 0;
+        partial_study_nodes_ = 0;
         initial_nodes_ = initial_nodes;
         limit_ = node_limit;
         stop_ = stop;
@@ -96,6 +101,7 @@ class HistoryGpsSearch {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
         attacker_ = attacker;
+        piece_numbers_ = osl_partial_study_ ? OslPieceNumbers::from_position(pos) : std::nullopt;
         std::atomic<std::size_t> record_peak{0};
         BoundedArena record_arena(external_arena ? 0 : record_bytes, nullptr, &record_peak);
         auto* arena = shared_records ? nullptr : external_arena ? external_arena : record_bytes ? &record_arena : nullptr;
@@ -352,11 +358,14 @@ class HistoryGpsSearch {
             PathEncoding next_path = path;
             next_path.push(move);
             HistoryGpsResult child;
+            const auto number_undo = piece_numbers_ ? piece_numbers_->apply(move) : std::optional<OslPieceNumbers::Undo>{};
+            if (piece_numbers_ && !number_undo) return {HistoryGpsStatus::Unknown, node.record};
             const auto status = context.visit_child(pos, move, [&](HistoryStatus state) {
                 if (state == HistoryStatus::Ready)
                     child = defense(pos, context, records, paths, next_path, remaining - 1,
                                     *it.child_threshold, move, captured_child);
             });
+            if (number_undo) piece_numbers_->undo(*number_undo);
             if (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Restart) {
                 std::uint64_t target = 0;
                 if (context.restart_pending(target)) {
@@ -418,8 +427,30 @@ class HistoryGpsSearch {
                 order = &ordered;
             }
         }
-        auto node = prepare_defense_node(pos, records, paths, path, false, order, false, generated,
+        bool partial = false;
+        std::vector<Move> cheap;
+        if (piece_numbers_) {
+            if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
+            Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            context.probe(pos, remaining, incoming, captured, previous);
+            if (escapes.in_check && escapes.moves.size() > 1 && !previous.need_full_width
+                && !previous.proof_disproof.is_final()) {
+                const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
+                if (selected && !selected->empty() && selected->size() < escapes.moves.size()) {
+                    cheap = *selected;
+                    order = &cheap;
+                    partial = true;
+                    ++partial_study_nodes_;
+                }
+            }
+        }
+        auto node = prepare_defense_node(pos, records, paths, path, false, order, partial, generated,
                                          &context, remaining, incoming, captured, adjudicate_fourfold_);
+        if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
+            partial = false;
+            node = prepare_defense_node(pos, records, paths, path, false, nullptr, false, generated,
+                                        &context, remaining, incoming, captured, adjudicate_fourfold_);
+        }
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck
             || node.status == DefenseNodeStatus::Loop || node.status == DefenseNodeStatus::NeedsFullWidth)
             return {HistoryGpsStatus::Unknown, empty};
@@ -454,6 +485,23 @@ class HistoryGpsSearch {
             if (it.status != DefenseIterationStatus::Descend)
             {
                 const auto v = value(it.proof_sum, it.minimum);
+                if (partial && (it.status == DefenseIterationStatus::NoCandidate || (v && v->is_checkmate_success()))) {
+                    node.record.need_full_width = 1;
+                    node.record.proof_disproof = ProofDisproof::unknown();
+                    if (!save_history_defense_node(pos, context, node)) return {HistoryGpsStatus::TableLimit, node.record};
+                    node = prepare_defense_node(pos, records, paths, path, false, nullptr, false, generated,
+                                                &context, remaining, incoming, captured, adjudicate_fourfold_);
+                    if (node.status == DefenseNodeStatus::Final)
+                        return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete
+                                                                             : HistoryGpsStatus::TableLimit, node.record};
+                    if (node.status != DefenseNodeStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
+                    partial = false;
+                    blocked.reset(); retried.reset();
+                    for (std::size_t i = 0; i < node.children.size(); ++i)
+                        if (node.children[i].history_blocked) blocked.set(i);
+                    first = true;
+                    continue;
+                }
                 if (!v || v->is_loop_detection()) return {HistoryGpsStatus::Unknown, node.record};
                 node.record.proof_disproof = *v;
                 if (v->is_checkmate_success()) set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
@@ -468,11 +516,14 @@ class HistoryGpsSearch {
             PathEncoding next_path = path;
             next_path.push(move);
             HistoryGpsResult child;
+            const auto number_undo = piece_numbers_ ? piece_numbers_->apply(move) : std::optional<OslPieceNumbers::Undo>{};
+            if (piece_numbers_ && !number_undo) return {HistoryGpsStatus::Unknown, node.record};
             const auto status = context.visit_child(pos, move, [&](HistoryStatus state) {
                 if (state == HistoryStatus::Ready)
                     child = attack(pos, context, records, paths, next_path, remaining - 1,
                                    *it.child_threshold, move, captured_child);
             });
+            if (number_undo) piece_numbers_->undo(*number_undo);
             if (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Restart) {
                 std::uint64_t target = 0;
                 if (context.restart_pending(target)) {
@@ -514,6 +565,9 @@ class HistoryGpsSearch {
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
+    bool osl_partial_study_ = false;
+    std::uint64_t partial_study_nodes_ = 0;
+    std::optional<OslPieceNumbers> piece_numbers_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

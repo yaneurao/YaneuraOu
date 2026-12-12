@@ -2358,10 +2358,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         onePly.status() == HistoryGpsStatus::Complete && onePly.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && threePly.status() == HistoryGpsStatus::Complete && threePly.outcome() == HistoryGpsOutcome::MateWithinDepth
                         && threePly.mate_move() == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
+            HistoryGpsSearch partialSearch;
+            partialSearch.set_osl_partial_study(true);
+            const auto partialOne = partialSearch.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
+            const auto partialThree = partialSearch.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
+            tester.test("GPS partial study respects mate depth and restores position",
+                        partialOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && partialThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
+            pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2s1n12p 1");
+            const auto partialSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> partialHistory{ExactHistoryPosition(pos)};
+            const auto limitedStudy = partialSearch.run(pos, partialHistory, 15, 2000, 10000, 0);
+            tester.test("GPS partial study visits partial defenses and respects interruption",
+                        partialSearch.partial_study_nodes() > 0 && limitedStudy.nodes() <= 2000
+                        && limitedStudy.status() == HistoryGpsStatus::NodeLimit
+                        && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
             pos_init("4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1");
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
             const auto five = search.run(pos, fiveHistory, 5, 10000, 10000, 0);
+            const auto partialFive = partialSearch.run(pos, fiveHistory, 5, 100000, 100000, 0);
+            bool partialLimits = partialFive.outcome() == five.outcome() && partialFive.mate_move().is_ok();
+            for (std::uint64_t budget = 1; budget <= 64; ++budget) {
+                const auto limitedPartial = partialSearch.run(pos, fiveHistory, 5, budget, 100000, 0);
+                partialLimits &= limitedPartial.nodes() <= budget
+                              && limitedPartial.outcome() != HistoryGpsOutcome::NoMateWithinDepth && pos.sfen() == fiveSfen;
+            }
+            tester.test("GPS partial study preserves node limits and five-ply outcome", partialLimits);
             const auto fiveExact = search.run(pos, fiveHistory, 5, five.nodes() + 1, 10000, 0);
             const auto fiveBefore = search.run(pos, fiveHistory, 5, five.nodes(), 10000, 0);
             constexpr std::size_t tableBytes = 16 * 1024 * 1024;
