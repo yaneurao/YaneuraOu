@@ -2349,6 +2349,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && withHistory.outcome() == HistoryGpsOutcome::MateWithinDepth
                         && withHistory.mate_move() == USIEngine::to_move(pos, "3c2c")
                         && pos.sfen() == withHistorySfen);
+            HistoryGpsSearch partialCycle;
+            partialCycle.set_osl_partial_study(true);
+            const auto cycleStudy = partialCycle.run(pos, replayed, 3, 10000, 10000, 4);
+            tester.test("GPS partial study preserves mate after a legal history cycle",
+                        legal && cycleStudy.status() == HistoryGpsStatus::Complete
+                        && cycleStudy.outcome() == withHistory.outcome()
+                        && cycleStudy.mate_move() == withHistory.mate_move() && pos.sfen() == withHistorySfen);
             pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
             const auto exactThreeSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> exactThreeHistory{ExactHistoryPosition(pos)};
@@ -2402,6 +2409,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ok = ok && roots[i]->sfen() == partialSfen
                          && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
                 tester.test("GPS parallel partial study shares node budget and restores positions", ok);
+            }
+            {
+                std::atomic<bool> stop{false}, done{false};
+                std::atomic<std::uint64_t> progress{0};
+                std::thread interrupter([&] {
+                    while (progress.load(std::memory_order_relaxed) < 2000
+                           && !done.load(std::memory_order_acquire)) std::this_thread::yield();
+                    stop.store(true, std::memory_order_relaxed);
+                });
+                const auto stopped = partialSearch.run(pos, partialHistory, 15, 1000000, 100000, 0,
+                                                       &stop, 0, 4096, false, false, &progress);
+                done.store(true, std::memory_order_release);
+                interrupter.join();
+                tester.test("GPS partial study stops during search and restores position",
+                            progress.load() >= 2000 && stopped.status() == HistoryGpsStatus::Stopped
+                            && stopped.nodes() >= 2000 && partialSearch.partial_study_nodes() > 0
+                            && stopped.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
             }
 #endif
             std::atomic<bool> stopPartial{true};
