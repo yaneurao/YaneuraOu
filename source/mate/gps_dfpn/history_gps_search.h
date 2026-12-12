@@ -67,6 +67,8 @@ class HistoryGpsSearch {
     void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
+    std::uint64_t partial_study_thresholds() const { return partial_study_thresholds_; }
+    std::uint64_t partial_study_revisits() const { return partial_study_revisits_; }
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
@@ -82,6 +84,8 @@ class HistoryGpsSearch {
         nodes_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
+        partial_study_thresholds_ = 0;
+        partial_study_revisits_ = 0;
         initial_nodes_ = initial_nodes;
         limit_ = node_limit;
         stop_ = stop;
@@ -434,7 +438,7 @@ class HistoryGpsSearch {
         if (piece_numbers_) {
             if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
-            context.probe(pos, remaining, incoming, captured, previous);
+            const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
             if (escapes.in_check && escapes.moves.size() > 1 && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
                 const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
@@ -443,6 +447,7 @@ class HistoryGpsSearch {
                     order = &cheap;
                     partial = true;
                     ++partial_study_nodes_;
+                    if (previous_found && previous.node_count) ++partial_study_revisits_;
                 }
             }
         }
@@ -506,6 +511,7 @@ class HistoryGpsSearch {
                     continue;
                 }
                 if (!v || v->is_loop_detection()) return {HistoryGpsStatus::Unknown, node.record};
+                if (partial && it.status == DefenseIterationStatus::Threshold) ++partial_study_thresholds_;
                 node.record.proof_disproof = *v;
                 if (v->is_checkmate_success()) set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
                 return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
@@ -571,6 +577,7 @@ class HistoryGpsSearch {
     bool osl_partial_study_ = false;
     std::uint64_t partial_study_nodes_ = 0;
     std::uint64_t partial_study_widenings_ = 0;
+    std::uint64_t partial_study_thresholds_ = 0, partial_study_revisits_ = 0;
     std::optional<OslPieceNumbers> piece_numbers_;
 };
 

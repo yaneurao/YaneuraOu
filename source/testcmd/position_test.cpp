@@ -2378,6 +2378,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto limitedStudy = partialSearch.run(pos, partialHistory, 15, 2000, 10000, 0);
             tester.test("GPS partial study visits partial defenses and respects interruption",
                         partialSearch.partial_study_nodes() > 0 && partialSearch.partial_study_widenings() > 0
+                        && partialSearch.partial_study_thresholds() > 0 && partialSearch.partial_study_revisits() > 0
                         && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
@@ -2401,6 +2402,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && nodes.load() <= 3000 && first.outcome() == HistoryGpsOutcome::Unresolved
                             && resumed.outcome() == HistoryGpsOutcome::Unresolved
                             && firstStudy.partial_study_nodes() + resumedStudy.partial_study_nodes() > 0
+                            && firstStudy.partial_study_thresholds() + resumedStudy.partial_study_thresholds() > 0
+                            && resumedStudy.partial_study_revisits() > 0
                             && pos.sfen() == partialSfen);
             }
 #if !defined(__EMSCRIPTEN__)
