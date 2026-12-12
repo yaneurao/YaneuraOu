@@ -2373,6 +2373,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         partialSearch.partial_study_nodes() > 0 && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+#if !defined(__EMSCRIPTEN__)
+            {
+                constexpr unsigned workers = 4;
+                constexpr std::uint64_t limit = 3000;
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
+                std::array<std::unique_ptr<Position>, workers> roots;
+                bool ready = records.configure_workers(workers) && records.activate_parallel();
+                for (auto& root : roots) {
+                    root = std::make_unique<Position>();
+                    ready = root->copy_mate_history_from(pos, 0, 15) && ready;
+                }
+                std::atomic<std::uint64_t> nodes{0}, partialNodes{0};
+                std::array<HistoryGpsResult, workers> results;
+                std::vector<std::thread> threads;
+                if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                    HistoryGpsSearch worker;
+                    worker.set_osl_partial_study(true);
+                    results[i] = worker.run(*roots[i], partialHistory, 15, limit, 10000, 0,
+                                            nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                            nullptr, &records, &nodes, nullptr, i);
+                    partialNodes.fetch_add(worker.partial_study_nodes(), std::memory_order_relaxed);
+                });
+                for (auto& thread : threads) thread.join();
+                bool ok = ready && nodes.load() <= limit && partialNodes.load() > 0 && pos.sfen() == partialSfen;
+                for (unsigned i = 0; i < workers; ++i)
+                    ok = ok && roots[i]->sfen() == partialSfen
+                         && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
+                tester.test("GPS parallel partial study shares node budget and restores positions", ok);
+            }
+#endif
+            std::atomic<bool> stopPartial{true};
+            const auto stoppedPartial = partialSearch.run(pos, partialHistory, 15, 2000, 10000, 0, &stopPartial);
+            tester.test("GPS partial study stops before searching", stoppedPartial.status() == HistoryGpsStatus::Stopped
+                        && stoppedPartial.nodes() == 0 && pos.sfen() == partialSfen);
             pos_init("4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1");
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
