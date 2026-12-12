@@ -2098,6 +2098,48 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ok = ok && !save_history_defense_node(pos, context, part);
             tester.test("GPS history partial escape preserves canonical children and rejects partial mate", ok);
         }
+        {
+            using namespace Mate::GpsDfpn;
+            const std::vector<ExactHistoryPosition> hist{ExactHistoryPosition(pos)};
+            BoundedArena arena(1024 * 1024);
+            ConcurrentHistoryRecordTable shared(arena, 100, 32, 8, false);
+            HistorySearchContext first(100, 32, nullptr, 0, true, false, &shared, 0);
+            HistorySearchContext second(100, 32, nullptr, 0, true, false, &shared, 1);
+            bool ok = first.start(pos, hist, BLACK, 0, 3) == HistoryStatus::Ready
+                   && second.start(pos, hist, BLACK, 0, 3) == HistoryStatus::Ready
+                   && shared.activate_parallel();
+            auto partial = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                               delayedCheap ? &*delayedCheap : nullptr, true, nullptr, &first, 3);
+            ok = ok && partial.status == DefenseNodeStatus::Ready && partial.children.size() == 1;
+            auto full = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                            nullptr, false, nullptr, &second, 3);
+            ok = ok && full.status == DefenseNodeStatus::Ready && full.record.need_full_width == 1
+                    && save_history_defense_node(pos, second, full);
+            if (ok) partial.record.solved.set(0);
+            ok = ok && save_history_defense_node(pos, first, partial);
+            const auto retryPartial = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                           delayedCheap ? &*delayedCheap : nullptr, true, nullptr,
+                                                           &first, 3);
+            ok = ok && retryPartial.status == DefenseNodeStatus::NeedsFullWidth;
+            const auto resumed = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                      nullptr, false, nullptr, &first, 3);
+            const Move selected = delayedCheap && !delayedCheap->empty() ? delayedCheap->front() : Move::none();
+            const auto child = std::find_if(resumed.children.begin(), resumed.children.end(),
+                                            [selected](const auto& c) { return c.move == selected; });
+            ok = ok && resumed.status == DefenseNodeStatus::Ready && resumed.record.need_full_width == 1
+                    && child != resumed.children.end() && child->skipped;
+            Record final(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            final.proof_disproof = ProofDisproof::checkmate();
+            final.set_proof_pieces(HAND_ZERO);
+            ok = ok && second.store(pos, 3, Move::none(), PIECE_NB, final)
+                    && save_history_defense_node(pos, first, partial);
+            const auto afterFinal = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                         delayedCheap ? &*delayedCheap : nullptr, true, nullptr,
+                                                         &first, 3);
+            tester.test("GPS history defense resumes concurrent full width or final record",
+                        ok && afterFinal.status == DefenseNodeStatus::Final
+                        && afterFinal.record.proof_disproof.is_checkmate_success());
+        }
         partialDefense.record.need_full_width = 1;
         partialDefense.record.last_to = SQ_98;
         partialDefense.record.node_count = 100;
@@ -2128,8 +2170,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         fullWidthRecords.store(pos.board_key(), fullWidthRecord);
         const auto invalidPartial = Mate::GpsDfpn::prepare_defense_node(pos, fullWidthRecords, delayPaths, delayPath,
                                                                          false, delayedCheap ? &*delayedCheap : nullptr, true);
-        tester.test("GPS partial defense node rejects returning from full width",
-                    invalidPartial.status == Mate::GpsDfpn::DefenseNodeStatus::Unsupported);
+        tester.test("GPS partial defense node requests full width after widening",
+                    invalidPartial.status == Mate::GpsDfpn::DefenseNodeStatus::NeedsFullWidth);
         pos_init("9/9/9/K5G1R/8B/9/5s2k/9/9 b Prbgsnlp 1");
         const auto cheapEmptySfen = pos.sfen();
         const Move cheapEmptyCheck = USIEngine::to_move(pos, "1e4h");

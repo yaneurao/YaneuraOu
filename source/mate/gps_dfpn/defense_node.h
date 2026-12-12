@@ -48,7 +48,7 @@ struct DefenseNode {
 };
 
 // 受方の合法応手を展開する。partial時はordered_movesを全応手の部分集合とし、
-// 空なら詰みとせずNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
+// 空または既に全幅移行済みならNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 // history指定時は履歴付き表だけを使い、循環は設定に従って扱う。容量不足はUnsupported。
@@ -96,9 +96,15 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
     }
     if (partial)
     {
-        if (!ordered_moves || node.record.need_full_width != 0)
+        if (!ordered_moves)
         {
             node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+        // 別ワーカーが既に全幅へ移行した場合も、呼び出し元は全応手で再準備する。
+        if (node.record.need_full_width != 0)
+        {
+            node.status = DefenseNodeStatus::NeedsFullWidth;
             return node;
         }
         node.move_subset = RecordMoveSubset::make(escapes.moves, *ordered_moves);
