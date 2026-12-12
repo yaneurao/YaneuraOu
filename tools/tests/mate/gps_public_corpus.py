@@ -56,11 +56,12 @@ def main():
     parser.add_argument('--depth', type=int, default=7)
     parser.add_argument('--nodes', type=int, default=50000, help='0 leaves the node count unrestricted')
     parser.add_argument('--hash-mib', type=int, default=64)
+    parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--verify-nodes', type=int, default=1000000)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    if min(args.depth, args.hash_mib, args.verify_nodes) < 1 or args.nodes < 0:
-        parser.error('depth, hash and verification limits must be positive; nodes must be nonnegative')
+    if min(args.depth, args.hash_mib, args.verify_nodes, args.threads) < 1 or args.nodes < 0:
+        parser.error('depth, hash, threads and verification limits must be positive; nodes must be nonnegative')
     if args.positions.resolve() == args.output.resolve():
         parser.error('output must differ from the input positions file')
     positions = [line.strip() for line in args.positions.read_text(encoding='utf-8').splitlines() if line.strip()]
@@ -97,7 +98,7 @@ def main():
         results_file = args.output.open('w', encoding='utf-8')
         send('usi')
         until('usiok')
-        options = ['Threads value 1', f'USI_Hash value {args.hash_mib}']
+        options = [f'Threads value {args.threads}', f'USI_Hash value {args.hash_mib}']
         if args.solver != 'TanukiMate':
             options.append(f'SolverType value {args.solver}')
         for option in options:

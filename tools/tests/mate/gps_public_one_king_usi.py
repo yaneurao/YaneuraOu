@@ -1,6 +1,6 @@
 """Validate public GPS USI one-king mates with python-shogi.
 
-Usage: python3 tools/tests/mate/gps_public_one_king_usi.py MATE_ENGINE
+Usage: python3 tools/tests/mate/gps_public_one_king_usi.py MATE_ENGINE [THREADS]
 Requires python-shogi 1.1.1 and a YANEURAOU_MATE_ENGINE build.
 """
 import queue
@@ -27,7 +27,10 @@ THREE_PLY = (
 
 
 def main():
-    engine, = sys.argv[1:]
+    engine = sys.argv[1]
+    threads = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    if threads < 1:
+        raise ValueError("threads must be positive")
     process = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
     output = queue.Queue()
@@ -57,7 +60,7 @@ def main():
         send('usi')
         until('usiok')
         send('setoption name USI_Hash value 8')
-        send('setoption name Threads value 1')
+        send(f'setoption name Threads value {threads}')
         send('setoption name SolverType value GPSHistoryExperimental')
         send('isready')
         until('readyok')

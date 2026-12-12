@@ -6,7 +6,7 @@
 
 `gps_public_one_king_usi.py MATE_ENGINE` は攻方の玉がない1手詰めを先手・後手それぞれ、3手詰めを先手で公開GPSソルバーに解かせる。python-shogi 1.1.1で手順の合法性と終局を検証し、3手詰めは初手に対する玉方の全合法応手も確認する。
 
-`gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定できる。`--nodes 0` はノード数無制限を指定する（時間制限は残る）。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string`・局面のSHA-256・ソルバー・手数を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
+`gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定でき、`--threads` でスレッド数を指定できる。`--nodes 0` はノード数無制限を指定する（時間制限は残る）。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string`・局面のSHA-256・ソルバー・手数を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
 
 `--solver TanukiMate` はtanuki詰将棋エンジンを直接起動する。このエンジンは `depth` を探索上限として扱わないため、指定手数を超える詰み手順は `mate-outside-depth` として分けて記録する。独立探索が、表示手順と指定手数の長い方以内で詰みを確認できなかった場合は `not-proven-within-depth` と記録する。より長い詰みを否定するものではない。やねうら王側との同一手数制限の比較ではない。
 
@@ -14,7 +14,7 @@
 
 `gps_select_benchmark.py ARCHIVE OUTPUT_DIR --member mate7.sfen --count 10000 --seed 20261211` は、問題集ZIPの指定ファイルから再現可能な無作為標本を抽出し、元ZIP・標本のSHA-256、抽出元行番号を保存する。出力先は存在しないディレクトリを指定する。
 
-`gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSHistoryExperimental --count 10000 --expected-plies 7` は1スレッドで連続して解き、USI経由の総経過時間と各局面の結果を記録する。既定は `USI_Hash` 64 MiB、各局面30秒、ノード上限なし。20局面のウォームアップ後に `isready` で表を初期化してから計測する。`--cpu` はLinuxでエンジンを指定CPUに固定する。表示手順の合法性と終局は計測後にcshogiで検査するが、全応手を網羅した独立証明ではない。未解決がある場合、経過時間は全問を解く時間ではない。表示手順の長さは玉方最長を保証しないため、問題の最短手数と同一とは限らない。GPSは最大19手、tanukiや既存ソルバーは手数無制限である。
+`gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSHistoryExperimental --count 10000 --expected-plies 7` は1スレッドで連続して解き、USI経由の総経過時間と各局面の結果を記録する。既定は `USI_Hash` 4096 MiB、各局面30秒、ノード上限なし。20局面のウォームアップ後に `isready` で表を初期化してから計測する。`--cpu` はLinuxでエンジンを指定CPUに固定する。表示手順の合法性と終局は計測後にcshogiで検査するが、全応手を網羅した独立証明ではない。未解決がある場合、経過時間は全問を解く時間ではない。表示手順の長さは玉方最長を保証しないため、問題の最短手数と同一とは限らない。GPSの最大深さはビルド時のMAX_PLYと局面履歴の空き容量に制限される。
 
 `gps_benchmark_failures.py POSITIONS.sfen OUTPUT_DIR failures.jsonl` は上記の計測結果から未確定・異常終了などと検証に失敗した手順を抽出し、元SFEN・行番号・理由・手順をJSON Lines形式で保存する。元ファイルのSHA-256と件数を集計結果と照合し、出力先は上書きしない。
 
@@ -103,3 +103,19 @@ make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
   OBJDIR=/tmp/gps-paired-corpus-obj TARGET=/tmp/gps-paired-corpus
 python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 ```
+
+`gps_parallel_usi.py MATE_ENGINE` はGPSの1・2・4・8スレッドで詰み手順、総ノード上限、停止・再開を確認する。
+
+### OpenShogiLib 本家の比較
+
+`gps_osl_corpus_benchmark.cpp` は、外部の OpenShogiLib を直接呼ぶ比較用プログラムです。第1引数はスレッド数、第2引数は1行1局面のSFENファイル、第3引数は問題数です。1スレッドでは `Dfpn`、複数では本家の `DfpnParallel` を使います。本家ライブラリを `OSL_SMP` 有効でビルドしてから、同じ設定でこのプログラムをリンクしてください。計測には局面の読み込み・表の生成・詰み手順の復元と出力を含み、手順の独立検証は含みません。局面表は問題ごとに破棄し、上限を設定しない動的な表を使用します。これは `USI_Hash` のバイト上限とは異なります。探索ノード上限は各ワーカー1000万、最大深さは128です。本家 `DfpnParallel` は問題ごとに探索スレッドを生成・joinします。
+
+標準出力は問題番号とUSI形式の手順のTSVです。未解決と例外、および集計は標準エラーに出ます。対象外の局面も含むため、得られた手順は別途合法性を検査してください。
+
+`gps_nanoha_benchmark.py ENGINE INPUT_DIR OUTPUT_DIR --timeout-ms 5000 --hash-mib 4096` は、なのは詰め付属のMAL局面を読み、1・4スレッドの順序を局面ごとに交互に変えて計測する。`python-shogi` が必要。出力先は未作成のディレクトリを指定し、入力局面、付属の初手、条件、各応答と経過時間を保存する。表示手順は合法性と終局のみ検査し、全応手の詰み証明ではない。付属資料が不詰とする局面も含む。
+
+`gps_long_depth_usi.py ENGINE [THREADS]` は履歴付き片玉局面を21手まで探索し、返された手順の合法性と詰み終端を確認する。全応手に対する独立証明ではない。
+
+`gps_nanoha_report.py OUTPUT_DIR [RETRY_DIR ...] --output results.md` は計測結果を問題ごとに作表する。同じ問題・スレッド数の結果が後のディレクトリにあれば再計測を採用し、返答手順を再検査する。
+
+`gps_osl_timed.cpp` は本家 OpenShogiLib の `DfpnParallel` を1局面だけ実行するドライバー。`OSL_SMP` 付きの本家ライブラリと同じ設定でリンクする。`gps_osl_timed_runner.py DRIVER CASES_JSON OUTPUT_DIR --include muso011 zuko017` は各局面を別プロセスで起動し、既定で16スレッド・900秒・プロセスRSS 4096 MiB上限を監視する。深さ上限1600、ノード上限は `size_t` の最大値。本家のメモリ使用率判定にも4096 MiBを指定する。RSS上限は表だけでなくプロセス全体に適用されるため、やねうら王の `USI_Hash` と同一ではない。終了時刻・ノード数・全応答と異常終了の記録を残し、返された手順の合法性と終局をpython-shogiで確認する。

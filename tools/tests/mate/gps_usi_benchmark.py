@@ -56,14 +56,15 @@ def main():
     parser.add_argument('--solver', required=True,
                         choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental', 'TanukiMate'))
     parser.add_argument('--count', type=int, default=10000)
-    parser.add_argument('--hash-mib', type=int, default=64)
+    parser.add_argument('--hash-mib', type=int, default=4096)
+    parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--warmup', type=int, default=20)
     parser.add_argument('--timeout-ms', type=int, default=30000)
     parser.add_argument('--nodes', type=int, default=0, help='0 leaves the node count unrestricted')
     parser.add_argument('--expected-plies', type=int, default=0, help='problem-file label; 0 omits length statistics')
     parser.add_argument('--cpu', type=int, help='pin the engine process to this Linux CPU')
     args = parser.parse_args()
-    if min(args.count, args.hash_mib, args.timeout_ms) < 1 or min(args.warmup, args.nodes, args.expected_plies) < 0:
+    if min(args.count, args.hash_mib, args.timeout_ms, args.threads) < 1 or min(args.warmup, args.nodes, args.expected_plies) < 0:
         parser.error('invalid limit')
     if args.output.exists():
         parser.error('output directory already exists')
@@ -77,16 +78,13 @@ def main():
         raise ValueError('all positions must be legal two-king SFENs')
     args.output.mkdir(parents=True)
     affinity = (lambda: os.sched_setaffinity(0, {args.cpu})) if args.cpu is not None else None
-    process = subprocess.Popen([str(args.engine)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, bufsize=1, preexec_fn=affinity)
-    messages = queue.Queue()
+    process = None
+    messages = None
 
-    def reader():
-        for line in process.stdout:
-            messages.put(line.rstrip())
-        messages.put(None)
-
-    threading.Thread(target=reader, daemon=True).start()
+    def reader(engine_process, output_queue):
+        for line in engine_process.stdout:
+            output_queue.put(line.rstrip())
+        output_queue.put(None)
 
     def send(command):
         process.stdin.write(command + '\n')
@@ -118,8 +116,12 @@ def main():
         return (status, moves if status == 'mate' else [], int(node_matches[-1].group(1)) if node_matches else -1,
                 ' | '.join(diagnostics) if diagnostics else '-')
 
-    results = []
-    try:
+    def start_engine():
+        nonlocal process, messages
+        messages = queue.Queue()
+        process = subprocess.Popen([str(args.engine)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, bufsize=1, preexec_fn=affinity)
+        threading.Thread(target=reader, args=(process, messages), daemon=True).start()
         send('usi')
         advertised = until('usiok')
         if args.solver == 'TanukiMate':
@@ -128,50 +130,73 @@ def main():
         elif not any(line.startswith('option name SolverType ') and f' var {args.solver}' in line
                      for line in advertised):
             raise RuntimeError(f'engine does not advertise solver {args.solver}')
-        for option in ('Threads value 1', f'USI_Hash value {args.hash_mib}'):
+        for option in (f'Threads value {args.threads}', f'USI_Hash value {args.hash_mib}'):
             send('setoption name ' + option)
         if args.solver != 'TanukiMate':
             send('setoption name SolverType value ' + args.solver)
         send('isready')
         until('readyok')
+
+    results = []
+    try:
+        start_engine()
         for sfen in positions[:min(args.warmup, len(positions))]:
             search(sfen)
         # ウォームアップで残った置換表を消してから本計測する。
         send('isready')
         until('readyok')
         start = time.perf_counter_ns()
-        with (args.output / 'results.tsv').open('w', encoding='utf-8') as output:
+        with (args.output / 'results.tsv').open('w', encoding='utf-8') as output, \
+             (args.output / 'problems.tsv').open('w', encoding='utf-8') as problems:
             for index, sfen in enumerate(positions, 1):
                 before = time.perf_counter_ns()
-                status, moves, nodes, diagnostics = search(sfen)
+                restart = False
+                try:
+                    status, moves, nodes, diagnostics = search(sfen)
+                except (RuntimeError, BrokenPipeError, queue.Empty) as error:
+                    status = 'crash' if process.poll() is not None else 'unresponsive'
+                    moves, nodes = [], -1
+                    diagnostics = str(error).replace('\t', ' ').replace('\n', ' ') or status
+                    restart = True
                 elapsed = time.perf_counter_ns() - before
                 results.append((status, moves, nodes, elapsed))
                 output.write(f'{index}\t{status}\t{elapsed}\t{nodes}\t{" ".join(moves) or "-"}\t{diagnostics}\n')
+                if status != 'mate':
+                    problems.write(f'{index}\t{status}\t{sfen}\t{diagnostics}\n')
+                    problems.flush()
+                if restart:
+                    if process.poll() is None: process.kill()
+                    process.wait(timeout=10)
+                    start_engine()
                 if index % 1000 == 0:
                     output.flush()
-                    print(f'{args.solver}: {index}/{len(positions)}', flush=True)
+                    print(f'{args.solver} ({args.threads} threads): {index}/{len(positions)}', flush=True)
         elapsed_total = time.perf_counter_ns() - start
         send('quit')
         if process.wait(timeout=10):
             raise RuntimeError('engine exited with an error')
     finally:
-        if process.poll() is None:
+        if process is not None and process.poll() is None:
             process.kill()
             process.wait(timeout=10)
     counts = Counter(status for status, _, _, _ in results)
     lengths = Counter(len(moves) for status, moves, _, _ in results if status == 'mate')
     invalid = [i for i, (sfen, (status, moves, _, _)) in enumerate(zip(positions, results), 1)
                if status == 'mate' and not audit(sfen, moves)]
+    if invalid:
+        with (args.output / 'problems.tsv').open('a', encoding='utf-8') as problems:
+            for index in invalid:
+                problems.write(f'{index}\tinvalid-line\t{positions[index - 1]}\t{" ".join(results[index - 1][1])}\n')
     summary = {'solver': args.solver, 'engine': str(args.engine), 'engine_sha256': sha256(args.engine),
                'positions': str(args.positions), 'positions_sha256': sha256(args.positions),
-               'count': len(positions), 'hash_mib': args.hash_mib, 'threads': 1, 'cpu': args.cpu,
+               'count': len(positions), 'hash_mib': args.hash_mib, 'threads': args.threads, 'cpu': args.cpu,
                'warmup': min(args.warmup, len(positions)), 'timeout_ms': args.timeout_ms, 'nodes_limit': args.nodes,
                'expected_plies': args.expected_plies, 'elapsed_ns': elapsed_total, 'statuses': dict(counts),
                'nodes_reported': sum(max(nodes, 0) for _, _, nodes, _ in results),
                'missing_node_counts': sum(nodes < 0 for _, _, nodes, _ in results),
                'mate_line_lengths': dict(sorted(lengths.items())), 'invalid_lines': invalid,
                'platform': platform.platform(), 'machine': platform.machine(),
-               'depth_note': 'GPSHistoryExperimental has an internal maximum of 19 plies; others are unrestricted'}
+               'depth_note': 'GPSHistoryExperimental is bounded by MAX_PLY and available position-history capacity'}
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(f'{args.solver}: {len(results)} positions, {dict(counts)}, {elapsed_total / 1e9:.3f}s, '
           f'invalid lines {len(invalid)}', flush=True)
