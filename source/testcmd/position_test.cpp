@@ -2377,9 +2377,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const std::vector<ExactHistoryPosition> partialHistory{ExactHistoryPosition(pos)};
             const auto limitedStudy = partialSearch.run(pos, partialHistory, 15, 2000, 10000, 0);
             tester.test("GPS partial study visits partial defenses and respects interruption",
-                        partialSearch.partial_study_nodes() > 0 && limitedStudy.nodes() <= 2000
+                        partialSearch.partial_study_nodes() > 0 && partialSearch.partial_study_widenings() > 0
+                        && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            {
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
+                std::atomic<std::uint64_t> nodes{0};
+                HistoryGpsSearch firstStudy, resumedStudy;
+                firstStudy.set_osl_partial_study(true);
+                resumedStudy.set_osl_partial_study(true);
+                const auto first = firstStudy.run(pos, partialHistory, 15, 1000, 10000, 0,
+                                                  nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                  nullptr, &records, &nodes);
+                const auto firstNodes = nodes.load();
+                const auto resumed = resumedStudy.run(pos, partialHistory, 15, 3000, 10000, 0,
+                                                      nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                      nullptr, &records, &nodes);
+                tester.test("GPS partial study resumes shared records after node limit",
+                            first.status() == HistoryGpsStatus::NodeLimit && firstNodes > 0 && firstNodes <= 1000
+                            && resumed.status() == HistoryGpsStatus::NodeLimit && nodes.load() > firstNodes
+                            && nodes.load() <= 3000 && first.outcome() == HistoryGpsOutcome::Unresolved
+                            && resumed.outcome() == HistoryGpsOutcome::Unresolved
+                            && firstStudy.partial_study_nodes() + resumedStudy.partial_study_nodes() > 0
+                            && pos.sfen() == partialSfen);
+            }
 #if !defined(__EMSCRIPTEN__)
             {
                 constexpr unsigned workers = 4;

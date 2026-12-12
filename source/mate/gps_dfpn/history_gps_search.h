@@ -66,6 +66,7 @@ class HistoryGpsSearch {
     // 研究用。公開ソルバーではまだ有効にしない。
     void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
+    std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
     HistoryGpsResult run(Position& pos, const std::vector<ExactHistoryPosition>& trace, int plies,
                          std::uint64_t node_limit, std::size_t record_limit, std::size_t history_limit,
                          const std::atomic<bool>* stop = nullptr, std::size_t record_bytes = 0,
@@ -80,6 +81,7 @@ class HistoryGpsSearch {
                          std::uint64_t initial_nodes = 0) {
         nodes_ = 0;
         partial_study_nodes_ = 0;
+        partial_study_widenings_ = 0;
         initial_nodes_ = initial_nodes;
         limit_ = node_limit;
         stop_ = stop;
@@ -486,6 +488,7 @@ class HistoryGpsSearch {
             {
                 const auto v = value(it.proof_sum, it.minimum);
                 if (partial && (it.status == DefenseIterationStatus::NoCandidate || (v && v->is_checkmate_success()))) {
+                    ++partial_study_widenings_;
                     node.record.need_full_width = 1;
                     node.record.proof_disproof = ProofDisproof::unknown();
                     if (!save_history_defense_node(pos, context, node)) return {HistoryGpsStatus::TableLimit, node.record};
@@ -567,6 +570,7 @@ class HistoryGpsSearch {
     bool twofold_search_ = false;
     bool osl_partial_study_ = false;
     std::uint64_t partial_study_nodes_ = 0;
+    std::uint64_t partial_study_widenings_ = 0;
     std::optional<OslPieceNumbers> piece_numbers_;
 };
 
