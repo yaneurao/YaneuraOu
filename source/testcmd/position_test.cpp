@@ -2552,7 +2552,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && pos.sfen() == d2NoMateSfen);
             {
-                // 中断と再開を通じて部分幅の閾値到達・再訪を経て、詰みまで到達する例を調べる。
+                // 中断前の部分幅の閾値到達と、再開後の再訪を経て詰みまで到達する例を調べる。
                 const char* positions[] = {
                     "lnS2R1nl/1p1+S5/1kp1ppp1b/p2p4p/7p1/2rGKP2P/PPNP5/3S+b4/L1G5L b GSgn4p 75",
                     "l6r1/2sg2+Np1/2n1s1+P2/p1pk4p/1p3P1P1/P1PSgp2P/1PNP2g2/2K1N4/L3+r2bL w G3Pbslp 112",
@@ -2572,7 +2572,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         searcher->set_osl_partial_study(true);
                         searcher->set_osl_full_width_return_study(true);
                     }
-                    const auto interrupted = first.run(pos, history, 7, 100, 30000, 0, nullptr, 0, 4096,
+                    const auto interrupted = first.run(pos, history, 7, 500, 30000, 0, nullptr, 0, 4096,
                                                        false, false, nullptr, nullptr, nullptr, nullptr, &records);
                     const auto continued = resumed.run(pos, history, 7, 100000, 30000, 0, nullptr, 0, 4096,
                                                        true, false, nullptr, nullptr, nullptr, nullptr, &records);
@@ -2596,8 +2596,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         lineOk = escapes.in_check && escapes.moves.empty();
                     }
                     while (!played.empty()) { pos.undo_move(played.back()); played.pop_back(); }
-                    const bool entered = first.partial_study_thresholds() + resumed.partial_study_thresholds() > 0
-                                      && resumed.partial_study_revisits() > 0;
+                    const bool entered = first.partial_study_thresholds() > 0 && resumed.partial_study_revisits() > 0;
                     exercised = exercised || (entered && interrupted.status() == HistoryGpsStatus::NodeLimit
                                               && continued.outcome() == HistoryGpsOutcome::MateWithinDepth);
                     ok = ok && continued.outcome() == HistoryGpsOutcome::MateWithinDepth
