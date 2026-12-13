@@ -2140,6 +2140,65 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && afterFinal.status == DefenseNodeStatus::Final
                         && afterFinal.record.proof_disproof.is_checkmate_success());
         }
+#if !defined(__EMSCRIPTEN__)
+        {
+            using namespace Mate::GpsDfpn;
+            const std::vector<ExactHistoryPosition> hist{ExactHistoryPosition(pos)};
+            BoundedArena arena(1024 * 1024);
+            ConcurrentHistoryRecordTable shared(arena, 100, 32, 8, false);
+            HistorySearchContext staleContext(100, 32, nullptr, 0, true, false, &shared, 0);
+            HistorySearchContext fullContext(100, 32, nullptr, 0, true, false, &shared, 1);
+            bool ready = staleContext.start(pos, hist, BLACK, 0, 3) == HistoryStatus::Ready
+                      && fullContext.start(pos, hist, BLACK, 0, 3) == HistoryStatus::Ready
+                      && shared.activate_parallel();
+            auto partial = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                delayedCheap ? &*delayedCheap : nullptr, true, nullptr,
+                                                &staleContext, 3);
+            ready = ready && partial.status == DefenseNodeStatus::Ready && partial.children.size() == 1;
+            if (ready) partial.record.solved.set(0);
+            std::atomic<int> phase{0};
+            std::atomic<bool> ok{ready};
+            auto wait = [&](int target) {
+                while (phase.load(std::memory_order_acquire) < target) std::this_thread::yield();
+            };
+            std::thread staleWorker([&] {
+                wait(1);
+                if (!save_history_defense_node(pos, staleContext, partial)) ok.store(false);
+                phase.store(2, std::memory_order_release);
+                wait(3);
+                if (!save_history_defense_node(pos, staleContext, partial)) ok.store(false);
+                phase.store(4, std::memory_order_release);
+            });
+            std::thread fullWorker([&] {
+                auto full = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                 nullptr, false, nullptr, &fullContext, 3);
+                if (full.status != DefenseNodeStatus::Ready || full.record.need_full_width != 1
+                    || !save_history_defense_node(pos, fullContext, full)) ok.store(false);
+                phase.store(1, std::memory_order_release);
+                wait(2);
+                Record merged;
+                const Move selected = delayedCheap && !delayedCheap->empty() ? delayedCheap->front() : Move::none();
+                const auto selectedIt = std::find(delayInput.begin(), delayInput.end(), selected);
+                if (!fullContext.probe(pos, 3, Move::none(), PIECE_NB, merged)
+                    || merged.need_full_width != 1 || selectedIt == delayInput.end()
+                    || !merged.solved.test(std::size_t(selectedIt - delayInput.begin()))) ok.store(false);
+                Record final(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                final.proof_disproof = ProofDisproof::checkmate();
+                final.set_proof_pieces(HAND_ZERO);
+                if (!fullContext.store(pos, 3, Move::none(), PIECE_NB, final)) ok.store(false);
+                phase.store(3, std::memory_order_release);
+                wait(4);
+            });
+            staleWorker.join();
+            fullWorker.join();
+            const auto afterFinal = prepare_defense_node(pos, partialRecords, delayPaths, delayPath, false,
+                                                         delayedCheap ? &*delayedCheap : nullptr, true, nullptr,
+                                                         &staleContext, 3);
+            tester.test("GPS stale partial defense cannot undo concurrent full-width or final history record",
+                        ok.load() && afterFinal.status == DefenseNodeStatus::Final
+                        && afterFinal.record.proof_disproof.is_checkmate_success());
+        }
+#endif // !defined(__EMSCRIPTEN__)
         partialDefense.record.need_full_width = 1;
         partialDefense.record.last_to = SQ_98;
         partialDefense.record.node_count = 100;
