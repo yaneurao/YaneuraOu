@@ -228,14 +228,8 @@ using PawnHistory = DynStats<AtomicStats<i16, 8192, PIECE_NB, SQUARE_NB>, PAWN_H
 // Correction History(修正履歴)は、局面の静的評価と探索スコアとの差異を記録する。
 // これは、一部の探索ヒューリスティックで使用される静的評価を改善するために用いられる。
 
-enum CorrHistType {
-    PieceTo,       // By [piece][to] move
-                   // 移動後の駒と移動先による補正。
-    Continuation,  // Combined history of move pairs
-                   // 指し手の組み合わせによる補正。
-};
 /*
-	📓 UnifiedCorrectionHistoryが保持する補正履歴と、CorrHistTypeの分類
+	📓 UnifiedCorrectionHistoryが保持する補正履歴と、指し手に基づく補正履歴
 
 		Pawn         : 歩の陣形(先後の区別はする)に対するもの
 		Minor        : 先後それぞれの盤上の香、桂、銀、金、およびと・成香・成桂・成銀に対するもの。
@@ -273,30 +267,12 @@ struct CorrectionBundle {
     }
 };
 
-namespace Detail {
-
-template<CorrHistType>
-struct CorrHistTypedef;
-
-template<>
-struct CorrHistTypedef<PieceTo> {
-    using type = Stats<i16, CORRECTION_HISTORY_LIMIT, PIECE_NB, SQUARE_NB>;
-};
-
-template<>
-struct CorrHistTypedef<Continuation> {
-    using type = MultiArray<CorrHistTypedef<PieceTo>::type, PIECE_NB, SQUARE_NB>;
-};
-
-
-}
-
 using UnifiedCorrectionHistory =
   DynStats<CorrectionBundle<i16, CORRECTION_HISTORY_LIMIT>, CORRHIST_BASE_SIZE>;
 
-
-template<CorrHistType T>
-using CorrectionHistory = typename Detail::CorrHistTypedef<T>::type;
+// 移動後の駒と移動先による補正、および指し手の組み合わせによる補正。
+using PieceToCorrectionHistory = Stats<i16, CORRECTION_HISTORY_LIMIT, PIECE_NB, SQUARE_NB>;
+using ContinuationCorrectionHistory = MultiArray<PieceToCorrectionHistory, PIECE_NB, SQUARE_NB>;
 
 using TTMoveHistory = StatsEntry<i16, 8192>;
 

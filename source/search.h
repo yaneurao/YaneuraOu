@@ -195,7 +195,7 @@ struct Stack {
     PieceToHistory* continuationHistory;
 
     // [pc][to]のペアに対する correction history。
-    CorrectionHistory<PieceTo>* continuationCorrectionHistory;
+    PieceToCorrectionHistory* continuationCorrectionHistory;
 
     // rootからの手数。rootならば0。
     int ply;
@@ -783,7 +783,7 @@ class Worker {
 
     CapturePieceToHistory captureHistory;
 
-    CorrectionHistory<Continuation> continuationCorrectionHistory;
+    ContinuationCorrectionHistory continuationCorrectionHistory;
 
     TTMoveHistory    ttMoveHistory;
     SharedHistories& sharedHistory;
