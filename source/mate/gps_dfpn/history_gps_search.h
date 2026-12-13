@@ -78,6 +78,8 @@ class HistoryGpsSearch {
     // 別履歴の正の有限値を未確定子の初期値として試す。集計・閾値にも影響する研究設定。
     // 確定結果は共有しないが、履歴依存値を使う場合の一般的な安全性は未検証。
     void set_cross_history_frontier_study(bool enabled) { cross_history_frontier_study_ = enabled; }
+    // 一致する履歴の未確定値より別履歴のキャッシュを優先する比較実験。安全性は未検証。
+    void set_cross_history_refresh_study(bool enabled) { cross_history_refresh_study_ = enabled; }
     // 異なる持駒・残り手数の未確定値を初期値として試す。一般的な正しさは未検証。
     void set_dominance_frontier_study(bool enabled) { dominance_frontier_study_ = enabled; }
     // 本家の長い王手の集計を試す研究設定。訪問表の履歴依存性と正しさは未検証。
@@ -91,6 +93,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_mask_hits() const { return dag_mask_hits_; }
     std::uint64_t dag_mask_store_failures() const { return dag_mask_store_failures_; }
     std::uint64_t cross_history_frontier_hits() const { return cross_history_frontier_hits_; }
+    std::uint64_t cross_history_refresh_hits() const { return cross_history_refresh_hits_; }
     std::uint64_t dominance_frontier_hits() const { return dominance_frontier_hits_; }
     std::uint64_t long_check_study_groups() const { return long_check_study_groups_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
@@ -119,6 +122,7 @@ class HistoryGpsSearch {
         dag_presence_collections_ = dag_presence_collected_ = dag_presence_refreshes_ = 0;
         dag_mask_hits_ = dag_mask_store_failures_ = 0;
         cross_history_frontier_hits_ = 0;
+        cross_history_refresh_hits_ = 0;
         dominance_frontier_hits_ = 0;
         long_check_study_groups_ = 0;
         partial_study_nodes_ = 0;
@@ -144,6 +148,7 @@ class HistoryGpsSearch {
         if (plies < 0 || plies >= MAX_PLY || !node_limit || initial_nodes_ > node_limit || trace.empty()
             || ((cross_history_frontier_study_ || long_check_study_) && !dag_presence_bytes_)
             || (dominance_frontier_study_ && !cross_history_frontier_study_)
+            || (cross_history_refresh_study_ && !cross_history_frontier_study_)
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
@@ -354,18 +359,19 @@ class HistoryGpsSearch {
             shared_hints_->store(pos.key(), attacker_, node.record.best_move);
         return true;
     }
-    // 実際の履歴の記録がある子や、循環・確定済みの子には使わない。
+    // 通常の研究設定では履歴記録のある子を除く。refresh研究を明示した場合のみ未確定値を置き換える。
+    // 循環・確定済みの子には使わないが、履歴依存の値の置換は安全性未検証。
     template<typename Node>
     void study_cross_history_frontier(Position& pos, HistorySearchContext& context, Node& node, int remaining) {
         if (!dag_presence_ || !cross_history_frontier_study_ || remaining < 1) return;
         for (auto& child : node.children) {
             if (child.skipped || child.history_blocked || child.state.record.proof_disproof.is_final()) continue;
             const auto exact = context.probe_child(pos, child.move, remaining - 1, pos.piece_on(child.move.to_sq()));
-            if (exact.status != HistoryStatus::Ready || exact.found) continue;
+            if (exact.status != HistoryStatus::Ready || (exact.found && !cross_history_refresh_study_)) continue;
             pos.do_move(child.move);
             ProofDisproof estimate;
             const bool found = dag_presence_->probe_frontier(pos.key(), attacker_, remaining - 1, estimate);
-            const bool dominance = !found && dominance_frontier_study_
+            const bool dominance = !exact.found && !found && dominance_frontier_study_
                 && dag_presence_->probe_dominance(pos.board_key(), attacker_, pos.hand_of(attacker_), estimate);
             pos.undo_move(child.move);
             if (found || dominance) {
@@ -373,7 +379,10 @@ class HistoryGpsSearch {
                 if (dominance) {
                     child.state.record.node_count = std::max<std::uint32_t>(1, child.state.record.node_count);
                     ++dominance_frontier_hits_;
-                } else ++cross_history_frontier_hits_;
+                } else {
+                    ++cross_history_frontier_hits_;
+                    if (exact.found) ++cross_history_refresh_hits_;
+                }
             }
         }
     }
@@ -883,6 +892,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
     std::uint64_t dag_mask_hits_ = 0, dag_mask_store_failures_ = 0;
     std::uint64_t cross_history_frontier_hits_ = 0;
+    std::uint64_t cross_history_refresh_hits_ = 0;
     std::uint64_t dominance_frontier_hits_ = 0;
     std::uint64_t long_check_study_groups_ = 0;
     Color attacker_ = BLACK;
@@ -892,6 +902,7 @@ class HistoryGpsSearch {
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
     bool cross_history_frontier_study_ = false;
+    bool cross_history_refresh_study_ = false;
     bool dominance_frontier_study_ = false;
     bool long_check_study_ = false;
     std::uint64_t d2_study_calls_ = 0;

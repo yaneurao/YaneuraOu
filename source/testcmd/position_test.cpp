@@ -2872,6 +2872,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 worker.set_dag_presence_study(2048);
                                 worker.set_cross_history_frontier_study(true);
                                 worker.set_dominance_frontier_study(true);
+                                worker.set_cross_history_refresh_study(true);
                                 waiting.fetch_add(1, std::memory_order_release);
                                 while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
                                 results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
@@ -3042,6 +3043,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 dominance.set_dag_presence_study(1024 * 1024);
                 dominance.set_cross_history_frontier_study(true);
                 dominance.set_dominance_frontier_study(true);
+                dominance.set_cross_history_refresh_study(true);
                 dominance.set_long_check_study(true);
                 const auto limited = dominance.run(pos, partialHistory, 15, 2000, 10000, 0,
                                                    nullptr, 0, 4096, false, true);
@@ -3049,6 +3051,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             limited.status() == HistoryGpsStatus::NodeLimit
                             && limited.outcome() == HistoryGpsOutcome::Unresolved
                             && limited.nodes() <= 2000 && dominance.dominance_frontier_hits() > 0
+                            && dominance.cross_history_refresh_hits() > 0
                             && dominance.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {
