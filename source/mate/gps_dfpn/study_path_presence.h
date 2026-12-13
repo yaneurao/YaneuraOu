@@ -2,6 +2,11 @@
 #ifndef GPS_DFPN_STUDY_PATH_PRESENCE_H_INCLUDED
 #define GPS_DFPN_STUDY_PATH_PRESENCE_H_INCLUDED
 
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <limits>
+
 #include "path_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -14,19 +19,64 @@ class StudyPathPresence {
    public:
     explicit StudyPathPresence(Color attacker, std::size_t bytes) : arena_(bytes), paths_(attacker, nullptr, &arena_) {}
 
+    // 同一局面への入れ子訪問も許容する。Visitは再帰と同じ順に破棄し、nodes参照は生存させる。
+    // 最初の訪問だけがvisitingを戻す。
+    // ノード数は手順記録GCの保持判断に使う近似であり、局面の証明数ではない。
+    class Visit {
+       public:
+        Visit(StudyPathPresence& owner, const HASH_KEY& board, Hand black, const std::uint64_t& nodes) :
+            owner_(owner), nodes_(nodes), start_(nodes) {
+            LoopToDominance ignored;
+            record_ = owner_.paths_.try_allocate(board, black, 0, ignored);
+            if (!record_) {
+                ++owner_.collections_;
+                owner_.collected_ += owner_.paths_.collect();
+                record_ = owner_.paths_.try_allocate(board, black, 0, ignored);
+            }
+            if (record_) {
+                owns_pin_ = !record_->visiting;
+                record_->visiting = true;
+                ++owner_.active_;
+            }
+        }
+        ~Visit() {
+            if (!record_) return;
+            const std::uint64_t delta = nodes_ >= start_ ? nodes_ - start_ : 0;
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(delta, std::numeric_limits<std::size_t>::max()));
+            record_->node_count = std::max(record_->node_count, count);
+            if (owns_pin_) record_->visiting = false;
+            --owner_.active_;
+        }
+        Visit(const Visit&) = delete;
+        Visit& operator=(const Visit&) = delete;
+        bool entered() const { return record_ != nullptr; }
+
+       private:
+        StudyPathPresence& owner_;
+        const std::uint64_t& nodes_;
+        std::uint64_t start_;
+        PathRecord* record_ = nullptr;
+        bool owns_pin_ = false;
+    };
+
     bool observe(const HASH_KEY& board, Hand black) {
         LoopToDominance ignored;
         return paths_.try_allocate(board, black, 0, ignored) != nullptr;
     }
     bool contains(const HASH_KEY& board, Hand black) const { return paths_.probe(board, black) != nullptr; }
-    void clear() { paths_.clear(); }
+    // Visit生存中に明示的なclearはできない。
+    void clear() { assert(active_ == 0); paths_.clear(); }
     std::size_t size() const { return paths_.size(); }
     std::size_t capacity_bytes() const { return arena_.capacity(); }
     std::size_t used_bytes() const { return arena_.used(); }
+    std::uint64_t generation() const { return paths_.generation(); }
+    std::size_t collections() const { return collections_; }
+    std::size_t collected() const { return collected_; }
 
    private:
     BoundedArena arena_;
     PathTable paths_;
+    std::size_t active_ = 0, collections_ = 0, collected_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

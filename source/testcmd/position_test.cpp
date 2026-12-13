@@ -169,6 +169,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && !empty.observe(first, HAND_ZERO) && !empty.contains(first, HAND_ZERO));
         }
         {
+            StudyPathPresence seen(BLACK, 4096);
+            const HASH_KEY root(1), trigger1(100001), trigger2(100002), trigger3(100003);
+            std::uint64_t nodes = 0, key = 2;
+            const auto fill = [&] {
+                while (key < 100000 && seen.observe(HASH_KEY(key), HAND_ZERO)) ++key;
+            };
+            bool ok = true;
+            {
+                StudyPathPresence::Visit outer(seen, root, HAND_ZERO, nodes);
+                {
+                    StudyPathPresence::Visit inner(seen, root, HAND_ZERO, nodes);
+                    fill();
+                    const auto generation = seen.generation();
+                    StudyPathPresence::Visit added(seen, trigger1, HAND_ZERO, nodes);
+                    ok = outer.entered() && inner.entered() && added.entered()
+                      && seen.generation() > generation && seen.contains(root, HAND_ZERO);
+                }
+                fill();
+                StudyPathPresence::Visit added(seen, trigger2, HAND_ZERO, nodes);
+                ok = ok && added.entered() && seen.contains(root, HAND_ZERO);
+            }
+            fill();
+            StudyPathPresence::Visit added(seen, trigger3, HAND_ZERO, nodes);
+            ok = ok && added.entered() && !seen.contains(root, HAND_ZERO)
+                 && seen.collections() >= 3 && seen.collected() > 0 && seen.used_bytes() <= seen.capacity_bytes();
+            tester.test("GPS path presence GC preserves nested active visits", ok);
+        }
+        {
+            StudyPathPresence seen(BLACK, 4096);
+            const HASH_KEY hot(1), cold(2), trigger(100001);
+            std::uint64_t nodes = 0;
+            {
+                StudyPathPresence::Visit visit(seen, hot, HAND_ZERO, nodes);
+                nodes += 11;
+            }
+            bool ok = seen.observe(cold, HAND_ZERO);
+            for (u64 key = 3; key < 100000; ++key)
+                if (!seen.observe(HASH_KEY(key), HAND_ZERO)) break;
+            StudyPathPresence::Visit added(seen, trigger, HAND_ZERO, nodes);
+            tester.test("GPS path presence GC retains larger completed subtrees",
+                        ok && added.entered() && seen.collections() == 1 && seen.collected() > 0
+                        && seen.contains(hot, HAND_ZERO) && !seen.contains(cold, HAND_ZERO));
+        }
+        {
             auto rootCheckPos = std::make_unique<Position>();
             const auto check = [&](const char* sfen, CycleRootStatus expected) {
                 return !rootCheckPos->set(sfen).has_value() && check_cycle_root_structure(*rootCheckPos) == expected;
@@ -2604,8 +2648,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                        true, false, nullptr, nullptr, nullptr, nullptr, &records);
                     const auto baseline = fresh.run(pos, history, 7, 100000, 30000, 0);
                     if (std::string(sfen).find("l6r1/") == 0) {
-                        HistoryGpsSearch grouped, exhausted;
-                        for (auto* searcher : {&grouped, &exhausted}) {
+                        HistoryGpsSearch grouped, exhausted, reclaimed;
+                        for (auto* searcher : {&grouped, &exhausted, &reclaimed}) {
                             searcher->set_osl_partial_study(true);
                             searcher->set_osl_full_width_return_study(true);
                             searcher->set_d2_study(true);
@@ -2613,10 +2657,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         }
                         grouped.set_dag_presence_study(65536);
                         exhausted.set_dag_presence_study(1);
+                        reclaimed.set_dag_presence_study(2048);
                         const auto withGroups = grouped.run(pos, history, 30, 100000, 30000, 0,
                                                             nullptr, 0, 4096, true, true);
                         const auto withoutSpace = exhausted.run(pos, history, 30, 100000, 30000, 0,
                                                                  nullptr, 0, 4096, true, true);
+                        const auto withGc = reclaimed.run(pos, history, 30, 100000, 30000, 0,
+                                                           nullptr, 0, 4096, true, true);
                         const auto validLine = [&](const std::vector<Move>& line) {
                             bool valid = !line.empty() && line.size() <= 30;
                             std::vector<Move> played;
@@ -2671,6 +2718,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     && stopped.outcome() == HistoryGpsOutcome::Unresolved
                                     && continuedStudy.outcome() == HistoryGpsOutcome::MateWithinDepth
                                     && validLine(continuedStudy.mate_line()) && resumeNodes.load() <= 100000);
+                        tester.test("GPS DAG presence GC preserves mate result",
+                                    withGc.outcome() == HistoryGpsOutcome::MateWithinDepth && validLine(withGc.mate_line())
+                                    && reclaimed.dag_presence_collections() > 0 && reclaimed.dag_presence_collected() > 0
+                                    && reclaimed.dag_presence_refreshes() > 0
+                                    && reclaimed.dag_presence_used_bytes() <= 2048 && pos.sfen() == original);
                     }
                     std::vector<Move> played;
                     bool lineOk = !continued.mate_line().empty() && continued.mate_line().size() <= 7;
@@ -2839,24 +2891,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
                 std::atomic<std::uint64_t> nodes{0};
                 std::atomic<unsigned> bounded{0};
+                std::atomic<std::size_t> collected{0};
                 std::array<HistoryGpsResult, workers> results;
                 std::vector<std::thread> threads;
                 if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
                     worker.set_osl_partial_study(true);
-                    worker.set_dag_presence_study(65536);
+                    worker.set_dag_presence_study(2048);
                     results[i] = worker.run(*roots[i], partialHistory, 15, limit, 10000, 0,
                                             nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
                                             nullptr, &records, &nodes, nullptr, i);
-                    if (worker.dag_presence_used_bytes() > 0 && worker.dag_presence_used_bytes() <= 65536)
+                    if (worker.dag_presence_used_bytes() > 0 && worker.dag_presence_used_bytes() <= 2048)
                         bounded.fetch_add(1, std::memory_order_relaxed);
+                    collected.fetch_add(worker.dag_presence_collected(), std::memory_order_relaxed);
                 });
                 for (auto& thread : threads) thread.join();
-                bool ok = ready && nodes.load() <= limit && bounded.load() == workers && pos.sfen() == partialSfen;
+                bool ok = ready && nodes.load() <= limit && bounded.load() == workers && collected.load() > 0
+                       && pos.sfen() == partialSfen;
                 for (unsigned i = 0; i < workers; ++i)
                     ok = ok && roots[i]->sfen() == partialSfen
                          && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
-                tester.test("GPS parallel DAG presence keeps worker tables bounded", ok);
+                tester.test("GPS parallel DAG presence collects bounded worker tables", ok);
             }
             {
                 constexpr unsigned workers = 4;

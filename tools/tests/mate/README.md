@@ -4,7 +4,7 @@
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。
 
-`gps_dag_presence_twofold.py CORPUS_BINARY` は上記の研究設定で13局面の履歴付き２回反復を調べ、詰みと不詰をcshogiによる独立探索で検証する。
+`gps_dag_presence_twofold.py CORPUS_BINARY` は上記の研究設定で13局面の履歴付き２回反復を調べ、詰みと不詰をcshogiによる独立探索で検証する。訪問表容量は既定64 KiBで、`GPS_HISTORY_GPS_DAG_BYTES` で変更できる。
 
 `gps_worker_lifecycle.py MATE_ENGINE` は複数の公開ソルバーを切り替えながら連続探索、探索中の `stop`、時間切れとその後の再探索を確認する。
 

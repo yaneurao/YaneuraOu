@@ -78,6 +78,9 @@ class HistoryGpsSearch {
     std::uint64_t dag_presence_failures() const { return dag_presence_failures_; }
     std::uint64_t dag_presence_groups() const { return dag_presence_groups_; }
     std::size_t dag_presence_used_bytes() const { return dag_presence_used_bytes_; }
+    std::size_t dag_presence_collections() const { return dag_presence_collections_; }
+    std::size_t dag_presence_collected() const { return dag_presence_collected_; }
+    std::size_t dag_presence_refreshes() const { return dag_presence_refreshes_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
@@ -101,6 +104,7 @@ class HistoryGpsSearch {
         dag_presence_ = nullptr;
         dag_presence_failures_ = dag_presence_groups_ = 0;
         dag_presence_used_bytes_ = 0;
+        dag_presence_collections_ = dag_presence_collected_ = dag_presence_refreshes_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -180,7 +184,11 @@ class HistoryGpsSearch {
                   << " d2 " << diagnostic_d2_calls_
                   << sync_endl;
 #endif
-        if (dag_presence_) dag_presence_used_bytes_ = dag_presence_->used_bytes();
+        if (dag_presence_) {
+            dag_presence_used_bytes_ = dag_presence_->used_bytes();
+            dag_presence_collections_ = dag_presence_->collections();
+            dag_presence_collected_ = dag_presence_->collected();
+        }
         dag_presence_ = nullptr;
         return result;
     }
@@ -418,7 +426,11 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
-        if (dag_presence_ && !dag_presence_->observe(pos.board_key(), pos.hand_of(BLACK))) ++dag_presence_failures_;
+        std::optional<StudyPathPresence::Visit> presence_visit;
+        if (dag_presence_) {
+            presence_visit.emplace(*dag_presence_, pos.board_key(), pos.hand_of(BLACK), nodes_);
+            if (!presence_visit->entered()) ++dag_presence_failures_;
+        }
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
         ++diagnostic_attack_calls_;
 #endif
@@ -472,13 +484,18 @@ class HistoryGpsSearch {
                     node.record};
         const auto average = attack_frontier_proof_average(node);
         ChildMask study_visited, study_dag;
-        if (dag_presence_)
+        std::uint64_t presence_generation = 0;
+        const auto refresh_presence = [&] {
+            study_visited.reset();
             for (std::size_t i = 0; i < node.children.size(); ++i) {
                 const Move move = node.children[i].move;
                 pos.do_move(move);
                 if (dag_presence_->contains(pos.board_key(), pos.hand_of(BLACK))) study_visited.set(i);
                 pos.undo_move(move);
             }
+            presence_generation = dag_presence_->generation();
+        };
+        if (dag_presence_) refresh_presence();
         bool first = true;
         ChildMask blocked, retried, width_retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -486,6 +503,10 @@ class HistoryGpsSearch {
         while (true)
         {
             if (stopped()) return {HistoryGpsStatus::Stopped, node.record};
+            if (dag_presence_ && presence_generation != dag_presence_->generation()) {
+                ++dag_presence_refreshes_;
+                refresh_presence();
+            }
             // 通知された局面まで探索を戻す。対象がすでに経路から外れて
             // いれば、根で通知を捨てて探索を続ける。
             std::uint64_t pending = 0;
@@ -581,7 +602,11 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
-        if (dag_presence_ && !dag_presence_->observe(pos.board_key(), pos.hand_of(BLACK))) ++dag_presence_failures_;
+        std::optional<StudyPathPresence::Visit> presence_visit;
+        if (dag_presence_) {
+            presence_visit.emplace(*dag_presence_, pos.board_key(), pos.hand_of(BLACK), nodes_);
+            if (!presence_visit->entered()) ++dag_presence_failures_;
+        }
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
         ++diagnostic_defense_calls_;
 #endif
@@ -779,6 +804,7 @@ class HistoryGpsSearch {
     SharedMateTable* shared_hints_ = nullptr;
     StudyPathPresence* dag_presence_ = nullptr;
     std::size_t dag_presence_bytes_ = 0, dag_presence_used_bytes_ = 0;
+    std::size_t dag_presence_collections_ = 0, dag_presence_collected_ = 0, dag_presence_refreshes_ = 0;
     std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;

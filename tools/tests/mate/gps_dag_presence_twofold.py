@@ -34,7 +34,8 @@ def main():
         raise ValueError('invalid cycle fixtures')
     env = dict(os.environ, GPS_HISTORY_GPS_DEPTH='5', GPS_HISTORY_GPS_ADJUDICATE='1',
                GPS_HISTORY_GPS_LINE='1', GPS_HISTORY_GPS_RECORD_BYTES=str(64 * 1024 * 1024),
-               GPS_HISTORY_GPS_DAG_BYTES='65536', GPS_HISTORY_GPS_TWO_FOLD='1')
+               GPS_HISTORY_GPS_DAG_BYTES=os.environ.get('GPS_HISTORY_GPS_DAG_BYTES', '65536'),
+               GPS_HISTORY_GPS_TWO_FOLD='1')
     for name in ('GPS_HISTORY_GPS_INDEX_SLOTS', 'GPS_HISTORY_GPS_RECORD_LIMIT'):
         env.pop(name, None)
     data = ''.join(f'{sfen}\t{history}\n' for sfen, history in rows)
