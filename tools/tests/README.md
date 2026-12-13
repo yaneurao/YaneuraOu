@@ -13,6 +13,7 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 | `build/test_makefile.py`、`build/test_pgo.py` | ビルド・PGOの補助 |
 | `build/test_stockfish_conditionals.py` | Stockfishとの条件分岐 |
 | `engine/test_generic_thread.py`、`engine/generic_thread_test.cpp` | 汎用スレッドプール |
+| `engine/test_movepick_sort.py`、`engine/movepick_sort_test.cpp` | 指し手の部分ソートと駒情報の保持 |
 | `engine/test_mate_hash_lifecycle.py`、`engine/mate_hash_lifecycle_test.cpp` | 詰将棋ハッシュのライフサイクル |
 | `engine/test_tt_ownership.py`、`engine/tt_ownership_test.cpp` | 置換表の所有関係とビルド |
 | `nnue/test_cyf_arch.py` | CYFアーキテクチャ名の解析 |
@@ -20,5 +21,7 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 | `wasm/test_wasm_build.py` | WebAssemblyのビルド補助 |
 
 `nnue/sfnn2_k5k5_smoke.py` は `SFNN2_halfkahm2_1024_16_32_k5k5_progress8` のビルド済みエンジンを引数に取り、全ての玉の段の組み合わせと両手番についてLayerStackの選択を検証する。
+
+`engine/usi_stop_smoke.py` はビルド済み通常探索エンジンを引数に取り、即時停止と合法手のない局面での停止・ponderhitを確認する。
 
 `nnue/sfnn_progress_smoke.py` はビルド済みエンジンを引数に取り、進行度ネットワークの読み込みと評価を確認する。`wasm/` の `wasm_*_smoke.js` は各ビルドの動作確認、`build_wasm_deep_mock.py` と `wasm_deep_mock_nn.cpp` はその模擬Deepエンジンのビルドに使う。`deep/dual_engine_mock_smoke.py` はONNX Runtimeを用いたデュアルエンジンの確認に使う。これらの実行方法は `.github/workflows/` の対応ジョブを参照する。
