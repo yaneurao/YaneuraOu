@@ -620,7 +620,7 @@ int main(int argc, char* argv[]) {
                 const std::string input(configured);
                 const auto parsed = std::from_chars(input.data(), input.data() + input.size(), depth);
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()
-                    || (depth != 1 && depth != 3 && depth != 5 && depth != 7))
+                    || depth < 1 || depth >= MAX_PLY)
                     return 1;
             }
             std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*pos)};
@@ -657,22 +657,32 @@ int main(int argc, char* argv[]) {
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()) return 1;
             }
             HistoryGpsSearch search;
+            const bool study = std::getenv("GPS_HISTORY_GPS_STUDY") != nullptr
+                            || std::getenv("GPS_HISTORY_GPS_DAG_BYTES") != nullptr;
+            if (study) {
+                search.set_osl_partial_study(true);
+                search.set_osl_full_width_return_study(true);
+                search.set_d2_study(true);
+                search.set_twofold_search(std::getenv("GPS_HISTORY_GPS_TWO_FOLD") != nullptr);
+            }
             if (const char* configured = std::getenv("GPS_HISTORY_GPS_DAG_BYTES"))
             {
                 std::size_t bytes = 0;
                 const std::string input(configured);
                 const auto parsed = std::from_chars(input.data(), input.data() + input.size(), bytes);
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !bytes) return 1;
-                search.set_osl_partial_study(true);
-                search.set_osl_full_width_return_study(true);
-                search.set_d2_study(true);
-                search.set_twofold_search(std::getenv("GPS_HISTORY_GPS_TWO_FOLD") != nullptr);
                 search.set_dag_presence_study(bytes);
             }
             const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
             const bool adjudicate = std::getenv("GPS_HISTORY_GPS_ADJUDICATE") != nullptr;
             const auto result = search.run(*pos, history, depth, nodeLimit, recordLimit, ValidatedHistoryLimit,
                                            nullptr, recordBytes, indexSlots, fullLine, adjudicate);
+            if (std::getenv("GPS_HISTORY_GPS_DIAGNOSTIC"))
+                std::cerr << "dag-study\t" << index + 1 << "\tgroups\t" << search.dag_presence_groups()
+                          << "\tcollections\t" << search.dag_presence_collections()
+                          << "\tcollected\t" << search.dag_presence_collected()
+                          << "\tfailures\t" << search.dag_presence_failures()
+                          << "\tbytes\t" << search.dag_presence_used_bytes() << '\n';
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";
             const auto move = result.mate_move();
