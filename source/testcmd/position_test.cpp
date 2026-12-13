@@ -2397,6 +2397,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            const auto limitedD2 = d2Search.run(pos, partialHistory, 15, 2000, 10000, 0);
+            tester.test("GPS history D2 study estimates unresolved child positions",
+                        d2Search.d2_study_calls() > 0 && d2Search.d2_study_estimates() > 0
+                        && limitedD2.status() == HistoryGpsStatus::NodeLimit && limitedD2.nodes() <= 2000
+                        && limitedD2.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
             {
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
