@@ -2704,6 +2704,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                             false, nullptr, nullptr, &context, 5);
             const auto result = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
                                                         1, 0, 10000, false);
+            bool deferredSafe = promotionIndex + 1 < node.children.size();
+            if (deferredSafe) {
+                auto choices = node;
+                choices.children = {node.children[promotionIndex], node.children[promotionIndex + 1]};
+                choices.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                for (auto& child : choices.children) {
+                    child.state.record.proof_disproof = ProofDisproof(1, 1);
+                    child.state.proof_cost = 0;
+                }
+                const auto deferred = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(99, 199),
+                                                              1, 0, 10000, false, 0, nullptr, false, true);
+                ChildMask blockedPromote;
+                blockedPromote.set(0);
+                const auto afterCycle = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(99, 199),
+                                                                1, 0, 10000, false, 0, &blockedPromote, false, true);
+                choices.record.solved.set(0);
+                choices.children[0].skipped = true;
+                const auto afterRefutation = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(99, 199),
+                                                                     1, 0, 10000, false, 0, nullptr, false, true);
+                deferredSafe = deferred.status == AttackIterationStatus::Descend && deferred.selected == 0
+                            && deferred.unpromoted_deferred && deferred.disproof_sum == 1 && !deferred.dag_moves.count()
+                            && afterCycle.status == AttackIterationStatus::Descend && afterCycle.selected == 1
+                            && !afterCycle.unpromoted_deferred
+                            && afterRefutation.status == AttackIterationStatus::Descend && afterRefutation.selected == 1
+                            && !afterRefutation.unpromoted_deferred;
+            }
+            tester.test("GPS history defers unpromoted move only while promotion remains available", deferredSafe);
             std::uint64_t sum = 0;
             for (const auto& child : node.children) sum += child.state.record.proof_disproof.disproof();
             const bool countedAll = result.disproof_sum == restrict_sum(sum, result.minimum, RootDisproofThreshold);
@@ -2741,6 +2768,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && result.dag_moves.count() == 0 && badDag.status == AttackIterationStatus::Unsupported
                         && noDagSave && cleanSave && taintedStored && rejectedRecord.status == AttackNodeStatus::Unsupported
                         && restarted == HistoryStatus::Ready && stale.status == AttackIterationStatus::Unsupported);
+        }
+        {
+            pos_init("5B1n1/8k/6Rpp/9/9/9/1+p7/9/K8 b rb4g4s3n4l15p 1");
+            const auto before = pos.sfen();
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistoryGpsSearch search;
+            search.set_osl_partial_study(true);
+            const auto result = search.run(pos, history, 5, 100000, 100000, 0);
+            tester.test("GPS history study finds an unpromoted bishop mate",
+                        result.outcome() == HistoryGpsOutcome::MateWithinDepth
+                        && result.mate_move() == USIEngine::to_move(pos, "4a2c") && pos.sfen() == before);
         }
         using Mate::GpsDfpn::generate_escape_moves;
         pos_init("4k4/9/9/9/4r4/9/9/9/4K4 b G 1");

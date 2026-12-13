@@ -457,7 +457,7 @@ class HistoryGpsSearch {
                 else context.clear_restart(pending);
             }
             // OSL: 担当中の子を除外せず、担当人数を証明数/反証数に加える。
-            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_, first, 0, &blocked, context.has_shared_records());
+            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_, first, 0, &blocked, context.has_shared_records(), osl_partial_study_);
             first = false;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported) return {HistoryGpsStatus::Unknown, node.record};
@@ -467,6 +467,8 @@ class HistoryGpsSearch {
             {
                 const auto v = value(it.minimum, it.disproof_sum);
                 if (!v || v->is_loop_detection()) return {HistoryGpsStatus::Unknown, node.record};
+                // 後回しの不成が残る間は、不詰を確定しない。
+                if (it.unpromoted_deferred && v->is_checkmate_fail()) return {HistoryGpsStatus::Unknown, node.record};
                 node.record.proof_disproof = *v;
                 if (v->is_checkmate_fail()) set_no_checkmate_attack(node.record, pos.side_to_move());
                 return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
@@ -533,6 +535,7 @@ class HistoryGpsSearch {
         const EscapeMoves* generated = nullptr;
         std::vector<Move> ordered;
         const std::vector<Move>* order = nullptr;
+        Move hint = Move::none();
         if (shared_hints_) {
             const auto cached = shared_hints_->probe_defense(pos.key(), attacker_);
             if (cached.no_escapes)
@@ -543,7 +546,7 @@ class HistoryGpsSearch {
                     shared_hints_->store_no_escapes(pos.key(), attacker_);
             }
             generated = &escapes;
-            const auto hint = cached.move;
+            hint = cached.move;
             const auto it = std::find(escapes.moves.begin(), escapes.moves.end(), hint);
             if (it != escapes.moves.end() && it != escapes.moves.begin()) {
                 ordered = escapes.moves;
@@ -554,8 +557,20 @@ class HistoryGpsSearch {
         }
         bool partial = false;
         std::vector<Move> cheap;
+        std::vector<Move> full_order;
+        const std::vector<Move>* full_order_ptr = nullptr;
         if (piece_numbers_) {
             if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
+            if (escapes.in_check && !escapes.moves.empty()) {
+                const auto full = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves);
+                if (full) {
+                    full_order = *full;
+                    const auto it = std::find(full_order.begin(), full_order.end(), hint);
+                    if (it != full_order.end()) std::rotate(full_order.begin(), it, it + 1);
+                    full_order_ptr = &full_order;
+                    order = full_order_ptr;
+                }
+            }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
             const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
             if (escapes.in_check && escapes.moves.size() > 1 && !previous.need_full_width
@@ -563,6 +578,8 @@ class HistoryGpsSearch {
                 const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
                 if (selected && !selected->empty() && selected->size() < escapes.moves.size()) {
                     cheap = *selected;
+                    const auto it = std::find(cheap.begin(), cheap.end(), hint);
+                    if (it != cheap.end()) std::rotate(cheap.begin(), it, it + 1);
                     order = &cheap;
                     partial = true;
                     ++partial_study_nodes_;
@@ -574,7 +591,7 @@ class HistoryGpsSearch {
                                          &context, remaining, incoming, captured, adjudicate_fourfold_);
         if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
             partial = false;
-            node = prepare_defense_node(pos, records, paths, path, false, nullptr, false, generated,
+            node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_);
         }
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck
@@ -622,7 +639,7 @@ class HistoryGpsSearch {
                     node.record.need_full_width = 1;
                     node.record.proof_disproof = ProofDisproof::unknown();
                     if (!save_history_defense_node(pos, context, node)) return {HistoryGpsStatus::TableLimit, node.record};
-                    node = prepare_defense_node(pos, records, paths, path, false, nullptr, false, generated,
+                    node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
                                                 &context, remaining, incoming, captured, adjudicate_fourfold_);
                     if (node.status == DefenseNodeStatus::Final)
                         return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete

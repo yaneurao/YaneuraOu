@@ -28,6 +28,7 @@ struct AttackIteration {
     int max_child_distance = 0;
     ChildMask dag_moves;
     ProofDisproof threshold;
+    bool unpromoted_deferred = false;
     std::optional<ProofDisproof> child_threshold;
 };
 
@@ -53,7 +54,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 std::uint32_t proof_average, std::uint64_t nodes,
                                                 std::uint64_t node_limit, bool first_iteration,
                                                 int parent_distance = 0, const ChildMask* blocked = nullptr,
-                                                bool use_working = false) {
+                                                bool use_working = false, bool defer_unpromoted = false) {
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = node.record.dag_moves;
@@ -81,7 +82,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             continue;
         if (child.skipped)
             return out;
-        if (!exactHistory && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
+        if ((!exactHistory || defer_unpromoted) && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
         {
             const Move previous = node.children[i - 1].move;
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
@@ -89,10 +90,20 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             {
                 if (!previous.is_promote() || child.move.is_promote())
                     return out;
-                out.dag_moves.set(i);
-                out.dag_moves.set(i - 1);
-                if (threshold.proof() < 100 && threshold.disproof() < 200)
+                if (!exactHistory) {
+                    out.dag_moves.set(i);
+                    out.dag_moves.set(i - 1);
+                }
+                // 履歴付き探索では成りの結果を不成に流用せず、未解決で選択可能な
+                // 成り手が残る間だけ後回しにする。成り手が解決・循環したら調べる。
+                const bool previous_available = !exactHistory
+                    || (!node.record.solved.test(i - 1) && !node.children[i - 1].history_blocked
+                        && (!blocked || !blocked->test(i - 1))
+                        && !node.children[i - 1].state.record.proof_disproof.is_final());
+                if (previous_available && threshold.proof() < 100 && threshold.disproof() < 200) {
+                    out.unpromoted_deferred = exactHistory;
                     continue;
+                }
             }
         }
         ProofDisproof value = child.state.record.proof_disproof;
