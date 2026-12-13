@@ -2367,11 +2367,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && threePly.mate_move() == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
             HistoryGpsSearch partialSearch;
             partialSearch.set_osl_partial_study(true);
+            HistoryGpsSearch d2Search;
+            d2Search.set_osl_partial_study(true);
+            d2Search.set_d2_study(true);
+            const auto d2One = d2Search.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
+            const auto d2Three = d2Search.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
+            tester.test("GPS history D2 study respects the mate depth",
+                        d2One.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && d2Three.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
             const auto partialOne = partialSearch.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
             const auto partialThree = partialSearch.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
             tester.test("GPS partial study respects mate depth and restores position",
                         partialOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && partialThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
+            pos_init("9/3k4g/1G7/9/9/r8/9/9/4K4 b - 1");
+            const auto d2NoMateSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> d2NoMateHistory{ExactHistoryPosition(pos)};
+            const auto d2NoMate = d2Search.run(pos, d2NoMateHistory, 5, 100000, 100000, 0);
+            tester.test("GPS history D2 study keeps a refuted root unproven",
+                        d2Search.d2_study_calls() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && !d2NoMate.mate_move().is_ok() && pos.sfen() == d2NoMateSfen);
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2s1n12p 1");
             const auto partialSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> partialHistory{ExactHistoryPosition(pos)};
@@ -2453,6 +2468,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && stopped.nodes() >= 2000 && partialSearch.partial_study_nodes() > 0
                             && stopped.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
             }
+            {
+                std::atomic<bool> stop{false}, done{false};
+                std::atomic<std::uint64_t> progress{0};
+                std::thread interrupter([&] {
+                    while (progress.load(std::memory_order_relaxed) < 2000
+                           && !done.load(std::memory_order_acquire)) std::this_thread::yield();
+                    stop.store(true, std::memory_order_relaxed);
+                });
+                const auto stopped = d2Search.run(pos, partialHistory, 15, 1000000, 100000, 0,
+                                                  &stop, 0, 4096, false, false, &progress);
+                done.store(true, std::memory_order_release);
+                interrupter.join();
+                tester.test("GPS history D2 study stops during search and restores position",
+                            progress.load() >= 2000 && stopped.status() == HistoryGpsStatus::Stopped
+                            && d2Search.d2_study_calls() > 0 && stopped.outcome() == HistoryGpsOutcome::Unresolved
+                            && pos.sfen() == partialSfen);
+            }
 #endif
             std::atomic<bool> stopPartial{true};
             const auto stoppedPartial = partialSearch.run(pos, partialHistory, 15, 2000, 10000, 0, &stopPartial);
@@ -2462,6 +2494,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
             const auto five = search.run(pos, fiveHistory, 5, 10000, 10000, 0);
+            HistoryGpsSearch d2Only;
+            d2Only.set_d2_study(true);
+            const auto d2OnlyFive = d2Only.run(pos, fiveHistory, 5, 100000, 100000, 0);
+            tester.test("GPS history D2 study works without partial defenses",
+                        d2Only.d2_study_calls() > 0 && d2OnlyFive.outcome() == five.outcome()
+                        && d2OnlyFive.mate_move().is_ok() && pos.sfen() == fiveSfen);
+            const auto d2Five = d2Search.run(pos, fiveHistory, 5, 100000, 100000, 0,
+                                              nullptr, 0, 4096, true);
+            bool d2Line = d2Five.outcome() == HistoryGpsOutcome::MateWithinDepth
+                       && !d2Five.mate_line().empty() && d2Search.d2_study_calls() > 0;
+            std::vector<Move> d2Played;
+            for (Move move : d2Five.mate_line()) {
+                if (!pos.pseudo_legal(move, true) || !pos.legal(move)
+                    || (pos.side_to_move() == BLACK && !pos.gives_check(move))) { d2Line = false; break; }
+                pos.do_move(move);
+                d2Played.push_back(move);
+            }
+            d2Line &= bool(pos.checkers()) && MoveList<LEGAL_ALL>(pos).size() == 0;
+            while (!d2Played.empty()) { pos.undo_move(d2Played.back()); d2Played.pop_back(); }
+            tester.test("GPS history D2 study proves and restores a legal mate line", d2Line && pos.sfen() == fiveSfen);
+            bool d2Limits = true;
+            for (std::uint64_t budget = 1; budget <= 64; ++budget) {
+                const auto limitedD2 = d2Search.run(pos, fiveHistory, 5, budget, 100000, 0);
+                d2Limits &= limitedD2.nodes() <= budget
+                         && limitedD2.outcome() != HistoryGpsOutcome::NoMateWithinDepth && pos.sfen() == fiveSfen;
+            }
+            tester.test("GPS history D2 study preserves the node limit", d2Limits);
             const auto partialFive = partialSearch.run(pos, fiveHistory, 5, 100000, 100000, 0);
             bool partialLimits = partialFive.outcome() == five.outcome() && partialFive.mate_move().is_ok();
             for (std::uint64_t budget = 1; budget <= 64; ++budget) {

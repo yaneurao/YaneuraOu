@@ -66,6 +66,8 @@ class HistoryGpsSearch {
     void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
     // 研究用。公開ソルバーではまだ有効にしない。
     void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
+    void set_d2_study(bool enabled) { d2_study_ = enabled; }
+    std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
     std::uint64_t partial_study_thresholds() const { return partial_study_thresholds_; }
@@ -87,8 +89,9 @@ class HistoryGpsSearch {
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
         partial_study_revisits_ = 0;
+        d2_study_calls_ = 0;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
-        diagnostic_attack_calls_ = diagnostic_defense_calls_ = 0;
+        diagnostic_attack_calls_ = diagnostic_defense_calls_ = diagnostic_d2_calls_ = 0;
 #endif
         initial_nodes_ = initial_nodes;
         limit_ = node_limit;
@@ -146,10 +149,12 @@ class HistoryGpsSearch {
         if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
             result.status_ = HistoryGpsStatus::Unknown;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
-        // OSLのattack/defense相当の呼び出し数。未実装のA3/D2や証明シミュレーションは含まない。
+        // OSLのattack/defense・研究用D2相当の呼び出し数。
+        // 未実装のA3や証明シミュレーションは含まない。
         // 手順復元とUSI準備も含まない。探索上限に使うノード数は変更しない。
         sync_cout << "info string gps diagnostic worker " << worker_id
                   << " attack " << diagnostic_attack_calls_ << " defense " << diagnostic_defense_calls_
+                  << " d2 " << diagnostic_d2_calls_
                   << sync_endl;
 #endif
         return result;
@@ -288,6 +293,67 @@ class HistoryGpsSearch {
             && !node.record.proof_disproof.is_loop_detection() && node.record.best_move.is_ok())
             shared_hints_->store(pos.key(), attacker_, node.record.best_move);
         return true;
+    }
+    // 受方の各応手の先にある１手詰めを、現在の履歴と残り手数で検証する。
+    // 候補が見つからない場合は不詰とせず、通常のdf-pnで調べる。
+    HistoryGpsStatus study_defense_one_ply(Position& pos, HistorySearchContext& context, DefenseNode& node) {
+        if (!d2_study_ || node.history.remaining < 2) return HistoryGpsStatus::Complete;
+        for (std::size_t i = 0; i < node.children.size(); ++i) {
+            auto& child = node.children[i];
+            if (child.skipped || child.history_blocked || node.record.solved.test(i)
+                || child.state.record.proof_disproof != ProofDisproof::unknown()) continue;
+            const auto entered = enter_node();
+            if (entered != HistoryGpsStatus::Complete) return entered;
+            ++d2_study_calls_;
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+            ++diagnostic_d2_calls_;
+#endif
+            const Move escape = child.move;
+            const Piece escape_capture = pos.piece_on(escape.to_sq());
+            bool found = false, stored = true, interrupted = false, context_error = false;
+            const auto child_status = context.visit_child(pos, escape, [&](HistoryStatus state) {
+                if (state != HistoryStatus::Ready) return;
+                const Color attack = pos.side_to_move();
+                const auto checks = generate_check_moves(pos);
+                for (Move move : checks.moves) {
+                    if (stopped()) { interrupted = true; break; }
+                    const Piece captured = pos.piece_on(move.to_sq());
+                    Record leaf;
+                    bool mate = false;
+                    const auto check_status = context.visit_child(pos, move, [&](HistoryStatus check_state) {
+                        if (check_state != HistoryStatus::Ready) return;
+                        leaf = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                        mate = set_defense_leaf(pos, generate_escape_moves(pos), leaf)
+                            && result_after_move(leaf.proof_disproof, move).is_checkmate_success();
+                        if (mate) {
+                            leaf.set_last_move(move, captured);
+                            stored = context.store(pos, node.history.remaining - 2, move, captured, leaf);
+                        }
+                    });
+                    if (check_status == HistoryStatus::Fourfold) continue;
+                    if (check_status != HistoryStatus::Ready) { context_error = true; break; }
+                    if (!mate) continue;
+                    if (!stored) break;
+                    Record proof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    set_checkmate_attack(proof, attack, leaf, move, captured);
+                    proof.set_last_move(escape, escape_capture);
+                    stored = context.store(pos, node.history.remaining - 1, escape, escape_capture, proof);
+                    found = stored;
+                    break;
+                }
+            });
+            if (interrupted || stopped()) return HistoryGpsStatus::Stopped;
+            if (!stored) return HistoryGpsStatus::TableLimit;
+            if (context_error) return HistoryGpsStatus::Unknown;
+            if (child_status == HistoryStatus::Fourfold) continue;
+            if (child_status != HistoryStatus::Ready) return HistoryGpsStatus::Unknown;
+            if (!found) continue;
+            const auto updated = update_history_defense_child(pos, node, i, context);
+            // 別ワーカーが先に反証を確定していれば、その結果を呼び出し元で保存する。
+            if (updated == ChildUpdateStatus::Final) return HistoryGpsStatus::Complete;
+            if (updated != ChildUpdateStatus::Continue) return HistoryGpsStatus::Unknown;
+        }
+        return HistoryGpsStatus::Complete;
     }
     HistoryGpsResult attack(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
                             const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
@@ -493,6 +559,11 @@ class HistoryGpsSearch {
         if (node.status == DefenseNodeStatus::Final)
             return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
+        const auto d2_status = study_defense_one_ply(pos, context, node);
+        if (d2_status != HistoryGpsStatus::Complete) return {d2_status, node.record};
+        if (node.status == DefenseNodeStatus::Final)
+            return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
+                    node.record};
         bool first = true;
         ChildMask blocked, retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -533,6 +604,11 @@ class HistoryGpsSearch {
                                                                              : HistoryGpsStatus::TableLimit, node.record};
                     if (node.status != DefenseNodeStatus::Ready) return {HistoryGpsStatus::Unknown, node.record};
                     partial = false;
+                    const auto widened_d2 = study_defense_one_ply(pos, context, node);
+                    if (widened_d2 != HistoryGpsStatus::Complete) return {widened_d2, node.record};
+                    if (node.status == DefenseNodeStatus::Final)
+                        return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete
+                                                                             : HistoryGpsStatus::TableLimit, node.record};
                     blocked.reset(); retried.reset();
                     for (std::size_t i = 0; i < node.children.size(); ++i)
                         if (node.children[i].history_blocked) blocked.set(i);
@@ -604,11 +680,13 @@ class HistoryGpsSearch {
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
     bool osl_partial_study_ = false;
+    bool d2_study_ = false;
+    std::uint64_t d2_study_calls_ = 0;
     std::uint64_t partial_study_nodes_ = 0;
     std::uint64_t partial_study_widenings_ = 0;
     std::uint64_t partial_study_thresholds_ = 0, partial_study_revisits_ = 0;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
-    std::uint64_t diagnostic_attack_calls_ = 0, diagnostic_defense_calls_ = 0;
+    std::uint64_t diagnostic_attack_calls_ = 0, diagnostic_defense_calls_ = 0, diagnostic_d2_calls_ = 0;
 #endif
     std::optional<OslPieceNumbers> piece_numbers_;
 };
