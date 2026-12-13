@@ -2490,6 +2490,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history D2 study detects a no-check escape",
                         d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && pos.sfen() == d2NoMateSfen);
+            // 問題集の５手詰めとして収録された局面だが、３手以内に詰む。
+            // 最終手は離れた駒を動かす開き王手で、旧mate_1plyは見逃していた。
+            pos_init("2p2+PSnl/6+Rs1/p3p2pk/1+B1N1p2p/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3GSN4p 145");
+            const auto discoveredMateSfen = pos.sfen();
+            const std::vector<ExactHistoryPosition> discoveredMateHistory{ExactHistoryPosition(pos)};
+            const auto discoveredMate = d2Search.run(pos, discoveredMateHistory, 3, 100000, 100000, 0);
+            bool discoveredOk = discoveredMate.outcome() == HistoryGpsOutcome::MateWithinDepth
+                             && pos.sfen() == discoveredMateSfen;
+            for (const char* token : {"3a2b", "1c2d"}) {
+                const Move move = USIEngine::to_move(pos, token);
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) {
+                    discoveredOk = false;
+                    break;
+                }
+                pos.do_move(move);
+            }
+            const Move discovered = USIEngine::to_move(pos, "2g1f");
+            const auto checks = generate_check_moves(pos);
+            discoveredOk = discoveredOk && discovered.is_ok() && pos.pseudo_legal(discovered, true)
+                        && pos.legal(discovered) && pos.gives_check(discovered)
+                        && std::find(checks.moves.begin(), checks.moves.end(), discovered) != checks.moves.end();
+            if (discoveredOk) {
+                pos.do_move(discovered);
+                const auto escapes = generate_escape_moves(pos);
+                discoveredOk = escapes.in_check && escapes.moves.empty();
+                pos.undo_move(discovered);
+            }
+            tester.test("GPS D2 study finds a mate involving a distant discovered check", discoveredOk);
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2s1n12p 1");
             const auto partialSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> partialHistory{ExactHistoryPosition(pos)};
