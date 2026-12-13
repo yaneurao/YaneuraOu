@@ -2215,7 +2215,7 @@ SYSV_ABI Value Search::Worker::search(
 	// priorReduction       : 1手前の局面でのreductionの量
 	// movedPiece           :  moveによって移動させる駒
 
-	int   priorReduction;
+	int   priorReduction, staticEvalDiff;
     Piece movedPiece;
 
 	// capturesSearched : このnodeで探索し、bestMoveに選ばれなかった捕獲手を探索順に格納する。
@@ -2782,7 +2782,11 @@ SYSV_ABI Value Search::Worker::search(
 		    相手の評価値が悪くなっていっていることを意味している。
 	*/
 
-    opponentWorsening = ss->staticEval > -(ss - 1)->staticEval;
+    // 静的評価が未設定なら、評価差は0として扱う。
+    staticEvalDiff = is_valid((ss - 1)->staticEval) && is_valid(ss->staticEval)
+                       ? (ss - 1)->staticEval + ss->staticEval
+                       : 0;
+    opponentWorsening = staticEvalDiff > 0;
 
 	// 📝 1手前のreductionに応じた残りdepthの調整
 
@@ -2791,7 +2795,7 @@ SYSV_ABI Value Search::Worker::search(
 
     if (priorReduction >= 3 && !opponentWorsening)
         depth++;
-    if (priorReduction >= 2 && depth >= 2 && ss->staticEval + (ss - 1)->staticEval > 166)
+    if (priorReduction >= 2 && depth >= 2 && staticEvalDiff > 166)
         depth--;
 
     // Step 6. At non-PV nodes we check for an early TT cutoff. Note that we
@@ -2976,7 +2980,7 @@ SYSV_ABI Value Search::Worker::search(
     if (((ss - 1)->currentMove).is_ok() && !(ss - 1)->inCheck && !priorCapture)
     {
 #if STOCKFISH
-        int evalDiff = std::clamp(-int((ss - 1)->staticEval + ss->staticEval), -191, 177) + 60;
+        int evalDiff = std::clamp(-staticEvalDiff, -191, 177) + 60;
         mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiff * 10;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
             && ((ss - 1)->currentMove).type_of() != PROMOTION)
@@ -2984,7 +2988,7 @@ SYSV_ABI Value Search::Worker::search(
 #else
         // やねうら王ではQ8化する。評価差と係数の積はQ16なので65536で割る。
         const int evalDiffQ8 =
-          std::clamp(-int((ss - 1)->staticEval + ss->staticEval) * 256, -48896, 45312) + 15360;
+          std::clamp(-staticEvalDiff * 256, -48896, 45312) + 15360;
         mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiffQ8 * 2560 / 65536;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
             && ((ss - 1)->currentMove).type_of() != PROMOTION)
