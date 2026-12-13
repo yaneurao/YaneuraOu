@@ -64,6 +64,7 @@
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
 #include "../mate/gps_dfpn/history_gps_search.h"
+#include "../mate/gps_dfpn/study_path_presence.h"
 #include "../mate/gps_dfpn/history_gps_solver.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -142,6 +143,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(YANEURAOU_MATE_ENGINE)
     {
         using namespace Mate::GpsDfpn;
+        {
+            StudyPathPresence seen(BLACK, 4096);
+            const HASH_KEY first(1), second(2);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            bool ok = !seen.contains(first, HAND_ZERO) && seen.observe(first, HAND_ZERO)
+                   && seen.observe(first, HAND_ZERO) && seen.size() == 1
+                   && seen.observe(first, pawn) && seen.observe(second, HAND_ZERO)
+                   && seen.contains(first, HAND_ZERO) && seen.contains(first, pawn)
+                   && !seen.contains(second, pawn) && seen.size() == 3;
+            bool full = false;
+            for (u64 key = 3; key < 10000; ++key) {
+                if (!seen.observe(HASH_KEY(key), HAND_ZERO)) {
+                    full = !seen.contains(HASH_KEY(key), HAND_ZERO);
+                    break;
+                }
+            }
+            ok = ok && full && seen.contains(first, HAND_ZERO) && seen.contains(first, pawn)
+                 && seen.used_bytes() <= seen.capacity_bytes();
+            seen.clear();
+            ok = ok && seen.size() == 0 && !seen.contains(first, HAND_ZERO)
+                 && seen.observe(first, HAND_ZERO) && seen.contains(first, HAND_ZERO);
+            StudyPathPresence empty(WHITE, 0);
+            tester.test("GPS bounded path presence isolates keys and survives exhaustion",
+                        ok && !empty.observe(first, HAND_ZERO) && !empty.contains(first, HAND_ZERO));
+        }
         {
             auto rootCheckPos = std::make_unique<Position>();
             const auto check = [&](const char* sfen, CycleRootStatus expected) {
