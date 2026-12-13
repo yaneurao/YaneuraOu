@@ -2472,6 +2472,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && resumedStudy.partial_study_revisits() > 0
                             && pos.sfen() == partialSfen);
             }
+            {
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
+                std::atomic<std::uint64_t> nodes{0};
+                HistoryGpsSearch firstStudy, resumedStudy;
+                firstStudy.set_osl_partial_study(true);
+                resumedStudy.set_osl_partial_study(true);
+                firstStudy.set_osl_full_width_return_study(true);
+                resumedStudy.set_osl_full_width_return_study(true);
+                const auto first = firstStudy.run(pos, partialHistory, 15, 1000, 10000, 0,
+                                                  nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                  nullptr, &records, &nodes);
+                const auto firstNodes = nodes.load();
+                const auto resumed = resumedStudy.run(pos, partialHistory, 15, 3000, 10000, 0,
+                                                      nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                      nullptr, &records, &nodes);
+                tester.test("GPS full-width return study resumes shared records after node limit",
+                            first.status() == HistoryGpsStatus::NodeLimit && firstNodes > 0 && firstNodes <= 1000
+                            && resumed.status() == HistoryGpsStatus::NodeLimit && nodes.load() > firstNodes
+                            && nodes.load() <= 3000 && first.outcome() == HistoryGpsOutcome::Unresolved
+                            && resumed.outcome() == HistoryGpsOutcome::Unresolved
+                            && firstStudy.partial_study_widenings() + resumedStudy.partial_study_widenings() > 0
+                            && resumedStudy.partial_study_revisits() > 0 && pos.sfen() == partialSfen);
+            }
 #if !defined(__EMSCRIPTEN__)
             {
                 constexpr unsigned workers = 4;
@@ -2503,6 +2527,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS parallel partial study shares node budget and restores positions", ok);
             }
             {
+                constexpr unsigned workers = 4;
+                constexpr std::uint64_t limit = 12000;
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 20000, 16, 256, false);
+                std::array<std::unique_ptr<Position>, workers> roots;
+                bool ready = records.configure_workers(workers) && records.activate_parallel();
+                for (auto& root : roots) {
+                    root = std::make_unique<Position>();
+                    ready = root->copy_mate_history_from(pos, 0, 15) && ready;
+                }
+                std::atomic<std::uint64_t> nodes{0}, widenings{0};
+                std::array<HistoryGpsResult, workers> results;
+                std::vector<std::thread> threads;
+                if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                    HistoryGpsSearch worker;
+                    worker.set_osl_partial_study(true);
+                    worker.set_osl_full_width_return_study(true);
+                    results[i] = worker.run(*roots[i], partialHistory, 15, limit, 20000, 0,
+                                            nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                            nullptr, &records, &nodes, nullptr, i);
+                    widenings.fetch_add(worker.partial_study_widenings(), std::memory_order_relaxed);
+                });
+                for (auto& thread : threads) thread.join();
+                bool ok = ready && nodes.load() <= limit && widenings.load() > 0 && pos.sfen() == partialSfen;
+                for (unsigned i = 0; i < workers; ++i)
+                    ok = ok && roots[i]->sfen() == partialSfen
+                         && results[i].outcome() == HistoryGpsOutcome::Unresolved;
+                tester.test("GPS parallel full-width return study shares node budget and restores positions", ok);
+            }
+            {
                 std::atomic<bool> stop{false}, done{false};
                 std::atomic<std::uint64_t> progress{0};
                 std::thread interrupter([&] {
@@ -2518,6 +2572,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             progress.load() >= 2000 && stopped.status() == HistoryGpsStatus::Stopped
                             && stopped.nodes() >= 2000 && partialSearch.partial_study_nodes() > 0
                             && stopped.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            }
+            {
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 20000, 16, 256, false);
+                std::atomic<bool> stop{false}, done{false};
+                std::atomic<std::uint64_t> nodes{0};
+                HistoryGpsSearch stoppedStudy, resumedStudy;
+                stoppedStudy.set_osl_partial_study(true);
+                resumedStudy.set_osl_partial_study(true);
+                stoppedStudy.set_osl_full_width_return_study(true);
+                resumedStudy.set_osl_full_width_return_study(true);
+                std::thread interrupter([&] {
+                    while (nodes.load(std::memory_order_relaxed) < 2000
+                           && !done.load(std::memory_order_acquire)) std::this_thread::yield();
+                    stop.store(true, std::memory_order_relaxed);
+                });
+                const auto stopped = stoppedStudy.run(pos, partialHistory, 15, 100000, 20000, 0,
+                                                      &stop, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                      nullptr, &records, &nodes);
+                done.store(true, std::memory_order_release);
+                interrupter.join();
+                const auto stoppedNodes = nodes.load();
+                stop.store(false, std::memory_order_relaxed);
+                const auto resumed = resumedStudy.run(pos, partialHistory, 15, stoppedNodes + 2000, 20000, 0,
+                                                       &stop, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                                       nullptr, &records, &nodes);
+                tester.test("GPS full-width return study resumes shared records after stop",
+                            stoppedNodes >= 2000 && stopped.status() == HistoryGpsStatus::Stopped
+                            && stopped.outcome() == HistoryGpsOutcome::Unresolved
+                            && resumed.status() == HistoryGpsStatus::NodeLimit
+                            && resumed.outcome() == HistoryGpsOutcome::Unresolved
+                            && nodes.load() > stoppedNodes && nodes.load() <= stoppedNodes + 2000
+                            && stoppedStudy.partial_study_widenings() + resumedStudy.partial_study_widenings() > 0
+                            && resumedStudy.partial_study_revisits() > 0 && pos.sfen() == partialSfen);
             }
             {
                 std::atomic<bool> stop{false}, done{false};
