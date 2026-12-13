@@ -83,6 +83,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         || path.turn() != pos.side_to_move())
         return out;
     // 同じ盤面への合流でも履歴が違い得るため、履歴付き試験では合流補正を使わない。
+    // 特に部分幅の全候補が解決済みであっても、全幅の応手が合流する証拠にはならない。
     const bool exactHistory = node.history.context != nullptr;
     if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()

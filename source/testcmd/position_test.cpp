@@ -2236,6 +2236,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g"
                     && delayedCheap && USIEngine::move(*delayedCheap) == " 9g9h");
         {
+            // 部分幅の１手が解決済みでも、全幅の未解決応手の合流は証明されない。
+            using namespace Mate::GpsDfpn;
+            auto target = std::make_unique<Position>();
+            const bool ready = !target->set("l2s5/2p1l+R3/slkp5/2N1p4/L1+B3+r2/9/1pP3B2/9/9 w 2N2P4g2sn11p 1").has_value();
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*target)};
+            HistorySearchContext context(100, 32);
+            const auto started = context.start(*target, history, BLACK, 0, 3);
+            RecordTable records(BLACK);
+            PathTable paths(BLACK);
+            PathEncoding path(WHITE);
+            auto defense = prepare_defense_node(*target, records, paths, path, false, nullptr, false, nullptr,
+                                                &context, 3);
+            const char* solvedMoves[] = {"3e3g", "5d5e", "3e5e", "S*5e", "N*5e", "G*5e", "3e4f"};
+            for (std::size_t i = 0; i < defense.children.size(); ++i)
+                for (const char* token : solvedMoves)
+                    if (defense.children[i].move == USIEngine::to_move(*target, token)) defense.record.solved.set(i);
+            const auto iteration = select_defense_iteration(*target, defense, path, 0, ProofDisproof(3, 46),
+                                                             1, 0, 10000, true);
+            tester.test("GPS full defense does not infer convergence from a solved partial move",
+                        ready && started == HistoryStatus::Ready && defense.status == DefenseNodeStatus::Ready
+                        && defense.children.size() == 15 && defense.record.solved.count() == 7
+                        && !defense.record.false_branch && !iteration.false_branch && iteration.proof_sum == 8
+                        && iteration.status == DefenseIterationStatus::Threshold);
+        }
+        {
             auto target = std::make_unique<Position>();
             const bool ready = !target->set("l2s5/2p1l4/slk1+R4/2Npp4/L1+B3+r2/9/1pP6/9/9 w S3NPb4gs12p 1").has_value();
             const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*target);
