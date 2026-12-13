@@ -137,6 +137,7 @@ inline IntType read_little_endian(std::istream& stream) {
 }
 
 
+#if !STOCKFISH
 // Utility to write an integer (signed or unsigned, any size)
 // to a stream in little-endian order. We swap the byte order before the write if
 // necessary to always write in little-endian order, independently of the byte
@@ -170,6 +171,8 @@ inline void write_little_endian(std::ostream& stream, IntType value) {
 }
 
 
+#endif
+
 // Read integers in bulk from a little-endian stream.
 // This reads N integers from stream s and puts them in array out.
 // little-endianの整数をまとめて読み込み、配列outへ格納する。
@@ -183,6 +186,7 @@ inline void read_little_endian(std::istream& stream, IntType* out, usize count) 
 }
 
 
+#if !STOCKFISH
 // Write integers in bulk to a little-endian stream.
 // This takes N integers from array values and writes them on stream s.
 // 配列valuesの整数をまとめてlittle-endianで書き込む。
@@ -194,6 +198,8 @@ inline void write_little_endian(std::ostream& stream, const IntType* values, usi
         for (usize i = 0; i < count; ++i)
             write_little_endian<IntType>(stream, values[i]);
 }
+
+#endif
 
 #if !STOCKFISH
 // Compatibility reader for existing shogi SFNN files; current Stockfish no longer uses LEB128.

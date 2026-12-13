@@ -182,19 +182,6 @@ class AffineTransformSparseInput {
         return !stream.fail();
     }
 
-    // Write network parameters
-    // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
-    bool write_parameters(std::ostream& stream) const {
-        write_little_endian<BiasType>(stream, biases, OutputDimensions);
-#if STOCKFISH
-        for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            write_little_endian<WeightType>(stream, weights[get_weight_index(i)]);
-#else
-        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
-#endif
-        return !stream.fail();
-    }
 
 #if STOCKFISH
     usize get_content_hash() const {
@@ -445,11 +432,15 @@ class AffineTransformSparseInput {
         // レイテンシーの高い内積命令では累積器の依存を分け、最後に統合する。
         constexpr IndexType NumRegs =
     #if (defined(USE_VNNI) && defined(USE_AVX512)) || defined(USE_NEON_DOTPROD)
-          // 多くのNEON実装ではvdotqの累積を早く転送できるが、Apple siliconでは分割が有効。
+          // Most NEON impls have late forwarding of the vdotq accumulation,
+          // making the split unnecessary, but Apple silicon does not.
+          // 多くのNEON実装ではvdotqの累積値の転送が遅いため分割は不要だが、Apple siliconは異なる。
           3 * NumAccums;
     #elif defined(USE_AVXVNNI)
           2 * NumAccums;
     #else
+          // We don't split on AVX2/SSSE3 because the dependency chain is the
+          // 1-cycle (v)paddd, and the latency of the other instrs is immaterial.
           // AVX2/SSSE3では依存する加算が1サイクルなので分割しない。
           NumAccums;
     #endif
@@ -1092,17 +1083,6 @@ class AffineTransformSparseInput {
 		return !stream.fail();
 	}
 
-	// Write network parameters
-	// 前段に続けて、この層のパラメータをファイル上の順序で書き込む。
-	bool write_parameters(std::ostream& stream) const {
-		if (!previous_layer_.write_parameters(stream))
-			return false;
-		// 実行環境によらずlittle-endianで書き込む。
-		write_little_endian(stream, biases, OutputDimensions);
-		for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-			write_little_endian(stream, weights[get_weight_index(IndexType(i))]);
-		return !stream.fail();
-	}
 
 	// Forward propagation
 	// 順伝播

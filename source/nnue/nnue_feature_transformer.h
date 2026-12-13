@@ -58,16 +58,6 @@
 namespace YaneuraOu::Eval::NNUE {
 
 #if STOCKFISH
-// Returns the inverse of a permutation
-// 順列の逆順列を返す。
-template<usize Len>
-constexpr std::array<usize, Len> invert_permutation(const std::array<usize, Len>& order) {
-    std::array<usize, Len> inverse{};
-    for (usize i = 0; i < order.size(); i++)
-        inverse[order[i]] = i;
-    return inverse;
-}
-
 // Divide a byte region of size TotalSize to chunks of size
 // BlockSize, and permute the blocks by a given order
 // バイト領域をBlockSize単位に分け、指定された順序でブロックを並べ替える。
@@ -206,7 +196,6 @@ class FeatureTransformer {
 #endif
     }();
 
-    static constexpr auto InversePackusEpi16Order = invert_permutation(PackusEpi16Order);
 
 #if defined(USE_PAIRED_WIDENING_ADD)
     // The int8 weight rows are consumed one full vector register (sizeof(vec_t)
@@ -227,7 +216,6 @@ class FeatureTransformer {
         return order;
     }();
 
-    static constexpr auto InverseWideningPairOrder = invert_permutation(WideningPairOrder);
 #endif
 
     static constexpr u32 combine_hash(std::initializer_list<u32> hashes) {
@@ -274,20 +262,6 @@ class FeatureTransformer {
             permute<8>(threatAndPpWeights, WideningPairOrder);
         }
 #endif
-    }
-
-    void unpermute_weights() {
-#if defined(USE_PAIRED_WIDENING_ADD)
-        if constexpr (sizeof(SIMD::vec_t) > 16)
-        {
-            permute<8>(weights, InverseWideningPairOrder);
-            permute<8>(threatAndPpWeights, InverseWideningPairOrder);
-        }
-#endif
-
-        permute<16>(biases, InversePackusEpi16Order);
-        permute<8>(weights, InversePackusEpi16Order);
-        permute<8>(threatAndPpWeights, InversePackusEpi16Order);
     }
 
     ThreatWeightType* threatWeightData() { return threatAndPpWeights.data(); }
@@ -341,43 +315,6 @@ class FeatureTransformer {
         return !stream.fail();
     }
 
-    // Write network parameters
-    // パラメータを書き込む
-	// SFNNの読み込みはLEB128形式と重みの変換を使うが、この書き出しはその逆変換に対応していない。
-	// そのため、SFNNのnn.binを再読込可能な形式で保存する用途には使えない。
-    bool write_parameters(std::ostream& stream) const {
-#if STOCKFISH
-        std::unique_ptr<FeatureTransformer> copy = std::make_unique<FeatureTransformer>(*this);
-
-        copy->unpermute_weights();
-
-        write_little_endian(stream, copy->biases.data(), HalfDimensions);
-
-        write_little_endian(stream, copy->threatWeightData(), ThreatWeightSize);
-        write_little_endian(stream, copy->pawnPairWeightData(), PairWeightSize);
-
-        write_little_endian(stream, copy->weights.data(), copy->weights.size());
-
-#else
-		write_little_endian(stream, biases, HalfDimensions);
-#if defined(NNUE_FT_PACKED8)
-		if (sparse8_enabled_) {
-			// Preserve the existing writer's int16 layout, including permutation/scaling.
-			// 並べ替えとスケールを含め、既存の書き出し処理のint16配置を維持する。
-			alignas(CacheLineSize) WeightType column[HalfDimensions];
-			const auto* packed = reinterpret_cast<const i8*>(weights);
-			for (IndexType i = 0; i < InputDimensions; ++i) {
-				for (IndexType j = 0; j < HalfDimensions; ++j)
-					column[j] = int(packed[i * HalfDimensions + j]) * 2;
-				apply_sparse8_corrections(column, i, 1);
-				write_little_endian(stream, column, HalfDimensions);
-			}
-		} else
-#endif
-		write_little_endian(stream, weights, HalfDimensions * InputDimensions);
-#endif
-        return !stream.fail();
-    }
 
 #if STOCKFISH
     usize get_content_hash() const {

@@ -302,16 +302,23 @@ bool read_parameters(std::istream& stream, T& reference) {
     return reference.read_parameters(stream);
 }
 
-// Write evaluation function parameters
-// 評価関数パラメーターを書き込む。
-template<typename T>
-bool write_parameters(std::ostream& stream, const T& reference) {
-
-    write_little_endian<u32>(stream, T::get_hash_value());
-    return reference.write_parameters(stream);
-}
-
 }  // namespace Detail
+
+void Network::export_embedded([[maybe_unused]] const std::optional<fs::path>& filename) {
+#if defined(UNIVERSAL_BINARY) || (!defined(_MSC_VER) && !defined(NNUE_EMBEDDING_OFF))
+    if (gEmbeddedNNUESize)
+    {
+        const auto actualFilename = filename.value_or(EvalFile::defaultName);
+        std::ofstream stream(actualFilename, std::ios::binary);
+        stream.write(reinterpret_cast<const char*>(gEmbeddedNNUEData), std::streamsize(gEmbeddedNNUESize));
+        stream.close();
+        sync_cout << (stream ? "Network saved successfully to " + actualFilename.string()
+                             : "Failed to export a net") << sync_endl;
+        return;
+    }
+#endif
+    sync_cout << "No embedded network to export" << sync_endl;
+}
 
 void Network::load(const fs::path& rootDirectory, fs::path evalfilePath, EvalFile& evalFile) {
 #if defined(DEFAULT_NNUE_DIRECTORY)
@@ -332,34 +339,6 @@ void Network::load(const fs::path& rootDirectory, fs::path evalfilePath, EvalFil
             load_external(directory, evalfilePath, evalFile);
 }
 
-bool Network::save(const EvalFile& evalFile, const std::optional<fs::path>& filename) const {
-    if (!evalFile.current.has_value())
-    {
-        sync_cout << "Failed to export a net. No network file is currently loaded. "
-                     "Please load a network file first."
-                  << sync_endl;
-        return false;
-    }
-
-    if (!filename.has_value() && evalFile.current != evalFile.defaultName)
-    {
-        sync_cout << "Failed to export a net. A non-embedded net can only be "
-                     "saved if the filename is specified"
-                  << sync_endl;
-        return false;
-    }
-
-    fs::path      actualFilename = filename.value_or(evalFile.defaultName);
-    std::ofstream stream(actualFilename, std::ios_base::binary);
-
-    bool saved = save(stream, evalFile.netDescription);
-
-    sync_cout << (saved ? "Network saved successfully to " + actualFilename.string()
-                        : "Failed to export a net")
-              << sync_endl;
-
-    return saved;
-}
 
 #else
 namespace {
@@ -387,12 +366,14 @@ Tools::Result read_parameters(std::istream& stream, T& reference) {
 
 // Write evaluation function parameters
 // 評価関数パラメータを書き込む（参照版）
+#if defined(NNUE_SFNN2)
 template<typename T>
 bool write_parameters(std::ostream& stream, const T& reference) {
 
     write_little_endian<u32>(stream, T::get_hash_value());
     return reference.write_parameters(stream);
 }
+#endif
 
 }  // namespace Detail
 
@@ -625,9 +606,6 @@ void Network::load_internal(EvalFile& evalFile) {
 void Network::initialize() { initialized = true; }
 
 
-bool Network::save(std::ostream& stream, const std::string& netDescription) const {
-    return write_parameters(stream, netDescription);
-}
 
 
 std::optional<std::string> Network::load(std::istream& stream) {
@@ -739,18 +717,7 @@ namespace {
 
     // Header writing is internal; the public interface writes complete parameters.
     // ヘッダー単独の書き込みは内部処理とし、外部にはパラメーター全体の書き込みを公開する。
-#endif
-// Write network header
-// ネットワークのヘッダーを書き込む。
-#if STOCKFISH
-bool Network::write_header(std::ostream& stream, u32 hashValue, const std::string& desc) const {
-    write_little_endian<u32>(stream, Version);
-    write_little_endian<u32>(stream, hashValue);
-    write_little_endian<u32>(stream, u32(desc.size()));
-    stream.write(&desc[0], desc.size());
-    return !stream.fail();
-}
-#else
+#if defined(NNUE_SFNN2)
     bool write_header(std::ostream& stream,
         u32 hashValue, const std::string& architecture) {
         write_little_endian(stream, ShogiFileVersion);
@@ -760,6 +727,7 @@ bool Network::write_header(std::ostream& stream, u32 hashValue, const std::strin
         stream.write(architecture.data(), size);
         return !stream.fail();
     }
+#endif
 
 } // namespace
 #endif
@@ -803,23 +771,6 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
     return stream && stream.peek() == std::ios::traits_type::eof();
 }
 
-bool Network::write_parameters(std::ostream& stream, const std::string& netDescription) const {
-    if (!write_header(stream, Network::hash, netDescription))
-        return false;
-    write_little_endian<u32>(stream, LayerStackTableHash);
-    write_little_endian<u32>(stream, RawLayerStacks);
-    write_little_endian<u32>(stream, storedLayerStacks);
-    for (const u16 f : layerStackFallback)
-        write_little_endian<u16>(stream, f);
-    if (!Detail::write_parameters(stream, featureTransformer))
-        return false;
-    for (usize i = 0; i < storedLayerStacks; ++i)
-    {
-        if (!Detail::write_parameters(stream, network[i]))
-            return false;
-    }
-    return bool(stream);
-}
 #else
     // 評価関数パラメータを読み込む
     Tools::Result read_parameters(
@@ -830,6 +781,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
           stream, failed_file);
     }
     // 評価関数パラメータを書き込む
+#if defined(NNUE_SFNN2)
     bool write_parameters(const Network& network, std::ostream& stream) {
         if (!write_header(stream, Network::hash, get_architecture_string())) return false;
         if (!Detail::write_parameters(stream, network.featureTransformer)) return false;
@@ -838,6 +790,7 @@ bool Network::write_parameters(std::ostream& stream, const std::string& netDescr
         }
         return !stream.fail();
     }
+#endif
 #endif
 
 

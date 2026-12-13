@@ -623,8 +623,7 @@ void Engine::load_network(const std::filesystem::path& file) {
 }
 
 void Engine::save_network(const std::optional<std::filesystem::path>& file) {
-    network.modify_and_replicate(
-      [&file, this](NN::Network& network_) { network_.save(networkFile, file); });
+    NN::Network::export_embedded(file);
 }
 #else
 // やねうら王探索部の評価関数読み込みはYaneuraOuEngine::isready()で行う。

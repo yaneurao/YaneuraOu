@@ -56,10 +56,6 @@ class InputSlice {
     return true;
   }
 
-  // この層には書き出すパラメータがない。
-  bool write_parameters(std::ostream& /*stream*/) const {
-    return true;
-  }
 
   // Forward propagation
   // 順伝播

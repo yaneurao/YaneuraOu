@@ -180,9 +180,6 @@ class ClippedReLU {
     // パラメーターを読み込む。この層自身は重みを持たない。
     bool read_parameters(std::istream&) { return true; }
 
-    // Write network parameters
-    // パラメーターを書き込む。この層自身は重みを持たない。
-    bool write_parameters(std::ostream&) const { return true; }
 
 #if STOCKFISH
     usize get_content_hash() const {
@@ -357,11 +354,6 @@ class ClippedReLU {
     return previous_layer_.read_parameters(stream);
   }
 
-  // Write network parameters
-  // この層にはパラメータがないため、前段に書き出しを委譲する。
-  bool write_parameters(std::ostream& stream) const {
-    return previous_layer_.write_parameters(stream);
-  }
 
   // Forward propagation
   // 順伝播

@@ -72,18 +72,14 @@ class FeatureTransformer {
 #endif
         return bool(in);
     }
-    bool write_parameters(std::ostream& out) const {
 #if defined(NNUE_SFNN2)
+    bool write_parameters(std::ostream& out) const {
         write_little_endian(out, biases, HalfDimensions);
         out.write(reinterpret_cast<const char*>(pieceWeights), sizeof(pieceWeights));
-#else
-        write_block(out, biases, HalfDimensions);
-        write_block(out, pieceWeights, PieceRows * HalfDimensions);
-        write_little_endian<u32>(out, 23);
-#endif
         out.write(reinterpret_cast<const char*>(extraWeights.data()), extraWeights.size());
         return bool(out);
     }
+#endif
 
     void ensure_accumulator(const Position& pos, bool refresh, AccumulatorState* st,
                             AccumulatorCaches& cache) const {
@@ -219,23 +215,6 @@ class FeatureTransformer {
 #endif
 
    private:
-#if !defined(NNUE_SFNN2)
-    static void write_block(std::ostream& out, const i16* values, usize count) {
-        std::vector<u8> bytes;
-        bytes.reserve(count);
-        for (usize i = 0; i < count; ++i) {
-            int v = values[i];
-            while (v < -64 || v > 63) {
-                bytes.push_back((v & 127) | 128);
-                v >>= 7;
-            }
-            bytes.push_back(v & 127);
-        }
-        out.write(Leb128MagicString, Leb128MagicStringSize);
-        write_little_endian<u32>(out, u32(bytes.size()));
-        out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    }
-#endif
     // Order in the nn.bin, independent of the engine's PieceType numbering.
     static constexpr PieceType classes[] = {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK, HORSE, DRAGON};
     static int piece_class(Piece pc) {

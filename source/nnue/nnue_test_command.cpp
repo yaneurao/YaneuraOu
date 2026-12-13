@@ -103,8 +103,7 @@ void test_leb128() {
   std::cout << (ok ? "test_leb128 passed" : "test_leb128 FAILED") << std::endl;
 }
 
-// Compare affine layers with a scalar matrix multiplication and verify serialization.
-// 全結合層の出力を通常の行列積と比較し、パラメーターの読み書きも検証する。
+// Compare the loaded affine layers with scalar matrix multiplication.
 template<template<IndexType, IndexType> class LayerType, IndexType Inputs, IndexType Outputs>
 bool check_affine() {
   using Layer = LayerType<Inputs, Outputs>;
@@ -118,9 +117,6 @@ bool check_affine() {
 
   Layer layer{};
   if (!layer.read_parameters(parameters))
-    return false;
-  std::stringstream saved(std::ios::in | std::ios::out | std::ios::binary);
-  if (!layer.write_parameters(saved) || saved.str() != parameters.str())
     return false;
   alignas(64) std::array<u8, Layer::PaddedInputDimensions> input{};
   alignas(64) std::array<i32, Layer::PaddedOutputDimensions> output{};

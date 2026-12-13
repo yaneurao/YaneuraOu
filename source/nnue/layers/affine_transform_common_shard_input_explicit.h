@@ -92,27 +92,6 @@ class AffineTransformCommonShardInputExplicit {
 		return !stream.fail();
 	}
 
-	bool write_parameters(std::ostream& stream) const {
-		write_little_endian(stream, biases, OutputDimensions);
-
-		for (IndexType out = 0; out < OutputDimensions; ++out) {
-			const IndexType group       = out / kGroupOutputDimensions;
-			const IndexType shard_base  = kCommonDimensions + group * kShardDimensions;
-			const IndexType weight_base = out * kPaddedEffectiveInputDimensions;
-
-			for (IndexType in = 0; in < PaddedInputDimensions; ++in) {
-				WeightType w{};
-				if (in < kCommonDimensions) {
-					w = weights[weight_base + in];
-				} else if (shard_base <= in && in < shard_base + kShardDimensions) {
-					w = weights[weight_base + kCommonDimensions + (in - shard_base)];
-				}
-				write_little_endian(stream, w);
-			}
-		}
-
-		return !stream.fail();
-	}
 
 #if defined(USE_AVX512)
 	template <IndexType HalfDimensions, typename AccumulationType>

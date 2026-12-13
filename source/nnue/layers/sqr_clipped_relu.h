@@ -62,9 +62,6 @@ class SqrClippedReLU {
     // パラメータを読み込む。この層には読み込む値がない。
     bool read_parameters(std::istream&) { return true; }
 
-    // Write network parameters
-    // パラメータを書き込む。この層には書き出す値がない。
-    bool write_parameters(std::ostream&) const { return true; }
 
 #if STOCKFISH
     usize get_content_hash() const {

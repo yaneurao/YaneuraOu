@@ -76,7 +76,7 @@ class Network {
     void load(const std::filesystem::path& rootDirectory,
               std::filesystem::path        evalfilePath,
               EvalFile&                    evalFile);
-    bool save(const EvalFile& evalFile, const std::optional<std::filesystem::path>& filename) const;
+    static void export_embedded(const std::optional<std::filesystem::path>& filename);
 
     usize get_content_hash() const;
 
@@ -98,14 +98,11 @@ class Network {
    private:
     void initialize();
 
-    bool                       save(std::ostream&, const std::string&) const;
     std::optional<std::string> load(std::istream&);
 
     bool read_header(std::istream&, u32*, std::string*) const;
-    bool write_header(std::ostream&, u32, const std::string&) const;
 
     bool read_parameters(std::istream&, std::string&);
-    bool write_parameters(std::ostream&, const std::string&) const;
 
     int layer_stack(const Position& pos) const;
 
@@ -200,7 +197,9 @@ namespace Progress {
                                 std::string* failed_file = nullptr);
 
 	// 評価関数パラメータを書き込む
+#if defined(NNUE_SFNN2)
 	bool write_parameters(const Network& network, std::ostream& stream);
+#endif
 #endif
 
 } // namespace YaneuraOu::Eval::NNUE

@@ -504,19 +504,6 @@ class AffineTransform {
         return !stream.fail();
     }
 
-    // Write network parameters
-    // パラメーターを書き込む。内部配置からファイル上の順序に戻す。
-    bool write_parameters(std::ostream& stream) const {
-        write_little_endian<BiasType>(stream, biases, OutputDimensions);
-#if STOCKFISH
-        for (IndexType i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            write_little_endian<WeightType>(stream, weights[get_weight_index(i)]);
-#else
-        for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-            write_little_endian<WeightType>(stream, weights[get_weight_index(IndexType(i))]);
-#endif
-        return !stream.fail();
-    }
 
 #if STOCKFISH
     usize get_content_hash() const {
@@ -1125,17 +1112,6 @@ class AffineTransform {
 		return !stream.fail();
 	}
 
-	// Write network parameters
-	// 前段に続けて、この層のパラメータをファイル上の順序で書き込む。
-	bool write_parameters(std::ostream& stream) const {
-		if (!previous_layer_.write_parameters(stream))
-			return false;
-		// 実行環境によらずlittle-endianで書き込む。
-		write_little_endian(stream, biases, OutputDimensions);
-		for (usize i = 0; i < OutputDimensions * PaddedInputDimensions; ++i)
-			write_little_endian(stream, weights[get_weight_index(IndexType(i))]);
-		return !stream.fail();
-	}
 
 	// Forward propagation
 	// 順伝播

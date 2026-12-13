@@ -85,11 +85,6 @@ struct SfnnNetwork {
             && fc_2.read_parameters(stream);
 	}
 
-	bool write_parameters(std::ostream& stream) const {
-		return fc_0.write_parameters(stream) && ac_0.write_parameters(stream)
-            && fc_1.write_parameters(stream) && ac_1.write_parameters(stream)
-            && fc_2.write_parameters(stream);
-	}
 
 	static typename decltype(ac_0)::OutputType clipped_relu_value(i32 value) {
 		const auto shifted = value >> WeightScaleBits;

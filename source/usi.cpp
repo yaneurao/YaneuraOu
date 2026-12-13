@@ -425,7 +425,7 @@ bool USIEngine::usi_cmdexec(const std::string& cmd) { // diff:ignore
         if (is >> filename)
             file = path_from_utf8(filename);
 
-        apply_idle([&] { engine.save_network(file); });
+        engine.save_network(file);
 #else
     std::string file;
     is >> file;
