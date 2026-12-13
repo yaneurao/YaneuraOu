@@ -694,7 +694,7 @@ struct CommandLine {
     // WindowsではOSからUnicodeの起動引数を取得し、UTF-8へ変換して保持する。
     void set_arg(int _argc, char** _argv);
 
-    // プロセス共通の起動引数から、実行ファイルの配置ディレクトリを絶対パスで返す。
+    // 相対ファイルパスの基準。通常は実行ファイルの配置先、Wasmでは仮想FSのカレントディレクトリ。
     static std::filesystem::path get_binary_directory();
 
 	// global object

@@ -787,10 +787,16 @@ fs::path CommandLine::get_binary_directory(fs::path argv0) {
 
 
 #if !STOCKFISH
-// プロセス共通の起動引数から、Unicodeを保持した絶対パスを返す。
+// ファイルの相対パスを解決する基準ディレクトリを返す。
 fs::path CommandLine::get_binary_directory() {
+#if defined(__EMSCRIPTEN__)
+    // Wasmのファイルは仮想FS上にあるため、ホスト側のargv[0]は基準にできない。
+    // 定跡、設定ファイルなどもnn.binと同様、仮想FSのカレントディレクトリを基準にする。
+    return fs::current_path();
+#else
     return fs::absolute(get_binary_directory(
       g.argc > 0 && g.argv && g.argv[0] ? path_from_utf8(g.argv[0]) : fs::path{}));
+#endif
 }
 
 // CommandLine global object

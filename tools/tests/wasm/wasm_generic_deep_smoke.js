@@ -27,7 +27,7 @@ const createEngine = require(modulePath);
     if (line === 'usiok' && phase === 0) {
       phase = 1;
       for (const option of [
-        'NumaPolicy value none', 'EvalDir value /', 'DNN_Model value model.onnx',
+        'NumaPolicy value none', 'EvalDir value .', 'DNN_Model value model.onnx',
         'BookFile value no_book', 'UCT_Threads value 0', 'DNN_Batch_Size value 1',
         'UCT_NodeLimit value 10000', 'PV_Mate_Search_Threads value 0',
         'LeafDfpnNodesLimit value 0',
