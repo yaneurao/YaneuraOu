@@ -2551,6 +2551,61 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history D2 study detects a no-check escape",
                         d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && pos.sfen() == d2NoMateSfen);
+            {
+                // 中断と再開を通じて部分幅の閾値到達・再訪を経て、詰みまで到達する例を調べる。
+                const char* positions[] = {
+                    "lnS2R1nl/1p1+S5/1kp1ppp1b/p2p4p/7p1/2rGKP2P/PPNP5/3S+b4/L1G5L b GSgn4p 75",
+                    "l6r1/2sg2+Np1/2n1s1+P2/p1pk4p/1p3P1P1/P1PSgp2P/1PNP2g2/2K1N4/L3+r2bL w G3Pbslp 112",
+                    "9/3+N1b1k1/2np1p2g/3sLPnpp/prp1p1p2/2PB4l/1pSPP2S1/rPKSg+l3/1NG6 w Pgl3p 126",
+                    "lnR4nl/b1+N2s3/pks1pp1g1/2P3p1p/1p7/2KS1PPpP/PPNP5/2+r6/3+l4L w BG2P2gs2p 124",
+                    "lnkg3nl/1rs6/2ppS+Bp2/p1+b2p2P/1p1N5/2P3Pp1/1P1PPPN2/P2S1KS+l1/2G2G2L b GPr2p 55",
+                };
+                bool ok = true, exercised = false;
+                for (const char* sfen : positions) {
+                    pos_init(sfen);
+                    const auto original = pos.sfen();
+                    const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+                    BoundedArena arena(16 * 1024 * 1024);
+                    ConcurrentHistoryRecordTable records(arena, 30000, 8, 256, false);
+                    HistoryGpsSearch first, resumed, fresh;
+                    for (auto* searcher : {&first, &resumed, &fresh}) {
+                        searcher->set_osl_partial_study(true);
+                        searcher->set_osl_full_width_return_study(true);
+                    }
+                    const auto interrupted = first.run(pos, history, 7, 100, 30000, 0, nullptr, 0, 4096,
+                                                       false, false, nullptr, nullptr, nullptr, nullptr, &records);
+                    const auto continued = resumed.run(pos, history, 7, 100000, 30000, 0, nullptr, 0, 4096,
+                                                       true, false, nullptr, nullptr, nullptr, nullptr, &records);
+                    const auto baseline = fresh.run(pos, history, 7, 100000, 30000, 0);
+                    std::vector<Move> played;
+                    bool lineOk = !continued.mate_line().empty() && continued.mate_line().size() <= 7;
+                    for (Move move : continued.mate_line()) {
+                        if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) {
+                            lineOk = false;
+                            break;
+                        }
+                        if (pos.side_to_move() == history.front().turn && !pos.gives_check(move)) {
+                            lineOk = false;
+                            break;
+                        }
+                        pos.do_move(move);
+                        played.push_back(move);
+                    }
+                    if (lineOk) {
+                        const auto escapes = generate_escape_moves(pos);
+                        lineOk = escapes.in_check && escapes.moves.empty();
+                    }
+                    while (!played.empty()) { pos.undo_move(played.back()); played.pop_back(); }
+                    const bool entered = first.partial_study_thresholds() + resumed.partial_study_thresholds() > 0
+                                      && resumed.partial_study_revisits() > 0;
+                    exercised = exercised || (entered && interrupted.status() == HistoryGpsStatus::NodeLimit
+                                              && continued.outcome() == HistoryGpsOutcome::MateWithinDepth);
+                    ok = ok && continued.outcome() == HistoryGpsOutcome::MateWithinDepth
+                         && baseline.outcome() == continued.outcome() && lineOk
+                         && pos.sfen() == original;
+                }
+                tester.test("GPS partial threshold revisit can resume to mate", ok && exercised);
+            }
             // 問題集の５手詰めとして収録された局面だが、３手以内に詰む。
             // 最終手は離れた駒を動かす開き王手で、旧mate_1plyの検出対象外だった。
             pos_init("2p2+PSnl/6+Rs1/p3p2pk/1+B1N1p2p/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3GSN4p 145");
