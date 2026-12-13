@@ -66,6 +66,7 @@ class HistoryGpsResult {
 // 指定時に詰み手順の一例を復元する。手順は表と別領域で、復元もノード上限を共有する。
 // adjudicate_fourfoldは実験用で、攻方の連続王手と通常の千日手だけを不詰として扱う。
 class HistoryGpsSearch {
+    friend struct HistoryGpsSearchTestAccess;
    public:
     void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
     // 研究用。公開ソルバーではまだ有効にしない。

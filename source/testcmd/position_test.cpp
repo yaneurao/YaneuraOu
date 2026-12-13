@@ -95,6 +95,29 @@
 
 namespace YaneuraOu {
 
+#if defined(YANEURAOU_MATE_ENGINE)
+namespace Mate::GpsDfpn {
+// 実際の再検証処理に偽の候補を与え、履歴や資源上限を検査する単体テスト用。
+struct HistoryGpsSearchTestAccess {
+    static HistoryGpsStatus verify(HistoryGpsSearch& search, Position& pos, HistorySearchContext& context,
+                                   RecordTable& records, PathTable& paths, const PathEncoding& path,
+                                   AttackNode& node, StudyPathPresence& hints, int remaining, std::uint64_t limit,
+                                   const std::atomic<bool>* stop = nullptr) {
+        search.dag_presence_ = &hints;
+        search.verified_short_mate_study_ = true;
+        search.d2_study_ = true;
+        search.attacker_ = pos.side_to_move();
+        search.adjudicate_fourfold_ = true;
+        search.limit_ = search.iteration_limit_ = limit;
+        search.stop_ = stop;
+        const auto result = search.study_verify_short_mate_hints(pos, context, records, paths, path, node, remaining);
+        search.dag_presence_ = nullptr;
+        return result;
+    }
+};
+}
+#endif
+
 using std::string;
 using namespace Attacks;
 
@@ -204,6 +227,156 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             hints.clear();
             tester.test("GPS mate hint is bounded and cleared",
                         stored && found && !hints.has_mate_hint(key) && !disabled.store_mate_hint(key));
+        }
+        {
+            const auto checkHint = [&](const char* sfen, const char* token, std::uint64_t limit, int expected) {
+                auto position = std::make_unique<Position>();
+                if (position->set(sfen).has_value()) return false;
+                const auto original = position->sfen();
+                const Move move = USIEngine::to_move(*position, token);
+                if (!move.is_ok() || !position->pseudo_legal(move, true) || !position->legal(move)
+                    || !position->gives_check(move)) return false;
+                const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*position)};
+                HistorySearchContext context(10000, 16);
+                if (context.start(*position, history, position->side_to_move(), 0, 3) != HistoryStatus::Ready)
+                    return false;
+                const Color attacker = position->side_to_move();
+                RecordTable records(attacker);
+                PathTable paths(attacker);
+                PathEncoding path(attacker);
+                auto node = prepare_attack_node(*position, records, paths, path, false, nullptr, nullptr,
+                                                &context, 3);
+                if (node.status != AttackNodeStatus::Ready) return false;
+                StudyPathPresence hints(attacker, 1024 * 1024, false, false, true);
+                position->do_move(move);
+                const bool saved = hints.store_mate_hint(position->key());
+                position->undo_move(move);
+                if (!saved) return false;
+                HistoryGpsSearch search;
+                std::atomic<bool> stopped{expected == 3};
+                const auto result = HistoryGpsSearchTestAccess::verify(search, *position, context, records, paths,
+                                                                       path, node, hints, 3, limit, &stopped);
+                if (position->sfen() != original) return false;
+                if (expected == 3)
+                    return result == HistoryGpsStatus::Stopped && node.status == AttackNodeStatus::Ready
+                        && search.verified_short_mate_attempts() == 0 && search.verified_short_mate_hits() == 0;
+                if (search.verified_short_mate_attempts() != 1) return false;
+                if (expected == 0)
+                    return result == HistoryGpsStatus::Complete && node.status == AttackNodeStatus::Ready
+                        && search.verified_short_mate_hits() == 0;
+                if (expected == 1)
+                    return result == HistoryGpsStatus::Complete && node.status == AttackNodeStatus::Final
+                        && node.record.best_move == move && node.record.proof_disproof.is_checkmate_success()
+                        && search.verified_short_mate_hits() == 1;
+                return result == HistoryGpsStatus::NodeLimit && node.status == AttackNodeStatus::Ready
+                    && search.verified_short_mate_hits() == 0;
+            };
+            tester.test("GPS rechecks an incorrect mate hint before use",
+                        checkHint("4k4/9/9/9/9/9/9/9/4K4 b R 1", "R*5e", 10000, 0));
+            tester.test("GPS rechecks all defenses before accepting a mate hint",
+                        checkHint("l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1",
+                                  "2h6d", 10000, 1));
+            tester.test("GPS mate-hint recheck respects the node limit",
+                        checkHint("l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1",
+                                  "2h6d", 1, 2));
+            tester.test("GPS mate-hint recheck respects stop",
+                        checkHint("l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1",
+                                  "2h6d", 10000, 3));
+        }
+        {
+            auto position = std::make_unique<Position>();
+            bool ok = !position->set("2b3nnl/5k2+R/3G1s3/2p1p1p1p/4Lp3/1P1P4P/2P1GPS2/1+pb6/+l4K1NL w 2G2S2Prn5p 120").has_value();
+            std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*position)};
+            for (const char* token : {"4b3c", "1b2c", "3c4b"}) {
+                const Move move = USIEngine::to_move(*position, token);
+                if (!move.is_ok() || !position->pseudo_legal(move, true) || !position->legal(move)) { ok = false; break; }
+                position->do_move(move);
+                history.emplace_back(*position);
+            }
+            const auto original = position->sfen();
+            const Move repetition = USIEngine::to_move(*position, "2c1b");
+            HistorySearchContext context(10000, 16);
+            context.set_twofold_search(true);
+            const Color attacker = position->side_to_move();
+            ok = ok && repetition.is_ok() && position->pseudo_legal(repetition, true) && position->legal(repetition)
+                 && position->gives_check(repetition)
+                 && context.start(*position, history, attacker, 3, 3) == HistoryStatus::Ready;
+            RecordTable records(attacker);
+            PathTable paths(attacker);
+            PathEncoding path(attacker);
+            auto node = prepare_attack_node(*position, records, paths, path, false, nullptr, nullptr,
+                                            &context, 3, Move::none(), PIECE_NB, false);
+            StudyPathPresence hints(attacker, 1024 * 1024, false, false, true);
+            if (ok) {
+                position->do_move(repetition);
+                ok = hints.store_mate_hint(position->key());
+                position->undo_move(repetition);
+            }
+            bool blocked = false;
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                if (node.children[i].move == repetition)
+                    blocked = node.children[i].history_blocked || node.record.solved.test(i);
+            HistoryGpsSearch search;
+            const auto result = HistoryGpsSearchTestAccess::verify(search, *position, context, records, paths,
+                                                                   path, node, hints, 3, 10000);
+            tester.test("GPS repeated checking move rejects a mate hint",
+                        ok && node.status == AttackNodeStatus::Ready && blocked
+                        && result == HistoryGpsStatus::Complete && search.verified_short_mate_attempts() == 0
+                        && search.verified_short_mate_hits() == 0 && position->sfen() == original);
+        }
+        {
+            // 王手局面は反復成立前だが、その応手で探索開始前の局面に戻る。
+            const auto repeatedDefense = [&](bool twofold) {
+                auto position = std::make_unique<Position>();
+                bool ok = !position->set("4k4/3R5/9/9/9/9/9/9/4K4 b - 1").has_value();
+                std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*position)};
+                std::vector<const char*> replay;
+                if (!twofold) for (int i = 0; i < 2; ++i)
+                    replay.insert(replay.end(), {"6b4b", "5a6a", "4b6b", "6a5a"});
+                replay.insert(replay.end(), {"6b4b", "5a6a"});
+                for (const char* token : replay) {
+                    const Move move = USIEngine::to_move(*position, token);
+                    if (!move.is_ok() || !position->pseudo_legal(move, true) || !position->legal(move)) { ok = false; break; }
+                    position->do_move(move);
+                    history.emplace_back(*position);
+                }
+                const auto original = position->sfen();
+                const Move check = USIEngine::to_move(*position, "4b6b");
+                HistorySearchContext context(10000, 16);
+                context.set_twofold_search(twofold);
+                ok = ok && check.is_ok() && position->pseudo_legal(check, true) && position->legal(check)
+                     && position->gives_check(check)
+                     && context.start(*position, history, BLACK, replay.size(), 3) == HistoryStatus::Ready;
+                bool sawRepeatedEscape = false;
+                if (ok) {
+                    const auto visited = context.visit_child(*position, check, [&](HistoryStatus status) {
+                        if (status != HistoryStatus::Ready) return;
+                        const Move escape = USIEngine::to_move(*position, "6a5a");
+                        if (!escape.is_ok() || !position->pseudo_legal(escape, true) || !position->legal(escape)) return;
+                        const auto repeated = context.probe_child(*position, escape, 1, position->piece_on(escape.to_sq()));
+                        sawRepeatedEscape = repeated.status == HistoryStatus::Fourfold;
+                    });
+                    ok = visited == HistoryStatus::Ready && position->sfen() == original;
+                }
+                RecordTable records(BLACK);
+                PathTable paths(BLACK);
+                PathEncoding path(BLACK);
+                auto node = prepare_attack_node(*position, records, paths, path, false, nullptr, nullptr, &context, 3);
+                StudyPathPresence hints(BLACK, 1024 * 1024, false, false, true);
+                if (ok) {
+                    position->do_move(check);
+                    ok = hints.store_mate_hint(position->key());
+                    position->undo_move(check);
+                }
+                HistoryGpsSearch search;
+                const auto result = HistoryGpsSearchTestAccess::verify(search, *position, context, records, paths,
+                                                                       path, node, hints, 3, 10000);
+                return ok && sawRepeatedEscape && node.status == AttackNodeStatus::Ready
+                    && result == HistoryGpsStatus::Complete && search.verified_short_mate_attempts() == 1
+                    && search.verified_short_mate_hits() == 0 && position->sfen() == original;
+            };
+            tester.test("GPS mate-hint recheck rejects a twofold defense", repeatedDefense(true));
+            tester.test("GPS mate-hint recheck rejects a fourfold defense", repeatedDefense(false));
         }
         {
             BoundedArena arena(4096);
