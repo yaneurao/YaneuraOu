@@ -26,6 +26,39 @@ void init_mate_1ply();
 // Mate関連で使うテーブルの初期化
 void init() { init_mate_1ply(); }
 
+// 網羅版は検出対象を限定しない。指し手生成が打歩詰めを除外し、
+// 自玉への王手も合法手生成またはlegal()で確認する。
+Move mate_1ply_complete(Position& pos) {
+    assert(pos.square<KING>(~pos.side_to_move()) != SQ_NB);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+    assert(pos.remaining_state_capacity() > 0);
+#endif
+    const auto is_mate = [&](Move move) {
+        pos.do_move(move, true);
+        const bool result = MoveList<LEGAL_ALL>(pos).size() == 0;
+        pos.undo_move(move);
+        return result;
+    };
+    // 高速版が対応する局面では、候補を完全に検証してから先に採用する。
+    // 見つからない場合や検証に失敗した場合は、以下の全王手を調べる。
+    if (!pos.checkers() && pos.square<KING>(pos.side_to_move()) != SQ_NB) {
+        const Move quick = mate_1ply(pos);
+        if (quick.is_ok() && pos.pseudo_legal(quick, true) && pos.legal(quick)
+            && pos.gives_check(quick) && is_mate(quick))
+            return quick;
+    }
+    if (pos.checkers()) {
+        for (Move move : MoveList<LEGAL_ALL>(pos))
+            if (pos.gives_check(move) && is_mate(move))
+                return move;
+    } else {
+        for (Move move : MoveList<CHECKS_ALL>(pos))
+            if (pos.legal(move) && is_mate(move))
+                return move;
+    }
+    return Move::none();
+}
+
 // ---------------------
 // weak_mate_3ply()
 // ---------------------

@@ -119,3 +119,26 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 `gps_nanoha_report.py OUTPUT_DIR [RETRY_DIR ...] --output results.md` は計測結果を問題ごとに作表する。同じ問題・スレッド数の結果が後のディレクトリにあれば再計測を採用し、返答手順を再検査する。
 
 `gps_osl_timed.cpp` は本家 OpenShogiLib の `DfpnParallel` を1局面だけ実行するドライバー。`OSL_SMP` 付きの本家ライブラリと同じ設定でリンクする。`gps_osl_timed_runner.py DRIVER CASES_JSON OUTPUT_DIR --include muso011 zuko017` は各局面を別プロセスで起動し、既定で16スレッド・900秒・プロセスRSS 4096 MiB上限を監視する。深さ上限1600、ノード上限は `size_t` の最大値。本家のメモリ使用率判定にも4096 MiBを指定する。RSS上限は表だけでなくプロセス全体に適用されるため、やねうら王の `USI_Hash` と同一ではない。終了時刻・ノード数・全応答と異常終了の記録を残し、返された手順の合法性と終局をpython-shogiで確認する。
+
+### １手詰めの網羅版と速度比較
+
+`mate_1ply_benchmark.cpp` は既存の高速版と `Mate::mate_1ply_complete` を比較する。入力は１行１局面のSFEN。`fast` / `complete` は各局面の設定時間を除き、同じ局面で指定回数ずつ呼んだ時間を集計する。高速版が呼べない王手中・攻方の玉なしの局面は、両モードとも計測から除外する。`verify` はそれらも含めて網羅版と全合法手による結果を照合し、高速版の対象局面では検出漏れも数える。`dump` は網羅版の返す手を局面ごとに出力する。
+
+例はLinux・GCC・AVX2でのビルド。オブジェクトの混在を避けるため、未使用の `OBJDIR` を指定する。
+
+```bash
+make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
+  YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE \
+  OBJDIR=/tmp/mate1-objects TARGET=/tmp/mate1-engine
+mapfile -t mate_objects < <(rg --files --no-ignore /tmp/mate1-objects -g '*.o' | rg -v '/main\.o$')
+g++ -std=c++17 -O3 -ffast-math -flto -DNDEBUG -D_LINUX -DUNICODE -DNO_EXCEPTIONS \
+  -DUSE_AVX2 -DUSE_BMI2 -mbmi -mbmi2 -mavx2 -march=corei7-avx \
+  -DYANEURAOU_MATE_ENGINE tools/tests/mate/mate_1ply_benchmark.cpp \
+  "${mate_objects[@]}" -pthread -o /tmp/mate1-benchmark
+/tmp/mate1-benchmark positions.sfen verify 1
+/tmp/mate1-benchmark positions.sfen fast 1000
+/tmp/mate1-benchmark positions.sfen complete 1000
+python3 tools/tests/mate/mate_1ply_verify.py /tmp/mate1-benchmark positions.sfen
+```
+
+最後のPythonスクリプトはcshogiを使い、両玉の入力局面について全合法手を独立生成して網羅版の検出結果を確認する。入力SFENより前の履歴は扱わない。時間を比較する際は準備運転を捨て、順序を入れ替えて複数回測定する。繰り返し同一局面を呼ぶためキャッシュが温まり、実際の探索全体の速度を直接表すものではない。

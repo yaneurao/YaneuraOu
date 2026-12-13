@@ -23,8 +23,10 @@
 #include "../extra/sfen_packer.h"
 #include "../misc.h"
 #include "../movegen.h"
-#if defined(USE_MATE_DFPN)
+#if defined(USE_MATE_1PLY)
 #include "../mate/mate.h"
+#endif
+#if defined(USE_MATE_DFPN)
 #include "../mate/gps_dfpn/shared_mate_table.h"
 #endif
 #if defined(YANEURAOU_MATE_ENGINE)
@@ -1165,6 +1167,42 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 
     Move16 m16;
     Move   m;
+
+#if defined(USE_MATE_1PLY)
+    {
+        auto section2 = tester.section("CompleteOnePlyMate");
+        pos_init("2p2+P1nl/6+RS1/p3p2p1/1+B1N1p1kp/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3G2SN4p 147");
+        const auto discoveredSfen = pos.sfen();
+        const auto discoveredKey = pos.key();
+        const Move discovered = Mate::mate_1ply_complete(pos);
+        tester.test("finds distant discovered check and restores position",
+                    discovered == USIEngine::to_move(pos, "2g1f")
+                    && pos.sfen() == discoveredSfen && pos.key() == discoveredKey);
+
+        pos_init("4k4/9/3L1L3/3N5/9/9/9/4rR3/4K4 b - 1");
+        const auto counterSfen = pos.sfen();
+        const bool inCheck = bool(pos.checkers());
+        const Move counterMate = Mate::mate_1ply_complete(pos);
+        tester.test("finds a mating evasion when attacker is in check",
+                    inCheck && counterMate == USIEngine::to_move(pos, "4h5h") && pos.sfen() == counterSfen);
+
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1");
+        const Move legalMate = Mate::mate_1ply_complete(pos);
+        tester.test("does not return illegal pawn-drop mate",
+                    legalMate.is_ok() && legalMate != make_move_drop(PAWN, SQ_52, BLACK)
+                    && pos.pseudo_legal(legalMate, true) && pos.legal(legalMate));
+
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
+        const auto emptySfen = pos.sfen();
+        tester.test("returns none when no one-ply mate exists",
+                    Mate::mate_1ply_complete(pos) == Move::none() && pos.sfen() == emptySfen);
+
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/9 b G 1");
+        const auto oneKingSfen = pos.sfen();
+        const Move oneKingMate = Mate::mate_1ply_complete(pos);
+        tester.test("supports a missing attacker king", oneKingMate.is_ok() && pos.sfen() == oneKingSfen);
+    }
+#endif // defined(USE_MATE_1PLY)
 
     {
         auto section2 = tester.section("USI move format");
