@@ -5739,6 +5739,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         onceSet && onceLegal && twiceReady == HistoryStatus::Ready && fourReady == HistoryStatus::Ready
                         && twiceStatus == HistoryStatus::Fourfold && twice.last_fourfold_check() == FourfoldCheck::WhiteOnly
                         && fourStatus == HistoryStatus::Ready);
+            {
+                // 手順表の訪問中判定は、４回目まで許容する履歴判定と同じではない。
+                auto cycleRoot = std::make_unique<Position>();
+                const bool rootSet = !cycleRoot->set(initialSfen).has_value();
+                PathTable paths(WHITE);
+                NodeVisit rootVisit(paths, cycleRoot->board_key(), cycleRoot->hand_of(BLACK), 0);
+                NodeVisit repeatVisit(paths, once->board_key(), once->hand_of(BLACK), 4);
+                tester.test("GPS path visit cannot replace fourfold history policy",
+                            rootSet && onceLegal && cycleRoot->key() == once->key()
+                            && rootVisit.status() == NodeVisitStatus::Ready
+                            && repeatVisit.status() == NodeVisitStatus::AlreadyVisiting
+                            && fourStatus == HistoryStatus::Ready && twiceStatus == HistoryStatus::Fourfold);
+            }
             once->undo_move(finalMove);
             const auto before = historyPos->sfen();
             const auto key = historyPos->key();
