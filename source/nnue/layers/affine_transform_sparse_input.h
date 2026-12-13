@@ -445,10 +445,12 @@ class AffineTransformSparseInput {
         // レイテンシーの高い内積命令では累積器の依存を分け、最後に統合する。
         constexpr IndexType NumRegs =
     #if (defined(USE_VNNI) && defined(USE_AVX512)) || defined(USE_NEON_DOTPROD)
+          // 多くのNEON実装ではvdotqの累積を早く転送できるが、Apple siliconでは分割が有効。
           3 * NumAccums;
     #elif defined(USE_AVXVNNI)
           2 * NumAccums;
     #else
+          // AVX2/SSSE3では依存する加算が1サイクルなので分割しない。
           NumAccums;
     #endif
 
