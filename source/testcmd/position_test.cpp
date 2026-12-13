@@ -2744,6 +2744,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history D2 study detects a no-check escape",
                         d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && pos.sfen() == d2NoMateSfen);
+            HistoryGpsSearch deferNoChecks;
+            deferNoChecks.set_d2_study(true);
+            deferNoChecks.set_d2_defer_no_checks_study(true);
+            const auto deferredNoMate = deferNoChecks.run(pos, d2NoMateHistory, 5, 100000, 100000, 0);
+            tester.test("GPS D2 comparison can defer no-check refutation",
+                        deferNoChecks.d2_study_calls() > 0 && deferNoChecks.d2_study_no_checks() == 0
+                        && deferredNoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && pos.sfen() == d2NoMateSfen);
+            {
+                auto target = std::make_unique<Position>();
+                const bool ready = !target->set("l2s5/1sp1l+R3/3p5/1kN1p4/Ll1+r5/9/1pP6/9/9 b P2b4g2s3n12p 2").has_value();
+                tester.test("GPS D2 comparison position has no legal checks",
+                            ready && generate_check_moves(*target).moves.empty()
+                            && osl_attack_estimate(*target) == ProofDisproof(3, 1));
+            }
             {
                 // 中断前の部分幅の閾値到達と、再開後の再訪を経て詰みまで到達する例を調べる。
                 const char* positions[] = {

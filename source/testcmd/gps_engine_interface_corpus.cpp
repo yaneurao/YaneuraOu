@@ -664,6 +664,7 @@ int main(int argc, char* argv[]) {
                 search.set_osl_full_width_return_study(true);
                 search.set_d2_study(true);
                 search.set_twofold_search(std::getenv("GPS_HISTORY_GPS_TWO_FOLD") != nullptr);
+                search.set_d2_defer_no_checks_study(std::getenv("GPS_HISTORY_GPS_DEFER_NO_CHECKS") != nullptr);
             }
             if (const char* configured = std::getenv("GPS_HISTORY_GPS_DAG_BYTES"))
             {

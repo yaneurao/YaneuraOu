@@ -72,6 +72,8 @@ class HistoryGpsSearch {
     // 部分応手の全幅化で一旦親へ戻る、本家GPSの制御順を調べる。
     void set_osl_full_width_return_study(bool enabled) { osl_full_width_return_study_ = enabled; }
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
+    // 本家との呼び出し比較用。王手なしをD2で確定せず、通常探索に回す。
+    void set_d2_defer_no_checks_study(bool enabled) { d2_defer_no_checks_study_ = enabled; }
     // 研究用。各runの手順記録に別途確保する容量。0なら無効。
     // 成・不成の組の判定には部分応手の研究設定も必要。
     void set_dag_presence_study(std::size_t bytes) { dag_presence_bytes_ = bytes; }
@@ -413,7 +415,7 @@ class HistoryGpsSearch {
                 const auto checks = generate_check_moves(pos);
                 // 合法な王手がない攻方局面は、履歴を考慮した後ならその場で反証できる。
                 // 玉が存在しない等、終端を確定できない局面は通常探索に任せる。
-                if (checks.moves.empty()) {
+                if (checks.moves.empty() && !d2_defer_no_checks_study_) {
                     Record refutation(pos.hand_of(BLACK), pos.hand_of(WHITE));
                     if (set_attack_leaf(pos, checks, refutation)) {
                         refutation.set_last_move(escape, escape_capture);
@@ -451,7 +453,8 @@ class HistoryGpsSearch {
                     break;
                 }
                 // 未確定の初期値は指し手選択用だけに使い、不詰の証明として保存しない。
-                if (!found && stored && !interrupted && !context_error && !checks.moves.empty() && !pos.checkers()) {
+                if (!found && stored && !interrupted && !context_error
+                    && (!checks.moves.empty() || d2_defer_no_checks_study_) && !pos.checkers()) {
                     estimate = osl_attack_estimate(pos);
                     estimated = true;
                 }
@@ -901,6 +904,7 @@ class HistoryGpsSearch {
     bool osl_partial_study_ = false;
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
+    bool d2_defer_no_checks_study_ = false;
     bool cross_history_frontier_study_ = false;
     bool cross_history_refresh_study_ = false;
     bool dominance_frontier_study_ = false;
