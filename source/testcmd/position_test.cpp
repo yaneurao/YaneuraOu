@@ -2529,7 +2529,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && pos.sfen() == d2NoMateSfen);
             // 問題集の５手詰めとして収録された局面だが、３手以内に詰む。
-            // 最終手は離れた駒を動かす開き王手で、旧mate_1plyは見逃していた。
+            // 最終手は離れた駒を動かす開き王手で、旧mate_1plyの検出対象外だった。
             pos_init("2p2+PSnl/6+Rs1/p3p2pk/1+B1N1p2p/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3GSN4p 145");
             const auto discoveredMateSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> discoveredMateHistory{ExactHistoryPosition(pos)};
