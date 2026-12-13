@@ -12,6 +12,7 @@
 #include "attack_iteration.h"
 #include "child_update.h"
 #include "defense_iteration.h"
+#include "osl_check_raw_order.h"
 #include "osl_escape_phase.h"
 #include "shared_mate_table.h"
 
@@ -289,10 +290,11 @@ class HistoryGpsSearch {
         std::vector<Move> ordered;
         const CheckMoves* generated = nullptr;
         const std::vector<Move>* order = nullptr;
+        Move hint = Move::none();
         if (shared_hints_) {
             const auto cached = shared_hints_->probe_attack(pos.key(), attacker_);
             const int noChecks = cached.no_checks;
-            const auto hint = cached.move;
+            hint = cached.move;
             if (noChecks >= 0) {
                 checks.has_pawn_checkmate = bool(noChecks);
                 generated = &checks;
@@ -312,6 +314,17 @@ class HistoryGpsSearch {
                     generated = &checks;
                     order = &ordered;
                 }
+            }
+        }
+        if (piece_numbers_) {
+            if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
+            auto osl_order = checks.moves;
+            if (order_osl_generated_checks(pos, *piece_numbers_, osl_order)) {
+                order_osl_segments(pos, osl_order);
+                const auto it = std::find(osl_order.begin(), osl_order.end(), hint);
+                if (it != osl_order.end()) std::rotate(osl_order.begin(), it, it + 1);
+                ordered = std::move(osl_order);
+                order = &ordered;
             }
         }
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
