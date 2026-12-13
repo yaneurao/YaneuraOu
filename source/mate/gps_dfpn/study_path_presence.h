@@ -6,9 +6,11 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 #include "path_table.h"
 #include "study_dag_masks.h"
+#include "study_frontier_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -18,8 +20,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 単一スレッド所有。表とarenaを含むオブジェクト自体のサイズは指定容量の外。
 class StudyPathPresence {
    public:
-    explicit StudyPathPresence(Color attacker, std::size_t bytes) :
-        arena_(bytes), paths_(attacker, nullptr, &arena_), masks_(arena_) {}
+    explicit StudyPathPresence(Color attacker, std::size_t bytes, bool frontier = false) :
+        arena_(bytes), paths_(attacker, nullptr, &arena_), masks_(arena_) {
+        if (frontier) frontier_.emplace(arena_);
+    }
 
     // 同一局面への入れ子訪問も許容する。Visitは再帰と同じ順に破棄し、nodes参照は生存させる。
     // 最初の訪問だけがvisitingを戻す。
@@ -31,8 +35,9 @@ class StudyPathPresence {
             LoopToDominance ignored;
             record_ = owner_.paths_.try_allocate(board, black, 0, ignored);
             if (!record_) {
-                // 印は検索のヒントにすぎず、現在探索中の手順記録より先に破棄できる。
+                // 印と未確定の初期値は研究用ヒントであり、探索中の手順記録より先に破棄できる。
                 owner_.masks_.clear();
+                if (owner_.frontier_) owner_.frontier_->clear();
                 ++owner_.collections_;
                 owner_.collected_ += owner_.paths_.collect();
                 record_ = owner_.paths_.try_allocate(board, black, 0, ignored);
@@ -69,9 +74,15 @@ class StudyPathPresence {
     }
     bool contains(const HASH_KEY& board, Hand black) const { return paths_.probe(board, black) != nullptr; }
     // Visit生存中に明示的なclearはできない。
-    void clear() { assert(active_ == 0); masks_.clear(); paths_.clear(); }
+    void clear() { assert(active_ == 0); if (frontier_) frontier_->clear(); masks_.clear(); paths_.clear(); }
     bool store_dag(const StudyDagContext& context, const ChildMask& mask) { return masks_.store(context, mask); }
     bool probe_dag(const StudyDagContext& context, ChildMask& mask) const { return masks_.probe(context, mask); }
+    bool store_frontier(const HASH_KEY& key, Color attacker, int remaining, ProofDisproof value) {
+        return frontier_ && frontier_->store(key, attacker, remaining, value);
+    }
+    bool probe_frontier(const HASH_KEY& key, Color attacker, int remaining, ProofDisproof& value) const {
+        return frontier_ && frontier_->probe(key, attacker, remaining, value);
+    }
     std::size_t size() const { return paths_.size(); }
     std::size_t capacity_bytes() const { return arena_.capacity(); }
     std::size_t used_bytes() const { return arena_.used(); }
@@ -83,6 +94,7 @@ class StudyPathPresence {
     BoundedArena arena_;
     PathTable paths_;
     StudyDagMasks masks_;
+    std::optional<StudyFrontierTable> frontier_;
     std::size_t active_ = 0, collections_ = 0, collected_ = 0;
 };
 

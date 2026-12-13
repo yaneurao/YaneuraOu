@@ -66,6 +66,7 @@
 #include "../mate/gps_dfpn/history_gps_search.h"
 #include "../mate/gps_dfpn/study_path_presence.h"
 #include "../mate/gps_dfpn/study_dag_masks.h"
+#include "../mate/gps_dfpn/study_frontier_table.h"
 #include "../mate/gps_dfpn/history_gps_solver.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -144,6 +145,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(YANEURAOU_MATE_ENGINE)
     {
         using namespace Mate::GpsDfpn;
+        {
+            BoundedArena arena(4096);
+            StudyFrontierTable frontier(arena);
+            const HASH_KEY first(1), other(2);
+            ProofDisproof value;
+            bool ok = frontier.store(first, BLACK, 7, ProofDisproof(2, 4))
+                   && frontier.probe(first, BLACK, 7, value) && value == ProofDisproof(2, 4)
+                   && !frontier.probe(first, WHITE, 7, value) && !frontier.probe(first, BLACK, 5, value)
+                   && !frontier.probe(other, BLACK, 7, value)
+                   && !frontier.store(first, BLACK, 7, ProofDisproof::checkmate())
+                   && !frontier.store(first, BLACK, 7, ProofDisproof::no_checkmate())
+                   && !frontier.store(first, BLACK, 7, ProofDisproof::loop_detection())
+                   && !frontier.store(first, BLACK, 7, ProofDisproof::bottom())
+                   && !frontier.store(first, BLACK, 7, ProofDisproof::unknown())
+                   && frontier.probe(first, BLACK, 7, value) && value == ProofDisproof(2, 4);
+            frontier.clear();
+            BoundedArena noSpace(0);
+            StudyFrontierTable unavailable(noSpace);
+            tester.test("GPS frontier study only shares bounded nonterminal values",
+                        ok && !frontier.probe(first, BLACK, 7, value)
+                        && !unavailable.store(first, BLACK, 7, ProofDisproof(2, 4)));
+        }
         {
             BoundedArena arena(4096);
             StudyDagMasks masks(arena);
@@ -2819,6 +2842,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 worker.set_d2_study(true);
                                 worker.set_twofold_search(true);
                                 worker.set_dag_presence_study(2048);
+                                worker.set_cross_history_frontier_study(true);
                                 waiting.fetch_add(1, std::memory_order_release);
                                 while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
                                 results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
@@ -2849,7 +2873,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     || move == USIEngine::to_move(pos, "B*8i")
                                     || move == USIEngine::to_move(pos, "5f6g");
                             };
-                            tester.test("GPS parallel DAG presence resolves and reconstructs mate",
+                            tester.test("GPS parallel frontier study resolves and reconstructs mate",
                                         ready && winner >= 0 && nodes.load() <= nodeLimit
                                         && results[winner].outcome() == HistoryGpsOutcome::MateWithinDepth
                                         && isVerifiedFirst(results[winner].mate_move())
@@ -2946,6 +2970,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && limited.outcome() == HistoryGpsOutcome::Unresolved && limited.nodes() <= 2000
                             && masks.dag_mask_hits() > 0 && masks.dag_presence_groups() > 0
                             && masks.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
+            }
+            {
+                HistoryGpsSearch cross;
+                cross.set_osl_partial_study(true);
+                cross.set_osl_full_width_return_study(true);
+                cross.set_d2_study(true);
+                cross.set_twofold_search(true);
+                cross.set_dag_presence_study(1024 * 1024);
+                cross.set_cross_history_frontier_study(true);
+                const auto limited = cross.run(pos, partialHistory, 15, 2000, 10000, 0,
+                                               nullptr, 0, 4096, false, true);
+                tester.test("GPS cross-history frontier study respects limits",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && limited.outcome() == HistoryGpsOutcome::Unresolved && limited.nodes() <= 2000
+                            && cross.cross_history_frontier_hits() > 0
+                            && cross.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {
                 BoundedArena arena(16 * 1024 * 1024);

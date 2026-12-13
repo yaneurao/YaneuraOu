@@ -6,6 +6,8 @@
 
 訪問記録なしの同条件と比べるには、`GPS_HISTORY_GPS_DAG_BYTES` の代わりに `GPS_HISTORY_GPS_STUDY` を指定する。`GPS_HISTORY_GPS_DIAGNOSTIC` は集計回数、回収・失敗件数、訪問表の使用量を標準エラーに出力する。
 
+`GPS_HISTORY_GPS_DAG_BYTES` と `GPS_HISTORY_GPS_CROSS_FRONTIER` を併用すると、同じ局面・攻方・残り手数の未確定の正の有限値を別履歴の初期値として試す。確定結果や指し手は共有しない。未確定値は履歴を照合しない研究用の推定値であり、公開ソルバーには接続していない。
+
 `gps_dag_presence_twofold.py CORPUS_BINARY` は上記の研究設定で13局面の履歴付き２回反復を調べ、詰みと不詰をcshogiによる独立探索で検証する。訪問表容量は既定64 KiBで、`GPS_HISTORY_GPS_DAG_BYTES` で変更できる。
 
 `gps_worker_lifecycle.py MATE_ENGINE` は複数の公開ソルバーを切り替えながら連続探索、探索中の `stop`、時間切れとその後の再探索を確認する。
