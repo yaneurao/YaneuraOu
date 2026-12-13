@@ -2375,6 +2375,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history D2 study respects the mate depth",
                         d2One.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && d2Three.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
+            {
+                BoundedArena arena(4 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 4, 256, false);
+                HistoryGpsSearch proving;
+                proving.set_d2_study(true);
+                const auto result = proving.run(pos, exactThreeHistory, 3, 10000, 10000, 0,
+                                                nullptr, 0, 4096, true, false, nullptr,
+                                                nullptr, nullptr, nullptr, &records);
+                HistorySearchContext inspect(10000, 4, nullptr, 0, true, false, &records);
+                bool ok = result.outcome() == HistoryGpsOutcome::MateWithinDepth
+                       && proving.d2_study_calls() > 0 && result.mate_move().is_ok()
+                       && inspect.start(pos, exactThreeHistory, BLACK, 0, 3) == HistoryStatus::Ready;
+                if (ok) {
+                    const auto status = inspect.visit_child(pos, result.mate_move(), [&](HistoryStatus state) {
+                        if (state != HistoryStatus::Ready) { ok = false; return; }
+                        const auto escapes = generate_escape_moves(pos);
+                        if (!escapes.in_check || escapes.moves.empty()) { ok = false; return; }
+                        for (Move escape : escapes.moves) {
+                            const Piece captured = pos.piece_on(escape.to_sq());
+                            const auto childStatus = inspect.visit_child(pos, escape, [&](HistoryStatus childState) {
+                                Record proof;
+                                ok = ok && childState == HistoryStatus::Ready
+                                   && inspect.probe(pos, 1, escape, captured, proof)
+                                   && proof.proof_disproof == ProofDisproof::checkmate();
+                            });
+                            ok = ok && childStatus == HistoryStatus::Ready;
+                        }
+                    });
+                    ok = ok && status == HistoryStatus::Ready;
+                }
+                tester.test("GPS D2 stores checkmate rather than a defense leaf for every escape",
+                            ok && pos.sfen() == exactThreeSfen);
+            }
             const auto partialOne = partialSearch.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
             const auto partialThree = partialSearch.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
             tester.test("GPS partial study respects mate depth and restores position",
@@ -2817,6 +2850,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         // 双玉・片玉、先後、持駒と玉の位置が異なる局面を含む。
         struct AttackEstimateCase { const char* sfen; std::uint32_t proof, disproof; };
         const AttackEstimateCase oslAttackCases[] = {
+            // zuko007 の受方候補。OSLのD2呼び出し結果と照合。
+            {"1n1g5/2s6/1k1rp4/rBN6/9/1PN6/9/9/9 b BGS2g2sn4l16p 7", 1, 2},
+            {"1n1g5/2s6/3rp4/SBk6/r8/1PN6/9/9/9 b BGS2gs2n4l16p 7", 1, 1},
+            {"1n1g5/2s6/3rp4/kBN6/r8/1PN6/9/9/9 b BGS2g2sn4l16p 7", 1, 1},
             {"nn1S1R3/1L2p+b3/9/kL1R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2sl15p 3", 1, 1},
             {"nn1S1R3/1L2p+b3/1k7/3R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2s2l15p 5", 1, 2},
             {"nn3R3/1LS1p+b3/2k6/3R1g3/2S2l3/+nP1G5/3n5/2P2+B3/9 b 2g2s2l15p 7", 1, 3},

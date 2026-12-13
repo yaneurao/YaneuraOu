@@ -343,6 +343,8 @@ class HistoryGpsSearch {
                     if (!stored) break;
                     Record proof(pos.hand_of(BLACK), pos.hand_of(WHITE));
                     set_checkmate_attack(proof, attack, leaf, move, captured);
+                    // D2は攻方の１手詰みを証明したので、受方終端のNoEscapeとは区別する。
+                    proof.proof_disproof = ProofDisproof::checkmate();
                     proof.set_last_move(escape, escape_capture);
                     stored = context.store(pos, node.history.remaining - 1, escape, escape_capture, proof);
                     found = stored;
