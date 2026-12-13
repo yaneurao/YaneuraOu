@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "osl_check_raw_order.h"
 #include "osl_escape_phase.h"
 #include "shared_mate_table.h"
+#include "study_path_presence.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -70,6 +72,12 @@ class HistoryGpsSearch {
     // 部分応手の全幅化で一旦親へ戻る、本家GPSの制御順を調べる。
     void set_osl_full_width_return_study(bool enabled) { osl_full_width_return_study_ = enabled; }
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
+    // 研究用。各runの手順記録に別途確保する容量。0なら無効。
+    // 成・不成の組の判定には部分応手の研究設定も必要。
+    void set_dag_presence_study(std::size_t bytes) { dag_presence_bytes_ = bytes; }
+    std::uint64_t dag_presence_failures() const { return dag_presence_failures_; }
+    std::uint64_t dag_presence_groups() const { return dag_presence_groups_; }
+    std::size_t dag_presence_used_bytes() const { return dag_presence_used_bytes_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
@@ -90,6 +98,9 @@ class HistoryGpsSearch {
                          // 非共有カウンター使用時、呼び出し前に消費したノード数。
                          std::uint64_t initial_nodes = 0) {
         nodes_ = 0;
+        dag_presence_ = nullptr;
+        dag_presence_failures_ = dag_presence_groups_ = 0;
+        dag_presence_used_bytes_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -139,6 +150,11 @@ class HistoryGpsSearch {
         context.set_twofold_search(twofold_search_);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
+        std::optional<StudyPathPresence> presence;
+        if (dag_presence_bytes_) {
+            presence.emplace(attacker, dag_presence_bytes_);
+            dag_presence_ = &*presence;
+        }
         RecordTable records(attacker);
         PathTable paths(attacker);
         const PathEncoding path(attacker);
@@ -164,6 +180,8 @@ class HistoryGpsSearch {
                   << " d2 " << diagnostic_d2_calls_
                   << sync_endl;
 #endif
+        if (dag_presence_) dag_presence_used_bytes_ = dag_presence_->used_bytes();
+        dag_presence_ = nullptr;
         return result;
     }
 
@@ -400,6 +418,7 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+        if (dag_presence_ && !dag_presence_->observe(pos.board_key(), pos.hand_of(BLACK))) ++dag_presence_failures_;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
         ++diagnostic_attack_calls_;
 #endif
@@ -452,6 +471,14 @@ class HistoryGpsSearch {
             return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
         const auto average = attack_frontier_proof_average(node);
+        ChildMask study_visited, study_dag;
+        if (dag_presence_)
+            for (std::size_t i = 0; i < node.children.size(); ++i) {
+                const Move move = node.children[i].move;
+                pos.do_move(move);
+                if (dag_presence_->contains(pos.board_key(), pos.hand_of(BLACK))) study_visited.set(i);
+                pos.undo_move(move);
+            }
         bool first = true;
         ChildMask blocked, retried, width_retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -472,7 +499,11 @@ class HistoryGpsSearch {
                 else context.clear_restart(pending);
             }
             // OSL: 担当中の子を除外せず、担当人数を証明数/反証数に加える。
-            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_, first, 0, &blocked, context.has_shared_records(), osl_partial_study_);
+            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_,
+                                                    first, 0, &blocked, context.has_shared_records(), osl_partial_study_,
+                                                    dag_presence_ ? &study_visited : nullptr,
+                                                    dag_presence_ ? &study_dag : nullptr);
+            if (dag_presence_) { study_dag = it.dag_moves; dag_presence_groups_ += it.study_grouped; }
             first = false;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported) return {HistoryGpsStatus::Unknown, node.record};
@@ -506,6 +537,11 @@ class HistoryGpsSearch {
                                     *it.child_threshold, move, captured_child);
             });
             if (number_undo) piece_numbers_->undo(*number_undo);
+            if (dag_presence_ && status == HistoryStatus::Ready) {
+                pos.do_move(move);
+                if (dag_presence_->contains(pos.board_key(), pos.hand_of(BLACK))) study_visited.set(index);
+                pos.undo_move(move);
+            }
             if (status == HistoryStatus::Ready && child.status_ == HistoryGpsStatus::Restart) {
                 std::uint64_t target = 0;
                 if (context.restart_pending(target)) {
@@ -545,6 +581,7 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+        if (dag_presence_ && !dag_presence_->observe(pos.board_key(), pos.hand_of(BLACK))) ++dag_presence_failures_;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
         ++diagnostic_defense_calls_;
 #endif
@@ -740,6 +777,9 @@ class HistoryGpsSearch {
     std::atomic<std::uint64_t>* shared_nodes_ = nullptr;
     std::atomic<std::uint64_t>* progress_ = nullptr;
     SharedMateTable* shared_hints_ = nullptr;
+    StudyPathPresence* dag_presence_ = nullptr;
+    std::size_t dag_presence_bytes_ = 0, dag_presence_used_bytes_ = 0;
+    std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -29,6 +30,7 @@ struct AttackIteration {
     ChildMask dag_moves;
     ProofDisproof threshold;
     bool unpromoted_deferred = false;
+    std::size_t study_grouped = 0;
     std::optional<ProofDisproof> child_threshold;
 };
 
@@ -54,17 +56,20 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 std::uint32_t proof_average, std::uint64_t nodes,
                                                 std::uint64_t node_limit, bool first_iteration,
                                                 int parent_distance = 0, const ChildMask* blocked = nullptr,
-                                                bool use_working = false, bool defer_unpromoted = false) {
+                                                bool use_working = false, bool defer_unpromoted = false,
+                                                const ChildMask* study_visited = nullptr,
+                                                const ChildMask* study_dag = nullptr) {
     AttackIteration out;
     out.threshold = threshold;
-    out.dag_moves = node.record.dag_moves;
+    out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
     if (node.status != AttackNodeStatus::Ready || node.children.size() > MAX_MOVES
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || proof_average == 0
         || path.turn() != pos.side_to_move())
         return out;
-    // 履歴付き試験では合流を仮定せず、成・不成の両候補を集計する。
+    // 通常の履歴付き探索では合流を仮定しない。明示された研究設定だけで訪問記録を使う。
     const bool exactHistory = node.history.context != nullptr;
+    if ((study_visited == nullptr) != (study_dag == nullptr) || (study_visited && !exactHistory)) return out;
     if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
@@ -90,7 +95,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             {
                 if (!previous.is_promote() || child.move.is_promote())
                     return out;
-                if (!exactHistory) {
+                if (!exactHistory || study_visited) {
                     out.dag_moves.set(i);
                     out.dag_moves.set(i - 1);
                 }
@@ -127,15 +132,18 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         if (proof > std::numeric_limits<std::uint32_t>::max())
             return out;
         std::uint32_t disproof = value.disproof();
-        if (child.state.path && !value.is_final())
+        if ((child.state.path || (study_visited && study_visited->test(i))) && !value.is_final())
         {
             if (out.dag_moves.test(i))
             {
                 dag_max = std::max<std::uint64_t>(dag_max, disproof);
                 disproof = 0;
+                if (exactHistory) ++out.study_grouped;
             }
-            else if (const auto group = long_check_group(pos, child.move, value, true))
-                disproof = long_checks.add(*group, disproof);
+            else if (!exactHistory) {
+                if (const auto group = long_check_group(pos, child.move, value, true))
+                    disproof = long_checks.add(*group, disproof);
+            }
         }
         selection.add(i, static_cast<std::uint32_t>(proof), disproof,
                       value.disproof());

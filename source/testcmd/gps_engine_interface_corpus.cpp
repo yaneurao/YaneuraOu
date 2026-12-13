@@ -657,6 +657,18 @@ int main(int argc, char* argv[]) {
                 if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size()) return 1;
             }
             HistoryGpsSearch search;
+            if (const char* configured = std::getenv("GPS_HISTORY_GPS_DAG_BYTES"))
+            {
+                std::size_t bytes = 0;
+                const std::string input(configured);
+                const auto parsed = std::from_chars(input.data(), input.data() + input.size(), bytes);
+                if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || !bytes) return 1;
+                search.set_osl_partial_study(true);
+                search.set_osl_full_width_return_study(true);
+                search.set_d2_study(true);
+                search.set_twofold_search(std::getenv("GPS_HISTORY_GPS_TWO_FOLD") != nullptr);
+                search.set_dag_presence_study(bytes);
+            }
             const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
             const bool adjudicate = std::getenv("GPS_HISTORY_GPS_ADJUDICATE") != nullptr;
             const auto result = search.run(*pos, history, depth, nodeLimit, recordLimit, ValidatedHistoryLimit,

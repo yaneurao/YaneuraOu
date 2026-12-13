@@ -2,6 +2,10 @@
 
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
+`gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。
+
+`gps_dag_presence_twofold.py CORPUS_BINARY` は上記の研究設定で13局面の履歴付き２回反復を調べ、詰みと不詰をcshogiによる独立探索で検証する。
+
 `gps_worker_lifecycle.py MATE_ENGINE` は複数の公開ソルバーを切り替えながら連続探索、探索中の `stop`、時間切れとその後の再探索を確認する。
 
 `gps_public_one_king_usi.py MATE_ENGINE` は攻方の玉がない1手詰めを先手・後手それぞれ、3手詰めを先手で公開GPSソルバーに解かせる。python-shogi 1.1.1で手順の合法性と終局を検証し、3手詰めは初手に対する玉方の全合法応手も確認する。

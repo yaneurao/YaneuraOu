@@ -2603,6 +2603,75 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto continued = resumed.run(pos, history, 7, 100000, 30000, 0, nullptr, 0, 4096,
                                                        true, false, nullptr, nullptr, nullptr, nullptr, &records);
                     const auto baseline = fresh.run(pos, history, 7, 100000, 30000, 0);
+                    if (std::string(sfen).find("l6r1/") == 0) {
+                        HistoryGpsSearch grouped, exhausted;
+                        for (auto* searcher : {&grouped, &exhausted}) {
+                            searcher->set_osl_partial_study(true);
+                            searcher->set_osl_full_width_return_study(true);
+                            searcher->set_d2_study(true);
+                            searcher->set_twofold_search(true);
+                        }
+                        grouped.set_dag_presence_study(65536);
+                        exhausted.set_dag_presence_study(1);
+                        const auto withGroups = grouped.run(pos, history, 30, 100000, 30000, 0,
+                                                            nullptr, 0, 4096, true, true);
+                        const auto withoutSpace = exhausted.run(pos, history, 30, 100000, 30000, 0,
+                                                                 nullptr, 0, 4096, true, true);
+                        const auto validLine = [&](const std::vector<Move>& line) {
+                            bool valid = !line.empty() && line.size() <= 30;
+                            std::vector<Move> played;
+                            for (Move move : line) {
+                                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                                    || (pos.side_to_move() == history.front().turn && !pos.gives_check(move))) {
+                                    valid = false; break;
+                                }
+                                pos.do_move(move);
+                                played.push_back(move);
+                            }
+                            if (valid) {
+                                const auto escapes = generate_escape_moves(pos);
+                                valid = escapes.in_check && escapes.moves.empty();
+                            }
+                            while (!played.empty()) { pos.undo_move(played.back()); played.pop_back(); }
+                            return valid && pos.sfen() == original;
+                        };
+                        const bool groupedOk = withGroups.outcome() == HistoryGpsOutcome::MateWithinDepth
+                                            && validLine(withGroups.mate_line()) && grouped.dag_presence_groups() > 0
+                                            && grouped.dag_presence_failures() == 0 && grouped.dag_presence_used_bytes() > 0
+                                            && grouped.dag_presence_used_bytes() <= 65536;
+                        grouped.set_twofold_search(false);
+                        const auto fourfold = grouped.run(pos, history, 30, 100000, 30000, 0,
+                                                          nullptr, 0, 4096, true, true);
+                        BoundedArena resumeArena(16 * 1024 * 1024);
+                        ConcurrentHistoryRecordTable resumeRecords(resumeArena, 30000, 31, 256, false);
+                        std::atomic<std::uint64_t> resumeNodes{0};
+                        HistoryGpsSearch interruptedSearch, resumedSearch;
+                        for (auto* searcher : {&interruptedSearch, &resumedSearch}) {
+                            searcher->set_osl_partial_study(true);
+                            searcher->set_osl_full_width_return_study(true);
+                            searcher->set_d2_study(true);
+                            searcher->set_twofold_search(true);
+                            searcher->set_dag_presence_study(65536);
+                        }
+                        const auto stopped = interruptedSearch.run(pos, history, 30, 20, 30000, 0,
+                                                                   nullptr, 0, 4096, false, true, nullptr,
+                                                                   nullptr, nullptr, nullptr, &resumeRecords, &resumeNodes);
+                        const auto continuedStudy = resumedSearch.run(pos, history, 30, 100000, 30000, 0,
+                                                                      nullptr, 0, 4096, true, true, nullptr,
+                                                                      nullptr, nullptr, nullptr, &resumeRecords, &resumeNodes);
+                        tester.test("GPS bounded DAG presence groups visited children and tolerates exhaustion",
+                                    groupedOk && fourfold.outcome() == HistoryGpsOutcome::MateWithinDepth
+                                    && validLine(fourfold.mate_line())
+                                    && withoutSpace.outcome() == HistoryGpsOutcome::MateWithinDepth
+                                    && validLine(withoutSpace.mate_line())
+                                    && exhausted.dag_presence_failures() > 0 && exhausted.dag_presence_groups() == 0
+                                    && pos.sfen() == original);
+                        tester.test("GPS bounded DAG presence resumes shared search to mate",
+                                    stopped.status() == HistoryGpsStatus::NodeLimit
+                                    && stopped.outcome() == HistoryGpsOutcome::Unresolved
+                                    && continuedStudy.outcome() == HistoryGpsOutcome::MateWithinDepth
+                                    && validLine(continuedStudy.mate_line()) && resumeNodes.load() <= 100000);
+                    }
                     std::vector<Move> played;
                     bool lineOk = !continued.mate_line().empty() && continued.mate_line().size() <= 7;
                     for (Move move : continued.mate_line()) {
@@ -2756,6 +2825,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ok = ok && roots[i]->sfen() == partialSfen
                          && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
                 tester.test("GPS parallel partial study shares node budget and restores positions", ok);
+            }
+            {
+                constexpr unsigned workers = 4;
+                constexpr std::uint64_t limit = 3000;
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
+                std::array<std::unique_ptr<Position>, workers> roots;
+                bool ready = records.configure_workers(workers) && records.activate_parallel();
+                for (auto& root : roots) {
+                    root = std::make_unique<Position>();
+                    ready = root->copy_mate_history_from(pos, 0, 15) && ready;
+                }
+                std::atomic<std::uint64_t> nodes{0};
+                std::atomic<unsigned> bounded{0};
+                std::array<HistoryGpsResult, workers> results;
+                std::vector<std::thread> threads;
+                if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                    HistoryGpsSearch worker;
+                    worker.set_osl_partial_study(true);
+                    worker.set_dag_presence_study(65536);
+                    results[i] = worker.run(*roots[i], partialHistory, 15, limit, 10000, 0,
+                                            nullptr, 0, 4096, false, false, nullptr, nullptr, nullptr,
+                                            nullptr, &records, &nodes, nullptr, i);
+                    if (worker.dag_presence_used_bytes() > 0 && worker.dag_presence_used_bytes() <= 65536)
+                        bounded.fetch_add(1, std::memory_order_relaxed);
+                });
+                for (auto& thread : threads) thread.join();
+                bool ok = ready && nodes.load() <= limit && bounded.load() == workers && pos.sfen() == partialSfen;
+                for (unsigned i = 0; i < workers; ++i)
+                    ok = ok && roots[i]->sfen() == partialSfen
+                         && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
+                tester.test("GPS parallel DAG presence keeps worker tables bounded", ok);
             }
             {
                 constexpr unsigned workers = 4;
