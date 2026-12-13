@@ -682,6 +682,8 @@ int main(int argc, char* argv[]) {
                           << "\tcollections\t" << search.dag_presence_collections()
                           << "\tcollected\t" << search.dag_presence_collected()
                           << "\tfailures\t" << search.dag_presence_failures()
+                          << "\tmask-hits\t" << search.dag_mask_hits()
+                          << "\tmask-failures\t" << search.dag_mask_store_failures()
                           << "\tbytes\t" << search.dag_presence_used_bytes() << '\n';
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";

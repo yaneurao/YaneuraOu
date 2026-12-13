@@ -65,6 +65,7 @@
 #include "../mate/gps_dfpn/history_defense_child.h"
 #include "../mate/gps_dfpn/history_gps_search.h"
 #include "../mate/gps_dfpn/study_path_presence.h"
+#include "../mate/gps_dfpn/study_dag_masks.h"
 #include "../mate/gps_dfpn/history_gps_solver.h"
 #include "../mate/gps_dfpn/history_proof_numbers.h"
 #include "../mate/gps_dfpn/history_child_selection.h"
@@ -143,6 +144,77 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(YANEURAOU_MATE_ENGINE)
     {
         using namespace Mate::GpsDfpn;
+        {
+            BoundedArena arena(4096);
+            StudyDagMasks masks(arena);
+            StudyDagContext first;
+            first.path_size = 3; first.remaining = 7; first.game_ply = 20;
+            StudyDagContext other = first;
+            other.remaining = 5;
+            ChildMask input, output;
+            input.set(1); input.set(7);
+            bool ok = masks.store(first, input) && masks.probe(first, output)
+                   && output.test(1) && output.test(7) && output.count() == 2
+                   && !masks.probe(other, output);
+            ok = ok && masks.store(other, input) && masks.probe(other, output) && !masks.probe(first, output);
+            auto opposite = other;
+            opposite.attacker = WHITE;
+            ok = ok && !masks.probe(opposite, output);
+            auto collision = other;
+            collision.digest.first ^= 1;
+            collision.digest.second ^= std::uint64_t{1} << 47; // 異なるダイジェストで索引を一致させる。
+            ok = ok && !masks.probe(collision, output) && masks.store(collision, input)
+                 && masks.probe(collision, output) && !masks.probe(other, output);
+            input.set(64);
+            ok = ok && !masks.store(collision, input) && !masks.probe(collision, output);
+            masks.clear();
+            ok = ok && !masks.probe(first, output) && arena.used() <= arena.capacity();
+            BoundedArena noSpace(0);
+            StudyDagMasks unavailable(noSpace);
+            input = 1;
+            ok = ok && !unavailable.store(first, input) && !unavailable.probe(first, output);
+            tester.test("GPS bounded DAG masks isolate history and reject extended flags", ok);
+        }
+        {
+            BoundedArena arena(4096);
+            StudyDagMasks masks(arena);
+            StudyDagContext context;
+            context.path_size = 1; context.remaining = 3; context.game_ply = 1;
+            const std::vector<Move> canonical{make_move(SQ_55, SQ_54, B_SILVER),
+                                               make_move(SQ_55, SQ_56, B_SILVER),
+                                               make_move(SQ_55, SQ_45, B_SILVER)};
+            const std::vector<Move> reordered{canonical[2], canonical[0], canonical[1]};
+            const auto order = RecordMoveOrder::make(canonical, reordered);
+            Record flags;
+            flags.dag_moves.set(0);
+            bool ok = order && order->to_canonical(flags) && flags.dag_moves.test(2)
+                   && masks.store(context, flags.dag_moves);
+            Record restored;
+            ok = ok && masks.probe(context, restored.dag_moves) && order->to_ordered(restored)
+                 && restored.dag_moves.count() == 1 && restored.dag_moves.test(0);
+            tester.test("GPS study DAG masks survive move-order changes", ok);
+        }
+        {
+            auto root = std::make_unique<Position>();
+            const bool set = !root->set(StartSFEN).has_value();
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*root)};
+            HistorySearchContext context(32, 2);
+            context.set_digest_tracking(true);
+            bool ok = set && context.start(*root, history, BLACK, 0, 1) == HistoryStatus::Ready;
+            const auto rootDigest = context.path_digest();
+            ok = ok && rootDigest == HistorySearchContext::digest_of(history);
+            const MoveList<LEGAL_ALL> moves(*root);
+            if (ok && moves.size()) {
+                const auto status = context.visit_child(*root, *moves.begin(), [&](HistoryStatus state) {
+                    auto expected = history;
+                    expected.emplace_back(*root);
+                    ok = ok && state == HistoryStatus::Ready
+                         && context.path_digest() == HistorySearchContext::digest_of(expected);
+                });
+                ok = ok && status == HistoryStatus::Ready && context.path_digest() == rootDigest;
+            } else ok = false;
+            tester.test("GPS exact history can track and restore study digest", ok);
+        }
         {
             StudyPathPresence seen(BLACK, 4096);
             const HASH_KEY first(1), second(2);
@@ -2862,6 +2934,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         d2Search.d2_study_calls() > 0 && d2Search.d2_study_estimates() > 0
                         && limitedD2.status() == HistoryGpsStatus::NodeLimit && limitedD2.nodes() <= 2000
                         && limitedD2.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            {
+                HistoryGpsSearch masks;
+                masks.set_osl_partial_study(true);
+                masks.set_osl_full_width_return_study(true);
+                masks.set_d2_study(true);
+                masks.set_dag_presence_study(1024 * 1024);
+                const auto limited = masks.run(pos, partialHistory, 15, 2000, 10000, 0);
+                tester.test("GPS DAG study restores bounded masks during search",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && limited.outcome() == HistoryGpsOutcome::Unresolved && limited.nodes() <= 2000
+                            && masks.dag_mask_hits() > 0 && masks.dag_presence_groups() > 0
+                            && masks.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
+            }
             {
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);

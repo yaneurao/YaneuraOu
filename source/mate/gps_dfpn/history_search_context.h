@@ -2,6 +2,7 @@
 #ifndef GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED
 #define GPS_DFPN_HISTORY_SEARCH_CONTEXT_H_INCLUDED
 
+#include <cassert>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -28,6 +29,8 @@ class HistorySearchContext {
         if (arena && !shared_records_) bounded_records_.emplace(*arena, max_records, max_context, index_slots);
     }
     void set_twofold_search(bool enabled) { path_.set_twofold_search(enabled); }
+    // 履歴の完全照合を維持したまま、研究用識別値を差分更新する。start前に設定する。
+    void set_digest_tracking(bool enabled) { assert(!active_); track_digest_ = enabled; }
     HistorySearchContext(const HistorySearchContext&) = delete;
     HistorySearchContext& operator=(const HistorySearchContext&) = delete;
     HistorySearchContext(HistorySearchContext&&) = delete;
@@ -51,7 +54,7 @@ class HistorySearchContext {
             attacker_ = attacker;
             root_ply_ = root.game_ply();
             root_size_ = path_.size();
-            if (use_digest_) {
+            if (use_digest_ || track_digest_) {
                 HistoryDigest digest;
                 for (const auto& state : path_.positions()) digest = extend_digest(digest, state);
                 digests_.push_back(digest);
@@ -71,7 +74,7 @@ class HistorySearchContext {
         const auto status = path_.enter(pos);
         if (status == HistoryStatus::Ready) {
             path_tokens_.push_back(++next_token_);
-            if (use_digest_) digests_.push_back(extend_digest(digests_.back(), path_.positions().back()));
+            if (use_digest_ || track_digest_) digests_.push_back(extend_digest(digests_.back(), path_.positions().back()));
         }
         if (status == HistoryStatus::Fourfold) last_fourfold_ = path_.last_fourfold_check();
         return status;
@@ -79,7 +82,7 @@ class HistorySearchContext {
     bool leave(const Position& pos) {
         if (!current(pos) || path_tokens_.size() <= 1 || !path_.leave()) return false;
         path_tokens_.pop_back();
-        if (use_digest_) digests_.pop_back();
+        if (use_digest_ || track_digest_) digests_.pop_back();
         last_fourfold_ = FourfoldCheck::None;
         return true;
     }
@@ -143,7 +146,7 @@ class HistorySearchContext {
     void clear_restart(std::uint64_t key) { if (has_shared_records()) shared_records_->clear_restart(worker_id_, key); }
     bool below_root() const { return active_ && path_.size() > root_size_; }
     HistoryDigest path_digest() const {
-        return use_digest_ && !digests_.empty() ? digests_.back() : digest_of(path_.positions());
+        return (use_digest_ || track_digest_) && !digests_.empty() ? digests_.back() : digest_of(path_.positions());
     }
     std::size_t record_count() const { return shared_records_ ? shared_records_->size()
         : bounded_records_ ? bounded_records_->size() : records_.size(); }
@@ -268,6 +271,7 @@ class HistorySearchContext {
     std::vector<std::uint64_t> path_tokens_;
     std::vector<HistoryDigest> digests_;
     bool use_digest_ = false;
+    bool track_digest_ = false;
     FourfoldCheck last_fourfold_ = FourfoldCheck::None;
     bool active_ = false;
 };

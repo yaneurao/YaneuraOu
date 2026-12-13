@@ -81,6 +81,8 @@ class HistoryGpsSearch {
     std::size_t dag_presence_collections() const { return dag_presence_collections_; }
     std::size_t dag_presence_collected() const { return dag_presence_collected_; }
     std::size_t dag_presence_refreshes() const { return dag_presence_refreshes_; }
+    std::uint64_t dag_mask_hits() const { return dag_mask_hits_; }
+    std::uint64_t dag_mask_store_failures() const { return dag_mask_store_failures_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
@@ -105,6 +107,7 @@ class HistoryGpsSearch {
         dag_presence_failures_ = dag_presence_groups_ = 0;
         dag_presence_used_bytes_ = 0;
         dag_presence_collections_ = dag_presence_collected_ = dag_presence_refreshes_ = 0;
+        dag_mask_hits_ = dag_mask_store_failures_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -152,6 +155,7 @@ class HistoryGpsSearch {
                                      arena, arena ? std::min(record_limit, record_index_slots) : 0,
                                      arena != nullptr || shared_records != nullptr, arena != nullptr, shared_records, worker_id);
         context.set_twofold_search(twofold_search_);
+        if (dag_presence_bytes_) context.set_digest_tracking(true);
         if (context.start(pos, trace, attacker, history_limit, std::size_t(plies)) != HistoryStatus::Ready)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         std::optional<StudyPathPresence> presence;
@@ -484,6 +488,17 @@ class HistoryGpsSearch {
                     node.record};
         const auto average = attack_frontier_proof_average(node);
         ChildMask study_visited, study_dag;
+        StudyDagContext study_context;
+        if (dag_presence_) {
+            study_context = {context.path_digest(), context.path_size(), remaining, pos.game_ply(),
+                             incoming, captured, attacker_};
+            Record flags;
+            if (dag_presence_->probe_dag(study_context, flags.dag_moves)
+                && (!node.move_order || node.move_order->to_ordered(flags))) {
+                study_dag = std::move(flags.dag_moves);
+                ++dag_mask_hits_;
+            }
+        }
         std::uint64_t presence_generation = 0;
         const auto refresh_presence = [&] {
             study_visited.reset();
@@ -524,7 +539,17 @@ class HistoryGpsSearch {
                                                     first, 0, &blocked, context.has_shared_records(), osl_partial_study_,
                                                     dag_presence_ ? &study_visited : nullptr,
                                                     dag_presence_ ? &study_dag : nullptr);
-            if (dag_presence_) { study_dag = it.dag_moves; dag_presence_groups_ += it.study_grouped; }
+            if (dag_presence_) {
+                study_dag = it.dag_moves;
+                dag_presence_groups_ += it.study_grouped;
+                if (study_dag != 0) {
+                    Record flags;
+                    flags.dag_moves = study_dag;
+                    if ((node.move_order && !node.move_order->to_canonical(flags))
+                        || !dag_presence_->store_dag(study_context, flags.dag_moves))
+                        ++dag_mask_store_failures_;
+                }
+            }
             first = false;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported) return {HistoryGpsStatus::Unknown, node.record};
@@ -806,6 +831,7 @@ class HistoryGpsSearch {
     std::size_t dag_presence_bytes_ = 0, dag_presence_used_bytes_ = 0;
     std::size_t dag_presence_collections_ = 0, dag_presence_collected_ = 0, dag_presence_refreshes_ = 0;
     std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
+    std::uint64_t dag_mask_hits_ = 0, dag_mask_store_failures_ = 0;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
