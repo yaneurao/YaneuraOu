@@ -2518,6 +2518,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS full-width return study respects mate depth and restores position",
                         returnOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && returnThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
+            {
+                // 未確定記録を共有表に残して中断し、同じ条件で再開して詰みまで確定する。
+                BoundedArena arena(4 * 1024 * 1024);
+                ConcurrentHistoryRecordTable records(arena, 10000, 4, 256, false);
+                HistoryGpsSearch first, resumed;
+                first.set_osl_partial_study(true);
+                first.set_osl_full_width_return_study(true);
+                resumed.set_osl_partial_study(true);
+                resumed.set_osl_full_width_return_study(true);
+                const auto interrupted = first.run(pos, exactThreeHistory, 3, 2, 10000, 0,
+                                                   nullptr, 0, 4096, false, false, nullptr,
+                                                   nullptr, nullptr, nullptr, &records);
+                const auto continued = resumed.run(pos, exactThreeHistory, 3, 10000, 10000, 0,
+                                                   nullptr, 0, 4096, true, false, nullptr,
+                                                   nullptr, nullptr, nullptr, &records);
+                tester.test("GPS partial study resolves mate after shared-table node limit",
+                            interrupted.status() == HistoryGpsStatus::NodeLimit
+                            && interrupted.outcome() == HistoryGpsOutcome::Unresolved
+                            && continued.status() == HistoryGpsStatus::Complete
+                            && continued.outcome() == HistoryGpsOutcome::MateWithinDepth
+                            && continued.mate_move() == returnThree.mate_move()
+                            && !continued.mate_line().empty() && pos.sfen() == exactThreeSfen);
+            }
             pos_init("9/3k4g/1G7/9/9/r8/9/9/4K4 b - 1");
             const auto d2NoMateSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> d2NoMateHistory{ExactHistoryPosition(pos)};
