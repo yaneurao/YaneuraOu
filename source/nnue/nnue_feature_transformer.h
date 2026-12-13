@@ -61,8 +61,9 @@ namespace YaneuraOu::Eval::NNUE {
 // Divide a byte region of size TotalSize to chunks of size
 // BlockSize, and permute the blocks by a given order
 // バイト領域をBlockSize単位に分け、指定された順序でブロックを並べ替える。
-template<usize BlockSize, typename T, usize N, usize OrderSize>
-void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) {
+template<usize BlockSize, const auto& Order, typename T, usize N>
+void permute(std::array<T, N>& data) {
+    constexpr usize OrderSize = Order.size();
     constexpr usize TotalSize = N * sizeof(T);
 
     static_assert(TotalSize % (BlockSize * OrderSize) == 0,
@@ -81,7 +82,7 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order) 
         for (usize j = 0; j < OrderSize; j++)
         {
             auto* const buffer_chunk = &buffer[j * BlockSize];
-            auto* const value_chunk  = &values[order[j] * BlockSize];
+            auto* const value_chunk  = &values[Order[j] * BlockSize];
 
             std::copy(value_chunk, value_chunk + BlockSize, buffer_chunk);
         }
@@ -197,27 +198,6 @@ class FeatureTransformer {
     }();
 
 
-#if defined(USE_PAIRED_WIDENING_ADD)
-    // The int8 weight rows are consumed one full vector register (sizeof(vec_t)
-    // bytes) at a time: unpack{lo,hi}_epi8 interleave the bytes of two rows and
-    // maddubs against a vector of ones sums each pair into an int16 lane. Both
-    // unpacks work within 128-bit lanes, so the int16 results of a chunk come out
-    // with its 8-byte blocks in the order {0, 2, 4, 6, ...} (lo) and {1, 3, 5, 7,
-    // ...} (hi). Storing the 8-byte blocks of every chunk in this order at load
-    // time makes the two output registers hold consecutive accumulator lanes, so
-    // the accumulator layout is unchanged.
-    // 2行の8bit重みをunpackとmaddubsで加算する際のレーン順に合わせて、
-    // 読み込み時に8byteブロックを並べ替え、累積値の配置を維持する。
-    static constexpr auto WideningPairOrder = []() {
-        constexpr usize              NumBlocks = sizeof(SIMD::vec_t) / 8;
-        std::array<usize, NumBlocks> order{};
-        for (usize i = 0; i < NumBlocks; ++i)
-            order[i] = i % 2 == 0 ? i / 2 : NumBlocks / 2 + i / 2;
-        return order;
-    }();
-
-#endif
-
     static constexpr u32 combine_hash(std::initializer_list<u32> hashes) {
         u32 hash = 0;
         for (const auto component_hash : hashes)
@@ -248,19 +228,13 @@ class FeatureTransformer {
 
 #if STOCKFISH
     void permute_weights() {
-        permute<16>(biases, PackusEpi16Order);
-        permute<8>(weights, PackusEpi16Order);
+        permute<16, PackusEpi16Order>(biases);
 
-        permute<8>(threatAndPpWeights, PackusEpi16Order);
-
-#if defined(USE_PAIRED_WIDENING_ADD)
-        // With 128-bit vectors the order is the identity
-        // 128bitベクトルでは並べ替えは不要。
-        if constexpr (sizeof(SIMD::vec_t) > 16)
-        {
-            permute<8>(weights, WideningPairOrder);
-            permute<8>(threatAndPpWeights, WideningPairOrder);
-        }
+        // With USE_PAIRED_WIDENING_ADD the unpack step is the inverse of the packus
+        // step, so we don't need to permute the weights at all
+#if !defined(USE_PAIRED_WIDENING_ADD)
+        permute<8, PackusEpi16Order>(weights);
+        permute<8, PackusEpi16Order>(threatAndPpWeights);
 #endif
     }
 

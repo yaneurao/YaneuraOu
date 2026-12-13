@@ -35,7 +35,7 @@ namespace Eval {
 // in the Makefile/Fishtest.
 // ビルドとfishtestのため、既定名はnn-[SHA256の先頭12桁].nnueの形式にする。
 // Makefileとfishtestが参照するため、マクロ名と定義位置を変更しない。
-#define EvalFileDefaultName "nn-6abd563d6cfa.nnue"
+#define EvalFileDefaultName "nn-f12a5c2e781c.nnue"
 
 namespace NNUE {
 class Network;

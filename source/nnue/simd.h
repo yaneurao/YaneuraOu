@@ -64,11 +64,11 @@ namespace YaneuraOu::Eval::NNUE::SIMD {
 // On x86 with SSSE3 or better, two int8 weight rows can be widened and summed
 // into int16 lanes with one unpack + one maddubs (against a vector of ones)
 // instead of one sign-extension per row. See apply_feature_pair() in
-// nnue_accumulator.cpp and FeatureTransformer::WideningPairOrder.
+// nnue_accumulator.cpp and FeatureTransformer::permute_weights().
 // Not used on wasm: emscripten emulates maddubs with several instructions.
 // SSSE3以降のx86では、2行のint8重みをunpackとmaddubsでint16へ拡張して合算できる。
 // 各行を個別に符号拡張する代わりに、1のベクトルを使う。
-// 詳細はnnue_accumulator.cppのapply_feature_pair()とWideningPairOrderを参照。
+// 詳細はnnue_accumulator.cppのapply_feature_pair()とpermute_weights()を参照。
 // wasmではmaddubsが複数命令でエミュレートされるため使用しない。
 #if defined(USE_SSSE3) && !defined(__wasm__)
     #define USE_PAIRED_WIDENING_ADD
