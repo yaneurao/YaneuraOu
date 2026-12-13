@@ -87,6 +87,9 @@ class HistoryGpsSearch {
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
         partial_study_revisits_ = 0;
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+        diagnostic_attack_calls_ = diagnostic_defense_calls_ = 0;
+#endif
         initial_nodes_ = initial_nodes;
         limit_ = node_limit;
         stop_ = stop;
@@ -142,6 +145,13 @@ class HistoryGpsSearch {
             : (external_arena ? external_peak : &record_peak)->load(std::memory_order_relaxed);
         if (result.status_ == HistoryGpsStatus::Complete && !result.record_.proof_disproof.is_final())
             result.status_ = HistoryGpsStatus::Unknown;
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+        // OSLのattack/defense相当の呼び出し数。未実装のA3/D2や証明シミュレーションは含まない。
+        // 手順復元とUSI準備も含まない。探索上限に使うノード数は変更しない。
+        sync_cout << "info string gps diagnostic worker " << worker_id
+                  << " attack " << diagnostic_attack_calls_ << " defense " << diagnostic_defense_calls_
+                  << sync_endl;
+#endif
         return result;
     }
 
@@ -285,6 +295,9 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+        ++diagnostic_attack_calls_;
+#endif
         auto working = context.mark_working();
         CheckMoves checks;
         std::vector<Move> ordered;
@@ -422,6 +435,9 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+        ++diagnostic_defense_calls_;
+#endif
         auto working = context.mark_working();
         EscapeMoves escapes{};
         const EscapeMoves* generated = nullptr;
@@ -591,6 +607,9 @@ class HistoryGpsSearch {
     std::uint64_t partial_study_nodes_ = 0;
     std::uint64_t partial_study_widenings_ = 0;
     std::uint64_t partial_study_thresholds_ = 0, partial_study_revisits_ = 0;
+#if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
+    std::uint64_t diagnostic_attack_calls_ = 0, diagnostic_defense_calls_ = 0;
+#endif
     std::optional<OslPieceNumbers> piece_numbers_;
 };
 
