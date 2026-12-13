@@ -169,6 +169,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             BoundedArena arena(4096);
+            StudyDominanceTable table(arena);
+            Hand small = HAND_ZERO, large = HAND_ZERO, unrelated = HAND_ZERO;
+            add_hand(small, PAWN); large = small; add_hand(large, KNIGHT);
+            add_hand(unrelated, SILVER);
+            const HASH_KEY board(19), other(20);
+            ProofDisproof value;
+            bool ok = table.store(board, BLACK, large, 9, ProofDisproof(9, 4))
+                   && table.probe(board, BLACK, small, value) && value == ProofDisproof(9, 1)
+                   && !table.probe(board, WHITE, small, value) && !table.probe(other, BLACK, small, value)
+                   && !table.probe(board, BLACK, unrelated, value)
+                   && !table.store(board, BLACK, large, 9, ProofDisproof::checkmate())
+                   && !table.store(board, BLACK, large, 9, ProofDisproof::loop_detection());
+            table.clear();
+            ok = ok && table.store(board, BLACK, small, 3, ProofDisproof(9, 4))
+                    && table.probe(board, BLACK, large, value) && value == ProofDisproof(1, 4);
+            table.clear();
+            ok = ok && table.store(board, WHITE, large, 9, ProofDisproof(90, 140))
+                    && table.probe(board, WHITE, small, value) && value == ProofDisproof(35, 1)
+                    && !table.probe(board, BLACK, small, value);
+            table.clear();
+            BoundedArena noSpace(0);
+            StudyDominanceTable unavailable(noSpace);
+            tester.test("GPS dominance study bounds and separates unresolved hints",
+                        ok && !table.probe(board, BLACK, large, value)
+                        && !unavailable.store(board, BLACK, small, 3, ProofDisproof(9, 4)));
+        }
+        {
+            BoundedArena arena(4096);
             StudyDagMasks masks(arena);
             StudyDagContext first;
             first.path_size = 3; first.remaining = 7; first.game_ply = 20;
@@ -2843,6 +2871,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 worker.set_twofold_search(true);
                                 worker.set_dag_presence_study(2048);
                                 worker.set_cross_history_frontier_study(true);
+                                worker.set_dominance_frontier_study(true);
                                 waiting.fetch_add(1, std::memory_order_release);
                                 while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
                                 results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
@@ -2873,7 +2902,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     || move == USIEngine::to_move(pos, "B*8i")
                                     || move == USIEngine::to_move(pos, "5f6g");
                             };
-                            tester.test("GPS parallel frontier study resolves and reconstructs mate",
+                            tester.test("GPS parallel dominance frontier study resolves and reconstructs mate",
                                         ready && winner >= 0 && nodes.load() <= nodeLimit
                                         && results[winner].outcome() == HistoryGpsOutcome::MateWithinDepth
                                         && isVerifiedFirst(results[winner].mate_move())
@@ -3003,6 +3032,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && limited.outcome() == HistoryGpsOutcome::Unresolved
                             && grouped.long_check_study_groups() > 0
                             && grouped.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
+            }
+            {
+                HistoryGpsSearch dominance;
+                dominance.set_osl_partial_study(true);
+                dominance.set_osl_full_width_return_study(true);
+                dominance.set_d2_study(true);
+                dominance.set_twofold_search(true);
+                dominance.set_dag_presence_study(1024 * 1024);
+                dominance.set_cross_history_frontier_study(true);
+                dominance.set_dominance_frontier_study(true);
+                dominance.set_long_check_study(true);
+                const auto limited = dominance.run(pos, partialHistory, 15, 2000, 10000, 0,
+                                                   nullptr, 0, 4096, false, true);
+                tester.test("GPS dominance study uses bounded hints and respects interruption",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && limited.outcome() == HistoryGpsOutcome::Unresolved
+                            && limited.nodes() <= 2000 && dominance.dominance_frontier_hits() > 0
+                            && dominance.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {
                 BoundedArena arena(16 * 1024 * 1024);

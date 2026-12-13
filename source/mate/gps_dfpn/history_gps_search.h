@@ -78,7 +78,8 @@ class HistoryGpsSearch {
     // 別履歴の正の有限値を未確定子の初期値として試す。集計・閾値にも影響する研究設定。
     // 確定結果は共有しないが、履歴依存値を使う場合の一般的な安全性は未検証。
     void set_cross_history_frontier_study(bool enabled) { cross_history_frontier_study_ = enabled; }
-    // 訪問記録のある長い王手の未確定値を本家風に集計する研究設定。
+    // 異なる持駒・残り手数の未確定値を初期値として試す。一般的な正しさは未検証。
+    void set_dominance_frontier_study(bool enabled) { dominance_frontier_study_ = enabled; }
     // 本家の長い王手の集計を試す研究設定。訪問表の履歴依存性と正しさは未検証。
     void set_long_check_study(bool enabled) { long_check_study_ = enabled; }
     std::uint64_t dag_presence_failures() const { return dag_presence_failures_; }
@@ -90,6 +91,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_mask_hits() const { return dag_mask_hits_; }
     std::uint64_t dag_mask_store_failures() const { return dag_mask_store_failures_; }
     std::uint64_t cross_history_frontier_hits() const { return cross_history_frontier_hits_; }
+    std::uint64_t dominance_frontier_hits() const { return dominance_frontier_hits_; }
     std::uint64_t long_check_study_groups() const { return long_check_study_groups_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
@@ -117,6 +119,7 @@ class HistoryGpsSearch {
         dag_presence_collections_ = dag_presence_collected_ = dag_presence_refreshes_ = 0;
         dag_mask_hits_ = dag_mask_store_failures_ = 0;
         cross_history_frontier_hits_ = 0;
+        dominance_frontier_hits_ = 0;
         long_check_study_groups_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
@@ -140,6 +143,7 @@ class HistoryGpsSearch {
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (plies < 0 || plies >= MAX_PLY || !node_limit || initial_nodes_ > node_limit || trace.empty()
             || ((cross_history_frontier_study_ || long_check_study_) && !dag_presence_bytes_)
+            || (dominance_frontier_study_ && !cross_history_frontier_study_)
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
@@ -171,7 +175,7 @@ class HistoryGpsSearch {
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         std::optional<StudyPathPresence> presence;
         if (dag_presence_bytes_) {
-            presence.emplace(attacker, dag_presence_bytes_, cross_history_frontier_study_);
+            presence.emplace(attacker, dag_presence_bytes_, cross_history_frontier_study_, dominance_frontier_study_);
             dag_presence_ = &*presence;
         }
         RecordTable records(attacker);
@@ -319,6 +323,8 @@ class HistoryGpsSearch {
         if (!save_history_attack_node(pos, context, node)) return false;
         if (dag_presence_ && cross_history_frontier_study_ && !node.record.proof_disproof.is_final())
             dag_presence_->store_frontier(pos.key(), attacker_, node.history.remaining, node.record.proof_disproof);
+        if (dag_presence_ && dominance_frontier_study_ && !node.record.proof_disproof.is_final())
+            dag_presence_->store_dominance(pos.board_key(), attacker_, pos.hand_of(attacker_), node.history.remaining, node.record.proof_disproof);
         if (shared_hints_ && node.record.best_move.is_ok())
             shared_hints_->store(pos.key(), attacker_, node.record.best_move);
         // 攻方の途中局面も、その局面までの完全な履歴が一致する場合に限り、
@@ -340,6 +346,8 @@ class HistoryGpsSearch {
         if (!save_history_defense_node(pos, context, node)) return false;
         if (dag_presence_ && cross_history_frontier_study_ && !node.record.proof_disproof.is_final())
             dag_presence_->store_frontier(pos.key(), attacker_, node.history.remaining, node.record.proof_disproof);
+        if (dag_presence_ && dominance_frontier_study_ && !node.record.proof_disproof.is_final())
+            dag_presence_->store_dominance(pos.board_key(), attacker_, pos.hand_of(attacker_), node.history.remaining, node.record.proof_disproof);
         // 反証手は履歴に依存し得るので、確定結果ではなく並べ替え用の候補として共有する。
         if (shared_hints_ && node.record.proof_disproof.is_checkmate_fail()
             && !node.record.proof_disproof.is_loop_detection() && node.record.best_move.is_ok())
@@ -357,10 +365,15 @@ class HistoryGpsSearch {
             pos.do_move(child.move);
             ProofDisproof estimate;
             const bool found = dag_presence_->probe_frontier(pos.key(), attacker_, remaining - 1, estimate);
+            const bool dominance = !found && dominance_frontier_study_
+                && dag_presence_->probe_dominance(pos.board_key(), attacker_, pos.hand_of(attacker_), estimate);
             pos.undo_move(child.move);
-            if (found) {
+            if (found || dominance) {
                 child.state.record.proof_disproof = estimate;
-                ++cross_history_frontier_hits_;
+                if (dominance) {
+                    child.state.record.node_count = std::max<std::uint32_t>(1, child.state.record.node_count);
+                    ++dominance_frontier_hits_;
+                } else ++cross_history_frontier_hits_;
             }
         }
     }
@@ -870,6 +883,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
     std::uint64_t dag_mask_hits_ = 0, dag_mask_store_failures_ = 0;
     std::uint64_t cross_history_frontier_hits_ = 0;
+    std::uint64_t dominance_frontier_hits_ = 0;
     std::uint64_t long_check_study_groups_ = 0;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
@@ -878,6 +892,7 @@ class HistoryGpsSearch {
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
     bool cross_history_frontier_study_ = false;
+    bool dominance_frontier_study_ = false;
     bool long_check_study_ = false;
     std::uint64_t d2_study_calls_ = 0;
     std::uint64_t d2_study_estimates_ = 0;
