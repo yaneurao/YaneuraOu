@@ -20,10 +20,12 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 単一スレッド所有。表とarenaを含むオブジェクト自体のサイズは指定容量の外。
 class StudyPathPresence {
    public:
-    explicit StudyPathPresence(Color attacker, std::size_t bytes, bool frontier = false, bool dominance = false) :
+    explicit StudyPathPresence(Color attacker, std::size_t bytes, bool frontier = false, bool dominance = false,
+                               bool mate_hints = false) :
         arena_(bytes), paths_(attacker, nullptr, &arena_), masks_(arena_) {
         if (frontier) frontier_.emplace(arena_);
         if (dominance) dominance_.emplace(arena_);
+        if (mate_hints) mate_hints_.emplace(&arena_);
     }
 
     // 同一局面への入れ子訪問も許容する。Visitは再帰と同じ順に破棄し、nodes参照は生存させる。
@@ -40,6 +42,7 @@ class StudyPathPresence {
                 owner_.masks_.clear();
                 if (owner_.frontier_) owner_.frontier_->clear();
                 if (owner_.dominance_) owner_.dominance_->clear();
+                if (owner_.mate_hints_) owner_.mate_hints_->clear();
                 ++owner_.collections_;
                 owner_.collected_ += owner_.paths_.collect();
                 record_ = owner_.paths_.try_allocate(board, black, 0, ignored);
@@ -76,7 +79,7 @@ class StudyPathPresence {
     }
     bool contains(const HASH_KEY& board, Hand black) const { return paths_.probe(board, black) != nullptr; }
     // Visit生存中に明示的なclearはできない。
-    void clear() { assert(active_ == 0); if (frontier_) frontier_->clear(); if (dominance_) dominance_->clear(); masks_.clear(); paths_.clear(); }
+    void clear() { assert(active_ == 0); if (frontier_) frontier_->clear(); if (dominance_) dominance_->clear(); if (mate_hints_) mate_hints_->clear(); masks_.clear(); paths_.clear(); }
     bool store_dag(const StudyDagContext& context, const ChildMask& mask) { return masks_.store(context, mask); }
     bool probe_dag(const StudyDagContext& context, ChildMask& mask) const { return masks_.probe(context, mask); }
     bool store_frontier(const HASH_KEY& key, Color attacker, int remaining, ProofDisproof value) {
@@ -91,6 +94,8 @@ class StudyPathPresence {
     bool probe_dominance(const HASH_KEY& board, Color attacker, Hand hand, ProofDisproof& value) const {
         return dominance_ && dominance_->probe(board, attacker, hand, value);
     }
+    bool store_mate_hint(const HASH_KEY& key) { return mate_hints_ && mate_hints_->get_or_create(key); }
+    bool has_mate_hint(const HASH_KEY& key) const { return mate_hints_ && mate_hints_->find(key); }
     std::size_t size() const { return paths_.size(); }
     std::size_t capacity_bytes() const { return arena_.capacity(); }
     std::size_t used_bytes() const { return arena_.used(); }
@@ -104,6 +109,7 @@ class StudyPathPresence {
     StudyDagMasks masks_;
     std::optional<StudyFrontierTable> frontier_;
     std::optional<StudyDominanceTable> dominance_;
+    std::optional<BoundedBoardMap<std::uint8_t>> mate_hints_;
     std::size_t active_ = 0, collections_ = 0, collected_ = 0;
 };
 

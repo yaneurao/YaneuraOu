@@ -196,6 +196,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !unavailable.store(board, BLACK, small, 3, ProofDisproof(9, 4)));
         }
         {
+            StudyPathPresence hints(BLACK, 4096, false, false, true);
+            StudyPathPresence disabled(BLACK, 4096);
+            const HASH_KEY key(123), other(124);
+            const bool stored = hints.store_mate_hint(key);
+            const bool found = hints.has_mate_hint(key) && !hints.has_mate_hint(other);
+            hints.clear();
+            tester.test("GPS mate hint is bounded and cleared",
+                        stored && found && !hints.has_mate_hint(key) && !disabled.store_mate_hint(key));
+        }
+        {
             BoundedArena arena(4096);
             StudyDagMasks masks(arena);
             StudyDagContext first;
@@ -2900,6 +2910,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 worker.set_dominance_frontier_study(true);
                                 worker.set_cross_history_refresh_study(true);
                                 worker.set_grandparent_delay_study(true);
+                                worker.set_verified_short_mate_study(true);
                                 waiting.fetch_add(1, std::memory_order_release);
                                 while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
                                 results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
@@ -3083,6 +3094,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && dominance.cross_history_refresh_hits() > 0
                             && dominance.grandparent_delay_nodes() > 0
                             && dominance.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
+            }
+            {
+                HistoryGpsSearch verified;
+                verified.set_osl_partial_study(true);
+                verified.set_osl_full_width_return_study(true);
+                verified.set_d2_study(true);
+                verified.set_d2_defer_no_checks_study(true);
+                verified.set_grandparent_delay_study(true);
+                verified.set_twofold_search(true);
+                verified.set_dag_presence_study(8 * 1024 * 1024);
+                verified.set_cross_history_frontier_study(true);
+                verified.set_dominance_frontier_study(true);
+                verified.set_cross_history_refresh_study(true);
+                verified.set_long_check_study(true);
+                verified.set_verified_short_mate_study(true);
+                const auto limited = verified.run(pos, partialHistory, 30, 20000, 50000, 0,
+                                                  nullptr, 0, 4096, false, true);
+                tester.test("GPS verified short mate hints preserve bounded search",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && limited.outcome() == HistoryGpsOutcome::Unresolved && limited.nodes() <= 20000
+                            && verified.verified_short_mate_attempts() > 0 && verified.verified_short_mate_hits() > 0
+                            && verified.dag_presence_used_bytes() <= 8 * 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {
                 BoundedArena arena(16 * 1024 * 1024);

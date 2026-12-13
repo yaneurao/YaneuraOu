@@ -77,6 +77,8 @@ class HistoryGpsSearch {
     void set_d2_defer_no_checks_study(bool enabled) { d2_defer_no_checks_study_ = enabled; }
     // 本家のgrandparent delayを履歴付き探索で比較する研究設定。
     void set_grandparent_delay_study(bool enabled) { grandparent_delay_study_ = enabled; }
+    // 別履歴の詰み候補を、全応手と現在の履歴を確認してからのみ使う研究設定。
+    void set_verified_short_mate_study(bool enabled) { verified_short_mate_study_ = enabled; }
     // 研究用。各runの手順記録に別途確保する容量。0なら無効。
     // 成・不成の組の判定には部分応手の研究設定も必要。
     void set_dag_presence_study(std::size_t bytes) { dag_presence_bytes_ = bytes; }
@@ -105,6 +107,8 @@ class HistoryGpsSearch {
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
     std::uint64_t grandparent_delay_nodes() const { return grandparent_delay_nodes_; }
+    std::uint64_t verified_short_mate_hits() const { return verified_short_mate_hits_; }
+    std::uint64_t verified_short_mate_attempts() const { return verified_short_mate_attempts_; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
     std::uint64_t partial_study_thresholds() const { return partial_study_thresholds_; }
@@ -133,6 +137,7 @@ class HistoryGpsSearch {
         dominance_frontier_hits_ = 0;
         long_check_study_groups_ = 0;
         grandparent_delay_nodes_ = 0;
+        verified_short_mate_hits_ = verified_short_mate_attempts_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -158,6 +163,7 @@ class HistoryGpsSearch {
             || (dominance_frontier_study_ && !cross_history_frontier_study_)
             || (cross_history_refresh_study_ && !cross_history_frontier_study_)
             || (grandparent_delay_study_ && !osl_partial_study_)
+            || (verified_short_mate_study_ && (!d2_study_ || !dag_presence_bytes_))
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
@@ -189,7 +195,8 @@ class HistoryGpsSearch {
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         std::optional<StudyPathPresence> presence;
         if (dag_presence_bytes_) {
-            presence.emplace(attacker, dag_presence_bytes_, cross_history_frontier_study_, dominance_frontier_study_);
+            presence.emplace(attacker, dag_presence_bytes_, cross_history_frontier_study_, dominance_frontier_study_,
+                             verified_short_mate_study_);
             dag_presence_ = &*presence;
         }
         RecordTable records(attacker);
@@ -364,6 +371,8 @@ class HistoryGpsSearch {
     bool save_defense(const Position& pos, HistorySearchContext& context, DefenseNode& node, std::uint64_t start_nodes) {
         count_subtree(node.record, start_nodes);
         if (!save_history_defense_node(pos, context, node)) return false;
+        if (dag_presence_ && verified_short_mate_study_ && node.record.proof_disproof.is_checkmate_success())
+            dag_presence_->store_mate_hint(pos.key());
         if (dag_presence_ && cross_history_frontier_study_ && !node.record.proof_disproof.is_final())
             dag_presence_->store_frontier(pos.key(), attacker_, node.history.remaining, node.record.proof_disproof);
         if (dag_presence_ && dominance_frontier_study_ && !node.record.proof_disproof.is_final())
@@ -495,6 +504,63 @@ class HistoryGpsSearch {
             disproof_average = static_cast<std::uint32_t>(std::max<std::uint64_t>(1, disproof_sum / frontier_count));
         return HistoryGpsStatus::Complete;
     }
+    // 別履歴での詰みは候補としてだけ扱う。現在の履歴で受方の全合法応手と
+    // 各応手後の１手詰みを再検証し、成功した場合だけ同じ履歴の表に証明を保存する。
+    HistoryGpsStatus study_verify_short_mate_hints(Position& pos, HistorySearchContext& context,
+                                                    RecordTable& records, PathTable& paths,
+                                                    const PathEncoding& path, AttackNode& node, int remaining) {
+        if (!verified_short_mate_study_ || !dag_presence_ || remaining < 3) return HistoryGpsStatus::Complete;
+        for (std::size_t i = 0; i < node.children.size(); ++i) {
+            const auto& candidate = node.children[i];
+            if (candidate.skipped || candidate.history_blocked || node.record.solved.test(i)
+                || candidate.state.record.proof_disproof.is_final()) continue;
+            const Move move = candidate.move;
+            const Piece capture = pos.piece_on(move.to_sq());
+            pos.do_move(move);
+            const bool hinted = dag_presence_->has_mate_hint(pos.key());
+            pos.undo_move(move);
+            if (!hinted) continue;
+            if (stopped()) return HistoryGpsStatus::Stopped;
+            const auto entered = enter_node();
+            if (entered != HistoryGpsStatus::Complete) return entered;
+            ++verified_short_mate_attempts_;
+            HistoryGpsStatus verification = HistoryGpsStatus::Complete;
+            bool proved = false;
+            const auto visited = context.visit_child(pos, move, [&](HistoryStatus status) {
+                if (status != HistoryStatus::Ready) return;
+                PathEncoding child_path = path;
+                child_path.push(move);
+                auto defense = prepare_defense_node(pos, records, paths, child_path, false, nullptr, false, nullptr,
+                                                    &context, remaining - 1, move, capture, adjudicate_fourfold_);
+                if (defense.status == DefenseNodeStatus::Ready) {
+                    std::uint32_t average = 1;
+                    verification = study_defense_one_ply(pos, context, defense, average);
+                    if (verification != HistoryGpsStatus::Complete) return;
+                    bool all_solved = !defense.children.empty();
+                    for (std::size_t j = 0; j < defense.children.size(); ++j)
+                        all_solved = all_solved && defense.record.solved.test(j);
+                    if (defense.status == DefenseNodeStatus::Ready && all_solved) {
+                        defense.record.proof_disproof = ProofDisproof::checkmate();
+                        set_checkmate_defense(defense.record, ~pos.side_to_move(), unblockable_check(pos));
+                        defense.status = DefenseNodeStatus::Final;
+                    }
+                }
+                if (defense.status == DefenseNodeStatus::Final
+                    && defense.record.proof_disproof.is_checkmate_success()) {
+                    if (!save_history_defense_node(pos, context, defense)) verification = HistoryGpsStatus::TableLimit;
+                    else proved = true;
+                }
+            });
+            if (verification != HistoryGpsStatus::Complete) return verification;
+            if (visited == HistoryStatus::Fourfold) continue;
+            if (visited != HistoryStatus::Ready) return HistoryGpsStatus::Unknown;
+            if (!proved) continue;
+            const auto updated = update_history_attack_child(pos, node, i, context);
+            if (updated == ChildUpdateStatus::Final) { ++verified_short_mate_hits_; return HistoryGpsStatus::Complete; }
+            if (updated != ChildUpdateStatus::Continue) return HistoryGpsStatus::Unknown;
+        }
+        return HistoryGpsStatus::Complete;
+    }
     HistoryGpsResult attack(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
                             const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
         StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
@@ -555,6 +621,11 @@ class HistoryGpsSearch {
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_);
         if (node.status == AttackNodeStatus::Unsupported) return {HistoryGpsStatus::Unknown, empty};
+        if (node.status == AttackNodeStatus::Final)
+            return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
+                    node.record};
+        const auto verified = study_verify_short_mate_hints(pos, context, records, paths, path, node, remaining);
+        if (verified != HistoryGpsStatus::Complete) return {verified, node.record};
         if (node.status == AttackNodeStatus::Final)
             return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                     node.record};
@@ -922,6 +993,7 @@ class HistoryGpsSearch {
     std::uint64_t dominance_frontier_hits_ = 0;
     std::uint64_t long_check_study_groups_ = 0;
     std::uint64_t grandparent_delay_nodes_ = 0;
+    std::uint64_t verified_short_mate_hits_ = 0, verified_short_mate_attempts_ = 0;
     std::vector<OslHistoryMove> study_ancestry_;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
@@ -931,6 +1003,7 @@ class HistoryGpsSearch {
     bool d2_study_ = false;
     bool d2_defer_no_checks_study_ = false;
     bool grandparent_delay_study_ = false;
+    bool verified_short_mate_study_ = false;
     bool cross_history_frontier_study_ = false;
     bool cross_history_refresh_study_ = false;
     bool dominance_frontier_study_ = false;
