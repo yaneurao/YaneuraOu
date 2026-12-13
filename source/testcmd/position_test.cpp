@@ -2723,6 +2723,68 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     && reclaimed.dag_presence_collections() > 0 && reclaimed.dag_presence_collected() > 0
                                     && reclaimed.dag_presence_refreshes() > 0
                                     && reclaimed.dag_presence_used_bytes() <= 2048 && pos.sfen() == original);
+#if !defined(__EMSCRIPTEN__)
+                        {
+                            constexpr unsigned workers = 4;
+                            constexpr std::uint64_t nodeLimit = 100000;
+                            BoundedArena parallelArena(16 * 1024 * 1024);
+                            ConcurrentHistoryRecordTable parallelRecords(parallelArena, 30000, 8, 256, false);
+                            std::array<std::unique_ptr<Position>, workers> roots;
+                            bool ready = parallelRecords.configure_workers(workers) && parallelRecords.activate_parallel();
+                            for (auto& root : roots) {
+                                root = std::make_unique<Position>();
+                                ready = root->copy_mate_history_from(pos, 0, 7) && ready;
+                            }
+                            std::atomic<std::uint64_t> nodes{0};
+                            std::atomic<unsigned> waiting{0};
+                            std::atomic<bool> start{false};
+                            std::array<HistoryGpsResult, workers> results;
+                            std::vector<std::thread> threads;
+                            if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                                HistoryGpsSearch worker;
+                                worker.set_osl_partial_study(true);
+                                worker.set_osl_full_width_return_study(true);
+                                worker.set_d2_study(true);
+                                worker.set_twofold_search(true);
+                                worker.set_dag_presence_study(2048);
+                                waiting.fetch_add(1, std::memory_order_release);
+                                while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                                results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
+                                                        nullptr, 0, 4096, false, true, nullptr,
+                                                        nullptr, nullptr, nullptr, &parallelRecords, &nodes, nullptr, i);
+                            });
+                            if (ready) {
+                                while (waiting.load(std::memory_order_acquire) != workers) std::this_thread::yield();
+                                start.store(true, std::memory_order_release);
+                            }
+                            for (auto& thread : threads) thread.join();
+                            int winner = -1;
+                            for (unsigned i = 0; i < workers; ++i) {
+                                ready = ready && roots[i]->sfen() == original
+                                     && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
+                                if (winner < 0 && results[i].outcome() == HistoryGpsOutcome::MateWithinDepth)
+                                    winner = static_cast<int>(i);
+                            }
+                            if (winner >= 0) {
+                                HistoryGpsSearch restorer;
+                                restorer.set_twofold_search(true);
+                                restorer.restore_shared_line(pos, history, 7, nodeLimit, 30000, 0, nullptr,
+                                                             parallelRecords, nodes, results[winner]);
+                            }
+                            // cshogiの独立全幅探索で、７手以内に詰む初手はこの３手。
+                            const auto isVerifiedFirst = [&](Move move) {
+                                return move == USIEngine::to_move(pos, "B*6i")
+                                    || move == USIEngine::to_move(pos, "B*8i")
+                                    || move == USIEngine::to_move(pos, "5f6g");
+                            };
+                            tester.test("GPS parallel DAG presence resolves and reconstructs mate",
+                                        ready && winner >= 0 && nodes.load() <= nodeLimit
+                                        && results[winner].outcome() == HistoryGpsOutcome::MateWithinDepth
+                                        && isVerifiedFirst(results[winner].mate_move())
+                                        && results[winner].mate_line().size() <= 7
+                                        && validLine(results[winner].mate_line()) && pos.sfen() == original);
+                        }
+#endif // !defined(__EMSCRIPTEN__)
                     }
                     std::vector<Move> played;
                     bool lineOk = !continued.mate_line().empty() && continued.mate_line().size() <= 7;
