@@ -67,6 +67,8 @@ class HistoryGpsSearch {
     void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
     // 研究用。公開ソルバーではまだ有効にしない。
     void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
+    // 部分応手の全幅化で一旦親へ戻る、本家GPSの制御順を調べる。
+    void set_osl_full_width_return_study(bool enabled) { osl_full_width_return_study_ = enabled; }
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
@@ -438,7 +440,7 @@ class HistoryGpsSearch {
                     node.record};
         const auto average = attack_frontier_proof_average(node);
         bool first = true;
-        ChildMask blocked, retried;
+        ChildMask blocked, retried, width_retried;
         for (std::size_t i = 0; i < node.children.size(); ++i)
             if (node.children[i].history_blocked) blocked.set(i);
         while (true)
@@ -478,6 +480,7 @@ class HistoryGpsSearch {
             const auto move = node.children[index].move;
             const auto old = node.children[index].state.record.proof_disproof;
             const auto old_solved = node.children[index].state.record.solved.count();
+            const auto old_width = node.children[index].state.record.need_full_width;
             const Piece captured_child = pos.piece_on(move.to_sq());
             PathEncoding next_path = path;
             next_path.push(move);
@@ -517,6 +520,8 @@ class HistoryGpsSearch {
                 return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
             if (!node.record.solved.test(index) && node.children[index].state.record.proof_disproof == old
+                && !(osl_full_width_return_study_
+                     && retry_after_full_width_progress(index, old_width, node.children[index].state.record.need_full_width, width_retried))
                 && !retry_after_solved_progress(index, old_solved, node.children[index].state.record.solved, retried))
                 blocked.set(index);
         }
@@ -638,6 +643,9 @@ class HistoryGpsSearch {
                     ++partial_study_widenings_;
                     node.record.need_full_width = 1;
                     node.record.proof_disproof = ProofDisproof::unknown();
+                    if (osl_full_width_return_study_)
+                        return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
+                                node.record};
                     if (!save_history_defense_node(pos, context, node)) return {HistoryGpsStatus::TableLimit, node.record};
                     node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
                                                 &context, remaining, incoming, captured, adjudicate_fourfold_);
@@ -722,6 +730,7 @@ class HistoryGpsSearch {
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
     bool osl_partial_study_ = false;
+    bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
     std::uint64_t d2_study_calls_ = 0;
     std::uint64_t d2_study_estimates_ = 0;

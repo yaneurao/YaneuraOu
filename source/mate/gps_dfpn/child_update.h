@@ -21,6 +21,14 @@ inline bool retry_after_solved_progress(std::size_t index, std::size_t previous_
     return true;
 }
 
+// 全幅への移行も進捗である。共有表の競合などで同じ子が繰り返されても一度だけ再訪する。
+inline bool retry_after_full_width_progress(std::size_t index, unsigned previous_width,
+                                            unsigned current_width, ChildMask& retried) {
+    if (index >= MAX_MOVES || retried.test(index) || current_width <= previous_width) return false;
+    retried.set(index);
+    return true;
+}
+
 // 攻方の子探索から戻った結果を反映する。表の保存・ノード数・訪問状態は
 // 呼び出し側が管理する。循環は子の手順依存の結果として扱う。
 inline ChildUpdateStatus update_attack_child(const Position& pos, AttackNode& node, std::size_t index,

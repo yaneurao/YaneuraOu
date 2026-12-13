@@ -2413,6 +2413,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS partial study respects mate depth and restores position",
                         partialOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && partialThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
+            HistoryGpsSearch returnStudy;
+            returnStudy.set_osl_partial_study(true);
+            returnStudy.set_osl_full_width_return_study(true);
+            const auto returnOne = returnStudy.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
+            const auto returnThree = returnStudy.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
+            tester.test("GPS full-width return study respects mate depth and restores position",
+                        returnOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && returnThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);
             pos_init("9/3k4g/1G7/9/9/r8/9/9/4K4 b - 1");
             const auto d2NoMateSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> d2NoMateHistory{ExactHistoryPosition(pos)};
@@ -2430,6 +2438,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            const auto limitedReturn = returnStudy.run(pos, partialHistory, 15, 2000, 10000, 0);
+            tester.test("GPS partial study can return to parent after widening",
+                        returnStudy.partial_study_nodes() > 0 && returnStudy.partial_study_widenings() > 0
+                        && limitedReturn.status() == HistoryGpsStatus::NodeLimit && limitedReturn.nodes() <= 2000
+                        && limitedReturn.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
             const auto limitedD2 = d2Search.run(pos, partialHistory, 15, 2000, 10000, 0);
             tester.test("GPS history D2 study estimates unresolved child positions",
                         d2Search.d2_study_calls() > 0 && d2Search.d2_study_estimates() > 0
@@ -3277,6 +3290,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool noProgress = !retry_after_solved_progress(3, 2, solved, retried);
             const bool outOfRange = !retry_after_solved_progress(MAX_MOVES, 0, solved, retried);
             tester.test("GPS retries a child with solved progress at most once",
+                        retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
+        }
+        {
+            ChildMask retried;
+            const bool retry = retry_after_full_width_progress(65, 0, 1, retried);
+            const bool noSecondRetry = !retry_after_full_width_progress(65, 0, 1, retried);
+            const bool noProgress = !retry_after_full_width_progress(3, 1, 1, retried);
+            const bool outOfRange = !retry_after_full_width_progress(MAX_MOVES, 0, 1, retried);
+            tester.test("GPS retries a child with full-width progress at most once",
                         retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
         }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
