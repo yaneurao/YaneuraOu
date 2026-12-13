@@ -3736,6 +3736,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b R 1");
         {
+            // muso004の204回目で本家が使った、持駒の優劣による未確定値の初期化。
+            Hand small = HAND_ZERO, large = HAND_ZERO;
+            add_hand(small, PAWN);
+            large = small;
+            add_hand(large, KNIGHT);
+            RecordTable fromLarge(BLACK), fromSmall(BLACK);
+            Record more(large, HAND_ZERO), less(small, HAND_ZERO);
+            more.proof_disproof = ProofDisproof(9, 4);
+            less.proof_disproof = ProofDisproof(9, 4);
+            const auto board = pos.board_key();
+            const bool stored = fromLarge.store(board, more) && fromSmall.store(board, less);
+            const auto proofHint = fromLarge.probe(board, small, HAND_ZERO);
+            const auto disproofHint = fromSmall.probe(board, large, HAND_ZERO);
+            const auto exact = fromLarge.probe(board, large, HAND_ZERO);
+            tester.test("GPS initial dominance uses only the appropriate unresolved value",
+                        stored && proofHint.proof_disproof == ProofDisproof(9, 1)
+                        && disproofHint.proof_disproof == ProofDisproof(1, 4)
+                        && exact.proof_disproof == ProofDisproof(9, 4)
+                        && !proofHint.proof_disproof.is_final() && !disproofHint.proof_disproof.is_final());
+        }
+        {
             auto previousPos = std::make_unique<Position>();
             const bool positionReady = !previousPos->set("4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1").has_value();
             const auto originalSfen = previousPos->sfen();
