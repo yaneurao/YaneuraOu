@@ -423,7 +423,13 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 		}
 #if defined(EVAL_SFNN) && NNUE_SFNN_PROGRESS_BUCKETS != 1
 		const std::string eval_dir = options["EvalDir"];
+#if !defined(__EMSCRIPTEN__)
 		const auto progress_path = CommandLine::get_binary_directory() / path_from_utf8(eval_dir) / "progress.bin";
+#else
+		// In wasm the progress file lives on the Emscripten virtual filesystem too,
+		// so EvalDir is used as a virtual-FS path just like the eval file itself.
+		const auto progress_path = path_from_utf8(eval_dir) / "progress.bin";
+#endif
 		std::ifstream progress_stream(progress_path, std::ios::binary);
 		sync_cout << "info string loading progress file : " << progress_path << sync_endl;
 		result = progress_stream.is_open()
