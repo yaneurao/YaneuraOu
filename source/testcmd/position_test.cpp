@@ -2225,6 +2225,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
                     && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g"
                     && delayedCheap && USIEngine::move(*delayedCheap) == " 9g9h");
+        {
+            auto target = std::make_unique<Position>();
+            const bool ready = !target->set("l2s5/2p1l4/slk1+R4/2Npp4/L1+B3+r2/9/1pP6/9/9 w S3NPb4gs12p 1").has_value();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*target);
+            const auto escapes = Mate::GpsDfpn::generate_escape_moves(*target).moves;
+            const auto cheap = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(*target, *numbers, escapes, SQ_53, false) : std::nullopt;
+            const auto full = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(*target, *numbers, escapes, SQ_53, true) : std::nullopt;
+            tester.test("GPS grandparent delay keeps interposition in full width",
+                        ready && cheap && full && USIEngine::move(*cheap) == " 5b5c"
+                        && std::find(full->begin(), full->end(), USIEngine::to_move(*target, "S*6c")) != full->end());
+        }
         using Mate::GpsDfpn::OslHistoryMove;
         std::vector<OslHistoryMove> suitableHistory = {
             {make_move(SQ_45, SQ_55, W_ROOK), false},
@@ -2888,6 +2899,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 worker.set_cross_history_frontier_study(true);
                                 worker.set_dominance_frontier_study(true);
                                 worker.set_cross_history_refresh_study(true);
+                                worker.set_grandparent_delay_study(true);
                                 waiting.fetch_add(1, std::memory_order_release);
                                 while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
                                 results[i] = worker.run(*roots[i], history, 7, nodeLimit, 30000, 0,
@@ -3054,6 +3066,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 dominance.set_osl_partial_study(true);
                 dominance.set_osl_full_width_return_study(true);
                 dominance.set_d2_study(true);
+                dominance.set_d2_defer_no_checks_study(true);
+                dominance.set_grandparent_delay_study(true);
                 dominance.set_twofold_search(true);
                 dominance.set_dag_presence_study(1024 * 1024);
                 dominance.set_cross_history_frontier_study(true);
@@ -3067,6 +3081,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && limited.outcome() == HistoryGpsOutcome::Unresolved
                             && limited.nodes() <= 2000 && dominance.dominance_frontier_hits() > 0
                             && dominance.cross_history_refresh_hits() > 0
+                            && dominance.grandparent_delay_nodes() > 0
                             && dominance.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {

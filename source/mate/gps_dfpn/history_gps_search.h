@@ -16,6 +16,7 @@
 #include "osl_attack_estimate.h"
 #include "osl_check_raw_order.h"
 #include "osl_escape_phase.h"
+#include "osl_delay_history.h"
 #include "shared_mate_table.h"
 #include "study_path_presence.h"
 
@@ -74,6 +75,8 @@ class HistoryGpsSearch {
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
     // 本家との呼び出し比較用。王手なしをD2で確定せず、通常探索に回す。
     void set_d2_defer_no_checks_study(bool enabled) { d2_defer_no_checks_study_ = enabled; }
+    // 本家のgrandparent delayを履歴付き探索で比較する研究設定。
+    void set_grandparent_delay_study(bool enabled) { grandparent_delay_study_ = enabled; }
     // 研究用。各runの手順記録に別途確保する容量。0なら無効。
     // 成・不成の組の判定には部分応手の研究設定も必要。
     void set_dag_presence_study(std::size_t bytes) { dag_presence_bytes_ = bytes; }
@@ -101,6 +104,7 @@ class HistoryGpsSearch {
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
+    std::uint64_t grandparent_delay_nodes() const { return grandparent_delay_nodes_; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
     std::uint64_t partial_study_thresholds() const { return partial_study_thresholds_; }
@@ -118,6 +122,7 @@ class HistoryGpsSearch {
                          // 非共有カウンター使用時、呼び出し前に消費したノード数。
                          std::uint64_t initial_nodes = 0) {
         nodes_ = 0;
+        study_ancestry_.clear();
         dag_presence_ = nullptr;
         dag_presence_failures_ = dag_presence_groups_ = 0;
         dag_presence_used_bytes_ = 0;
@@ -127,6 +132,7 @@ class HistoryGpsSearch {
         cross_history_refresh_hits_ = 0;
         dominance_frontier_hits_ = 0;
         long_check_study_groups_ = 0;
+        grandparent_delay_nodes_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -151,6 +157,7 @@ class HistoryGpsSearch {
             || ((cross_history_frontier_study_ || long_check_study_) && !dag_presence_bytes_)
             || (dominance_frontier_study_ && !cross_history_frontier_study_)
             || (cross_history_refresh_study_ && !cross_history_frontier_study_)
+            || (grandparent_delay_study_ && !osl_partial_study_)
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
@@ -253,6 +260,12 @@ class HistoryGpsSearch {
     }
 
    private:
+    struct StudyAncestryGuard {
+        std::vector<OslHistoryMove>* path;
+        StudyAncestryGuard(std::vector<OslHistoryMove>& path_, bool enabled, Move move, Piece captured)
+            : path(enabled ? &path_ : nullptr) { if (path) path->push_back({move, captured != NO_PIECE}); }
+        ~StudyAncestryGuard() { if (path) path->pop_back(); }
+    };
     static std::optional<ProofDisproof> value(std::uint64_t proof, std::uint64_t disproof) {
         if (proof >= ProofDisproof::PROOF_MAX || disproof >= ProofDisproof::DISPROOF_MAX || !(proof || disproof)
             || ((proof == 0) == (disproof < ProofDisproof::DISPROOF_LIMIT))
@@ -484,6 +497,7 @@ class HistoryGpsSearch {
     }
     HistoryGpsResult attack(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
                             const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
+        StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
@@ -683,6 +697,7 @@ class HistoryGpsSearch {
     }
     HistoryGpsResult defense(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
                              const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
+        StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
@@ -724,10 +739,18 @@ class HistoryGpsSearch {
         std::vector<Move> cheap;
         std::vector<Move> full_order;
         const std::vector<Move>* full_order_ptr = nullptr;
+        Square study_last_to = SQ_NB;
         if (piece_numbers_) {
             if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
+            Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
+            if (grandparent_delay_study_) {
+                const Square king = pos.square<KING>(pos.side_to_move());
+                study_last_to = osl_recorded_delay_square(king, previous.last_to, study_ancestry_);
+            }
+            const Square delay = study_last_to == pos.square<KING>(pos.side_to_move()) ? SQ_NB : study_last_to;
             if (escapes.in_check && !escapes.moves.empty()) {
-                const auto full = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves);
+                const auto full = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay);
                 if (full) {
                     full_order = *full;
                     const auto it = std::find(full_order.begin(), full_order.end(), hint);
@@ -736,11 +759,9 @@ class HistoryGpsSearch {
                     order = full_order_ptr;
                 }
             }
-            Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
-            const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
             if (escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
-                const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
+                const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, false);
                 // 本家は応手が１手だけ、または簡易応手が全応手と一致しても部分幅として扱う。
                 if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
                     cheap = *selected;
@@ -748,6 +769,7 @@ class HistoryGpsSearch {
                     if (it != cheap.end()) std::rotate(cheap.begin(), it, it + 1);
                     order = &cheap;
                     partial = true;
+                    if (delay != SQ_NB && cheap.size() < full_order.size()) ++grandparent_delay_nodes_;
                     ++partial_study_nodes_;
                     if (previous_found && previous.node_count) ++partial_study_revisits_;
                 }
@@ -755,6 +777,7 @@ class HistoryGpsSearch {
         }
         auto node = prepare_defense_node(pos, records, paths, path, false, order, partial, generated,
                                          &context, remaining, incoming, captured, adjudicate_fourfold_);
+        if (grandparent_delay_study_ && node.record.last_to == SQ_NB) node.record.last_to = study_last_to;
         if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
             partial = false;
             node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
@@ -898,6 +921,8 @@ class HistoryGpsSearch {
     std::uint64_t cross_history_refresh_hits_ = 0;
     std::uint64_t dominance_frontier_hits_ = 0;
     std::uint64_t long_check_study_groups_ = 0;
+    std::uint64_t grandparent_delay_nodes_ = 0;
+    std::vector<OslHistoryMove> study_ancestry_;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
@@ -905,6 +930,7 @@ class HistoryGpsSearch {
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
     bool d2_defer_no_checks_study_ = false;
+    bool grandparent_delay_study_ = false;
     bool cross_history_frontier_study_ = false;
     bool cross_history_refresh_study_ = false;
     bool dominance_frontier_study_ = false;
