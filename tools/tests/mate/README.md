@@ -24,7 +24,7 @@
 
 以下の既存の研究用USIソルバーを選択する試験は、`GPS_DFPN_RESEARCH_OPTIONS` を定義したビルドで行う。通常ビルドの `SolverType` には表示しない。
 
-`gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5` で3・5手以内も試せる。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
+`gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen` は履歴付きGPS再帰の研究版を1手以内で実行し、両玉の合法な根局面について、返された詰み初手と指定手数以内の不詰をcshogiで独立確認する。`--depth 3`、`--depth 5`、`--depth 7` で3・5・7手以内も試せる。`--nodes` は各局面の探索ノード上限を指定する。探索プログラム全体のタイムアウトは既定120秒で、`--timeout` で変更できる（cshogi側の検証時間には適用しない）。未確定は未確定として数える。比較用バイナリは `GPS_ENGINE_INTERFACE_CORPUS=1` でビルドする。各SFENを既知の履歴の始点として扱う。
 
 `--full-line` では詰み手順の一例も復元し、各手の合法性、攻方の王手、最後の詰みを確認する。初手が指定手数以内に全応手を詰ますことも別途検証する。復元にも探索のノード上限を使い、復元できなければ未確定とする。手順の最短性は保証しない。
 

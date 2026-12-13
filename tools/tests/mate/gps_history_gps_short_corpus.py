@@ -1,6 +1,6 @@
 """Independently check completed short history-GPS results with cshogi.
 
-Usage: python3 tools/tests/mate/gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen [--depth 1|3|5]
+Usage: python3 tools/tests/mate/gps_history_gps_short_corpus.py CORPUS_BINARY POSITIONS.sfen [--depth 1|3|5|7]
 Requires cshogi and the GPS_ENGINE_INTERFACE_CORPUS=1 build. Each line must be
 a legal two-king position; SFEN is treated as the start of the known history.
 Unknown results are counted, not treated as no mate.
@@ -41,7 +41,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
     parser.add_argument('positions')
-    parser.add_argument('--depth', type=int, choices=(1, 3, 5), default=1)
+    parser.add_argument('--depth', type=int, choices=(1, 3, 5, 7), default=1)
+    parser.add_argument('--nodes', type=int, default=10000, help='solver node limit per position')
     parser.add_argument('--timeout', type=int, default=120, help='solver timeout in seconds')
     parser.add_argument('--table-mib', type=int, default=0, help='bounded record-table size; 0 uses the existing table')
     parser.add_argument('--compare-unbounded', action='store_true', help='compare all outputs with the existing table')
@@ -50,6 +51,8 @@ def main():
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error('--timeout must be positive')
+    if args.nodes < 1:
+        parser.error('--nodes must be positive')
     if args.table_mib < 0 or ((args.compare_unbounded or args.compare_linear) and not args.table_mib):
         parser.error('--table-mib must be nonnegative and positive for table comparisons')
     with open(args.positions, encoding='utf-8') as source:
@@ -67,21 +70,21 @@ def main():
         environment['GPS_HISTORY_GPS_LINE'] = '1'
     if args.table_mib:
         environment['GPS_HISTORY_GPS_RECORD_BYTES'] = str(args.table_mib * 1024 * 1024)
-    result = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=environment,
+    result = subprocess.run([args.engine, 'historygpsstudy', str(args.nodes)], env=environment,
                             input='\n'.join(positions) + '\n', text=True,
                             capture_output=True, check=True, timeout=args.timeout)
     lines = result.stdout.splitlines()
     if args.compare_unbounded:
         unbounded_environment = dict(environment)
         del unbounded_environment['GPS_HISTORY_GPS_RECORD_BYTES']
-        unbounded = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=unbounded_environment,
+        unbounded = subprocess.run([args.engine, 'historygpsstudy', str(args.nodes)], env=unbounded_environment,
                                    input='\n'.join(positions) + '\n', text=True, capture_output=True,
                                    check=True, timeout=args.timeout)
         if lines != unbounded.stdout.splitlines():
             raise AssertionError('bounded and unbounded record tables produced different results')
     if args.compare_linear:
         linear_environment = dict(environment, GPS_HISTORY_GPS_INDEX_SLOTS='0')
-        linear = subprocess.run([args.engine, 'historygpsstudy', '10000'], env=linear_environment,
+        linear = subprocess.run([args.engine, 'historygpsstudy', str(args.nodes)], env=linear_environment,
                                 input='\n'.join(positions) + '\n', text=True, capture_output=True,
                                 check=True, timeout=args.timeout)
         if lines != linear.stdout.splitlines():
@@ -91,7 +94,7 @@ def main():
     counts = {'mate': 0, 'no-mate-within-depth': 0, 'unknown': 0}
     for index, (position, line) in enumerate(zip(positions, lines), 1):
         status, nodes, text = line.split('\t')
-        if status not in counts or not 0 <= int(nodes) <= 10000:
+        if status not in counts or not 0 <= int(nodes) <= args.nodes:
             raise AssertionError(f'{index}: invalid result {line}')
         board = cshogi.Board(position)
         if status == 'mate':
