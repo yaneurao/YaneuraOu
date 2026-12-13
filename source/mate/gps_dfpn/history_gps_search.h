@@ -594,7 +594,8 @@ class HistoryGpsSearch {
             if (escapes.in_check && escapes.moves.size() > 1 && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
                 const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
-                if (selected && !selected->empty() && selected->size() < escapes.moves.size()) {
+                // 本家は簡易応手が全応手と一致しても部分幅として扱い、必要なら全幅へ移る。
+                if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
                     cheap = *selected;
                     const auto it = std::find(cheap.begin(), cheap.end(), hint);
                     if (it != cheap.end()) std::rotate(cheap.begin(), it, it + 1);
