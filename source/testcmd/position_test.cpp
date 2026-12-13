@@ -102,7 +102,8 @@ struct HistoryGpsSearchTestAccess {
     static HistoryGpsStatus verify(HistoryGpsSearch& search, Position& pos, HistorySearchContext& context,
                                    RecordTable& records, PathTable& paths, const PathEncoding& path,
                                    AttackNode& node, StudyPathPresence& hints, int remaining, std::uint64_t limit,
-                                   const std::atomic<bool>* stop = nullptr) {
+                                   const std::atomic<bool>* stop = nullptr,
+                                   std::atomic<std::uint64_t>* shared_nodes = nullptr) {
         search.dag_presence_ = &hints;
         search.verified_short_mate_study_ = true;
         search.d2_study_ = true;
@@ -110,6 +111,7 @@ struct HistoryGpsSearchTestAccess {
         search.adjudicate_fourfold_ = true;
         search.limit_ = search.iteration_limit_ = limit;
         search.stop_ = stop;
+        search.shared_nodes_ = shared_nodes;
         const auto result = search.study_verify_short_mate_hints(pos, context, records, paths, path, node, remaining);
         search.dag_presence_ = nullptr;
         return result;
@@ -283,6 +285,97 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         checkHint("l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1",
                                   "2h6d", 10000, 3));
         }
+#if !defined(__EMSCRIPTEN__)
+        {
+            // 同一盤面への合法な４履歴を用意し、各候補の再検証だけを同時実行する。
+            // 問題全体の並列探索や、候補が探索中に自動生成される経路の検査ではない。
+            const auto concurrentRechecks = [&](std::uint64_t limit, bool expectMate, bool stoppedBefore = false) {
+                constexpr unsigned workers = 4;
+                const char* sfen = "l2s5/2p6/slk1l+R3/2Npp4/L1+B3+r2/9/1pP6/7B1/9 b 2NP4g2sn12p 1";
+                BoundedArena arena(16 * 1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 10000, 16, 256, false);
+                bool ready = shared.configure_workers(workers) && shared.activate_parallel();
+                std::array<std::unique_ptr<Position>, workers> positions;
+                std::array<std::string, workers> originals;
+                std::array<std::unique_ptr<HistorySearchContext>, workers> contexts;
+                std::array<std::unique_ptr<StudyPathPresence>, workers> hints;
+                std::array<AttackNode, workers> nodes;
+                std::array<HistoryGpsStatus, workers> statuses{};
+                std::array<bool, workers> results{};
+                RecordTable records(BLACK);
+                PathTable paths(BLACK);
+                PathEncoding path(BLACK);
+                for (unsigned i = 0; i < workers; ++i) {
+                    positions[i] = std::make_unique<Position>();
+                    if (positions[i]->set(sfen).has_value()) { ready = false; break; }
+                    std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*positions[i])};
+                    for (unsigned cycle = 0; cycle < (i == 2 ? 2u : i ? 1u : 0u); ++cycle) {
+                        const char* response = i == 3 ? "9c8b" : "6a5b";
+                        const char* restore = i == 3 ? "8b9c" : "5b6a";
+                        for (const char* token : {"2h5e", response, "5e2h", restore}) {
+                            const Move move = USIEngine::to_move(*positions[i], token);
+                            if (!move.is_ok() || !positions[i]->pseudo_legal(move, true) || !positions[i]->legal(move)) {
+                                ready = false; break;
+                            }
+                            positions[i]->do_move(move);
+                            history.emplace_back(*positions[i]);
+                        }
+                        if (!ready) break;
+                    }
+                    originals[i] = positions[i]->sfen();
+                    contexts[i] = std::make_unique<HistorySearchContext>(10000, 16, nullptr, 0, true, false, &shared, i);
+                    ready = contexts[i]->start(*positions[i], history, BLACK, history.size() - 1, 3)
+                         == HistoryStatus::Ready && ready;
+                    nodes[i] = prepare_attack_node(*positions[i], records, paths, path, false, nullptr, nullptr,
+                                                   contexts[i].get(), 3);
+                    ready = nodes[i].status == AttackNodeStatus::Ready && ready;
+                    hints[i] = std::make_unique<StudyPathPresence>(BLACK, 1024 * 1024, false, false, true);
+                    const Move move = USIEngine::to_move(*positions[i], "2h6d");
+                    if (!move.is_ok() || !positions[i]->pseudo_legal(move, true) || !positions[i]->legal(move)) {
+                        ready = false; break;
+                    }
+                    positions[i]->do_move(move);
+                    ready = hints[i]->store_mate_hint(positions[i]->key()) && ready;
+                    positions[i]->undo_move(move);
+                }
+                std::atomic<std::uint64_t> visited{0};
+                std::atomic<unsigned> waiting{0};
+                std::atomic<bool> start{false};
+                std::atomic<bool> stop{stoppedBefore};
+                std::vector<std::thread> threads;
+                if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                    HistoryGpsSearch search;
+                    waiting.fetch_add(1, std::memory_order_release);
+                    while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                    statuses[i] = HistoryGpsSearchTestAccess::verify(search, *positions[i], *contexts[i], records,
+                                                                      paths, path, nodes[i], *hints[i], 3, limit,
+                                                                      &stop, &visited);
+                    results[i] = stoppedBefore
+                        ? statuses[i] == HistoryGpsStatus::Stopped && nodes[i].status == AttackNodeStatus::Ready
+                            && search.verified_short_mate_attempts() == 0 && search.verified_short_mate_hits() == 0
+                        : expectMate
+                        ? statuses[i] == HistoryGpsStatus::Complete && nodes[i].status == AttackNodeStatus::Final
+                            && search.verified_short_mate_attempts() == 1 && search.verified_short_mate_hits() == 1
+                            && search.d2_study_calls() > 0
+                        : statuses[i] == HistoryGpsStatus::NodeLimit && nodes[i].status == AttackNodeStatus::Ready
+                            && search.verified_short_mate_hits() == 0;
+                });
+                if (ready) {
+                    while (waiting.load(std::memory_order_acquire) != workers) std::this_thread::yield();
+                    start.store(true, std::memory_order_release);
+                }
+                for (auto& thread : threads) thread.join();
+                bool ok = ready && visited.load() <= limit
+                       && (stoppedBefore ? visited.load() == 0 : expectMate || visited.load() == limit);
+                for (unsigned i = 0; i < workers; ++i)
+                    ok = ok && results[i] && positions[i]->sfen() == originals[i];
+                return ok;
+            };
+            tester.test("GPS parallel mate-hint rechecks share a table", concurrentRechecks(10000, true));
+            tester.test("GPS parallel mate-hint rechecks share node limit", concurrentRechecks(1, false));
+            tester.test("GPS parallel mate-hint rechecks honor a prior stop", concurrentRechecks(10000, false, true));
+        }
+#endif // !defined(__EMSCRIPTEN__)
         {
             auto position = std::make_unique<Position>();
             bool ok = !position->set("2b3nnl/5k2+R/3G1s3/2p1p1p1p/4Lp3/1P1P4P/2P1GPS2/1+pb6/+l4K1NL w 2G2S2Prn5p 120").has_value();
