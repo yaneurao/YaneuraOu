@@ -197,6 +197,10 @@ struct Stack {
     // [pc][to]のペアに対する correction history。
     PieceToCorrectionHistory* continuationCorrectionHistory;
 
+#if STOCKFISH
+    CaptureHistoryEntry* captureEntry;
+#endif
+
     // rootからの手数。rootならば0。
     int ply;
 
@@ -229,8 +233,10 @@ struct Stack {
     // Stockfishと同様、このPV line上では一部の浅い枝刈りを抑制する。
     bool followPV;
 
+#if !STOCKFISH
     // 捕獲先に、着手前の局面で相手の利きがあったか。
     bool captureToAttacked;
+#endif
 
     // beta以上でカットオフした回数。ただし、非PVノードで2手以上延長した場合は加算しない。
     int cutoffCnt;
@@ -252,8 +258,11 @@ struct Stack {
 // その指し手のscore（評価値）とPVを保持する。fail lowした手では、PVはその手への反証手順となる。
 // scoreはnon-pvの指し手では-VALUE_INFINITEで初期化される。
 struct RootMove {
-	// pv[0]には、このコンストラクタの引数で渡されたmを設定する。
-    explicit RootMove(Move m) { pv.push_back(m); }
+	// 探索開始直後の停止でも初手を出力できるよう、両方のPVを初期化する。
+    explicit RootMove(Move m) {
+        pv.push_back(m);
+        previousPV.push_back(m);
+    }
 
 	// Called in case we have no ponder move before exiting the search,
 	// for instance, in case we stop the search during a fail high at root.

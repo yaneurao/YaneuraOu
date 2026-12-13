@@ -717,6 +717,9 @@ void Search::Worker::start_searching() {
         main_manager()->updates.onUpdateNoMoves(
           {0, {rootPos.checkers() ? -VALUE_MATE : VALUE_DRAW, rootPos}});
 
+        // Wait for "stop" or "ponderhit" in ponder and infinite mode (see below)
+        while (!threads.stop && (main_manager()->ponder || limits.infinite))
+        {}
         main_manager()->updates.onBestmove(UCIEngine::move(Move::none()), "");
         return;
 
@@ -1341,8 +1344,15 @@ bool Search::Worker::iterative_deepening() {
             alpha     = std::max(avg - delta, -VALUE_INFINITE);
             beta      = std::min(avg + delta, VALUE_INFINITE);
 
+#if STOCKFISH
+            seekMate = tbConfig.rootInTB
+                       ? is_decisive(rootMoves[pvIdx].tbScore)
+                       : rootMoves[pvIdx].previousScore != -VALUE_INFINITE
+                           && std::abs(rootMoves[pvIdx].previousScore) >= seekMateThreshold;
+#else
             seekMate = rootMoves[pvIdx].previousScore != -VALUE_INFINITE
                     && std::abs(rootMoves[pvIdx].previousScore) >= seekMateThreshold;
+#endif
 
             // Start with a small aspiration window and, in the case of a fail
             // high/low, enlarge the window progressively.
@@ -1520,8 +1530,39 @@ bool Search::Worker::iterative_deepening() {
             // 💡 MultiPVの候補手をスコア順に再度並び替えておく。
             //    (二番目だと思っていたほうの指し手のほうが評価値が良い可能性があるので…)
 
+#if STOCKFISH
+            if (multiPV > 1)
+            {
+                // With rootInTB, tbRank may order rootMoves by DTZ: after a rep for wins,
+                // and for losses with drawing chances. For MultiPV analysis this can lead to
+                // a non-monotonic order of mate scores. So once search has proven a mate or
+                // mated-in score, we order such lines by mate score.
+                if (tbConfig.rootInTB)
+                {
+                    RootMove& searched = rootMoves[pvIdx];
+                    if (!searched.is_inexact())
+                    {
+                        assert(!((searched.tbRank >= 0 && is_mated(searched.score))
+                                 || (searched.tbRank <= 0 && is_mate(searched.score))));
+                        if (searched.tbRank > 0 && is_mate(searched.score))
+                            searched.tbRank = std::max(searched.tbRank, rootMoves[0].tbRank);
+                        else if (searched.tbRank < 0 && is_mated(searched.score))
+                            for (usize i = 0; i < multiPV; ++i)
+                                searched.tbRank = std::min(searched.tbRank, rootMoves[i].tbRank);
+                    }
+                    std::stable_sort(rootMoves.begin(), rootMoves.begin() + pvIdx + 1,
+                                     [](const RootMove& a, const RootMove& b) {
+                                         return a.tbRank != b.tbRank ? a.tbRank > b.tbRank : a < b;
+                                     });
+                }
+                else
+                    std::stable_sort(rootMoves.begin() + pvFirst, rootMoves.begin() + pvIdx + 1);
+            }
+#else
             std::stable_sort(rootMoves.begin() + pvFirst, rootMoves.begin() + pvIdx + 1);
+#endif
 
+            // Having sorted the PV lines searched so far, we update the GUI
             // Publish only ongoing searches here; the final PV is emitted after stop handling.
             // 途中停止時の最終PVは、以下の復元処理が済んでから出力する。
 #if STOCKFISH
@@ -1907,7 +1948,12 @@ void Search::Worker::do_move(
 #endif
 #endif
 
+#if STOCKFISH
+    if (capture)
+        ss.captureEntry = &capture_entry(captureHistory, pos, move, pos.threats_by(ALL_PIECES));
+#else
     ss.captureToAttacked = capture && bool(pos.threats_by(ALL_PIECES) & to);
+#endif
 
     // RelaxedAtomic increments use a relaxed load/store pair, avoiding locking instructions.
     // RelaxedAtomicの加算はrelaxedなload/storeで行い、ロック命令を避ける。
@@ -1946,7 +1992,9 @@ void Search::Worker::do_null_move(Position& pos, Stack* const ss) {
 #else
     pos.do_null_move(tt);
 #endif
+#if !STOCKFISH
     ss->captureToAttacked             = false;
+#endif
     ss->currentMove                   = Move::null();
     // null moveなので、王手中でも駒取りでもない履歴の番兵を使う。
     ss->continuationHistory           = &continuationHistory[0][0][NO_PIECE][0];
@@ -3351,10 +3399,9 @@ moves_loop:  // When in check, search starts here
             if (capture || givesCheck)
             {
 #if STOCKFISH
-                const bool  toAttacked    = bool(pos.threats_by(ALL_PIECES) & move.to_sq());
                 const Piece capturedPiece = pos.piece_on(move.to_sq());
                 const int   captHist =
-                  captureHistory[movedPiece][move.to_sq()][toAttacked][type_of(capturedPiece)];
+                  capture_entry(captureHistory, pos, move, pos.threats_by(ALL_PIECES));
 #else
                 const bool toAttacked = bool(pos.threats_by(ALL_PIECES) & move.to_sq());
                 Piece capturedPiece = pos.piece_on(move.to_sq());
@@ -3684,11 +3731,17 @@ moves_loop:  // When in check, search starts here
             else if (move == ttData.move)
                 r -= 1909;
 
+#if STOCKFISH
+            if (capture)
+                ss->statScore =
+                  (973 * int(PieceValue[pos.captured_piece()]) + 124 * *ss->captureEntry) / 128;
+#else
             if (capture)
                 ss->statScore =
                   (973 * int(PieceValue[pos.captured_piece()])
                    + 124 * captureHistory[movedPiece][move.to_sq()][ss->captureToAttacked][type_of(pos.captured_piece())])
                   / 128;
+#endif
             else
                 ss->statScore =
                   (2236 * mainHistory[us][move.raw()] + 1160 * (*contHist[0])[movedPiece][move.to_sq()]
@@ -4152,9 +4205,13 @@ moves_loop:  // When in check, search starts here
     else if (prevSq != SQ_NONE)
     {
         assert(priorCapture);
+#if STOCKFISH
+        *(ss - 1)->captureEntry << 847;
+#else
         Piece capturedPiece = pos.captured_piece();
         assert(capturedPiece != NO_PIECE);
         captureHistory[pos.piece_on(prevSq)][prevSq][(ss - 1)->captureToAttacked][type_of(capturedPiece)] << 847;
+#endif
     }
 
     // ⚠ 将棋ではtable probeを使っていないので、maxValueは使わない。
@@ -5141,9 +5198,13 @@ void update_all_stats(const Position& pos,
 
 
     CapturePieceToHistory& captureHistory = workerThread.captureHistory;
+#if !STOCKFISH
     Piece                  movedPiece     = pos.moved_piece(bestMove);
+#endif
     const Bitboard         threats        = pos.threats_by(ALL_PIECES);
+#if !STOCKFISH
     PieceType              capturedPiece;
+#endif
 
     int bonus =
       std::min(133 * depth - 85, 1379) + 378 * (bestMove == ttMove)
@@ -5179,8 +5240,12 @@ void update_all_stats(const Position& pos,
         // Increase stats for the best move in case it was a capture move
         // 最善手が捕獲する指し手だった場合、その統計を増加させる
 
+#if STOCKFISH
+        capture_entry(captureHistory, pos, bestMove, threats) << bonus * 1423 / 1024;
+#else
         capturedPiece = type_of(pos.piece_on(bestMove.to_sq()));
         captureHistory[movedPiece][bestMove.to_sq()][bool(threats & bestMove.to_sq())][capturedPiece] << bonus * 1423 / 1024;
+#endif
     }
 
     // Extra penalty for a quiet early move that was not a TT move in
@@ -5200,9 +5265,9 @@ void update_all_stats(const Position& pos,
 
 #if STOCKFISH
     for (const Move move : capturesSearched)
+        capture_entry(captureHistory, pos, move, threats) << -malus * 1380 / 1024;
 #else
     for (Move move : capturesSearched)
-#endif
     {
         // captureHistoryはMovePickerと同じく、moved_piece()が返す成り後の駒で表引きする。
 
@@ -5210,6 +5275,7 @@ void update_all_stats(const Position& pos,
         capturedPiece = type_of(pos.piece_on(move.to_sq()));
         captureHistory[movedPiece][move.to_sq()][bool(threats & move.to_sq())][capturedPiece] << -malus * 1380 / 1024;
     }
+#endif
 }
 
 
@@ -5632,9 +5698,8 @@ void SearchManager::output_pv(Search::Worker&           worker,
 #if !STOCKFISH
         // A score from the previous iteration must use that iteration's PV too.
         // 前回の反復のスコアを表示するときは、PVもその反復のものを使う。
-        // 最初の反復に入る前にstopされた場合は、前回PVがまだないので現在の合法手を使う。
-        const auto& pvMoves = usePreviousScore && !rootMoves[i].previousPV.empty()
-                                ? rootMoves[i].previousPV : rootMoves[i].pv;
+        // 探索前のpreviousPVにも初手を設定してある。
+        const auto& pvMoves = usePreviousScore ? rootMoves[i].previousPV : rootMoves[i].pv;
 #endif
 
         std::string pv;

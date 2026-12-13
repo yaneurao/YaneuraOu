@@ -1,7 +1,7 @@
 ﻿#include "movepick.h"
 
 #include <cassert>
-#include <cstring>
+#include <cstring>  // IWYU pragma: keep
 #include <limits>
 
 #include "bitboard.h"
@@ -426,8 +426,8 @@ ExtMove* MovePicker::generate_and_score() {
             // CAPTURESは捕獲手だけを生成し、駒を取らない歩の成りは含めない。
 
 #if STOCKFISH
-            m.value = (*captureHistory)[pc][to][bool(threats & to)][type_of(capturedPiece)]
-                    + 7 * PieceValue[capturedPiece];
+            m.value =
+              capture_entry(*captureHistory, pos, move, threats) + 7 * PieceValue[capturedPiece];
 #else
         {
             // やねうら王ではQ8化する。係数は256倍し、合算後に整数へ戻す。
