@@ -78,6 +78,9 @@ class HistoryGpsSearch {
     // 別履歴の正の有限値を未確定子の初期値として試す。集計・閾値にも影響する研究設定。
     // 確定結果は共有しないが、履歴依存値を使う場合の一般的な安全性は未検証。
     void set_cross_history_frontier_study(bool enabled) { cross_history_frontier_study_ = enabled; }
+    // 訪問記録のある長い王手の未確定値を本家風に集計する研究設定。
+    // 本家の長い王手の集計を試す研究設定。訪問表の履歴依存性と正しさは未検証。
+    void set_long_check_study(bool enabled) { long_check_study_ = enabled; }
     std::uint64_t dag_presence_failures() const { return dag_presence_failures_; }
     std::uint64_t dag_presence_groups() const { return dag_presence_groups_; }
     std::size_t dag_presence_used_bytes() const { return dag_presence_used_bytes_; }
@@ -87,6 +90,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_mask_hits() const { return dag_mask_hits_; }
     std::uint64_t dag_mask_store_failures() const { return dag_mask_store_failures_; }
     std::uint64_t cross_history_frontier_hits() const { return cross_history_frontier_hits_; }
+    std::uint64_t long_check_study_groups() const { return long_check_study_groups_; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
     std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
@@ -113,6 +117,7 @@ class HistoryGpsSearch {
         dag_presence_collections_ = dag_presence_collected_ = dag_presence_refreshes_ = 0;
         dag_mask_hits_ = dag_mask_store_failures_ = 0;
         cross_history_frontier_hits_ = 0;
+        long_check_study_groups_ = 0;
         partial_study_nodes_ = 0;
         partial_study_widenings_ = 0;
         partial_study_thresholds_ = 0;
@@ -134,7 +139,7 @@ class HistoryGpsSearch {
         shared_hints_ = shared_hints;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (plies < 0 || plies >= MAX_PLY || !node_limit || initial_nodes_ > node_limit || trace.empty()
-            || (cross_history_frontier_study_ && !dag_presence_bytes_)
+            || ((cross_history_frontier_study_ || long_check_study_) && !dag_presence_bytes_)
             || history_limit > std::numeric_limits<std::size_t>::max() - std::size_t(plies) - 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
@@ -567,10 +572,11 @@ class HistoryGpsSearch {
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_,
                                                     first, 0, &blocked, context.has_shared_records(), osl_partial_study_,
                                                     dag_presence_ ? &study_visited : nullptr,
-                                                    dag_presence_ ? &study_dag : nullptr);
+                                                    dag_presence_ ? &study_dag : nullptr, long_check_study_);
             if (dag_presence_) {
                 study_dag = it.dag_moves;
                 dag_presence_groups_ += it.study_grouped;
+                long_check_study_groups_ += it.study_long_grouped;
                 if (study_dag != 0) {
                     Record flags;
                     flags.dag_moves = study_dag;
@@ -864,6 +870,7 @@ class HistoryGpsSearch {
     std::uint64_t dag_presence_failures_ = 0, dag_presence_groups_ = 0;
     std::uint64_t dag_mask_hits_ = 0, dag_mask_store_failures_ = 0;
     std::uint64_t cross_history_frontier_hits_ = 0;
+    std::uint64_t long_check_study_groups_ = 0;
     Color attacker_ = BLACK;
     bool adjudicate_fourfold_ = false;
     bool twofold_search_ = false;
@@ -871,6 +878,7 @@ class HistoryGpsSearch {
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
     bool cross_history_frontier_study_ = false;
+    bool long_check_study_ = false;
     std::uint64_t d2_study_calls_ = 0;
     std::uint64_t d2_study_estimates_ = 0;
     std::uint64_t d2_study_no_checks_ = 0;

@@ -31,6 +31,7 @@ struct AttackIteration {
     ProofDisproof threshold;
     bool unpromoted_deferred = false;
     std::size_t study_grouped = 0;
+    std::size_t study_long_grouped = 0;
     std::optional<ProofDisproof> child_threshold;
 };
 
@@ -58,7 +59,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 int parent_distance = 0, const ChildMask* blocked = nullptr,
                                                 bool use_working = false, bool defer_unpromoted = false,
                                                 const ChildMask* study_visited = nullptr,
-                                                const ChildMask* study_dag = nullptr) {
+                                                const ChildMask* study_dag = nullptr,
+                                                bool study_long_checks = false) {
     AttackIteration out;
     out.threshold = threshold;
     out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
@@ -69,7 +71,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         return out;
     // 通常の履歴付き探索では合流を仮定しない。明示された研究設定だけで訪問記録を使う。
     const bool exactHistory = node.history.context != nullptr;
-    if ((study_visited == nullptr) != (study_dag == nullptr) || (study_visited && !exactHistory)) return out;
+    if ((study_visited == nullptr) != (study_dag == nullptr) || (study_visited && !exactHistory)
+        || (study_long_checks && !study_visited)) return out;
     if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
@@ -140,9 +143,11 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 disproof = 0;
                 if (exactHistory) ++out.study_grouped;
             }
-            else if (!exactHistory) {
-                if (const auto group = long_check_group(pos, child.move, value, true))
+            else if (!exactHistory || study_long_checks) {
+                if (const auto group = long_check_group(pos, child.move, value, true)) {
                     disproof = long_checks.add(*group, disproof);
+                    if (exactHistory) ++out.study_long_grouped;
+                }
             }
         }
         selection.add(i, static_cast<std::uint32_t>(proof), disproof,

@@ -677,6 +677,10 @@ int main(int argc, char* argv[]) {
                 if (!std::getenv("GPS_HISTORY_GPS_DAG_BYTES")) return 1;
                 search.set_cross_history_frontier_study(true);
             }
+            if (std::getenv("GPS_HISTORY_GPS_LONG_CHECK")) {
+                if (!std::getenv("GPS_HISTORY_GPS_DAG_BYTES")) return 1;
+                search.set_long_check_study(true);
+            }
             const bool fullLine = std::getenv("GPS_HISTORY_GPS_LINE") != nullptr;
             const bool adjudicate = std::getenv("GPS_HISTORY_GPS_ADJUDICATE") != nullptr;
             const auto result = search.run(*pos, history, depth, nodeLimit, recordLimit, ValidatedHistoryLimit,
@@ -689,6 +693,7 @@ int main(int argc, char* argv[]) {
                           << "\tmask-hits\t" << search.dag_mask_hits()
                           << "\tmask-failures\t" << search.dag_mask_store_failures()
                           << "\tcross-frontier-hits\t" << search.cross_history_frontier_hits()
+                          << "\tlong-check-groups\t" << search.long_check_study_groups()
                           << "\tbytes\t" << search.dag_presence_used_bytes() << '\n';
             const char* status = result.outcome() == HistoryGpsOutcome::MateWithinDepth ? "mate"
                                : result.outcome() == HistoryGpsOutcome::NoMateWithinDepth ? "no-mate-within-depth" : "unknown";

@@ -2988,6 +2988,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && cross.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
             }
             {
+                HistoryGpsSearch grouped;
+                grouped.set_osl_partial_study(true);
+                grouped.set_osl_full_width_return_study(true);
+                grouped.set_d2_study(true);
+                grouped.set_twofold_search(true);
+                grouped.set_dag_presence_study(1024 * 1024);
+                grouped.set_cross_history_frontier_study(true);
+                grouped.set_long_check_study(true);
+                const auto limited = grouped.run(pos, partialHistory, 15, 2000, 10000, 0,
+                                                 nullptr, 0, 4096, false, true);
+                tester.test("GPS long-check study groups visited checks within bounded search",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && limited.outcome() == HistoryGpsOutcome::Unresolved
+                            && grouped.long_check_study_groups() > 0
+                            && grouped.dag_presence_used_bytes() <= 1024 * 1024 && pos.sfen() == partialSfen);
+            }
+            {
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
                 std::atomic<std::uint64_t> nodes{0};
