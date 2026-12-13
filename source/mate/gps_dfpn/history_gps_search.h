@@ -591,10 +591,10 @@ class HistoryGpsSearch {
             }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
             const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
-            if (escapes.in_check && escapes.moves.size() > 1 && !previous.need_full_width
+            if (escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
                 const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, SQ_NB, false);
-                // 本家は簡易応手が全応手と一致しても部分幅として扱い、必要なら全幅へ移る。
+                // 本家は応手が１手だけ、または簡易応手が全応手と一致しても部分幅として扱う。
                 if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
                     cheap = *selected;
                     const auto it = std::find(cheap.begin(), cheap.end(), hint);
