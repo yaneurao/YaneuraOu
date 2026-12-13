@@ -2487,6 +2487,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history D2 study keeps a refuted root unproven",
                         d2Search.d2_study_calls() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && !d2NoMate.mate_move().is_ok() && pos.sfen() == d2NoMateSfen);
+            tester.test("GPS history D2 study detects a no-check escape",
+                        d2Search.d2_study_no_checks() > 0 && d2NoMate.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && pos.sfen() == d2NoMateSfen);
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2s1n12p 1");
             const auto partialSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> partialHistory{ExactHistoryPosition(pos)};

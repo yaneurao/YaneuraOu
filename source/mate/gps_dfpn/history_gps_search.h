@@ -72,6 +72,7 @@ class HistoryGpsSearch {
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
     std::uint64_t d2_study_calls() const { return d2_study_calls_; }
     std::uint64_t d2_study_estimates() const { return d2_study_estimates_; }
+    std::uint64_t d2_study_no_checks() const { return d2_study_no_checks_; }
     std::uint64_t partial_study_nodes() const { return partial_study_nodes_; }
     std::uint64_t partial_study_widenings() const { return partial_study_widenings_; }
     std::uint64_t partial_study_thresholds() const { return partial_study_thresholds_; }
@@ -95,6 +96,7 @@ class HistoryGpsSearch {
         partial_study_revisits_ = 0;
         d2_study_calls_ = 0;
         d2_study_estimates_ = 0;
+        d2_study_no_checks_ = 0;
 #if defined(GPS_DFPN_COUNT_DIAGNOSTIC)
         diagnostic_attack_calls_ = diagnostic_defense_calls_ = diagnostic_d2_calls_ = 0;
 #endif
@@ -324,6 +326,17 @@ class HistoryGpsSearch {
                 if (state != HistoryStatus::Ready) return;
                 const Color attack = pos.side_to_move();
                 const auto checks = generate_check_moves(pos);
+                // 合法な王手がない攻方局面は、履歴を考慮した後ならその場で反証できる。
+                // 玉が存在しない等、終端を確定できない局面は通常探索に任せる。
+                if (checks.moves.empty()) {
+                    Record refutation(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    if (set_attack_leaf(pos, checks, refutation)) {
+                        refutation.set_last_move(escape, escape_capture);
+                        stored = context.store(pos, node.history.remaining - 1, escape, escape_capture, refutation);
+                        found = stored;
+                        if (found) ++d2_study_no_checks_;
+                    }
+                }
                 for (Move move : checks.moves) {
                     if (stopped()) { interrupted = true; break; }
                     const Piece captured = pos.piece_on(move.to_sq());
@@ -734,6 +747,7 @@ class HistoryGpsSearch {
     bool d2_study_ = false;
     std::uint64_t d2_study_calls_ = 0;
     std::uint64_t d2_study_estimates_ = 0;
+    std::uint64_t d2_study_no_checks_ = 0;
     std::uint64_t partial_study_nodes_ = 0;
     std::uint64_t partial_study_widenings_ = 0;
     std::uint64_t partial_study_thresholds_ = 0, partial_study_revisits_ = 0;
