@@ -126,6 +126,31 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     if (move.is_drop())
         return true;
+    // OSLの候補判定は、取る駒が玉以外の受方の駒に守られていると、
+    // 着手で開き王手が生じる場合でもその捕獲を見送る。
+    if (const Piece captured = pos.piece_on(move.to_sq()); captured != NO_PIECE
+        && color_of(captured) != attack)
+    {
+        Bitboard defenders = pos.attackers_to(~attack, move.to_sq()) & pos.pieces(~attack);
+        defenders &= ~square_bb(king);
+        const Bitboard pinned = defenders & pos.blockers_for_king(~attack);
+        if (defenders & ~pinned)
+            return false;
+        // 玉に釘付けでも、玉から着手先と同じ方向にいる駒の利きは使う。
+        Bitboard candidates = pinned;
+        while (candidates)
+        {
+            const Square from = candidates.pop_lsb();
+            if (!Attacks::line_bb(king, move.to_sq()).test(from))
+                continue;
+            const int df1 = int(file_of(from)) - int(file_of(king));
+            const int dr1 = int(rank_of(from)) - int(rank_of(king));
+            const int df2 = int(file_of(move.to_sq())) - int(file_of(king));
+            const int dr2 = int(rank_of(move.to_sq())) - int(rank_of(king));
+            if (df1 * df2 + dr1 * dr2 > 0)
+                return false;
+        }
+    }
     // OSLの龍による斜め王手は、玉を挟んだ横または縦から移る場合、
     // 王手先に利く隣接駒があると高速検査の候補から除外する。
     if (type_of(move.moved_after_piece()) == DRAGON)

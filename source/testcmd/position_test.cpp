@@ -12314,6 +12314,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
           : ShortMateResult{};
         tester.test("GPS OSL three-ply leaves muso003 dragon response unresolved",
                     dragonNumbers && dragonThree.status == ShortMateStatus::NotFound);
+        // muso003: 桂に守られた歩を取る手は、開き王手でも本家の高速検査は見送る。
+        pos_init("nnB6/1RS1p4/kp1G5/2g6/1G3+R3/+nP7/3n5/2P6/9 b Bg3s4l14p 1");
+        const auto defendedCaptureSfen = pos.sfen();
+        const Move defendedCapture = USIEngine::to_move(pos, "8b8c+");
+        const auto captureFull = find_one_ply_mate(pos, 100000);
+        const auto captureFiltered = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                       nullptr, nullptr, true);
+        tester.test("GPS OSL immediate filter rejects defended capture opening check",
+                    defendedCapture.is_ok() && !osl_immediate_matches_static_effects(pos, defendedCapture)
+                    && captureFull.status == ShortMateStatus::Found && captureFull.record.best_move == defendedCapture
+                    && captureFiltered.status == ShortMateStatus::NotFound && pos.sfen() == defendedCaptureSfen);
         // muso002: D2では金と香のどちらでも詰むが、本家は金打ちを先に見つける。
         pos_init("5s3/3+P2k2/9/3np2+RP/9/5L1p1/5rN2/9/8L b GNL5P2b3g3snl9p 1");
         const auto d2OrderSfen = pos.sfen();
