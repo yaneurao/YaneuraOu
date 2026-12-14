@@ -122,6 +122,7 @@ struct ShortSearchConfig {
     bool oracle_reuse_unbounded_defense = false;
     bool oracle_reuse_unbounded_attack = false;
     bool oracle_reuse_solved = false;
+    bool oracle_proof_budget = false;
     bool oracle_synthetic_keys = false;
     bool oracle_osl_escape_order = false;
 #endif
@@ -451,6 +452,7 @@ class BasicExperimentalSolver {
         Move previous_check = Move::none();
         Move defense = Move::none();
         int depth = 0;
+        std::uint32_t proof_limit = 0;
     };
 
     // nodeの子配列は再帰中も生存する。停止・上限など全ての戻り方で祖先を外す。
@@ -721,7 +723,7 @@ class BasicExperimentalSolver {
     // 証明済みの合駒から同じ升の未確定応手を検証する。
     // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
     ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
-                                          Records& records, PathTable& paths, int depth) {
+                                          Records& records, PathTable& paths, int depth, ProofDisproof threshold) {
         const Move source = node.children[source_index].move;
         if (!short_search_.blocking_oracle_node_limit || !source.is_drop())
             return ExperimentalStatus::Complete;
@@ -762,6 +764,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
             oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
             oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
+            oracle_config.osl_proof_budget = short_search_.oracle_proof_budget;
+            oracle_config.osl_proof_limit = threshold.proof();
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
 #endif
@@ -900,6 +904,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
             oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
             oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
+            oracle_config.osl_proof_budget = short_search_.oracle_proof_budget;
+            oracle_config.osl_proof_limit = frame->proof_limit;
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
 #endif
@@ -1422,7 +1428,7 @@ class BasicExperimentalSolver {
                     // とき、または通常の再帰探索で子を証明したときに行う。
                     if (short_search_.cache_defense_children && !short_search_.osl_fixed_depth_estimate)
                     {
-                        const auto simulation = simulate_blocking(pos, node, i, records, paths, depth);
+                        const auto simulation = simulate_blocking(pos, node, i, records, paths, depth, threshold);
                         if (simulation != ExperimentalStatus::Complete)
                             return {simulation, node.record};
                     }
@@ -1449,7 +1455,7 @@ class BasicExperimentalSolver {
             {
                 if (!node.record.solved.test(i) || !node.children[i].move.is_drop())
                     continue;
-                const auto result = simulate_blocking(pos, node, i, records, paths, depth);
+                const auto result = simulate_blocking(pos, node, i, records, paths, depth, threshold);
                 if (result != ExperimentalStatus::Complete)
                     return {result, node.record};
             }
@@ -1540,6 +1546,7 @@ class BasicExperimentalSolver {
                     frame.previous_check = incoming_check;
                     frame.defense = move;
                     frame.depth = depth;
+                    frame.proof_limit = threshold.proof();
                 }
             }
             if (pv_progress_) active_line_.push_back(move);
@@ -1585,7 +1592,7 @@ class BasicExperimentalSolver {
             }
             if (next.record.proof_disproof.is_checkmate_success())
             {
-                const auto simulation = simulate_blocking(pos, node, index, records, paths, depth);
+                const auto simulation = simulate_blocking(pos, node, index, records, paths, depth, threshold);
                 if (simulation != ExperimentalStatus::Complete)
                     return {simulation, node.record};
             }

@@ -78,6 +78,8 @@ struct OracleVerifierConfig {
     // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
     bool osl_reuse_solved = false;
     bool osl_canonical_move_order = false;
+    bool osl_proof_budget = false;
+    std::int64_t osl_proof_limit = 1024;
     // 本家の合成キーと実局面追跡の差を照合する試験用。
     bool osl_synthetic_oracle = false;
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
@@ -146,7 +148,13 @@ class BasicOracleProofVerifier {
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
-        auto result = walk(pos, config_.source_last_move, Move::none(), 0);
+        auto result = walk(pos, config_.source_last_move, Move::none(), 0,
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                           config_.osl_proof_limit
+#else
+                           1024
+#endif
+        );
         return {result.status, result.record, nodes_, std::move(result.line), result.line_complete, result.direct_short_proof};
     }
 
@@ -160,7 +168,7 @@ class BasicOracleProofVerifier {
     struct Visit { HASH_KEY board; Hand black; int distance; };
 
     // last_moveは証明元を問い合わせる手、target_last_moveは実際の対象局面に至った手。
-    Result walk(Position& pos, Move last_move, Move target_last_move, int depth) {
+    Result walk(Position& pos, Move last_move, Move target_last_move, int depth, std::int64_t proof_limit) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, empty};
@@ -220,8 +228,17 @@ class BasicOracleProofVerifier {
                         return {OracleVerifyStatus::Proven, terminal};
                 }
             }
-            return pos.side_to_move() == attack_ ? attack(pos, last_move, depth) : defense(pos, depth);
+            return pos.side_to_move() == attack_ ? attack(pos, last_move, depth, proof_limit)
+                                                : defense(pos, depth, proof_limit);
         }();
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        if (config_.osl_proof_budget && result.status == OracleVerifyStatus::Incomplete)
+        {
+            const Record prior = records_->probe(board, black, pos.hand_of(WHITE));
+            if (!prior.proof_disproof.is_final())
+                result.record.proof_disproof = prior.proof_disproof;
+        }
+#endif
         if (depth > 0 && pos.side_to_move() == attack_ && result.status == OracleVerifyStatus::Proven
             && !result.direct_short_proof && config_.on_proven)
         {
@@ -249,7 +266,7 @@ class BasicOracleProofVerifier {
         return true;
     }
 
-    Result attack(Position& pos, Move last_move, int depth) {
+    Result attack(Position& pos, Move last_move, int depth, std::int64_t proof_limit) {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (config_.osl_attack_three_ply_precheck && depth_limit_ - depth >= 3)
         {
@@ -339,7 +356,7 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
                           synthetic_oracle_ ? check :
 #endif
-                          oracle_pos_ ? source_check : check, check, depth + 1);
+                          oracle_pos_ ? source_check : check, check, depth + 1, proof_limit);
         if (oracle_pos_
 #if defined(GPS_DFPN_TRACE_COMPARE)
             && !synthetic_oracle_
@@ -406,7 +423,7 @@ class BasicOracleProofVerifier {
         return {OracleVerifyStatus::Incomplete, empty};
     }
 
-    Result defense(Position& pos, int depth) {
+    Result defense(Position& pos, int depth, std::int64_t proof_limit) {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto escapes = generate_escape_moves(pos);
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -509,6 +526,11 @@ class BasicOracleProofVerifier {
         bool reused_attack = false;
 #endif
         bool unresolved = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        std::int64_t sum_proof = 0;
+        if (config_.osl_proof_budget)
+            proof_limit = std::min<std::int64_t>(proof_limit, 1024);
+#endif
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
@@ -574,6 +596,9 @@ class BasicOracleProofVerifier {
                 if (!config_.osl_continue_after_unresolved)
                     return {OracleVerifyStatus::Incomplete, result};
                 unresolved = true;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                if (config_.osl_proof_budget) ++sum_proof;
+#endif
                 continue;
             }
             // OSLでは未確定が出た後、攻方が利かせている一部の応手を省く。
@@ -604,6 +629,9 @@ class BasicOracleProofVerifier {
                     if (!config_.osl_continue_after_unresolved)
                         return {OracleVerifyStatus::Incomplete, result};
                     unresolved = true;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    if (config_.osl_proof_budget) ++sum_proof;
+#endif
                     continue;
                 }
             }
@@ -619,6 +647,7 @@ class BasicOracleProofVerifier {
                     if (!config_.osl_continue_after_unresolved)
                         return {OracleVerifyStatus::Incomplete, result};
                     unresolved = true;
+                    if (config_.osl_proof_budget) ++sum_proof;
                     continue;
                 }
             }
@@ -634,7 +663,13 @@ class BasicOracleProofVerifier {
             }
             else if (oracle_pos_ && !synthetic)
                 oracle_pos_->do_move(source_escape);
-            auto child = walk(pos, (unmatched || synthetic) ? escape : source_escape, escape, depth + 1);
+            auto child = walk(pos, (unmatched || synthetic) ? escape : source_escape, escape, depth + 1,
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                              config_.osl_proof_budget ? proof_limit - sum_proof : proof_limit
+#else
+                              proof_limit
+#endif
+            );
             if (unmatched)
             {
                 oracle_pos_ = saved_oracle;
@@ -651,6 +686,13 @@ class BasicOracleProofVerifier {
                 if (child.status != OracleVerifyStatus::Incomplete || !config_.osl_continue_after_unresolved)
                     return {child.status, result};
                 unresolved = true;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                if (config_.osl_proof_budget)
+                {
+                    sum_proof += child.record.proof_disproof.proof();
+                    if (sum_proof > proof_limit) break;
+                }
+#endif
                 continue;
             }
             if (!add_checkmate_child_in_defense(result, child.record, i))

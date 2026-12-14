@@ -6905,6 +6905,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
                 config.oracle_reuse_unbounded_attack = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_ATTACK");
                 config.oracle_reuse_solved = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_SOLVED");
+                config.oracle_proof_budget = std::getenv("GPS_DFPN_OSL_ORACLE_PROOF_BUDGET");
                 config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
                 config.oracle_osl_escape_order = std::getenv("GPS_DFPN_OSL_ORACLE_ESCAPE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
@@ -12753,6 +12754,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS solved defense mask reuse is limited to trace comparison",
                     solvedMaskReady && boundedMask.status != OracleVerifyStatus::Proven
                     && diagnosticMask.status == OracleVerifyStatus::Proven && !diagnosticMask.line_complete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        OracleVerifierConfig proofBudgetConfig;
+        proofBudgetConfig.osl_continue_after_unresolved = true;
+        const auto unlimitedBudget = cachedDefenseVerifier.verify(pos, incompleteOracleTree, 1000, 3, nullptr,
+                                                                    proofBudgetConfig);
+        proofBudgetConfig.osl_proof_budget = true;
+        proofBudgetConfig.osl_proof_limit = 0;
+        const auto zeroBudget = cachedDefenseVerifier.verify(pos, incompleteOracleTree, 1000, 3, nullptr,
+                                                               proofBudgetConfig);
+        std::atomic<bool> budgetStop{true};
+        const auto stoppedBudget = cachedDefenseVerifier.verify(pos, incompleteOracleTree, 1000, 3, &budgetStop,
+                                                                  proofBudgetConfig);
+        tester.test("GPS oracle proof limit keeps unresolved proofs incomplete",
+                    unlimitedBudget.status == OracleVerifyStatus::Incomplete
+                    && zeroBudget.status == OracleVerifyStatus::Incomplete
+                    && zeroBudget.nodes < unlimitedBudget.nodes && stoppedBudget.status == OracleVerifyStatus::Stopped
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
 #endif
         {
