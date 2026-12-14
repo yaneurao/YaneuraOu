@@ -452,13 +452,14 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         // 既存の探索を維持する。詰将棋エンジンのLegacy方針では試験済みの
         // 部分応手と短手数探索を使う。
         const bool useOslSearch = !shared_hints_ && (!config_set_ || config_.history == Dfpn::MateHistoryPolicy::Legacy);
-        constexpr u64 OslActivationNodes = 512;
+        // 早い切り替えは短手数の一部で探索量を増やしたため、長い探索に限る。
+        constexpr u64 OslActivationNodes = 262144;
         if (parallel_workers_ > 1 && parallel_executor_) {
             // 短い探索では補助ワーカーを起こさない。並列開始後も同じ表を使う。
             record_peak_.store(0, std::memory_order_relaxed);
             ConcurrentHistoryRecordTable records(*arena_, record_limit_, ValidatedHistoryLimit + std::size_t(depth) + 1,
                                                  std::min<std::size_t>(record_limit_, 4096), false);
-            constexpr u64 SerialPilotNodes = OslActivationNodes;
+            constexpr u64 SerialPilotNodes = 512;
             const auto alreadyVisited = progress_.load(std::memory_order_relaxed);
             const auto pilotLimit = alreadyVisited + std::min(limit - alreadyVisited, SerialPilotNodes);
             // 詰探索では同一局面の2回目を反復として扱う。

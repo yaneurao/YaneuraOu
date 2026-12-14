@@ -571,6 +571,8 @@ class HistoryGpsSearch {
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
+        // 子の探索中に閾値を超えても、この局面の生成順と選択方式は揃える。
+        const bool osl_this_node = osl_partial_study_ && nodes_ >= osl_activation_nodes_;
         std::optional<StudyPathPresence::Visit> presence_visit;
         if (dag_presence_) {
             presence_visit.emplace(*dag_presence_, pos.board_key(), pos.hand_of(BLACK), nodes_);
@@ -610,7 +612,7 @@ class HistoryGpsSearch {
                 }
             }
         }
-        if (piece_numbers_ && nodes_ >= osl_activation_nodes_) {
+        if (piece_numbers_ && osl_this_node) {
             if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
             auto osl_order = checks.moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, osl_order)) {
@@ -683,7 +685,7 @@ class HistoryGpsSearch {
             }
             // OSL: 担当中の子を除外せず、担当人数を証明数/反証数に加える。
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, iteration_limit_,
-                                                    first, 0, &blocked, context.has_shared_records(), osl_partial_study_,
+                                                    first, 0, &blocked, context.has_shared_records(), osl_this_node,
                                                     dag_presence_ ? &study_visited : nullptr,
                                                     dag_presence_ ? &study_dag : nullptr, long_check_study_);
             if (dag_presence_) {

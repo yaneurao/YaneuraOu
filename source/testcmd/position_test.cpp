@@ -3839,6 +3839,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto fiveSfen = pos.sfen();
             const std::vector<ExactHistoryPosition> fiveHistory{ExactHistoryPosition(pos)};
             const auto five = search.run(pos, fiveHistory, 5, 10000, 10000, 0);
+            HistoryGpsSearch delayedSmall;
+            delayedSmall.set_osl_partial_study(true);
+            delayedSmall.set_d2_study(true);
+            delayedSmall.set_osl_activation_nodes(2000);
+            const auto delayedFive = delayedSmall.run(pos, fiveHistory, 5, 10000, 10000, 0);
+            tester.test("GPS delayed OSL search preserves the short search order",
+                        five.nodes() < 2000 && delayedFive.status() == five.status()
+                        && delayedFive.nodes() == five.nodes() && delayedFive.mate_move() == five.mate_move()
+                        && delayedSmall.partial_study_nodes() == 0 && delayedSmall.d2_study_calls() == 0
+                        && pos.sfen() == fiveSfen);
             HistoryGpsSearch d2Only;
             d2Only.set_d2_study(true);
             const auto d2OnlyFive = d2Only.run(pos, fiveHistory, 5, 100000, 100000, 0);
