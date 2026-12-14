@@ -77,6 +77,8 @@ struct OracleVerifierConfig {
     bool osl_reuse_unbounded_defense = false;
     // 受方の応手先でも本家の表参照を再現する。手数・経路の安全性は確認しない。
     bool osl_reuse_unbounded_attack = false;
+    // 攻方局面への入場時にも、直前の子の照会とは独立に表を再照会する。
+    bool osl_reuse_unbounded_attack_entry = false;
     // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
     bool osl_reuse_solved = false;
     bool osl_canonical_move_order = false;
@@ -223,6 +225,18 @@ class BasicOracleProofVerifier {
 #endif
         Result result = [&]() -> Result {
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            // 本家はオラクルの攻方局面に入るたび表を再照会し、確定済みなら戻る。
+            // 受方の子を先読みした後に、別の応手で証明が追加される場合がある。
+            if (config_.osl_reuse_unbounded_attack_entry && pos.side_to_move() == attack_)
+            {
+                const Record cached = records_->probe(pos);
+                const Move best = cached.best_move;
+                const bool valid_best = !best.is_ok() || (pos.pseudo_legal(best, true) && pos.legal(best)
+                                                          && pos.gives_check(best));
+                if (valid_best && cached.proof_disproof.is_checkmate_success()
+                    && cached.pieces_type == RecordBase::PiecesType::Proof)
+                    return {OracleVerifyStatus::Proven, cached, {}, false};
+            }
             if (config_.osl_reuse_unbounded_defense && pos.side_to_move() != attack_)
             {
                 const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));

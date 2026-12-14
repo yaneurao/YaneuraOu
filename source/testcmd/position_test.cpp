@@ -13105,6 +13105,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         diagnosticAttackConfig.osl_reuse_unbounded_attack = true;
         const auto diagnosticAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
                                                                     diagnosticAttackConfig);
+        // 子の先読み後に詰みが保存された場合を含め、攻方局面の入場時にも再照会する。
+        auto diagnosticEntryConfig = diagnosticAttackConfig;
+        diagnosticEntryConfig.osl_reuse_unbounded_attack_entry = true;
+        const auto entryReusedAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
+                                                                     diagnosticEntryConfig);
+        tester.test("GPS oracle attack entry rechecks newly proven position",
+                    entryReusedAttack.status == OracleVerifyStatus::Proven
+                    && !entryReusedAttack.line_complete && entryReusedAttack.nodes == 1
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         PathTable attackAncestors(WHITE);
         bool attackRepeatReady = oracleChildrenStored;
         if (attackRepeatReady)
