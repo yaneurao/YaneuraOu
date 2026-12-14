@@ -337,7 +337,7 @@ class BasicOracleProofVerifier {
         std::optional<Result> cached_child;
         if (config_.osl_reuse_unbounded_defense)
         {
-            const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const Record cached = records_->probe(pos);
             const Move best = cached.best_move;
             const bool valid_best = !best.is_ok() || (pos.pseudo_legal(best, true) && pos.legal(best));
             const bool repeating = (config_.ancestor_paths

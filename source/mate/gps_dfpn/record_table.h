@@ -64,13 +64,32 @@ class RecordTable {
         if (move.is_ok() && (!pos.pseudo_legal(move, true) || !pos.legal(move)
                              || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
         {
-            // 攻方の不詰を持駒優越で再利用したとき、証明元では打てた駒が
-            // 対象側にないことがある。不詰には候補手が不要なので手だけ捨てる。
+            // 持駒優越で攻方の不詰または受方の詰みを引き継ぐと、
+            // 証明元の候補手の打ち駒が対象側にないことがある。
+            // いずれもその候補手は証明に不要なので、手だけ捨てる。
             // それ以外の不正手はハッシュ衝突の可能性があり、記録全体を捨てる。
-            if (dominance_hit && record.proof_disproof.is_checkmate_fail()
-                && pos.side_to_move() == attack_ && move.is_drop()
+            const auto drop_otherwise_legal = [&] {
+                const Color us = pos.side_to_move();
+                const PieceType pt = move.move_dropped_piece();
+                const Square to = move.to_sq();
+                const Rank rank = relative_rank(us, rank_of(to));
+                if (move.moved_after_piece() != make_piece(us, pt) || pos.piece_on(to) != NO_PIECE
+                    || ((pt == PAWN || pt == LANCE) && rank == RANK_1)
+                    || (pt == KNIGHT && rank <= RANK_2)
+                    || (pt == PAWN && (pos.square<KING>(~us) == SQ_NB || !pos.legal_pawn_drop(us, to))))
+                    return false;
+                const Bitboard checkers = pos.checkers();
+                if (!checkers) return true;
+                const Square king = pos.square<KING>(us);
+                return king != SQ_NB && !checkers.more_than_one()
+                    && bool(Attacks::between_exclusive_bb(king, checkers.lsb()) & to);
+            };
+            if (dominance_hit && move.is_drop()
+                && ((pos.side_to_move() == attack_ && record.proof_disproof.is_checkmate_fail())
+                    || (pos.side_to_move() != attack_ && record.proof_disproof.is_checkmate_success()))
                 && move.move_dropped_piece() >= PAWN && move.move_dropped_piece() < PIECE_HAND_NB
-                && !hand_exists(pos.hand_of(attack_), move.move_dropped_piece()))
+                && !hand_exists(pos.hand_of(pos.side_to_move()), move.move_dropped_piece())
+                && drop_otherwise_legal())
             {
                 record.best_move = Move::none();
                 return record;

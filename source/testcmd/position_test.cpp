@@ -4325,6 +4325,47 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !sharedReused.best_move.is_ok()
                         && collisionStored && !collision.probe(*target).proof_disproof.is_final());
         }
+        {
+            // muso004: 受方に桂がない局面では、証明元の桂合いを使わず詰みだけ引き継ぐ。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("l2sk4/2p1l4/sl1pg1+B2/2N1p4/L1+B6/9/1pP6/9/9 w R2NPr3g2sn12p 14");
+            target->set("l2sk4/2p1l4/sl1pg1+B2/2N1p4/L1+B6/9/1pP6/9/9 w R3NPr3g2s12p 14");
+            RecordTable table(BLACK);
+            Record mate(source->hand_of(BLACK), source->hand_of(WHITE));
+            mate.proof_disproof = ProofDisproof::checkmate();
+            mate.set_proof_pieces(HAND_ZERO);
+            mate.best_move = USIEngine::to_move(*source, "N*4b");
+            const bool stored = mate.best_move.is_ok() && source->pseudo_legal(mate.best_move, true)
+                             && source->legal(mate.best_move) && !target->pseudo_legal(mate.best_move, true)
+                             && source->board_key() == target->board_key()
+                             && table.store(source->board_key(), mate);
+            const auto reused = table.probe(*target);
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable shared(arena, true);
+            const bool sharedStored = shared.store(source->board_key(), BLACK, mate);
+            const auto sharedReused = shared.probe(*target, BLACK);
+            RecordTable collision(BLACK);
+            Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
+            invalid.proof_disproof = ProofDisproof::checkmate();
+            invalid.set_proof_pieces(HAND_ZERO);
+            invalid.best_move = mate.best_move;
+            const bool collisionStored = collision.store(target->board_key(), invalid);
+            RecordTable badDominance(BLACK);
+            Record occupied = mate;
+            occupied.best_move = make_move_drop(KNIGHT, SQ_51, WHITE); // 5aには玉がいる。
+            const bool badStored = badDominance.store(source->board_key(), occupied);
+            const bool rejectedOccupied = !badDominance.probe(*target).proof_disproof.is_final();
+            occupied.best_move = make_move_drop(KNIGHT, SQ_32, WHITE); // 王手を回避しない。
+            const bool badEscapeStored = badDominance.store(source->board_key(), occupied);
+            tester.test("GPS dominance reuses mate without unavailable defense drop",
+                        stored && reused.proof_disproof.is_checkmate_success() && !reused.best_move.is_ok()
+                        && sharedStored && sharedReused.proof_disproof.is_checkmate_success()
+                        && !sharedReused.best_move.is_ok()
+                        && collisionStored && !collision.probe(*target).proof_disproof.is_final()
+                        && badStored && rejectedOccupied && badEscapeStored
+                        && !badDominance.probe(*target).proof_disproof.is_final());
+        }
         const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
         const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
         auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);
@@ -6059,6 +6100,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             struct QueryRecords {
                 RecordTable& table;
                 mutable std::vector<PredecessorKey> queries;
+                Record probe(const Position& p) const { return table.probe(p); }
                 Record probe(const HASH_KEY& board, Hand black, Hand white) const {
                     return table.probe(board, black, white);
                 }
