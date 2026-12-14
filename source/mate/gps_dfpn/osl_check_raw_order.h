@@ -54,6 +54,19 @@ inline bool osl_lance_blocker_pawn_push(const Position& pos, Move move) {
     return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
 }
 
+// 桂が玉と香の間から動く開き王手は、香の段階で成・不成を組にして生成する。
+inline bool osl_lance_blocker_knight_move(const Position& pos, Move move) {
+    if (!move.is_ok() || move.is_drop() || type_of(pos.piece_on(move.from_sq())) != KNIGHT)
+        return false;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (king == SQ_NB || file_of(king) != file_of(move.from_sq())
+        || !pos.blockers_for_king(~attack).test(move.from_sq())
+        || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
+        return false;
+    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+}
+
 // 既に合法と確認された32bit王手を分類する。番号状態は同じ局面に同期していること。
 // 段階・駒番号を特定できない場合は失敗する。手の順序は変更しない。
 inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move move,
@@ -75,6 +88,13 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
     }
     if (const auto open_order = osl_lance_open_bishop_order(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
+    if (osl_lance_blocker_knight_move(pos, move))
+    {
+        const int direction = (int(file_of(move.to_sq())) - int(file_of(move.from_sq())))
+                            * (pos.side_to_move() == BLACK ? 1 : -1);
+        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0, direction > 0 ? 0 : 1,
+                              move.is_promote() ? 0 : 1};
+    }
     // 通常の盤上駒 → 香の遮り駒 → 歩・香打ちの順。
     const int ordered_subphase = *phase == OslCheckPhase::Up
       ? (osl_lance_blocker_pawn_push(pos, move) ? 1 : *subphase + int(move.is_drop())) : *subphase;

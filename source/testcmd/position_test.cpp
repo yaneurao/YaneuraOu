@@ -2652,6 +2652,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !Mate::GpsDfpn::osl_lance_blocker_pawn_push(pos, directHorse)
                     && lancePawnRaw && USIEngine::move(lancePawnMoves)
                         == " 3c1e 1f1e 3h2f 3c2d 3c2c 6c4a+ S*1e S*2c 3c3b 6c4a");
+        // muso002: 4eの桂が香の利きを開く場合、移動先ごとに成・不成を並べる。
+        pos_init("5g1l1/3+P2s2/3B1k2p/3np2p1/5N1+R1/5L1N1/5r3/9/8L b 4Pb3g3snl10p 21");
+        const auto lanceKnightNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceKnightMoves = generate_check_moves(pos).moves;
+        const Move lanceKnight = USIEngine::to_move(pos, "4e5c+");
+        const bool lanceKnightOrdered = lanceKnightNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceKnightNumbers, lanceKnightMoves);
+        const bool lanceKnightRaw = lanceKnightOrdered && USIEngine::move(lanceKnightMoves)
+            == " 4e5c+ 4e5c 4e3c+ 4e3c P*4d 2e3d 6c5d+ 6c5b+ 6c5d 6c5b";
+        if (lanceKnightOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceKnightMoves);
+        tester.test("GPS OSL orders lance-opening knight promotion pairs",
+                    lanceKnight.is_ok() && Mate::GpsDfpn::osl_lance_blocker_knight_move(pos, lanceKnight)
+                    && lanceKnightRaw && USIEngine::move(lanceKnightMoves)
+                        == " P*4d 4e5c+ 4e5c 4e3c+ 4e3c 2e3d 6c5d+ 6c5d 6c5b+ 6c5b");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
