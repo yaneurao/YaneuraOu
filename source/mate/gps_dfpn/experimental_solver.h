@@ -1272,7 +1272,9 @@ class BasicExperimentalSolver {
                         ++defense_three_ply_proven_;
                     short_result.record.node_count = static_cast<std::uint32_t>(
                       std::min<std::uint64_t>(short_result.nodes + 1, std::numeric_limits<std::uint32_t>::max()));
-                    if (short_search_.cache_defense_children)
+                    // OSLのD2は証明を子の情報に保持するが、局面表には保存しない。
+                    // 他の短手数探索設定では従来どおり保存する。
+                    if (short_search_.cache_defense_children && (!short_search_.osl_fixed_depth_estimate || three_ply))
                     {
                         stored = store_record(pos, records, short_result.record);
                         if (stored)

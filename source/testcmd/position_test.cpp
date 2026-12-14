@@ -11755,6 +11755,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL fixed-depth estimate preserves mate search",
                     estimatedDefense.status == ExperimentalStatus::Complete
                     && estimatedDefense.record.proof_disproof.is_checkmate_success()
+                    && estimatedDefense.short_search_nodes > 0 && estimatedDefense.defense_children_cached == 0
                     && estimatedDefense.line.status == ProofLineStatus::Complete
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         // 受方の応手後に得た片玉局面。OSLの生成順では歩打ちから3手詰めを証明する。
