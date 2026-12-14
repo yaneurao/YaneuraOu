@@ -1068,8 +1068,15 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_TRACE_COMPARE)
                     ++osl_node_counters.attack_a3;
 #endif
+                    const PathTable* a3_paths = &paths;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    // 本家の固定深さ探索は祖先の経路表を参照しない。
+                    // この比較設定は経路を含む詰み証明として安全とは限らない。
+                    if (short_search_.osl_fixed_depth_estimate)
+                        a3_paths = nullptr;
+#endif
                     const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
-                        {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
+                        {progress_nodes_, nodes_}, a3_paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
                         short_search_.osl_attack_three_ply_immediate_order, short_search_.osl_immediate_filter);
                     add_nodes(proof.nodes);
                     if (proof.status == ShortMateStatus::Stopped) return {ExperimentalStatus::Stopped, previous};

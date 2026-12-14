@@ -7076,6 +7076,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && proof.record.proof_disproof.is_checkmate_success()
                         && pos.key() == key && pos.sfen() == sfen);
         }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            // muso007: 6b6a+ 5a6a は祖先と同じ盤面で、攻方の持駒が減る。
+            // 本家の固定深さ検査は祖先経路を見ず、経路込みではこの証明を使えない。
+            auto a3pos = std::make_unique<Position>();
+            bool ready = !a3pos->set("n3k4/3Rp4/9/1BR6/pn2N4/5P3/3P5/9/9 b Gb3g4sn4l14p 1").has_value();
+            const auto before = a3pos->sfen();
+            const Move check = USIEngine::to_move(*a3pos, "6b6a+");
+            ready &= check.is_ok() && a3pos->pseudo_legal(check, true) && a3pos->legal(check);
+            PathTable ancestors(BLACK);
+            if (ready)
+            {
+                a3pos->do_move(check);
+                const Move escape = USIEngine::to_move(*a3pos, "5a6a");
+                ready &= escape.is_ok() && a3pos->pseudo_legal(escape, true) && a3pos->legal(escape);
+                if (ready)
+                {
+                    a3pos->do_move(escape);
+                    Hand prior = a3pos->hand_of(BLACK);
+                    add_hand(prior, ROOK);
+                    LoopToDominance loop;
+                    ancestors.allocate(a3pos->board_key(), prior, 0, loop).visiting = true;
+                    a3pos->undo_move(escape);
+                }
+                a3pos->undo_move(check);
+            }
+            const auto numbers = OslPieceNumbers::from_position(*a3pos);
+            const auto unrestricted = find_three_ply_mate(*a3pos, 100000, nullptr, {}, nullptr,
+                                                           numbers ? &*numbers : nullptr, nullptr, true, true);
+            const auto guarded = find_three_ply_mate(*a3pos, 100000, nullptr, {}, &ancestors,
+                                                     numbers ? &*numbers : nullptr, nullptr, true, true);
+            tester.test("GPS OSL A3 muso007 distinguishes ancestor dominance",
+                        ready && unrestricted.status == ShortMateStatus::Found
+                        && USIEngine::move(unrestricted.record.best_move) == "6b6a+"
+                        && guarded.status == ShortMateStatus::NotFound && a3pos->sfen() == before);
+        }
+#endif
         {
             // muso004: 本家のD2はこの6d5cを候補にせず、未確定を返す。
             // 全王手を調べる1手探索と、OSL候補条件つきの試験探索を分けて確認する。
