@@ -102,6 +102,7 @@ struct ShortSearchConfig {
     bool proof_tree_require_shortest = false; // 試験用。最短と確認できない手順は返さない。
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
     bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
+    bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
     bool osl_no_store_attack_leaf = false; // 試験用。王手なしの末端を局面表に保存しない。
     bool osl_immediate_filter = false; // 試験用。本家1手詰めの候補条件の一部を適用。
     bool oracle_three_ply_fallback = false; // 試験用。オラクル不足時に3手以内を確認。
@@ -923,6 +924,35 @@ class BasicExperimentalSolver {
             }
         }
 #endif // defined(USE_MATE_1PLY)
+        // OSLのCHECKMATE_A3_GOLD。局面表が未探索で金を持ち、玉が端か
+        // 相手陣3段以内の場合に短手数探索を試す。通常の1手詰めは変更しない。
+        if (short_search_.osl_attack_three_ply_gold && depth + 3 <= depth_limit_)
+        {
+            const Color attacker = pos.side_to_move();
+            const Square king = pos.square<KING>(~attacker);
+            if (king != SQ_NB && (depth == 0 || (hand_exists(pos.hand_of(attacker), GOLD)
+                && (int(file_of(king)) <= 2 || int(file_of(king)) >= 6
+                    || (attacker == BLACK ? int(rank_of(king)) <= 2 : int(rank_of(king)) >= 6)))))
+            {
+                const Record previous = records.probe(pos);
+                if (previous.proof_disproof == ProofDisproof::unknown())
+                {
+                    const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
+                        {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr);
+                    add_nodes(proof.nodes);
+                    if (proof.status == ShortMateStatus::Stopped) return {ExperimentalStatus::Stopped, previous};
+                    if (proof.status == ShortMateStatus::NodeLimit) return {ExperimentalStatus::NodeLimit, previous};
+                    if (proof.status == ShortMateStatus::Found)
+                    {
+                        Record found = proof.record;
+                        found.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
+                        if (!save_record(pos, records, visit, found, start, true))
+                            return {ExperimentalStatus::TableLimit, found};
+                        return {ExperimentalStatus::Complete, found};
+                    }
+                }
+            }
+        }
         // GPS将棋のルート固定深さ探索に向けた試験。探索対象は全合法王手。
         if (depth == 0 && depth < depth_limit_ && nodes_ < limit_
             && (short_search_.exhaustive_root || short_search_.three_ply_root))

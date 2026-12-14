@@ -6624,6 +6624,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         {
+            // muso004の3,338回目。本家のA3_GOLDはP*8dで詰みを証明する。
+            pos_init("l2s5/2p1l+R3/sk1p5/2NBp4/Ll+B3+r2/9/1pP6/9/9 b GN2P3g2s2n11p 13");
+            const auto sfen = pos.sfen();
+            const auto key = pos.key();
+            ShortSearchConfig goldConfig;
+            goldConfig.osl_attack_three_ply_gold = true;
+            goldConfig.osl_history_order = true;
+            const auto goldProof = experimental.search(pos, 100000, 50, 0, nullptr, {}, {}, {}, goldConfig);
+            tester.test("GPS A3 gold search proves muso004 position",
+                        goldProof.status == ExperimentalStatus::Complete
+                        && goldProof.record.proof_disproof.is_checkmate_success()
+                        && goldProof.record.best_move == make_move_drop(PAWN, SQ_84, BLACK)
+                        && pos.key() == key && pos.sfen() == sfen);
+        }
+        {
             // muso004の合駒シミュレーション中に現れる局面。本家の固定深さ
             // 探索も N*6e で詰みと返す。既存の通常探索用1手詰めは変更しない。
             pos_init("l2s5/2p1l4/slk2N3/2Npp+R3/L1+B1B1+r2/9/1pP6/9/9 b NP4g2sn12p 7");
@@ -6651,6 +6666,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.osl_fixed_depth_estimate = true;
                 // 本家の固定深さ探索との差を調べる検証用の切り替え。
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
+                config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
                 config.blocking_oracle_node_limit = 65536;
                 config.grandparent_oracle_node_limit = 65536;
             }
