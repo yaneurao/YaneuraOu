@@ -1521,6 +1521,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS indexed long history rejects invalid turns and remains reusable", invalidTurnsRejected);
         {
+            using namespace Mate::GpsDfpn;
+            auto current = std::make_unique<Position>();
+            bool ok = !current->set_hirate().has_value();
+            const ExactHistoryPosition correct(*current);
+            std::vector<ExactHistoryPosition> samples{correct};
+            auto changed = correct;
+            changed.board[SQ_11] = NO_PIECE;
+            samples.push_back(changed);
+            changed = correct;
+            add_hand(changed.black, PAWN);
+            samples.push_back(changed);
+            changed = correct;
+            changed.turn = ~changed.turn;
+            samples.push_back(changed);
+            changed = correct;
+            changed.checked = !changed.checked;
+            samples.push_back(changed);
+            changed = samples[1];
+            changed.key_only = true;
+            samples.push_back(changed);
+            for (bool hashOnly : {false, true}) for (const auto& sample : samples) {
+                const bool reference = sample == ExactHistoryPosition(*current, hashOnly)
+                                    && sample.checked == bool(current->checkers());
+                ok = ok && sample.matches_position(*current, hashOnly) == reference;
+            }
+            const auto move = USIEngine::to_move(*current, "7g7f");
+            current->do_move(move);
+            for (bool hashOnly : {false, true}) for (const auto& sample : samples)
+                ok = ok && !sample.matches_position(*current, hashOnly);
+            current->undo_move(move);
+            tester.test("GPS direct history position matching preserves collision checks", ok);
+        }
+        {
             // 短いSFEN起点から64手を超えて索引へ移り、反復判定・巻き戻しを線形走査と照合する。
             using namespace Mate::GpsDfpn;
             auto prefix = std::make_unique<Position>();

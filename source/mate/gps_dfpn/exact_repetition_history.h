@@ -33,6 +33,20 @@ struct ExactHistoryPosition {
         : key(history_key), board{}, black(HAND_ZERO), white(HAND_ZERO), turn(history_turn),
           checked(history_checked), key_only(true) {}
 
+    // 履歴文脈との照合。hashのみでよい場合は81升の一時配列を作らない。
+    bool matches_position(const Position& pos, bool hash_only = false) const {
+        if (key != pos.key() || turn != pos.side_to_move() || checked != bool(pos.checkers()))
+            return false;
+        if (key_only || hash_only)
+            return true;
+        if (black != pos.hand_of(BLACK) || white != pos.hand_of(WHITE))
+            return false;
+        for (int square = 0; square < SQ_NB; ++square)
+            if (board[square] != pos.piece_on(static_cast<Square>(square)))
+                return false;
+        return true;
+    }
+
     bool operator==(const ExactHistoryPosition& other) const {
         if (key != other.key || turn != other.turn) return false;
         return key_only || other.key_only || (black == other.black && white == other.white && board == other.board);

@@ -257,7 +257,7 @@ class HistorySearchContext {
         const auto& last = path_.positions().back();
         return std::int64_t(pos.game_ply()) == std::int64_t(root_ply_)
                                                    + std::int64_t(path_.size() - root_size_)
-            && last == ExactHistoryPosition(pos, use_digest_) && last.checked == bool(pos.checkers());
+            && last.matches_position(pos, use_digest_);
     }
 
     ExactRepetitionHistory path_;
