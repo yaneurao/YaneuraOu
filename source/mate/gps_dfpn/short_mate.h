@@ -130,6 +130,9 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     Bitboard occupied_after = pos.pieces();
     occupied_after ^= move.from_sq();
     occupied_after |= move.to_sq();
+    // 逃げた玉の元の升も空く。そこを越えて新たに伸びる利きは、
+    // OSLの着手前の逃げ道判定には含まれない。
+    occupied_after &= ~square_bb(king);
     Bitboard neighbours = Attacks::kingEffect(king);
     while (neighbours)
     {

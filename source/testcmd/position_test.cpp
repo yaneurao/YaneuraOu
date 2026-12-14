@@ -12223,6 +12223,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullOpenedLance.status == ShortMateStatus::Found
                     && fullOpenedLance.record.best_move == openedLanceMate
                     && oslOpenedLance.status == ShortMateStatus::NotFound && pos.sfen() == openedLanceSfen);
+        // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
+        pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");
+        const auto behindKingSfen = pos.sfen();
+        const Move behindKingMate = USIEngine::to_move(pos, "4e5d");
+        const auto fullBehindKing = find_one_ply_mate(pos, 10000);
+        const auto oslBehindKing = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                     nullptr, true);
+        tester.test("GPS OSL immediate filter accounts for vacated king square",
+                    behindKingMate.is_ok() && !osl_immediate_matches_static_effects(pos, behindKingMate)
+                    && fullBehindKing.status == ShortMateStatus::Found
+                    && fullBehindKing.record.best_move == behindKingMate
+                    && oslBehindKing.status == ShortMateStatus::NotFound && pos.sfen() == behindKingSfen);
         // muso008: 龍が3cへの利きを失う代わりに、5aの馬の利きが開く。
         pos_init("1p2+B2nn/5+R2p/7k1/5Ll1L/6p1R/6g2/4+p2N1/9/9 b BGL2g4sn14p 9");
         const auto openedBishopSfen = pos.sfen();
