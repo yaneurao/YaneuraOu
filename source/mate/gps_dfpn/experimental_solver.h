@@ -103,6 +103,7 @@ struct ShortSearchConfig {
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
     bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
     bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
+    bool osl_attack_three_ply_immediate_order = false; // 試験用。３手探索末端の１手をOSL順にする。
     bool osl_no_store_attack_leaf = false; // 試験用。王手なしの末端を局面表に保存しない。
     bool osl_immediate_filter = false; // 試験用。本家1手詰めの候補条件の一部を適用。
     bool oracle_three_ply_fallback = false; // 試験用。オラクル不足時に3手以内を確認。
@@ -946,7 +947,8 @@ class BasicExperimentalSolver {
                 if (previous.proof_disproof == ProofDisproof::unknown())
                 {
                     const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
-                        {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr);
+                        {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
+                        short_search_.osl_attack_three_ply_immediate_order);
                     add_nodes(proof.nodes);
                     if (proof.status == ShortMateStatus::Stopped) return {ExperimentalStatus::Stopped, previous};
                     if (proof.status == ShortMateStatus::NodeLimit) return {ExperimentalStatus::NodeLimit, previous};

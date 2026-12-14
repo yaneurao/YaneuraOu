@@ -6713,6 +6713,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         proof.status == ShortMateStatus::Found && proof.proof_plies <= 3
                         && USIEngine::move(proof.record.best_move) == "7e9c"
                         && proof.record.proof_pieces() == HAND_ZERO && pos.sfen() == before);
+            pos_init("l1ks5/2p6/sl1pl4/2N1p4/L1+B6/9/1pP6/9/9 b 2rb4g2s3n13p 13");
+            const auto noHandSfen = pos.sfen();
+            const auto noHandProof = find_three_ply_mate(pos, 100000);
+            tester.test("GPS three-ply proof verifies muso004 without attack hand",
+                        noHandProof.status == ShortMateStatus::Found && noHandProof.proof_plies <= 3
+                        && USIEngine::move(noHandProof.record.best_move) == "7e9c"
+                        && noHandProof.record.proof_pieces() == HAND_ZERO && pos.sfen() == noHandSfen);
+            pos_init("l1ks5/2p6/sl1pl4/2N1p4/L1+B6/9/1pP6/9/9 b RG2NPrb3g2sn12p 13");
+            const auto ordered = find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr, nullptr, true);
+            tester.test("GPS OSL three-ply order uses gold in muso004 proof",
+                        ordered.status == ShortMateStatus::Found && USIEngine::move(ordered.record.best_move) == "7e9c"
+                        && hand_count(ordered.record.proof_pieces(), GOLD) == 1);
         }
         {
             // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
@@ -6736,6 +6748,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
+                config.osl_attack_three_ply_immediate_order = std::getenv("GPS_DFPN_OSL_A3_ORDER");
                 config.blocking_oracle_node_limit = 65536;
                 config.grandparent_oracle_node_limit = 65536;
             }
