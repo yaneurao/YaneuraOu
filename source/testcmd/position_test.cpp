@@ -4641,6 +4641,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && same_dag_predecessor(recorded, PIECE_NB, recorded, W_SILVER)
                         && !same_dag_predecessor(recorded, W_PAWN, pathMove, NO_PIECE));
             RecordTable dagRecords(BLACK);
+            BoundedArena sharedDagArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable sharedDagRecords(sharedDagArena, true);
+            SharedPositionRecordView sharedDagView(sharedDagRecords, BLACK);
             Record ancestor;
             std::vector<Move> ancestorMoves(66, Move::none());
             ancestorMoves[0] = pathMove;
@@ -4654,6 +4657,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record intermediate(dagPos->hand_of(BLACK), dagPos->hand_of(WHITE));
                 intermediate.set_last_move(recorded, dagPos->captured_piece());
                 dagValid &= dagRecords.store(dagPos->board_key(), intermediate);
+                dagValid &= sharedDagView.store(dagPos->board_key(), intermediate);
                 const Move reply = USIEngine::to_move(*dagPos, "5a4a");
                 dagValid &= reply.is_ok() && dagPos->legal(reply);
                 if (dagValid)
@@ -4664,6 +4668,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto found = trace_dag_source(dagPos->board_key(), terminal.stands,
                                                         dagPos->side_to_move(), terminal, dagRecords, frames, 0, 2);
                     dagValid &= found == DagTraceStatus::Found && terminal.dag_terminal
+                             && ancestor.dag_moves.count() == 2 && ancestor.dag_moves.test(0)
+                             && ancestor.dag_moves.test(65);
+                    ancestor.dag_moves.reset();
+                    terminal.dag_terminal = false;
+                    const auto sharedFound = trace_dag_source(dagPos->board_key(), terminal.stands,
+                                                              dagPos->side_to_move(), terminal, sharedDagView,
+                                                              frames, 0, 2);
+                    dagValid &= sharedFound == found && terminal.dag_terminal
                              && ancestor.dag_moves.count() == 2 && ancestor.dag_moves.test(0)
                              && ancestor.dag_moves.test(65);
                     ancestor.dag_moves.reset();

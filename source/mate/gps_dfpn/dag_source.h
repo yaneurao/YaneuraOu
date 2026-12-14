@@ -71,8 +71,9 @@ inline bool same_dag_predecessor(Move stored, Piece stored_capture, Move current
 // 一致した場合、現在の経路と記録された経路の手に印を付ける。
 // offsetは元実装と同じく祖先を調べ始める深さの基準に使い、戻す手数は変えない。
 // 表や盤面の整合性は検証しない。十分な履歴がなければ印を変更しない。
+template<typename Records>
 inline DagTraceStatus trace_dag_source(const HASH_KEY& board, std::array<Hand, COLOR_NB> stands,
-                                       Color turn, Record& terminal, const RecordTable& records,
+                                       Color turn, Record& terminal, const Records& records,
                                        const std::vector<DagTraceFrame>& frames, std::size_t offset,
                                        std::size_t max_steps) {
     if (frames.empty() || offset >= max_steps)

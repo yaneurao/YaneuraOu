@@ -59,6 +59,17 @@ class ConcurrentPositionRecordTable {
         return table ? table->probe(pos) : empty;
     }
 
+    // 合流元の追跡など、実局面がない内部処理用。返された手を着手に使う場合は
+    // 別途その局面で合法性を検査する。
+    Record probe(const HASH_KEY& board, Color attacker, Hand black, Hand white) const {
+        if (!valid(attacker)) return Record(black, white);
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table ? table->probe(board, black, white) : Record(black, white);
+    }
+
     // 同じ持駒の更新・担当状態を取り出すための入口。返した指し手を使う際は
     // probe(Position, attacker)と同様、実局面で合法性を検査する。
     bool probe_exact(const HASH_KEY& board, Color attacker, Hand black, Hand white, Record& record) const {
@@ -208,6 +219,9 @@ class SharedPositionRecordView {
         : table_(table), attacker_(attacker) {}
 
     Record probe(const Position& pos) const { return table_.probe(pos, attacker_); }
+    Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+        return table_.probe(board, attacker_, black, white);
+    }
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& record) const {
         return table_.probe_exact(board, attacker_, black, white, record);
     }
