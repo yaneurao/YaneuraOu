@@ -41,7 +41,7 @@ inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move 
 // 玉への香の利きを遮る歩が、玉の直前へ進む王手。
 // OSLはこの歩を通常の盤上駒の候補から除き、香の利きを調べる段階で生成する。
 inline bool osl_lance_blocker_pawn_push(const Position& pos, Move move) {
-    if (!move.is_ok() || move.is_drop() || move.is_promote()
+    if (!move.is_ok() || move.is_drop()
         || type_of(pos.piece_on(move.from_sq())) != PAWN)
         return false;
     const Color attack = pos.side_to_move();

@@ -2652,6 +2652,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !Mate::GpsDfpn::osl_lance_blocker_pawn_push(pos, directHorse)
                     && lancePawnRaw && USIEngine::move(lancePawnMoves)
                         == " 3c1e 1f1e 3h2f 3c2d 3c2c 6c4a+ S*1e S*2c 3c3b 6c4a");
+        // muso002: 香を遮る歩の成・不成は、桂の王手より後に生成される。
+        pos_init("5g1l1/3+P2s1k/3B5/3np1p1P/6+RN1/5L1p1/5r3/9/8L b 4Pb3g3s2nl9p 1");
+        const auto promotedLancePawnNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto promotedLancePawnMoves = generate_check_moves(pos).moves;
+        const Move promotedLancePawn = USIEngine::to_move(pos, "1d1c+");
+        const bool promotedLancePawnOrdered = promotedLancePawnNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *promotedLancePawnNumbers, promotedLancePawnMoves);
+        const bool promotedLancePawnRaw = promotedLancePawnOrdered && USIEngine::move(promotedLancePawnMoves)
+            == " 2e1c+ 1d1c+ 1d1c";
+        if (promotedLancePawnOrdered) Mate::GpsDfpn::order_osl_segments(pos, promotedLancePawnMoves);
+        tester.test("GPS OSL orders promoting lance-blocking pawn with its pair",
+                    promotedLancePawn.is_ok() && Mate::GpsDfpn::osl_lance_blocker_pawn_push(pos, promotedLancePawn)
+                    && promotedLancePawnRaw && USIEngine::move(promotedLancePawnMoves)
+                        == " 2e1c+ 1d1c+ 1d1c");
         // muso002: 4eの桂が香の利きを開く場合、移動先ごとに成・不成を並べる。
         pos_init("5g1l1/3+P2s2/3B1k2p/3np2p1/5N1+R1/5L1N1/5r3/9/8L b 4Pb3g3snl10p 21");
         const auto lanceKnightNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
