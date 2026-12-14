@@ -49,7 +49,10 @@ struct OracleVerifierConfig {
     PathTable* visit_paths = nullptr;
     std::size_t max_path_records = 0; // 0は件数制限なし。確保失敗時は未確定。
     int initial_distance = 0;
-
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    // 本家の表参照順との照合専用。詰み手数や現在の経路の妥当性は再検証しない。
+    bool osl_reuse_unbounded_defense = false;
+#endif
 };
 struct OracleVerifyResult {
     OracleVerifyStatus status = OracleVerifyStatus::Incomplete;
@@ -155,6 +158,15 @@ class BasicOracleProofVerifier {
         }
         visited_.push_back({board, black, table_visit ? table_visit->path_record().distance : 0});
         Result result = [&]() -> Result {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (config_.osl_reuse_unbounded_defense && pos.side_to_move() != attack_)
+            {
+                const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                if (cached.proof_disproof.is_checkmate_success()
+                    && cached.pieces_type == RecordBase::PiecesType::Proof)
+                    return {OracleVerifyStatus::Proven, cached, {}, false};
+            }
+#endif
             if (config_.reuse_defense_proof && pos.side_to_move() != attack_)
             {
                 const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));

@@ -119,6 +119,7 @@ struct ShortSearchConfig {
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
+    bool oracle_reuse_unbounded_defense = false;
 #endif
 };
 
@@ -731,7 +732,9 @@ class BasicExperimentalSolver {
                 return ExperimentalStatus::NodeLimit;
             const auto allowance = std::min(short_search_.blocking_oracle_node_limit, limit_ - nodes_);
             ++blocking_oracle_attempts_;
-            OracleVerifierConfig oracle_config{true, &paths, {progress_nodes_, nodes_}};
+            // 本家のA3事前探索が有効なとき、証明元がない場合の１手探索は行わない。
+            OracleVerifierConfig oracle_config{!short_search_.oracle_osl_attack_three_ply_precheck,
+                                               &paths, {progress_nodes_, nodes_}};
             oracle_config.three_ply_fallback = short_search_.oracle_three_ply_fallback;
             oracle_config.osl_immediate_order = short_search_.oracle_osl_immediate_order;
             oracle_config.osl_immediate_filter = short_search_.osl_immediate_filter;
@@ -748,6 +751,7 @@ class BasicExperimentalSolver {
                 oracle_config.proven_context = &proofStore;
                 oracle_config.on_proven = &store_oracle_proof;
             }
+            oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
 #endif
             if (short_search_.oracle_record_paths)
             {
@@ -861,7 +865,9 @@ class BasicExperimentalSolver {
                 return ExperimentalStatus::NodeLimit;
             const auto allowance = std::min(short_search_.grandparent_oracle_node_limit, limit_ - nodes_);
             ++grandparent_oracle_attempts_;
-            OracleVerifierConfig oracle_config{true, &paths, {progress_nodes_, nodes_}};
+            // 本家のA3事前探索が有効なとき、証明元がない場合の１手探索は行わない。
+            OracleVerifierConfig oracle_config{!short_search_.oracle_osl_attack_three_ply_precheck,
+                                               &paths, {progress_nodes_, nodes_}};
             oracle_config.three_ply_fallback = short_search_.oracle_three_ply_fallback;
             oracle_config.osl_immediate_order = short_search_.oracle_osl_immediate_order;
             oracle_config.osl_immediate_filter = short_search_.osl_immediate_filter;
@@ -878,6 +884,7 @@ class BasicExperimentalSolver {
                 oracle_config.proven_context = &proofStore;
                 oracle_config.on_proven = &store_oracle_proof;
             }
+            oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
 #endif
             if (short_search_.oracle_record_paths)
             {

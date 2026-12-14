@@ -6772,6 +6772,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
                 config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
+                config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
@@ -12543,6 +12544,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && falseTerminalReady && falseTerminalReuse.status != OracleVerifyStatus::Proven
                     && repeatingDefense.status == OracleVerifyStatus::Incomplete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家比較専用の設定は手数を検証しないため、一般の設定との差を明示する。
+        auto diagnosticReuseConfig = reuseDefenseConfig;
+        diagnosticReuseConfig.osl_reuse_unbounded_defense = true;
+        const auto diagnosticShallow = cachedDefenseVerifier.verify(pos, cachedDefenseTree, 1000, 1, nullptr,
+                                                                      diagnosticReuseConfig);
+        tester.test("GPS unbounded oracle reuse is limited to trace comparison",
+                    shallowCachedDefense.status != OracleVerifyStatus::Proven
+                    && diagnosticShallow.status == OracleVerifyStatus::Proven && !diagnosticShallow.line_complete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+#endif
         {
             auto onePlyPosition = std::make_unique<Position>();
             onePlyPosition->set("3lkl3/3ppp3/3G5/9/4R4/9/9/9/4K4 b - 1");
@@ -12571,6 +12583,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ready && terminalReuse.status == OracleVerifyStatus::Proven && terminalReuse.line_complete
                         && terminalReuse.line.size() == 1 && terminalReuse.line.front() == check
                         && onePlyPosition->sfen() == before);
+            RecordTable searchedTable(BLACK);
+            Record searched(onePlyPosition->hand_of(BLACK), onePlyPosition->hand_of(WHITE));
+            searched.node_count = 1;
+            OracleVerifierConfig a3Config;
+            a3Config.osl_attack_three_ply_precheck = true;
+            const bool searchedStored = searchedTable.store(onePlyPosition->board_key(), searched);
+            const auto withoutFallback = cachedDefenseVerifier.verify(*onePlyPosition, searchedTable, 1000, 3,
+                                                                       nullptr, a3Config);
+            a3Config.one_ply_fallback = true;
+            const auto withFallback = cachedDefenseVerifier.verify(*onePlyPosition, searchedTable, 1000, 3,
+                                                                    nullptr, a3Config);
+            tester.test("GPS A3 precheck can omit fallback for an explored position",
+                        searchedStored && withoutFallback.status == OracleVerifyStatus::Incomplete
+                        && withFallback.status == OracleVerifyStatus::Proven && onePlyPosition->sfen() == before);
         }
         Record missingRootMove = threeProof.record;
         missingRootMove.best_move = Move::none();
