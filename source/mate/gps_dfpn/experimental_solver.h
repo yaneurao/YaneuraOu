@@ -114,6 +114,7 @@ struct ShortSearchConfig {
     bool oracle_osl_attack_three_ply_precheck = false; // 試験用。証明元の参照前に3手探索。
     bool oracle_osl_skip_store_short_proof = false; // 試験用。根の短手数証明は子の集約だけに使う。
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
+    bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -695,6 +696,7 @@ class BasicExperimentalSolver {
             oracle_config.osl_defense_one_ply = short_search_.oracle_osl_defense_one_ply;
             oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
             oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
+            oracle_config.osl_traceable_drops = short_search_.oracle_osl_traceable_drops;
             if (short_search_.oracle_record_paths)
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
@@ -812,6 +814,7 @@ class BasicExperimentalSolver {
             oracle_config.osl_defense_one_ply = short_search_.oracle_osl_defense_one_ply;
             oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
             oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
+            oracle_config.osl_traceable_drops = short_search_.oracle_osl_traceable_drops;
             if (short_search_.oracle_record_paths)
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));

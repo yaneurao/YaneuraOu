@@ -37,6 +37,8 @@ struct OracleVerifierConfig {
     bool osl_defense_one_ply = false; // 試験用。応手の対応づけ前に1手詰めを確認する。
     bool osl_attack_three_ply_precheck = false; // 試験用。未探索局面では証明元参照より先に3手探索。
     bool osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証する。
+    // 試験用。証明元の実局面の持駒で検査する近似。本家は合成キーの持駒を使う。
+    bool osl_traceable_drops = false;
     // 試験用。同じ探索スレッドの経路表へ検証中の訪問を記録する。
     // ancestor_pathsと同じ表を指定し、検証中は表のGC・clearを行わない。
     PathTable* visit_paths = nullptr;
@@ -354,6 +356,16 @@ class BasicOracleProofVerifier {
                     longest = std::move(line);
                     longest_complete = true;
                 }
+                continue;
+            }
+            // 本家は短手数探索の後、証明元で打てない応手を未確定とする。
+            // ここは実局面を使う近似であり、捕獲駒が異なる経路では本家と異なり得る。
+            if (config_.osl_traceable_drops && oracle_pos_ && escape.is_drop()
+                && !hand_exists(oracle_pos_->hand_of(~attack_), escape.move_dropped_piece()))
+            {
+                if (!config_.osl_continue_after_unresolved)
+                    return {OracleVerifyStatus::Incomplete, result};
+                unresolved = true;
                 continue;
             }
             // OSLでは未確定が出た後、攻方が利かせている一部の応手を省く。

@@ -6660,6 +6660,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.key() == key && pos.sfen() == sfen);
         }
         {
+            // muso004: 本家のD2はこの6d5cを候補にせず、未確定を返す。
+            // 全王手を調べる1手探索と、OSL候補条件つきの試験探索を分けて確認する。
+            pos_init("l2s5/2pkl+R3/sl7/3+Bp4/L3B1+r2/9/1pP6/9/9 b 3N2P4g2sn12p 9");
+            const auto before = pos.sfen();
+            const auto full = find_one_ply_mate(pos, 10000);
+            const auto filtered = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr, nullptr, true);
+            tester.test("GPS OSL immediate filter matches muso004 D2 candidate",
+                        full.status == ShortMateStatus::Found && USIEngine::move(full.record.best_move) == "6d5c"
+                        && filtered.status == ShortMateStatus::NotFound && pos.sfen() == before);
+        }
+        {
             // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
             // ノード上限に達する場合、この比較だけでは探索順の一致は保証できない。
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
@@ -6675,6 +6686,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.osl_no_store_attack_leaf = true;
                 // 本家の固定深さ探索との差を調べる検証用の切り替え。
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
+                config.oracle_osl_continue_after_unresolved = std::getenv("GPS_DFPN_OSL_TRACEABLE");
+                config.oracle_osl_traceable_drops = config.oracle_osl_continue_after_unresolved;
+                config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
+                config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
                 config.blocking_oracle_node_limit = 65536;
                 config.grandparent_oracle_node_limit = 65536;
