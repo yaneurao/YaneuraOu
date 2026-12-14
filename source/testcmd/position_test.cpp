@@ -12275,6 +12275,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && recoveredImmediate.status == ShortMateStatus::Found
                     && recoveredImmediate.record.best_move == missedImmediateMove
                     && recoveredImmediate.proof_plies == 1 && pos.sfen() == missedImmediateSfen);
+        // muso003: 本家の高速検査は龍の移動 7b8a を候補から外す。
+        pos_init("nn7/kS+R6/1p1+S5/9/2s2l3/+nP7/3n5/2P2+B3/9 b BG2Pr3gs3l13p 1");
+        const auto dragonFilterSfen = pos.sfen();
+        const Move dragonMate = USIEngine::to_move(pos, "7b8a");
+        const auto dragonFull = find_one_ply_mate(pos, 100000);
+        const auto dragonFiltered = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                      nullptr, nullptr, true);
+        tester.test("GPS OSL immediate filter rejects diagonal dragon case",
+                    dragonMate.is_ok() && !osl_immediate_matches_static_effects(pos, dragonMate)
+                    && dragonFull.status == ShortMateStatus::Found && dragonFull.record.best_move == dragonMate
+                    && dragonFiltered.status == ShortMateStatus::NotFound && pos.sfen() == dragonFilterSfen);
+        pos_init("nn7/2+R6/kp1+S5/9/2s2l3/+nP7/3n5/2P2+B3/9 b BGS2Pr3gs3l13p 1");
+        const auto dragonNumbers = OslPieceNumbers::from_position(pos);
+        const auto dragonThree = dragonNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*dragonNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL three-ply leaves muso003 dragon response unresolved",
+                    dragonNumbers && dragonThree.status == ShortMateStatus::NotFound);
         // muso002: D2では金と香のどちらでも詰むが、本家は金打ちを先に見つける。
         pos_init("5s3/3+P2k2/9/3np2+RP/9/5L1p1/5rN2/9/8L b GNL5P2b3g3snl9p 1");
         const auto d2OrderSfen = pos.sfen();

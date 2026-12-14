@@ -126,6 +126,27 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     if (move.is_drop())
         return true;
+    // OSLの龍による斜め王手は、玉を挟んだ横または縦から移る場合、
+    // 王手先に利く隣接駒があると高速検査の候補から除外する。
+    if (type_of(move.moved_after_piece()) == DRAGON)
+    {
+        const Square to = move.to_sq(), from = move.from_sq();
+        const int df = int(file_of(king)) - int(file_of(to));
+        const int dr = int(rank_of(king)) - int(rank_of(to));
+        if (std::abs(df) == 1 && std::abs(dr) == 1)
+        {
+            const Square horizontal = file_of(king) | rank_of(to);
+            const Square vertical = file_of(to) | rank_of(king);
+            const Piece h = pos.piece_on(horizontal), v = pos.piece_on(vertical);
+            if ((int(file_of(from)) == int(file_of(king))
+                 && int(rank_of(from)) == int(rank_of(king)) - 2 * dr
+                 && h != NO_PIECE && Attacks::attacks_bb(h, horizontal, pos.pieces()).test(to))
+                || (int(rank_of(from)) == int(rank_of(king))
+                    && int(file_of(from)) == int(file_of(king)) - 2 * df
+                    && v != NO_PIECE && Attacks::attacks_bb(v, vertical, pos.pieces()).test(to)))
+                return false;
+        }
+    }
     const Bitboard moved_effect = Attacks::attacks_bb(move.moved_after_piece(), move.to_sq());
     Bitboard occupied_after = pos.pieces();
     occupied_after ^= move.from_sq();
