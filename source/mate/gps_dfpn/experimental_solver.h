@@ -789,6 +789,7 @@ class BasicExperimentalSolver {
             oracle_config.osl_proof_limit = threshold.proof();
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
+            oracle_config.osl_move_history = &move_history_;
 #endif
             if (short_search_.oracle_record_paths)
             {
@@ -929,6 +930,7 @@ class BasicExperimentalSolver {
             oracle_config.osl_proof_limit = frame->proof_limit;
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
+            oracle_config.osl_move_history = &move_history_;
 #endif
             if (short_search_.oracle_record_paths)
             {

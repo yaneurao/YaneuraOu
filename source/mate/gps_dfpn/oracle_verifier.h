@@ -21,6 +21,7 @@
 #include "terminal.h"
 #if defined(GPS_DFPN_TRACE_COMPARE)
 #include "dag_source.h"
+#include "osl_delay_history.h"
 #include "predecessor.h"
 #include "osl_escape_phase.h"
 #include "record_move_order.h"
@@ -85,6 +86,7 @@ struct OracleVerifierConfig {
     bool osl_synthetic_oracle = false;
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
     bool osl_escape_order = false;
+    const std::vector<OslHistoryMove>* osl_move_history = nullptr;
     void* osl_dag_context = nullptr;
     void (*osl_dag_unresolved)(void*, const Position&, const Record&,
                                const std::vector<OracleDagVisit>&) = nullptr;
@@ -138,6 +140,7 @@ class BasicOracleProofVerifier {
         precheck_only_ = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
         synthetic_oracle_.reset();
+        move_history_ = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
         if (config.osl_synthetic_oracle && oracle_pos)
             synthetic_oracle_ = PredecessorKey{oracle_pos->board_key(),
                 {oracle_pos->hand_of(BLACK), oracle_pos->hand_of(WHITE)}, oracle_pos->side_to_move()};
@@ -337,6 +340,7 @@ class BasicOracleProofVerifier {
                 return {OracleVerifyStatus::Incomplete, result};
             }
         }
+        move_history_.push_back({check, captured != NO_PIECE});
 #endif
         pos.do_move(check);
         if (oracle_pos_
@@ -377,6 +381,7 @@ class BasicOracleProofVerifier {
             oracle_pos_->undo_move(source_check);
         pos.undo_move(check);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        move_history_.pop_back();
         synthetic_oracle_ = priorSynthetic;
 #endif
         if (child.status != OracleVerifyStatus::Proven)
@@ -450,10 +455,11 @@ class BasicOracleProofVerifier {
         {
             // 本家の根からの駒番号を保つ移植が必要。ここでは暫定的に再構成する。
             const auto numbers = OslPieceNumbers::from_position(pos);
-            // 本家のオラクル受方探索も、記録された直前の升に従って応手順を決める。
+            // 保存済みの升がないときは、直近３手が取り返しならその移動先を使う。
             const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
             const Square king = pos.square<KING>(pos.side_to_move());
-            const Square last_to = prior.last_to != king ? prior.last_to : SQ_NB;
+            const Square recorded = osl_recorded_delay_square(king, prior.last_to, move_history_);
+            const Square last_to = recorded != king ? recorded : SQ_NB;
             if (numbers)
                 if (auto ordered = osl_escape_dfpn_order(pos, *numbers, escapes.moves, last_to))
                     escapes.moves = std::move(*ordered);
@@ -686,6 +692,7 @@ class BasicOracleProofVerifier {
                     continue;
                 }
             }
+            move_history_.push_back({escape, !escape.is_drop() && pos.piece_on(escape.to_sq()) != NO_PIECE});
 #endif
             pos.do_move(escape);
             Position* saved_oracle = oracle_pos_;
@@ -714,6 +721,7 @@ class BasicOracleProofVerifier {
                 oracle_pos_->undo_move(source_escape);
             pos.undo_move(escape);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            move_history_.pop_back();
             synthetic_oracle_ = priorSynthetic;
 #endif
             if (child.status != OracleVerifyStatus::Proven)
@@ -779,6 +787,7 @@ class BasicOracleProofVerifier {
     OracleVerifierConfig config_;
 #if defined(GPS_DFPN_TRACE_COMPARE)
     std::optional<PredecessorKey> synthetic_oracle_;
+    std::vector<OslHistoryMove> move_history_;
 #endif
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;

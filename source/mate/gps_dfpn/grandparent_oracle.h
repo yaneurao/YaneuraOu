@@ -76,6 +76,11 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
     if ((!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)
         && !config.osl_attack_three_ply_precheck)
         return {OracleVerifyStatus::Incomplete, initial, 0};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    auto oracle_history = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
+    oracle_history.push_back({shared_escape, !shared_escape.is_drop() && current.piece_on(shared_escape.to_sq()) != NO_PIECE});
+    config.osl_move_history = &oracle_history;
+#endif
     current.do_move(shared_escape);
     BasicOracleProofVerifier<Records> verifier;
     config.preferred_last_move = shared_escape;

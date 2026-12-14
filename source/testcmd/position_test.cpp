@@ -2817,6 +2817,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                        : std::nullopt;
             tester.test("GPS oracle escape order uses saved destination in muso005",
                         ready && order && USIEngine::move(*order) == " R*7a L*7a G*7a 6a5b 6a6b");
+
+            auto recapturePos = std::make_unique<Position>();
+            const bool recaptureReady = !recapturePos->set("3+R1kln1/2bP1l3/1Bp1S1pnp/5pP1s/3s1N3/5N3/9/9/9 w RSL5P4gl7p 1").has_value();
+            std::vector<Mate::GpsDfpn::OslHistoryMove> history{
+                {make_move_promote(SQ_81, SQ_71, B_ROOK), true},
+                {make_move_drop(PAWN, SQ_61, WHITE), false},
+                {make_move(SQ_71, SQ_61, B_DRAGON), true}};
+            const auto delay = Mate::GpsDfpn::osl_recorded_delay_square(SQ_41, SQ_NB, history);
+            const auto recaptureNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*recapturePos);
+            const auto recaptureMoves = Mate::GpsDfpn::generate_escape_moves(*recapturePos).moves;
+            const auto recaptureOrder = recaptureNumbers
+              ? Mate::GpsDfpn::osl_escape_dfpn_order(*recapturePos, *recaptureNumbers, recaptureMoves, delay)
+              : std::nullopt;
+            tester.test("GPS oracle recapture history delays escape ordering in muso005",
+                        recaptureReady && delay == SQ_61 && recaptureOrder && recaptureOrder->size() >= 3
+                        && USIEngine::move((*recaptureOrder)[0]) == "7b6a"
+                        && USIEngine::move((*recaptureOrder)[1]) == "L*5a"
+                        && USIEngine::move((*recaptureOrder)[2]) == "P*5a");
         }
 #endif
         {

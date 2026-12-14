@@ -55,6 +55,11 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
     if (!config.osl_attack_three_ply_precheck
         && (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof))
         return {OracleVerifyStatus::Incomplete, initial, 0};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    auto oracle_history = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
+    oracle_history.push_back({target_move, !target_move.is_drop() && pos.piece_on(target_move.to_sq()) != NO_PIECE});
+    config.osl_move_history = &oracle_history;
+#endif
     pos.do_move(target_move);
     BasicOracleProofVerifier<Records> verifier;
     // 候補の直前手との照合には、証明元ではなく検証対象の応手を使う。
