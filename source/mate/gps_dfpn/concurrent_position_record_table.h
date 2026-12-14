@@ -70,6 +70,45 @@ class ConcurrentPositionRecordTable {
         return table && table->probe_exact(board, black, white, record);
     }
 
+    // 本家の局面表を使う探索に必要な、同一盤面の記録・証明候補の照会。
+    bool contains(const HASH_KEY& board, Color attacker, Hand black) const {
+        if (!valid(attacker)) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table && table->contains(board, black);
+    }
+
+    Record find_proof_oracle(const HASH_KEY& board, Color attacker, Hand black, Hand white, Move last_move) const {
+        if (!valid(attacker)) return Record(black, white);
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table ? table->find_proof_oracle(board, black, white, last_move) : Record(black, white);
+    }
+
+    std::size_t estimate_node_count(const HASH_KEY& board, Color attacker, Hand black,
+                                    bool dominance_max = false) const {
+        if (!valid(attacker)) return 0;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table ? table->estimate_node_count(board, black, dominance_max) : 0;
+    }
+
+    bool update_predecessor(const HASH_KEY& board, Color attacker, Hand black, Move move,
+                            Piece captured, bool dag_terminal) {
+        if (!valid(attacker)) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto& table = shard.records[attacker];
+        return table && table->update_predecessor(board, black, move, captured, dag_terminal);
+    }
+
     // 本家のstoreと同様、確定済み記録を古い未確定値で上書きしない。
     // 並列中の未確定記録は解決済み子・必要駒・DAG情報を統合する。
     // leaving_worker >= 0なら、記録の更新と担当解除を同じロック内で行う。

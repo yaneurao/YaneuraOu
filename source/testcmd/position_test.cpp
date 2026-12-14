@@ -585,6 +585,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const Hand pawn = PIECE_TO_HAND[PAWN];
             Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), otherAttack(HAND_ZERO, pawn);
             first.proof_disproof = ProofDisproof(3, 4);
+            first.node_count = 23;
             second.proof_disproof = ProofDisproof(5, 6);
             otherAttack.proof_disproof = ProofDisproof(7, 8);
             bool ok = table.available() && table.store(board, BLACK, first)
@@ -596,6 +597,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && read.proof_disproof == second.proof_disproof
                  && table.probe_exact(board, WHITE, HAND_ZERO, pawn, read)
                  && read.proof_disproof == otherAttack.proof_disproof;
+            ok = ok && table.contains(board, BLACK, HAND_ZERO)
+                 && table.contains(board, BLACK, pawn)
+                 && !table.contains(board, WHITE, pawn)
+                 && table.estimate_node_count(board, BLACK, HAND_ZERO) == 23
+                 && table.estimate_node_count(HASH_KEY(4), BLACK, HAND_ZERO) == 0
+                 && !table.update_predecessor(HASH_KEY(4), BLACK, HAND_ZERO, Move::none(), NO_PIECE, false);
             table.set_parallel(true);
             ok = ok && table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
                  && !table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
