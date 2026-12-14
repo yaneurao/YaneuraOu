@@ -1464,7 +1464,7 @@ bool Search::Worker::iterative_deepening() {
 
                 delta += 49 * delta / 128;
 
-                assert(alpha >= -VALUE_INFINITE && beta <= VALUE_INFINITE);
+                ASSERT_LV3(alpha >= -VALUE_INFINITE && beta <= VALUE_INFINITE);
             }
 
             if (threads.stop && pvIdx)
@@ -1542,7 +1542,7 @@ bool Search::Worker::iterative_deepening() {
                     RootMove& searched = rootMoves[pvIdx];
                     if (!searched.is_inexact())
                     {
-                        assert(!((searched.tbRank >= 0 && is_mated(searched.score))
+                        ASSERT_LV3(!((searched.tbRank >= 0 && is_mated(searched.score))
                                  || (searched.tbRank <= 0 && is_mate(searched.score))));
                         if (searched.tbRank > 0 && is_mate(searched.score))
                             searched.tbRank = std::max(searched.tbRank, rootMoves[0].tbRank);
@@ -2152,15 +2152,9 @@ SYSV_ABI Value Search::Worker::search(
     }
 #endif
 
-#if STOCKFISH
-    assert(-VALUE_INFINITE <= alpha && alpha < beta && beta <= VALUE_INFINITE);
-    assert(PvNode || (alpha == beta - 1));
-    assert(0 < depth && depth < MAX_PLY);
-#else
 	ASSERT_LV3(-VALUE_INFINITE <= alpha && alpha < beta && beta <= VALUE_INFINITE);
     ASSERT_LV3(PvNode || (alpha == beta - 1));
     ASSERT_LV3(0 < depth && depth < MAX_PLY);
-#endif
     // IIDを含め、PvNodeではcutNodeで呼び出さない。
     ASSERT_LV3(!(PvNode && cutNode));
 
@@ -2404,11 +2398,7 @@ SYSV_ABI Value Search::Worker::search(
     // -----------------------
 
 	// rootからの手数
-#if STOCKFISH
-    assert(0 <= ss->ply && ss->ply < MAX_PLY);
-#else
     ASSERT_LV3(0 <= ss->ply && ss->ply < MAX_PLY);
-#endif
 
 	// 前の指し手で移動させた先の升目
     // null moveのときはis_ok() == falseなのでSQ_NONEとする。
@@ -2490,6 +2480,8 @@ SYSV_ABI Value Search::Worker::search(
     auto [ttHit, ttData, ttWriter] = tt.probe(posKey, pos);
 #endif
 
+    ASSERT_LV3(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
+
     // Need further processing of the saved data
     // 保存されていたデータのさらなる処理が必要です
 
@@ -2503,7 +2495,6 @@ SYSV_ABI Value Search::Worker::search(
 			それが置換表にあったものとして指し手を進める。
 	*/
 
-    assert(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
     ttData.move  = rootNode ? rootMoves[pvIdx].pv[0] : ttData.move;
 
 	// 置換表上のスコア
@@ -2774,8 +2765,6 @@ SYSV_ABI Value Search::Worker::search(
 		    VALUE_NONEを含む場合も特別扱いせず、下の比較式に従う。
 	*/
 
-    improving = ss->staticEval > (ss - 2)->staticEval;
-
 	/*
 		📝 opponentWorseningは、相手の状況が悪化しているかのフラグ。
 	
@@ -2788,6 +2777,7 @@ SYSV_ABI Value Search::Worker::search(
     staticEvalDiff = is_valid((ss - 1)->staticEval) && is_valid(ss->staticEval)
                        ? (ss - 1)->staticEval + ss->staticEval
                        : 0;
+    improving         = ss->staticEval > (ss - 2)->staticEval;
     opponentWorsening = staticEvalDiff > 0;
 
 	// 📝 1手前のreductionに応じた残りdepthの調整
@@ -2890,7 +2880,7 @@ SYSV_ABI Value Search::Worker::search(
         // ケースB：カットにはならないが深さは十分なので、boundの向きが窓と逆である。
         else if (depth > 5)
         {
-            assert(!(ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER)));
+            ASSERT_LV3(!(ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER)));
             // If such a mismatch is the only reason cutoff failed, the TT entry is now useless
             // (*Scaler) This is very close to secondary aging, a known antiscaler. The depth
             // and window conditions seem to be key to decent scaling.
@@ -3077,11 +3067,7 @@ SYSV_ABI Value Search::Worker::search(
 #endif
     )
     {
-#if STOCKFISH
-        assert((ss - 1)->currentMove != Move::null());
-#else
         ASSERT_LV3((ss - 1)->currentMove != Move::null());
-#endif
 
         // Null move dynamic reduction based on depth
         // Odd threads reduce one ply less
@@ -3196,11 +3182,7 @@ SYSV_ABI Value Search::Worker::search(
     // 置換表から得た値が probCutBeta より低い場合は、そこで probCut を試みない。
     if (depth >= 3 && !is_decisive(beta) && !(is_valid(ttData.value) && ttData.value < probCutBeta))
     {
-#if STOCKFISH
-        assert(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
-#else
         ASSERT_LV3(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
-#endif
 
         MovePicker mp(pos, ttData.move, probCutBeta - ss->staticEval, &captureHistory);
 
@@ -3218,7 +3200,7 @@ SYSV_ABI Value Search::Worker::search(
                 continue;
 
             capture = pos.capture_stage(move);
-            assert(capture);
+            ASSERT_LV3(capture);
 
             do_move(pos, move, pos.gives_check(move), capture, *ss);
 
@@ -3302,7 +3284,7 @@ moves_loop:  // When in check, search starts here
             continue;
 
         // At root obey the "searchmoves" option and skip moves not listed in Root
-        // Move List. In MultiPV mode we also skip PV moves that have been already
+        // Move List. In MultiPV mode we also skip PV moves that have already been
         // searched and those of lower "TB rank" if we are in a TB root position.
 
         // ルートで "searchmoves" オプションに従い、Root Move Listにリストされていない手をスキップします。
@@ -3898,11 +3880,7 @@ moves_loop:  // When in check, search starts here
 
 		undo_move(pos, move);
 
-#if STOCKFISH
-        assert(value > -VALUE_INFINITE && value < VALUE_INFINITE);
-#else
 		ASSERT_LV3(value > -VALUE_INFINITE && value < VALUE_INFINITE);
-#endif
 
 		// -----------------------
 
@@ -4072,11 +4050,7 @@ moves_loop:  // When in check, search starts here
 					// （*Scaler）まれで、小さな更新はスケールする。
 
                     ss->cutoffCnt += (extension < 2) || PvNode;
-#if STOCKFISH
-                    assert(value >= beta);  // Fail high
-#else
                     ASSERT_LV3(value >= beta);  // Fail high
-#endif
 
 					/*
 						📓 value >= beta なら fail high(beta cut)
@@ -4121,12 +4095,8 @@ moves_loop:  // When in check, search starts here
     // Step 23. 詰み・ステイルメイトを確認し、それ以外は最善手と履歴の統計を更新する
     // -----------------------
 
-#if STOCKFISH
-    assert(moveCount || !ss->inCheck || excludedMove || !MoveList<ALL>(pos).size());
-#else
-	// このStockfishのassert、合法手を生成しているので重すぎる。良くない。
+    // 合法手の全生成を伴うため、徹底調査時のみ検査する。
     ASSERT_LV5(moveCount || !ss->inCheck || excludedMove || !MoveList<LEGAL_ALL>(pos).size());
-#endif
 
     // Adjust best value for fail high cases
     // fail highの場合に最良値を調整する
@@ -4210,12 +4180,12 @@ moves_loop:  // When in check, search starts here
 
     else if (prevSq != SQ_NONE)
     {
-        assert(priorCapture);
+        ASSERT_LV3(priorCapture);
 #if STOCKFISH
         *(ss - 1)->captureEntry << 847;
 #else
         Piece capturedPiece = pos.captured_piece();
-        assert(capturedPiece != NO_PIECE);
+        ASSERT_LV3(capturedPiece != NO_PIECE);
         captureHistory[pos.piece_on(prevSq)][prevSq][(ss - 1)->captureToAttacked][type_of(capturedPiece)] << 847;
 #endif
     }
@@ -4279,11 +4249,7 @@ moves_loop:  // When in check, search starts here
 	// 👉 qsearch()内の末尾にあるassertの文の説明を読むこと。
     // The search is now complete
     // 探索が完了した。
-#if STOCKFISH
-    assert(-VALUE_INFINITE < bestValue && bestValue < VALUE_INFINITE);
-#else
 	ASSERT_LV3(-VALUE_INFINITE < bestValue && bestValue < VALUE_INFINITE);
-#endif
     return bestValue;
 }
 
@@ -4324,13 +4290,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     static_assert(nodeType != Root);
     constexpr bool PvNode = nodeType == PV;
 
-#if STOCKFISH
-    assert(alpha >= -VALUE_INFINITE && alpha < beta && beta <= VALUE_INFINITE);
-    assert(PvNode || (alpha == beta - 1));
-#else
     ASSERT_LV3(alpha >= -VALUE_INFINITE && alpha < beta && beta <= VALUE_INFINITE);
     ASSERT_LV3(PvNode || (alpha == beta - 1));
-#endif
 
     // 🤔 Stockfishではここで上記のように千日手に突入できるかのチェックがあるようだが
     //     将棋でこれをやっても強くならないので導入しない。
@@ -4496,11 +4457,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 
 #endif
 
-#if STOCKFISH
-    assert(0 <= ss->ply && ss->ply < MAX_PLY);
-#else
     ASSERT_LV3(0 <= ss->ply && ss->ply < MAX_PLY);
-#endif
 
     // -----------------------
     // Step 3. Transposition table lookup
@@ -4526,7 +4483,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // Need further processing of the saved data
     // 保存されたデータのさらなる処理が必要です
 
-    assert(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
+    ASSERT_LV3(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
     ss->ttHit = ttHit;
 
 #if STOCKFISH
@@ -4717,7 +4674,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 
         if (bestValue >= beta)
         {
-            assert(!is_decisive(bestValue));
+            ASSERT_LV3(!is_decisive(bestValue));
 #if STOCKFISH
             bestValue = (478 * bestValue + 546 * beta) / 1024;
 #else
@@ -4778,7 +4735,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     while ((move = mp.next_move()) != Move::none())
     {
 #if STOCKFISH
-        assert(move.is_ok());
+        ASSERT_LV3(move.is_ok());
 #else
 		// MovePickerが返す指し手は合法手である。
         ASSERT_LV3(pos.pseudo_legal_s<true>(move) && pos.legal_promote(move));
@@ -4897,11 +4854,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 #endif
         undo_move(pos, move);
 
-#if STOCKFISH
-        assert(value > -VALUE_INFINITE && value < VALUE_INFINITE);
-#else
 		ASSERT_LV3(value > -VALUE_INFINITE && value < VALUE_INFINITE);
-#endif
 
         // -----------------------
 		// Step 8. Check for a new best move
@@ -4975,7 +4928,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
         if (ss->inCheck)  // Checkmate!
                           // 詰み。
         {
-            assert(!MoveList<ALL>(pos).size());
+            ASSERT_LV5(!MoveList<ALL>(pos).size());
             return mated_in(ss->ply);  // Plies to mate from the root
                                        // ルートから詰みまでの手数。
         }
@@ -5030,11 +4983,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 
     // The search is now complete
     // 探索が完了した。
-#if STOCKFISH
-    assert(-VALUE_INFINITE < bestValue && bestValue < VALUE_INFINITE);
-#else
 	ASSERT_LV3(-VALUE_INFINITE < bestValue && bestValue < VALUE_INFINITE);
-#endif
     return bestValue;
 }
 
@@ -5799,7 +5748,7 @@ void SearchManager::output_pv(Search::Worker&           worker,
 #endif
         // Scores cannot be both exact and inexact
         // 下界と上界のinexactフラグが同時に立つ状態は認めない。
-        assert(!(rootMoves[i].inexactLower && rootMoves[i].inexactUpper));
+        ASSERT_LV3(!(rootMoves[i].inexactLower && rootMoves[i].inexactUpper));
         auto bound = rootMoves[i].inexactLower ? "lowerbound"
                    : rootMoves[i].inexactUpper ? "upperbound"
                                                : "";
@@ -5860,7 +5809,7 @@ bool RootMove::extract_ponder_from_tt(const TranspositionTable& tt,
 #endif
 
 #if STOCKFISH
-    assert(pv.size() == 1 && pv[0] != Move::none());
+    ASSERT_LV3(pv.size() == 1 && pv[0] != Move::none());
 
 #else
     ASSERT_LV3(pv.size() == 1);

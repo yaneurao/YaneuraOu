@@ -184,11 +184,7 @@ Option::operator std::string() const {
 }
 
 bool Option::operator==(const char* s) const {
-#if STOCKFISH
-    assert(type == "combo");
-#else
     ASSERT_LV1(type == "combo");
-#endif
     return !CaseInsensitiveLess()(currentValue, s) && !CaseInsensitiveLess()(s, currentValue);
 }
 

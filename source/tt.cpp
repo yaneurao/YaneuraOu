@@ -500,7 +500,7 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
         static_assert(KeyBits == 21, "Index computation below assumes KeyBits == 21");
         const int i = (int(lsb(matches)) >> 4) - 1;
         // This gap is the main place for read races.
-        // After `read()` completes that copy is final, but may be self-inconsistent.
+        // After `read()` completes, that copy is final, but may be self-inconsistent.
 		// このギャップが、読み取り競合の主な発生場所です。
 		// `read()`が完了した後、そのコピーは最終的なものですが、自己矛盾している可能性があります。
 

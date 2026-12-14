@@ -81,11 +81,7 @@ struct StatsEntry {
         T   val          = *this;
         *this            = val + clampedBonus - val * std::abs(clampedBonus) / D;
 
-#if STOCKFISH
-        assert(std::abs(T(*this)) <= D);
-#else
         ASSERT_LV3(std::abs(T(*this)) <= D);
-#endif
 
         // Stockfishと同じ、履歴の値を[-D,D]に保つ更新式。
         // b = clampedBonus、v = 更新前の値、a = abs(b) / Dを実数で考える。

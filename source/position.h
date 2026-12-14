@@ -1059,11 +1059,7 @@ std::ostream& operator<<(std::ostream& os, const Position& pos);
 inline Color Position::side_to_move() const { return sideToMove; }
 
 inline Piece Position::piece_on(Square s) const {
-#if STOCKFISH
-    assert(is_ok(s));
-#else
     ASSERT_LV3(is_ok(s));
-#endif
     return board[s];
 }
 
