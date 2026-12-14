@@ -521,7 +521,7 @@ Search::Worker::Worker(SharedState&                   sharedState,
 void Search::Worker::ensure_network_replicated() {
     // Access once to force lazy initialization, avoiding initialization during search
     // 遅延初期化を一度だけ実行し、探索中に初期化が起きるのを避ける。
-    (void) (network[numaAccessToken]);
+    (void) network[numaAccessToken];
 }
 
 #if !STOCKFISH
@@ -2247,10 +2247,10 @@ SYSV_ABI Value Search::Worker::search(
     // 前回の反復深化で得たPV lineを辿っているか。
     // Stockfishと同様、このline上でIIRとquiet shallow pruningを抑制して、
     // 前回のPVを浅い枝刈りで壊しにくくしている。
-    ss->followPV = rootNode
-                || ((ss - 1)->followPV
-                    && (static_cast<usize>(ss->ply - 1) < lastIterationIdxPV.size()
-                        && (ss - 1)->currentMove == lastIterationIdxPV[ss->ply - 1]));
+    ss->followPV =
+      rootNode
+      || ((ss - 1)->followPV && static_cast<usize>(ss->ply - 1) < lastIterationIdxPV.size()
+          && (ss - 1)->currentMove == lastIterationIdxPV[ss->ply - 1]);
 
 #if !STOCKFISH
 // 🌈 evaluateをlazyにする拡張。
@@ -2412,7 +2412,7 @@ SYSV_ABI Value Search::Worker::search(
 
 	// 前の指し手で移動させた先の升目
     // null moveのときはis_ok() == falseなのでSQ_NONEとする。
-    Square prevSq  = ((ss - 1)->currentMove).is_ok() ? ((ss - 1)->currentMove).to_sq() : SQ_NONE;
+    Square prevSq  = (ss - 1)->currentMove.is_ok() ? (ss - 1)->currentMove.to_sq() : SQ_NONE;
     bestMove       = Move::none();
     priorReduction = (ss - 1)->reduction;
     (ss - 1)->reduction = 0;
@@ -2977,21 +2977,21 @@ SYSV_ABI Value Search::Worker::search(
 	*/
 
 
-    if (((ss - 1)->currentMove).is_ok() && !(ss - 1)->inCheck && !priorCapture)
+    if ((ss - 1)->currentMove.is_ok() && !(ss - 1)->inCheck && !priorCapture)
     {
 #if STOCKFISH
         int evalDiff = std::clamp(-staticEvalDiff, -191, 177) + 60;
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiff * 10;
+        mainHistory[~us][(ss - 1)->currentMove.raw()] << evalDiff * 10;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
-            && ((ss - 1)->currentMove).type_of() != PROMOTION)
+            && (ss - 1)->currentMove.type_of() != PROMOTION)
             sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << evalDiff * 14;
 #else
         // やねうら王ではQ8化する。評価差と係数の積はQ16なので65536で割る。
         const int evalDiffQ8 =
           std::clamp(-staticEvalDiff * 256, -48896, 45312) + 15360;
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << evalDiffQ8 * 2560 / 65536;
+        mainHistory[~us][(ss - 1)->currentMove.raw()] << evalDiffQ8 * 2560 / 65536;
         if (!ttHit && type_of(pos.piece_on(prevSq)) != PAWN
-            && ((ss - 1)->currentMove).type_of() != PROMOTION)
+            && (ss - 1)->currentMove.type_of() != PROMOTION)
             sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq]
               << evalDiffQ8 * 3584 / 65536;
 #endif
@@ -4046,8 +4046,8 @@ moves_loop:  // When in check, search starts here
         // 現在の最善手と同じ評価値の別の手があるとき、betaは超えない範囲で
         // alphaをわずかに超えたことにし、ときどきその手を最善手へ昇格させる。
 
-        int inc = (value == bestValue && ss->ply + 2 >= rootDepth && (int(nodes) & 14) == 0
-                   && !is_win(std::abs(value) + 1));
+        int inc = value == bestValue && ss->ply + 2 >= rootDepth && (int(nodes) & 14) == 0
+               && !is_win(std::abs(value) + 1);
 
         if (value + inc > bestValue)
         {
@@ -4197,9 +4197,9 @@ moves_loop:  // When in check, search starts here
         update_continuation_histories(ss - 1, pos.piece_on(prevSq), prevSq,
                                       scaledBonus * 286 / 16384);
 
-        mainHistory[~us][((ss - 1)->currentMove).raw()] << scaledBonus * 212 / 32768;
+        mainHistory[~us][(ss - 1)->currentMove.raw()] << scaledBonus * 212 / 32768;
 
-        if (type_of(pos.piece_on(prevSq)) != PAWN && ((ss - 1)->currentMove).type_of() != PROMOTION)
+        if (type_of(pos.piece_on(prevSq)) != PAWN && (ss - 1)->currentMove.type_of() != PROMOTION)
             sharedHistory.pawn_entry(pos)[pos.piece_on(prevSq)][prevSq] << scaledBonus * 329 / 8192;
     }
 
@@ -4752,7 +4752,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     //     searchから呼び出された場合、直前の指し手がMove::null()であることがありうる。
 	//     この場合、SQ_NONEを設定する。
 
-    Square prevSq = ((ss - 1)->currentMove).is_ok() ? ((ss - 1)->currentMove).to_sq() : SQ_NONE;
+    Square prevSq = (ss - 1)->currentMove.is_ok() ? (ss - 1)->currentMove.to_sq() : SQ_NONE;
 
     // Initialize a MovePicker object for the current position, and prepare
     // to search the moves. We presently use two stages of move generator in
@@ -5311,7 +5311,7 @@ void update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus) {
         // 王手中は1手前・2手前のcontinuation historyだけを更新する。
         if (ss->inCheck && i > 2)
             break;
-        if (((ss - i)->currentMove).is_ok())
+        if ((ss - i)->currentMove.is_ok())
         {
             auto& historyEntry = (*(ss - i)->continuationHistory)[pc][to];
             if (historyEntry > 0)

@@ -115,7 +115,7 @@ Option::Option(const char* v, OnChange f) :
 Option::Option(bool v, OnChange f) :
     type("check"),
     on_change(std::move(f)) {
-    defaultValue = currentValue = (v ? "true" : "false");
+    defaultValue = currentValue = v ? "true" : "false";
 }
 
 Option::Option(OnChange f) :
@@ -168,9 +168,9 @@ Option::operator i64() const {
     ASSERT_LV1(type == "check" || type == "spin");
 #endif
 #if STOCKFISH
-    return (type == "spin" ? std::stoi(currentValue) : currentValue == "true");
+    return type == "spin" ? std::stoi(currentValue) : currentValue == "true";
 #else
-    return (type == "spin" ? std::stoll(currentValue) : currentValue == "true");
+    return type == "spin" ? std::stoll(currentValue) : currentValue == "true";
 #endif
 }
 

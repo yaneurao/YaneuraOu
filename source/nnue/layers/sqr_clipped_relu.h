@@ -247,8 +247,7 @@ class SqrClippedReLU {
               // Really should be /127 but we need to make it fast so we right-shift
               // by an extra 7 bits instead. Needs to be accounted for in the trainer.
               // 本来は127で割るが、速度のため7bit右シフトする。学習器側で考慮する。
-              std::min(127ll,
-                       ((long long) (input[i]) * input[i]) >> (2 * WeightScaleBitsLocal + 7)));
+              std::min(127ll, ((long long) input[i] * input[i]) >> (2 * WeightScaleBitsLocal + 7)));
         }
     }
 #endif

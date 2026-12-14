@@ -908,7 +908,7 @@ std::optional<PositionSetError> Position::set(const std::string& sfen) {
     if (token != 'b' && token != 'w')
         return PositionSetError(std::string("Invalid SFEN. Invalid side to move: ")
                                 + std::string(1, char(token)));
-    sideToMove = (token == 'w' ? WHITE : BLACK);
+    sideToMove = token == 'w' ? WHITE : BLACK;
     if (!(ss >> token) || !std::isspace(token))
         return PositionSetError("Invalid SFEN. Expected whitespace after side to move.");
 
@@ -1040,7 +1040,7 @@ std::optional<PositionSetError> Position::set(const std::string& sfen) {
             st->epSquare = make_square(File(col - 'a'), Rank(row - '1'));
 
             Bitboard pawns = attacks_bb(PAWN, st->epSquare, ~sideToMove) & pieces(sideToMove, PAWN);
-            Bitboard target = (pieces(~sideToMove, PAWN) & (st->epSquare + pawn_push(~sideToMove)));
+            Bitboard target = pieces(~sideToMove, PAWN) & (st->epSquare + pawn_push(~sideToMove));
             Bitboard occ    = pieces() ^ target ^ st->epSquare;
 
             // En passant square will be considered only if
@@ -3623,10 +3623,8 @@ RepetitionState Position::is_repetition(int ply) const
 // 最後の捕獲またはポーンの移動以降に、局面の繰り返しがあったか調べる。
 bool Position::has_repeated() const {
     for (int i = 0; i <= st->repWindow - 4; ++i)
-    {
         if (stateInfos[(stateIdx - i) & (MAX_HIST - 1)].repetition)
             return true;
-    }
     return false;
 }
 #elif !ENABLE_QUICK_DRAW

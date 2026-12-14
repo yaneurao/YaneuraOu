@@ -781,7 +781,7 @@ class NumaConfig {
             if (cpus.empty())
                 continue;
 
-            usize lastProcGroupIndex = *(cpus.begin()) / WIN_PROCESSOR_GROUP_SIZE;
+            usize lastProcGroupIndex = *cpus.begin() / WIN_PROCESSOR_GROUP_SIZE;
             for (CpuIndex c : cpus)
             {
                 const usize procGroupIndex = c / WIN_PROCESSOR_GROUP_SIZE;
@@ -1151,7 +1151,7 @@ class NumaConfig {
 
 			// We use an ordered set to be sure to get the smallest cpu number here.
 			// 最小のCPU番号を取得するために、順序付きセットを使用しています。
-            const usize forcedProcGroupIndex = *(nodes[n].begin()) / WIN_PROCESSOR_GROUP_SIZE;
+            const usize forcedProcGroupIndex = *nodes[n].begin() / WIN_PROCESSOR_GROUP_SIZE;
             affinity.Group                    = static_cast<WORD>(forcedProcGroupIndex);
             for (CpuIndex c : nodes[n])
             {
