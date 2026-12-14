@@ -12282,6 +12282,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     a3Numbers && orderedA3Mate.status == ShortMateStatus::Found
                     && orderedA3Mate.record.best_move == USIEngine::to_move(pos, "L*3c")
                     && hand_count(orderedA3Mate.record.proof_pieces(), LANCE) == 1 && pos.sfen() == a3OrderSfen);
+        // muso002: 金打ちに４応手あり、本家の固定深さ探索は未確定にする。
+        pos_init("5k1l1/3+P1r3/4+Bsp1+L/3np4/9/5L1p1/5rN2/9/9 b 2G4Pb2g3s2nl10p 1");
+        const auto a3CutSfen = pos.sfen();
+        const auto a3CutNumbers = OslPieceNumbers::from_position(pos);
+        const auto a3Full = find_three_ply_mate(pos, 100000);
+        const auto a3Cut = a3CutNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*a3CutNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL A3 leaves many capture and king escapes unresolved",
+                    a3CutNumbers && a3Full.status == ShortMateStatus::Found
+                    && a3Full.record.best_move == USIEngine::to_move(pos, "G*5b")
+                    && a3Cut.status == ShortMateStatus::NotFound && pos.sfen() == a3CutSfen);
         // muso008: 龍が3cへの利きを失う代わりに、5aの馬の利きが開く。
         pos_init("1p2+B2nn/5+R2p/7k1/5Ll1L/6p1R/6g2/4+p2N1/9/9 b BGL2g4sn14p 9");
         const auto openedBishopSfen = pos.sfen();

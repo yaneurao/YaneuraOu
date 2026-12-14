@@ -356,6 +356,27 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             result.status = ShortMateStatus::Unsupported;
             return result;
         }
+        if (osl_immediate_filter && pos.checkers() && !pos.checkers().more_than_one())
+        {
+            // OSLの固定深さ探索は、王手駒を取る応手があり、
+            // 取りと玉移動の合計が４手以上なら未確定で打ち切る。
+            // ここでは生成済みの合法応手を数えるため、本家との完全一致は保証しない。
+            const Square checker = pos.checkers().lsb();
+            int nonblock = 0, captures = 0;
+            for (Move escape : escapes.moves)
+                if (!escape.is_drop())
+                {
+                    const bool king = type_of(pos.piece_on(escape.from_sq())) == KING;
+                    const bool capture = escape.to_sq() == checker;
+                    nonblock += king || capture;
+                    captures += capture && !king;
+                }
+            if (captures && nonblock > 3)
+            {
+                pos.undo_move(check);
+                continue;
+            }
+        }
         bool all_mated = !escapes.moves.empty();
         std::vector<Move> proof_line;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
