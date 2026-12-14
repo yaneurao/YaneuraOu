@@ -2503,7 +2503,8 @@ SYSV_ABI Value Search::Worker::search(
 			それが置換表にあったものとして指し手を進める。
 	*/
 
-    ttData.move  = rootNode ? rootMoves[pvIdx].pv[0] : ttHit ? ttData.move : Move::none();
+    assert(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
+    ttData.move  = rootNode ? rootMoves[pvIdx].pv[0] : ttData.move;
 
 	// 置換表上のスコア
     // 💡 置換表にhitしなければVALUE_NONE
@@ -2512,9 +2513,9 @@ SYSV_ABI Value Search::Worker::search(
     // cf. More robust interaction of singular search and iid : https://github.com/official-stockfish/Stockfish/commit/16b31bb249ccb9f4f625001f9772799d286e2f04
 
 #if STOCKFISH
-    ttData.value = ttHit ? value_from_tt(ttData.value, ss->ply, pos.rule50_count()) : VALUE_NONE;
+    ttData.value = value_from_tt(ttData.value, ss->ply, pos.rule50_count());
 #else
-    ttData.value = ttHit ? value_from_tt(ttData.value, ss->ply) : VALUE_NONE;
+    ttData.value = value_from_tt(ttData.value, ss->ply);
 #endif
 
 #if !STOCKFISH
@@ -2529,6 +2530,7 @@ SYSV_ABI Value Search::Worker::search(
         ttData.value = VALUE_NONE;
         ttData.eval  = VALUE_NONE;
         ttHit = ss->ttHit = false;
+        ttData.is_pv = false;
     }
 #endif
 
@@ -2536,7 +2538,7 @@ SYSV_ABI Value Search::Worker::search(
 	// legal_promote()はpseudo_legal()やlegal()全体を検査する関数ではない。
 	ASSERT_LV3(pos.legal_promote(ttData.move));
 
-    ss->ttPv     = excludedMove ? ss->ttPv : PvNode || (ttHit && ttData.is_pv);
+    ss->ttPv     = excludedMove ? ss->ttPv : PvNode || ttData.is_pv;
 
 	/*
 		置換表の指し手がcaptureであるか。
@@ -4366,10 +4368,9 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // futilityBase		: futility pruningの基準となる値
     Value bestValue, value, futilityBase;
 
-    // pvHit			: 置換表から取り出した指し手が、PV nodeでsaveされたものであった。
     // givesCheck		: MovePickerから取り出した指し手で王手になるか
     // capture          : 駒を捕獲する指し手か
-    bool pvHit, givesCheck, capture;
+    bool givesCheck, capture;
 
     // このnodeで何手目の指し手であるか
     int moveCount;
@@ -4514,22 +4515,25 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 #endif
 
 #if !STOCKFISH
+    // TTを参照しない探索でも、非ヒット時のTTDataは空にする。
     if constexpr (!ReadTT)
+    {
         ttHit = false;
+        ttData = TTData{Move::none(), VALUE_NONE, VALUE_NONE, DEPTH_NONE, BOUND_NONE, false};
+    }
 #endif
 
     // Need further processing of the saved data
     // 保存されたデータのさらなる処理が必要です
 
-    ss->ttHit   = ttHit;
-    ttData.move = ttHit ? ttData.move : Move::none();
+    assert(ttHit || (ttData.move == Move::none() && ttData.value == VALUE_NONE));
+    ss->ttHit = ttHit;
 
 #if STOCKFISH
-    ttData.value = ttHit ? value_from_tt(ttData.value, ss->ply, pos.rule50_count()) : VALUE_NONE;
+    ttData.value = value_from_tt(ttData.value, ss->ply, pos.rule50_count());
 #else
-    ttData.value = ttHit ? value_from_tt(ttData.value, ss->ply) : VALUE_NONE;
+    ttData.value = value_from_tt(ttData.value, ss->ply);
 #endif
-    pvHit = ttHit && ttData.is_pv;
 
     // 📌 やねうら王では置換表に先後間違えて書き出すバグを生じうるので、このassert追加する。
     ASSERT_LV3(pos.legal_promote(ttData.move));
@@ -4567,7 +4571,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
         if (move == Move::win())
         {
             bestValue = mate_in(ss->ply + 1);
-            ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), pvHit, BOUND_EXACT,
+            ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), ttData.is_pv, BOUND_EXACT,
                            DEPTH_QS, move, VALUE_NONE, tt.generation());
             return bestValue;
         }
@@ -4579,7 +4583,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
             ttData.value = VALUE_NONE;
             ttData.eval  = VALUE_NONE;
             ttHit = ss->ttHit = false;
-            pvHit = false;
+            ttData.is_pv = false;
         }
     }
     // PVではTT値だけでカットせず、1手詰めのスコアがある通常手を実際に探索する。
@@ -4682,8 +4686,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 						//     置換表に保存する価値はない可能性があるが。
 						// 💡 [2025/10/6] SPSAした結果、この処理は入れたほうが良いということがわかった。
 
-                        // qsearchではss->ttPvを更新しないため、現在のTT情報から求めたpvHitを使う。
-						ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), pvHit, BOUND_EXACT, DEPTH_QS, move,
+                        // qsearchではss->ttPvを更新しないため、現在のTT情報のPVフラグを使う。
+						ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), ttData.is_pv, BOUND_EXACT, DEPTH_QS, move,
                                        unadjustedStaticEval, tt.generation());
 
                     }
@@ -5006,7 +5010,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 	// 📝 詰みではなかったのでこの情報を書き出す。
     //   　qsearch()の結果は信用ならないのでBOUND_EXACTで書き出すことはない。
 
-    ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), pvHit,
+    ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), ttData.is_pv,
                    bestValue >= beta ? BOUND_LOWER : BOUND_UPPER, DEPTH_QS, bestMove,
                    unadjustedStaticEval, tt.generation());
 

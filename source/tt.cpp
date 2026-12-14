@@ -505,8 +505,18 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
 		// `read()`が完了した後、そのコピーは最終的なものですが、自己矛盾している可能性があります。
 
 #if STOCKFISH
-        return {tte[i].is_occupied(), tte[i].read(), TTWriter(cluster, i)};
+        if (tte[i].is_occupied())
+            return {true, tte[i].read(), TTWriter(cluster, i)};
+        return {false, TTData{Move::none(), VALUE_NONE, VALUE_NONE, DEPTH_NONE, BOUND_NONE, false},
+                TTWriter(cluster, i)};
 #else
+        // 未使用エントリーには古いデータが残り得る。非ヒット時は常に空のTTDataを返す。
+        const auto result = [&](int index, TTData data) -> std::tuple<bool, TTData, TTWriter> {
+            if (tte[index].is_occupied())
+                return {true, data, TTWriter(cluster, index)};
+            return {false, TTData{Move::none(), VALUE_NONE, VALUE_NONE, DEPTH_NONE, BOUND_NONE, false},
+                    TTWriter(cluster, index)};
+        };
 		auto ttData = tte[i].read();
 		if (ttData.move)
 		{
@@ -516,11 +526,11 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
 			if (move)
 			{
 				ttData.move = move;
-				return { tte[i].is_occupied(), ttData, TTWriter(cluster, i) };
+				return result(i, ttData);
 			}
 		} else
 			// Move::none()が書き出されているentryはそのまま返す。
-	        return {tte[i].is_occupied(), ttData, TTWriter(cluster, i)};
+	        return result(i, ttData);
 
 	    // 最初の候補の32bit化に失敗した場合だけ、後続を調べる。
 	    // (救済措置。非常にレアケースではあるが..)
@@ -539,7 +549,7 @@ std::tuple<bool, TTData, TTWriter> TranspositionTable::probe(const Key key, cons
 	            data.move = move;
 	        }
 
-	        return {tte[j].is_occupied(), data, TTWriter(cluster, j)};
+	        return result(j, data);
 		}
 #endif
     }

@@ -142,6 +142,18 @@ static void test_tt(UnitTester& unittest, IEngine& engine)
 		writer.write(key, Value(100), false, BOUND_LOWER, 8,
 		             make_move(SQ_77, SQ_76, BLACK, PAWN), Value(20), 0);
 		unittest.test("entry written", std::get<0>(tt.probe(key, pos)));
+        // 深さを0にしても他のフィールドは残る。非ヒット時には公開してはならない。
+        writer.write(key, Value(123), true, BOUND_EXACT, 8,
+                     make_move(SQ_77, SQ_76, BLACK, PAWN), Value(45), 0);
+        writer.penalize(255);
+        auto [miss, emptyData, emptyWriter] = tt.probe(key, pos);
+        unittest.test("unoccupied entry returns empty data",
+                      !miss && emptyData.move == Move::none() && emptyData.value == VALUE_NONE
+                        && emptyData.eval == VALUE_NONE && emptyData.depth == DEPTH_NONE
+                        && emptyData.bound == BOUND_NONE && !emptyData.is_pv);
+        emptyWriter.write(key, Value(100), false, BOUND_LOWER, 8,
+                          make_move(SQ_77, SQ_76, BLACK, PAWN), Value(20), 0);
+        unittest.test("miss writer remains usable", std::get<0>(tt.probe(key, pos)));
 		tt.resize(1, pool);
 		unittest.test("same size preserves entry", std::get<0>(tt.probe(key, pos)));
 		tt.new_search();
