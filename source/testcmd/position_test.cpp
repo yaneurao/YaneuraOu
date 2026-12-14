@@ -2676,6 +2676,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL keeps a lance-opening horse in its generation phase",
                     lanceHorseOrdered && USIEngine::move(lanceHorseMoves)
                         == " 4e8i 4e7h 4e1h 4e2g 4e5f 4e3f 4e5e N*5e 4e3e N*3e 4e5d P*4d 4e1b 4e6g 4e4d 4e3d 4e2c 6c5d+ 6c5d 6c5b+ 6c5b");
+        pos_init("5+B1l1/3+P4p/5ks2/3n4P/5G1p1/3+B1L3/5rN2/6N2/8L b 7Pr3g3snl7p 1");
+        const auto lanceGoldNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceGoldMoves = generate_check_moves(pos).moves;
+        const bool lanceGoldOrdered = lanceGoldNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceGoldNumbers, lanceGoldMoves);
+        if (lanceGoldOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceGoldMoves);
+        tester.test("GPS OSL keeps a lance-opening gold in its generation phase",
+                    lanceGoldOrdered && USIEngine::move(lanceGoldMoves)
+                        == " 6f4d 4e5e 4e3e P*4d 4e5d 4e4d 4e3d 6f6e 4a5b 6f7f 6f3c 4a4b 4a3b");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
