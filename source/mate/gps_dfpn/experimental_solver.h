@@ -481,6 +481,13 @@ class BasicExperimentalSolver {
         constexpr std::uint32_t InitialDagThreshold = 256;
         for (std::size_t i = 0; i < node.children.size(); ++i)
         {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            // 本家は循環の子で戻るため、その子の合流追跡を行わない。
+            // 終了を遅延させる比較経路でも、循環より前だけを追跡する。
+            if constexpr (std::is_same_v<Node, DefenseNode>)
+                if (node.deferred_loop && i >= *node.deferred_loop)
+                    break;
+#endif
             auto& child = node.children[i];
             auto value = child.state.record.proof_disproof;
             if constexpr (std::is_same_v<Node, AttackNode>)
