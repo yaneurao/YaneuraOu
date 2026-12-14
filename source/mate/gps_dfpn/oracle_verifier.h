@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <iostream>
 #include <utility>
 #include <vector>
 
@@ -23,6 +25,20 @@
 #endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+#if defined(GPS_DFPN_TRACE_COMPARE)
+// 本家のnode_countが増える箇所の比較用。探索上限やUSIのノード数には使用しない。
+struct OslNodeCounters {
+    std::uint64_t attack = 0, defense = 0, attack_a3 = 0, defense_d2 = 0;
+    std::uint64_t oracle_attack = 0, oracle_defense = 0, oracle_a3 = 0, oracle_d2 = 0;
+    std::uint64_t context = 0;
+};
+inline thread_local OslNodeCounters osl_node_counters;
+inline void osl_node_event(char kind, int depth) {
+    if (std::getenv("GPS_DFPN_OSL_NODE_EVENTS"))
+        std::cerr << "OEV " << osl_node_counters.context << ' ' << kind << ' ' << depth << '\n';
+}
+#endif
 
 enum class OracleVerifyStatus { Proven, Incomplete, NodeLimit, DepthLimit, Stopped, Unsupported };
 struct OracleVerifierConfig {
@@ -174,6 +190,10 @@ class BasicOracleProofVerifier {
                 return {OracleVerifyStatus::Incomplete, empty};
         }
         visited_.push_back({board, black, table_visit ? table_visit->path_record().distance : 0});
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        ++(pos.side_to_move() == attack_ ? osl_node_counters.oracle_attack : osl_node_counters.oracle_defense);
+        osl_node_event(pos.side_to_move() == attack_ ? 'a' : 'd', depth);
+#endif
         Result result = [&]() -> Result {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (config_.osl_reuse_unbounded_defense && pos.side_to_move() != attack_)
@@ -232,6 +252,10 @@ class BasicOracleProofVerifier {
             const Record target = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
             if (target.node_count == 0 && !target.proof_disproof.is_final())
             {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                ++osl_node_counters.oracle_a3;
+                osl_node_event('3', depth);
+#endif
                 auto checked = try_one_ply(pos, depth, true);
                 if (checked.status != OracleVerifyStatus::Incomplete)
                     return checked;
@@ -288,7 +312,26 @@ class BasicOracleProofVerifier {
 #endif
             )
             oracle_pos_->do_move(source_check);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        std::optional<Result> cached_child;
+        if (config_.osl_reuse_unbounded_defense)
+        {
+            const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const Move best = cached.best_move;
+            const bool valid_best = !best.is_ok() || (pos.pseudo_legal(best, true) && pos.legal(best));
+            const bool repeating = (config_.ancestor_paths
+                                    && config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+              || std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
+                     return v.board == pos.board_key() && v.black == pos.hand_of(BLACK);
+                 });
+            if (!repeating && valid_best && cached.proof_disproof.is_checkmate_success()
+                && cached.pieces_type == RecordBase::PiecesType::Proof)
+                cached_child = Result{OracleVerifyStatus::Proven, cached, {}, false};
+        }
+        auto child = cached_child ? std::move(*cached_child) : walk(pos,
+#else
         auto child = walk(pos,
+#endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
                           synthetic_oracle_ ? check :
 #endif
@@ -414,6 +457,10 @@ class BasicOracleProofVerifier {
                 const Record child_record = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
                 if (child_record.node_count == 0)
                 {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    ++osl_node_counters.oracle_d2;
+                    osl_node_event('2', depth);
+#endif
                     ++nodes_;
                     config_.progress.publish(nodes_);
                     auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,

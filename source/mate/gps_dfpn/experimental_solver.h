@@ -234,6 +234,7 @@ class BasicExperimentalSolver {
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
         oracle_intermediate_proofs_stored_ = 0;
+        osl_node_counters = {};
 #endif
         pv_progress_ = pv_progress;
         active_line_.clear();
@@ -425,6 +426,8 @@ class BasicExperimentalSolver {
         mix(threshold.proof()); mix(threshold.disproof());
         mix(static_cast<unsigned>(depth)); mix(incoming.to_u32()); mix(defense);
         ++trace_calls_;
+        osl_node_counters.context = trace_calls_;
+        ++(defense ? osl_node_counters.defense : osl_node_counters.attack);
     }
     std::uint64_t trace_hash_ = 0, trace_calls_ = 0, oracle_intermediate_proofs_stored_ = 0;
     std::uint64_t trace_log_limit_ = 0;
@@ -1026,6 +1029,9 @@ class BasicExperimentalSolver {
                 const Record previous = records.probe(pos);
                 if (previous.proof_disproof == ProofDisproof::unknown())
                 {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    ++osl_node_counters.attack_a3;
+#endif
                     const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
                         {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
                         short_search_.osl_attack_three_ply_immediate_order);
@@ -1315,6 +1321,13 @@ class BasicExperimentalSolver {
                     break; // 残る応手は通常のdf-pnで処理する。
                 }
                 add_nodes(1); // 応手を進めた攻方局面。
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                if (!three_ply && short_search_.osl_fixed_depth_estimate)
+                {
+                    ++osl_node_counters.defense_d2;
+                    osl_node_event('D', depth);
+                }
+#endif
                 ++short_search_nodes_;
                 if (three_ply)
                 {

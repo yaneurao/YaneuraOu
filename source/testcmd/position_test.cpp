@@ -6927,6 +6927,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto ordinaryTrace = experimental.trace_hash();
             const auto ordinaryCalls = experimental.trace_calls();
             const auto ordinaryOracleStores = experimental.oracle_intermediate_proofs_stored();
+            if (std::getenv("GPS_DFPN_OSL_NODE_STATS"))
+                std::cerr << "GPS_OSL_NODE_STATS " << osl_node_counters.attack << ' ' << osl_node_counters.defense
+                          << ' ' << osl_node_counters.attack_a3 << ' ' << osl_node_counters.defense_d2
+                          << ' ' << osl_node_counters.oracle_attack << ' ' << osl_node_counters.oracle_defense
+                          << ' ' << osl_node_counters.oracle_a3 << ' ' << osl_node_counters.oracle_d2 << '\n';
 #endif
             sharedSearchTable.clear();
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -12686,6 +12691,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS unbounded oracle reuse is limited to trace comparison",
                     shallowCachedDefense.status != OracleVerifyStatus::Proven
                     && diagnosticShallow.status == OracleVerifyStatus::Proven && !diagnosticShallow.line_complete
+                    && diagnosticShallow.nodes == 1
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         // 応手先の記録にも詰み手数はない。比較以外では浅い制限で流用しない。
         OracleVerifierConfig diagnosticAttackConfig;
