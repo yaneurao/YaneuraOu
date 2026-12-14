@@ -117,7 +117,9 @@ def main():
         status, _, move = after.split('\t')
         if before_status != 'unknown' or status not in ('unknown', 'no-mate-within-depth') or move != 'none':
             raise AssertionError(f'{index}: unexpected outcomes: {before}; {after}')
-    if sum(line.startswith('no-mate-within-depth\t') for line in adjudicated) != 3:
+    # 探索改善で従来は未確定だった局面も解けることがある。
+    # 上の独立探索で５局面すべて不詰と確認済みなので、確定数の増加を失敗にしない。
+    if sum(line.startswith('no-mate-within-depth\t') for line in adjudicated) < 3:
         raise AssertionError(f'unexpected adjudicated results: {adjudicated}')
     larger = dict(env, GPS_HISTORY_GPS_RECORD_BYTES=str(256 * 1024 * 1024),
                   GPS_HISTORY_GPS_RECORD_LIMIT='100000')
@@ -127,7 +129,7 @@ def main():
         or len(larger_results) != 5
         or any(not line.startswith('no-mate-within-depth\t') for line in larger_results)):
         raise AssertionError(f'unexpected larger-table results: {larger_baseline}; {larger_results}')
-    print('five history-sensitive fixtures: three refuted with 10000 records; all five with 100000')
+    print('five history-sensitive fixtures: at least three refuted with 10000 records; all five with 100000')
 
 
 if __name__ == '__main__':
