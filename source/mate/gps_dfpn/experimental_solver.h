@@ -12,6 +12,11 @@
 #include <string>
 #include <type_traits>
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+#include <iostream>
+#include "../../usi.h"
+#endif
+
 #include "attack_iteration.h"
 #include "blocking_oracle.h"
 #include "child_update.h"
@@ -389,6 +394,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_TRACE_COMPARE)
     std::uint64_t trace_hash() const { return trace_hash_; }
     std::uint64_t trace_calls() const { return trace_calls_; }
+    void set_trace_log(std::uint64_t limit) { trace_log_limit_ = limit; }
 #endif
 
    private:
@@ -396,6 +402,9 @@ class BasicExperimentalSolver {
     // 検証ビルド専用。攻受の局面、閾値、深さ、直前手の順序を比較する。
     // 64-bitハッシュなので、一致しても衝突の可能性は残る。
     void trace_call(const Position& pos, ProofDisproof threshold, int depth, Move incoming, bool defense) {
+        if (trace_calls_ < trace_log_limit_)
+            std::cerr << "TRACE " << (defense ? 'D' : 'A') << ' ' << depth << ' '
+                      << (incoming.is_ok() ? USIEngine::move(incoming) : "root") << '\n';
         const auto mix = [&](std::uint64_t v) { trace_hash_ = (trace_hash_ ^ v) * 1099511628211ULL; };
         mix(static_cast<u64>(pos.key()));
         mix(threshold.proof()); mix(threshold.disproof());
@@ -403,6 +412,7 @@ class BasicExperimentalSolver {
         ++trace_calls_;
     }
     std::uint64_t trace_hash_ = 0, trace_calls_ = 0;
+    std::uint64_t trace_log_limit_ = 0;
 #endif
     void add_nodes(std::uint64_t count) {
         nodes_ += count;
@@ -1287,6 +1297,21 @@ class BasicExperimentalSolver {
             }
         }
         grandparent_position.reset();
+        // OSLは部分幅から全幅へ移った直後、すでに証明した合駒を使って、
+        // 新たに追加された同じ升への合駒を検証する。2は検証済みの全幅を表す。
+        if (!partial_defense && node.record.need_full_width == 1
+            && short_search_.osl_fixed_depth_estimate && short_search_.blocking_oracle_node_limit)
+        {
+            node.record.need_full_width = 2;
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+            {
+                if (!node.record.solved.test(i) || !node.children[i].move.is_drop())
+                    continue;
+                const auto result = simulate_blocking(pos, node, i, records, paths, depth);
+                if (result != ExperimentalStatus::Complete)
+                    return {result, node.record};
+            }
+        }
         std::uint64_t average_sum = 0, average_count = 0;
         for (const auto& child : node.children)
             if (!child.skipped && !child.state.record.proof_disproof.is_final()
@@ -1318,7 +1343,6 @@ class BasicExperimentalSolver {
                 // 安い応手を全て解決しても、残りの応手を確認するまで詰みとはしない。
                 node.record.need_full_width = 1;
                 ++partial_defense_widened_;
-                node.record.false_branch = false;
                 node.record.proof_disproof = ProofDisproof::unknown();
                 if (!save_defense_node(pos, records, visit, node, start))
                     return {ExperimentalStatus::TableLimit, node.record};
@@ -1333,7 +1357,6 @@ class BasicExperimentalSolver {
                 {
                     node.record.need_full_width = 1;
                     ++partial_defense_widened_;
-                    node.record.false_branch = false;
                     node.record.proof_disproof = ProofDisproof::unknown();
                     if (!save_defense_node(pos, records, visit, node, start))
                         return {ExperimentalStatus::TableLimit, node.record};

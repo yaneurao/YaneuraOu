@@ -5,6 +5,9 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#if defined(GPS_DFPN_TRACE_COMPARE)
+#include <iostream>
+#endif
 #include <limits>
 #include <memory>
 #include <new>
@@ -5582,6 +5585,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     pendingFalseBranch.status == DefenseIterationStatus::Descend
                     && pendingFalseBranch.false_branch && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         {
+            auto solved = potentialFalseBranch;
+            solved.record.solved.set(0);
+            const auto result = select_defense_iteration(pos, solved, rootPath, 0,
+                                                          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS solved partial defense preserves false-branch marker",
+                        result.status == DefenseIterationStatus::NoCandidate && result.false_branch
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
+        {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
             HistorySearchContext context(1, 2);
             const auto ready = context.start(pos, history, WHITE, 0, 1);
@@ -6617,8 +6629,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
             const auto before = pos.sfen();
             const auto key = pos.key();
-            const auto config = staged_three_ply_config();
+            auto config = staged_three_ply_config();
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            if (std::getenv("GPS_DFPN_OSL_ORDER")) {
+                config.osl_history_order = true;
+                config.defense_three_ply = false;
+                config.defense_quick_only = false;
+                config.osl_fixed_depth_estimate = true;
+                config.blocking_oracle_node_limit = 65536;
+                config.grandparent_oracle_node_limit = 65536;
+            }
+            const bool traceLog = std::getenv("GPS_DFPN_TRACE_LOG");
+            const bool longTrace = std::getenv("GPS_DFPN_LONG_TRACE");
+            experimental.set_trace_log(traceLog ? (longTrace ? 100000 : 200) : 0);
+            sharedSearch.set_trace_log(traceLog && !longTrace ? 200 : 0);
+            if (traceLog) std::cerr << "TRACE_TABLE ordinary\n";
             const std::uint64_t searchLimit = std::getenv("GPS_DFPN_LONG_TRACE") ? 5000000 : 100000;
 #else
             constexpr std::uint64_t searchLimit = 100000;
@@ -6629,8 +6654,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto ordinaryCalls = experimental.trace_calls();
 #endif
             sharedSearchTable.clear();
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (traceLog) std::cerr << "TRACE_TABLE shared\n";
+#endif
             const auto shared = sharedSearch.search(pos, searchLimit, 50, 0, nullptr, {}, {}, {}, config);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            experimental.set_trace_log(false);
+            sharedSearch.set_trace_log(false);
             if (std::getenv("GPS_DFPN_LONG_TRACE"))
                 sync_cout << "info string gps muso004 table comparison status " << int(ordinary.status)
                           << " nodes " << ordinary.nodes << " calls " << ordinaryCalls

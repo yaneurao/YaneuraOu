@@ -172,6 +172,11 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     out.selected = blocked ? available.selected() : selection.selected();
     if (!out.selected)
     {
+        // OSLは、解決済みの子を除いた後に合流候補が空でも印を立てる。
+        // 部分幅から全幅に移る際、この印を局面記録に引き継ぐ。
+        // 履歴付き探索では経路依存のため合流補正を使わない。
+        if (!exactHistory && !selection.selected() && possible_false_branch && targets.empty())
+            out.false_branch = true;
         out.status = blocked && selection.selected() ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
         return out;
     }
