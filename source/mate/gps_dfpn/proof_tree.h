@@ -31,9 +31,10 @@ struct ProofTreeConfig {
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
 // 全応手の証明をたどれない場合はCompleteにしない。OSLのオラクル復元と
 // 3手詰めの補完は限定的で、証明済みでも復元できないことがある。
-class ProofTreeTraversal {
+template<typename Records>
+class BasicProofTreeTraversal {
    public:
-    ProofLine run(Position& pos, const RecordTable& records, const Record& root,
+    ProofLine run(Position& pos, const Records& records, const Record& root,
                   int max_plies, std::uint64_t node_limit,
                   const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
         nodes_ = 0;
@@ -572,7 +573,7 @@ class ProofTreeTraversal {
         return longest;
     }
 
-    const RecordTable* records_ = nullptr;
+    const Records* records_ = nullptr;
     ProofTreeConfig config_;
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
@@ -586,6 +587,8 @@ class ProofTreeTraversal {
     std::uint64_t short_mate_cache_hits_ = 0;
     std::uint64_t oracle_attempts_ = 0, oracle_moves_ = 0;
 };
+
+using ProofTreeTraversal = BasicProofTreeTraversal<RecordTable>;
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 

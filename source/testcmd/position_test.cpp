@@ -10336,13 +10336,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto original = rootPos->sfen();
             const auto originalKey = rootPos->key();
             RecordTable table(BLACK);
+            BoundedArena sharedProofArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable sharedProofTable(sharedProofArena, true);
+            SharedPositionRecordView sharedProofView(sharedProofTable, BLACK);
             Record root(rootPos->hand_of(BLACK), rootPos->hand_of(WHITE));
             root.proof_disproof = ProofDisproof::checkmate();
             root.set_proof_pieces(HAND_ZERO);
             root.best_move = USIEngine::to_move(*rootPos, "1e4b");
             Record storedRoot = root;
             storedRoot.best_move = USIEngine::to_move(*rootPos, "1e4b+");
-            bool stored = positionSet && table.store(rootPos->board_key(), storedRoot);
+            bool stored = positionSet && table.store(rootPos->board_key(), storedRoot)
+                        && sharedProofView.store(rootPos->board_key(), storedRoot);
             std::vector<Move> played;
             for (const char* token : {"1e4b", "3a3b", "4b1e", "3b3a"})
             {
@@ -10359,6 +10363,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     child.set_proof_pieces(HAND_ZERO);
                     if (rootPos->side_to_move() == BLACK) child.best_move = move;
                     stored = table.store(rootPos->board_key(), child) && stored;
+                    stored = sharedProofView.store(rootPos->board_key(), child) && stored;
                 }
                 rootPos->do_move(move);
                 played.push_back(move);
@@ -10367,6 +10372,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto simple = reconstruct_proof_line(*rootPos, table, root, 20);
             ProofTreeTraversal tree;
             const auto full = tree.run(*rootPos, table, root, 20, 1000);
+            const auto sharedSimple = reconstruct_proof_line(*rootPos, sharedProofView, root, 20);
+            BasicProofTreeTraversal<SharedPositionRecordView> sharedTree;
+            const auto sharedFull = sharedTree.run(*rootPos, sharedProofView, root, 20, 1000);
             ExperimentalResult result;
             result.status = ExperimentalStatus::Complete;
             result.record = root;
@@ -10375,6 +10383,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS proof reconstruction distinguishes a changed root move",
                         stored && simple.status == ProofLineStatus::Complete && simple.moves.size() == 5
                         && full.status == ProofLineStatus::Complete && full.moves == simple.moves
+                        && sharedSimple.status == simple.status && sharedSimple.moves == simple.moves
+                        && sharedFull.status == full.status && sharedFull.moves == full.moves
+                        && sharedTree.nodes_searched() == tree.nodes_searched()
                         && engineResult.status == EngineResultStatus::Mate && engineResult.line == full.moves
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             const auto shallow = tree.run(*rootPos, table, root, 3, 1000);

@@ -70,7 +70,8 @@ inline Move proof_line_mate_in_one(Position& pos) {
 // 不完全な読み筋として返し、詰みまで到達した場合だけCompleteにする。
 // 同じ局面と記録された指し手を再訪したらCycleで打ち切る。
 // 呼び出し前後で局面は同じ状態になる。
-inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& records,
+template<typename Records>
+inline ProofLine reconstruct_proof_line(Position& pos, const Records& records,
                                         const Record& root, int max_plies,
                                         const std::atomic<bool>* stop = nullptr) {
     ProofLine line;
