@@ -391,10 +391,15 @@ class BasicOracleProofVerifier {
                 LoopToDominance loop;
                 local_paths.allocate(visit.board, visit.black, 0, loop).visiting = true;
             }
+        // OSL比較時は３手探索の最初の王手も生成順を揃える。
+        // 局面からの駒番号再構成なので、全履歴で本家と一致する保証はない。
+        const auto numbers = three_ply && config_.osl_immediate_order
+          ? OslPieceNumbers::from_position(pos) : std::nullopt;
         const auto proof = three_ply
           ? find_three_ply_mate(pos, limit_ - nodes_, stop_,
                                 {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
-                                nullptr, &local_paths, config_.osl_immediate_order, config_.osl_immediate_filter)
+                                numbers ? &*numbers : nullptr, &local_paths,
+                                config_.osl_immediate_order, config_.osl_immediate_filter)
           : find_one_ply_mate(pos, limit_ - nodes_, stop_,
                               {config_.progress.value, config_.progress.base + nodes_});
         nodes_ += proof.nodes;

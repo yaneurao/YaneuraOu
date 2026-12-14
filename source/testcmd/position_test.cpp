@@ -7047,6 +7047,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
                 config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
+                config.oracle_osl_immediate_order = std::getenv("GPS_DFPN_OSL_ORACLE_IMMEDIATE_ORDER");
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
                 config.oracle_reuse_unbounded_attack = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_ATTACK");
                 config.oracle_reuse_solved = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_SOLVED");
@@ -12246,6 +12247,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullBehindKing.status == ShortMateStatus::Found
                     && fullBehindKing.record.best_move == behindKingMate
                     && oslBehindKing.status == ShortMateStatus::NotFound && pos.sfen() == behindKingSfen);
+        // muso002: D2では金と香のどちらでも詰むが、本家は金打ちを先に見つける。
+        pos_init("5s3/3+P2k2/9/3np2+RP/9/5L1p1/5rN2/9/8L b GNL5P2b3g3snl9p 1");
+        const auto d2OrderSfen = pos.sfen();
+        const auto orderedD2Mate = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                    nullptr, true, nullptr, true);
+        tester.test("GPS OSL immediate order prefers gold mate in D2",
+                    orderedD2Mate.status == ShortMateStatus::Found
+                    && orderedD2Mate.record.best_move == USIEngine::to_move(pos, "G*2b")
+                    && hand_count(orderedD2Mate.record.proof_pieces(), GOLD) == 1
+                    && !hand_exists(orderedD2Mate.record.proof_pieces(), LANCE) && pos.sfen() == d2OrderSfen);
+        // 一方、別の合駒を検証するA3では、本家は香打ちを使う３手詰めを先に見つける。
+        pos_init("5s3/3+P2k2/7g+P/3np2+R1/9/5L3/5rN2/6N2/8L b GL8P2b2g3snl7p 1");
+        const auto a3OrderSfen = pos.sfen();
+        const auto a3Numbers = OslPieceNumbers::from_position(pos);
+        const auto orderedA3Mate = a3Numbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*a3Numbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL A3 check order retains required lance",
+                    a3Numbers && orderedA3Mate.status == ShortMateStatus::Found
+                    && orderedA3Mate.record.best_move == USIEngine::to_move(pos, "L*3c")
+                    && hand_count(orderedA3Mate.record.proof_pieces(), LANCE) == 1 && pos.sfen() == a3OrderSfen);
         // muso008: 龍が3cへの利きを失う代わりに、5aの馬の利きが開く。
         pos_init("1p2+B2nn/5+R2p/7k1/5Ll1L/6p1R/6g2/4+p2N1/9/9 b BGL2g4sn14p 9");
         const auto openedBishopSfen = pos.sfen();

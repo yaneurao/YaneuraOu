@@ -1379,7 +1379,8 @@ class BasicExperimentalSolver {
                                     ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
                                     : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_},
                                                         nullptr, nullptr, nullptr, nullptr,
-                                                        short_search_.osl_immediate_filter);
+                                                        short_search_.osl_immediate_filter, nullptr,
+                                                        short_search_.osl_attack_three_ply_immediate_order);
                 add_nodes(short_result.nodes);
                 short_search_nodes_ += short_result.nodes;
                 if (three_ply)
