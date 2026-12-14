@@ -470,6 +470,20 @@ class BasicOracleProofVerifier {
                     previously_solved[i] = prior.solved.test(i);
             }
         }
+        // 本家は応手の再帰探索を始める前に全子局面を照会し、その結果を使う。
+        // 各応手の直前に照会すると、先に調べた別の応手が追加した証明まで
+        // 参照してしまい、本家と探索順やノード数が変わる。
+        std::vector<Record> cached_children;
+        if (config_.osl_reuse_unbounded_attack)
+        {
+            cached_children.reserve(escapes.moves.size());
+            for (Move escape : escapes.moves)
+            {
+                pos.do_move(escape);
+                cached_children.push_back(records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)));
+                pos.undo_move(escape);
+            }
+        }
 #endif
         std::vector<std::optional<ShortMateResult>> immediate;
         if (config_.osl_defense_one_ply && depth_limit_ - depth >= 2
@@ -569,7 +583,7 @@ class BasicOracleProofVerifier {
             {
                 // 本家は証明元の追跡可能性を判定する前に、対象の子を局面表で照会する。
                 pos.do_move(escape);
-                const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const Record& cached = cached_children[i];
                 const Move best = cached.best_move;
                 const bool valid_best = !best.is_ok() || (pos.pseudo_legal(best, true) && pos.legal(best)
                                                            && pos.gives_check(best));
