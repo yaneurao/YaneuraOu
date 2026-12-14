@@ -6052,6 +6052,86 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && withoutD2.status == OracleVerifyStatus::Incomplete
                         && source->sfen() == sourceBefore && target->sfen() == targetBefore);
         }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            // 合駒を取った後、対象は銀、証明元は金を取る。
+            // 合成キー経路が対象の捕獲駒で計算したキーを問い合わせることを確認する。
+            struct QueryRecords {
+                RecordTable& table;
+                mutable std::vector<PredecessorKey> queries;
+                Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+                    return table.probe(board, black, white);
+                }
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move) const {
+                    queries.push_back({board, {black, white}, BLACK});
+                    return table.find_proof_oracle(board, black, white, move);
+                }
+            };
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("l2skpR2/2p1lg3/sl1pg1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2NP2g2sn11p 17");
+            target->set("l2skpR2/2p1ls3/sl1pg1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2NP3gsn11p 17");
+            const auto sourceBefore = source->sfen();
+            const auto targetBefore = target->sfen();
+            const Move check = USIEngine::to_move(*target, "3c4b");
+            bool ready = check.is_ok() && source->pseudo_legal(check, true) && source->legal(check)
+                      && target->pseudo_legal(check, true) && target->legal(check) && target->gives_check(check);
+            std::optional<PredecessorKey> expected;
+            PredecessorKey physical{};
+            if (ready)
+            {
+                const std::array<Hand, COLOR_NB> hands{source->hand_of(BLACK), source->hand_of(WHITE)};
+                const auto afterCheck = successor_key(source->board_key(), hands, BLACK, check,
+                                                      target->piece_on(check.to_sq()));
+                source->do_move(check);
+                target->do_move(check);
+                const Move escape = USIEngine::to_move(*target, "5a4b");
+                ready = afterCheck && escape.is_ok() && source->pseudo_legal(escape, true) && source->legal(escape)
+                     && target->pseudo_legal(escape, true) && target->legal(escape);
+                if (ready)
+                {
+                    expected = successor_key(afterCheck->board, afterCheck->stands, afterCheck->turn,
+                                             escape, target->piece_on(escape.to_sq()));
+                    source->do_move(escape);
+                    physical = {source->board_key(), {source->hand_of(BLACK), source->hand_of(WHITE)}, BLACK};
+                    source->undo_move(escape);
+                }
+                source->undo_move(check);
+                target->undo_move(check);
+            }
+            RecordTable hints(BLACK);
+            Record root(source->hand_of(BLACK), source->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.set_proof_pieces(HAND_ZERO);
+            root.best_move = check;
+            ready &= hints.store(source->board_key(), root);
+            QueryRecords records{hints};
+            BasicOracleProofVerifier<QueryRecords> verifier;
+            OracleVerifierConfig config;
+            config.osl_synthetic_oracle = true;
+            config.osl_traceable_drops = true;
+            config.osl_continue_after_unresolved = true;
+            verifier.verify_guided(*target, *source, records, 10000, 5, nullptr, config);
+            const bool foundSynthetic = expected && std::any_of(records.queries.begin(), records.queries.end(),
+                [&](const PredecessorKey& key) { return key.board == expected->board && key.stands == expected->stands; });
+            const bool distinct = expected && (expected->board != physical.board || expected->stands != physical.stands);
+            const auto limited = verifier.verify_guided(*target, *source, records, 1, 5, nullptr, config);
+            const auto shallow = verifier.verify_guided(*target, *source, records, 10000, 0, nullptr, config);
+            std::atomic<bool> stopped{true};
+            const auto stoppedResult = verifier.verify_guided(*target, *source, records, 10000, 5, &stopped, config);
+            records.queries.clear();
+            config.osl_synthetic_oracle = false;
+            verifier.verify_guided(*target, *source, records, 10000, 5, nullptr, config);
+            const bool foundPhysical = std::any_of(records.queries.begin(), records.queries.end(),
+                [&](const PredecessorKey& key) { return key.board == physical.board && key.stands == physical.stands; });
+            tester.test("GPS synthetic oracle uses target capture for source lookup",
+                        ready && distinct && foundSynthetic && foundPhysical
+                        && limited.status == OracleVerifyStatus::NodeLimit
+                        && shallow.status == OracleVerifyStatus::DepthLimit
+                        && stoppedResult.status == OracleVerifyStatus::Stopped
+                        && source->sfen() == sourceBefore && target->sfen() == targetBefore);
+        }
+#endif
         {
             // muso008: 桂合いの証明を金合いに転用すると、金による飛車取りが新たに生じる。
             auto source = std::make_unique<Position>();
@@ -6808,6 +6888,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
+                config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");

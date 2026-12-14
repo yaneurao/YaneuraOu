@@ -17,6 +17,9 @@
 #include "record_table.h"
 #include "short_mate.h"
 #include "terminal.h"
+#if defined(GPS_DFPN_TRACE_COMPARE)
+#include "predecessor.h"
+#endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -52,6 +55,8 @@ struct OracleVerifierConfig {
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家の表参照順との照合専用。詰み手数や現在の経路の妥当性は再検証しない。
     bool osl_reuse_unbounded_defense = false;
+    // 本家の合成キーと実局面追跡の差を照合する試験用。
+    bool osl_synthetic_oracle = false;
 #endif
 };
 struct OracleVerifyResult {
@@ -66,6 +71,7 @@ struct OracleVerifyResult {
 // 同じ盤面の証明オラクルを攻方の候補手として使い、対象局面の全応手を再検証する。
 // 手順が不足・循環した場合はIncompleteであり、不詰や詰みとは断定しない。
 // 異なる盤面では両局面を合法手で追跡できる範囲に限る。表への保存・並列探索は未接続。
+// 比較用ビルドでは、本家の合成キーを使う実験を別途有効にできる。
 template<typename Records>
 class BasicOracleProofVerifier {
    public:
@@ -99,6 +105,12 @@ class BasicOracleProofVerifier {
         stop_ = stop;
         visited_.clear();
         precheck_only_ = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        synthetic_oracle_.reset();
+        if (config.osl_synthetic_oracle && oracle_pos)
+            synthetic_oracle_ = PredecessorKey{oracle_pos->board_key(),
+                {oracle_pos->hand_of(BLACK), oracle_pos->hand_of(WHITE)}, oracle_pos->side_to_move()};
+#endif
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB
             || (config.ancestor_paths && config.ancestor_paths->attack() != attack_)
@@ -198,7 +210,11 @@ class BasicOracleProofVerifier {
             return false;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0
-            || (oracle_pos_ && oracle_pos_->remaining_state_capacity() == 0))
+            || (oracle_pos_ && oracle_pos_->remaining_state_capacity() == 0
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                && !synthetic_oracle_
+#endif
+                ))
             return false;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         return true;
@@ -220,8 +236,12 @@ class BasicOracleProofVerifier {
         if (precheck_only_)
             return {OracleVerifyStatus::Incomplete, result};
         const Position& source = oracle_pos_ ? *oracle_pos_ : pos;
-        const Record oracle = records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK),
-                                                           source.hand_of(WHITE), last_move);
+        const Record oracle =
+#if defined(GPS_DFPN_TRACE_COMPARE)
+          synthetic_oracle_ ? records_->find_proof_oracle(synthetic_oracle_->board, synthetic_oracle_->stands[BLACK],
+                                                          synthetic_oracle_->stands[WHITE], last_move) :
+#endif
+          records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK), source.hand_of(WHITE), last_move);
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;
@@ -229,7 +249,11 @@ class BasicOracleProofVerifier {
         if (!oracle.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(check)
             || !pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))
             return try_one_ply(pos, depth);
-        if (oracle_pos_)
+        if (oracle_pos_
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !synthetic_oracle_
+#endif
+            )
         {
             const auto source_checks = generate_check_moves(*oracle_pos_);
             if (std::find(source_checks.moves.begin(), source_checks.moves.end(), source_check)
@@ -239,13 +263,41 @@ class BasicOracleProofVerifier {
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
         const Piece captured = pos.piece_on(check.to_sq());
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        const auto priorSynthetic = synthetic_oracle_;
+        if (synthetic_oracle_)
+        {
+            synthetic_oracle_ = successor_key(synthetic_oracle_->board, synthetic_oracle_->stands,
+                                              synthetic_oracle_->turn, check, captured);
+            if (!synthetic_oracle_)
+            {
+                synthetic_oracle_ = priorSynthetic;
+                return {OracleVerifyStatus::Incomplete, result};
+            }
+        }
+#endif
         pos.do_move(check);
-        if (oracle_pos_)
+        if (oracle_pos_
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !synthetic_oracle_
+#endif
+            )
             oracle_pos_->do_move(source_check);
-        auto child = walk(pos, oracle_pos_ ? source_check : check, check, depth + 1);
-        if (oracle_pos_)
+        auto child = walk(pos,
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                          synthetic_oracle_ ? check :
+#endif
+                          oracle_pos_ ? source_check : check, check, depth + 1);
+        if (oracle_pos_
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !synthetic_oracle_
+#endif
+            )
             oracle_pos_->undo_move(source_check);
         pos.undo_move(check);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        synthetic_oracle_ = priorSynthetic;
+#endif
         if (child.status != OracleVerifyStatus::Proven)
             return {child.status, result};
         if (!result_after_move(child.record.proof_disproof, check).is_checkmate_success())
@@ -372,6 +424,11 @@ class BasicOracleProofVerifier {
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const bool synthetic = bool(synthetic_oracle_);
+#else
+            constexpr bool synthetic = false;
+#endif
             if (!immediate.empty() && immediate[i])
             {
                 if (!add_checkmate_child_in_defense(result, immediate[i]->record, i))
@@ -388,7 +445,11 @@ class BasicOracleProofVerifier {
             // 本家は短手数探索の後、証明元で打てない応手を未確定とする。
             // ここは実局面を使う近似であり、捕獲駒が異なる経路では本家と異なり得る。
             if (config_.osl_traceable_drops && oracle_pos_ && escape.is_drop()
-                && !hand_exists(oracle_pos_->hand_of(~attack_), escape.move_dropped_piece()))
+                && !hand_exists(
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    synthetic ? synthetic_oracle_->stands[~attack_] :
+#endif
+                    oracle_pos_->hand_of(~attack_), escape.move_dropped_piece()))
             {
                 if (!config_.osl_continue_after_unresolved)
                     return {OracleVerifyStatus::Incomplete, result};
@@ -404,7 +465,7 @@ class BasicOracleProofVerifier {
                     continue;
             }
             Move source_escape = escape;
-            if (oracle_pos_)
+            if (oracle_pos_ && !synthetic)
             {
                 source_escape = Move::none();
                 for (Move candidate : MoveList<LEGAL_ALL>(*oracle_pos_))
@@ -426,26 +487,45 @@ class BasicOracleProofVerifier {
                     continue;
                 }
             }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const auto priorSynthetic = synthetic_oracle_;
+            if (synthetic)
+            {
+                synthetic_oracle_ = successor_key(synthetic_oracle_->board, synthetic_oracle_->stands,
+                                                  synthetic_oracle_->turn, escape, pos.piece_on(escape.to_sq()));
+                if (!synthetic_oracle_)
+                {
+                    synthetic_oracle_ = priorSynthetic;
+                    if (!config_.osl_continue_after_unresolved)
+                        return {OracleVerifyStatus::Incomplete, result};
+                    unresolved = true;
+                    continue;
+                }
+            }
+#endif
             pos.do_move(escape);
             Position* saved_oracle = oracle_pos_;
-            const bool unmatched = oracle_pos_ && !source_escape.is_ok();
+            const bool unmatched = oracle_pos_ && !synthetic && !source_escape.is_ok();
             const bool saved_precheck_only = precheck_only_;
             if (unmatched)
             {
                 oracle_pos_ = nullptr;
                 precheck_only_ = !config_.verify_unmatched_defense;
             }
-            else if (oracle_pos_)
+            else if (oracle_pos_ && !synthetic)
                 oracle_pos_->do_move(source_escape);
-            auto child = walk(pos, unmatched ? escape : source_escape, escape, depth + 1);
+            auto child = walk(pos, (unmatched || synthetic) ? escape : source_escape, escape, depth + 1);
             if (unmatched)
             {
                 oracle_pos_ = saved_oracle;
                 precheck_only_ = saved_precheck_only;
             }
-            else if (oracle_pos_)
+            else if (oracle_pos_ && !synthetic)
                 oracle_pos_->undo_move(source_escape);
             pos.undo_move(escape);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            synthetic_oracle_ = priorSynthetic;
+#endif
             if (child.status != OracleVerifyStatus::Proven)
             {
                 if (child.status != OracleVerifyStatus::Incomplete || !config_.osl_continue_after_unresolved)
@@ -473,6 +553,9 @@ class BasicOracleProofVerifier {
     Position* oracle_pos_ = nullptr;
     bool precheck_only_ = false;
     OracleVerifierConfig config_;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    std::optional<PredecessorKey> synthetic_oracle_;
+#endif
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0, nodes_ = 0;

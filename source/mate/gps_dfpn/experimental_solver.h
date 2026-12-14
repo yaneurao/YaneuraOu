@@ -120,6 +120,7 @@ struct ShortSearchConfig {
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
     bool oracle_reuse_unbounded_defense = false;
+    bool oracle_synthetic_keys = false;
 #endif
 };
 
@@ -752,6 +753,7 @@ class BasicExperimentalSolver {
                 oracle_config.on_proven = &store_oracle_proof;
             }
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
+            oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
 #endif
             if (short_search_.oracle_record_paths)
             {
@@ -885,6 +887,7 @@ class BasicExperimentalSolver {
                 oracle_config.on_proven = &store_oracle_proof;
             }
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
+            oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
 #endif
             if (short_search_.oracle_record_paths)
             {
