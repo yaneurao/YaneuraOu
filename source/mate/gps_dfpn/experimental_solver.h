@@ -116,6 +116,10 @@ struct ShortSearchConfig {
     bool oracle_osl_skip_store_short_proof = false; // 試験用。根の短手数証明は子の集約だけに使う。
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
+    bool oracle_store_intermediate = false;
+#endif
 };
 
 // 合駒と二手前の証明を、各64ノード以内で再検証する試験設定。
@@ -225,6 +229,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
+        oracle_intermediate_proofs_stored_ = 0;
 #endif
         pv_progress_ = pv_progress;
         active_line_.clear();
@@ -397,6 +402,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_TRACE_COMPARE)
     std::uint64_t trace_hash() const { return trace_hash_; }
     std::uint64_t trace_calls() const { return trace_calls_; }
+    std::uint64_t oracle_intermediate_proofs_stored() const { return oracle_intermediate_proofs_stored_; }
     void set_trace_log(std::uint64_t limit) { trace_log_limit_ = limit; }
 #endif
 
@@ -416,7 +422,7 @@ class BasicExperimentalSolver {
         mix(static_cast<unsigned>(depth)); mix(incoming.to_u32()); mix(defense);
         ++trace_calls_;
     }
-    std::uint64_t trace_hash_ = 0, trace_calls_ = 0;
+    std::uint64_t trace_hash_ = 0, trace_calls_ = 0, oracle_intermediate_proofs_stored_ = 0;
     std::uint64_t trace_log_limit_ = 0;
 #endif
     void add_nodes(std::uint64_t count) {
@@ -635,6 +641,40 @@ class BasicExperimentalSolver {
         return stored;
     }
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    struct OracleStoreContext {
+        BasicExperimentalSolver* solver;
+        Records* records;
+        bool failed = false;
+    };
+
+    static void store_oracle_proof(void* opaque, const Position& pos, const Record& proof,
+                                   int max_plies, std::uint64_t nodes) {
+        auto& context = *static_cast<OracleStoreContext*>(opaque);
+        if (context.failed || max_plies <= 0)
+            return;
+        Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const bool exists = context.records->probe_exact(pos.board_key(), pos.hand_of(BLACK),
+                                                          pos.hand_of(WHITE), previous);
+        // 本家・共有表と同様、既存の確定記録を後の値で上書きしない。
+        if (exists && previous.proof_disproof.is_final())
+            return;
+        Record stored = exists ? previous : proof;
+        stored.proof_disproof = proof.proof_disproof;
+        stored.best_move = proof.best_move;
+        stored.pieces = proof.pieces;
+        stored.pieces_type = proof.pieces_type;
+        stored.last_move = proof.last_move;
+        stored.last_captured = proof.last_captured;
+        stored.node_count = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+          (exists ? std::uint64_t(previous.node_count) : 0) + nodes,
+          std::numeric_limits<std::uint32_t>::max()));
+        context.failed = !context.solver->store_record(pos, *context.records, stored);
+        if (!context.failed)
+            ++context.solver->oracle_intermediate_proofs_stored_;
+    }
+#endif
+
     bool save_record(const Position& pos, Records& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
@@ -701,6 +741,14 @@ class BasicExperimentalSolver {
             oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
             oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
             oracle_config.osl_traceable_drops = short_search_.oracle_osl_traceable_drops;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            OracleStoreContext proofStore{this, &records};
+            if (short_search_.oracle_store_intermediate)
+            {
+                oracle_config.proven_context = &proofStore;
+                oracle_config.on_proven = &store_oracle_proof;
+            }
+#endif
             if (short_search_.oracle_record_paths)
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
@@ -717,6 +765,10 @@ class BasicExperimentalSolver {
             peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
             blocking_oracle_nodes_ += proof.nodes;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (proofStore.failed)
+                return ExperimentalStatus::TableLimit;
+#endif
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
             if (short_search_.osl_fixed_depth_estimate && proof.status == OracleVerifyStatus::Incomplete
@@ -819,6 +871,14 @@ class BasicExperimentalSolver {
             oracle_config.osl_attack_three_ply_precheck = short_search_.oracle_osl_attack_three_ply_precheck;
             oracle_config.osl_continue_after_unresolved = short_search_.oracle_osl_continue_after_unresolved;
             oracle_config.osl_traceable_drops = short_search_.oracle_osl_traceable_drops;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            OracleStoreContext proofStore{this, &records};
+            if (short_search_.oracle_store_intermediate)
+            {
+                oracle_config.proven_context = &proofStore;
+                oracle_config.on_proven = &store_oracle_proof;
+            }
+#endif
             if (short_search_.oracle_record_paths)
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
@@ -834,6 +894,10 @@ class BasicExperimentalSolver {
             peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
             grandparent_oracle_nodes_ += proof.nodes;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (proofStore.failed)
+                return ExperimentalStatus::TableLimit;
+#endif
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
             if (proof.status == OracleVerifyStatus::Proven)

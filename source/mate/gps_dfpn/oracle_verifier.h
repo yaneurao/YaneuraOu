@@ -43,7 +43,7 @@ struct OracleVerifierConfig {
     // 親が後から未確定になる場合も、すでに確認した子の詰みは通知される。
     // 循環・上限などで未確定の子や、短手数探索の直接結果は通知しない。
     void* proven_context = nullptr;
-    void (*on_proven)(void*, const Position&, const Record&, int max_plies) = nullptr;
+    void (*on_proven)(void*, const Position&, const Record&, int max_plies, std::uint64_t nodes) = nullptr;
     // 試験用。同じ探索スレッドの経路表へ検証中の訪問を記録する。
     // ancestor_pathsと同じ表を指定し、検証中は表のGC・clearを行わない。
     PathTable* visit_paths = nullptr;
@@ -128,6 +128,7 @@ class BasicOracleProofVerifier {
             return {OracleVerifyStatus::NodeLimit, empty};
         if (depth > depth_limit_)
             return {OracleVerifyStatus::DepthLimit, empty};
+        const std::uint64_t node_start = nodes_;
         ++nodes_;
         config_.progress.publish(nodes_);
         const HASH_KEY board = pos.board_key();
@@ -173,7 +174,8 @@ class BasicOracleProofVerifier {
         {
             result.record.set_last_move(target_last_move,
                                         target_last_move.is_ok() ? pos.captured_piece() : PIECE_NB);
-            config_.on_proven(config_.proven_context, pos, result.record, depth_limit_ - depth);
+            config_.on_proven(config_.proven_context, pos, result.record, depth_limit_ - depth,
+                              nodes_ - node_start);
         }
         visited_.pop_back();
         return result;

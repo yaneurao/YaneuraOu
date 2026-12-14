@@ -6745,6 +6745,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_osl_continue_after_unresolved = std::getenv("GPS_DFPN_OSL_TRACEABLE");
                 config.oracle_osl_traceable_drops = config.oracle_osl_continue_after_unresolved;
                 config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
+                config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
@@ -6765,6 +6766,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             const auto ordinaryTrace = experimental.trace_hash();
             const auto ordinaryCalls = experimental.trace_calls();
+            const auto ordinaryOracleStores = experimental.oracle_intermediate_proofs_stored();
 #endif
             sharedSearchTable.clear();
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -6791,6 +6793,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && ordinaryCalls == sharedSearch.trace_calls() && ordinaryTrace == sharedSearch.trace_hash()
 #endif
                         && pos.key() == key && pos.sfen() == before);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (config.oracle_store_intermediate && longTrace)
+                tester.test("GPS oracle stores verified internal proofs in both tables",
+                            ordinaryOracleStores > 0 && sharedSearch.oracle_intermediate_proofs_stored() > 0);
+#endif
         }
         // 部分展開、循環時の保存と両表の回収が同時に起きる局面。
         pos_init("9/9/k8/9/K8/2b6/9/b8/9 w p 1");
@@ -12199,23 +12206,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
                 pos.undo_move(check);
             }
-            using ObservedProof = std::tuple<std::string, Record, int>;
+            using ObservedProof = std::tuple<std::string, Record, int, std::uint64_t>;
             std::vector<ObservedProof> observed;
             OracleVerifierConfig config;
             config.proven_context = &observed;
-            config.on_proven = [](void* context, const Position& p, const Record& r, int maxPlies) {
-                static_cast<std::vector<ObservedProof>*>(context)->emplace_back(p.sfen(), r, maxPlies);
+            config.on_proven = [](void* context, const Position& p, const Record& r, int maxPlies, std::uint64_t nodes) {
+                static_cast<std::vector<ObservedProof>*>(context)->emplace_back(p.sfen(), r, maxPlies, nodes);
             };
             OracleProofVerifier verifier;
             const auto verified = verifier.verify(pos, hints, 100000, 3, nullptr, config);
             bool valid = ready && escapeCount && verified.status == OracleVerifyStatus::Proven
                       && observed.size() == escapeCount;
-            for (const auto& [sfen, record, maxPlies] : observed)
+            for (const auto& [sfen, record, maxPlies, nodes] : observed)
             {
                 auto child = std::make_unique<Position>();
                 child->set(sfen);
                 const Move mate = record.best_move;
-                const bool legal = maxPlies == 1 && record.proof_disproof.is_checkmate_success() && mate.is_ok()
+                const bool legal = maxPlies == 1 && nodes > 0 && record.proof_disproof.is_checkmate_success() && mate.is_ok()
                                 && child->pseudo_legal(mate, true) && child->legal(mate) && child->gives_check(mate);
                 valid &= legal;
                 valid &= std::find(expectedMoves.begin(), expectedMoves.end(), std::pair{sfen, record.last_move})
@@ -12273,12 +12280,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto partial = verifier.verify(*partialPos, partialHints, 100000, 3, nullptr, config);
             bool partialValid = partialReady && partial.status == OracleVerifyStatus::Incomplete
                              && observed.size() == 1 && partialPos->sfen() == partialBefore;
-            for (const auto& [sfen, record, maxPlies] : observed)
+            for (const auto& [sfen, record, maxPlies, nodes] : observed)
             {
                 auto child = std::make_unique<Position>();
                 child->set(sfen);
                 const Move mate = record.best_move;
-                const bool legal = maxPlies == 1 && mate.is_ok() && child->pseudo_legal(mate, true)
+                const bool legal = maxPlies == 1 && nodes > 0 && mate.is_ok() && child->pseudo_legal(mate, true)
                                 && child->legal(mate) && child->gives_check(mate);
                 partialValid &= legal;
                 if (legal)
