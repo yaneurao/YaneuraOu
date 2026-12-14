@@ -1459,10 +1459,14 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Loop)
             {
-                // 子の循環は手順依存だが、他の応手で得た探索結果は保存できる。
-                if (!save_defense_node(pos, records, visit, node, start))
-                    return {ExperimentalStatus::TableLimit, node.record};
-                ++defense_loop_saves_;
+                // OSLでは子の経路表の循環を検出し、親の局面記録を保存せずに戻る。
+                // 他の設定は従来の動作を維持する。
+                if (!short_search_.osl_fixed_depth_estimate)
+                {
+                    if (!save_defense_node(pos, records, visit, node, start))
+                        return {ExperimentalStatus::TableLimit, node.record};
+                    ++defense_loop_saves_;
+                }
                 return loop_result(visit, paths, path, node.record);
             }
             if (update == ChildUpdateStatus::Final)

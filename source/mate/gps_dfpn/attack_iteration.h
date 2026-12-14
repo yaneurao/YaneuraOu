@@ -37,6 +37,8 @@ struct AttackIteration {
 
 // OSLのPROOF_AVERAGE。探索前の未確定・未探索の子だけを対象にする。
 inline std::uint32_t attack_frontier_proof_average(const AttackNode& node) {
+    if (node.initial_frontier_average)
+        return *node.initial_frontier_average;
     std::uint64_t sum = 0, count = 0;
     for (const auto& child : node.children)
         if (!child.skipped && !child.history_blocked && !child.state.record.proof_disproof.is_final()

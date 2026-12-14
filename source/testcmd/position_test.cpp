@@ -5249,9 +5249,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto loopNode = prepare_attack_node(pos, gpsRecords, gpsPaths, rootPath);
             const auto loopChild = std::find_if(loopNode.children.begin(), loopNode.children.end(),
                                                 [&](const auto& child) { return child.move == checkingDrop; });
+            auto beforeLoop = loopNode;
+            beforeLoop.initial_frontier_average.reset();
+            const auto rawChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+            const auto index = std::size_t(loopChild - loopNode.children.begin());
+            if (rawChild && index < beforeLoop.children.size())
+                beforeLoop.children[index].state.record.proof_disproof = rawChild->record.proof_disproof;
             tester.test("GPS attack node marks path-dependent loop locally",
                         loopNode.status == AttackNodeStatus::Ready && loopChild != loopNode.children.end()
                         && loopChild->state.record.proof_disproof.is_loop_detection()
+                        && rawChild && !rawChild->record.proof_disproof.is_final()
+                        && attack_frontier_proof_average(loopNode) == attack_frontier_proof_average(beforeLoop)
                         && !loopNode.record.proof_disproof.is_final()
                         && pos.key() == rootKey && pos.sfen() == rootSfen);
         }
@@ -10404,6 +10412,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialThreeLoop.record.node_count > 0
                     && partialThreeLoop.defense_loop_saves > 0
                     && partialThreeLoopResult.status == EngineResultStatus::Unknown
+                    && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
+        auto oslLoopConfig = partialThreeConfig;
+        oslLoopConfig.osl_fixed_depth_estimate = true;
+        const auto oslLoop = experimental.search(pos, 50000, 50, 0, nullptr, {}, {}, {}, oslLoopConfig);
+        tester.test("GPS OSL loop does not save parent position record",
+                    oslLoop.status == ExperimentalStatus::Complete
+                    && oslLoop.record.proof_disproof.is_loop_detection()
+                    && oslLoop.defense_loop_saves == 0
+                    && make_engine_result(pos, oslLoop).status == EngineResultStatus::Unknown
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         pos_init(noMateSfen);
 #if defined(USE_MATE_DFPN)

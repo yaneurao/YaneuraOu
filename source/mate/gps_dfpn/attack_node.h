@@ -31,6 +31,8 @@ struct AttackNode {
     Record record;
     std::vector<Child> children;
     std::optional<RecordMoveOrder> move_order;
+    // OSLは局面表の値で平均を作った後に経路上の循環を扱う。
+    std::optional<std::uint32_t> initial_frontier_average;
     AttackNodeStatus status = AttackNodeStatus::Ready;
     bool no_checks = false; // この呼び出しで王手なしの末端と判定した。
     HistoryNodeStamp history;
@@ -125,6 +127,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     }
     node.children.reserve(checks.moves.size());
     std::optional<std::uint8_t> liberty_mask;
+    std::uint64_t frontier_sum = 0, frontier_count = 0;
     for (std::size_t i = 0; i < checks.moves.size(); ++i)
     {
         const Move move = checks.moves[i];
@@ -169,6 +172,11 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             node.status = AttackNodeStatus::Unsupported;
             return node;
         }
+        if (!history && !child->record.proof_disproof.is_final() && child->record.node_count == 0)
+        {
+            frontier_sum += child->record.proof_disproof.proof();
+            ++frontier_count;
+        }
         if (child->pawn_foul)
         {
             if (!add_pawn_foul_child_in_attack(node.record, ProofDisproof::no_escape(), move, i))
@@ -201,6 +209,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         if (node.status != AttackNodeStatus::Ready)
             return node;
     }
+    if (!history)
+        node.initial_frontier_average = static_cast<std::uint32_t>(frontier_count ? frontier_sum / frontier_count : 1);
     return node;
 }
 
