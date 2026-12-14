@@ -62,6 +62,7 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 #endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #include "../../mate/mate.h"
@@ -75,9 +76,33 @@ using namespace Eval;  // Eval::PieceValue
 namespace {
 // 各探索スレッドのレコードをまとめて追記する。追記単位のみロックする。
 std::mutex sampleWriteMutex;
+
+// 🌈 [パッチ] 書き出す局面の選び方 (SearchTreeSampleMode)。
+//   Random    : 本家と同じ。evaluate() を呼んだ局面 (静止探索を含む) を、それぞれ確率 SearchTreeSampleRate で書き出す。
+//   DepthLeaf : "go depth N" の探索の最後の反復で、root から N 手目 (ss->ply == N) に来て、探索が静的評価値を
+//               求めた局面 (王手の局面、singular extension の検証探索、置換表で打ち切った局面、静止探索で
+//               1 手詰めを見つけた局面は除く) から、1 回の探索につき最大 SearchTreeSamplePerSearch 局面を
+//               無作為に選んで書き出す (0 なら全部)。その探索で書き出すかどうかを確率 SearchTreeSampleRate で決める。
+//               メインスレッドの探索だけが対象。評価値はその局面の静的評価値 (探索が求めた値をそのまま使う)。
+//               depth を指定しない go (nodes / 時間) では何も書き出さない。
+//               候補の絞り込みと選び方 (DepthLeaf だけ):
+//                 SearchTreeSampleMaxStatic    : 静的評価値の絶対値がこれを超える局面は候補にしない (0 なら制限なし)
+//                 SearchTreeSampleQuiet        : 手番側に得をする駒取り (SEE > 0 の駒を取る手) がある局面は候補にしない
+//                 SearchTreeSampleWeight       : Uniform = 候補から一様に選ぶ。
+//                                                Balanced = 勝率 p = sigmoid(静的評価値 / SearchTreeSampleBalanceScale)
+//                                                として、p(1 - p) に比例する重みで選ぶ (形勢が互角に近い局面ほど選ばれやすい)
+enum class TreeSampleMode { Random, DepthLeaf };
+
+// DepthLeaf で候補にする ply (使わないときは -1)。探索の各ノードで見るので、ポインタをたどらずに済むよう別に持つ。
+thread_local int treeSampleLeafPly = -1;
+// search() が残り深さが尽きて qsearch() を呼んだ N 手目の局面の key。qsearch() の中で駒を取り合って
+// N 手目に来た局面 (静止探索の木の局面) と区別するのに使う。
+thread_local Key treeSampleQsKey{};
+std::atomic<bool> treeSampleNoDepthReported{false};
+
 class SearchTreeSampler {
  public:
-    SearchTreeSampler(const OptionsMap& options, usize threadIndex, bool report) :
+    SearchTreeSampler(const OptionsMap& options, usize threadIndex, bool report, int depthLimit) :
         path(std::string(options["SearchTreeSampleFile"])),
         rng(u64(std::chrono::steady_clock::now().time_since_epoch().count())
             ^ ((u64(threadIndex) + 1) * 0x9e3779b97f4a7c15ULL)) {
@@ -96,6 +121,25 @@ class SearchTreeSampler {
                 sync_cout << "info string invalid SearchTreeSampleRate (expected 0.0 to 1.0)" << sync_endl;
             rate = 0;
         }
+        mode = options["SearchTreeSampleMode"] == "DepthLeaf" ? TreeSampleMode::DepthLeaf : TreeSampleMode::Random;
+        if (mode == TreeSampleMode::DepthLeaf) {
+            perSearch = std::max(int(options["SearchTreeSamplePerSearch"]), 0);
+            maxStatic = std::max(int(options["SearchTreeSampleMaxStatic"]), 0);
+            quietOnly = bool(options["SearchTreeSampleQuiet"]);
+            balanced  = options["SearchTreeSampleWeight"] == "Balanced";
+            balanceScale = std::max(int(options["SearchTreeSampleBalanceScale"]), 1);
+            // メインスレッドだけ。depth の指定がなければ書き出さない。
+            if (!report)
+                rate = 0;
+            else if (rate > 0 && !path.empty() && depthLimit <= 0) {
+                if (!treeSampleNoDepthReported.exchange(true))
+                    sync_cout << "info string SearchTreeSampleMode DepthLeaf needs go depth (nothing is written)" << sync_endl;
+                rate = 0;
+            }
+            // この探索で書き出すかどうかを確率 rate で決める (rate == 1 なら必ず)。
+            if (rate > 0 && rate < 1.0 && next_double() >= rate)
+                rate = 0;
+        }
         if (rate > 0 && !path.empty()) {
             std::lock_guard<std::mutex> lock(sampleWriteMutex);
             std::ofstream out(path, std::ios::binary | std::ios::app);
@@ -105,17 +149,84 @@ class SearchTreeSampler {
                 rate = 0;
             }
         }
+        if (mode == TreeSampleMode::DepthLeaf) {
+            treeSampleLeafPly = (rate > 0 && !path.empty()) ? depthLimit : -1;
+            treeSampleQsKey   = Key{};  // 前の探索の key を残さない
+        }
         buffer.reserve(256);
     }
-    ~SearchTreeSampler() { flush(); }
+    ~SearchTreeSampler() {
+        if (mode == TreeSampleMode::DepthLeaf) {
+            treeSampleLeafPly = -1;
+            for (const auto& c : reservoir) buffer.push_back(c.record);
+        }
+        flush();
+    }
     void sample(const Position& pos, Value value) {
-        if (rate <= 0 || path.empty()) return;
+        if (mode != TreeSampleMode::Random || rate <= 0 || path.empty()) return;
+        if (next_double() >= rate) return;
+        buffer.push_back(make_record(pos, value));
+        if (buffer.size() == 256) flush();
+    }
+
+    // DepthLeaf: N 手目の局面を候補にする。value はその局面の静的評価値 (補正前)。
+    //   重み w の候補から K 個を選ぶのに、重み付きの reservoir sampling (Efraimidis-Spirakis の A-Res) を使う。
+    //   候補ごとに u (0 < u <= 1 の一様乱数) から key = log(u) / w を作り、key の大きい K 個を残す。
+    //   (w がどれも同じなら、一様に K 個を選ぶのと同じ)
+    void leaf(const Position& pos, Value value) {
+        // 同じ局面 (aspiration の再探索などで何度も来る) は、初めの 1 回だけを候補にする。
+        // (何度も来た局面ほど選ばれやすくならないように、選ばなかった局面も覚えておく)
+        const Key key = pos.key();
+        if (!seenKeys.insert(key).second) return;
+        // A: 静的評価値が大きすぎる局面 (あとで psv_rescore --max-static で捨てる局面) は候補にしない。
+        if (maxStatic > 0 && std::abs(int(value)) > maxStatic) return;
+        // B: 手番側に得をする駒取りがある (駒の取り合いの途中の) 局面は候補にしない。
+        if (quietOnly && has_winning_capture(pos)) return;
+        if (perSearch == 0) {
+            reservoir.push_back({0.0, make_record(pos, value)});
+            return;
+        }
+        double w = 1.0;
+        if (balanced) {
+            // C: p(1 - p)。最大は p = 0.5 の 0.25。
+            // (-ffast-math でも inf を作らないよう、指数を ±50 に収める。|x| = 50 で w は約 2e-22)
+            const double x = std::clamp(double(value) / double(balanceScale), -50.0, 50.0);
+            const double p = 1.0 / (1.0 + std::exp(-x));
+            w = std::max(p * (1.0 - p), 1e-30);
+        }
+        const double u = 1.0 - next_double();  // (0, 1]
+        const double k = std::log(u) / w;      // (-inf, 0]
+        // reservoir は key の小さいものが先頭の heap (上限が大きくても 1 候補あたり O(log K))。
+        const auto greaterKey = [](const LeafCandidate& a, const LeafCandidate& b) { return a.k > b.k; };
+        if (reservoir.size() < usize(perSearch)) {
+            reservoir.push_back({k, make_record(pos, value)});
+            std::push_heap(reservoir.begin(), reservoir.end(), greaterKey);
+            return;
+        }
+        if (k > reservoir.front().k) {
+            std::pop_heap(reservoir.begin(), reservoir.end(), greaterKey);
+            reservoir.back() = {k, make_record(pos, value)};
+            std::push_heap(reservoir.begin(), reservoir.end(), greaterKey);
+        }
+    }
+
+ private:
+    double next_double() {
         rng += 0x9e3779b97f4a7c15ULL;
         u64 z = rng;
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
         z ^= z >> 31;
-        if (double(z >> 11) * (1.0 / 9007199254740992.0) >= rate) return;
+        return double(z >> 11) * (1.0 / 9007199254740992.0);
+    }
+    // 手番側に、SEE が 0 より大きい (駒の交換で得をする) 合法な駒を取る手があるか。
+    static bool has_winning_capture(const Position& pos) {
+        for (const auto& m : MoveList<CAPTURES>(pos))
+            if (pos.see_ge(m, 1) && pos.legal(m))
+                return true;
+        return false;
+    }
+    static PsvRecord make_record(const Position& pos, Value value) {
         PsvRecord record{};
         pos.sfen_pack(record.sfen);
         record.score = s16(std::clamp(int(value), int((std::numeric_limits<s16>::min)()),
@@ -123,10 +234,8 @@ class SearchTreeSampler {
         record.move = 0; // MOVE_NONE: この局面の探索結果ではない。
         record.gamePly = u16(std::clamp(pos.game_ply(), 0, int((std::numeric_limits<u16>::max)())));
         record.game_result = 0; // 対局結果は不明。PSV互換のため引き分け値を用いる。
-        buffer.push_back(record);
-        if (buffer.size() == 256) flush();
+        return record;
     }
- private:
     void flush() {
         if (buffer.empty()) return;
         std::lock_guard<std::mutex> lock(sampleWriteMutex);
@@ -141,17 +250,29 @@ class SearchTreeSampler {
         }
         buffer.clear();
     }
+    struct LeafCandidate {
+        double    k = 0;  // 重み付きの reservoir sampling の key (大きいものを残す)
+        PsvRecord record{};
+    };
     std::string path;
     double rate = 0;
     u64 rng;
     std::vector<PsvRecord> buffer;
+    TreeSampleMode mode = TreeSampleMode::Random;
+    int perSearch = 1;
+    int maxStatic = 0;
+    bool quietOnly = false;
+    bool balanced = false;
+    int balanceScale = 600;
+    std::vector<LeafCandidate> reservoir;
+    std::unordered_set<Key> seenKeys;  // この探索で候補として見た局面
 };
 thread_local SearchTreeSampler* activeTreeSampler = nullptr;
 struct SearchTreeSampleScope {
     SearchTreeSampler sampler;
     SearchTreeSampler* previous;
-    SearchTreeSampleScope(const OptionsMap& options, usize threadIndex, bool report) :
-        sampler(options, threadIndex, report), previous(activeTreeSampler) { activeTreeSampler = &sampler; }
+    SearchTreeSampleScope(const OptionsMap& options, usize threadIndex, bool report, int depthLimit) :
+        sampler(options, threadIndex, report, depthLimit), previous(activeTreeSampler) { activeTreeSampler = &sampler; }
     ~SearchTreeSampleScope() { activeTreeSampler = previous; }
 };
 }
@@ -570,7 +691,7 @@ void Search::Worker::pre_start_searching() {
 void Search::Worker::start_searching() {
 
 #if defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
-    SearchTreeSampleScope sampleScope(options, threadIdx, is_mainthread());
+    SearchTreeSampleScope sampleScope(options, threadIdx, is_mainthread(), limits.depth);
 #endif // defined(ENABLE_SEARCH_TREE_SAMPLING) && !STOCKFISH
 
     accumulatorStack.reset();
@@ -2081,7 +2202,14 @@ SYSV_ABI Value Search::Worker::search(
     // Dive into quiescence search when the depth reaches zero
     // 残り探索深さが1手未満であるなら現在の局面のまま静止探索を呼び出す
     if (depth <= 0)
+    {
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+        // 🌈 [パッチ] SearchTreeSampleMode DepthLeaf: この局面は qsearch() の静的評価値を求めたところで候補にする。
+        if (ss->ply == treeSampleLeafPly)
+            treeSampleQsKey = pos.key();
+#endif
         return qsearch<PvNode ? PV : NonPV>(pos, ss, alpha, beta);
+    }
 
     // Limit the depth if extensions made it too large
     // 拡張によって深さが大きくなりすぎた場合、深さを制限します
@@ -2697,6 +2825,14 @@ SYSV_ABI Value Search::Worker::search(
 		// どうせ毎node評価関数を呼び出すので、evalの値にそんなに価値はないのだが、mate_1ply()を
         // 実行したという証にはなるので意味がある。
     }
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+    // 🌈 [パッチ] SearchTreeSampleMode DepthLeaf: 最後の反復で root から N 手目に来た局面を候補にする。
+    //     探索が求めた静的評価値をそのまま使うので、評価関数を余分に呼ばない (探索の結果も変わらない)。
+    //     残り深さが尽きて静止探索に入る局面は、qsearch() の同じ場所で候補にする。
+    if (ss->ply == treeSampleLeafPly && rootDepth == treeSampleLeafPly && !ss->inCheck && !excludedMove)
+        activeTreeSampler->leaf(pos, unadjustedStaticEval);
+#endif
 
 	// -----------------------
     //   evalベースの枝刈り
@@ -4640,6 +4776,13 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 				to_corrected_static_eval(unadjustedStaticEval, correctionValue);
 
         }
+
+#if defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
+        // 🌈 [パッチ] SearchTreeSampleMode DepthLeaf: search() で残り深さが尽きて来た N 手目の局面を候補にする。
+        //     (qsearch() の中の駒の取り合いで N 手目に来た局面は候補にしない)
+        if (ss->ply == treeSampleLeafPly && rootDepth == treeSampleLeafPly && pos.key() == treeSampleQsKey)
+            activeTreeSampler->leaf(pos, unadjustedStaticEval);
+#endif
 
         // Stand pat. Return immediately if static value is at least beta
         // Stand pat。静的評価値が少なくともベータ値に達している場合は直ちに返します

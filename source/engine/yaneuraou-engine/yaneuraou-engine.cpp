@@ -86,6 +86,15 @@ void YaneuraOuEngine::add_options() {
     // 空のファイル名または確率0では収集しない。
     options.add("SearchTreeSampleFile", Option(""));
     options.add("SearchTreeSampleRate", Option("0.0"));
+    // 🌈 [パッチ] 書き出す局面の選び方。Random は本家と同じ。DepthLeaf は "go depth N" の最後の反復で
+    //     N 手目に来た局面から、1 回の探索につき最大 SearchTreeSamplePerSearch 局面 (0 なら全部)。
+    options.add("SearchTreeSampleMode", Option(std::vector<std::string>{"Random", "DepthLeaf"}, "Random"));
+    options.add("SearchTreeSamplePerSearch", Option(1, 0, 1000000));
+    // 🌈 [パッチ] DepthLeaf の候補の絞り込みと選び方 (yaneuraou-search.cpp の SearchTreeSampleMode の説明を参照)。
+    options.add("SearchTreeSampleMaxStatic", Option(0, 0, 100000));
+    options.add("SearchTreeSampleQuiet", Option(false));
+    options.add("SearchTreeSampleWeight", Option(std::vector<std::string>{"Uniform", "Balanced"}, "Uniform"));
+    options.add("SearchTreeSampleBalanceScale", Option(600, 1, 100000));
 #endif // defined(ENABLE_SEARCH_TREE_SAMPLING) && (defined(EVAL_NNUE) || defined(EVAL_SFNN))
 
     options.add("DrawValueBlack", Option(-2, -30000, 30000));
