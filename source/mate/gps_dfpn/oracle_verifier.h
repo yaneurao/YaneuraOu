@@ -450,8 +450,12 @@ class BasicOracleProofVerifier {
         {
             // 本家の根からの駒番号を保つ移植が必要。ここでは暫定的に再構成する。
             const auto numbers = OslPieceNumbers::from_position(pos);
+            // 本家のオラクル受方探索も、記録された直前の升に従って応手順を決める。
+            const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const Square king = pos.square<KING>(pos.side_to_move());
+            const Square last_to = prior.last_to != king ? prior.last_to : SQ_NB;
             if (numbers)
-                if (auto ordered = osl_escape_dfpn_order(pos, *numbers, escapes.moves))
+                if (auto ordered = osl_escape_dfpn_order(pos, *numbers, escapes.moves, last_to))
                     escapes.moves = std::move(*ordered);
         }
 #endif

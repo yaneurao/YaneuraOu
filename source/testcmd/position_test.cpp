@@ -2806,6 +2806,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"
                     && USIEngine::move(*withDelay) == " 9g9h 9g8f 9g9f 9g8g"
                     && delayedCheap && USIEngine::move(*delayedCheap) == " 9g9h");
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            // muso005: オラクル受方局面の保存済みlast_to=8aで、飛車合いが先になる。
+            auto oraclePos = std::make_unique<Position>();
+            const bool ready = !oraclePos->set("1R1k2ln1/2b2l3/1Bp3pnp/5pP1s/3s1N3/5N3/9/9/9 w 2S5Pr4g2l8p 1").has_value();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*oraclePos);
+            const auto moves = Mate::GpsDfpn::generate_escape_moves(*oraclePos).moves;
+            const auto order = numbers ? Mate::GpsDfpn::osl_escape_dfpn_order(*oraclePos, *numbers, moves, SQ_81)
+                                       : std::nullopt;
+            tester.test("GPS oracle escape order uses saved destination in muso005",
+                        ready && order && USIEngine::move(*order) == " R*7a L*7a G*7a 6a5b 6a6b");
+        }
+#endif
         {
             // 部分幅の１手が解決済みでも、全幅の未解決応手の合流は証明されない。
             using namespace Mate::GpsDfpn;
