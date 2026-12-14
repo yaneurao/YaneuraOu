@@ -6704,6 +6704,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && filtered.status == ShortMateStatus::NotFound && pos.sfen() == before);
         }
         {
+            // muso004の合駒再利用: 本家は金を必要駒に含めるが、全合法応手を
+            // 調べる３手探索では、攻方に金がない局面も同じ初手で詰む。
+            pos_init("l1ks5/2p6/sl1pl4/2N1p4/L1+B6/9/1pP6/9/9 b RS2NPrb4gsn12p 13");
+            const auto before = pos.sfen();
+            const auto proof = find_three_ply_mate(pos, 100000);
+            tester.test("GPS three-ply proof verifies muso004 without gold",
+                        proof.status == ShortMateStatus::Found && proof.proof_plies <= 3
+                        && USIEngine::move(proof.record.best_move) == "7e9c"
+                        && proof.record.proof_pieces() == HAND_ZERO && pos.sfen() == before);
+        }
+        {
             // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
             // ノード上限に達する場合、この比較だけでは探索順の一致は保証できない。
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
