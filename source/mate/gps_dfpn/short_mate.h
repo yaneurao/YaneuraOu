@@ -109,6 +109,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // 応手は王手と同じ順序。途中で停止した場合や循環を避けた王手には未生成の要素が残る。
 // OSLのImmediateCheckmateは、着手前に王手駒だけが利かせていた玉の隣接升を、
 // 着手後の王手駒も利かせない場合、背後の駒の新しい利きを考慮せず候補を除外する。
+// 着手で既存の遠方利きを遮る場合は、その利きを除外する。
 // 着手で新たに開く利きによって逃げ道が塞がる場合も、移動前の利きで除外する。
 // これは本家に合わせる試験用の必要条件の一つであり、OSLの全条件ではない。
 inline bool osl_immediate_matches_static_effects(const Position& pos, Move move) {
@@ -141,7 +142,18 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
         const Bitboard attackers = pos.attackers_to(attack, sq);
         if (!attackers && (pos.attackers_to(attack, sq, occupied_after) & occupied_after))
             return false;
-        if (attackers.popcount() == 1 && (attackers & move.from_sq()))
+        Bitboard remaining = attackers;
+        remaining &= ~square_bb(move.from_sq());
+        // 移動先が既存の遠方利きを遮る場合も、本家はその利きを失うと数える。
+        // 移動元から新たに開く他の利きはここでは加算しない。
+        Bitboard blocked = remaining & pos.attackers_to(attack, move.to_sq());
+        while (blocked)
+        {
+            const Square slider = blocked.pop_lsb();
+            if (Attacks::between_exclusive_bb(slider, sq).test(move.to_sq()))
+                remaining &= ~square_bb(slider);
+        }
+        if (attackers && !remaining)
             return false;
     }
     return true;

@@ -12166,6 +12166,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullRemoteDouble.status == ShortMateStatus::Found
                     && fullRemoteDouble.record.best_move == remoteDouble
                     && oslRemoteDouble.status == ShortMateStatus::NotFound && pos.sfen() == remoteDoubleSfen);
+        // muso002: 4eへの角移動で4fの香を遮るが、6cを空けると8cの飛車が4cを守る。
+        pos_init("5g3/3+P4p/1R1B2S2/3n2kSP/4p2p1/3+B1L3/5rN2/6N2/8L b 3P3g2sn2l10p 21");
+        const auto blockedLanceSfen = pos.sfen();
+        const Move blockedLanceMate = USIEngine::to_move(pos, "6c4e+");
+        const auto fullBlockedLance = find_one_ply_mate(pos, 10000);
+        const auto oslBlockedLance = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                       nullptr, true);
+        tester.test("GPS OSL immediate filter excludes blocked static lance effect",
+                    blockedLanceMate.is_ok() && !osl_immediate_matches_static_effects(pos, blockedLanceMate)
+                    && fullBlockedLance.status == ShortMateStatus::Found
+                    && fullBlockedLance.record.best_move == blockedLanceMate
+                    && oslBlockedLance.status == ShortMateStatus::NotFound && pos.sfen() == blockedLanceSfen);
         // muso008: 角が移動すると香の利きが逃げ道5a・5bに通る。
         pos_init("1p3k1nn/7G+L/4B4/4L1l2/6p1R/6g2/4+p2N1/9/9 b Prb2g4snl14p 21");
         const auto openedLanceSfen = pos.sfen();
