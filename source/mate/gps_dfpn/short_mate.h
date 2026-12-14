@@ -112,11 +112,19 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // 着手で新たに開く利きによって逃げ道が塞がる場合も、移動前の利きで除外する。
 // これは本家に合わせる試験用の必要条件の一つであり、OSLの全条件ではない。
 inline bool osl_immediate_matches_static_effects(const Position& pos, Move move) {
-    if (move.is_drop())
-        return true;
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
     assert(king != SQ_NB);
+    // OSLは玉の隣接升への王手と桂の王手のみを候補にする。
+    // 遠方への移動で開き王手が同時にかかる場合も候補には入らない。
+    if (!Attacks::kingEffect(king).test(move.to_sq()))
+    {
+        if (type_of(move.moved_after_piece()) != KNIGHT
+            || !Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
+            return false;
+    }
+    if (move.is_drop())
+        return true;
     const Bitboard moved_effect = Attacks::attacks_bb(move.moved_after_piece(), move.to_sq());
     Bitboard occupied_after = pos.pieces();
     occupied_after ^= move.from_sq();

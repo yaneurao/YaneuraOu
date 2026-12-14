@@ -12139,6 +12139,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullImmediate.status == ShortMateStatus::Found
                     && fullImmediate.record.best_move == discoveredMate
                     && oslFiltered.status == ShortMateStatus::NotFound && pos.sfen() == discoveredSfen);
+        // muso002: 角を遠方へ動かし、背後の飛車も開く１手詰めはOSLの近接候補にない。
+        pos_init("5g1l1/3+P4p/1R1B3k1/3np+BL2/6Sp1/5L2P/5rN2/6N2/8L b 3P3g3sn10p 13");
+        const auto remoteDoubleSfen = pos.sfen();
+        const Move remoteDouble = USIEngine::to_move(pos, "6c4a+");
+        const auto fullRemoteDouble = find_one_ply_mate(pos, 10000);
+        const auto oslRemoteDouble = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                       nullptr, true);
+        tester.test("GPS OSL immediate filter excludes remote discovered check",
+                    remoteDouble.is_ok() && !osl_immediate_matches_static_effects(pos, remoteDouble)
+                    && fullRemoteDouble.status == ShortMateStatus::Found
+                    && fullRemoteDouble.record.best_move == remoteDouble
+                    && oslRemoteDouble.status == ShortMateStatus::NotFound && pos.sfen() == remoteDoubleSfen);
         // muso008: 角が移動すると香の利きが逃げ道5a・5bに通る。
         pos_init("1p3k1nn/7G+L/4B4/4L1l2/6p1R/6g2/4+p2N1/9/9 b Prb2g4snl14p 21");
         const auto openedLanceSfen = pos.sfen();
