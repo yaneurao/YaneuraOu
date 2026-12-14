@@ -666,6 +666,14 @@ class BasicExperimentalSolver {
         bool failed = false;
     };
 
+    static void trace_oracle_unresolved(void* opaque, const Position& pos, const Record& prior,
+                                        const std::vector<OracleDagVisit>& visits) {
+        auto& context = *static_cast<OracleStoreContext*>(opaque);
+        Record terminal = prior;
+        (void) trace_oracle_dag_source(pos, terminal, *context.records, context.solver->dag_frames_, visits,
+                                       std::min<std::size_t>(1600, context.solver->depth_limit_));
+    }
+
     static void store_oracle_proof(void* opaque, const Position& pos, const Record& proof,
                                    int max_plies, std::uint64_t nodes) {
         auto& context = *static_cast<OracleStoreContext*>(opaque);
@@ -767,6 +775,11 @@ class BasicExperimentalSolver {
             {
                 oracle_config.proven_context = &proofStore;
                 oracle_config.on_proven = &store_oracle_proof;
+            }
+            if (short_search_.osl_dag_tracing)
+            {
+                oracle_config.osl_dag_context = &proofStore;
+                oracle_config.osl_dag_unresolved = &trace_oracle_unresolved;
             }
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;

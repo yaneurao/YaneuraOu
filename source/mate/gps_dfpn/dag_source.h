@@ -111,5 +111,24 @@ inline DagTraceStatus trace_dag_source(const HASH_KEY& board, std::array<Hand, C
     return DagTraceStatus::NotFound;
 }
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+// オラクル内のフレームは深さと着手だけを保持する。そこで合流した場合は
+// 未対応として追跡を止め、主探索の古い祖先に誤って印を付けない。
+struct OracleDagVisit { HASH_KEY board; Hand black; Move incoming; };
+
+template<typename Records>
+inline DagTraceStatus trace_oracle_dag_source(const Position& pos, Record& terminal,
+                                               const Records& records,
+                                               const std::vector<DagTraceFrame>& search_frames,
+                                               const std::vector<OracleDagVisit>& visits,
+                                               std::size_t max_steps) {
+    auto frames = search_frames;
+    for (const auto& visit : visits)
+        frames.push_back({visit.board, visit.black, visit.incoming, nullptr, {}});
+    return trace_dag_source(pos.board_key(), terminal.stands, pos.side_to_move(), terminal,
+                            records, frames, 1, max_steps);
+}
+#endif
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // GPS_DFPN_DAG_SOURCE_H_INCLUDED

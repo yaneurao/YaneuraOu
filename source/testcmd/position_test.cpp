@@ -4886,6 +4886,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     dagValid &= sharedFound == found && terminal.dag_terminal
                              && ancestor.dag_moves.count() == 2 && ancestor.dag_moves.test(0)
                              && ancestor.dag_moves.test(65);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                    ancestor.dag_moves.reset();
+                    terminal.dag_terminal = false;
+                    std::vector<DagTraceFrame> searchFrames(frames.begin(), frames.begin() + 5);
+                    std::vector<OracleDagVisit> oracleFrames(2, {HASH_KEY(0), HAND_ZERO, Move::none()});
+                    const auto fromOracle = trace_oracle_dag_source(*dagPos, terminal, dagRecords,
+                                                                    searchFrames, oracleFrames, 3);
+                    tester.test("GPS oracle DAG trace counts oracle depth and marks search ancestor",
+                                fromOracle == DagTraceStatus::Found && terminal.dag_terminal
+                                && ancestor.dag_moves.count() == 2 && ancestor.dag_moves.test(0)
+                                && ancestor.dag_moves.test(65));
+#endif
                     ancestor.dag_moves.reset();
                     terminal.dag_terminal = false;
                     const auto capped = trace_dag_source(dagPos->board_key(), terminal.stands,

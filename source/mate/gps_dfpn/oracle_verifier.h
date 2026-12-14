@@ -20,6 +20,7 @@
 #include "short_mate.h"
 #include "terminal.h"
 #if defined(GPS_DFPN_TRACE_COMPARE)
+#include "dag_source.h"
 #include "predecessor.h"
 #include "osl_escape_phase.h"
 #include "record_move_order.h"
@@ -84,6 +85,9 @@ struct OracleVerifierConfig {
     bool osl_synthetic_oracle = false;
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
     bool osl_escape_order = false;
+    void* osl_dag_context = nullptr;
+    void (*osl_dag_unresolved)(void*, const Position&, const Record&,
+                               const std::vector<OracleDagVisit>&) = nullptr;
 #endif
 };
 struct OracleVerifyResult {
@@ -148,11 +152,11 @@ class BasicOracleProofVerifier {
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
-        auto result = walk(pos, config_.preferred_last_move, Move::none(), 0,
+        auto result = walk(pos, config_.preferred_last_move,
 #if defined(GPS_DFPN_TRACE_COMPARE)
-                           config_.osl_proof_limit
+                           config_.preferred_last_move, 0, config_.osl_proof_limit
 #else
-                           1024
+                           Move::none(), 0, 1024
 #endif
         );
         return {result.status, result.record, nodes_, std::move(result.line), result.line_complete, result.direct_short_proof};
@@ -165,7 +169,11 @@ class BasicOracleProofVerifier {
         bool line_complete = true;
         bool direct_short_proof = false;
     };
-    struct Visit { HASH_KEY board; Hand black; int distance; };
+    struct Visit { HASH_KEY board; Hand black; int distance;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        Move incoming;
+#endif
+    };
 
     // last_moveは証明元を問い合わせる手、target_last_moveは実際の対象局面に至った手。
     Result walk(Position& pos, Move last_move, Move target_last_move, int depth, std::int64_t proof_limit) {
@@ -201,7 +209,11 @@ class BasicOracleProofVerifier {
             if (table_visit->status() != NodeVisitStatus::Ready)
                 return {OracleVerifyStatus::Incomplete, empty};
         }
-        visited_.push_back({board, black, table_visit ? table_visit->path_record().distance : 0});
+        visited_.push_back({board, black, table_visit ? table_visit->path_record().distance : 0
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                            , target_last_move
+#endif
+        });
 #if defined(GPS_DFPN_TRACE_COMPARE)
         ++(pos.side_to_move() == attack_ ? osl_node_counters.oracle_attack : osl_node_counters.oracle_defense);
         osl_node_event(pos.side_to_move() == attack_ ? 'a' : 'd', depth);
@@ -729,7 +741,26 @@ class BasicOracleProofVerifier {
 #endif
         }
         if (unresolved)
+        {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (config_.osl_dag_unresolved)
+            {
+                const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                if (!prior.proof_disproof.is_final() && prior.last_move.is_ok()
+                    && !visited_.empty()
+                    && !same_dag_predecessor(prior.last_move, prior.last_captured,
+                                             visited_.back().incoming, pos.captured_piece())
+                    && std::max(prior.proof_disproof.proof(), prior.proof_disproof.disproof()) >= 128)
+                {
+                    std::vector<OracleDagVisit> frames;
+                    frames.reserve(visited_.size());
+                    for (const auto& v : visited_) frames.push_back({v.board, v.black, v.incoming});
+                    config_.osl_dag_unresolved(config_.osl_dag_context, pos, prior, frames);
+                }
+            }
+#endif
             return {OracleVerifyStatus::Incomplete, result};
+        }
         result.proof_disproof = ProofDisproof::checkmate();
         set_checkmate_defense(result, attack_, unblockable_check(pos));
 #if defined(GPS_DFPN_TRACE_COMPARE)
