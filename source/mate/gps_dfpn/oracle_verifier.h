@@ -46,7 +46,7 @@ struct OracleVerifierConfig {
     bool one_ply_fallback = false;
     const PathTable* ancestor_paths = nullptr;
     NodeProgress progress = {};
-    Move source_last_move = Move::none(); // 証明元の根へ進めた手。
+    Move preferred_last_move = Move::none(); // 証明候補の直前手と照合する手。
     bool three_ply_fallback = false; // 試験用。オラクルが使えないときに3手以内を確認。
     bool osl_immediate_order = false; // 試験用。最後の1手詰めの一部をOSLの順にする。
     bool osl_immediate_filter = false; // 試験用。最後の1手詰めにOSL候補条件の一部を適用。
@@ -148,7 +148,7 @@ class BasicOracleProofVerifier {
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
-        auto result = walk(pos, config_.source_last_move, Move::none(), 0,
+        auto result = walk(pos, config_.preferred_last_move, Move::none(), 0,
 #if defined(GPS_DFPN_TRACE_COMPARE)
                            config_.osl_proof_limit
 #else

@@ -57,7 +57,8 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
         return {OracleVerifyStatus::Incomplete, initial, 0};
     pos.do_move(target_move);
     BasicOracleProofVerifier<Records> verifier;
-    config.source_last_move = source_move;
+    // 候補の直前手との照合には、証明元ではなく検証対象の応手を使う。
+    config.preferred_last_move = target_move;
     auto result = verifier.verify_guided(pos, *oracle_pos, records, node_limit, depth_limit, stop, config);
     pos.undo_move(target_move);
     return result;

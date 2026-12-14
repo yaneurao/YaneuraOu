@@ -6565,11 +6565,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 blocksLegal &= blockingTable.store(pos.board_key(), sourceMate.record);
                 blocksLegal &= sharedBlockingView.store(pos.board_key(), sourceMate.record);
                 Record matching = sourceMate.record;
-                matching.last_move = goldBlock;
+                matching.last_move = silverBlock;
                 Record other = matching;
                 sub_hand(other.stands[BLACK], SILVER);
                 add_hand(other.stands[WHITE], SILVER);
-                other.last_move = Move::none();
+                other.last_move = goldBlock;
                 other.best_move = Move::none();
                 blocksLegal &= blockingPriorityTable.store(pos.board_key(), matching)
                             && blockingPriorityTable.store(pos.board_key(), other);
@@ -6713,7 +6713,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && blockSame.status == OracleVerifyStatus::Incomplete
                     && blockStopped.status == OracleVerifyStatus::Stopped
                     && pos.key() == blockingKey && pos.sfen() == blockingSfen);
-        tester.test("GPS blocking oracle uses source move to select proof",
+        tester.test("GPS blocking oracle uses target move to select proof",
                     blocksLegal && blockPriorityProof.status == OracleVerifyStatus::Proven
                     && blockPriorityProof.line == blockProof.line
                     && pos.key() == blockingKey && pos.sfen() == blockingSfen);
