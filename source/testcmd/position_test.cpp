@@ -10331,6 +10331,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && withoutShortening.status == ProofLineStatus::PlyLimit
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto shortMate = find_one_ply_mate(pos, 10000);
+        CheckMoves shortChecks;
+        std::vector<EscapeMoves> shortEscapes;
+        const auto cachedShortMate = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, &shortChecks, &shortEscapes);
+        tester.test("GPS one-ply existence check agrees with full escape generation",
+                    cachedShortMate.status == shortMate.status && cachedShortMate.nodes == shortMate.nodes
+                    && cachedShortMate.record.proof_disproof == shortMate.record.proof_disproof
+                    && cachedShortMate.record.best_move == shortMate.record.best_move
+                    && cachedShortMate.record.proof_pieces() == shortMate.record.proof_pieces()
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto shortLimited = find_one_ply_mate(pos, 0);
         std::atomic<bool> shortStop{true};
         const auto shortStopped = find_one_ply_mate(pos, 10000, &shortStop);

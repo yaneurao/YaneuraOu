@@ -242,10 +242,16 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             continue;
         }
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        auto escapes = generate_escape_moves(pos);
-        const bool mate = set_defense_leaf(pos, escapes, child);
-        if (generated_escapes)
+        bool mate;
+        if (generated_escapes) {
+            auto escapes = generate_escape_moves(pos);
+            mate = set_defense_leaf(pos, escapes, child);
             (*generated_escapes)[index] = std::move(escapes);
+        } else {
+            // 応手を後で使わない場合は、合法手の有無だけを調べる。
+            // is_mated()は不成を省くが、合法手の存在判定はLEGAL_ALLと同じ。
+            mate = pos.is_mated() && set_defense_leaf(pos, EscapeMoves{bool(pos.checkers()), {}}, child);
+        }
         pos.undo_move(move);
         if (stop && stop->load(std::memory_order_relaxed))
         {
