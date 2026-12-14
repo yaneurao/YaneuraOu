@@ -3429,6 +3429,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && limitedStudy.nodes() <= 2000
                         && limitedStudy.status() == HistoryGpsStatus::NodeLimit
                         && limitedStudy.outcome() == HistoryGpsOutcome::Unresolved && pos.sfen() == partialSfen);
+            HistoryGpsSearch delayedOsl;
+            delayedOsl.set_osl_partial_study(true);
+            delayedOsl.set_d2_study(true);
+            delayedOsl.set_osl_activation_nodes(512);
+            const auto beforeActivation = delayedOsl.run(pos, partialHistory, 15, 512, 10000, 0);
+            const bool stayedInactive = delayedOsl.partial_study_nodes() == 0 && delayedOsl.d2_study_calls() == 0;
+            const auto afterActivation = delayedOsl.run(pos, partialHistory, 15, 2000, 10000, 0);
+            tester.test("GPS activates partial and D2 search only after the node threshold",
+                        stayedInactive && beforeActivation.status() == HistoryGpsStatus::NodeLimit
+                        && beforeActivation.nodes() <= 512 && afterActivation.nodes() <= 2000
+                        && delayedOsl.partial_study_nodes() > 0 && delayedOsl.d2_study_calls() > 0
+                        && pos.sfen() == partialSfen);
             const auto limitedReturn = returnStudy.run(pos, partialHistory, 15, 2000, 10000, 0);
             tester.test("GPS partial study can return to parent after widening",
                         returnStudy.partial_study_nodes() > 0 && returnStudy.partial_study_widenings() > 0

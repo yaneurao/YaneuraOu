@@ -69,8 +69,10 @@ class HistoryGpsSearch {
     friend struct HistoryGpsSearchTestAccess;
    public:
     void set_twofold_search(bool enabled) { twofold_search_ = enabled; }
-    // 研究用。公開ソルバーではまだ有効にしない。
+    // OSL順の部分応手探索。利用条件は呼び出し元で選ぶ。
     void set_osl_partial_study(bool enabled) { osl_partial_study_ = enabled; }
+    // 小さな探索では部分応手の準備費用が支配的になるため、指定ノード以降に使う。
+    void set_osl_activation_nodes(std::uint64_t nodes) { osl_activation_nodes_ = nodes; }
     // 部分応手の全幅化で一旦親へ戻る、本家GPSの制御順を調べる。
     void set_osl_full_width_return_study(bool enabled) { osl_full_width_return_study_ = enabled; }
     void set_d2_study(bool enabled) { d2_study_ = enabled; }
@@ -416,7 +418,7 @@ class HistoryGpsSearch {
     HistoryGpsStatus study_defense_one_ply(Position& pos, HistorySearchContext& context, DefenseNode& node,
                                           std::uint32_t& disproof_average) {
         disproof_average = 1;
-        if (!d2_study_ || node.history.remaining < 2) return HistoryGpsStatus::Complete;
+        if (!d2_study_ || nodes_ < osl_activation_nodes_ || node.history.remaining < 2) return HistoryGpsStatus::Complete;
         std::uint64_t disproof_sum = 0, frontier_count = 0;
         for (std::size_t i = 0; i < node.children.size(); ++i) {
             auto& child = node.children[i];
@@ -608,7 +610,7 @@ class HistoryGpsSearch {
                 }
             }
         }
-        if (piece_numbers_) {
+        if (piece_numbers_ && nodes_ >= osl_activation_nodes_) {
             if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
             auto osl_order = checks.moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, osl_order)) {
@@ -812,7 +814,7 @@ class HistoryGpsSearch {
         std::vector<Move> full_order;
         const std::vector<Move>* full_order_ptr = nullptr;
         Square study_last_to = SQ_NB;
-        if (piece_numbers_) {
+        if (piece_numbers_ && nodes_ >= osl_activation_nodes_) {
             if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
             const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
@@ -1002,6 +1004,7 @@ class HistoryGpsSearch {
     bool osl_partial_study_ = false;
     bool osl_full_width_return_study_ = false;
     bool d2_study_ = false;
+    std::uint64_t osl_activation_nodes_ = 0;
     bool d2_defer_no_checks_study_ = false;
     bool grandparent_delay_study_ = false;
     bool verified_short_mate_study_ = false;

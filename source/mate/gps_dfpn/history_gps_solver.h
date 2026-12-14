@@ -447,17 +447,26 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         HistoryGpsResult result;
+        // 共有候補の再検証は、部分応手による候補の変更にまだ対応していない。
+        // 履歴方針を明示した組み込み呼び出しと共有候補を使う呼び出しでは、
+        // 既存の探索を維持する。詰将棋エンジンのLegacy方針では試験済みの
+        // 部分応手と短手数探索を使う。
+        const bool useOslSearch = !shared_hints_ && (!config_set_ || config_.history == Dfpn::MateHistoryPolicy::Legacy);
+        constexpr u64 OslActivationNodes = 512;
         if (parallel_workers_ > 1 && parallel_executor_) {
             // 短い探索では補助ワーカーを起こさない。並列開始後も同じ表を使う。
             record_peak_.store(0, std::memory_order_relaxed);
             ConcurrentHistoryRecordTable records(*arena_, record_limit_, ValidatedHistoryLimit + std::size_t(depth) + 1,
                                                  std::min<std::size_t>(record_limit_, 4096), false);
-            constexpr u64 SerialPilotNodes = 512;
+            constexpr u64 SerialPilotNodes = OslActivationNodes;
             const auto alreadyVisited = progress_.load(std::memory_order_relaxed);
             const auto pilotLimit = alreadyVisited + std::min(limit - alreadyVisited, SerialPilotNodes);
             // 詰探索では同一局面の2回目を反復として扱う。
             HistoryGpsSearch pilot;
             pilot.set_twofold_search(twofold);
+            pilot.set_osl_partial_study(useOslSearch);
+            pilot.set_d2_study(useOslSearch);
+            pilot.set_osl_activation_nodes(OslActivationNodes);
             result = pilot.run(*copy, trace, depth, pilotLimit, record_limit_, ValidatedHistoryLimit, &stop,
                                0, 4096, false, true, &progress_, nullptr, nullptr, shared_hints_, &records,
                                nullptr, nullptr, 0, alreadyVisited);
@@ -487,6 +496,9 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                     parallel_executor_(workers, [&](std::size_t i) {
                         HistoryGpsSearch search;
                         search.set_twofold_search(twofold);
+                        search.set_osl_partial_study(useOslSearch);
+                        search.set_d2_study(useOslSearch);
+                        search.set_osl_activation_nodes(OslActivationNodes);
                         results[i] = search.run(*parallel_positions_[i], trace, depth, stageLimit, record_limit_, ValidatedHistoryLimit, &stop,
                                                 0, 4096, false, true, nullptr, nullptr, nullptr, shared_hints_, &records,
                                                 &progress_, &finished, static_cast<unsigned>(i));
@@ -518,6 +530,9 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         } else {
             HistoryGpsSearch search;
             search.set_twofold_search(twofold);
+            search.set_osl_partial_study(useOslSearch);
+            search.set_d2_study(useOslSearch);
+            search.set_osl_activation_nodes(OslActivationNodes);
             result = search.run(*copy, trace, depth, limit, record_limit_, ValidatedHistoryLimit, &stop,
                                 0, 4096, needPv, true, &progress_, arena_.get(), &record_peak_, shared_hints_,
                                 nullptr, nullptr, nullptr, 0, progress_.load(std::memory_order_relaxed));
