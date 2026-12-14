@@ -1521,6 +1521,60 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS indexed long history rejects invalid turns and remains reusable", invalidTurnsRejected);
         {
+            // 短いSFEN起点から64手を超えて索引へ移り、反復判定・巻き戻しを線形走査と照合する。
+            using namespace Mate::GpsDfpn;
+            auto prefix = std::make_unique<Position>();
+            bool ok = legal && moves.size() == 118 && !prefix->set_hirate().has_value();
+            for (std::size_t i = 0; i < 36 && ok; ++i) prefix->do_move(moves[i]);
+            const auto startSfen = prefix->sfen();
+            for (bool twofold : {true, false}) {
+                auto walk = std::make_unique<Position>();
+                ok = !walk->set(startSfen).has_value() && ok;
+                ExactRepetitionHistory path;
+                path.set_twofold_search(twofold);
+                std::vector<ExactHistoryPosition> reference{ExactHistoryPosition(*walk)};
+                ok = path.start(*walk, reference, 0, 128) == HistoryStatus::Ready && ok;
+                std::vector<Move> sequence(moves.begin() + 36, moves.end());
+                sequence.insert(sequence.end(), moves.end() - 4, moves.end());
+                for (int pass = 0; pass < 2; ++pass) {
+                    std::vector<Move> played;
+                    bool repeated = false, bucketCollision = false;
+                    const auto bucket = [](const HASH_KEY& key) {
+                        const auto low = static_cast<u64>(key);
+                        return (low ^ (low >> 32)) & 255;
+                    };
+                    for (Move move : sequence) {
+                        if (!walk->pseudo_legal(move, true) || !walk->legal(move)) { ok = false; break; }
+                        walk->do_move(move);
+                        const ExactHistoryPosition state(*walk);
+                        const auto count = std::count(reference.begin(), reference.end(), state);
+                        if (reference.size() >= 64)
+                            for (const auto& prior : reference)
+                                bucketCollision |= prior.key != state.key && bucket(prior.key) == bucket(state.key);
+                        const bool expected = count >= (twofold ? 1 : 3);
+                        const auto status = path.enter(*walk);
+                        ok = ok && status == (expected ? HistoryStatus::Fourfold : HistoryStatus::Ready);
+                        if (status != HistoryStatus::Ready) {
+                            repeated = expected && status == HistoryStatus::Fourfold && reference.size() > 64;
+                            walk->undo_move(move);
+                            break;
+                        }
+                        reference.push_back(state);
+                        played.push_back(move);
+                    }
+                    ok = ok && repeated && bucketCollision;
+                    while (!played.empty()) {
+                        ok = path.leave() && ok;
+                        walk->undo_move(played.back());
+                        played.pop_back();
+                        reference.pop_back();
+                    }
+                    ok = ok && path.size() == 1 && walk->sfen() == startSfen;
+                }
+            }
+            tester.test("GPS history builds index during search and rolls back", ok);
+        }
+        {
             // 同一局面・直近の同一循環を、索引ありの長い履歴と短い履歴で比較する。
             auto longRoot = std::make_unique<Position>();
             auto shortRoot = std::make_unique<Position>();

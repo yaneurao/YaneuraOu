@@ -77,8 +77,8 @@ class ExactRepetitionHistory {
         if (trace.size() != history + 1 || !(trace.back() == ExactHistoryPosition(root))
             || trace.back().checked != bool(root.checkers()))
             return HistoryStatus::InvalidHistory;
-        // 短い履歴では線形走査のほうが軽い。長い履歴だけ候補の索引を作る。
-        indexed_ = history >= 64;
+        // 短い履歴では線形走査のほうが軽い。探索中に長くなった場合も索引へ移す。
+        indexed_ = history >= IndexThreshold;
         if (indexed_) heads_.fill(NoIndex);
         for (std::size_t index = 0; index < trace.size(); ++index)
         {
@@ -149,6 +149,7 @@ class ExactRepetitionHistory {
     void restore_last_fourfold_check(FourfoldCheck value) { last_fourfold_ = value; }
 
    private:
+    static constexpr std::size_t IndexThreshold = 64;
     static constexpr std::size_t BucketCount = 256;
     static constexpr std::size_t NoIndex = std::numeric_limits<std::size_t>::max();
 
@@ -165,7 +166,22 @@ class ExactRepetitionHistory {
         return false;
     }
     void append(const ExactHistoryPosition& state) {
-        if (!indexed_) { positions_.push_back(state); return; }
+        if (!indexed_ && positions_.size() < IndexThreshold) {
+            positions_.push_back(state);
+            return;
+        }
+        if (!indexed_) {
+            // 途中で索引へ移行しても、巻き戻し後に同じ索引を引き続き使う。
+            heads_.fill(NoIndex);
+            previous_.clear();
+            previous_.reserve(positions_.size() + 1);
+            for (std::size_t i = 0; i < positions_.size(); ++i) {
+                const auto slot = bucket(positions_[i].key);
+                previous_.push_back(heads_[slot]);
+                heads_[slot] = i;
+            }
+            indexed_ = true;
+        }
         const auto slot = bucket(state.key);
         previous_.push_back(heads_[slot]);
         positions_.push_back(state);
