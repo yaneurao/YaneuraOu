@@ -22,6 +22,7 @@
 #if defined(GPS_DFPN_TRACE_COMPARE)
 #include "predecessor.h"
 #include "osl_escape_phase.h"
+#include "record_move_order.h"
 #endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -74,6 +75,9 @@ struct OracleVerifierConfig {
     bool osl_reuse_unbounded_defense = false;
     // 受方の応手先でも本家の表参照を再現する。手数・経路の安全性は確認しない。
     bool osl_reuse_unbounded_attack = false;
+    // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
+    bool osl_reuse_solved = false;
+    bool osl_canonical_move_order = false;
     // 本家の合成キーと実局面追跡の差を照合する試験用。
     bool osl_synthetic_oracle = false;
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
@@ -406,6 +410,8 @@ class BasicOracleProofVerifier {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto escapes = generate_escape_moves(pos);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        const auto canonical_moves = config_.osl_reuse_solved
+          ? generate_escape_moves(pos, config_.osl_canonical_move_order).moves : std::vector<Move>{};
         if (config_.osl_escape_order)
         {
             // 本家の根からの駒番号を保つ移植が必要。ここでは暫定的に再構成する。
@@ -429,6 +435,20 @@ class BasicOracleProofVerifier {
             return {OracleVerifyStatus::Unsupported, result};
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, result};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        std::vector<bool> previously_solved(escapes.moves.size(), false);
+        if (config_.osl_reuse_solved)
+        {
+            Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const auto order = RecordMoveOrder::make(canonical_moves, escapes.moves);
+            if (!prior.proof_disproof.is_final() && prior.solved.count() && order && order->to_ordered(prior))
+            {
+                result = prior;
+                for (std::size_t i = 0; i < previously_solved.size(); ++i)
+                    previously_solved[i] = prior.solved.test(i);
+            }
+        }
+#endif
         std::vector<std::optional<ShortMateResult>> immediate;
         if (config_.osl_defense_one_ply && depth_limit_ - depth >= 2
             && records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)).node_count == 0)
@@ -442,6 +462,9 @@ class BasicOracleProofVerifier {
             }
             for (std::size_t i = 0; i < escapes.moves.size(); ++i)
             {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                if (previously_solved[i]) continue;
+#endif
                 if (stop_ && stop_->load(std::memory_order_relaxed))
                     return {OracleVerifyStatus::Stopped, result};
                 if (nodes_ >= limit_)
@@ -489,6 +512,13 @@ class BasicOracleProofVerifier {
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
             const Move escape = escapes.moves[i];
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (previously_solved[i])
+            {
+                reused_attack = true; // 再利用した証明の手順長は不明。
+                continue;
+            }
+#endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
             const bool synthetic = bool(synthetic_oracle_);
 #else

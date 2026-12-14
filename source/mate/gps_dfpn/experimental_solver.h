@@ -121,6 +121,7 @@ struct ShortSearchConfig {
     bool oracle_store_intermediate = false;
     bool oracle_reuse_unbounded_defense = false;
     bool oracle_reuse_unbounded_attack = false;
+    bool oracle_reuse_solved = false;
     bool oracle_synthetic_keys = false;
     bool oracle_osl_escape_order = false;
 #endif
@@ -759,6 +760,8 @@ class BasicExperimentalSolver {
             }
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
+            oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
+            oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
 #endif
@@ -895,6 +898,8 @@ class BasicExperimentalSolver {
             }
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
+            oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
+            oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
 #endif

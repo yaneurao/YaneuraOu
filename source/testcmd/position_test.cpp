@@ -6904,6 +6904,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
                 config.oracle_reuse_unbounded_attack = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_ATTACK");
+                config.oracle_reuse_solved = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_SOLVED");
                 config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
                 config.oracle_osl_escape_order = std::getenv("GPS_DFPN_OSL_ORACLE_ESCAPE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
@@ -12723,6 +12724,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     oracleChildrenStored && boundedAttack.status != OracleVerifyStatus::Proven
                     && diagnosticAttack.status == OracleVerifyStatus::Proven && !diagnosticAttack.line_complete
                     && attackRepeatReady && repeatingAttack.status != OracleVerifyStatus::Proven
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        RecordTable solvedMaskTree(WHITE);
+        bool solvedMaskReady = oracleChildrenStored && solvedMaskTree.store(oracleRootBoard, threeProof.record);
+        if (solvedMaskReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            Record partial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            const auto escapes = generate_escape_moves(pos);
+            solvedMaskReady = !escapes.moves.empty();
+            for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+            {
+                pos.do_move(escapes.moves[i]);
+                const auto proof = find_one_ply_mate(pos, 10000);
+                pos.undo_move(escapes.moves[i]);
+                solvedMaskReady &= proof.status == ShortMateStatus::Found
+                                && add_checkmate_child_in_defense(partial, proof.record, i);
+            }
+            partial.node_count = 1;
+            partial.proof_disproof = ProofDisproof::unknown();
+            solvedMaskReady &= solvedMaskTree.store(pos.board_key(), partial);
+            pos.undo_move(threeProof.record.best_move);
+        }
+        OracleVerifierConfig solvedMaskConfig;
+        const auto boundedMask = cachedDefenseVerifier.verify(pos, solvedMaskTree, 1000, 2, nullptr, solvedMaskConfig);
+        solvedMaskConfig.osl_reuse_solved = true;
+        const auto diagnosticMask = cachedDefenseVerifier.verify(pos, solvedMaskTree, 1000, 2, nullptr, solvedMaskConfig);
+        tester.test("GPS solved defense mask reuse is limited to trace comparison",
+                    solvedMaskReady && boundedMask.status != OracleVerifyStatus::Proven
+                    && diagnosticMask.status == OracleVerifyStatus::Proven && !diagnosticMask.line_complete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
 #endif
         {
