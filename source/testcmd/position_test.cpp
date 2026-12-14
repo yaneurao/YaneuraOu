@@ -3904,6 +3904,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && !afterRefutation.unpromoted_deferred;
             }
             tester.test("GPS history defers unpromoted move only while promotion remains available", deferredSafe);
+            if (promotionIndex + 1 < node.children.size()) {
+                // 研究用DAG印は、先に処理した成り手の集計後に成り・不成の対を発見する。
+                // 最初の集計と印の再利用時では、反証数の集計が異なることを記録する。
+                auto choices = node;
+                choices.children = {node.children[promotionIndex], node.children[promotionIndex + 1]};
+                choices.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                for (auto& child : choices.children) {
+                    child.state.record.proof_disproof = ProofDisproof(9, 4);
+                    child.state.proof_cost = 0;
+                }
+                ChildMask visited, emptyDag;
+                visited.set(0); visited.set(1);
+                const auto first = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(1000, 1000),
+                                                           1, 0, 10000, false, 0, nullptr, false, true,
+                                                           &visited, &emptyDag);
+                const auto next = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(1000, 1000),
+                                                          1, 0, 10000, false, 0, nullptr, false, true,
+                                                          &visited, &first.dag_moves);
+                tester.test("GPS study promotion DAG marks apply after first child",
+                            first.status == AttackIterationStatus::Descend && first.disproof_sum == 8
+                            && first.dag_moves.test(0) && first.dag_moves.test(1)
+                            && next.status == AttackIterationStatus::Descend && next.disproof_sum == 4);
+            }
             std::uint64_t sum = 0;
             for (const auto& child : node.children) sum += child.state.record.proof_disproof.disproof();
             const bool countedAll = result.disproof_sum == restrict_sum(sum, result.minimum, RootDisproofThreshold);
