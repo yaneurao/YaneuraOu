@@ -23,6 +23,45 @@ struct PredecessorKey {
     Color turn;
 };
 
+// 本家のProofOracle::newOracleに合わせ、記録した指し手の捕獲駒を使って
+// 盤面キーと手駒を進める。盤面自体は持たないため、指定された捕獲駒が
+// 合成元の盤面に実在するかどうかは検査しない。手駒不足等は失敗とする。
+inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
+                                                    std::array<Hand, COLOR_NB> stands,
+                                                    Color turn, Move move, Piece captured) {
+    if ((turn != BLACK && turn != WHITE) || !well_formed_oracle_move(move)
+        || captured == PIECE_NB || !is_ok(captured))
+        return std::nullopt;
+    const Piece after = move.moved_after_piece();
+    if (color_of(after) != turn || (move.is_promote() && !is_promoted(after)))
+        return std::nullopt;
+    PredecessorKey result{board ^ Zobrist::side, stands, ~turn};
+    result.board ^= Zobrist::psq[after][move.to_sq()];
+    if (move.is_drop())
+    {
+        const PieceType piece = move.move_dropped_piece();
+        if (captured != NO_PIECE || move.is_promote() || !hand_exists(result.stands[turn], piece))
+            return std::nullopt;
+        sub_hand(result.stands[turn], piece);
+    }
+    else
+    {
+        const Piece before = move.is_promote() ? raw_of(after) : after;
+        result.board ^= Zobrist::psq[before][move.from_sq()];
+        if (captured != NO_PIECE)
+        {
+            const PieceType raw = raw_type_of(captured);
+            if (color_of(captured) == turn || type_of(captured) == KING
+                || type_of(captured) > DRAGON || raw < PAWN || raw >= PIECE_HAND_NB
+                || hand_count(result.stands[turn], raw) >= PIECE_BIT_MASK[raw])
+                return std::nullopt;
+            result.board ^= Zobrist::psq[captured][move.to_sq()];
+            add_hand(result.stands[turn], raw);
+        }
+    }
+    return result;
+}
+
 // 記録した直前手を、盤面キーと手駒だけで一手戻す。
 // 盤面の整合性・合法性は検査できないため、正しい局面から保存された記録に使う。
 // 捕獲情報の欠落、不正な駒種や手駒の不足などは復元不能として返す。

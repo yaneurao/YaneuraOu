@@ -4621,7 +4621,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto moves = MoveList<LEGAL_ALL>(*predecessorPos);
                 for (Move move : moves)
                 {
+                    const Piece captured = predecessorPos->piece_on(move.to_sq());
+                    const auto next = successor_key(beforeBoard, beforeHands, beforeTurn, move, captured);
                     predecessorPos->do_move(move);
+                    predecessorValid &= next && next->board == predecessorPos->board_key()
+                                     && next->stands[BLACK] == predecessorPos->hand_of(BLACK)
+                                     && next->stands[WHITE] == predecessorPos->hand_of(WHITE)
+                                     && next->turn == predecessorPos->side_to_move();
                     Record record(predecessorPos->hand_of(BLACK), predecessorPos->hand_of(WHITE));
                     record.set_last_move(move, predecessorPos->captured_piece());
                     sawCapture |= record.last_captured != NO_PIECE;
@@ -4640,8 +4646,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ++examined;
                 }
             }
-            tester.test("GPS predecessor keys match legal moves and both hands",
+            tester.test("GPS predecessor and successor keys match legal moves and both hands",
                         predecessorValid && examined > 100 && sawCapture && sawDrop && sawPromotion);
+            {
+                // 合成元は金、対象は銀を取る。同一の移動でも対象側の銀でキーを更新する。
+                auto source = std::make_unique<Position>();
+                auto target = std::make_unique<Position>();
+                source->set("4k4/9/9/4g4/4R4/9/9/9/4K4 b - 1");
+                target->set("4k4/9/9/4s4/4R4/9/9/9/4K4 b - 1");
+                const Move capture = USIEngine::to_move(*target, "5e5d");
+                const std::array<Hand, COLOR_NB> hands{source->hand_of(BLACK), source->hand_of(WHITE)};
+                const auto synthetic = successor_key(source->board_key(), hands, BLACK, capture,
+                                                     target->piece_on(capture.to_sq()));
+                const bool legal = capture.is_ok() && source->pseudo_legal(capture, true) && source->legal(capture)
+                                && target->pseudo_legal(capture, true) && target->legal(capture);
+                if (legal) source->do_move(capture);
+                tester.test("GPS synthetic successor uses target capture piece",
+                            legal && synthetic && hand_count(synthetic->stands[BLACK], SILVER) == 1
+                            && !hand_exists(synthetic->stands[BLACK], GOLD)
+                            && hand_count(source->hand_of(BLACK), GOLD) == 1
+                            && synthetic->board == (source->board_key() ^ Zobrist::psq[W_GOLD][capture.to_sq()]
+                                                    ^ Zobrist::psq[W_SILVER][capture.to_sq()]));
+            }
             const auto board = predecessorPos->board_key();
             const std::array<Hand, COLOR_NB> emptyHands{HAND_ZERO, HAND_ZERO};
             Record invalid;
@@ -4660,6 +4686,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool fullHand = !predecessor_key(board, fullHands, WHITE, invalid);
             tester.test("GPS predecessor key rejects inconsistent move metadata",
                         missingCapture && captureOnDrop && wrongColor && badPromotion && fullHand);
+            const Move drop = make_move_drop(GOLD, SQ_54, BLACK);
+            const Move rookMove = make_move(SQ_55, SQ_54, B_ROOK);
+            tester.test("GPS synthetic successor rejects inconsistent move metadata",
+                        !successor_key(board, emptyHands, BLACK, drop, NO_PIECE)
+                        && !successor_key(board, emptyHands, BLACK, drop, W_PAWN)
+                        && !successor_key(board, emptyHands, WHITE, rookMove, NO_PIECE)
+                        && !successor_key(board, emptyHands, BLACK, rookMove, B_PAWN)
+                        && !successor_key(board, emptyHands, BLACK, rookMove, PIECE_NB)
+                        && !successor_key(board, fullHands, BLACK, rookMove, W_GOLD));
         }
         {
             auto dagPos = std::make_unique<Position>();
