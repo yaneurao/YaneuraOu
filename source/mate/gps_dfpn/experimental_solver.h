@@ -1046,7 +1046,7 @@ class BasicExperimentalSolver {
 #endif
                     const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
                         {progress_nodes_, nodes_}, &paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
-                        short_search_.osl_attack_three_ply_immediate_order);
+                        short_search_.osl_attack_three_ply_immediate_order, short_search_.osl_immediate_filter);
                     add_nodes(proof.nodes);
                     if (proof.status == ShortMateStatus::Stopped) return {ExperimentalStatus::Stopped, previous};
                     if (proof.status == ShortMateStatus::NodeLimit) return {ExperimentalStatus::NodeLimit, previous};

@@ -12294,6 +12294,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     a3CutNumbers && a3Full.status == ShortMateStatus::Found
                     && a3Full.record.best_move == USIEngine::to_move(pos, "G*5b")
                     && a3Cut.status == ShortMateStatus::NotFound && pos.sfen() == a3CutSfen);
+        // muso002: 最後の4c2aを本家の高速１手検査は見送る。
+        pos_init("5g1l1/3+P2k2/5pps+L/3n+B+B3/9/5L1p1/5rN2/9/9 b GN5Pr2g3snl9p 1");
+        const auto a3FilterSfen = pos.sfen();
+        const auto a3FilterNumbers = OslPieceNumbers::from_position(pos);
+        const auto a3WithoutFilter = a3FilterNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*a3FilterNumbers, nullptr, true)
+          : ShortMateResult{};
+        const auto a3WithFilter = a3FilterNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*a3FilterNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL A3 applies immediate filter to final check",
+                    a3FilterNumbers && a3WithoutFilter.status == ShortMateStatus::Found
+                    && a3WithoutFilter.record.best_move == USIEngine::to_move(pos, "4d4c")
+                    && a3WithFilter.status == ShortMateStatus::NotFound && pos.sfen() == a3FilterSfen);
         // muso008: 龍が3cへの利きを失う代わりに、5aの馬の利きが開く。
         pos_init("1p2+B2nn/5+R2p/7k1/5Ll1L/6p1R/6g2/4+p2N1/9/9 b BGL2g4sn14p 9");
         const auto openedBishopSfen = pos.sfen();
