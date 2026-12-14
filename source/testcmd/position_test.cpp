@@ -6895,6 +6895,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.osl_no_store_attack_leaf = true;
                 // 本家の固定深さ探索との差を調べる検証用の切り替え。
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
+                // 本家のオラクル根では短手数探索の直接結果を局面表に保存しない。
+                config.oracle_osl_skip_store_short_proof = std::getenv("GPS_DFPN_OSL_ORACLE_SKIP_SHORT_STORE");
                 config.oracle_osl_continue_after_unresolved = std::getenv("GPS_DFPN_OSL_TRACEABLE");
                 config.oracle_osl_traceable_drops = config.oracle_osl_continue_after_unresolved;
                 config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
