@@ -356,6 +356,21 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             result.status = ShortMateStatus::Unsupported;
             return result;
         }
+        // 高速１手検査の候補から外れた王手でも、固定深さ探索の受方局面で
+        // 応手がなければ詰みになる。打歩詰めは親へ返す際に除外する。
+        if (escapes.moves.empty() && set_defense_leaf(pos, escapes, defense))
+        {
+            pos.undo_move(check);
+            if (result_after_move(defense.proof_disproof, check).is_checkmate_success())
+            {
+                set_checkmate_attack(result.record, attack, defense, check, captured);
+                result.status = ShortMateStatus::Found;
+                result.proof_plies = 1;
+                result.line = {check};
+                return result;
+            }
+            continue;
+        }
         if (osl_immediate_filter && pos.checkers() && !pos.checkers().more_than_one())
         {
             // OSLの固定深さ探索は、王手駒を取る応手があり、

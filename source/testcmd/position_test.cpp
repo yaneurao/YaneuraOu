@@ -12261,6 +12261,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullBehindKing.status == ShortMateStatus::Found
                     && fullBehindKing.record.best_move == behindKingMate
                     && oslBehindKing.status == ShortMateStatus::NotFound && pos.sfen() == behindKingSfen);
+        // muso003: 高速１手検査が見逃しても、３手探索は応手なしの終端を発見する。
+        pos_init("nn3R3/1LS1p4/1p1+R5/k4g3/2G2l3/+nP7/3n5/2P2+B3/9 b B2g3s2l14p 1");
+        const auto missedImmediateSfen = pos.sfen();
+        const Move missedImmediateMove = USIEngine::to_move(pos, "7e8e");
+        const auto missedImmediate = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                        nullptr, nullptr, true);
+        const auto recoveredImmediate = find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                             nullptr, true, true);
+        tester.test("GPS fixed-depth search finds mate missed by immediate filter",
+                    missedImmediateMove.is_ok() && !osl_immediate_matches_static_effects(pos, missedImmediateMove)
+                    && missedImmediate.status == ShortMateStatus::NotFound
+                    && recoveredImmediate.status == ShortMateStatus::Found
+                    && recoveredImmediate.record.best_move == missedImmediateMove
+                    && recoveredImmediate.proof_plies == 1 && pos.sfen() == missedImmediateSfen);
         // muso002: D2では金と香のどちらでも詰むが、本家は金打ちを先に見つける。
         pos_init("5s3/3+P2k2/9/3np2+RP/9/5L1p1/5rN2/9/8L b GNL5P2b3g3snl9p 1");
         const auto d2OrderSfen = pos.sfen();
@@ -12352,10 +12366,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && bishopEscapes[bishopCheckIndex].in_check && bishopEscapes[bishopCheckIndex].moves.empty()
                     && bishopFiltered.status != ShortMateStatus::NodeLimit && pos.sfen() == openedBishopSfen);
         const auto filteredBishopThree = find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr, nullptr, false, true);
-        tester.test("GPS OSL three-ply precheck applies immediate filter",
-                    filteredBishopThree.status != ShortMateStatus::NodeLimit
-                    && !(filteredBishopThree.status == ShortMateStatus::Found && filteredBishopThree.proof_plies == 1
-                         && filteredBishopThree.record.best_move == openedBishopMate)
+        tester.test("GPS three-ply search checks terminal positions after immediate filter",
+                    filteredBishopThree.status == ShortMateStatus::Found
+                    && filteredBishopThree.proof_plies == 1
+                    && filteredBishopThree.record.best_move == openedBishopMate
                     && pos.sfen() == openedBishopSfen);
         // 同じ升の銀打ちと金打ちがともに詰み。本家は金打ちを先に選ぶ。
         pos_init("2ks5/2p6/ll1pl4/2N1p4/L8/9/1pP6/9/9 b RGS2NPr2b3g2sn12p 15");
