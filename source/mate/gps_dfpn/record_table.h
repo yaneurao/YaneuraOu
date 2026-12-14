@@ -53,14 +53,30 @@ class RecordTable {
         return list && list->probe_exact(black, white, result);
     }
 
-    // 局面キー衝突時には別局面の手が入る。手が不正なら記録全体を使わない。
+    // 局面キー衝突時には別局面の手が入る。手が不正なら原則として記録全体を使わない。
     // board_key()には手番が含まれ、攻方は表ごとに固定されている。
     Record probe(const Position& pos) const {
-        Record record = probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        bool dominance_hit = false;
+        const auto* list = find(pos.board_key());
+        Record record = list ? list->probe(attack_, pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance_hit)
+                             : Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
         const Move move = record.best_move;
         if (move.is_ok() && (!pos.pseudo_legal(move, true) || !pos.legal(move)
                              || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
+        {
+            // 攻方の不詰を持駒優越で再利用したとき、証明元では打てた駒が
+            // 対象側にないことがある。不詰には候補手が不要なので手だけ捨てる。
+            // それ以外の不正手はハッシュ衝突の可能性があり、記録全体を捨てる。
+            if (dominance_hit && record.proof_disproof.is_checkmate_fail()
+                && pos.side_to_move() == attack_ && move.is_drop()
+                && move.move_dropped_piece() >= PAWN && move.move_dropped_piece() < PIECE_HAND_NB
+                && !hand_exists(pos.hand_of(attack_), move.move_dropped_piece()))
+            {
+                record.best_move = Move::none();
+                return record;
+            }
             return Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        }
         return record;
     }
 

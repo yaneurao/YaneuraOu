@@ -108,8 +108,9 @@ class RecordList {
         return true;
     }
 
-    Record probe(Color attack, Hand black, Hand white) const {
+    Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         assert(attack == BLACK || attack == WHITE);
+        if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
         if (!records_)
             return result;
@@ -133,6 +134,7 @@ class RecordList {
                 if (hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
                 {
                     result.set_from(record);
+                    if (dominance_hit) *dominance_hit = true;
                     break;
                 }
             }
@@ -141,6 +143,7 @@ class RecordList {
                 if (hand_is_equal_or_superior(defense_stand, record.disproof_pieces()))
                 {
                     result.set_from(record);
+                    if (dominance_hit) *dominance_hit = true;
                     break;
                 }
             }

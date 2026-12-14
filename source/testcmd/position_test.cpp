@@ -4293,6 +4293,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && collisionGuard.probe(pos).best_move == record.best_move;
             tester.test("GPS board table rejects illegal and nonchecking stored moves", ok);
         }
+        {
+            // muso004: 桂を持つ局面の不詰は、桂のない攻方局面でも成立する。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("l8/2psl+R3/s1kp5/2N+rp4/Ll7/9/1pP6/9/9 b NP2b4g2s2n12p 15");
+            target->set("l8/2psl+R3/s1kp5/2N+rp4/Ll7/9/1pP6/9/9 b P2b4g2s3n12p 13");
+            RecordTable table(BLACK);
+            Record noMate(source->hand_of(BLACK), source->hand_of(WHITE));
+            noMate.proof_disproof = ProofDisproof::no_checkmate();
+            noMate.set_disproof_pieces(source->hand_of(WHITE));
+            noMate.best_move = USIEngine::to_move(*source, "N*6e");
+            const bool stored = noMate.best_move.is_ok() && source->pseudo_legal(noMate.best_move, true)
+                             && source->legal(noMate.best_move) && source->gives_check(noMate.best_move)
+                             && source->board_key() == target->board_key()
+                             && table.store(source->board_key(), noMate);
+            const auto reused = table.probe(*target);
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable shared(arena, true);
+            const bool sharedStored = shared.store(source->board_key(), BLACK, noMate);
+            const auto sharedReused = shared.probe(*target, BLACK);
+            RecordTable collision(BLACK);
+            Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
+            invalid.proof_disproof = ProofDisproof::no_checkmate();
+            invalid.set_disproof_pieces(target->hand_of(WHITE));
+            invalid.best_move = noMate.best_move;
+            const bool collisionStored = collision.store(target->board_key(), invalid);
+            tester.test("GPS dominance reuses no-mate without unavailable attack drop",
+                        stored && reused.proof_disproof.is_checkmate_fail() && !reused.best_move.is_ok()
+                        && sharedStored && sharedReused.proof_disproof.is_checkmate_fail()
+                        && !sharedReused.best_move.is_ok()
+                        && collisionStored && !collision.probe(*target).proof_disproof.is_final());
+        }
         const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
         const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
         auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);
