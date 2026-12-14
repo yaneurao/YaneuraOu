@@ -26,7 +26,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const RecordTa
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
     pos.do_move(move);
-    DefenseChild child{records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)), nullptr};
+    DefenseChild child{records.probe(pos), nullptr};
     if (!child.record.proof_disproof.is_checkmate_fail())
         child.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
     pos.undo_move(move);

@@ -60,7 +60,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     const auto cost = attack_proof_cost(pos, move);
 
     pos.do_move(move);
-    AttackChild child{records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)),
+    AttackChild child{records.probe(pos),
                       paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
     pos.undo_move(move);
 

@@ -80,7 +80,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& record
         }
     }
     else
-        node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        node.record = records.probe(pos);
     if (node.record.proof_disproof.is_final())
     {
         node.status = DefenseNodeStatus::Final;

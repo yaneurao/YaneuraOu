@@ -166,7 +166,7 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
                     break;
                 }
                 pos.do_move(candidate);
-                const auto child = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const auto child = records.probe(pos);
                 Move reply = child.proof_disproof.is_checkmate_success() ? Move::none()
                                                                           : proof_line_mate_in_one(pos);
                 bool interrupted = false;
@@ -195,7 +195,7 @@ inline ProofLine reconstruct_proof_line(Position& pos, const RecordTable& record
         }
         pos.do_move(move);
         line.moves.push_back(move);
-        current = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        current = records.probe(pos);
         if (verified_reply.is_ok())
         {
             current.proof_disproof = ProofDisproof::checkmate();

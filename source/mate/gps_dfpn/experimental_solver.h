@@ -670,7 +670,7 @@ class ExperimentalSolver {
                 // 検証器のIncompleteのRecordは初期値の場合があるので、直接採用せず
                 // 同じ対象局面を参照し、確定値ではない探索優先度だけを反映する。
                 pos.do_move(child.move);
-                const auto target = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const auto target = records.probe(pos);
                 // 合駒シミュレーションが未確定でも、訪問済みの経路は後の
                 // 合駒集計と循環判定で使う。経路記録を有効にした設定のみ。
                 if (short_search_.oracle_record_paths)
@@ -850,7 +850,7 @@ class ExperimentalSolver {
             {
                 const Color attack_color = pos.side_to_move();
                 const Piece captured = pos.piece_on(mate.to_sq());
-                Record parent = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                Record parent = records.probe(pos);
                 if (!parent.proof_disproof.is_final())
                 {
                     pos.do_move(mate);
@@ -1066,7 +1066,7 @@ class ExperimentalSolver {
             const auto& escapes = *generated_escapes;
             if (escapes.in_check)
             {
-                const auto previous = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const auto previous = records.probe(pos);
                 partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
                                && !previous.proof_disproof.is_final();
                 record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,

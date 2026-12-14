@@ -69,8 +69,7 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
     if (!same)
         return {OracleVerifyStatus::Incomplete, initial, 0};
     oracle_pos->do_move(shared_escape);
-    const auto source = records.probe(oracle_pos->board_key(), oracle_pos->hand_of(BLACK),
-                                      oracle_pos->hand_of(WHITE));
+    const auto source = records.probe(*oracle_pos);
     // OSLの試験設定では、証明元が表に残っていなくても、対象局面に対する
     // 独立した短手数探索を先に試す。証明できなければ通常どおり未確定で返る。
     if ((!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof)

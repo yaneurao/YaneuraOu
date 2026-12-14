@@ -4165,6 +4165,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack with checks is not a leaf",
                     !set_attack_leaf(pos, generate_check_moves(pos), attackHasMoves));
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b R 1");
+        {
+            RecordTable collisionGuard(BLACK);
+            Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            record.proof_disproof = ProofDisproof(3, 4);
+            record.best_move = make_move_drop(GOLD, SQ_55, BLACK); // 持駒に金がない。
+            bool ok = collisionGuard.store(pos.board_key(), record)
+                   && collisionGuard.probe(pos).proof_disproof == ProofDisproof::unknown();
+            record.best_move = USIEngine::to_move(pos, "R*1e"); // 合法だが王手ではない。
+            ok = ok && record.best_move.is_ok() && pos.pseudo_legal(record.best_move, true)
+                 && pos.legal(record.best_move) && !pos.gives_check(record.best_move)
+                 && collisionGuard.store(pos.board_key(), record)
+                 && collisionGuard.probe(pos).proof_disproof == ProofDisproof::unknown();
+            record.best_move = USIEngine::to_move(pos, "R*5b");
+            ok = ok && record.best_move.is_ok() && pos.gives_check(record.best_move)
+                 && collisionGuard.store(pos.board_key(), record)
+                 && collisionGuard.probe(pos).proof_disproof == record.proof_disproof
+                 && collisionGuard.probe(pos).best_move == record.best_move;
+            tester.test("GPS board table rejects illegal and nonchecking stored moves", ok);
+        }
         const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
         const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
         auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);

@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "../../extra/key128.h"
+#include "../../position.h"
 #include "bounded_board_map.h"
 #include "record_list.h"
 
@@ -44,6 +45,17 @@ class RecordTable {
     Record probe(const HASH_KEY& board, Hand black, Hand white) const {
         const auto* list = find(board);
         return list ? list->probe(attack_, black, white) : Record(black, white);
+    }
+
+    // 局面キー衝突時には別局面の手が入る。手が不正なら記録全体を使わない。
+    // board_key()には手番が含まれ、攻方は表ごとに固定されている。
+    Record probe(const Position& pos) const {
+        Record record = probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        const Move move = record.best_move;
+        if (move.is_ok() && (!pos.pseudo_legal(move, true) || !pos.legal(move)
+                             || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
+            return Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        return record;
     }
 
     bool contains(const HASH_KEY& board, Hand black) const {

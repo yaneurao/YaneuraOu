@@ -79,7 +79,7 @@ inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
         }
     }
     else
-        node.record = records.probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        node.record = records.probe(pos);
     if (node.record.proof_disproof.is_final())
     {
         node.status = AttackNodeStatus::Final;

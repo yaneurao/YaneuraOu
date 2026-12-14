@@ -50,8 +50,7 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         oracle_pos->do_move(source_move);
     }
-    const auto source = records.probe(oracle_pos->board_key(), oracle_pos->hand_of(BLACK),
-                                      oracle_pos->hand_of(WHITE));
+    const auto source = records.probe(*oracle_pos);
     if (!config.osl_attack_three_ply_precheck
         && (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof))
         return {OracleVerifyStatus::Incomplete, initial, 0};
