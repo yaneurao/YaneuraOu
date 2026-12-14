@@ -2676,6 +2676,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL keeps a lance-opening horse in its generation phase",
                     lanceHorseOrdered && USIEngine::move(lanceHorseMoves)
                         == " 4e8i 4e7h 4e1h 4e2g 4e5f 4e3f 4e5e N*5e 4e3e N*3e 4e5d P*4d 4e1b 4e6g 4e4d 4e3d 4e2c 6c5d+ 6c5d 6c5b+ 6c5b");
+        pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BGp1/5L3/5rN2/6N2/8L b 6Pr2g3snl9p 1");
+        const auto lanceHorseGoldNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceHorseGoldMoves = generate_check_moves(pos).moves;
+        const bool lanceHorseGoldOrdered = lanceHorseGoldNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceHorseGoldNumbers, lanceHorseGoldMoves);
+        if (lanceHorseGoldOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceHorseGoldMoves);
+        tester.test("GPS OSL orders direct gold checks before lance-opening horse",
+                    lanceHorseGoldOrdered && USIEngine::move(lanceHorseGoldMoves)
+                        == " 3e4d 4e8i 4e7h 4e1h 4e2g 4e5f 4e3f 4e5d 5e4d 4e4d P*4d 4e3d 4e6c 4e7b 4e1b 4e8a 4e6g 4e2c 3e3d 5e6e 5e5d 5e3c");
         pos_init("5+B1l1/3+P4p/5ks2/3n4P/5G1p1/3+B1L3/5rN2/6N2/8L b 7Pr3g3snl7p 1");
         const auto lanceGoldNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto lanceGoldMoves = generate_check_moves(pos).moves;
@@ -7054,7 +7063,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             const bool traceLog = std::getenv("GPS_DFPN_TRACE_LOG");
             const bool longTrace = std::getenv("GPS_DFPN_LONG_TRACE");
-            experimental.set_trace_log(traceLog ? (longTrace ? 100000 : 200) : 0);
+            const char* traceLimit = std::getenv("GPS_DFPN_TRACE_LIMIT");
+            experimental.set_trace_log(traceLog ? (traceLimit ? std::strtoull(traceLimit, nullptr, 10)
+                                                          : longTrace ? 100000 : 200) : 0);
             sharedSearch.set_trace_log(traceLog && !longTrace ? 200 : 0);
             if (traceLog) std::cerr << "TRACE_TABLE ordinary\n";
             const char* nodeLimit = std::getenv("GPS_DFPN_COMPARE_NODES");

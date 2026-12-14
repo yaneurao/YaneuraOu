@@ -115,7 +115,7 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
     if (const auto open_order = osl_lance_open_bishop_order(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
     if (osl_lance_blocker_horse_move(pos, move))
-        return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0,
+        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
                               (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
     if (osl_lance_blocker_gold_move(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
