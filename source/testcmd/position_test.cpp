@@ -5406,6 +5406,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && storedDefense && storedDefense->solved.test(0) && storedDefense->solved.count() == 1
                     && storedDefense->dag_moves.test(1) && storedDefense->dag_moves.count() == 1
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            RecordTable pendingRecords(WHITE);
+            bool ready = fixedEscapes.size() > 1;
+            if (ready)
+            {
+                pos.do_move(fixedEscapes[1]);
+                Record refutation(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                refutation.proof_disproof = ProofDisproof::no_checkmate();
+                refutation.set_disproof_pieces(HAND_ZERO);
+                ready = pendingRecords.store(pos.board_key(), refutation);
+                pos.undo_move(fixedEscapes[1]);
+            }
+            const auto immediate = prepare_defense_node(pos, pendingRecords, defensePaths, rootPath);
+            auto pending = prepare_defense_node(pos, pendingRecords, defensePaths, rootPath, false, nullptr,
+                                                false, nullptr, nullptr, 0, Move::none(), PIECE_NB, false, true);
+            const bool before = pending.status == DefenseNodeStatus::Ready && pending.deferred_refutation
+                             && *pending.deferred_refutation == 1 && pending.children.size() == 2
+                             && pending.children[0].state.record.proof_disproof == ProofDisproof::unknown()
+                             && !pending.record.proof_disproof.is_final();
+            const bool finalized = finalize_deferred_defense(pos, pending);
+            tester.test("GPS deferred defense refutation preserves preceding children",
+                        ready && immediate.status == DefenseNodeStatus::Final && before && finalized
+                        && pending.status == DefenseNodeStatus::Final && !pending.deferred_refutation
+                        && pending.record.proof_disproof == immediate.record.proof_disproof
+                        && pending.record.best_move == immediate.record.best_move
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
+#endif
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
             HistorySearchContext context(2, 2), otherContext(2, 2);
@@ -5790,9 +5819,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             VisitLock visiting(defensePath);
             const auto loopDefense = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const auto deferredLoop = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath, false,
+                                                          nullptr, false, nullptr, nullptr, 0, Move::none(),
+                                                          PIECE_NB, false, true);
+#endif
             tester.test("GPS defense node reports path-dependent loop",
                         loopDefense.status == DefenseNodeStatus::Loop
                         && loopDefense.record.proof_disproof == ProofDisproof::unknown()
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                        && deferredLoop.status == DefenseNodeStatus::Ready && deferredLoop.deferred_loop
+                        && *deferredLoop.deferred_loop < deferredLoop.children.size()
+                        && deferredLoop.children[*deferredLoop.deferred_loop].move == interpose
+#endif
                         && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         }
         pos_init("4k4/4P4/3LGL3/9/9/9/9/9/4K4 w - 1");
@@ -6948,6 +6987,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_reuse_unbounded_attack = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_ATTACK");
                 config.oracle_reuse_solved = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_SOLVED");
                 config.oracle_proof_budget = std::getenv("GPS_DFPN_OSL_ORACLE_PROOF_BUDGET");
+                config.osl_defer_terminal = std::getenv("GPS_DFPN_OSL_DEFER_TERMINAL");
                 config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
                 config.oracle_osl_escape_order = std::getenv("GPS_DFPN_OSL_ORACLE_ESCAPE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");

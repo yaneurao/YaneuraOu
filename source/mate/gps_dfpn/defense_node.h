@@ -36,6 +36,12 @@ struct DefenseNode {
     std::optional<Record> canonical_record;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
     HistoryNodeStamp history;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    // 比較時に先行する応手の検査を終えてから、不詰または循環を確定する。
+    // 循環より後の応手はまだ照会しておらず、本家の全ケースの順序再現ではない。
+    std::optional<std::size_t> deferred_refutation;
+    std::optional<std::size_t> deferred_loop;
+#endif
 
     std::optional<Record> record_for_table() const {
         if (move_subset)
@@ -61,7 +67,10 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const EscapeMoves* generated_escapes = nullptr,
                                         HistorySearchContext* history = nullptr, int remaining = 0,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
-                                        bool adjudicate_fourfold = false) {
+                                        bool adjudicate_fourfold = false, bool defer_terminal = false) {
+#if !defined(GPS_DFPN_TRACE_COMPARE)
+    (void) defer_terminal;
+#endif
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (history)
@@ -199,6 +208,14 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             if (child.record.proof_disproof.is_loop_detection()
                 || child.record.pieces_type != RecordBase::PiecesType::Disproof)
                 node.status = DefenseNodeStatus::Unsupported;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            else if (defer_terminal && !history)
+            {
+                node.children.push_back({move, child, false});
+                node.deferred_refutation = i;
+                return node;
+            }
+#endif
             else
             {
                 set_no_checkmate_defense(node.record, ~pos.side_to_move(), child.record, move,
@@ -217,6 +234,14 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             child_path.push(move);
             if (child.path->is_loop(child_path, false))
             {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                if (defer_terminal && !history)
+                {
+                    node.children.push_back({move, child, false});
+                    node.deferred_loop = i;
+                    return node;
+                }
+#endif
                 node.record.proof_disproof = ProofDisproof::unknown();
                 node.status = DefenseNodeStatus::Loop;
             }
@@ -227,6 +252,23 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
     }
     return node;
 }
+
+#if defined(GPS_DFPN_TRACE_COMPARE)
+// 先行する応手の検査が終わった後、表で見つけた不詰を親に反映する。
+inline bool finalize_deferred_defense(Position& pos, DefenseNode& node) {
+    if (!node.deferred_refutation || *node.deferred_refutation >= node.children.size()) return false;
+    const auto& child = node.children[*node.deferred_refutation];
+    if (!child.state.record.proof_disproof.is_checkmate_fail()
+        || child.state.record.proof_disproof.is_loop_detection()
+        || child.state.record.pieces_type != RecordBase::PiecesType::Disproof)
+        return false;
+    set_no_checkmate_defense(node.record, ~pos.side_to_move(), child.state.record, child.move,
+                             pos.piece_on(child.move.to_sq()));
+    node.status = DefenseNodeStatus::Final;
+    node.deferred_refutation.reset();
+    return true;
+}
+#endif
 
 inline bool save_history_defense_node(const Position& pos, HistorySearchContext& history, const DefenseNode& node) {
     if ((node.status != DefenseNodeStatus::Ready && node.status != DefenseNodeStatus::Final)

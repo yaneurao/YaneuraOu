@@ -123,6 +123,7 @@ struct ShortSearchConfig {
     bool oracle_reuse_unbounded_attack = false;
     bool oracle_reuse_solved = false;
     bool oracle_proof_budget = false;
+    bool osl_defer_terminal = false;
     bool oracle_synthetic_keys = false;
     bool oracle_osl_escape_order = false;
 #endif
@@ -1274,7 +1275,14 @@ class BasicExperimentalSolver {
         }
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
-                                         generated_escapes ? &*generated_escapes : nullptr);
+                                         generated_escapes ? &*generated_escapes : nullptr,
+                                         nullptr, 0, Move::none(), PIECE_NB, false,
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                                         short_search_.osl_defer_terminal
+#else
+                                         false
+#endif
+        );
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
@@ -1445,6 +1453,21 @@ class BasicExperimentalSolver {
             }
         }
         grandparent_position.reset();
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        if (node.deferred_loop)
+        {
+            node.record.proof_disproof = ProofDisproof::unknown();
+            return loop_result(visit, paths, path, node.record);
+        }
+        if (node.deferred_refutation)
+        {
+            if (!finalize_deferred_defense(pos, node))
+                return {ExperimentalStatus::Unsupported, node.record};
+            if (!save_defense_node(pos, records, visit, node, start))
+                return {ExperimentalStatus::TableLimit, node.record};
+            return {ExperimentalStatus::Complete, node.record};
+        }
+#endif
         // OSLは部分幅から全幅へ移った直後、すでに証明した合駒を使って、
         // 新たに追加された同じ升への合駒を検証する。2は検証済みの全幅を表す。
         if (!partial_defense && node.record.need_full_width == 1
