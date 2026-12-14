@@ -543,6 +543,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS exact history can track and restore study digest", ok);
         }
         {
+            BoundedArena arena(4 * 1024 * 1024);
+            BoundedBoardMap<unsigned> map(&arena);
+            unsigned* first = map.get_or_create(HASH_KEY(1));
+            bool ok = first != nullptr;
+            if (first) *first = 12345;
+            for (u64 key = 2; key <= 10000; ++key) {
+                auto* value = map.get_or_create(HASH_KEY(key));
+                if (!value) { ok = false; break; }
+                *value = static_cast<unsigned>(key);
+            }
+            ok = ok && first && *first == 12345 && map.find(HASH_KEY(1)) == first;
+            for (u64 key = 2; key <= 10000 && ok; ++key) {
+                const auto* value = map.find(HASH_KEY(key));
+                ok = value && *value == key;
+            }
+            ok = ok && map.erase(HASH_KEY(5000)) && !map.find(HASH_KEY(5000))
+                 && !map.erase(HASH_KEY(5000)) && map.find(HASH_KEY(1)) == first;
+            map.clear();
+            ok = ok && !map.find(HASH_KEY(1)) && map.get_or_create(HASH_KEY(1));
+            BoundedArena tiny(65536);
+            BoundedBoardMap<unsigned> limited(&tiny);
+            unsigned count = 0;
+            while (count < 10000) {
+                auto* value = limited.get_or_create(HASH_KEY(count + 1));
+                if (!value) break;
+                *value = ++count;
+            }
+            ok = ok && count > 0 && count < 10000;
+            for (unsigned key = 1; key <= count && ok; ++key) {
+                const auto* value = limited.find(HASH_KEY(key));
+                ok = value && *value == key;
+            }
+            tester.test("GPS board-key index rehash preserves records and pointers", ok);
+        }
+        {
             StudyPathPresence seen(BLACK, 4096);
             const HASH_KEY first(1), second(2);
             const Hand pawn = PIECE_TO_HAND[PAWN];

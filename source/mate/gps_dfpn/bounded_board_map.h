@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <new>
 
 #include "../../extra/key128.h"
@@ -68,6 +69,8 @@ class BoundedBoardMap {
         const auto index = bucket(key);
         Node* node = ::new (memory) Node(key, buckets_[index]);
         buckets_[index] = node;
+        ++size_;
+        maybe_expand();
         return &node->value;
     }
 
@@ -107,17 +110,49 @@ class BoundedBoardMap {
             }
         }
     }
-    void clear() { erase_if([](Value&) { return true; }); }
+    void clear() {
+        erase_if([](Value&) { return true; });
+        // 一時的な容量不足で拡張できなかった場合も、表の再利用時には再試行する。
+        index_exhausted_ = false;
+    }
 
    private:
     std::size_t bucket(const HASH_KEY& key) const { return std::hash<HASH_KEY>{}(key) % bucket_count_; }
+    // Node自体は移動せず、探索中に保持しているValueへのポインターを維持する。
+    void maybe_expand() {
+        // 小さい領域では索引の追加確保が記録やGCに使う容量を圧迫する。
+        if (arena_->capacity() < 1024 * 1024 || index_exhausted_ || size_ < bucket_count_) return;
+        if (bucket_count_ > std::numeric_limits<std::size_t>::max() / 4) { index_exhausted_ = true; return; }
+        const std::size_t count = bucket_count_ * 4;
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(Node*)
+            || count * sizeof(Node*) > arena_->capacity() / 8) { index_exhausted_ = true; return; }
+        auto** next = static_cast<Node**>(arena_->allocate(count * sizeof(Node*)));
+        if (!next) { index_exhausted_ = true; return; }
+        std::fill_n(next, count, nullptr);
+        for (std::size_t i = 0; i < bucket_count_; ++i) {
+            Node* node = buckets_[i];
+            while (node) {
+                Node* following = node->next;
+                const auto index = std::hash<HASH_KEY>{}(node->key) % count;
+                node->next = next[index];
+                next[index] = node;
+                node = following;
+            }
+        }
+        arena_->release(buckets_);
+        buckets_ = next;
+        bucket_count_ = count;
+    }
     void destroy(Node* node) {
         node->~Node();
         arena_->release(node);
+        --size_;
     }
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;
     std::size_t bucket_count_ = 0;
+    std::size_t size_ = 0;
+    bool index_exhausted_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
