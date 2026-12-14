@@ -133,8 +133,7 @@ inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, M
     const PieceType type = type_of(after);
     const bool direct = Attacks::attacks_bb(after, to, occupied).test(king);
     const bool blocker = pos.blockers_for_king(~attack).test(from);
-    const bool direct_unpromoted_long = direct && (type == ROOK || type == BISHOP);
-    if (blocker && !direct_unpromoted_long)
+    if (blocker)
     {
         // 王と移動元の間に他の駒がなく、移動元だけが遠方利きを遮る場合。
         if (!(Attacks::between_exclusive_bb(king, from) & pos.pieces()))
@@ -146,13 +145,15 @@ inline std::optional<OslCheckPhase> osl_check_board_phase(const Position& pos, M
             while (rook)
             {
                 const Square pinner = rook.pop_lsb();
-                if ((Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
+                if (!(direct && type == ROOK)
+                    && (Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
                     return OslCheckPhase::RookLong;
             }
             while (bishop)
             {
                 const Square pinner = bishop.pop_lsb();
-                if ((Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
+                if (!(direct && type == BISHOP)
+                    && (Attacks::between_exclusive_bb(king, pinner) & pos.pieces()) == square_bb(from))
                     return OslCheckPhase::BishopLong;
             }
         }

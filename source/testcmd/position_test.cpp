@@ -2708,6 +2708,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL keeps a lance-opening gold in its generation phase",
                     lanceGoldOrdered && USIEngine::move(lanceGoldMoves)
                         == " 6f4d 4e5e 4e3e P*4d 4e5d 4e4d 4e3d 6f6e 4a5b 6f7f 6f3c 4a4b 4a3b");
+        // muso003: 角の直接王手も、龍の利きを開く場合は飛車の段階で生成する。
+        pos_init("nn7/1LS1p4/1p7/1k1B1+R3/1s3l3/+nP7/3n5/2P6/9 b Grb3g2s2l14p 1");
+        const auto rookOpeningNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto rookOpeningMoves = generate_check_moves(pos).moves;
+        const bool rookOpeningOrdered = rookOpeningNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *rookOpeningNumbers, rookOpeningMoves);
+        if (rookOpeningOrdered) Mate::GpsDfpn::order_osl_segments(pos, rookOpeningMoves);
+        tester.test("GPS OSL orders bishop checks that open a rook line",
+                    rookOpeningOrdered && USIEngine::move(rookOpeningMoves)
+                      == " 8f8e 7b8c+ 6d1i 6d2h 6d3g 6d5e G*7e 6d5c+ 6d5c 6d4b+ 6d4b 6d3a+ 6d3a 6d4f 6d7e G*9e G*7d G*9d 6d7c+ 6d7c");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
@@ -6859,7 +6869,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
         const auto partialMateTree = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
-        BoundedArena sharedSearchArena(32 * 1024 * 1024);
+        std::size_t sharedSearchBytes = 32 * 1024 * 1024;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 長い比較問題では、通常テストの共有表32 MiBが先に尽きる。
+        // 比較ビルドだけで容量を拡張でき、実用エンジンのHash設定には影響しない。
+        if (const char* arenaMiB = std::getenv("GPS_DFPN_COMPARE_ARENA_MIB"))
+        {
+            const auto value = std::strtoull(arenaMiB, nullptr, 10);
+            if (value >= 32 && value <= 4096)
+                sharedSearchBytes = std::size_t(value) * 1024 * 1024;
+        }
+#endif
+        BoundedArena sharedSearchArena(sharedSearchBytes);
         ConcurrentPositionRecordTable sharedSearchTable(sharedSearchArena);
         BasicExperimentalSolver<SharedPositionRecordView> sharedSearch(&sharedSearchTable);
         const auto sharedPartialMate = sharedSearch.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
