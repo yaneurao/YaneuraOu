@@ -54,7 +54,8 @@ struct DefenseNode {
 // history指定時は履歴付き表だけを使い、循環は設定に従って扱う。容量不足はUnsupported。
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
-inline DefenseNode prepare_defense_node(Position& pos, const RecordTable& records,
+template<typename Records>
+inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                         const std::vector<Move>* ordered_moves = nullptr, bool partial = false,
                                         const EscapeMoves* generated_escapes = nullptr,

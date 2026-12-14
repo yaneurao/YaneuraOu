@@ -53,7 +53,8 @@ struct AttackNode {
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 // 四回目の一致は通常未確定。adjudicate_fourfold指定時のみ確実な不詰を反証する。
 // 残り0手は指定手数以内の不詰とする。
-inline AttackNode prepare_attack_node(Position& pos, const RecordTable& records,
+template<typename Records>
+inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       const PathTable& paths, const PathEncoding& path, bool osl_order = false,
                                       const std::vector<Move>* ordered_moves = nullptr,
                                       const CheckMoves* generated_checks = nullptr,

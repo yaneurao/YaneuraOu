@@ -201,5 +201,34 @@ class ConcurrentPositionRecordTable {
     bool parallel_ = false;
 };
 
+// 探索中は攻方が一定なので、攻方別の表として子局面の照会に渡す。
+class SharedPositionRecordView {
+   public:
+    SharedPositionRecordView(ConcurrentPositionRecordTable& table, Color attacker)
+        : table_(table), attacker_(attacker) {}
+
+    Record probe(const Position& pos) const { return table_.probe(pos, attacker_); }
+    bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& record) const {
+        return table_.probe_exact(board, attacker_, black, white, record);
+    }
+    bool store(const HASH_KEY& board, const Record& record, int leaving_worker = -1) {
+        return table_.store(board, attacker_, record, leaving_worker);
+    }
+    bool contains(const HASH_KEY& board, Hand black) const { return table_.contains(board, attacker_, black); }
+    bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
+        return table_.update_predecessor(board, attacker_, black, move, captured, dag_terminal);
+    }
+    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move) const {
+        return table_.find_proof_oracle(board, attacker_, black, white, last_move);
+    }
+    std::size_t estimate_node_count(const HASH_KEY& board, Hand black, bool dominance_max = false) const {
+        return table_.estimate_node_count(board, attacker_, black, dominance_max);
+    }
+
+   private:
+    ConcurrentPositionRecordTable& table_;
+    Color attacker_;
+};
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif // GPS_DFPN_CONCURRENT_POSITION_RECORD_TABLE_H_INCLUDED

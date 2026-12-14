@@ -603,6 +603,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && table.estimate_node_count(board, BLACK, HAND_ZERO) == 23
                  && table.estimate_node_count(HASH_KEY(4), BLACK, HAND_ZERO) == 0
                  && !table.update_predecessor(HASH_KEY(4), BLACK, HAND_ZERO, Move::none(), NO_PIECE, false);
+            const Move predecessor = make_move(SQ_55, SQ_54, B_KING);
+            ok = ok && table.update_predecessor(board, BLACK, HAND_ZERO, predecessor, NO_PIECE, true)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.last_move == predecessor && read.dag_terminal
+                 && table.probe_exact(board, WHITE, HAND_ZERO, pawn, read)
+                 && !read.dag_terminal;
             table.set_parallel(true);
             ok = ok && table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
                  && !table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
@@ -4719,8 +4725,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                     second.last_move);
             const auto fallback = oracleRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
                                                                    Move::none());
+            BoundedArena oracleArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable sharedOracleRecords(oracleArena, true);
+            const bool sharedStored = sharedOracleRecords.store(pos.board_key(), BLACK, first)
+                                   && sharedOracleRecords.store(pos.board_key(), BLACK, second);
+            const auto sharedPreferred = sharedOracleRecords.find_proof_oracle(pos.board_key(), BLACK, rookHand,
+                                                                                HAND_ZERO, second.last_move);
+            const auto sharedFallback = sharedOracleRecords.find_proof_oracle(pos.board_key(), BLACK, rookHand,
+                                                                               HAND_ZERO, Move::none());
             tester.test("GPS proof oracle prefers matching previous move",
-                        stored && preferred.best_move == second.best_move && fallback.best_move == first.best_move);
+                        stored && preferred.best_move == second.best_move && fallback.best_move == first.best_move
+                        && sharedStored && sharedPreferred.best_move == preferred.best_move
+                        && sharedFallback.best_move == fallback.best_move);
         }
         {
             RecordTable saturatedRecords(BLACK);
@@ -4787,10 +4803,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto& savedPath = gpsPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
         pos.undo_move(checkingDrop);
         const auto knownChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        BoundedArena sharedChildArena(8 * 1024 * 1024);
+        ConcurrentPositionRecordTable sharedChildRecords(sharedChildArena, true);
+        pos.do_move(checkingDrop);
+        const bool storedSharedChild = sharedChildRecords.store(pos.board_key(), BLACK, savedChild);
+        pos.undo_move(checkingDrop);
+        const SharedPositionRecordView sharedChildView(sharedChildRecords, BLACK);
+        const auto sharedChild = probe_attack_child(pos, checkingDrop, sharedChildView, gpsPaths);
+        const PathEncoding attackRootPath(BLACK);
+        const auto ordinaryAttackNode = prepare_attack_node(pos, gpsRecords, gpsPaths, attackRootPath);
+        const auto sharedAttackNode = prepare_attack_node(pos, sharedChildView, gpsPaths, attackRootPath);
+        bool sameAttackChildren = ordinaryAttackNode.status == sharedAttackNode.status
+                               && ordinaryAttackNode.children.size() == sharedAttackNode.children.size();
+        for (std::size_t i = 0; sameAttackChildren && i < ordinaryAttackNode.children.size(); ++i)
+            sameAttackChildren = ordinaryAttackNode.children[i].move == sharedAttackNode.children[i].move
+              && ordinaryAttackNode.children[i].state.record.proof_disproof
+                   == sharedAttackNode.children[i].state.record.proof_disproof
+              && ordinaryAttackNode.children[i].state.path == sharedAttackNode.children[i].state.path;
         std::optional<std::uint8_t> unusedLiberty;
         const auto knownCachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &unusedLiberty);
         tester.test("GPS child probe preserves table result and path",
                     knownChild && knownChild->record.proof_disproof == ProofDisproof::no_checkmate()
+                    && storedSharedChild && sharedChild
+                    && sameAttackChildren
+                    && sharedChild->record.proof_disproof == knownChild->record.proof_disproof
+                    && sharedChild->path == knownChild->path
                     && knownChild->path == &savedPath && knownCachedChild && !unusedLiberty
                     && knownCachedChild->record.proof_disproof == knownChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
@@ -5279,8 +5316,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto& defensePath = defensePaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
         pos.undo_move(interpose);
         const auto knownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        BoundedArena sharedDefenseArena(8 * 1024 * 1024);
+        ConcurrentPositionRecordTable sharedDefenseRecords(sharedDefenseArena, true);
+        pos.do_move(interpose);
+        const bool storedSharedDefense = sharedDefenseRecords.store(pos.board_key(), WHITE, savedDefense);
+        pos.undo_move(interpose);
+        const SharedPositionRecordView sharedDefenseView(sharedDefenseRecords, WHITE);
+        const auto sharedDefense = probe_defense_child(pos, interpose, sharedDefenseView, defensePaths);
+        const auto ordinaryDefenseNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
+        const auto sharedDefenseNode = prepare_defense_node(pos, sharedDefenseView, defensePaths, rootPath);
+        bool sameDefenseChildren = ordinaryDefenseNode.status == sharedDefenseNode.status
+                                && ordinaryDefenseNode.children.size() == sharedDefenseNode.children.size();
+        for (std::size_t i = 0; sameDefenseChildren && i < ordinaryDefenseNode.children.size(); ++i)
+            sameDefenseChildren = ordinaryDefenseNode.children[i].move == sharedDefenseNode.children[i].move
+              && ordinaryDefenseNode.children[i].state.record.proof_disproof
+                   == sharedDefenseNode.children[i].state.record.proof_disproof
+              && ordinaryDefenseNode.children[i].state.path == sharedDefenseNode.children[i].state.path;
         tester.test("GPS defense child probe preserves mate and path",
                     knownDefense.record.proof_disproof == ProofDisproof::checkmate()
+                    && storedSharedDefense && sharedDefense.record.proof_disproof == knownDefense.record.proof_disproof
+                    && sameDefenseChildren
+                    && sharedDefense.path == knownDefense.path
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         {
             HistorySearchContext historyRecords(1, 2);

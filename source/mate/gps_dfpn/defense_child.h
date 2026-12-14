@@ -21,7 +21,8 @@ struct DefenseChild {
 // 合法な応手を一時的に進め、子の局面・手順表を参照して元に戻す。
 // 両表の攻方は現在の手番の相手とし、駒の総数は同じ探索であること。
 // 元実装の固定深さの詰み探索・合流シミュレーションは未接続。
-inline DefenseChild probe_defense_child(Position& pos, Move move, const RecordTable& records,
+template<typename Records>
+inline DefenseChild probe_defense_child(Position& pos, Move move, const Records& records,
                                         const PathTable& paths) {
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));

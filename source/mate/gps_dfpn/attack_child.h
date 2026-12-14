@@ -48,8 +48,9 @@ inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child
 // 未探索の値(1,1)だけ自由度から初期化する。打歩詰めの変換は子の
 // ローカルな結果に適用し、局面表に保存されたNoEscapeを変更しない。
 // liberty_mask_cacheは同じ親局面の子に限って共有できる。
+template<typename Records>
 inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
-                                                      const RecordTable& records,
+                                                      const Records& records,
                                                       const PathTable& paths,
                                                       std::optional<std::uint8_t>* liberty_mask_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
