@@ -137,6 +137,21 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
             const int number = numbers.number_at(*generator);
             if (number >= 0)
                 origin = number;
+            // 遠方利きを遮る金の動きは、移動先の升順ではなく、OSLの
+            // PieceOnBoardが生成する方向順（UL, UR, U, D, L, R）になる。
+            const PieceType moving = type_of(pos.piece_on(move.from_sq()));
+            if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq()
+                && (moving == GOLD || moving == PRO_PAWN
+                || moving == PRO_LANCE || moving == PRO_KNIGHT || moving == PRO_SILVER))
+            {
+                const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+                const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+                const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+                constexpr int dirs[6][2] = {{1,-1}, {-1,-1}, {0,-1}, {0,1}, {1,0}, {-1,0}};
+                for (int i = 0; i < 6; ++i)
+                    if (df == dirs[i][0] && dr == dirs[i][1])
+                        return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, i, 0};
+            }
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
     return OslCheckRawKey{int(*phase), ordered_subphase, long_phase ? origin : to, int(move.is_drop()),

@@ -12282,6 +12282,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     a3Numbers && orderedA3Mate.status == ShortMateStatus::Found
                     && orderedA3Mate.record.best_move == USIEngine::to_move(pos, "L*3c")
                     && hand_count(orderedA3Mate.record.proof_pieces(), LANCE) == 1 && pos.sfen() == a3OrderSfen);
+        // muso002: 角の利きを遮る成桂は、移動先の升順ではなく駒の移動方向順。
+        pos_init("7l1/3+P2+B2/7+Np/3np2sk/8s/5L1p1/5rN1L/9/9 b 2GNL4Prb2g2s10p 1");
+        const auto bishopBlockNumbers = OslPieceNumbers::from_position(pos);
+        auto bishopBlockChecks = generate_check_moves(pos).moves;
+        const bool bishopBlockOrdered = bishopBlockNumbers
+          && order_osl_generated_checks(pos, *bishopBlockNumbers, bishopBlockChecks);
+        const auto bishopBlockMate = bishopBlockNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*bishopBlockNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL orders discovered checks by gold-like move direction",
+                    bishopBlockOrdered && USIEngine::move(bishopBlockChecks)
+                      == " 1g1e 2c1b 2c2b 2c2d 2c3c 2c1c G*2e"
+                    && bishopBlockMate.status == ShortMateStatus::Found
+                    && bishopBlockMate.record.best_move == USIEngine::to_move(pos, "2c2b")
+                    && hand_count(bishopBlockMate.record.proof_pieces(), LANCE) == 1
+                    && hand_count(bishopBlockMate.record.proof_pieces(), KNIGHT) == 1);
         // muso002: 金打ちに４応手あり、本家の固定深さ探索は未確定にする。
         pos_init("5k1l1/3+P1r3/4+Bsp1+L/3np4/9/5L1p1/5rN2/9/9 b 2G4Pb2g3s2nl10p 1");
         const auto a3CutSfen = pos.sfen();
