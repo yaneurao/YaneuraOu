@@ -464,7 +464,10 @@ class BasicExperimentalSolver {
         for (std::size_t i = 0; i < node.children.size(); ++i)
         {
             auto& child = node.children[i];
-            const auto value = child.state.record.proof_disproof;
+            auto value = child.state.record.proof_disproof;
+            if constexpr (std::is_same_v<Node, AttackNode>)
+                if (child.state.before_loop)
+                    value = *child.state.before_loop;
             if (child.skipped || node.record.solved.test(i) || value.is_final()
                 || child.state.record.node_count == 0 || !child.state.record.last_move.is_ok()
                 || same_dag_predecessor(child.state.record.last_move, child.state.record.last_captured,

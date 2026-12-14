@@ -5259,6 +5259,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         loopNode.status == AttackNodeStatus::Ready && loopChild != loopNode.children.end()
                         && loopChild->state.record.proof_disproof.is_loop_detection()
                         && rawChild && !rawChild->record.proof_disproof.is_final()
+                        && loopChild->state.before_loop == rawChild->record.proof_disproof
                         && attack_frontier_proof_average(loopNode) == attack_frontier_proof_average(beforeLoop)
                         && !loopNode.record.proof_disproof.is_final()
                         && pos.key() == rootKey && pos.sfen() == rootSfen);

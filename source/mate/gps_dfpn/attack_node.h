@@ -203,7 +203,10 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             PathEncoding child_path = path;
             child_path.push(move);
             if (child->path->is_loop(child_path, false))
+            {
+                child->before_loop = child->record.proof_disproof;
                 child->record.proof_disproof = ProofDisproof::loop_detection();
+            }
         }
         node.children.push_back({move, *child, false});
         if (node.status != AttackNodeStatus::Ready)
