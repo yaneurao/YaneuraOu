@@ -13,34 +13,50 @@ ROOT = BUILD.parents[1]
 sys.path.insert(0, str(BUILD))
 from nnue_dummy_gen import NNUE_FEATURES, parse_arch
 
-ARCH = 'SFNN2_halfkahm2_1024_16_32_k3k3_progress8'
+ARCH = 'SFNNv20_halfkahm2_1024_16_32_k3k3_progress8'
 
 
 class Sfnn2Test(unittest.TestCase):
+    def test_old_prefix_is_rejected(self):
+        old = 'SFNN2_halfkahm2_1024_16_32_k3k3_progress8'
+        with self.assertRaisesRegex(ValueError, 'SFNNv20'):
+            parse_arch(old)
+        with tempfile.TemporaryDirectory(prefix='sfnnv20-reject-') as tmp:
+            result = subprocess.run([sys.executable, str(BUILD / 'nnue_arch_gen.py'), old, tmp],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('SFNNv20', result.stderr)
+        if shutil.which('make'):
+            result = subprocess.run(['make', '-n', 'normal', 'YANEURAOU_EDITION=YANEURAOU_ENGINE_' + old],
+                                    cwd=ROOT / 'source', stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('SFNNv20', result.stderr)
+
     def test_architecture_and_variants(self):
         spec = parse_arch(ARCH)
         self.assertTrue(spec['sfnn2'])
         self.assertEqual((spec['feature'], spec['transformed_dims'], spec['hidden1'],
                           spec['hidden2'], spec['layer_stacks']), ('halfkahm2', 1024, 16, 32, 72))
-        for arch in ('SFNN2_halfkahm2_1024_16_32_k5k5_progress8',
+        for arch in ('SFNNv20_halfkahm2_1024_16_32_k5k5_progress8',
                      'SFNN_halfkahm2_1024_15_32_king5_by_king5_progress8'):
             with self.subTest(arch=arch):
                 parsed = parse_arch(arch)
                 self.assertEqual(parsed['layer_stacks'], 200)
                 self.assertEqual(parsed['king_buckets'], 25)
-        self.assertEqual(parse_arch('SFNN2_halfkahm2_1024_16_32_k5k5')['layer_stacks'], 25)
-        self.assertEqual(parse_arch('SFNN2_halfkahm2_1024_16_32_hand4_k5k5_progress8')['layer_stacks'], 800)
+        self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_k5k5')['layer_stacks'], 25)
+        self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_hand4_k5k5_progress8')['layer_stacks'], 800)
         with self.assertRaises(ValueError):
-            parse_arch('SFNN2_halfkahm2_1024_16_32_k3k3_k5k5')
-        for arch in ('SFNN2_halfkahm2_1024_16_32_progress8',
-                     'SFNN2_halfka2_2304_15_64_k21k21_progress8',
-                     'SFNN2_ka2_66_3_5',
-                     'SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_66_3_5_progress8',
-                     'SFNN2_halfkahm2_256_4_5_c0_s64x4'):
+            parse_arch('SFNNv20_halfkahm2_1024_16_32_k3k3_k5k5')
+        for arch in ('SFNNv20_halfkahm2_1024_16_32_progress8',
+                     'SFNNv20_halfka2_2304_15_64_k21k21_progress8',
+                     'SFNNv20_ka2_66_3_5',
+                     'SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_66_3_5_progress8',
+                     'SFNNv20_halfkahm2_256_4_5_c0_s64x4'):
             self.assertTrue(parse_arch(arch)['sfnn2'])
-        for arch in ('SFNN2_halfkahm2_1023_16_32_progress8',
-                     'SFNN2_halfkahm2_1024_1_32_progress8',
-                     'SFNN2X_halfkahm2_1024_16_32_k3k3_progress8'):
+        for arch in ('SFNNv20_halfkahm2_1023_16_32_progress8',
+                     'SFNNv20_halfkahm2_1024_1_32_progress8',
+                     'SFNNv20X_halfkahm2_1024_16_32_k3k3_progress8'):
             with self.subTest(arch=arch), self.assertRaises(ValueError):
                 parse_arch(arch)
 
@@ -135,12 +151,12 @@ class Sfnn2Test(unittest.TestCase):
             header = (Path(tmp) / f'{ARCH}.h').read_text()
             self.assertIn('#define NNUE_SFNN2', header)
             self.assertIn('using NetworkBase = Sfnn2Network<kInputDims, kHidden1Dims, kHidden2Dims,', header)
-            result = subprocess.run([*command, 'SFNN2_halfkahm2_1023_16_32_progress8', tmp],
+            result = subprocess.run([*command, 'SFNNv20_halfkahm2_1023_16_32_progress8', tmp],
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             self.assertNotEqual(result.returncode, 0)
 
     def test_variable_shape_and_feature_file_layout(self):
-        arch = 'SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_2_3_5_k3k3_progress8'
+        arch = 'SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_2_3_5_k3k3_progress8'
         spec = parse_arch(arch)
         self.assertEqual(spec['cyf'], ['THREATFULL', 'NEE', 'EK'])
         with tempfile.TemporaryDirectory(prefix='sfnn2-model-') as tmp:

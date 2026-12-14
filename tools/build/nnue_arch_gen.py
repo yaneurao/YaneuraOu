@@ -69,9 +69,11 @@ arch   = arch.upper()
 print(f"architecture name : {arch}")
 
 arches = arch.split('_')
-sfnn2 = arches[0].startswith("SFNN2")
-if sfnn2 and arches[0] != "SFNN2":
-    raise ValueError("SFNN2 must be followed by an underscore")
+if arches[0].startswith("SFNN2"):
+    raise ValueError("SFNN2 has been renamed; use SFNNv20")
+sfnn2 = arches[0].startswith("SFNNV20")
+if sfnn2 and arches[0] != "SFNNV20":
+    raise ValueError("SFNNv20 must be followed by an underscore")
 if sfnn2:
     regular_parts = ["SFNN", *arches[1:]]
     cyf = cyf_arch_parts(regular_parts, allow_any_width=True) or ([], regular_parts)
@@ -266,7 +268,7 @@ if SFNN:
     try:
         if sfnn2:
             if int(layers[0]) <= 0 or int(layers[0]) % 2 or hidden1_dims < 2 or int(layers[2]) < 1:
-                raise ValueError("SFNN2 requires an even FT width, H1 >= 2 and H2 >= 1")
+                raise ValueError("SFNNv20 requires an even FT width, H1 >= 2 and H2 >= 1")
             hidden1_output_dims = hidden1_dims
         else:
             hidden1_output_dims = sfnn_hidden1_output_dims(hidden1_dims)

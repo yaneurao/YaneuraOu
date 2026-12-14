@@ -691,12 +691,21 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
         const auto cyfEk = oldOptions.find("_CYF_EK");
         if (cyfEk != std::string::npos && oldOptions.find("_CYF_THREATFULL") != std::string::npos)
             oldOptions.erase(cyfEk, 4);
-        if ((size != expected.size() && size != oldOptions.size()) || *hashValue != Network::hash)
+        bool compatibleSize = size == expected.size() || size == oldOptions.size();
+#if defined(NNUE_SFNN2)
+        // 旧SFNN2名のnn.binは同じ形式なので引き続き読み込む。
+        compatibleSize |= size == expected.size() - 2 || size == oldOptions.size() - 2;
+#endif
+        if (!compatibleSize || *hashValue != Network::hash)
             return Tools::ResultCode::FileMismatch;
 #endif
         architecture->resize(size);
         stream.read(architecture->data(), size);
 #if defined(NNUE_CYF)
+#if defined(NNUE_SFNN2)
+        if (architecture->compare(0, 6, "SFNN2_") == 0)
+            architecture->replace(0, 6, "SFNNV20_");
+#endif
         if (*architecture != expected && *architecture != oldOptions) {
             // Previously written CYF files use a different spelling for the same board features.
             auto legacy = oldOptions;

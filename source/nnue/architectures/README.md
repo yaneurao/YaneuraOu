@@ -30,11 +30,11 @@ kp_256x2-32-32
 accumulatorを後段に渡すことを表す。したがって通常NNUEの後段入力は`FT * 2`次元になる。
 `H1`と`H2`は後段の2つの隠れ層の次元数。
 
-SFNNとSFNN2は次の形で指定する。
+SFNNとSFNNv20は次の形で指定する。
 
 ```text
 SFNN_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
-SFNN2_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
+SFNNv20_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
 ```
 
 例:
@@ -42,7 +42,7 @@ SFNN2_<feature>_<FT>_<H1>_<H2>[_cC_sSxG][_<layer_stack>]
 ```text
 SFNN_halfka2_1024_7_64_k3k3
 SFNN_halfka2_1024_7_64_k3k3z
-SFNN2_halfkahm2_1024_16_32_k5k5_progress8
+SFNNv20_halfkahm2_1024_16_32_k5k5_progress8
 SFNN_halfka2_1536_7_64_k3k3z
 SFNN_halfka2_1024_7_64
 SFNN_halfka2_1024_7_64_hand4_k13k13z
@@ -114,7 +114,7 @@ sparse input features
        if shortcut enabled: output += fc_0[H1]
 ```
 
-ここまでの後段network図と次のshortcut規則は従来の`SFNN`用であり、`SFNN2`には適用しない。
+ここまでの後段network図と次のshortcut規則は従来の`SFNN`用であり、`SFNNv20`には適用しない。
 
 SFNNの`H1`は、shortcutの有無を次の規則で決める。
 
@@ -231,10 +231,10 @@ LayerStack network section 1
 `Eval::NNUE::Network`内の追加パラメータ、評価用の進行度cacheがすべてコンパイル対象外になる
 必要がある。
 
-## SFNN2
+## SFNNv20
 
-`SFNN2`はLayerStackの指定・番号順をSFNNと共有するが、後段の構造と`nn.bin`形式は別である。
-例えば`SFNN2_halfkahm2_1024_16_32_k5k5_progress8`はFT幅1024、後段16・32次元、
+`SFNNv20`はLayerStackの指定・番号順をSFNNと共有するが、後段の構造と`nn.bin`形式は別である。
+例えば`SFNNv20_halfkahm2_1024_16_32_k5k5_progress8`はFT幅1024、後段16・32次元、
 LayerStack 200個の構成を表す。FT幅は正の偶数、H1は2以上、H2は1以上を指定する。
 従来SFNNのH1に対する`8n` / `8n-1`の制限・shortcut規則は適用しない。
 
@@ -265,26 +265,26 @@ L2 bias `i32[H2]`、L2重み `i8[H2][2*H1]`、出力bias `i32[1]`、
 読み込める重みはi8で-127〜127、biasはi16で-32767〜32767、i32で-2147483647〜2147483647。
 範囲外の値や不正なhash、余分な末尾データは拒否する。
 
-SFNN2のFT重みはi8で、従来の`SFNN`とは保存形式が互換でない。
-旧`SFNN_FT8`は廃止されており、代わりに`SFNN2`を指定する。
+SFNNv20のFT重みはi8で、従来の`SFNN`とは保存形式が互換でない。
+旧`SFNN_FT8`は廃止されており、代わりに`SFNNv20`を指定する。
 
 ### CYF入力特徴
 
 `halfkahm2`では`CYF`を使って、駒配置にThreat特徴と入玉（EK）特徴を追加できる。
-SFNNとSFNN2で指定方法は同じである。
+SFNNとSFNNv20で指定方法は同じである。
 
 ```text
-SFNN2_halfkahm2_CYF_ThreatFull_1024_16_32_progress8
-SFNN2_halfkahm2_CYF_ThreatFull_NEE_1024_16_32_progress8
-SFNN2_halfkahm2_CYF_EK_1024_16_32_progress8
-SFNN2_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1024_16_32_progress8
+SFNNv20_halfkahm2_CYF_ThreatFull_1024_16_32_progress8
+SFNNv20_halfkahm2_CYF_ThreatFull_NEE_1024_16_32_progress8
+SFNNv20_halfkahm2_CYF_EK_1024_16_32_progress8
+SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1024_16_32_progress8
 ```
 
 `ThreatFull`は利きの特徴、`NEE`は評価視点から見て敵駒同士の利きを除く指定、
 `CYF_EK`は入玉に関する特徴である。`NEE`は`ThreatFull`とともに使う。
 追加特徴の行数はThreatが216720、EKが1296で、ファイル上は駒配置、Threat、EKの順に格納する。
 `NEE`によってThreat重みの行数は変わらない。SFNNのCYFではFT幅は64の倍数が必要である。
-SFNN2ではFT幅は正の偶数でよい。
+SFNNv20ではFT幅は正の偶数でよい。
 
 ## SFNN Common+Shard fc_0
 
@@ -315,7 +315,7 @@ total  = 1024 + 256 * 8 = 3072
 C + S * G == FT
 fc0出力次元 % G == 0
 従来SFNNでは C と S は64の倍数
-SFNN2では C と S に64の倍数の制限はない
+SFNNv20では C と S に64の倍数の制限はない
 G > 1
 ```
 

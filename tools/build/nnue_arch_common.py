@@ -176,7 +176,7 @@ def parse_sfnn_buckets(spec: str) -> SfnnBucketSpec:
 def cyf_arch_parts(parts, *, allow_any_width=False):
     """Decode the independent CYF feature switches before the SFNN dimensions."""
     if parts[:2] == ["SFNN", "FT8"]:
-        raise ValueError("SFNN_FT8 has been removed; use SFNN2")
+        raise ValueError("SFNN_FT8 has been removed; use SFNNv20")
     if parts[:1] != ["SFNN"] or "CYF" not in parts:
         return None
     feature_index = 1

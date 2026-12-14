@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-ARCH = 'SFNN2_halfkahm2_1024_16_32_k5k5_progress8'
+ARCH = 'SFNNv20_halfkahm2_1024_16_32_k5k5_progress8'
 
 
 def board(black_rank, white_rank):

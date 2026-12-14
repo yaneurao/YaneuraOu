@@ -129,6 +129,9 @@ NNUE_ARCH         := $(shell printf '%s' '$(ENGINE_ARCH)' | sed -E 's/^[Nn][Nn][
 NNUE_ARCH_UPPER   := $(shell printf '%s' '$(NNUE_ARCH)' | tr '[:lower:]' '[:upper:]')
 IS_NNUE_EDITION   := $(filter NNUE NNUE_% SFNN%,$(ENGINE_ARCH_UPPER))
 DUAL_ENGINE ?= 0
+ifneq (,$(filter SFNN2%,$(NNUE_ARCH_UPPER)))
+$(error SFNN2 has been renamed; use SFNNv20)
+endif
 INVALID_ENGINE_ARCH := $(strip $(findstring SFNNWOP,$(ENGINE_ARCH_UPPER)) $(findstring LS9,$(ENGINE_ARCH_UPPER)))
 
 ifneq (,$(INVALID_ENGINE_ARCH))
@@ -487,7 +490,7 @@ ifneq (,$(IS_NNUE_EDITION))
 		# architecture名に応じて、従来NNUEとSFNNの構成を切り替える。
 		ifneq (,$(filter SFNN%,$(NNUE_ARCH_UPPER)))
 			CPPFLAGS += -DYANEURAOU_ENGINE_SFNN
-			ifneq (,$(filter SFNN2_HALFKPE9_%,$(NNUE_ARCH_UPPER)))
+			ifneq (,$(filter SFNNV20_HALFKPE9_%,$(NNUE_ARCH_UPPER)))
 				CPPFLAGS += -DLONG_EFFECT_LIBRARY -DUSE_BOARD_EFFECT_PREV
 			endif
 		else

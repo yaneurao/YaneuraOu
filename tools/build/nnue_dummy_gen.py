@@ -175,14 +175,16 @@ def parse_arch(arch: str):
     arch = strip_nnue_arch_prefixes(arch)
     arch = arch.replace("-", "_").upper()
     parts = arch.split("_")
-    sfnn2 = parts[0].startswith("SFNN2")
-    if sfnn2 and parts[0] != "SFNN2":
-        raise ValueError("SFNN2 must be followed by an underscore")
+    if parts[0].startswith("SFNN2"):
+        raise ValueError("SFNN2 has been renamed; use SFNNv20")
+    sfnn2 = parts[0].startswith("SFNNV20")
+    if sfnn2 and parts[0] != "SFNNV20":
+        raise ValueError("SFNNv20 must be followed by an underscore")
     if sfnn2:
         cyf = cyf_arch_parts(["SFNN", *parts[1:]], allow_any_width=True)
         if cyf:
             options, parts = cyf
-            parts[0] = "SFNN2"
+            parts[0] = "SFNNV20"
     else:
         cyf = cyf_arch_parts(parts)
     if cyf and not sfnn2:
@@ -196,7 +198,7 @@ def parse_arch(arch: str):
         if sfnn2 and (not all(value.isdigit() for value in parts[2:5])
                       or int(parts[2]) <= 0 or int(parts[2]) % 2
                       or int(parts[3]) < 2 or int(parts[4]) < 1):
-            raise ValueError("SFNN2 requires an even FT width, H1 >= 2 and H2 >= 1")
+            raise ValueError("SFNNv20 requires an even FT width, H1 >= 2 and H2 >= 1")
         layer_stack_start = 5
         if len(parts) > 5 and parts[5].startswith("C"):
             layer_stack_start = 7
