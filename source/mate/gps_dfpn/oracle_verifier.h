@@ -280,6 +280,23 @@ class BasicOracleProofVerifier {
         return result;
     }
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    void trace_unresolved_oracle(const Position& pos) const {
+        if (!config_.osl_dag_unresolved || visited_.empty())
+            return;
+        const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (prior.proof_disproof.is_final() || !prior.last_move.is_ok()
+            || same_dag_predecessor(prior.last_move, prior.last_captured,
+                                    visited_.back().incoming, pos.captured_piece())
+            || std::max(prior.proof_disproof.proof(), prior.proof_disproof.disproof()) < 128)
+            return;
+        std::vector<OracleDagVisit> frames;
+        frames.reserve(visited_.size());
+        for (const auto& v : visited_) frames.push_back({v.board, v.black, v.incoming});
+        config_.osl_dag_unresolved(config_.osl_dag_context, pos, prior, frames);
+    }
+#endif
+
     bool can_move(const Position& pos, int depth) const {
         if (depth >= depth_limit_)
             return false;
@@ -399,9 +416,20 @@ class BasicOracleProofVerifier {
         synthetic_oracle_ = priorSynthetic;
 #endif
         if (child.status != OracleVerifyStatus::Proven)
+        {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (child.status == OracleVerifyStatus::Incomplete)
+                trace_unresolved_oracle(pos);
+#endif
             return {child.status, result};
+        }
         if (!result_after_move(child.record.proof_disproof, check).is_checkmate_success())
+        {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            trace_unresolved_oracle(pos);
+#endif
             return {OracleVerifyStatus::Incomplete, result};
+        }
         set_checkmate_attack(result, attack_, child.record, check, captured);
         child.line.insert(child.line.begin(), check);
         return {OracleVerifyStatus::Proven, result, std::move(child.line), child.line_complete};
@@ -769,21 +797,7 @@ class BasicOracleProofVerifier {
         if (unresolved)
         {
 #if defined(GPS_DFPN_TRACE_COMPARE)
-            if (config_.osl_dag_unresolved)
-            {
-                const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
-                if (!prior.proof_disproof.is_final() && prior.last_move.is_ok()
-                    && !visited_.empty()
-                    && !same_dag_predecessor(prior.last_move, prior.last_captured,
-                                             visited_.back().incoming, pos.captured_piece())
-                    && std::max(prior.proof_disproof.proof(), prior.proof_disproof.disproof()) >= 128)
-                {
-                    std::vector<OracleDagVisit> frames;
-                    frames.reserve(visited_.size());
-                    for (const auto& v : visited_) frames.push_back({v.board, v.black, v.incoming});
-                    config_.osl_dag_unresolved(config_.osl_dag_context, pos, prior, frames);
-                }
-            }
+            trace_unresolved_oracle(pos);
 #endif
             return {OracleVerifyStatus::Incomplete, result};
         }

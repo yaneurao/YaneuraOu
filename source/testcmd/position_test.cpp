@@ -13175,6 +13175,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && diagnosticAttack.status == OracleVerifyStatus::Proven && !diagnosticAttack.line_complete
                     && attackRepeatReady && repeatingAttack.status != OracleVerifyStatus::Proven
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        {
+            // 未確定の攻方オラクルでも、以前の直前手が異なる大きな記録を追跡する。
+            struct AttackDagRecords {
+                RecordTable& table;
+                HASH_KEY root;
+                Record prior;
+                Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+                    return board == root ? prior : table.probe(board, black, white);
+                }
+                Record probe(const Position& p) const { return probe(p.board_key(), p.hand_of(BLACK), p.hand_of(WHITE)); }
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move) const {
+                    return table.find_proof_oracle(board, black, white, move);
+                }
+            };
+            Record prior(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            prior.proof_disproof = ProofDisproof(128, 1);
+            prior.set_last_move(threeProof.record.best_move, NO_PIECE);
+            AttackDagRecords records{incompleteOracleTree, oracleRootBoard, prior};
+            int notifications = 0;
+            OracleVerifierConfig config;
+            config.osl_dag_context = &notifications;
+            config.osl_dag_unresolved = [](void* opaque, const Position&, const Record&,
+                                            const std::vector<OracleDagVisit>& visits) {
+                if (visits.size() == 1) ++*static_cast<int*>(opaque);
+            };
+            BasicOracleProofVerifier<AttackDagRecords> verifier;
+            const auto unresolved = verifier.verify(pos, records, 10000, 3, nullptr, config);
+            tester.test("GPS unresolved attack oracle notifies DAG tracing",
+                        unresolved.status == OracleVerifyStatus::Incomplete && notifications == 1
+                        && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        }
         RecordTable solvedMaskTree(WHITE);
         bool solvedMaskReady = oracleChildrenStored && solvedMaskTree.store(oracleRootBoard, threeProof.record);
         if (solvedMaskReady)
