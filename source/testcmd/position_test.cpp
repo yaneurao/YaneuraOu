@@ -3408,6 +3408,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && verified.verified_short_mate_attempts() > 0 && verified.verified_short_mate_hits() > 0
                             && verified.dag_presence_used_bytes() <= 8 * 1024 * 1024 && pos.sfen() == partialSfen);
             }
+            for (std::size_t capacity : {std::size_t(1), std::size_t(2048)}) {
+                HistoryGpsSearch limitedHints;
+                limitedHints.set_osl_partial_study(true);
+                limitedHints.set_osl_full_width_return_study(true);
+                limitedHints.set_d2_study(true);
+                limitedHints.set_d2_defer_no_checks_study(true);
+                limitedHints.set_grandparent_delay_study(true);
+                limitedHints.set_twofold_search(true);
+                limitedHints.set_dag_presence_study(capacity);
+                limitedHints.set_cross_history_frontier_study(true);
+                limitedHints.set_dominance_frontier_study(true);
+                limitedHints.set_cross_history_refresh_study(true);
+                limitedHints.set_long_check_study(true);
+                limitedHints.set_verified_short_mate_study(true);
+                const auto result = limitedHints.run(pos, partialHistory, 30, 20000, 50000, 0,
+                                                     nullptr, 0, 4096, false, true);
+                tester.test(std::string("GPS mate hints tolerate research capacity ") + std::to_string(capacity),
+                            result.status() == HistoryGpsStatus::NodeLimit
+                            && result.outcome() == HistoryGpsOutcome::Unresolved && result.nodes() <= 20000
+                            && limitedHints.dag_presence_used_bytes() <= capacity
+                            && (capacity == 1 ? limitedHints.dag_presence_failures() > 0
+                                              : limitedHints.dag_presence_collected() > 0)
+                            && pos.sfen() == partialSfen);
+            }
             {
                 BoundedArena arena(16 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 10000, 16, 256, false);
