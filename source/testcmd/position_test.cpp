@@ -5993,6 +5993,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && missingTarget->sfen() == beforeTarget);
         }
         {
+            // muso004: 桂合いの証明を金合いに転用する際、本家は応手を
+            // 対応づける前に１手詰めを確認する。証明元にはない打ち手もある。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("l1ks5/2p1l4/sl1pn4/2N1pB3/L1+B6/9/1pP6/9/9 b 2R2NP4g2s12p 13");
+            target->set("l1ks5/2p1l4/sl1pg4/2N1pB3/L1+B6/9/1pP6/9/9 b 2R2NP3g2sn12p 13");
+            const auto sourceBefore = source->sfen();
+            const auto targetBefore = target->sfen();
+            const auto sourceProof = find_three_ply_mate(*source, 100000);
+            RecordTable hints(BLACK);
+            const bool ready = sourceProof.status == ShortMateStatus::Found
+                            && USIEngine::move(sourceProof.record.best_move) == "7e9c"
+                            && hints.store(source->board_key(), sourceProof.record);
+            OracleVerifierConfig config;
+            config.osl_defense_one_ply = true;
+            OracleProofVerifier verifier;
+            const auto withD2 = verifier.verify_guided(*target, *source, hints, 100000, 3, nullptr, config);
+            config.osl_defense_one_ply = false;
+            const auto withoutD2 = verifier.verify_guided(*target, *source, hints, 100000, 3, nullptr, config);
+            tester.test("GPS oracle D2 verifies muso004 interposition responses",
+                        ready && withD2.status == OracleVerifyStatus::Proven
+                        && withoutD2.status == OracleVerifyStatus::Incomplete
+                        && source->sfen() == sourceBefore && target->sfen() == targetBefore);
+        }
+        {
             // muso008: 桂合いの証明を金合いに転用すると、金による飛車取りが新たに生じる。
             auto source = std::make_unique<Position>();
             auto target = std::make_unique<Position>();
@@ -6746,6 +6771,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_osl_traceable_drops = config.oracle_osl_continue_after_unresolved;
                 config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
                 config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
+                config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
