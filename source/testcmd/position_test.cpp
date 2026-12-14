@@ -6624,6 +6624,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
         {
+            // muso004の合駒シミュレーション中に現れる局面。本家の固定深さ
+            // 探索も N*6e で詰みと返す。既存の通常探索用1手詰めは変更しない。
+            pos_init("l2s5/2p1l4/slk2N3/2Npp+R3/L1+B1B1+r2/9/1pP6/9/9 b NP4g2sn12p 7");
+            const auto sfen = pos.sfen();
+            const auto key = pos.key();
+            const Move expected = make_move_drop(KNIGHT, SQ_65, BLACK);
+            const auto proof = find_three_ply_mate(pos, 100000);
+            tester.test("GPS three-ply search matches muso004 oracle precheck",
+                        proof.status == ShortMateStatus::Found && proof.record.best_move == expected
+                        && proof.record.proof_disproof.is_checkmate_success()
+                        && pos.key() == key && pos.sfen() == sfen);
+        }
+        {
             // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
             // ノード上限に達する場合、この比較だけでは探索順の一致は保証できない。
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
