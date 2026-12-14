@@ -15,8 +15,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 同じ升への証明済み応手をオラクルとし、対象の応手の先を独立に再検証する。
 // 成功時のRecordと手順は対象の応手を進めた攻方局面からのものである。
 // 局面表の駒総数と攻方は親局面と一致する必要がある。表には結果を保存しない。
+template<typename Records>
 inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move, Move target_move,
-                                                 const RecordTable& records, std::uint64_t node_limit,
+                                                 const Records& records, std::uint64_t node_limit,
                                                  int depth_limit, const std::atomic<bool>* stop = nullptr,
                                                  OracleVerifierConfig config = {},
                                                  std::unique_ptr<Position>* source_cache = nullptr) {
@@ -55,7 +56,7 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
         && (!source.proof_disproof.is_checkmate_success() || source.pieces_type != RecordBase::PiecesType::Proof))
         return {OracleVerifyStatus::Incomplete, initial, 0};
     pos.do_move(target_move);
-    OracleProofVerifier verifier;
+    BasicOracleProofVerifier<Records> verifier;
     config.source_last_move = source_move;
     auto result = verifier.verify_guided(pos, *oracle_pos, records, node_limit, depth_limit, stop, config);
     pos.undo_move(target_move);

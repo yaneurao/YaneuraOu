@@ -6005,6 +6005,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             config.osl_attack_three_ply_precheck = true;
             const auto proof = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
                                                         shared, empty, 100000, 9, nullptr, config);
+            BoundedArena sharedGrandparentArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable sharedGrandparentTable(sharedGrandparentArena, true);
+            SharedPositionRecordView sharedGrandparentView(sharedGrandparentTable, BLACK);
+            const auto sharedProof = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
+                                                               shared, sharedGrandparentView, 100000, 9, nullptr, config);
             const auto limited = verify_grandparent_oracle(*current, *ancestor, previous, defense, recapture,
                                                           shared, empty, 1, 9, nullptr, config);
             std::atomic<bool> stopped{true};
@@ -6027,6 +6032,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                           shared, empty, 100000, 9, nullptr, config);
             tester.test("GPS grandparent oracle prechecks target without a source record",
                         setup && proof.status == OracleVerifyStatus::Proven && proof.direct_short_proof
+                        && sharedProof.status == proof.status && sharedProof.nodes == proof.nodes
+                        && sharedProof.line == proof.line
                         && limited.status == OracleVerifyStatus::NodeLimit
                         && stoppedProof.status == OracleVerifyStatus::Stopped
                         && repeated.status == OracleVerifyStatus::Incomplete
@@ -6161,6 +6168,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.pseudo_legal(silverBlock, true) && pos.legal(silverBlock);
         RecordTable blockingTable(WHITE);
         RecordTable blockingPriorityTable(WHITE);
+        BoundedArena sharedBlockingArena(8 * 1024 * 1024);
+        ConcurrentPositionRecordTable sharedBlockingTable(sharedBlockingArena, true);
+        SharedPositionRecordView sharedBlockingView(sharedBlockingTable, WHITE);
         if (blocksLegal)
         {
             pos.do_move(goldBlock);
@@ -6169,6 +6179,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (sourceMate.status == ShortMateStatus::Found)
             {
                 blocksLegal &= blockingTable.store(pos.board_key(), sourceMate.record);
+                blocksLegal &= sharedBlockingView.store(pos.board_key(), sourceMate.record);
                 Record matching = sourceMate.record;
                 matching.last_move = goldBlock;
                 Record other = matching;
@@ -6182,6 +6193,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(goldBlock);
         }
         const auto blockProof = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3);
+        const auto sharedBlockProof = verify_blocking_oracle(pos, goldBlock, silverBlock, sharedBlockingView, 1000, 3);
         const auto blockPriorityProof = verify_blocking_oracle(pos, goldBlock, silverBlock,
                                                                blockingPriorityTable, 1000, 3);
         const auto blockNodes = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 0, 3,
@@ -6202,7 +6214,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto cachedStopped = verify_blocking_oracle(pos, goldBlock, silverBlock, blockingTable, 1000, 3,
                                                           &blockStop, {}, &blockingSourceCache);
         tester.test("GPS blocking oracle reuses and restores the source position",
-                    cachedAddress && cachedAddress == blockingSourceCache.get()
+                    sharedBlockProof.status == blockProof.status && sharedBlockProof.nodes == blockProof.nodes
+                    && sharedBlockProof.line == blockProof.line
+                    && cachedAddress && cachedAddress == blockingSourceCache.get()
                     && blockingSourceCache->sfen() == cachedSourceSfen
                     && cachedBlock.status == blockProof.status && cachedAgain.status == blockProof.status
                     && cachedBlock.line == blockProof.line && cachedAgain.line == blockProof.line
@@ -10543,12 +10557,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto transferredSfen = pos.sfen();
         const auto transferredKey = pos.key();
         const auto verifiedOracle = oracleVerifier.verify(pos, transferableProof, 100, 1);
+        BoundedArena sharedOracleArena(8 * 1024 * 1024);
+        ConcurrentPositionRecordTable sharedOracleTable(sharedOracleArena, true);
+        SharedPositionRecordView sharedOracleView(sharedOracleTable, BLACK);
+        const bool sharedOracleStored = sharedOracleView.store(transferableBoard, shortMate.record);
+        BasicOracleProofVerifier<SharedPositionRecordView> sharedOracleVerifier;
+        const auto sharedVerifiedOracle = sharedOracleVerifier.verify(pos, sharedOracleView, 100, 1);
+        const auto sharedOracleNodes = sharedOracleVerifier.verify(pos, sharedOracleView, 1, 1);
+        const auto sharedOracleDepth = sharedOracleVerifier.verify(pos, sharedOracleView, 100, 0);
         const auto oracleNodes = oracleVerifier.verify(pos, transferableProof, 1, 1);
         const auto oracleDepth = oracleVerifier.verify(pos, transferableProof, 100, 0);
         std::atomic<bool> oracleStop{true};
         const auto oracleStopped = oracleVerifier.verify(pos, transferableProof, 100, 1, &oracleStop);
         tester.test("GPS oracle verifier rechecks one-ply proof and limits",
                     verifiedOracle.status == OracleVerifyStatus::Proven && verifiedOracle.nodes == 2
+                    && sharedOracleStored && sharedVerifiedOracle.status == verifiedOracle.status
+                    && sharedVerifiedOracle.nodes == verifiedOracle.nodes
+                    && sharedVerifiedOracle.record.proof_disproof == verifiedOracle.record.proof_disproof
+                    && sharedVerifiedOracle.line == verifiedOracle.line
+                    && sharedOracleNodes.status == OracleVerifyStatus::NodeLimit
+                    && sharedOracleDepth.status == OracleVerifyStatus::DepthLimit
                     && verifiedOracle.record.proof_disproof.is_checkmate_success()
                     && verifiedOracle.record.pieces_type == RecordBase::PiecesType::Proof
                     && verifiedOracle.line.size() == 1

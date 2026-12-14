@@ -23,9 +23,10 @@ inline bool same_grandparent_capture(const Position& current, const Position& gr
 // 現在の局面がその二手を進めた結果であること、両局面で同じ応手が合法で
 // あることを確認する。成功時のRecordと手順は、その応手の後の攻方局面のもの。
 // 元の局面表には結果を保存しない。両局面は呼び出し前後で変化しない。
+template<typename Records>
 inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Position& grandparent,
                                                     Move previous_check, Move defense, Move recapture,
-                                                    Move shared_escape, const RecordTable& records,
+                                                    Move shared_escape, const Records& records,
                                                     std::uint64_t node_limit, int depth_limit,
                                                     const std::atomic<bool>* stop = nullptr,
                                                     OracleVerifierConfig config = {}) {
@@ -76,7 +77,7 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
         && !config.osl_attack_three_ply_precheck)
         return {OracleVerifyStatus::Incomplete, initial, 0};
     current.do_move(shared_escape);
-    OracleProofVerifier verifier;
+    BasicOracleProofVerifier<Records> verifier;
     config.source_last_move = shared_escape;
     auto result = verifier.verify_guided(current, *oracle_pos, records, node_limit, depth_limit, stop, config);
     current.undo_move(shared_escape);

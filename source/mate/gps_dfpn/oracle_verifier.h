@@ -56,16 +56,17 @@ struct OracleVerifyResult {
 // 同じ盤面の証明オラクルを攻方の候補手として使い、対象局面の全応手を再検証する。
 // 手順が不足・循環した場合はIncompleteであり、不詰や詰みとは断定しない。
 // 異なる盤面では両局面を合法手で追跡できる範囲に限る。表への保存・並列探索は未接続。
-class OracleProofVerifier {
+template<typename Records>
+class BasicOracleProofVerifier {
    public:
-    OracleVerifyResult verify(Position& pos, const RecordTable& records, std::uint64_t node_limit,
+    OracleVerifyResult verify(Position& pos, const Records& records, std::uint64_t node_limit,
                               int depth_limit, const std::atomic<bool>* stop = nullptr,
                               OracleVerifierConfig config = {}) {
         return run(pos, nullptr, records, node_limit, depth_limit, stop, config);
     }
 
     // oracle_posは証明元、posは検証対象。双方の局面は呼び出し前後で変わらない。
-    OracleVerifyResult verify_guided(Position& pos, Position& oracle_pos, const RecordTable& records,
+    OracleVerifyResult verify_guided(Position& pos, Position& oracle_pos, const Records& records,
                                      std::uint64_t node_limit, int depth_limit,
                                      const std::atomic<bool>* stop = nullptr,
                                      OracleVerifierConfig config = {}) {
@@ -75,7 +76,7 @@ class OracleProofVerifier {
     }
 
    private:
-    OracleVerifyResult run(Position& pos, Position* oracle_pos, const RecordTable& records,
+    OracleVerifyResult run(Position& pos, Position* oracle_pos, const Records& records,
                            std::uint64_t node_limit, int depth_limit, const std::atomic<bool>* stop,
                            OracleVerifierConfig config) {
         records_ = &records;
@@ -429,7 +430,7 @@ class OracleProofVerifier {
         return {OracleVerifyStatus::Proven, result, std::move(longest), longest_complete};
     }
 
-    const RecordTable* records_ = nullptr;
+    const Records* records_ = nullptr;
     Position* oracle_pos_ = nullptr;
     bool precheck_only_ = false;
     OracleVerifierConfig config_;
@@ -439,6 +440,8 @@ class OracleProofVerifier {
     int depth_limit_ = 0;
     std::vector<Visit> visited_;
 };
+
+using OracleProofVerifier = BasicOracleProofVerifier<RecordTable>;
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 
