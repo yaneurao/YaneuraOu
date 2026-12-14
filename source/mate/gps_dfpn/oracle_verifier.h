@@ -39,6 +39,11 @@ struct OracleVerifierConfig {
     bool osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証する。
     // 試験用。証明元の実局面の持駒で検査する近似。本家は合成キーの持駒を使う。
     bool osl_traceable_drops = false;
+    // 試験用。内部の攻方局面で再検証した詰みと、その証明の手数上限を通知する。
+    // 親が後から未確定になる場合も、すでに確認した子の詰みは通知される。
+    // 循環・上限などで未確定の子や、短手数探索の直接結果は通知しない。
+    void* proven_context = nullptr;
+    void (*on_proven)(void*, const Position&, const Record&, int max_plies) = nullptr;
     // 試験用。同じ探索スレッドの経路表へ検証中の訪問を記録する。
     // ancestor_pathsと同じ表を指定し、検証中は表のGC・clearを行わない。
     PathTable* visit_paths = nullptr;
@@ -101,7 +106,7 @@ class BasicOracleProofVerifier {
             || (oracle_pos && (oracle_pos->side_to_move() != attack_
                                || oracle_pos->square<KING>(~attack_) == SQ_NB)))
             return {OracleVerifyStatus::Unsupported, initial, 0};
-        auto result = walk(pos, config_.source_last_move, 0);
+        auto result = walk(pos, config_.source_last_move, Move::none(), 0);
         return {result.status, result.record, nodes_, std::move(result.line), result.line_complete, result.direct_short_proof};
     }
 
@@ -114,7 +119,8 @@ class BasicOracleProofVerifier {
     };
     struct Visit { HASH_KEY board; Hand black; int distance; };
 
-    Result walk(Position& pos, Move last_move, int depth) {
+    // last_moveは証明元を問い合わせる手、target_last_moveは実際の対象局面に至った手。
+    Result walk(Position& pos, Move last_move, Move target_last_move, int depth) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, empty};
@@ -162,6 +168,13 @@ class BasicOracleProofVerifier {
             }
             return pos.side_to_move() == attack_ ? attack(pos, last_move, depth) : defense(pos, depth);
         }();
+        if (depth > 0 && pos.side_to_move() == attack_ && result.status == OracleVerifyStatus::Proven
+            && !result.direct_short_proof && config_.on_proven)
+        {
+            result.record.set_last_move(target_last_move,
+                                        target_last_move.is_ok() ? pos.captured_piece() : PIECE_NB);
+            config_.on_proven(config_.proven_context, pos, result.record, depth_limit_ - depth);
+        }
         visited_.pop_back();
         return result;
     }
@@ -215,7 +228,7 @@ class BasicOracleProofVerifier {
         pos.do_move(check);
         if (oracle_pos_)
             oracle_pos_->do_move(source_check);
-        auto child = walk(pos, oracle_pos_ ? source_check : check, depth + 1);
+        auto child = walk(pos, oracle_pos_ ? source_check : check, check, depth + 1);
         if (oracle_pos_)
             oracle_pos_->undo_move(source_check);
         pos.undo_move(check);
@@ -410,7 +423,7 @@ class BasicOracleProofVerifier {
             }
             else if (oracle_pos_)
                 oracle_pos_->do_move(source_escape);
-            auto child = walk(pos, unmatched ? escape : source_escape, depth + 1);
+            auto child = walk(pos, unmatched ? escape : source_escape, escape, depth + 1);
             if (unmatched)
             {
                 oracle_pos_ = saved_oracle;

@@ -12175,6 +12175,123 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threeProofLimited.status == ShortMateStatus::NodeLimit
                     && threeProofStopped.status == ShortMateStatus::Stopped
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        {
+            // ３手詰めをオラクルに登録し、応手後の攻方局面の証明だけを通知する。
+            // 通知先は局面表を変更せず、通知された各手を独立に検査する。
+            RecordTable hints(pos.side_to_move());
+            bool ready = threeProof.status == ShortMateStatus::Found
+                      && hints.store(pos.board_key(), threeProof.record);
+            std::size_t escapeCount = 0;
+            std::vector<std::pair<std::string, Move>> expectedMoves;
+            const Move check = threeProof.record.best_move;
+            if (ready)
+            {
+                pos.do_move(check);
+                const auto escapes = generate_escape_moves(pos);
+                escapeCount = escapes.moves.size();
+                for (Move escape : escapes.moves)
+                {
+                    pos.do_move(escape);
+                    const auto one = find_one_ply_mate(pos, 100000);
+                    ready &= one.status == ShortMateStatus::Found && hints.store(pos.board_key(), one.record);
+                    expectedMoves.emplace_back(pos.sfen(), escape);
+                    pos.undo_move(escape);
+                }
+                pos.undo_move(check);
+            }
+            using ObservedProof = std::tuple<std::string, Record, int>;
+            std::vector<ObservedProof> observed;
+            OracleVerifierConfig config;
+            config.proven_context = &observed;
+            config.on_proven = [](void* context, const Position& p, const Record& r, int maxPlies) {
+                static_cast<std::vector<ObservedProof>*>(context)->emplace_back(p.sfen(), r, maxPlies);
+            };
+            OracleProofVerifier verifier;
+            const auto verified = verifier.verify(pos, hints, 100000, 3, nullptr, config);
+            bool valid = ready && escapeCount && verified.status == OracleVerifyStatus::Proven
+                      && observed.size() == escapeCount;
+            for (const auto& [sfen, record, maxPlies] : observed)
+            {
+                auto child = std::make_unique<Position>();
+                child->set(sfen);
+                const Move mate = record.best_move;
+                const bool legal = maxPlies == 1 && record.proof_disproof.is_checkmate_success() && mate.is_ok()
+                                && child->pseudo_legal(mate, true) && child->legal(mate) && child->gives_check(mate);
+                valid &= legal;
+                valid &= std::find(expectedMoves.begin(), expectedMoves.end(), std::pair{sfen, record.last_move})
+                      != expectedMoves.end();
+                if (legal)
+                {
+                    child->do_move(mate);
+                    valid &= generate_escape_moves(*child).moves.empty();
+                }
+            }
+            observed.clear();
+            const auto depthLimited = verifier.verify(pos, hints, 100000, 2, nullptr, config);
+            valid &= depthLimited.status == OracleVerifyStatus::DepthLimit && observed.empty();
+            const auto nodeLimited = verifier.verify(pos, hints, 1, 3, nullptr, config);
+            valid &= nodeLimited.status == OracleVerifyStatus::NodeLimit && observed.empty();
+            std::atomic<bool> stopped{true};
+            const auto stoppedResult = verifier.verify(pos, hints, 100000, 3, &stopped, config);
+            valid &= stoppedResult.status == OracleVerifyStatus::Stopped && observed.empty();
+            RecordTable empty(pos.side_to_move());
+            auto directConfig = config;
+            directConfig.three_ply_fallback = true;
+            const auto direct = verifier.verify(pos, empty, 100000, 3, nullptr, directConfig);
+            valid &= direct.status == OracleVerifyStatus::Proven && direct.direct_short_proof && observed.empty();
+            PathTable repetitions(pos.side_to_move());
+            pos.do_move(check);
+            LoopToDominance loop;
+            repetitions.allocate(pos.board_key(), pos.hand_of(BLACK), 1, loop).visiting = true;
+            pos.undo_move(check);
+            auto repeatConfig = config;
+            repeatConfig.ancestor_paths = &repetitions;
+            const auto repeated = verifier.verify(pos, hints, 100000, 3, nullptr, repeatConfig);
+            valid &= repeated.status == OracleVerifyStatus::Incomplete && observed.empty();
+            auto partialPos = std::make_unique<Position>();
+            partialPos->set("l1ks5/2p6/sl1pl4/2N1p4/L1+B6/9/1pP6/9/9 b RG2NPrb3g2sn12p 13");
+            const auto partialBefore = partialPos->sfen();
+            const auto partialProof = find_three_ply_mate(*partialPos, 100000);
+            RecordTable partialHints(partialPos->side_to_move());
+            bool partialReady = partialProof.status == ShortMateStatus::Found
+                             && partialHints.store(partialPos->board_key(), partialProof.record);
+            if (partialReady)
+            {
+                partialPos->do_move(partialProof.record.best_move);
+                const auto escapes = generate_escape_moves(*partialPos);
+                partialReady &= escapes.moves.size() > 1;
+                if (!escapes.moves.empty())
+                {
+                    partialPos->do_move(escapes.moves.front());
+                    const auto first = find_one_ply_mate(*partialPos, 100000);
+                    partialReady &= first.status == ShortMateStatus::Found
+                                 && partialHints.store(partialPos->board_key(), first.record);
+                    partialPos->undo_move(escapes.moves.front());
+                }
+                partialPos->undo_move(partialProof.record.best_move);
+            }
+            const auto partial = verifier.verify(*partialPos, partialHints, 100000, 3, nullptr, config);
+            bool partialValid = partialReady && partial.status == OracleVerifyStatus::Incomplete
+                             && observed.size() == 1 && partialPos->sfen() == partialBefore;
+            for (const auto& [sfen, record, maxPlies] : observed)
+            {
+                auto child = std::make_unique<Position>();
+                child->set(sfen);
+                const Move mate = record.best_move;
+                const bool legal = maxPlies == 1 && mate.is_ok() && child->pseudo_legal(mate, true)
+                                && child->legal(mate) && child->gives_check(mate);
+                partialValid &= legal;
+                if (legal)
+                {
+                    child->do_move(mate);
+                    partialValid &= generate_escape_moves(*child).moves.empty();
+                }
+            }
+            observed.clear();
+            tester.test("GPS oracle reports proven child when parent remains unresolved", partialValid);
+            tester.test("GPS oracle reports only independently verified internal attack proofs",
+                        valid && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        }
         PathTable shortAncestors(pos.side_to_move());
         const auto threeWithoutAncestors = find_three_ply_mate(pos, 100000, nullptr, {}, &shortAncestors);
         for (Move check : generate_check_moves(pos).moves)
