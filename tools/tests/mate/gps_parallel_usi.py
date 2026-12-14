@@ -71,8 +71,8 @@ try:
         send('go mate 10000 depth 19')
         send('stop')
         until('checkmate ')
-    # 探索順序の変更で必要ノード数は変化するため、まず完了に必要な予算を測り、
-    # その直前と直後で上限・手順を確認する。並列探索自体は下の難問でも検証する。
+    # 単一スレッドでは完了に必要な予算の直前と直後を調べる。
+    # 並列探索は実行ごとに探索順が変わるため、完了の可否ではなく上限と手順を検証する。
     boundary = '5g2l/1+S7/l1p1+bp1k1/6p1p/Pp1P1N3/K1PS5/1PN1P1P1P/1bG1G4/R6N1 b GSN4Prs2l2p 141'
     send('setoption name USI_Hash value 64')
     for threads in (1, 2, 4, 8):
@@ -93,16 +93,24 @@ try:
         send(f'go mate 10000 nodes {budget - 1}')
         short = until('checkmate ')
         short_counts = [int(m.group(1)) for line in short if (m := re.search(r'\bnodes (\d+)', line))]
-        if short[-1] != 'checkmate none' or not short_counts or max(short_counts) > budget - 1:
+        if not short_counts or max(short_counts) > budget - 1:
             raise AssertionError(('budget below completed search', threads, short))
+        if short[-1] != 'checkmate none':
+            short_moves = short[-1].split()[1:]
+            if threads == 1 or not short_moves or short_moves[0] in ('timeout', 'nomate') \
+                    or validate(boundary, short_moves, 7, 1000000) != 'verified':
+                raise AssertionError(('budget below completed search', threads, short))
         send('position sfen ' + boundary)
         send(f'go mate 10000 nodes {budget}')
         result = until('checkmate ')
         moves = result[-1].split()[1:]
         counts = [int(m.group(1)) for line in result if (m := re.search(r'\bnodes (\d+)', line))]
-        if not moves or moves[0] in ('none', 'timeout', 'nomate') or not counts or max(counts) > budget:
+        if not counts or max(counts) > budget or not moves or moves[0] in ('timeout', 'nomate'):
             raise AssertionError(('completed search budget', threads, result))
-        if validate(boundary, moves, 7, 1000000) != 'verified':
+        if moves == ['none']:
+            if threads == 1:
+                raise AssertionError(('completed search budget', threads, result))
+        elif validate(boundary, moves, 7, 1000000) != 'verified':
             raise AssertionError(('pilot proof invalid', threads, result))
     send('setoption name USI_Hash value 64')
     send('setoption name Threads value 4')
