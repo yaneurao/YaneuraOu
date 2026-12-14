@@ -6498,11 +6498,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
         const auto partialMateTree = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+        BoundedArena sharedSearchArena(32 * 1024 * 1024);
+        ConcurrentPositionRecordTable sharedSearchTable(sharedSearchArena);
+        BasicExperimentalSolver<SharedPositionRecordView> sharedSearch(&sharedSearchTable);
+        const auto sharedPartialMate = sharedSearch.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
         const auto partialTreeResult = make_engine_result(pos, partialMateTree);
         tester.test("GPS partial defense proof tree checks all escapes",
                     partialMateTree.status == ExperimentalStatus::Complete
                     && partialMateTree.record.proof_disproof.is_checkmate_success()
                     && partialMateTree.nodes == partialMate.nodes && partialMateTree.proof_tree_nodes > 0
+                    && sharedPartialMate.status == partialMateTree.status
+                    && sharedPartialMate.nodes == partialMateTree.nodes
+                    && sharedPartialMate.record.proof_disproof == partialMateTree.record.proof_disproof
+                    && sharedPartialMate.line.status == partialMateTree.line.status
+                    && sharedPartialMate.line.moves == partialMateTree.line.moves
+                    && sharedPartialMate.proof_tree_nodes == partialMateTree.proof_tree_nodes
                     && partialMateTree.line.status == ProofLineStatus::Complete
                     && partialTreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
@@ -6545,6 +6555,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto dagConfig = partialConfig;
         dagConfig.osl_dag_tracing = true;
         const auto dagSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, dagConfig);
+        sharedSearchTable.clear();
+        const auto sharedDagSearch = sharedSearch.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, dagConfig);
         const auto dagSearchResult = make_engine_result(pos, dagSearch);
         std::atomic<bool> dagStop{true};
         const auto dagStopped = experimental.search(pos, 5000, 50, 0, &dagStop, {}, {}, {}, dagConfig);
@@ -6553,6 +6565,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     dagSearch.status == ExperimentalStatus::Complete
                     && dagSearch.record.proof_disproof.is_checkmate_success()
                     && dagSearch.dag_trace_attempts > 0 && dagSearch.dag_trace_found > 0
+                    && sharedDagSearch.status == dagSearch.status && sharedDagSearch.nodes == dagSearch.nodes
+                    && sharedDagSearch.record.proof_disproof == dagSearch.record.proof_disproof
+                    && sharedDagSearch.dag_trace_found == dagSearch.dag_trace_found
+                    && sharedDagSearch.line.status == dagSearch.line.status && sharedDagSearch.line.moves == dagSearch.line.moves
                     && dagSearch.line.status == ProofLineStatus::Complete
                     && dagSearchResult.status == EngineResultStatus::Mate
                     && dagStopped.status == ExperimentalStatus::Stopped
@@ -6584,9 +6600,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialNoMateSfen = pos.sfen();
         const auto partialNoMateKey = pos.key();
         const auto partialNoMate = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        sharedSearchTable.clear();
+        const auto sharedPartialNoMate = sharedSearch.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
         tester.test("GPS partial defense preserves a non-mate with empty cheap escapes",
                     partialNoMate.status == ExperimentalStatus::Complete
                     && partialNoMate.record.proof_disproof.is_checkmate_fail()
+                    && sharedPartialNoMate.status == partialNoMate.status && sharedPartialNoMate.nodes == partialNoMate.nodes
+                    && sharedPartialNoMate.record.proof_disproof == partialNoMate.record.proof_disproof
                     && !partialNoMate.record.proof_disproof.is_loop_detection()
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);

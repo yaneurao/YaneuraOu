@@ -10,10 +10,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 
 #include "attack_iteration.h"
 #include "blocking_oracle.h"
 #include "child_update.h"
+#include "concurrent_position_record_table.h"
 #include "defense_iteration.h"
 #include "dag_source.h"
 #include "grandparent_oracle.h"
@@ -194,8 +196,13 @@ struct ExperimentalResult {
 // 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
 // 並列探索等は未接続。詰将棋エンジンでは試験用のGPSExperimentalとして選択できる。
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
-class ExperimentalSolver {
+template<typename Records>
+class BasicExperimentalSolver {
    public:
+    // 共有表を使う試験経路では、表とarenaを探索中生存させる。
+    // 探索木の協調分割やworkerの担当管理は未接続であり、単一探索でのみ使う。
+    explicit BasicExperimentalSolver(ConcurrentPositionRecordTable* shared_records = nullptr)
+        : shared_records_(shared_records) {}
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
@@ -266,9 +273,18 @@ class ExperimentalSolver {
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
             return {ExperimentalStatus::DepthLimit, initial, 0};
 #endif
-        BoundedArena position_arena(table_limits_.position_record_bytes,
+        // 共有表は呼び出し元のarenaを使うため、探索ごとの局面表領域を重複確保しない。
+        BoundedArena position_arena(std::is_same_v<Records, RecordTable> ? table_limits_.position_record_bytes : 0,
                                     memory_progress ? &memory_progress->position : nullptr);
-        RecordTable records(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
+        std::optional<Records> record_storage;
+        if constexpr (std::is_same_v<Records, RecordTable>)
+            record_storage.emplace(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
+        else {
+            if (!shared_records_ || !shared_records_->available())
+                return {ExperimentalStatus::Unsupported, initial, 0};
+            record_storage.emplace(*shared_records_, pos.side_to_move());
+        }
+        auto& records = *record_storage;
         BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
         BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
@@ -344,7 +360,7 @@ class ExperimentalSolver {
         {
             if (proof_tree_node_limit)
             {
-                ProofTreeTraversal traversal;
+                BasicProofTreeTraversal<Records> traversal;
                 output.line = traversal.run(pos, records, result.record, depth_limit, proof_tree_node_limit, stop,
                                             {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
                                              short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
@@ -406,7 +422,7 @@ class ExperimentalSolver {
     };
 
     template<typename Node>
-    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const RecordTable& records) {
+    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const Records& records) {
         if (!short_search_.osl_dag_tracing)
             return ExperimentalStatus::Complete;
         constexpr std::uint32_t InitialDagThreshold = 256;
@@ -438,7 +454,7 @@ class ExperimentalSolver {
 
     // 閾値またはノード上限で戻る前に、選択中の子の以前の経路を調べる。
     template<typename Node>
-    ExperimentalStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, RecordTable& records) {
+    ExperimentalStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, Records& records) {
         if (!short_search_.osl_dag_tracing)
             return ExperimentalStatus::Complete;
         constexpr std::uint32_t FinalDagThreshold = 64;
@@ -472,7 +488,7 @@ class ExperimentalSolver {
 
     // 同じ攻方局面を別の手から再訪した場合、現在の経路を一手前からたどる。
     ExperimentalStatus trace_dag_final_self(Position& pos, Record& record, Move previous_move, Piece previous_capture,
-                                             Move incoming_move, const RecordTable& records) {
+                                             Move incoming_move, const Records& records) {
         if (!short_search_.osl_dag_tracing || !previous_move.is_ok()
             || same_dag_predecessor(previous_move, previous_capture, incoming_move, record.last_captured)
             || record.proof_disproof.is_final()
@@ -501,7 +517,7 @@ class ExperimentalSolver {
         path_records_collected_ += paths.collect();
     }
 
-    void maybe_collect_records(RecordTable& records, bool force = false) {
+    void maybe_collect_records(Records& records, bool force = false) {
         if (!record_collection_.trigger || (force && last_record_collection_check_ == nodes_)
             || (!force && (records.size() <= record_collection_.trigger
                            || nodes_ - last_record_collection_check_ < record_collection_.interval)))
@@ -511,7 +527,7 @@ class ExperimentalSolver {
         records_collected_ += records.collect(record_collection_.node_threshold);
     }
 
-    void note_position_records(const RecordTable& records) {
+    void note_position_records(const Records& records) {
         peak_position_records_ = std::max(peak_position_records_, records.size());
     }
 
@@ -552,7 +568,7 @@ class ExperimentalSolver {
         return record.twins.contains(path);
     }
 
-    bool can_store_record(const Position& pos, RecordTable& records, const Record& record) {
+    bool can_store_record(const Position& pos, Records& records, const Record& record) {
         // 既存の記録なら上限に達していても更新できる。優越判定ではなく完全一致を使う。
         const auto needs_space = [&] {
             return table_limits_.position_records && records.size() >= table_limits_.position_records
@@ -564,7 +580,7 @@ class ExperimentalSolver {
         return !needs_space();
     }
 
-    bool store_record(const Position& pos, RecordTable& records, const Record& record) {
+    bool store_record(const Position& pos, Records& records, const Record& record) {
         // 手順依存の循環は局面表に保存しない。
         if (record.proof_disproof.is_loop_detection())
             return true;
@@ -580,7 +596,7 @@ class ExperimentalSolver {
         return stored;
     }
 
-    bool save_record(const Position& pos, RecordTable& records, NodeVisit& visit,
+    bool save_record(const Position& pos, Records& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
@@ -593,7 +609,7 @@ class ExperimentalSolver {
         return true;
     }
 
-    bool save_attack_node(const Position& pos, RecordTable& records, NodeVisit& visit,
+    bool save_attack_node(const Position& pos, Records& records, NodeVisit& visit,
                           AttackNode& node, std::uint64_t start, bool clear_mate_path = false) {
         if (!node.move_order)
             return save_record(pos, records, visit, node.record, start, clear_mate_path);
@@ -604,7 +620,7 @@ class ExperimentalSolver {
         return true;
     }
 
-    bool save_defense_node(const Position& pos, RecordTable& records, NodeVisit& visit,
+    bool save_defense_node(const Position& pos, Records& records, NodeVisit& visit,
                            DefenseNode& node, std::uint64_t start) {
         if (!node.move_order && !node.move_subset)
             return save_record(pos, records, visit, node.record, start);
@@ -618,7 +634,7 @@ class ExperimentalSolver {
     // 証明済みの合駒から同じ升の未確定応手を検証する。
     // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
     ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
-                                          RecordTable& records, PathTable& paths, int depth) {
+                                          Records& records, PathTable& paths, int depth) {
         const Move source = node.children[source_index].move;
         if (!short_search_.blocking_oracle_node_limit || !source.is_drop())
             return ExperimentalStatus::Complete;
@@ -704,7 +720,7 @@ class ExperimentalSolver {
     }
 
     ExperimentalStatus simulate_grandparent(Position& pos, DefenseNode& node, Move incoming_check,
-                                             const GrandparentFrame* frame, RecordTable& records,
+                                             const GrandparentFrame* frame, Records& records,
                                              PathTable& paths, int depth,
                                              std::unique_ptr<Position>& grandparent,
                                              std::optional<std::size_t> only_child = std::nullopt) {
@@ -803,7 +819,7 @@ class ExperimentalSolver {
         return ExperimentalStatus::Complete;
     }
 
-    Result attack(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
+    Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
                   Move incoming_move = Move::none()) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -1020,7 +1036,7 @@ class ExperimentalSolver {
         }
     }
 
-    Result defense(Position& pos, RecordTable& records, PathTable& paths, const PathEncoding& path,
+    Result defense(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth, Move incoming_check,
                    const GrandparentFrame* grandparent) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -1380,6 +1396,7 @@ class ExperimentalSolver {
         }
     }
 
+    ConcurrentPositionRecordTable* shared_records_ = nullptr;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;
@@ -1419,6 +1436,8 @@ class ExperimentalSolver {
     std::uint64_t nodes_ = 0, limit_ = 0;
     int depth_limit_ = 0;
 };
+
+using ExperimentalSolver = BasicExperimentalSolver<RecordTable>;
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 

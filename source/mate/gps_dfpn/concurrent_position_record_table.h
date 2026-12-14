@@ -238,6 +238,9 @@ class SharedPositionRecordView {
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black, bool dominance_max = false) const {
         return table_.estimate_node_count(board, attacker_, black, dominance_max);
     }
+    // GCは共有表全体に対して行う。探索中の記録と確定済みの記録は回収しない。
+    std::size_t size() const { return table_.size(); }
+    std::size_t collect(std::size_t threshold) { return table_.collect(threshold); }
 
    private:
     ConcurrentPositionRecordTable& table_;
