@@ -90,10 +90,15 @@ class HistorySearchContext {
     // 局面と履歴を変更前に戻してから状態を返す。着手の合法性と局面の空きは呼び出し側が保証する。
     // callbackは再帰後に子の局面と履歴を復元する。Fourfoldでは子を履歴に追加せず、
     // callback内でlast_fourfold_check()を参照できる。
-    template<typename Callback>
+    // KnownCheck=trueは王手生成器など、着手が必ず王手となる呼び出し元だけが指定する。
+    template<bool KnownCheck = false, typename Callback>
     HistoryStatus visit_child(Position& pos, Move move, Callback&& callback) {
         if (!current(pos) || !move.is_ok()) return HistoryStatus::InvalidHistory;
-        pos.do_move(move);
+        if constexpr (KnownCheck) {
+            ASSERT_LV5(pos.gives_check(move));
+            pos.do_move(move, true);
+        } else
+            pos.do_move(move);
         auto status = enter(pos);
         if (status == HistoryStatus::Ready || status == HistoryStatus::Fourfold)
             callback(status);
@@ -110,10 +115,11 @@ class HistorySearchContext {
     };
     // GPSの子の下見用。記録がなくても子の持駒を持つ初期記録を返す。
     // 千日手の子には記録を使わず、履歴上限などの失敗も確定値に変換しない。
+    template<bool KnownCheck = false>
     ChildRecord probe_child(Position& pos, Move move, int remaining, Piece captured) {
         ChildRecord child;
         if (remaining < 0) return child;
-        child.status = visit_child(pos, move, [&](HistoryStatus status) {
+        child.status = visit_child<KnownCheck>(pos, move, [&](HistoryStatus status) {
             if (status == HistoryStatus::Fourfold)
                 child.fourfold = last_fourfold_check();
             else

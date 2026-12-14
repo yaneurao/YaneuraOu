@@ -3943,6 +3943,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     promotedIt != promotionChecks.end() && std::next(promotedIt) != promotionChecks.end()
                     && *std::next(promotedIt) == plainCheck
                     && promotionChecks == generate_check_moves(pos).moves);
+        {
+            using namespace Mate::GpsDfpn;
+            const auto original = pos.sfen();
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(100, 2);
+            bool equivalent = context.start(pos, history, BLACK, 0, 1) == HistoryStatus::Ready;
+            for (Move move : promotionChecks) {
+                const Piece captured = pos.piece_on(move.to_sq());
+                const auto normal = context.probe_child(pos, move, 1, captured);
+                const auto known = context.probe_child<true>(pos, move, 1, captured);
+                equivalent = equivalent && pos.gives_check(move) && normal.status == HistoryStatus::Ready
+                          && known.status == normal.status && known.found == normal.found
+                          && known.fourfold == normal.fourfold && known.record.stands == normal.record.stands
+                          && known.record.proof_disproof == normal.record.proof_disproof && pos.sfen() == original;
+            }
+            tester.test("GPS known checking probes preserve promotion and non-promotion", equivalent);
+        }
         using namespace Mate::GpsDfpn;
         RecordTable promotionRecords(BLACK);
         PathTable promotionPaths(BLACK);
@@ -4647,6 +4664,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     stored = historyRecords.store(pos, 4, checkingDrop, NO_PIECE, savedChild);
             });
             const auto knownHistory = probe_history_attack_child(pos, checkingDrop, 4, historyRecords);
+            const auto genericProbe = historyRecords.probe_child(pos, checkingDrop, 4, NO_PIECE);
+            const auto checkingProbe = historyRecords.probe_child<true>(pos, checkingDrop, 4, NO_PIECE);
+            tester.test("GPS known checking child matches generic history probe",
+                        pos.gives_check(checkingDrop) && genericProbe.status == HistoryStatus::Ready
+                        && checkingProbe.status == genericProbe.status && checkingProbe.found == genericProbe.found
+                        && checkingProbe.found && checkingProbe.fourfold == genericProbe.fourfold
+                        && checkingProbe.working == genericProbe.working
+                        && checkingProbe.record.proof_disproof == genericProbe.record.proof_disproof
+                        && checkingProbe.record.stands == genericProbe.record.stands
+                        && pos.sfen() == rootSfen && pos.key() == rootKey);
             Record staleAttack = savedChild; staleAttack.proof_disproof = ProofDisproof(3, 4);
             const auto updatedChild = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords, &staleAttack);
             const auto repeatedUpdate = update_history_attack_child(pos, initialExpansion, initialIndex, historyRecords);

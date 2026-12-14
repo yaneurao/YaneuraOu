@@ -25,7 +25,7 @@ inline HistoryAttackChild probe_history_attack_child(Position& pos, Move move, i
     assert(pos.legal(move) && pos.gives_check(move));
     if (pos.square<KING>(~pos.side_to_move()) == SQ_NB) return result;
     const auto cost = attack_proof_cost(pos, move);
-    const auto probe = context.probe_child(pos, move, remaining, pos.piece_on(move.to_sq()));
+    const auto probe = context.probe_child<true>(pos, move, remaining, pos.piece_on(move.to_sq()));
     result.status = probe.status;
     result.fourfold = probe.fourfold;
     result.found = probe.found;

@@ -452,7 +452,7 @@ class HistoryGpsSearch {
                     const Piece captured = pos.piece_on(move.to_sq());
                     Record leaf;
                     bool mate = false;
-                    const auto check_status = context.visit_child(pos, move, [&](HistoryStatus check_state) {
+                    const auto check_status = context.visit_child<true>(pos, move, [&](HistoryStatus check_state) {
                         if (check_state != HistoryStatus::Ready) return;
                         leaf = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
                         mate = set_defense_leaf(pos, generate_escape_moves(pos), leaf)
@@ -527,7 +527,7 @@ class HistoryGpsSearch {
             ++verified_short_mate_attempts_;
             HistoryGpsStatus verification = HistoryGpsStatus::Complete;
             bool proved = false;
-            const auto visited = context.visit_child(pos, move, [&](HistoryStatus status) {
+            const auto visited = context.visit_child<true>(pos, move, [&](HistoryStatus status) {
                 if (status != HistoryStatus::Ready) return;
                 PathEncoding child_path = path;
                 child_path.push(move);
@@ -723,7 +723,7 @@ class HistoryGpsSearch {
             HistoryGpsResult child;
             const auto number_undo = piece_numbers_ ? piece_numbers_->apply(move) : std::optional<OslPieceNumbers::Undo>{};
             if (piece_numbers_ && !number_undo) return {HistoryGpsStatus::Unknown, node.record};
-            const auto status = context.visit_child(pos, move, [&](HistoryStatus state) {
+            const auto status = context.visit_child<true>(pos, move, [&](HistoryStatus state) {
                 if (state == HistoryStatus::Ready)
                     child = defense(pos, context, records, paths, next_path, remaining - 1,
                                     *it.child_threshold, move, captured_child);
