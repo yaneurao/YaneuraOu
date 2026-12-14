@@ -2708,6 +2708,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL keeps a lance-opening gold in its generation phase",
                     lanceGoldOrdered && USIEngine::move(lanceGoldMoves)
                         == " 6f4d 4e5e 4e3e P*4d 4e5d 4e4d 4e3d 6f6e 4a5b 6f7f 6f3c 4a4b 4a3b");
+        // muso005: 玉から２升離れた角も、香の利きを開く角の段階にまとめる。
+        pos_init("+r2k2ln1/5l3/2pBS1pnp/3L1pP1s/3s1N3/R4N3/9/9/9 b 2Pb4gsl11p 1");
+        const auto distantLanceBishopNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto distantLanceBishopMoves = generate_check_moves(pos).moves;
+        const bool distantLanceBishopOrdered = distantLanceBishopNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *distantLanceBishopNumbers, distantLanceBishopMoves);
+        const auto distantLanceBishopRaw = distantLanceBishopMoves;
+        if (distantLanceBishopOrdered) Mate::GpsDfpn::order_osl_segments(pos, distantLanceBishopMoves);
+        tester.test("GPS OSL orders a distant lance-opening bishop",
+                    distantLanceBishopOrdered && USIEngine::move(distantLanceBishopRaw)
+                      == " 5c6b+ 5c6b 6c7b+ 6c8a+ 6c5d+ 6c5b+ 6c4a+ 6c7d+ 6c8e+ P*6b 5c5b+ 5c5b 9f9a+ 6c7b 6c8a 6c5d 6c5b 6c4a 6c7d 6c8e 9f9a"
+                    && USIEngine::move(distantLanceBishopMoves)
+                      == " 5c6b+ 5c6b 6c8e+ 6c5d+ 6c5b+ P*6b 6c4a+ 6c7d+ 6c7b+ 6c8a+ 5c5b+ 5c5b 9f9a+ 6c8e 6c5d 6c5b 6c4a 6c7d 6c7b 6c8a 9f9a");
         // muso003: 角の直接王手も、龍の利きを開く場合は飛車の段階で生成する。
         pos_init("nn7/1LS1p4/1p7/1k1B1+R3/1s3l3/+nP7/3n5/2P6/9 b Grb3g2s2l14p 1");
         const auto rookOpeningNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);

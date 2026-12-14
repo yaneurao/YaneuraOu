@@ -18,7 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 using OslCheckRawKey = std::tuple<int, int, int, int, int, int>;
 
-// 玉の隣の角が香の利きを開く場合、OSLは移動先の王手方向ではなく
+// 玉と同じ筋の角が香の利きを開く場合、OSLは移動先の王手方向ではなく
 // PieceOnBoardの角移動方向・距離の順に生成する。
 inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop() || type_of(pos.piece_on(move.from_sq())) != BISHOP)
@@ -32,7 +32,8 @@ inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move 
     const int kr = sign * (int(rank_of(king)) - int(rank_of(move.from_sq())));
     const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
     const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
-    if (kf != 0 || kr != -1 || !df || std::abs(df) != std::abs(dr))
+    if (kf != 0 || kr >= 0 || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces())
+        || !df || std::abs(df) != std::abs(dr))
         return std::nullopt;
     const int direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
     return direction * 16 + std::abs(df);
@@ -113,7 +114,17 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
             return std::nullopt;
     }
     if (const auto open_order = osl_lance_open_bishop_order(pos, move))
+    {
+        const Square king = pos.square<KING>(~pos.side_to_move());
+        if (std::abs(int(rank_of(king)) - int(rank_of(move.from_sq()))) > 1)
+        {
+            const int front_rank = int(rank_of(king)) + (pos.side_to_move() == BLACK ? 1 : -1);
+            const int front = (int(file_of(king)) + 1) * 16 + front_rank + 2;
+            return OslCheckRawKey{int(OslCheckPhase::Up), 0, front, 0,
+                                  origin * 64 + *open_order, move.is_promote() ? 0 : 1};
+        }
         return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
+    }
     if (osl_lance_blocker_horse_move(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
                               (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
