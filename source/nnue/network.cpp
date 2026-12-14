@@ -819,7 +819,7 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         || (NNUE_SFNN_HAND_BUCKET_TYPE == NNUE_SFNN_HAND_BUCKET_TYPE_HAND1024 && NNUE_SFNN_HAND_BUCKETS == 1024),
         "NNUE_SFNN_HAND_BUCKET_TYPE does not match NNUE_SFNN_HAND_BUCKETS");
     static_assert(NNUE_SFNN_KING_BUCKETS == 1 || NNUE_SFNN_KING_BUCKETS == 9
-        || NNUE_SFNN_KING_BUCKETS == 25
+        || NNUE_SFNN_KING_BUCKETS == 25 || NNUE_SFNN_KING_BUCKETS == 64
         || NNUE_SFNN_KING_BUCKETS == 81 || NNUE_SFNN_KING_BUCKETS == 169
         || NNUE_SFNN_KING_BUCKETS == 441 || NNUE_SFNN_KING_BUCKETS == 841,
         "unsupported NNUE_SFNN_KING_BUCKETS");
@@ -827,6 +827,7 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_NONE && NNUE_SFNN_KING_BUCKETS == 1)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3 && NNUE_SFNN_KING_BUCKETS == 9)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5 && NNUE_SFNN_KING_BUCKETS == 25)
+        || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K8K8 && NNUE_SFNN_KING_BUCKETS == 64)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9 && NNUE_SFNN_KING_BUCKETS == 81)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K21K21 && NNUE_SFNN_KING_BUCKETS == 441)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K29K29 && NNUE_SFNN_KING_BUCKETS == 841)
@@ -917,6 +918,28 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         const auto f_sq = stm == BLACK ? f_king : Inv(f_king);
         const auto e_sq = stm == BLACK ? Inv(e_king) : e_king;
         return SingleBucket(f_sq) * BucketCount + SingleBucket(e_sq);
+    }
+
+    // k8k8: 各玉を自陣が9段側になる向きに正規化し、左右対称に分類する。
+    // 穴熊(1九・9九)、居玉(5九)、中住まい(5八)を優先し、
+    // 残りの9段、8段、7段、4～6段、1～3段の順に0～7へ分ける。
+    static int king8_single_bucket(Square sq) {
+        // 玉がない局面は、1～3段と同じ区分にする。
+        if (int(sq) < 0 || sq >= SQ_NB) return 7;
+        const int rank = int(rank_of(sq));
+        const int file = int(file_of(sq));
+        if (rank == 8 && (file == 0 || file == 8)) return 0;
+        if (rank == 8 && file == 4) return 1;
+        if (rank == 7 && file == 4) return 2;
+        if (rank == 8) return 3;
+        if (rank == 7) return 4;
+        if (rank == 6) return 5;
+        if (rank >= 3) return 6;
+        return 7;
+    }
+
+    static int king8_by_king8_bucket(const Position& pos) {
+        return king_pair_bucket<8, king8_single_bucket>(pos);
     }
 
     // k5k5: 先手視点の段を1～3、4～6、7、8、9段の順に0～4に分ける。
@@ -1126,6 +1149,8 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         idx = idx * 9 + king3_zone_by_king3_zone_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5
         idx = idx * 25 + king5_by_king5_bucket(pos);
+#elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K8K8
+        idx = idx * 64 + king8_by_king8_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9
         idx = idx * 81 + king9_by_king9_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9Z

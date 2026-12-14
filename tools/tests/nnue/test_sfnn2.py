@@ -46,6 +46,14 @@ class Sfnn2Test(unittest.TestCase):
                 self.assertEqual(parsed['king_buckets'], 25)
         self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_k5k5')['layer_stacks'], 25)
         self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_hand4_k5k5_progress8')['layer_stacks'], 800)
+        for arch in ('SFNNv20_halfkahm2_1024_16_32_k8k8_progress8',
+                     'SFNN_halfkahm2_1024_15_32_king8_by_king8_progress8'):
+            with self.subTest(arch=arch):
+                parsed = parse_arch(arch)
+                self.assertEqual(parsed['layer_stacks'], 512)
+                self.assertEqual(parsed['king_buckets'], 64)
+        self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_k8k8')['layer_stacks'], 64)
+        self.assertEqual(parse_arch('SFNNv20_halfkahm2_1024_16_32_hand4_k8k8_progress8')['layer_stacks'], 2048)
         with self.assertRaises(ValueError):
             parse_arch('SFNNv20_halfkahm2_1024_16_32_k3k3_k5k5')
         for arch in ('SFNNv20_halfkahm2_1024_16_32_progress8',

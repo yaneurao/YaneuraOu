@@ -22,6 +22,8 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 
 `nnue/sfnn2_k5k5_smoke.py` は `SFNNv20_halfkahm2_1024_16_32_k5k5_progress8` のビルド済みエンジンを引数に取り、全ての玉の段の組み合わせと両手番についてLayerStackの選択を検証する。
 
+`nnue/sfnnv20_k8k8_smoke.py` は小型の `k8k8_progress8` エンジンを使い、玉同士が接触しない全配置と両手番についてLayerStackの選択を検証する。
+
 `nnue/sfnnv20_compat_smoke.py` は小型CYF構成でビルドしたエンジンを使い、新旧のネットワークヘッダーと不一致の拒否を確認する。対象のarch名と実行方法はスクリプトに記載する。
 
 `engine/usi_stop_smoke.py` はビルド済み通常探索エンジンを引数に取り、即時停止と合法手のない局面での停止・ponderhitを確認する。
