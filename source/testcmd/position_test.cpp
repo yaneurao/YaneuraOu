@@ -2666,6 +2666,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     lanceKnight.is_ok() && Mate::GpsDfpn::osl_lance_blocker_knight_move(pos, lanceKnight)
                     && lanceKnightRaw && USIEngine::move(lanceKnightMoves)
                         == " P*4d 4e5c+ 4e5c 4e3c+ 4e3c 2e3d 6c5d+ 6c5d 6c5b+ 6c5b");
+        // muso002: 香の遮り駒の馬をまとめ、別の角の成・不成を分断しない。
+        pos_init("5g1l1/3+P2s1p/3B1kp2/4p3P/1+R3+B1p1/5L3/5rN2/6N2/8L b N3P3g3snl9p 1");
+        const auto lanceHorseNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceHorseMoves = generate_check_moves(pos).moves;
+        const bool lanceHorseOrdered = lanceHorseNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceHorseNumbers, lanceHorseMoves);
+        if (lanceHorseOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceHorseMoves);
+        tester.test("GPS OSL keeps a lance-opening horse in its generation phase",
+                    lanceHorseOrdered && USIEngine::move(lanceHorseMoves)
+                        == " 4e8i 4e7h 4e1h 4e2g 4e5f 4e3f 4e5e N*5e 4e3e N*3e 4e5d P*4d 4e1b 4e6g 4e4d 4e3d 4e2c 6c5d+ 6c5d 6c5b+ 6c5b");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
