@@ -390,7 +390,9 @@ class BoundedHistoryRecordTable {
         if (index_exhausted_) return;
         const auto old_count = buckets_ ? bucket_count_ : 1;
         if (old_count > std::numeric_limits<std::size_t>::max() / 4) { index_exhausted_ = true; return; }
-        const auto threshold = old_count == 1 ? std::size_t(16) : old_count * 4;
+        // 連鎖の走査を抑えるため、通常の索引は平均１件／バケットで拡張する。
+        // 小さい表や索引を確保できない場合は、従来どおりの領域上限と走査へ戻る。
+        const auto threshold = old_count == 1 ? std::size_t(16) : old_count;
         if (size_ < threshold) return;
         const auto next_count = old_count == 1 ? std::size_t(64) : old_count * 4;
         if (next_count < old_count || next_count > std::numeric_limits<std::size_t>::max() / sizeof(Entry*)
