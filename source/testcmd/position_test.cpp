@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -6610,6 +6611,44 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !partialNoMate.record.proof_disproof.is_loop_detection()
                     && partialNoMate.partial_defense_nodes > 0 && partialNoMate.partial_defense_empty > 0
                     && pos.key() == partialNoMateKey && pos.sfen() == partialNoMateSfen);
+        {
+            // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
+            // ノード上限に達する場合、この比較だけでは探索順の一致は保証できない。
+            pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
+            const auto before = pos.sfen();
+            const auto key = pos.key();
+            const auto config = staged_three_ply_config();
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const std::uint64_t searchLimit = std::getenv("GPS_DFPN_LONG_TRACE") ? 5000000 : 100000;
+#else
+            constexpr std::uint64_t searchLimit = 100000;
+#endif
+            const auto ordinary = experimental.search(pos, searchLimit, 50, 0, nullptr, {}, {}, {}, config);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const auto ordinaryTrace = experimental.trace_hash();
+            const auto ordinaryCalls = experimental.trace_calls();
+#endif
+            sharedSearchTable.clear();
+            const auto shared = sharedSearch.search(pos, searchLimit, 50, 0, nullptr, {}, {}, {}, config);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (std::getenv("GPS_DFPN_LONG_TRACE"))
+                sync_cout << "info string gps muso004 table comparison status " << int(ordinary.status)
+                          << " nodes " << ordinary.nodes << " calls " << ordinaryCalls
+                          << " shared_status " << int(shared.status) << " shared_nodes " << shared.nodes
+                          << " shared_calls " << sharedSearch.trace_calls() << sync_endl;
+#endif
+            tester.test("GPS shared position table preserves muso004 search",
+                        ordinary.status == shared.status && ordinary.nodes == shared.nodes
+                        && ordinary.record.proof_disproof == shared.record.proof_disproof
+                        && ordinary.record.best_move == shared.record.best_move
+                        && ordinary.line.status == shared.line.status && ordinary.line.moves == shared.line.moves
+                        && ordinary.partial_defense_nodes == shared.partial_defense_nodes
+                        && ordinary.defense_three_ply_calls == shared.defense_three_ply_calls
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                        && ordinaryCalls == sharedSearch.trace_calls() && ordinaryTrace == sharedSearch.trace_hash()
+#endif
+                        && pos.key() == key && pos.sfen() == before);
+        }
         // 部分展開、循環時の保存と両表の回収が同時に起きる局面。
         pos_init("9/9/k8/9/K8/2b6/9/b8/9 w p 1");
         const auto loopGcSfen = pos.sfen();

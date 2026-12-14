@@ -214,6 +214,10 @@ class BasicExperimentalSolver {
                               TableMemoryProgress* memory_progress = nullptr,
                               PvProgress* pv_progress = nullptr,
                               RootIterationConfig root_iteration = {}) {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        trace_hash_ = 14695981039346656037ULL;
+        trace_calls_ = 0;
+#endif
         pv_progress_ = pv_progress;
         active_line_.clear();
         last_pv_nodes_ = 0;
@@ -382,7 +386,24 @@ class BasicExperimentalSolver {
         return output;
     }
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    std::uint64_t trace_hash() const { return trace_hash_; }
+    std::uint64_t trace_calls() const { return trace_calls_; }
+#endif
+
    private:
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    // 検証ビルド専用。攻受の局面、閾値、深さ、直前手の順序を比較する。
+    // 64-bitハッシュなので、一致しても衝突の可能性は残る。
+    void trace_call(const Position& pos, ProofDisproof threshold, int depth, Move incoming, bool defense) {
+        const auto mix = [&](std::uint64_t v) { trace_hash_ = (trace_hash_ ^ v) * 1099511628211ULL; };
+        mix(static_cast<u64>(pos.key()));
+        mix(threshold.proof()); mix(threshold.disproof());
+        mix(static_cast<unsigned>(depth)); mix(incoming.to_u32()); mix(defense);
+        ++trace_calls_;
+    }
+    std::uint64_t trace_hash_ = 0, trace_calls_ = 0;
+#endif
     void add_nodes(std::uint64_t count) {
         nodes_ += count;
         if (progress_nodes_)
@@ -822,6 +843,9 @@ class BasicExperimentalSolver {
     Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
                   Move incoming_move = Move::none()) {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        trace_call(pos, threshold, depth, incoming_move, false);
+#endif
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1039,6 +1063,9 @@ class BasicExperimentalSolver {
     Result defense(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth, Move incoming_check,
                    const GrandparentFrame* grandparent) {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        trace_call(pos, threshold, depth, incoming_check, true);
+#endif
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
