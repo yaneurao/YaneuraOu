@@ -6980,7 +6980,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             // なのは問題集muso004。通常表と共有表の結果・探索統計を照合する。
             // ノード上限に達する場合、この比較だけでは探索順の一致は保証できない。
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            const char* compareSfen = std::getenv("GPS_DFPN_COMPARE_SFEN");
+            pos_init(compareSfen ? compareSfen : "l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
+#else
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
+#endif
             const auto before = pos.sfen();
             const auto key = pos.key();
             auto config = staged_three_ply_config();
@@ -7019,11 +7024,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             experimental.set_trace_log(traceLog ? (longTrace ? 100000 : 200) : 0);
             sharedSearch.set_trace_log(traceLog && !longTrace ? 200 : 0);
             if (traceLog) std::cerr << "TRACE_TABLE ordinary\n";
-            const std::uint64_t searchLimit = std::getenv("GPS_DFPN_LONG_TRACE") ? 5000000 : 100000;
+            const char* nodeLimit = std::getenv("GPS_DFPN_COMPARE_NODES");
+            const std::uint64_t searchLimit = nodeLimit ? std::strtoull(nodeLimit, nullptr, 10)
+                                                       : longTrace ? 5000000 : 100000;
+            const char* maxDepth = std::getenv("GPS_DFPN_COMPARE_DEPTH");
+            const int compareDepth = maxDepth ? std::atoi(maxDepth) : compareSfen ? 128 : 50;
 #else
             constexpr std::uint64_t searchLimit = 100000;
+            constexpr int compareDepth = 50;
 #endif
-            const auto ordinary = experimental.search(pos, searchLimit, 50, 0, nullptr, {}, {}, {}, config);
+            const auto ordinary = experimental.search(pos, searchLimit, compareDepth, 0, nullptr, {}, {}, {}, config);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             const auto ordinaryTrace = experimental.trace_hash();
             const auto ordinaryCalls = experimental.trace_calls();
@@ -7038,17 +7048,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (traceLog) std::cerr << "TRACE_TABLE shared\n";
 #endif
-            const auto shared = sharedSearch.search(pos, searchLimit, 50, 0, nullptr, {}, {}, {}, config);
+            const auto shared = sharedSearch.search(pos, searchLimit, compareDepth, 0, nullptr, {}, {}, {}, config);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             experimental.set_trace_log(false);
             sharedSearch.set_trace_log(false);
             if (std::getenv("GPS_DFPN_LONG_TRACE"))
-                sync_cout << "info string gps muso004 table comparison status " << int(ordinary.status)
+                sync_cout << (compareSfen ? "info string gps supplied position table comparison status "
+                                          : "info string gps muso004 table comparison status ") << int(ordinary.status)
                           << " nodes " << ordinary.nodes << " calls " << ordinaryCalls
                           << " shared_status " << int(shared.status) << " shared_nodes " << shared.nodes
                           << " shared_calls " << sharedSearch.trace_calls() << sync_endl;
 #endif
-            tester.test("GPS shared position table preserves muso004 search",
+            tester.test(
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                        compareSfen ? "GPS shared position table preserves supplied search" :
+#endif
+                        "GPS shared position table preserves muso004 search",
                         ordinary.status == shared.status && ordinary.nodes == shared.nodes
                         && ordinary.record.proof_disproof == shared.record.proof_disproof
                         && ordinary.record.best_move == shared.record.best_move
@@ -7060,7 +7075,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif
                         && pos.key() == key && pos.sfen() == before);
 #if defined(GPS_DFPN_TRACE_COMPARE)
-            if (config.oracle_store_intermediate && longTrace)
+            if (config.oracle_store_intermediate && longTrace && !compareSfen)
                 tester.test("GPS oracle stores verified internal proofs in both tables",
                             ordinaryOracleStores > 0 && sharedSearch.oracle_intermediate_proofs_stored() > 0);
 #endif
