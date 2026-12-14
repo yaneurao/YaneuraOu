@@ -6903,6 +6903,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_store_intermediate = std::getenv("GPS_DFPN_OSL_ORACLE_STORE");
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
+                config.oracle_reuse_unbounded_attack = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE_ATTACK");
                 config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
                 config.oracle_osl_escape_order = std::getenv("GPS_DFPN_OSL_ORACLE_ESCAPE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
@@ -12685,6 +12686,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS unbounded oracle reuse is limited to trace comparison",
                     shallowCachedDefense.status != OracleVerifyStatus::Proven
                     && diagnosticShallow.status == OracleVerifyStatus::Proven && !diagnosticShallow.line_complete
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        // 応手先の記録にも詰み手数はない。比較以外では浅い制限で流用しない。
+        OracleVerifierConfig diagnosticAttackConfig;
+        const auto boundedAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
+                                                                 diagnosticAttackConfig);
+        diagnosticAttackConfig.osl_reuse_unbounded_attack = true;
+        const auto diagnosticAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
+                                                                    diagnosticAttackConfig);
+        PathTable attackAncestors(WHITE);
+        bool attackRepeatReady = oracleChildrenStored;
+        if (attackRepeatReady)
+        {
+            pos.do_move(threeProof.record.best_move);
+            const auto escapes = generate_escape_moves(pos);
+            attackRepeatReady = !escapes.moves.empty();
+            if (attackRepeatReady)
+            {
+                pos.do_move(escapes.moves.front());
+                LoopToDominance loop;
+                attackAncestors.allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop).visiting = true;
+                pos.undo_move(escapes.moves.front());
+            }
+            pos.undo_move(threeProof.record.best_move);
+        }
+        diagnosticAttackConfig.ancestor_paths = &attackAncestors;
+        const auto repeatingAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
+                                                                   diagnosticAttackConfig);
+        tester.test("GPS unbounded attack proof reuse is limited to trace comparison",
+                    oracleChildrenStored && boundedAttack.status != OracleVerifyStatus::Proven
+                    && diagnosticAttack.status == OracleVerifyStatus::Proven && !diagnosticAttack.line_complete
+                    && attackRepeatReady && repeatingAttack.status != OracleVerifyStatus::Proven
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
 #endif
         {

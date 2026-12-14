@@ -56,6 +56,8 @@ struct OracleVerifierConfig {
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家の表参照順との照合専用。詰み手数や現在の経路の妥当性は再検証しない。
     bool osl_reuse_unbounded_defense = false;
+    // 受方の応手先でも本家の表参照を再現する。手数・経路の安全性は確認しない。
+    bool osl_reuse_unbounded_attack = false;
     // 本家の合成キーと実局面追跡の差を照合する試験用。
     bool osl_synthetic_oracle = false;
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
@@ -433,6 +435,9 @@ class BasicOracleProofVerifier {
         }
         std::vector<Move> longest;
         bool longest_complete = true;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        bool reused_attack = false;
+#endif
         bool unresolved = false;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
@@ -455,6 +460,31 @@ class BasicOracleProofVerifier {
                 }
                 continue;
             }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (config_.osl_reuse_unbounded_attack)
+            {
+                // 本家は証明元の追跡可能性を判定する前に、対象の子を局面表で照会する。
+                pos.do_move(escape);
+                const Record cached = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const Move best = cached.best_move;
+                const bool valid_best = !best.is_ok() || (pos.pseudo_legal(best, true) && pos.legal(best)
+                                                           && pos.gives_check(best));
+                const bool repeating = (config_.ancestor_paths
+                                        && config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
+                  || std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
+                         return v.board == pos.board_key() && v.black == pos.hand_of(BLACK);
+                     });
+                pos.undo_move(escape);
+                if (!repeating && valid_best && cached.proof_disproof.is_checkmate_success()
+                    && cached.pieces_type == RecordBase::PiecesType::Proof)
+                {
+                    if (!add_checkmate_child_in_defense(result, cached, i))
+                        return {OracleVerifyStatus::Incomplete, result};
+                    reused_attack = true;
+                    continue;
+                }
+            }
+#endif
             // 本家は短手数探索の後、証明元で打てない応手を未確定とする。
             // ここは実局面を使う近似であり、捕獲駒が異なる経路では本家と異なり得る。
             if (config_.osl_traceable_drops && oracle_pos_ && escape.is_drop()
@@ -559,6 +589,9 @@ class BasicOracleProofVerifier {
             return {OracleVerifyStatus::Incomplete, result};
         result.proof_disproof = ProofDisproof::checkmate();
         set_checkmate_defense(result, attack_, unblockable_check(pos));
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        longest_complete &= !reused_attack;
+#endif
         return {OracleVerifyStatus::Proven, result, std::move(longest), longest_complete};
     }
 
