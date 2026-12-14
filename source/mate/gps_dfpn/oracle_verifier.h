@@ -19,6 +19,7 @@
 #include "terminal.h"
 #if defined(GPS_DFPN_TRACE_COMPARE)
 #include "predecessor.h"
+#include "osl_escape_phase.h"
 #endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -57,6 +58,8 @@ struct OracleVerifierConfig {
     bool osl_reuse_unbounded_defense = false;
     // 本家の合成キーと実局面追跡の差を照合する試験用。
     bool osl_synthetic_oracle = false;
+    // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
+    bool osl_escape_order = false;
 #endif
 };
 struct OracleVerifyResult {
@@ -356,7 +359,17 @@ class BasicOracleProofVerifier {
 
     Result defense(Position& pos, int depth) {
         Record result(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        const auto escapes = generate_escape_moves(pos);
+        auto escapes = generate_escape_moves(pos);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        if (config_.osl_escape_order)
+        {
+            // 本家の根からの駒番号を保つ移植が必要。ここでは暫定的に再構成する。
+            const auto numbers = OslPieceNumbers::from_position(pos);
+            if (numbers)
+                if (auto ordered = osl_escape_dfpn_order(pos, *numbers, escapes.moves))
+                    escapes.moves = std::move(*ordered);
+        }
+#endif
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
         if (!escapes.in_check)

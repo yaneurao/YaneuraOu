@@ -6131,6 +6131,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && stoppedResult.status == OracleVerifyStatus::Stopped
                         && source->sfen() == sourceBefore && target->sfen() == targetBefore);
         }
+        {
+            auto defense = std::make_unique<Position>();
+            defense->set("l2s5/2p1ksR2/sl1pl4/2N1pN3/L1+B6/9/1pP6/9/9 w RNPb4gsn12p 16");
+            const auto before = defense->sfen();
+            const auto escapes = generate_escape_moves(*defense);
+            const auto numbers = OslPieceNumbers::from_position(*defense);
+            const auto ordered = numbers ? osl_escape_dfpn_order(*defense, *numbers, escapes.moves) : std::nullopt;
+            const std::vector<Move> expected{USIEngine::to_move(*defense, "5b5a"),
+                                             USIEngine::to_move(*defense, "5b4a"),
+                                             USIEngine::to_move(*defense, "5b4c")};
+            tester.test("GPS oracle escape ordering matches muso004 king responses",
+                        escapes.in_check && ordered && *ordered == expected && defense->sfen() == before);
+        }
 #endif
         {
             // muso008: 桂合いの証明を金合いに転用すると、金による飛車取りが新たに生じる。
@@ -6889,6 +6902,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_osl_defense_one_ply = std::getenv("GPS_DFPN_OSL_ORACLE_D2");
                 config.oracle_reuse_unbounded_defense = std::getenv("GPS_DFPN_OSL_ORACLE_REUSE");
                 config.oracle_synthetic_keys = std::getenv("GPS_DFPN_OSL_ORACLE_SYNTHETIC");
+                config.oracle_osl_escape_order = std::getenv("GPS_DFPN_OSL_ORACLE_ESCAPE");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
