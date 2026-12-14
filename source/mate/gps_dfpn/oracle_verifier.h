@@ -708,6 +708,11 @@ class BasicOracleProofVerifier {
                 longest = std::move(child.line);
                 longest_complete = child.line_complete;
             }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            // 打てない合駒で上限を超えた後、本家は次の応手が証明済みでも戻る。
+            if (config_.osl_proof_budget && sum_proof > proof_limit)
+                break;
+#endif
         }
         if (unresolved)
             return {OracleVerifyStatus::Incomplete, result};
