@@ -25,10 +25,10 @@ class BoundedBoardMap {
         Node* next;
     };
    public:
-    explicit BoundedBoardMap(BoundedArena* arena) : arena_(arena) {
+    explicit BoundedBoardMap(BoundedArena* arena, std::size_t initial_bucket_limit = 4096) : arena_(arena) {
         if (!arena_)
             return;
-        bucket_count_ = std::max<std::size_t>(1, std::min<std::size_t>(4096, arena_->capacity() / 512));
+        bucket_count_ = std::max<std::size_t>(1, std::min(initial_bucket_limit, arena_->capacity() / 512));
         buckets_ = static_cast<Node**>(arena_->allocate(bucket_count_ * sizeof(Node*)));
         if (!buckets_)
         {

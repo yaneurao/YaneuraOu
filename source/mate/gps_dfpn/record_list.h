@@ -161,6 +161,16 @@ class RecordList {
         return result;
     }
 
+    // 持駒優越を適用せず、その手駒構成の記録だけを取得する。
+    bool probe_exact(Hand black, Hand white, Record& result) const {
+        for (const Node* entry = records_; entry; entry = entry->next)
+            if (entry->record.stands[BLACK] == black && entry->record.stands[WHITE] == white) {
+                result = entry->materialize();
+                return true;
+            }
+        return false;
+    }
+
     // 同じ盤面の詰み証明から、必要な攻方の手駒を満たす候補を探す。
     // 元実装と同じく直前手が一致する候補を優先し、無ければ最後の候補を使う。
     // 返した候補を異なる局面で使うには、別途手順の検証が必要。

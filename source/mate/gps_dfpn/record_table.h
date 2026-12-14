@@ -18,7 +18,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
    public:
-    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr) : attack_(attack), record_arena_(record_arena), bounded_(record_arena) {
+    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)
+        : attack_(attack), record_arena_(record_arena), bounded_(record_arena, initial_bucket_limit) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -45,6 +46,11 @@ class RecordTable {
     Record probe(const HASH_KEY& board, Hand black, Hand white) const {
         const auto* list = find(board);
         return list ? list->probe(attack_, black, white) : Record(black, white);
+    }
+
+    bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& result) const {
+        const auto* list = find(board);
+        return list && list->probe_exact(black, white, result);
     }
 
     // 局面キー衝突時には別局面の手が入る。手が不正なら記録全体を使わない。

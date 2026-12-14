@@ -1,0 +1,166 @@
+// Shared GPS position table: board key -> records indexed by hands.
+// Based on OpenShogiLib std/osl/checkmate/dfpn.cc, DfpnTable.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_CONCURRENT_POSITION_RECORD_TABLE_H_INCLUDED
+#define GPS_DFPN_CONCURRENT_POSITION_RECORD_TABLE_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <optional>
+
+#include "record_table.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 本家と同じく盤面・手番を索引にし、同じ盤面の持駒別Recordをリストに持つ。
+// 循環や経路依存の結果はPathTable側で管理し、この表に保存しない。
+// 同じ駒総数の探索だけで表を共有する。異なる駒総数の局面ではclear()が必要。
+// arenaはこの表より長く生存し、この表だけが共有mutexを設定する。
+// parallelの切り替え・clear・破棄は、全ワーカーが停止した後に行う。
+class ConcurrentPositionRecordTable {
+    static constexpr std::size_t ShardCount = 8192;
+    struct Shard {
+        mutable std::mutex mutex;
+        std::optional<RecordTable> records[COLOR_NB];
+    };
+
+   public:
+    explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false)
+        : arena_(arena), shards_(new (std::nothrow) Shard[ShardCount]) {
+        set_parallel(parallel);
+    }
+    ~ConcurrentPositionRecordTable() {
+        // RecordTableの破棄もarenaを使うので、mutexの解除より先に行う。
+        shards_.reset();
+        arena_.set_shared_mutex(nullptr);
+    }
+    ConcurrentPositionRecordTable(const ConcurrentPositionRecordTable&) = delete;
+    ConcurrentPositionRecordTable& operator=(const ConcurrentPositionRecordTable&) = delete;
+
+    bool available() const { return bool(shards_) && arena_.capacity(); }
+    void set_parallel(bool enabled) {
+        parallel_ = enabled;
+        arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);
+    }
+    std::size_t size() const { return size_.load(std::memory_order_relaxed); }
+
+    Record probe(const Position& pos, Color attacker) const {
+        Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        if (!valid(attacker)) return empty;
+        auto& shard = shard_for(pos.board_key(), attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table ? table->probe(pos) : empty;
+    }
+
+    // 同じ持駒の更新・担当状態を取り出すための入口。返した指し手を使う際は
+    // probe(Position, attacker)と同様、実局面で合法性を検査する。
+    bool probe_exact(const HASH_KEY& board, Color attacker, Hand black, Hand white, Record& record) const {
+        if (!valid(attacker)) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.records[attacker];
+        return table && table->probe_exact(board, black, white, record);
+    }
+
+    // 本家のstoreと同様、確定済み記録を古い未確定値で上書きしない。
+    // 並列中の未確定記録は解決済み子・必要駒・DAG情報を統合する。
+    // leaving_worker >= 0なら、記録の更新と担当解除を同じロック内で行う。
+    bool store(const HASH_KEY& board, Color attacker, const Record& value, int leaving_worker = -1) {
+        if (!valid(attacker) || value.proof_disproof.is_loop_detection() || leaving_worker < -1
+            || leaving_worker >= 32) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto& table = get_table(shard, attacker);
+        Record previous;
+        const bool found = table.probe_exact(board, value.stands[BLACK], value.stands[WHITE], previous);
+        const std::uint32_t leaving = leaving_worker < 0 ? 0 : std::uint32_t(1) << leaving_worker;
+        if (found && previous.proof_disproof.is_final()) {
+            if (!leaving) return true;
+            previous.working_threads &= ~leaving;
+            return table.store(board, previous);
+        }
+        Record merged = value;
+        if (found) {
+            merged.working_threads = previous.working_threads & ~leaving;
+            if (parallel_ && !value.proof_disproof.is_final()) {
+                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+                merged.solved.merge_from(previous.solved);
+                merged.dag_moves.merge_from(previous.dag_moves);
+                merged.false_branch |= previous.false_branch;
+            }
+        } else merged.working_threads &= ~leaving;
+        if (!table.store(board, merged)) return false;
+        if (!found) size_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
+    // 本家のworking_threadsと同じbit集合。0～31のワーカーを区別する。
+    bool set_working(const HASH_KEY& board, Color attacker, Hand black, Hand white, unsigned worker, bool working) {
+        if (!valid(attacker) || worker >= 32) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto& table = get_table(shard, attacker);
+        Record record(black, white);
+        const bool found = table.probe_exact(board, black, white, record);
+        if (!found && !working) return false;
+        const std::uint32_t bit = std::uint32_t(1) << worker;
+        if (working ? bool(record.working_threads & bit) : !(record.working_threads & bit)) return false;
+        if (working) record.working_threads |= bit;
+        else record.working_threads &= ~bit;
+        if (!table.store(board, record)) return false;
+        if (!found) size_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
+    std::size_t collect(std::size_t threshold) {
+        if (!available()) return 0;
+        std::size_t removed = 0;
+        for (std::size_t i = 0; i < ShardCount; ++i) {
+            auto& shard = shards_[i];
+            std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+            if (parallel_) lock.lock();
+            for (auto& table : shard.records) if (table) removed += table->collect(threshold);
+        }
+        size_.fetch_sub(removed, std::memory_order_relaxed);
+        return removed;
+    }
+
+    void clear() {
+        if (!shards_) return;
+        for (std::size_t i = 0; i < ShardCount; ++i)
+            for (auto& table : shards_[i].records) table.reset();
+        size_.store(0, std::memory_order_relaxed);
+    }
+
+   private:
+    bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
+    Shard& shard_for(const HASH_KEY& board, Color attacker) const {
+        const u64 key = static_cast<u64>(board) ^ (attacker == WHITE ? 0x9e3779b97f4a7c15ULL : 0);
+        return shards_[std::hash<u64>{}(key ^ (key >> 32)) & (ShardCount - 1)];
+    }
+    RecordTable& get_table(Shard& shard, Color attacker) {
+        auto& table = shard.records[attacker];
+        if (!table) table.emplace(attacker, &arena_, 1);
+        return *table;
+    }
+
+    BoundedArena& arena_;
+    std::unique_ptr<Shard[]> shards_;
+    std::mutex arena_mutex_;
+    std::atomic<std::size_t> size_{0};
+    bool parallel_ = false;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_CONCURRENT_POSITION_RECORD_TABLE_H_INCLUDED

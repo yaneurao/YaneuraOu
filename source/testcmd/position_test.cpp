@@ -60,6 +60,7 @@
 #include "../mate/gps_dfpn/history_guided_proof.h"
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/bounded_history_record_table.h"
+#include "../mate/gps_dfpn/concurrent_position_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
@@ -577,6 +578,75 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
         }
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena);
+            const HASH_KEY board(2);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), otherAttack(HAND_ZERO, pawn);
+            first.proof_disproof = ProofDisproof(3, 4);
+            second.proof_disproof = ProofDisproof(5, 6);
+            otherAttack.proof_disproof = ProofDisproof(7, 8);
+            bool ok = table.available() && table.store(board, BLACK, first)
+                   && table.store(board, BLACK, second) && table.store(board, WHITE, otherAttack);
+            Record read;
+            ok = ok && table.size() == 3 && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.proof_disproof == first.proof_disproof
+                 && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read)
+                 && read.proof_disproof == second.proof_disproof
+                 && table.probe_exact(board, WHITE, HAND_ZERO, pawn, read)
+                 && read.proof_disproof == otherAttack.proof_disproof;
+            table.set_parallel(true);
+            ok = ok && table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
+                 && !table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
+                 && table.collect(100) == 2 && table.size() == 1;
+            first.solved.set(1);
+            Record newer = first;
+            newer.solved.reset();
+            newer.solved.set(2);
+            ok = ok && table.store(board, BLACK, first) && table.store(board, BLACK, newer)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.solved.test(1) && read.solved.test(2) && read.working_threads == 1;
+            Record finalRecord(HAND_ZERO, pawn);
+            finalRecord.proof_disproof = ProofDisproof::no_checkmate();
+            finalRecord.set_disproof_pieces(HAND_ZERO);
+            ok = ok && table.store(board, BLACK, finalRecord) && table.store(board, BLACK, first)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.proof_disproof.is_checkmate_fail() && read.working_threads == 1
+                 && table.store(board, BLACK, first, 0)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.proof_disproof.is_checkmate_fail() && read.working_threads == 0
+                 && table.collect(100) == 0;
+            table.clear();
+            ok = ok && table.size() == 0 && arena.used() == 0;
+            tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
+        }
+#if !defined(__EMSCRIPTEN__)
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(42);
+            std::atomic<bool> ok{table.available()};
+            std::atomic<unsigned> entered{0};
+            std::vector<std::thread> workers;
+            for (unsigned id = 0; id < 4; ++id)
+                workers.emplace_back([&, id] {
+                    if (!table.set_working(board, BLACK, HAND_ZERO, HAND_ZERO, id, true)) ok.store(false);
+                    entered.fetch_add(1, std::memory_order_release);
+                    while (entered.load(std::memory_order_acquire) < 4) std::this_thread::yield();
+                    Record value(HAND_ZERO, HAND_ZERO);
+                    value.proof_disproof = ProofDisproof(2 + id, 3 + id);
+                    value.solved.set(id);
+                    if (!table.store(board, BLACK, value, int(id))) ok.store(false);
+                });
+            for (auto& worker : workers) worker.join();
+            Record result;
+            bool merged = table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, result)
+                       && result.working_threads == 0;
+            for (unsigned id = 0; id < 4; ++id) merged &= result.solved.test(id);
+            tester.test("GPS shared position table merges simultaneous worker updates", ok.load() && merged);
+        }
+#endif
         {
             StudyPathPresence seen(BLACK, 4096);
             const HASH_KEY first(1), second(2);
