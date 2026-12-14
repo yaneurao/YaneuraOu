@@ -6672,6 +6672,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.defense_three_ply = false;
                 config.defense_quick_only = false;
                 config.osl_fixed_depth_estimate = true;
+                config.osl_no_store_attack_leaf = true;
                 // 本家の固定深さ探索との差を調べる検証用の切り替え。
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
