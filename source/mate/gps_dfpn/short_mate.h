@@ -126,10 +126,11 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     if (move.is_drop())
         return true;
-    // OSLの候補判定は、取る駒が玉以外の受方の駒に守られていると、
-    // 着手で開き王手が生じる場合でもその捕獲を見送る。
-    if (const Piece captured = pos.piece_on(move.to_sq()); captured != NO_PIECE
-        && color_of(captured) != attack)
+    // OSLの候補判定は、玉に隣接する着手先に玉以外の受方の駒が利くと、
+    // 着手先が空き升や、着手で開き王手が生じる場合でも見送る。
+    const Piece captured = pos.piece_on(move.to_sq());
+    if (Attacks::kingEffect(king).test(move.to_sq())
+        || (captured != NO_PIECE && color_of(captured) != attack))
     {
         Bitboard defenders = pos.attackers_to(~attack, move.to_sq()) & pos.pieces(~attack);
         defenders &= ~square_bb(king);

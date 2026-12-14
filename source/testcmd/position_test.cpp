@@ -12325,6 +12325,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     defendedCapture.is_ok() && !osl_immediate_matches_static_effects(pos, defendedCapture)
                     && captureFull.status == ShortMateStatus::Found && captureFull.record.best_move == defendedCapture
                     && captureFiltered.status == ShortMateStatus::NotFound && pos.sfen() == defendedCaptureSfen);
+        // muso003: 空の8eにも受方の金が利くため、本家は 8d8e を見送る。
+        pos_init("1n7/1L1Bp4/1n7/1Gp2+R3/k1g2l3/+nP7/3n5/2P2+B3/9 b Pr2g4s2l13p 1");
+        const auto defendedEmptySfen = pos.sfen();
+        const Move defendedEmpty = USIEngine::to_move(pos, "8d8e");
+        const auto emptyFull = find_one_ply_mate(pos, 100000);
+        const auto emptyFiltered = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                     nullptr, nullptr, true);
+        tester.test("GPS OSL immediate filter rejects defended empty square",
+                    defendedEmpty.is_ok() && !osl_immediate_matches_static_effects(pos, defendedEmpty)
+                    && emptyFull.status == ShortMateStatus::Found && emptyFull.record.best_move == defendedEmpty
+                    && emptyFiltered.status == ShortMateStatus::NotFound && pos.sfen() == defendedEmptySfen);
         // muso002: D2では金と香のどちらでも詰むが、本家は金打ちを先に見つける。
         pos_init("5s3/3+P2k2/9/3np2+RP/9/5L1p1/5rN2/9/8L b GNL5P2b3g3snl9p 1");
         const auto d2OrderSfen = pos.sfen();
