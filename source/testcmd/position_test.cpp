@@ -6721,6 +6721,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
                 config.oracle_osl_continue_after_unresolved = std::getenv("GPS_DFPN_OSL_TRACEABLE");
                 config.oracle_osl_traceable_drops = config.oracle_osl_continue_after_unresolved;
+                config.oracle_record_paths = std::getenv("GPS_DFPN_OSL_PATHS");
                 config.osl_dag_tracing = std::getenv("GPS_DFPN_OSL_DAG");
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
