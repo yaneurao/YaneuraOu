@@ -3457,14 +3457,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && resumedStudy.partial_study_revisits() > 0 && pos.sfen() == partialSfen);
             }
 #if !defined(__EMSCRIPTEN__)
-            {
+            for (bool twofold : {true, false}) for (unsigned workerCount : {1u, 4u}) {
                 // 実探索中に候補を生成・再検証する。候補を直接注入する試験とは別経路。
-                constexpr unsigned workers = 4;
+                constexpr unsigned maxWorkers = 4;
                 constexpr std::uint64_t limit = 80000;
                 BoundedArena arena(64 * 1024 * 1024);
                 ConcurrentHistoryRecordTable records(arena, 100000, 31, 4096, false);
-                std::array<std::unique_ptr<Position>, workers> roots;
-                bool ready = records.configure_workers(workers) && records.activate_parallel();
+                std::array<std::unique_ptr<Position>, maxWorkers> roots;
+                bool ready = records.configure_workers(workerCount) && records.activate_parallel();
                 for (auto& root : roots) {
                     root = std::make_unique<Position>();
                     ready = root->copy_mate_history_from(pos, 0, 30) && ready;
@@ -3472,16 +3472,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 std::atomic<std::uint64_t> nodes{0}, attempts{0}, hits{0};
                 std::atomic<unsigned> waiting{0};
                 std::atomic<bool> start{false};
-                std::array<HistoryGpsResult, workers> results;
+                std::array<HistoryGpsResult, maxWorkers> results;
                 std::vector<std::thread> threads;
-                if (ready) for (unsigned i = 0; i < workers; ++i) threads.emplace_back([&, i] {
+                if (ready) for (unsigned i = 0; i < workerCount; ++i) threads.emplace_back([&, i] {
                     HistoryGpsSearch worker;
                     worker.set_osl_partial_study(true);
                     worker.set_osl_full_width_return_study(true);
                     worker.set_d2_study(true);
                     worker.set_d2_defer_no_checks_study(true);
                     worker.set_grandparent_delay_study(true);
-                    worker.set_twofold_search(true);
+                    worker.set_twofold_search(twofold);
                     worker.set_dag_presence_study(8 * 1024 * 1024);
                     worker.set_cross_history_frontier_study(true);
                     worker.set_dominance_frontier_study(true);
@@ -3497,16 +3497,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     hits.fetch_add(worker.verified_short_mate_hits(), std::memory_order_relaxed);
                 });
                 if (ready) {
-                    while (waiting.load(std::memory_order_acquire) != workers) std::this_thread::yield();
+                    while (waiting.load(std::memory_order_acquire) != workerCount) std::this_thread::yield();
                     start.store(true, std::memory_order_release);
                 }
                 for (auto& thread : threads) thread.join();
                 bool ok = ready && nodes.load() <= limit && attempts.load() > 0 && hits.load() > 0
                        && hits.load() <= attempts.load() && pos.sfen() == partialSfen;
-                for (unsigned i = 0; i < workers; ++i)
+                for (unsigned i = 0; i < workerCount; ++i)
                     ok = ok && roots[i]->sfen() == partialSfen
-                         && results[i].outcome() != HistoryGpsOutcome::NoMateWithinDepth;
-                tester.test("GPS parallel search generates and rechecks mate hints", ok);
+                         && results[i].outcome() == HistoryGpsOutcome::Unresolved;
+                tester.test(std::string("GPS search rechecks mate hints with ")
+                                + (twofold ? "twofold" : "fourfold") + " repetition and "
+                                + std::to_string(workerCount) + " workers", ok);
             }
             {
                 constexpr unsigned workers = 4;
