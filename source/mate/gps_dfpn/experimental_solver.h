@@ -1278,7 +1278,9 @@ class BasicExperimentalSolver {
                     if (update_defense_child(pos, node, i, short_result.record, child.state.path)
                         != ChildUpdateStatus::Continue)
                         return {ExperimentalStatus::Unsupported, node.record};
-                    if (short_search_.cache_defense_children)
+                    // OSLのD2ではここで他の合駒を検証しない。全幅へ移った
+                    // とき、または通常の再帰探索で子を証明したときに行う。
+                    if (short_search_.cache_defense_children && !short_search_.osl_fixed_depth_estimate)
                     {
                         const auto simulation = simulate_blocking(pos, node, i, records, paths, depth);
                         if (simulation != ExperimentalStatus::Complete)
