@@ -403,9 +403,11 @@ class BasicExperimentalSolver {
     // 検証ビルド専用。攻受の局面、閾値、深さ、直前手の順序を比較する。
     // 64-bitハッシュなので、一致しても衝突の可能性は残る。
     void trace_call(const Position& pos, ProofDisproof threshold, int depth, Move incoming, bool defense) {
-        if (trace_calls_ < trace_log_limit_)
+        if (trace_calls_ < trace_log_limit_) {
             std::cerr << "TRACE " << (defense ? 'D' : 'A') << ' ' << depth << ' '
                       << (incoming.is_ok() ? USIEngine::move(incoming) : "root") << '\n';
+            std::cerr << "THRESH " << threshold.proof() << ' ' << threshold.disproof() << '\n';
+        }
         const auto mix = [&](std::uint64_t v) { trace_hash_ = (trace_hash_ ^ v) * 1099511628211ULL; };
         mix(static_cast<u64>(pos.key()));
         mix(threshold.proof()); mix(threshold.disproof());
@@ -854,9 +856,6 @@ class BasicExperimentalSolver {
     Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
                   Move incoming_move = Move::none()) {
-#if defined(GPS_DFPN_TRACE_COMPARE)
-        trace_call(pos, threshold, depth, incoming_move, false);
-#endif
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -890,6 +889,9 @@ class BasicExperimentalSolver {
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        trace_call(pos, threshold, depth, incoming_move, false);
+#endif
 #if defined(USE_MATE_1PLY)
         // 既存の1手詰め検出は近接王手のみ。見つからないときは通常のdf-pnを続ける。
         // 攻方の玉がない片玉では、既存の検出器の前提を満たさないため使わない。
@@ -1103,9 +1105,6 @@ class BasicExperimentalSolver {
     Result defense(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth, Move incoming_check,
                    const GrandparentFrame* grandparent) {
-#if defined(GPS_DFPN_TRACE_COMPARE)
-        trace_call(pos, threshold, depth, incoming_check, true);
-#endif
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1139,6 +1138,9 @@ class BasicExperimentalSolver {
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        trace_call(pos, threshold, depth, incoming_check, true);
+#endif
         std::optional<std::vector<Move>> history_order;
         std::optional<EscapeMoves> generated_escapes;
         bool partial_defense = false;
