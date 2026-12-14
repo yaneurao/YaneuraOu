@@ -38,6 +38,22 @@ inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move 
     return direction * 16 + std::abs(df);
 }
 
+// 玉への香の利きを遮る歩が、玉の直前へ進む王手。
+// OSLはこの歩を通常の盤上駒の候補から除き、香の利きを調べる段階で生成する。
+inline bool osl_lance_blocker_pawn_push(const Position& pos, Move move) {
+    if (!move.is_ok() || move.is_drop() || move.is_promote()
+        || type_of(pos.piece_on(move.from_sq())) != PAWN)
+        return false;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (king == SQ_NB || file_of(king) != file_of(move.from_sq()) || file_of(king) != file_of(move.to_sq())
+        || std::abs(int(rank_of(king)) - int(rank_of(move.to_sq()))) != 1
+        || !pos.blockers_for_king(~attack).test(move.from_sq())
+        || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
+        return false;
+    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+}
+
 // 既に合法と確認された32bit王手を分類する。番号状態は同じ局面に同期していること。
 // 段階・駒番号を特定できない場合は失敗する。手の順序は変更しない。
 inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move move,
@@ -59,6 +75,9 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
     }
     if (const auto open_order = osl_lance_open_bishop_order(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
+    // 通常の盤上駒 → 香の遮り駒 → 歩・香打ちの順。
+    const int ordered_subphase = *phase == OslCheckPhase::Up
+      ? (osl_lance_blocker_pawn_push(pos, move) ? 1 : *subphase + int(move.is_drop())) : *subphase;
     const bool long_phase = *phase == OslCheckPhase::RookLong || *phase == OslCheckPhase::BishopLong;
     if (long_phase)
         if (const auto generator = osl_check_long_generator(pos, move, *phase))
@@ -68,7 +87,7 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                 origin = number;
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
-    return OslCheckRawKey{int(*phase), *subphase, long_phase ? origin : to, int(move.is_drop()),
+    return OslCheckRawKey{int(*phase), ordered_subphase, long_phase ? origin : to, int(move.is_drop()),
                           long_phase ? to : origin, move.is_promote() ? 0 : 1};
 }
 

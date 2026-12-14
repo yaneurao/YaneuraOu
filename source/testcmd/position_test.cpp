@@ -2635,6 +2635,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL order for bishop opening a lance check",
                     lanceBishopRaw && USIEngine::move(lanceBishopMoves)
                         == " 4b2d+ 4b5c+ 4b3c+ 4b5a+ 4b3a+ 9b5b+ 4b2d 4b5c 4b3c 4b5a 4b3a");
+        // muso002: 1fの歩は1iの香の利きを遮り、通常の盤上王手より後に生成される。
+        pos_init("5g1l1/3+P4p/1R1B2+B2/3np1L1k/7p1/5L2P/5rN2/6N2/8L b S3P3g3sn10p 9");
+        const auto lancePawnNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lancePawnMoves = generate_check_moves(pos).moves;
+        const Move lancePawn = USIEngine::to_move(pos, "1f1e");
+        const Move directHorse = USIEngine::to_move(pos, "3c1e");
+        const bool lancePawnOrdered = lancePawnNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lancePawnNumbers, lancePawnMoves);
+        const bool lancePawnRaw = lancePawnOrdered && USIEngine::move(lancePawnMoves)
+            == " 3c1e 1f1e 3h2f 3c2d 3c2c 6c4a+ 3c3b S*2c S*1e 6c4a";
+        if (lancePawnOrdered) Mate::GpsDfpn::order_osl_segments(pos, lancePawnMoves);
+        tester.test("GPS OSL orders a pawn blocking a lance after direct checks",
+                    lancePawn.is_ok() && directHorse.is_ok()
+                    && Mate::GpsDfpn::osl_lance_blocker_pawn_push(pos, lancePawn)
+                    && !Mate::GpsDfpn::osl_lance_blocker_pawn_push(pos, directHorse)
+                    && lancePawnRaw && USIEngine::move(lancePawnMoves)
+                        == " 3c1e 1f1e 3h2f 3c2d 3c2c 6c4a+ S*1e S*2c 3c3b 6c4a");
         pos_init("4k4/9/3LGL3/9/9/9/9/4r4/4K4 b P 1");
         const auto checkedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto checkedMoves = generate_check_moves(pos).moves;
