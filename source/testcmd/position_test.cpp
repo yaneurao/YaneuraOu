@@ -12666,6 +12666,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     a3Numbers && orderedA3Mate.status == ShortMateStatus::Found
                     && orderedA3Mate.record.best_move == USIEngine::to_move(pos, "L*3c")
                     && hand_count(orderedA3Mate.record.proof_pieces(), LANCE) == 1 && pos.sfen() == a3OrderSfen);
+        // muso006: 飛車打ちは同じ方向では玉から遠い升を先に生成する。
+        // 本家の固定深さ探索は R*9f を返し、証明駒は飛と金になる。
+        pos_init("l3+N2+P1/6S2/5p3/kP7/5+R3/9/2L6/9/9 b RG2b3g3s3n2l15p 35");
+        const auto longDropNumbers = OslPieceNumbers::from_position(pos);
+        auto longDropChecks = generate_check_moves(pos).moves;
+        const bool longDropOrdered = longDropNumbers
+          && order_osl_generated_checks(pos, *longDropNumbers, longDropChecks);
+        const auto longDropMate = longDropNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*longDropNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        const auto rookFar = std::find(longDropChecks.begin(), longDropChecks.end(), USIEngine::to_move(pos, "R*9f"));
+        const auto rookNear = std::find(longDropChecks.begin(), longDropChecks.end(), USIEngine::to_move(pos, "R*9e"));
+        tester.test("GPS OSL A3 orders distant rook drops before near drops",
+                    longDropOrdered && rookFar != longDropChecks.end() && rookNear != longDropChecks.end()
+                    && rookFar < rookNear && longDropMate.status == ShortMateStatus::Found
+                    && longDropMate.record.best_move == USIEngine::to_move(pos, "R*9f")
+                    && hand_count(longDropMate.record.proof_pieces(), ROOK) == 1
+                    && hand_count(longDropMate.record.proof_pieces(), GOLD) == 1);
         // muso002: 角の利きを遮る成桂は、移動先の升順ではなく駒の移動方向順。
         pos_init("7l1/3+P2+B2/7+Np/3np2sk/8s/5L1p1/5rN1L/9/9 b 2GNL4Prb2g2s10p 1");
         const auto bishopBlockNumbers = OslPieceNumbers::from_position(pos);

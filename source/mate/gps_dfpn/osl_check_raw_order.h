@@ -165,6 +165,14 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
             }
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
+    if (move.is_drop() && (move.move_dropped_piece() == ROOK || move.move_dropped_piece() == BISHOP))
+    {
+        // OSLの飛角打ちは同じ方向内では遠い升から玉に向かって生成する。
+        const Square king = pos.square<KING>(~pos.side_to_move());
+        const int distance = std::max(std::abs(int(file_of(king)) - int(file_of(move.to_sq()))),
+                                      std::abs(int(rank_of(king)) - int(rank_of(move.to_sq()))));
+        return OslCheckRawKey{int(*phase), ordered_subphase, -distance, 1, 0, 0};
+    }
     return OslCheckRawKey{int(*phase), ordered_subphase, long_phase ? origin : to, int(move.is_drop()),
                           long_phase ? to : origin, move.is_promote() ? 0 : 1};
 }
