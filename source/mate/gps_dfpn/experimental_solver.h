@@ -784,6 +784,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
             oracle_config.osl_reuse_unbounded_attack_entry = short_search_.oracle_reuse_unbounded_attack;
+            oracle_config.osl_native_path_visits = short_search_.osl_fixed_depth_estimate
+                                                   && short_search_.oracle_record_paths;
             oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
             oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
             oracle_config.osl_proof_budget = short_search_.oracle_proof_budget;
@@ -926,6 +928,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_reuse_unbounded_defense = short_search_.oracle_reuse_unbounded_defense;
             oracle_config.osl_reuse_unbounded_attack = short_search_.oracle_reuse_unbounded_attack;
             oracle_config.osl_reuse_unbounded_attack_entry = short_search_.oracle_reuse_unbounded_attack;
+            oracle_config.osl_native_path_visits = short_search_.osl_fixed_depth_estimate
+                                                   && short_search_.oracle_record_paths;
             oracle_config.osl_reuse_solved = short_search_.oracle_reuse_solved;
             oracle_config.osl_canonical_move_order = short_search_.osl_move_order;
             oracle_config.osl_proof_budget = short_search_.oracle_proof_budget;

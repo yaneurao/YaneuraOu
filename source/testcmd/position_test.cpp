@@ -13151,6 +13151,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     entryReusedAttack.status == OracleVerifyStatus::Proven
                     && !entryReusedAttack.line_complete && entryReusedAttack.nodes == 1
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        {
+            // 訪問中ではない循環記録だけがある場合、本家の訪問処理は一律には打ち切らない。
+            PathTable twinPaths(WHITE);
+            LoopToDominance loop;
+            auto& rootPath = twinPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+            const bool added = twinPaths.add_twin(rootPath, PathEncoding(pos.side_to_move()));
+            OracleVerifierConfig pathConfig;
+            pathConfig.ancestor_paths = &twinPaths;
+            pathConfig.visit_paths = &twinPaths;
+            pathConfig.osl_reuse_unbounded_attack_entry = true;
+            const auto guarded = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr, pathConfig);
+            pathConfig.osl_native_path_visits = true;
+            const auto compared = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr, pathConfig);
+            tester.test("GPS oracle comparison uses native path visit rather than blanket twin rejection",
+                        added && guarded.status == OracleVerifyStatus::Incomplete
+                        && compared.status == OracleVerifyStatus::Proven && !rootPath.visiting
+                        && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        }
         PathTable attackAncestors(WHITE);
         bool attackRepeatReady = oracleChildrenStored;
         if (attackRepeatReady)

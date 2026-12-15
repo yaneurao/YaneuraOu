@@ -79,6 +79,8 @@ struct OracleVerifierConfig {
     bool osl_reuse_unbounded_attack = false;
     // 攻方局面への入場時にも、直前の子の照会とは独立に表を再照会する。
     bool osl_reuse_unbounded_attack_entry = false;
+    // 同じ経路表の訪問処理が本家の優越・訪問中判定を担う比較専用設定。
+    bool osl_native_path_visits = false;
     // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
     bool osl_reuse_solved = false;
     bool osl_canonical_move_order = false;
@@ -194,7 +196,13 @@ class BasicOracleProofVerifier {
         config_.progress.publish(nodes_);
         const HASH_KEY board = pos.board_key();
         const Hand black = pos.hand_of(BLACK);
-        if (config_.ancestor_paths && config_.ancestor_paths->may_repeat(board, black))
+        bool check_ancestor = true;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        if (config_.osl_native_path_visits && config_.visit_paths
+            && config_.ancestor_paths == config_.visit_paths)
+            check_ancestor = false;
+#endif
+        if (check_ancestor && config_.ancestor_paths && config_.ancestor_paths->may_repeat(board, black))
             return {OracleVerifyStatus::Incomplete, empty};
         if (std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
                 return v.board == board && v.black == black;
