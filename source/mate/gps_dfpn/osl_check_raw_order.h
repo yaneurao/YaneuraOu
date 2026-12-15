@@ -101,12 +101,13 @@ inline bool osl_lance_blocker_horse_move(const Position& pos, Move move) {
     return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
 }
 
-// 玉と香の間の金・銀・成銀は、香の段階でまとめて生成する。
-inline bool osl_lance_blocker_gold_or_silver_move(const Position& pos, Move move) {
+// 玉と香の間の金・銀・金と同じ動きの成駒は、香の段階でまとめて生成する。
+inline bool osl_lance_blocker_goldlike_or_silver_move(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop())
         return false;
     const PieceType moving = type_of(pos.piece_on(move.from_sq()));
-    if (moving != GOLD && moving != SILVER && moving != PRO_SILVER)
+    if (moving != GOLD && moving != SILVER && moving != PRO_PAWN && moving != PRO_LANCE
+        && moving != PRO_KNIGHT && moving != PRO_SILVER)
         return false;
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
@@ -151,7 +152,7 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
     if (osl_lance_blocker_horse_move(pos, move))
         return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
                               (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
-    if (osl_lance_blocker_gold_or_silver_move(pos, move))
+    if (osl_lance_blocker_goldlike_or_silver_move(pos, move))
     {
         const int sign = pos.side_to_move() == BLACK ? 1 : -1;
         const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));

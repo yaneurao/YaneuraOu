@@ -13267,6 +13267,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && silverOpenMate.status == ShortMateStatus::Found
                     && silverOpenMate.record.best_move == USIEngine::to_move(pos, "3d4c")
                     && hand_count(silverOpenMate.record.proof_pieces(), GOLD) == 0);
+        // zuko008: 香の利きを開くと金は、香の線上に残る直接王手より先。
+        pos_init("5n1g1/4+bk1Pl/2l1b1pG1/3+l1+P2P/4G3N/5L3/9/1+r7/R8 b Ng4sn14p 13");
+        const auto pawnOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto pawnOpenChecks = generate_check_moves(pos).moves;
+        const bool pawnOpenOrdered = pawnOpenNumbers
+          && order_osl_generated_checks(pos, *pawnOpenNumbers, pawnOpenChecks);
+        const auto pawnOpenFirst = std::find(pawnOpenChecks.begin(), pawnOpenChecks.end(), USIEngine::to_move(pos, "4d5c"));
+        const auto pawnOpenSecond = std::find(pawnOpenChecks.begin(), pawnOpenChecks.end(), USIEngine::to_move(pos, "4d4c"));
+        tester.test("GPS OSL orders lance-opening promoted pawn before blocking check",
+                    pawnOpenOrdered && pawnOpenFirst != pawnOpenChecks.end()
+                    && pawnOpenSecond != pawnOpenChecks.end() && pawnOpenFirst < pawnOpenSecond);
         // muso082: 龍の利きを開く角も、升順ではなく移動方向順。
         pos_init("9/9/1+P7/9/1pl6/1n1+r4p/9/3NSp+RBk/1P2s3+p b GL3Pb3g2s2n2l9p 17");
         const auto bishopOpenNumbers = OslPieceNumbers::from_position(pos);
