@@ -292,7 +292,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     {
         // OSLのImmediateCheckmateは盤上の近接王手、桂馬、その他の打ち駒の順。
         // 打ち駒はOSLの駒種順（金・歩・香・銀・角・飛）に揃える。
-        // 同一駒種内の方向や盤上駒の順はここでは変更しない。
+        // 桂は着地点の方向を先に選び、同じ地点では盤上の桂を打ち駒より先に調べる。
         const auto priority = [](Move move) {
             if (!move.is_drop())
                 return type_of(move.moved_after_piece()) == KNIGHT ? 1 : 0;
@@ -308,6 +308,20 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             default: return 8;
             }
         };
+        const auto immediate_less = [&](Move a, Move b) {
+            const int pa = priority(a), pb = priority(b);
+            if (pa != pb)
+                return pa < pb;
+            if (pa == 1)
+            {
+                const int af = int(file_of(a.to_sq())), bf = int(file_of(b.to_sq()));
+                if (af != bf)
+                    return attack == BLACK ? af > bf : af < bf;
+                if (a.is_drop() != b.is_drop())
+                    return !a.is_drop();
+            }
+            return false;
+        };
         if (preserve_generated_order)
         {
             // 先に調べる即詰みの順だけを変え、3手探索で再利用する
@@ -316,12 +330,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             for (std::size_t i = 0; i < immediate_indices.size(); ++i)
                 immediate_indices[i] = i;
             std::stable_sort(immediate_indices.begin(), immediate_indices.end(), [&](std::size_t a, std::size_t b) {
-                return priority(checks.moves[a]) < priority(checks.moves[b]);
+                return immediate_less(checks.moves[a], checks.moves[b]);
             });
         }
         else
             std::stable_sort(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
-                return priority(a) < priority(b);
+                return immediate_less(a, b);
             });
     }
     if (generated_checks)

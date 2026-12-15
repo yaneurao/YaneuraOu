@@ -13380,6 +13380,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && filteredBishopThree.proof_plies == 1
                     && filteredBishopThree.record.best_move == openedBishopMate
                     && pos.sfen() == openedBishopSfen);
+        // zuko008: 桂打ちと盤上の桂の両方が詰み。着地点の方向を優先する。
+        pos_init("6kg1/4+R2Pl/2l3p2/3+l1N2P/4G1+P1N/5L3/9/1+r7/9 b 2BSN2g3sn14p 15");
+        const auto knightDirectionMate = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr,
+                                                           nullptr, nullptr, true, nullptr, true);
+        tester.test("GPS OSL immediate knight checks order destinations before move or drop",
+                    knightDirectionMate.status == ShortMateStatus::Found
+                    && knightDirectionMate.record.best_move == USIEngine::to_move(pos, "N*4c")
+                    && hand_count(knightDirectionMate.record.proof_pieces(), KNIGHT) == 1);
         // 同じ升の銀打ちと金打ちがともに詰み。本家は金打ちを先に選ぶ。
         pos_init("2ks5/2p6/ll1pl4/2N1p4/L8/9/1pP6/9/9 b RGS2NPr2b3g2sn12p 15");
         const auto orderedImmediateSfen = pos.sfen();
