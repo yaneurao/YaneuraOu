@@ -10405,6 +10405,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             indexed && released && linearFallback);
             }
             {
+                bool ok = true;
+                for (const std::size_t slots : {std::size_t(3), std::size_t(4)}) {
+                    BoundedArena arena(2 * 1024 * 1024);
+                    BoundedHistoryRecordTable table(arena, 128, trace.size(), slots);
+                    std::array<HistoryDigest, 32> digests{};
+                    for (std::size_t i = 0; i < digests.size(); ++i) {
+                        digests[i].first = i * 0x9e3779b97f4a7c15ULL + 1;
+                        digests[i].second = i * 0x517cc1b727220a95ULL + 3;
+                        auto ctx = recordContext;
+                        ctx.remaining = int(i);
+                        Record input = record;
+                        input.node_count = std::uint32_t(i + 1);
+                        ok = table.store(ctx, input) && ok;
+                        ctx.digest = &digests[i];
+                        input.node_count += 100;
+                        ok = table.store(ctx, input) && ok;
+                    }
+                    ok = table.index_slots() > slots && ok;
+                    for (std::size_t i = 0; i < digests.size(); ++i) {
+                        auto ctx = recordContext;
+                        ctx.remaining = int(i);
+                        Record output;
+                        ok = table.probe(ctx, output) && output.node_count == i + 1 && ok;
+                        ctx.digest = &digests[i];
+                        ok = table.probe(ctx, output) && output.node_count == i + 101 && ok;
+                    }
+                }
+                tester.test("GPS history index preserves exact and digest records after mixed-size rehash", ok);
+            }
+            {
                 BoundedArena arena(65536);
                 BoundedHistoryRecordTable table(arena, 3, trace.size(), 1);
                 Record shallow = record, deep = record, terminal = record, read;

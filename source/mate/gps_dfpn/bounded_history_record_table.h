@@ -381,9 +381,14 @@ class BoundedHistoryRecordTable {
         }
         return nullptr;
     }
+    static std::size_t bucket_index(u64 hash, std::size_t count) {
+        assert(count);
+        return (count & (count - 1)) == 0 ? static_cast<std::size_t>(hash & (count - 1))
+                                         : static_cast<std::size_t>(hash % count);
+    }
     static std::size_t digest_bucket(const HistoryDigest& digest, std::size_t count) {
         const auto mix = digest.first ^ ((digest.second << 31) | (digest.second >> 33));
-        return static_cast<std::size_t>(mix % count);
+        return bucket_index(mix, count);
     }
     std::size_t bucket_for_digest(const HistoryDigest& digest) const { return digest_bucket(digest, bucket_count_); }
     void maybe_expand_index() {
@@ -408,7 +413,7 @@ class BoundedHistoryRecordTable {
                 if (entry->uses_digest()) slot = digest_bucket(entry->digest, next_count);
                 else {
                     const auto key = static_cast<u64>(entry->extra->history[entry->history_size - 1].key);
-                    slot = static_cast<std::size_t>((key ^ (key >> 32)) % next_count);
+                    slot = bucket_index(key ^ (key >> 32), next_count);
                 }
                 entry->next = next[slot]; next[slot] = entry; entry = following;
             }
@@ -419,7 +424,7 @@ class BoundedHistoryRecordTable {
     std::size_t bucket_for(const Context& context) const {
         if (context.digest) return bucket_for_digest(*context.digest);
         const auto key = static_cast<u64>(context.history.back().key);
-        return static_cast<std::size_t>((key ^ (key >> 32)) % bucket_count_);
+        return bucket_index(key ^ (key >> 32), bucket_count_);
     }
     ChildMask::Extra* copy_extra(const ChildMask::Extra* source) {
         if (!source) return nullptr;
