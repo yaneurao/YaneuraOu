@@ -222,7 +222,7 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
 // 成り手が入力にない場合は、その不成手の生成順を決められない。
 inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumbers& numbers,
                                        std::vector<Move>& moves) {
-    std::vector<std::pair<std::uint32_t, Move>> deferred;
+    std::vector<std::pair<std::uint64_t, Move>> deferred;
     std::vector<Move> result;
     result.reserve(moves.size());
     for (Move move : moves)
@@ -270,9 +270,16 @@ inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumber
                     | (std::uint32_t(square_key(move.to_sq())) << 16)
                     | (std::uint32_t(from) << 1);
         // 不成は対応する成り手を列挙した順に、生成列の末尾へ追加される。
-        if (const auto open_order = osl_lance_open_bishop_order(pos, move))
+        const auto open_order = osl_lance_open_bishop_order(pos, move);
+        if (open_order)
             packed = (std::uint32_t(*open_order) << 16) | (std::uint32_t(from) << 1);
-        deferred.emplace_back(packed, move);
+        // 遠方駒の生成段階では升より生成元の駒番号が先。異なる飛車が
+        // 直接王手と開き王手を生成する場合も、その順に不成手が追加される。
+        const bool long_phase = phase == int(OslCheckPhase::RookLong) || phase == int(OslCheckPhase::BishopLong);
+        const int generator = !open_order && long_phase && std::get<0>(*key) == phase ? std::get<2>(*key) : 0;
+        const auto order = (std::uint64_t(packed & 0xff000000u) << 8)
+                         | (std::uint64_t(generator) << 24) | (packed & 0x00ffffffu);
+        deferred.emplace_back(order, move);
     }
     std::sort(deferred.begin(), deferred.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& item : deferred)

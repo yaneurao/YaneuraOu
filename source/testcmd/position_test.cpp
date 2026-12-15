@@ -2556,6 +2556,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL generated check ordering rejects missing promotion",
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
+        {
+            // muso014: 飛車の直接王手と、龍の利きを開く角の王手が混在する。
+            auto orderPos = std::make_unique<Position>();
+            const bool ready = !orderPos->set("2g6/1+P7/N1L3k2/1PN1P1B2/3R2+R2/9/1+lL2g3/9/1G7 b 2Pbg4s2nl13p 1").has_value();
+            const auto before = orderPos->sfen();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*orderPos);
+            auto checks = Mate::GpsDfpn::generate_check_moves(*orderPos).moves;
+            const bool sorted = numbers && Mate::GpsDfpn::order_osl_generated_checks(*orderPos, *numbers, checks);
+            if (sorted) Mate::GpsDfpn::order_osl_segments(*orderPos, checks);
+            tester.test("GPS OSL deferred checks follow the generating rook order",
+                        ready && sorted && USIEngine::move(checks)
+                          == " 3e4d 3e2d 6e6c+ 3d7h 3d6g 3d5f 3d1f 3d4e 3d2e 3d5b+ 3d1b+ 3d6a+ 3d4c+ 3d2c+ 6e6c 3d5b 3d1b 3d6a 3d4c 3d2c"
+                        && orderPos->sfen() == before);
+        }
         std::vector<Move> canonicalMoves;
         for (int i = 0; i < 80; ++i)
             canonicalMoves.push_back(make_move(Square(i), SQ_11, BLACK, PAWN));
