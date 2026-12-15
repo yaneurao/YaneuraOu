@@ -35,6 +35,7 @@ struct AttackNode {
     std::optional<std::uint32_t> initial_frontier_average;
     AttackNodeStatus status = AttackNodeStatus::Ready;
     bool no_checks = false; // この呼び出しで王手なしの末端と判定した。
+    bool final_from_table = false; // 局面表の確定値を取得した。
     HistoryNodeStamp history;
 
     // 局面表に保存する記録は固定順に戻す。探索中の記録は変更しない。
@@ -91,6 +92,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         node.record = records.probe(pos);
     if (node.record.proof_disproof.is_final())
     {
+        node.final_from_table = !history;
         node.status = AttackNodeStatus::Final;
         return node;
     }

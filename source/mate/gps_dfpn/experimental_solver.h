@@ -1160,6 +1160,11 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
             return {ExperimentalStatus::Unsupported, node.record};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家は持駒優越を含む表の確定値を、その局面の記録に保存せずに返す。
+        if (short_search_.osl_fixed_depth_estimate && node.final_from_table)
+            return {ExperimentalStatus::Complete, node.record};
+#endif
         const Move recordedLastMove = node.record.last_move;
         const Piece recordedLastCapture = node.record.last_captured;
         node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
