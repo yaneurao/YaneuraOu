@@ -1379,6 +1379,11 @@ class BasicExperimentalSolver {
             return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
             return {ExperimentalStatus::Unsupported, node.record};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家は局面表から得た確定値を、優越適用先の記録として保存しない。
+        if (short_search_.osl_fixed_depth_estimate && node.final_from_table)
+            return {ExperimentalStatus::Complete, node.record};
+#endif
         node.record.set_last_move(incoming_check, incoming_check.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == DefenseNodeStatus::Final)
         {

@@ -36,6 +36,7 @@ struct DefenseNode {
     std::optional<Record> canonical_record;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
     bool no_escapes = false; // 局面表からの確定結果ではなく、応手なしで確定した末端。
+    bool final_from_table = false; // 局面表の確定値を取得した。
     HistoryNodeStamp history;
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 比較時に先行する応手の検査を終えてから、不詰または循環を確定する。
@@ -100,6 +101,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         node.record = records.probe(pos);
     if (node.record.proof_disproof.is_final())
     {
+        node.final_from_table = !history;
         node.status = DefenseNodeStatus::Final;
         return node;
     }
