@@ -13133,6 +13133,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && horseOpenMate.status == ShortMateStatus::Found
                     && horseOpenMate.record.best_move == USIEngine::to_move(pos, "6b7c")
                     && hand_count(horseOpenMate.record.proof_pieces(), GOLD) == 0);
+        // muso047: 玉から筋・段ともに離れた龍は縦移動の王手を先に調べる。
+        pos_init("3l5/9/3l2S2/9/+p8/1+p3B+R2/1NN6/2G1p1g1k/3+p5 b GSL2Prbg2s2nl12p 23");
+        const auto dragonCrossNumbers = OslPieceNumbers::from_position(pos);
+        auto dragonCrossChecks = generate_check_moves(pos).moves;
+        const bool dragonCrossOrdered = dragonCrossNumbers
+          && order_osl_generated_checks(pos, *dragonCrossNumbers, dragonCrossChecks);
+        const auto dragonCrossMate = dragonCrossNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*dragonCrossNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        const auto dragonVertical = std::find(dragonCrossChecks.begin(), dragonCrossChecks.end(), USIEngine::to_move(pos, "3f3h"));
+        const auto dragonHorizontal = std::find(dragonCrossChecks.begin(), dragonCrossChecks.end(), USIEngine::to_move(pos, "3f1f"));
+        tester.test("GPS OSL orders vertical long rook checks before horizontal checks",
+                    dragonCrossOrdered && dragonVertical != dragonCrossChecks.end()
+                    && dragonHorizontal != dragonCrossChecks.end() && dragonVertical < dragonHorizontal
+                    && dragonCrossMate.status == ShortMateStatus::Found
+                    && dragonCrossMate.record.best_move == USIEngine::to_move(pos, "3f3h")
+                    && hand_count(dragonCrossMate.record.proof_pieces(), GOLD) == 0);
         // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
         pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
         const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);
