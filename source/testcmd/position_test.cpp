@@ -5421,6 +5421,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool collected = table.collect() == 1 && table.size() == 0 && table.twin_count() == 0;
             tester.test("GPS path collection retains active twins and frees removed twins",
                         added && kept && collected && twinArena.used() == 0);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            auto& emptyHandRecord = table.allocate(pos.board_key(), HAND_ZERO, 4, loop);
+            auto& sameRecord = table.allocate(pos.board_key(), HAND_ZERO, 2, loop);
+            auto& pawnRecord = table.allocate(pos.board_key(), pawn, 3, loop);
+            const bool counted = &emptyHandRecord == &sameRecord && emptyHandRecord.distance == 2
+                              && &pawnRecord != &emptyHandRecord && table.size() == 2;
+            bool retainedOne;
+            {
+                VisitLock visit(emptyHandRecord);
+                retainedOne = table.collect() == 1 && table.size() == 1
+                           && table.probe(pos.board_key(), HAND_ZERO) == &emptyHandRecord;
+            }
+            const bool removedLast = table.collect() == 1 && table.size() == 0;
+            table.allocate(pos.board_key(), pawn, 1, loop);
+            tester.test("GPS path table counts insertions, revisits and collection",
+                        counted && retainedOne && removedLast && table.size() == 1);
         }
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();

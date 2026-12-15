@@ -29,11 +29,11 @@ class PathTable {
         PathList* list = record_arena_ ? bounded_.get_or_create(board) : &table_[board];
         if (!list)
             return nullptr;
-        const auto before = list->size();
-        auto* record = list->try_allocate(attack_, black, depth, loop, record_arena_);
-        size_ += list->size() - before;
+        bool inserted = false;
+        auto* record = list->try_allocate(attack_, black, depth, loop, record_arena_, &inserted);
+        size_ += inserted;
         // 領域不足で空のリストを作った場合は盤面記録を残さない。
-        if (!record && !list->size())
+        if (!record && list->empty())
         {
             if (record_arena_)
                 bounded_.erase(board);
@@ -81,13 +81,13 @@ class PathTable {
         if (record_arena_)
             bounded_.erase_if([&](PathList& list) {
                 removed += list.collect(gc_threshold_, &removed_twins);
-                return list.size() == 0;
+                return list.empty();
             });
         else
             for (auto it = table_.begin(); it != table_.end();)
             {
                 removed += it->second.collect(gc_threshold_, &removed_twins);
-                if (it->second.size() == 0)
+                if (it->second.empty())
                     it = table_.erase(it);
                 else
                     ++it;

@@ -112,14 +112,14 @@ class PathList {
     ~PathList() { clear(); }
     PathList(const PathList&) = delete;
     PathList& operator=(const PathList&) = delete;
-    PathList(PathList&& other) noexcept : records_(std::exchange(other.records_, nullptr)),
-                                          size_(std::exchange(other.size_, 0)), arena_(other.arena_) {}
+    PathList(PathList&& other) noexcept : records_(std::exchange(other.records_, nullptr)), arena_(other.arena_) {}
     PathList& operator=(PathList&&) = delete;
 
     PathRecord* try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
-                             BoundedArena* record_arena = nullptr) {
+                             BoundedArena* record_arena = nullptr, bool* inserted = nullptr) {
         assert((attack == BLACK || attack == WHITE) && depth >= 0);
         assert(!records_ || arena_ == record_arena);
+        if (inserted) *inserted = false;
         loop = LoopToDominance::None;
         Node* found = nullptr;
         for (Node* it = records_; it; it = it->next)
@@ -156,7 +156,7 @@ class PathList {
             return nullptr;
         arena_ = record_arena;
         records_ = ::new (memory) Node(black, records_);
-        ++size_;
+        if (inserted) *inserted = true;
         records_->record.distance = depth;
         return &records_->record;
     }
@@ -191,12 +191,12 @@ class PathList {
         return false;
     }
 
-    std::size_t size() const { return size_; }
+    bool empty() const { return records_ == nullptr; }
 
     // OSLと同じ保持条件。探索中の記録の参照を無効にしない。
     std::size_t collect(std::size_t threshold, std::size_t* removed_twins = nullptr) {
         assert(threshold >= 10);
-        const auto before = size_;
+        std::size_t removed = 0;
         Node** link = &records_;
         while (*link)
         {
@@ -211,10 +211,10 @@ class PathList {
                     *removed_twins += r.twins.size();
                 *link = node->next;
                 destroy(node);
-                --size_;
+                ++removed;
             }
         }
-        return before - size_;
+        return removed;
     }
 
    private:
@@ -232,10 +232,8 @@ class PathList {
             records_ = node->next;
             destroy(node);
         }
-        size_ = 0;
     }
     Node* records_ = nullptr;
-    std::size_t size_ = 0;
     BoundedArena* arena_ = nullptr;
 };
 
