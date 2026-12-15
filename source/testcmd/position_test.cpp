@@ -13783,6 +13783,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && diagnosticShallow.status == OracleVerifyStatus::Proven && !diagnosticShallow.line_complete
                     && diagnosticShallow.nodes == 1
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        // 本家は候補手の先が不詰と確定している場合も、受方を再検証しない。
+        RecordTable failedDefenseTree(WHITE);
+        bool failedDefenseReady = failedDefenseTree.store(oracleRootBoard, threeProof.record);
+        pos.do_move(threeProof.record.best_move);
+        Record failedDefense(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        failedDefense.proof_disproof = ProofDisproof::no_checkmate();
+        failedDefense.set_disproof_pieces(HAND_ZERO);
+        failedDefenseReady &= failedDefenseTree.store(pos.board_key(), failedDefense);
+        pos.undo_move(threeProof.record.best_move);
+        const auto diagnosticFailure = cachedDefenseVerifier.verify(pos, failedDefenseTree, 1000, 3, nullptr,
+                                                                      diagnosticReuseConfig);
+        tester.test("GPS oracle skips a cached final disproof in comparison mode",
+                    failedDefenseReady && diagnosticFailure.status == OracleVerifyStatus::Incomplete
+                    && diagnosticFailure.nodes == 1 && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         // 応手先の記録にも詰み手数はない。比較以外では浅い制限で流用しない。
         OracleVerifierConfig diagnosticAttackConfig;
         const auto boundedAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,
