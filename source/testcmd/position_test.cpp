@@ -139,12 +139,21 @@ namespace {
     template<typename T, typename = void> struct CanViewChildren : std::false_type {};
     template<typename T> struct CanViewChildren<T, std::void_t<decltype(Mate::GpsDfpn::DagMoveView::from_children(std::declval<T>()))>> : std::true_type {};
     struct DagViewTestChild { Move move; };
+    struct DagViewSplitChildren {
+        std::vector<Move> moves;
+        std::size_t size() const { return moves.size(); }
+        DagViewTestChild operator[](std::size_t i) const { return {moves[i]}; }
+    };
     using DagTestMoves = std::vector<Move>;
     using DagTestChildren = std::vector<DagViewTestChild>;
+    using DagTestArray = std::array<DagViewTestChild, 2>;
     static_assert(CanViewMoves<DagTestMoves&>::value && CanViewMoves<const DagTestMoves&>::value);
     static_assert(!CanViewMoves<DagTestMoves&&>::value && !CanViewMoves<const DagTestMoves&&>::value);
     static_assert(CanViewChildren<DagTestChildren&>::value && CanViewChildren<const DagTestChildren&>::value);
     static_assert(!CanViewChildren<DagTestChildren&&>::value && !CanViewChildren<const DagTestChildren&&>::value);
+    static_assert(CanViewChildren<DagTestArray&>::value && CanViewChildren<const DagTestArray&>::value);
+    static_assert(!CanViewChildren<DagTestArray&&>::value && !CanViewChildren<const DagTestArray&&>::value);
+    static_assert(CanViewChildren<DagViewSplitChildren&>::value && !CanViewChildren<DagViewSplitChildren&&>::value);
 #endif
 	// performance test
 	// ある局面から、全合法手を生成して depth深さまで辿り、局面数がいくらあったかを返す。
@@ -5453,6 +5462,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const Move recorded = USIEngine::to_move(*dagPos, "5f5e");
             const Move pathMove = USIEngine::to_move(*dagPos, "5f4f");
             dagValid &= recorded.is_ok() && pathMove.is_ok() && dagPos->legal(recorded) && dagPos->legal(pathMove);
+            DagTestArray viewChildren{{{recorded}, {pathMove}}};
+            const auto childView = DagMoveView::from_children(viewChildren);
+            const bool initialView = childView.valid() && childView.size() == 2
+                                  && childView[0] == recorded && childView[1] == pathMove;
+            viewChildren[1].move = recorded;
+            DagViewSplitChildren splitChildren{{recorded, pathMove}};
+            const auto splitView = DagMoveView::from_children(splitChildren);
+            const bool splitInitial = splitView.size() == 2 && splitView[0] == recorded && splitView[1] == pathMove;
+            splitChildren.moves[0] = pathMove;
+            tester.test("GPS DAG child view follows indexed storage",
+                        initialView && childView[1] == recorded && splitInitial && splitView[0] == pathMove);
             tester.test("GPS DAG predecessor comparison includes the captured piece",
                         same_dag_predecessor(recorded, W_PAWN, recorded, W_PAWN)
                         && !same_dag_predecessor(recorded, W_PAWN, recorded, W_SILVER)

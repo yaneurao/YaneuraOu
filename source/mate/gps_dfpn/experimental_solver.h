@@ -1216,7 +1216,7 @@ class BasicExperimentalSolver {
             history_order.clear();
             attack_move_scratch_[depth].ordered.swap(history_order);
         }
-        ChildBufferLease<AttackNode::Child> attackBuffer(node.children, attack_scratch_[depth]);
+        ChildBufferLease attackBuffer(node.children, attack_scratch_[depth]);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -1438,7 +1438,7 @@ class BasicExperimentalSolver {
 #endif
                                          &defense_scratch_[depth], sequential_defense,
                                          preprobed_record ? &*preprobed_record : nullptr);
-        ChildBufferLease<DefenseNode::Child> defenseBuffer(node.children, defense_scratch_[depth]);
+        ChildBufferLease defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
@@ -1854,11 +1854,11 @@ class BasicExperimentalSolver {
 
     // 本家の深さ別Node領域と同様、再帰から戻った子配列を次の局面で再利用する。
     // 局面や探索結果は残さず、容量だけをsolverの寿命中保持する。
-    template<typename Child>
+    template<typename Children>
     struct ChildBufferLease {
-        std::vector<Child>& children;
-        std::vector<Child>& slot;
-        ChildBufferLease(std::vector<Child>& c, std::vector<Child>& s) : children(c), slot(s) {}
+        Children& children;
+        Children& slot;
+        ChildBufferLease(Children& c, Children& s) : children(c), slot(s) {}
         ~ChildBufferLease() { children.clear(); slot.swap(children); }
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
