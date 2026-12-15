@@ -13154,18 +13154,87 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("9/2p6/2sk5/+Pp2RPp2/1l5s1/p1l1R4/P1lN5/+B+p1L+b4/2+p6 b 4g2s3n9p 15");
         const auto duplicateNumbers = OslPieceNumbers::from_position(pos);
         auto duplicateChecks = generate_check_moves(pos).moves;
-        append_osl_duplicate_lance_knight_checks(pos, duplicateChecks);
+        append_osl_duplicate_open_knight_checks(pos, duplicateChecks);
         auto duplicateOrdered = duplicateChecks;
         const bool duplicatesOrdered = duplicateNumbers
           && order_osl_generated_checks(pos, *duplicateNumbers, duplicateOrdered);
         const auto duplicateOrder = RecordMoveOrder::make(duplicateChecks, duplicateOrdered, true);
         const auto duplicateLeft = USIEngine::to_move(pos, "6g5e");
         const auto duplicateRight = USIEngine::to_move(pos, "6g7e");
+        Record duplicateFlags;
+        const auto duplicateIndex = std::find(duplicateChecks.begin(), duplicateChecks.end(), duplicateLeft);
+        if (duplicateIndex != duplicateChecks.end())
+            duplicateFlags.solved.set(std::size_t(duplicateIndex - duplicateChecks.begin()));
+        const auto duplicateFlagIndex = std::size_t(duplicateIndex - duplicateChecks.begin());
+        const bool duplicateFlagsRoundTrip = duplicateOrder && duplicateOrder->to_ordered(duplicateFlags)
+                                          && duplicateOrder->to_canonical(duplicateFlags)
+                                          && duplicateIndex != duplicateChecks.end()
+                                          && duplicateFlags.solved.count() == 1
+                                          && duplicateFlags.solved.test(duplicateFlagIndex);
         tester.test("GPS OSL preserves duplicate lance-opening knight checks",
-                    duplicatesOrdered && duplicateOrder
+                    duplicatesOrdered && duplicateOrder && duplicateFlagsRoundTrip
                     && std::count(duplicateOrdered.begin(), duplicateOrdered.end(), duplicateLeft) == 2
                     && std::count(duplicateOrdered.begin(), duplicateOrdered.end(), duplicateRight) == 2
                     && !RecordMoveOrder::make(duplicateChecks, duplicateOrdered));
+        // muso067: 桂の直接王手と龍の開き王手は別の生成段階に出現する。
+        pos_init("9/2+rB5/1kp1+B4/9/P2sp4/9/1N1P5/1+R7/3+pP4 b 4g3s3n4l12p 41");
+        const auto rookDuplicateNumbers = OslPieceNumbers::from_position(pos);
+        auto rookDuplicateChecks = generate_check_moves(pos).moves;
+        append_osl_duplicate_open_knight_checks(pos, rookDuplicateChecks);
+        const bool rookDuplicatesOrdered = rookDuplicateNumbers
+          && order_osl_generated_checks(pos, *rookDuplicateNumbers, rookDuplicateChecks);
+        order_osl_segments(pos, rookDuplicateChecks);
+        tester.test("GPS OSL preserves duplicate rook-opening knight checks in their phases",
+                    rookDuplicatesOrdered && USIEngine::move(rookDuplicateChecks)
+                      == " 8g7e 6b7c+ 8g7e");
+        // muso076: 香の利きを開く成銀は方向順、線上に残る王手は最後。
+        pos_init("6g2/3+S2k2/5g3/4N1+S1+R/5pL2/6p+p1/8p/9/3L2+p2 b GNr2bg2s2n2l13p 29");
+        const auto silverOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto silverOpenChecks = generate_check_moves(pos).moves;
+        const bool silverOpenOrdered = silverOpenNumbers
+          && order_osl_generated_checks(pos, *silverOpenNumbers, silverOpenChecks);
+        const auto silverOpenMate = silverOpenNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*silverOpenNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL orders lance-opening promoted silver by move direction",
+                    silverOpenOrdered && USIEngine::move(silverOpenChecks).find(" 3d4c 3d2c 3d4d 3d2d 3d3c") == 0
+                    && silverOpenMate.status == ShortMateStatus::Found
+                    && silverOpenMate.record.best_move == USIEngine::to_move(pos, "3d4c")
+                    && hand_count(silverOpenMate.record.proof_pieces(), GOLD) == 0);
+        // muso082: 龍の利きを開く角も、升順ではなく移動方向順。
+        pos_init("9/9/1+P7/9/1pl6/1n1+r4p/9/3NSp+RBk/1P2s3+p b GL3Pb3g2s2n2l9p 17");
+        const auto bishopOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto bishopOpenChecks = generate_check_moves(pos).moves;
+        const bool bishopOpenOrdered = bishopOpenNumbers
+          && order_osl_generated_checks(pos, *bishopOpenNumbers, bishopOpenChecks);
+        const auto bishopOpenMate = bishopOpenNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*bishopOpenNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        const auto bishopFirst = std::find(bishopOpenChecks.begin(), bishopOpenChecks.end(), USIEngine::to_move(pos, "2h3g"));
+        const auto bishopSecond = std::find(bishopOpenChecks.begin(), bishopOpenChecks.end(), USIEngine::to_move(pos, "2h1g"));
+        tester.test("GPS OSL orders rook-opening bishop checks by move direction",
+                    bishopOpenOrdered && bishopFirst != bishopOpenChecks.end()
+                    && bishopSecond != bishopOpenChecks.end() && bishopFirst < bishopSecond
+                    && bishopOpenMate.status == ShortMateStatus::Found
+                    && bishopOpenMate.record.best_move == USIEngine::to_move(pos, "2h3g")
+                    && hand_count(bishopOpenMate.record.proof_pieces(), GOLD) == 0);
+        // muso094: 角の利きの線上に残ると金の直接王手は、開き王手より後。
+        pos_init("n2pk2s1/L1p4P1/1psP+r1+P2/lP1N3Bb/3s1+p1lP/2+n6/6+l2/7p1/9 b 4GNPrs7p 9");
+        const auto goldOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto goldOpenChecks = generate_check_moves(pos).moves;
+        const bool goldOpenOrdered = goldOpenNumbers
+          && order_osl_generated_checks(pos, *goldOpenNumbers, goldOpenChecks);
+        const auto goldOpenMate = goldOpenNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*goldOpenNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        const auto goldFirst = std::find(goldOpenChecks.begin(), goldOpenChecks.end(), USIEngine::to_move(pos, "3c3b"));
+        const auto goldSecond = std::find(goldOpenChecks.begin(), goldOpenChecks.end(), USIEngine::to_move(pos, "3c4b"));
+        tester.test("GPS OSL orders bishop-opening gold-like checks before the blocking check",
+                    goldOpenOrdered && goldFirst != goldOpenChecks.end()
+                    && goldSecond != goldOpenChecks.end() && goldFirst < goldSecond
+                    && goldOpenMate.status == ShortMateStatus::Found
+                    && goldOpenMate.record.best_move == USIEngine::to_move(pos, "3c3b")
+                    && hand_count(goldOpenMate.record.proof_pieces(), GOLD) == 4);
         // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
         pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
         const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);

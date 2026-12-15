@@ -1151,7 +1151,7 @@ class BasicExperimentalSolver {
             generated_checks = generate_check_moves(pos);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (short_search_.osl_fixed_depth_estimate)
-                append_osl_duplicate_lance_knight_checks(pos, generated_checks->moves);
+                append_osl_duplicate_open_knight_checks(pos, generated_checks->moves);
 #endif
             history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order))

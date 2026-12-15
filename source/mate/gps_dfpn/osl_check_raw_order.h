@@ -68,9 +68,9 @@ inline bool osl_lance_blocker_knight_move(const Position& pos, Move move) {
     return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
 }
 
-// OSLは香の利きを開く桂と、桂の直接王手を別の生成段階で列挙する。
+// OSLは遠方駒の利きを開く桂と、桂の直接王手を別の生成段階で列挙する。
 // 両方に該当する手は同一手でも２個の子として扱われる。
-inline void append_osl_duplicate_lance_knight_checks(const Position& pos, std::vector<Move>& moves) {
+inline void append_osl_duplicate_open_knight_checks(const Position& pos, std::vector<Move>& moves) {
     const Square king = pos.square<KING>(~pos.side_to_move());
     if (king == SQ_NB)
         return;
@@ -78,8 +78,12 @@ inline void append_osl_duplicate_lance_knight_checks(const Position& pos, std::v
     for (std::size_t i = 0; i < count; ++i)
     {
         const Move move = moves[i];
-        if (!move.is_promote() && osl_lance_blocker_knight_move(pos, move)
-            && Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
+        if (move.is_drop() || move.is_promote() || type_of(move.moved_after_piece()) != KNIGHT
+            || !Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
+            continue;
+        const auto phase = osl_check_board_phase(pos, move);
+        if (osl_lance_blocker_knight_move(pos, move)
+            || phase == OslCheckPhase::RookLong || phase == OslCheckPhase::BishopLong)
             moves.push_back(move);
     }
 }
@@ -148,8 +152,19 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
         return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
                               (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
     if (osl_lance_blocker_gold_or_silver_move(pos, move))
-        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
-                              (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
+    {
+        const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+        const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+        const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+        // 先に開き王手を方向順で生成し、香の利きの線上に残る直接王手は最後。
+        int direction = 8;
+        if (df && dr)
+            direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
+        else if (df)
+            direction = df > 0 ? 6 : 7;
+        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0, direction,
+                              move.is_promote() ? 0 : 1};
+    }
     if (osl_lance_blocker_knight_move(pos, move))
     {
         const int direction = (int(file_of(move.to_sq())) - int(file_of(move.from_sq())))
@@ -189,6 +204,9 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                 const int sign = pos.side_to_move() == BLACK ? 1 : -1;
                 const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
                 const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+                const Square king = pos.square<KING>(~pos.side_to_move());
+                if (Attacks::between_exclusive_bb(*generator, king).test(move.to_sq()))
+                    return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, 8, 0};
                 constexpr int dirs[6][2] = {{1,-1}, {-1,-1}, {0,-1}, {0,1}, {1,0}, {-1,0}};
                 for (int i = 0; i < 6; ++i)
                     if (df == dirs[i][0] && dr == dirs[i][1])
@@ -215,9 +233,10 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                 return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
                                       direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
             }
-            // 飛車・龍の利きを開く馬も、移動先の升順ではなく
+            // 飛車・龍の利きを開く角・馬も、移動先の升順ではなく
             // PieceOnBoardの移動方向・距離順に生成される。
-            if (*phase == OslCheckPhase::RookLong && *generator != move.from_sq() && moving == HORSE)
+            if (*phase == OslCheckPhase::RookLong && *generator != move.from_sq()
+                && (moving == BISHOP || moving == HORSE))
             {
                 const int sign = pos.side_to_move() == BLACK ? 1 : -1;
                 const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
@@ -234,7 +253,8 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                         direction = df > 0 ? 6 : 7;
                 }
                 return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
-                                      direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
+                                      direction * 16 + std::max(std::abs(df), std::abs(dr)),
+                                      move.is_promote() ? 0 : 1};
             }
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
@@ -276,16 +296,31 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
     std::vector<Move> unpromoted;
     ordered.reserve(moves.size());
     unpromoted.reserve(moves.size());
-    for (Move move : moves)
+    for (std::size_t i = 0; i < moves.size(); ++i)
     {
+        const Move move = moves[i];
         if (osl_ignored_unpromotion(move, pos.side_to_move()))
         {
             unpromoted.push_back(move);
             continue;
         }
-        const auto key = osl_check_raw_key(pos, move, numbers);
+        auto key = osl_check_raw_key(pos, move, numbers);
         if (!key)
             return false;
+        if (!move.is_drop() && type_of(move.moved_after_piece()) == KNIGHT)
+        {
+            const bool previous = std::find(moves.begin(), moves.begin() + i, move) != moves.begin() + i;
+            const bool later = std::find(moves.begin() + i + 1, moves.end(), move) != moves.end();
+            const bool lance_phase = std::get<0>(*key) == int(OslCheckPhase::Up);
+            if ((previous && lance_phase) || (later && !lance_phase))
+            {
+                const auto subphase = osl_check_subphase(pos, move, OslCheckPhase::Knight);
+                if (!subphase) return false;
+                const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
+                key = OslCheckRawKey{int(OslCheckPhase::Knight), *subphase, to, 0,
+                                     numbers.number_at(move.from_sq()), 0};
+            }
+        }
         ordered.emplace_back(*key, move);
     }
     std::sort(ordered.begin(), ordered.end(), [](const auto& left, const auto& right) {
