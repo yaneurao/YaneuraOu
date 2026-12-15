@@ -105,6 +105,7 @@ struct ShortSearchConfig {
     bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
     bool osl_attack_three_ply_immediate_order = false; // 試験用。３手探索末端の１手をOSL順にする。
     bool osl_no_store_attack_leaf = false; // 試験用。王手なしの末端を局面表に保存しない。
+    bool osl_no_store_defense_leaf = false; // 試験用。応手なしの末端を局面表に保存しない。
     bool osl_immediate_filter = false; // 試験用。本家1手詰めの候補条件の一部を適用。
     bool oracle_three_ply_fallback = false; // 試験用。オラクル不足時に3手以内を確認。
     bool oracle_osl_immediate_order = false; // 試験用。3手探索の最後の1手をOSL順にする。
@@ -1337,6 +1338,9 @@ class BasicExperimentalSolver {
         node.record.set_last_move(incoming_check, incoming_check.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == DefenseNodeStatus::Final)
         {
+            // OSLは応手なしの末端を返すだけで、その局面を局面表には保存しない。
+            if (short_search_.osl_no_store_defense_leaf && node.no_escapes)
+                return {ExperimentalStatus::Complete, node.record};
             if (!save_defense_node(pos, records, visit, node, start))
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};

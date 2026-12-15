@@ -7207,6 +7207,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.defense_quick_only = false;
                 config.osl_fixed_depth_estimate = true;
                 config.osl_no_store_attack_leaf = true;
+                config.osl_no_store_defense_leaf = true;
                 // 本家の固定深さ探索との差を調べる検証用の切り替え。
                 config.oracle_osl_attack_three_ply_precheck = std::getenv("GPS_DFPN_OSL_A3");
                 // 本家のオラクル根では短手数探索の直接結果を局面表に保存しない。
@@ -12367,6 +12368,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && storedLeaf.status == ExperimentalStatus::Complete
                     && storedLeaf.record.proof_disproof.is_checkmate_fail()
                     && storedLeaf.peak_position_records > 0);
+        // muso006: 3f2fの受方末端は応手がなく、本家はその末端を表に保存しない。
+        pos_init("l5S+P1/g8/1p1+B5/1P5p1/8+R/1S4+Rsp/8k/9/9 b L3Pb3g2s4n2l10p 1");
+        const auto noStoreDefenseSfen = pos.sfen();
+        ShortSearchConfig noStoreDefenseConfig;
+        noStoreDefenseConfig.osl_no_store_defense_leaf = true;
+        const auto noStoreDefense = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, noStoreDefenseConfig);
+        const auto storedDefenseLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, {});
+        tester.test("GPS OSL defense leaf can skip transposition table storage",
+                    noStoreDefense.status == ExperimentalStatus::Complete
+                    && noStoreDefense.record.proof_disproof.is_checkmate_success()
+                    && storedDefenseLeaf.status == ExperimentalStatus::Complete
+                    && storedDefenseLeaf.record.proof_disproof.is_checkmate_success()
+                    && noStoreDefense.peak_position_records < storedDefenseLeaf.peak_position_records
+                    && pos.sfen() == noStoreDefenseSfen);
         // 馬を動かすと角の利きが開くが、OSLの高速検出はその新しい利きを数えない。
         pos_init("l2s5/2pkl+R3/sl7/3+Bp4/L3B1+r2/9/1pP6/9/9 b 3N2P4g2sn12p 9");
         const auto discoveredSfen = pos.sfen();

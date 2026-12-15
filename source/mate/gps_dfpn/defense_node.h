@@ -35,6 +35,7 @@ struct DefenseNode {
     std::optional<RecordMoveSubset> move_subset;
     std::optional<Record> canonical_record;
     DefenseNodeStatus status = DefenseNodeStatus::Ready;
+    bool no_escapes = false; // 局面表からの確定結果ではなく、応手なしで確定した末端。
     HistoryNodeStamp history;
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 比較時に先行する応手の検査を終えてから、不詰または循環を確定する。
@@ -147,6 +148,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             node.status = DefenseNodeStatus::NeedsFullWidth;
             return node;
         }
+        node.no_escapes = true;
         node.status = set_defense_leaf(pos, escapes, node.record) ? DefenseNodeStatus::Final
                                                                   : DefenseNodeStatus::Unsupported;
         return node;
