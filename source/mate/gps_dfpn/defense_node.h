@@ -103,10 +103,20 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         node.status = DefenseNodeStatus::Final;
         return node;
     }
-    auto escapes = generated_escapes ? *generated_escapes : generate_escape_moves(pos, osl_order);
-    if (generated_escapes && osl_order)
-        order_osl_segments(pos, escapes.moves);
-    if (!escapes.in_check)
+    std::optional<EscapeMoves> local_escapes;
+    const EscapeMoves* escapes = generated_escapes;
+    if (!escapes)
+    {
+        local_escapes = generate_escape_moves(pos, osl_order);
+        escapes = &*local_escapes;
+    }
+    else if (osl_order)
+    {
+        local_escapes = *escapes;
+        order_osl_segments(pos, local_escapes->moves);
+        escapes = &*local_escapes;
+    }
+    if (!escapes->in_check)
     {
         node.status = DefenseNodeStatus::NotInCheck;
         return node;
@@ -124,7 +134,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             node.status = DefenseNodeStatus::NeedsFullWidth;
             return node;
         }
-        node.move_subset = RecordMoveSubset::make(escapes.moves, *ordered_moves);
+        node.move_subset = RecordMoveSubset::make(escapes->moves, *ordered_moves);
         node.canonical_record = node.record;
         const auto selected = node.move_subset ? node.move_subset->select(node.record) : std::nullopt;
         if (!selected)
@@ -133,21 +143,20 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             return node;
         }
         node.record = *selected;
-        escapes.moves = *ordered_moves;
     }
     else if (ordered_moves)
     {
-        node.move_order = RecordMoveOrder::make(escapes.moves, *ordered_moves);
+        node.move_order = RecordMoveOrder::make(escapes->moves, *ordered_moves);
         if (!node.move_order || !node.move_order->to_ordered(node.record))
         {
             node.status = DefenseNodeStatus::Unsupported;
             return node;
         }
-        escapes.moves = *ordered_moves;
     }
+    const auto& moves = ordered_moves ? *ordered_moves : escapes->moves;
     if (!partial && node.record.need_full_width == 0)
         node.record.need_full_width = 1;
-    if (escapes.moves.empty())
+    if (moves.empty())
     {
         if (partial)
         {
@@ -155,7 +164,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             return node;
         }
         node.no_escapes = true;
-        node.status = set_defense_leaf(pos, escapes, node.record) ? DefenseNodeStatus::Final
+        node.status = set_defense_leaf(pos, *escapes, node.record) ? DefenseNodeStatus::Final
                                                                   : DefenseNodeStatus::Unsupported;
         return node;
     }
@@ -164,15 +173,15 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         node.status = set_history_refutation(node.record) ? DefenseNodeStatus::Final : DefenseNodeStatus::Unsupported;
         return node;
     }
-    if (escapes.moves.size() > MAX_MOVES)
+    if (moves.size() > MAX_MOVES)
     {
         node.status = DefenseNodeStatus::Unsupported;
         return node;
     }
-    node.children.reserve(escapes.moves.size());
-    for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+    node.children.reserve(moves.size());
+    for (std::size_t i = 0; i < moves.size(); ++i)
     {
-        const Move move = escapes.moves[i];
+        const Move move = moves[i];
         if (node.record.solved.test(i))
         {
             node.children.push_back({move, {}, true});

@@ -99,23 +99,33 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         node.status = AttackNodeStatus::Unsupported;
         return node;
     }
-    auto checks = generated_checks ? *generated_checks : generate_check_moves(pos, osl_order);
-    if (generated_checks && osl_order)
-        order_osl_segments(pos, checks.moves);
+    std::optional<CheckMoves> local_checks;
+    const CheckMoves* checks = generated_checks;
+    if (!checks)
+    {
+        local_checks = generate_check_moves(pos, osl_order);
+        checks = &*local_checks;
+    }
+    else if (osl_order)
+    {
+        local_checks = *checks;
+        order_osl_segments(pos, local_checks->moves);
+        checks = &*local_checks;
+    }
     if (ordered_moves)
     {
-        node.move_order = RecordMoveOrder::make(checks.moves, *ordered_moves);
+        node.move_order = RecordMoveOrder::make(checks->moves, *ordered_moves);
         if (!node.move_order || !node.move_order->to_ordered(node.record))
         {
             node.status = AttackNodeStatus::Unsupported;
             return node;
         }
-        checks.moves = *ordered_moves;
     }
-    if (checks.moves.empty())
+    const auto& moves = ordered_moves ? *ordered_moves : checks->moves;
+    if (moves.empty())
     {
         node.no_checks = true;
-        if (!set_attack_leaf(pos, checks, node.record))
+        if (!set_attack_leaf(pos, *checks, node.record))
             node.status = AttackNodeStatus::Unsupported;
         else
             node.status = AttackNodeStatus::Final;
@@ -126,17 +136,17 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         node.status = set_history_refutation(node.record) ? AttackNodeStatus::Final : AttackNodeStatus::Unsupported;
         return node;
     }
-    if (checks.moves.size() > MAX_MOVES)
+    if (moves.size() > MAX_MOVES)
     {
         node.status = AttackNodeStatus::Unsupported;
         return node;
     }
-    node.children.reserve(checks.moves.size());
+    node.children.reserve(moves.size());
     std::optional<std::uint8_t> liberty_mask;
     std::uint64_t frontier_sum = 0, frontier_count = 0;
-    for (std::size_t i = 0; i < checks.moves.size(); ++i)
+    for (std::size_t i = 0; i < moves.size(); ++i)
     {
-        const Move move = checks.moves[i];
+        const Move move = moves[i];
         if (node.record.solved.test(i))
         {
             node.children.push_back({move, {}, true});

@@ -5336,6 +5336,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         {
+            const auto generated = generate_check_moves(pos);
+            const auto original = generated.moves;
+            auto reversed = original;
+            std::reverse(reversed.begin(), reversed.end());
+            RecordTable emptyRecords(BLACK);
+            PathTable emptyPaths(BLACK);
+            const PathEncoding path(BLACK);
+            const auto ordered = prepare_attack_node(pos, emptyRecords, emptyPaths, path, false, &reversed, &generated);
+            const auto nativeOrder = prepare_attack_node(pos, emptyRecords, emptyPaths, path, true, nullptr, &generated);
+            const auto regenerated = prepare_attack_node(pos, emptyRecords, emptyPaths, path, true);
+            bool same = ordered.status == AttackNodeStatus::Ready && ordered.children.size() == reversed.size()
+                     && nativeOrder.status == regenerated.status
+                     && nativeOrder.children.size() == regenerated.children.size();
+            for (std::size_t i = 0; same && i < reversed.size(); ++i)
+                same = ordered.children[i].move == reversed[i];
+            for (std::size_t i = 0; same && i < nativeOrder.children.size(); ++i)
+                same = nativeOrder.children[i].move == regenerated.children[i].move;
+            tester.test("GPS attack node preserves generated and reordered moves",
+                        same && generated.moves == original && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
+        {
             const auto checks = generate_check_moves(pos);
             bool same = !checks.moves.empty();
             for (const Move move : checks.moves)
@@ -5953,6 +5974,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.sfen() == defenseSfen);
         }
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        {
+            const auto generated = generate_escape_moves(pos);
+            const auto original = generated.moves;
+            auto reversed = original;
+            std::reverse(reversed.begin(), reversed.end());
+            RecordTable emptyRecords(WHITE);
+            PathTable emptyPaths(WHITE);
+            const PathEncoding path(pos.side_to_move());
+            const auto ordered = prepare_defense_node(pos, emptyRecords, emptyPaths, path, false, &reversed,
+                                                      false, &generated);
+            const auto nativeOrder = prepare_defense_node(pos, emptyRecords, emptyPaths, path, true, nullptr,
+                                                          false, &generated);
+            const auto regenerated = prepare_defense_node(pos, emptyRecords, emptyPaths, path, true);
+            bool same = ordered.status == DefenseNodeStatus::Ready && ordered.children.size() == reversed.size()
+                     && nativeOrder.status == regenerated.status
+                     && nativeOrder.children.size() == regenerated.children.size();
+            for (std::size_t i = 0; same && i < reversed.size(); ++i)
+                same = ordered.children[i].move == reversed[i];
+            for (std::size_t i = 0; same && i < nativeOrder.children.size(); ++i)
+                same = nativeOrder.children[i].move == regenerated.children[i].move;
+            tester.test("GPS defense node preserves generated and reordered moves",
+                        same && generated.moves == original && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         tester.test("GPS defense child probe preserves unknown and restores position",
                     unknownDefense.record.proof_disproof == ProofDisproof::unknown()
                     && !unknownDefense.path && pos.key() == defenseKey && pos.sfen() == defenseSfen);
