@@ -18,6 +18,18 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 using OslCheckRawKey = std::tuple<int, int, int, int, int, int>;
 
+// 順序の決定に使う作業領域。呼び出し時に内容を消し、確保した容量を再利用する。
+struct OslCheckRawScratch {
+    std::vector<std::pair<OslCheckRawKey, Move>> ordered;
+    std::vector<Move> unpromoted;
+};
+
+struct OslCheckGeneratedScratch {
+    std::vector<std::pair<std::uint64_t, Move>> deferred;
+    std::vector<Move> result;
+    OslCheckRawScratch raw;
+};
+
 // 玉と同じ筋の角が香の利きを開く場合、OSLは移動先の王手方向ではなく
 // PieceOnBoardの角移動方向・距離の順に生成する。
 inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move move) {
@@ -300,11 +312,18 @@ inline bool osl_ignored_unpromotion(Move move, Color attack) {
 
 // 指し手生成順の試験用。未対応の局面・手があれば入力を変更せずfalseを返す。
 // 最後の不成手の並びは入力順に依存し、OSLの生成順を完全には再現しない。
-inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& numbers, std::vector<Move>& moves) {
+inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& numbers, std::vector<Move>& moves,
+                                 OslCheckRawScratch* reusable = nullptr) {
     if (numbers.turn() != pos.side_to_move())
         return false;
-    std::vector<std::pair<OslCheckRawKey, Move>> ordered;
-    std::vector<Move> unpromoted;
+    OslCheckRawScratch local;
+    auto& scratch = reusable ? *reusable : local;
+    auto& ordered = scratch.ordered;
+    auto& unpromoted = scratch.unpromoted;
+    if (&moves == &unpromoted)
+        return false;
+    ordered.clear();
+    unpromoted.clear();
     ordered.reserve(moves.size());
     unpromoted.reserve(moves.size());
     for (std::size_t i = 0; i < moves.size(); ++i)
@@ -348,9 +367,15 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
 // cshogi版の初期生成順で、成り手に対応する不成手を追加する試験用処理。
 // 成り手が入力にない場合は、その不成手の生成順を決められない。
 inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumbers& numbers,
-                                       std::vector<Move>& moves) {
-    std::vector<std::pair<std::uint64_t, Move>> deferred;
-    std::vector<Move> result;
+                                       std::vector<Move>& moves, OslCheckGeneratedScratch* reusable = nullptr) {
+    OslCheckGeneratedScratch local;
+    auto& scratch = reusable ? *reusable : local;
+    auto& deferred = scratch.deferred;
+    auto& result = scratch.result;
+    if (&moves == &result || &moves == &scratch.raw.unpromoted)
+        return false;
+    deferred.clear();
+    result.clear();
     result.reserve(moves.size());
     for (Move move : moves)
     {
@@ -411,7 +436,7 @@ inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumber
     std::sort(deferred.begin(), deferred.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& item : deferred)
         result.push_back(item.second);
-    if (!order_osl_raw_checks(pos, numbers, result))
+    if (!order_osl_raw_checks(pos, numbers, result, &scratch.raw))
         return false;
     moves.swap(result);
     return true;

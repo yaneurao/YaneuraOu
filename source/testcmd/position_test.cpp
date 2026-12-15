@@ -2783,6 +2783,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
         {
+            using namespace Mate::GpsDfpn;
+            OslCheckGeneratedScratch scratch;
+            const auto compare = [&](std::vector<Move> input) {
+                auto expected = input;
+                auto actual = input;
+                const bool expectedOk = order_osl_generated_checks(pos, *rawOrderNumbers, expected);
+                const bool actualOk = order_osl_generated_checks(pos, *rawOrderNumbers, actual, &scratch);
+                return expectedOk == actualOk && expected == actual && (actualOk || actual == input);
+            };
+            tester.test("GPS OSL check ordering reuses scratch across success and failure",
+                        rawOrderNumbers && compare(rawSortedOnce) && compare(beforeMissingPromotion)
+                        && compare(rawSortedOnce));
+        }
+        {
             // zuko062: 飛車が角の利きを開く手は、升順ではなく飛車の方向順。
             auto opened = std::make_unique<Position>();
             const bool ready = !opened->set("7l+b/9/2B6/9/9/6G+R1/6Rg1/5+p1kS/5g+p2 b GS2s4n3l16p 1").has_value();

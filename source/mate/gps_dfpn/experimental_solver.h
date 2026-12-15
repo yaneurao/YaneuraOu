@@ -1191,7 +1191,8 @@ class BasicExperimentalSolver {
 #endif
             history_order = std::move(attack_move_scratch_[depth].ordered);
             history_order = generated_checks->moves;
-            if (order_osl_generated_checks(pos, *piece_numbers_, history_order))
+            if (order_osl_generated_checks(pos, *piece_numbers_, history_order,
+                                           &attack_move_scratch_[depth].ordering))
             {
                 order_osl_segments(pos, history_order);
                 ordered_moves = &history_order;
@@ -1863,7 +1864,10 @@ class BasicExperimentalSolver {
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
     std::vector<std::vector<AttackNode::Child>> attack_scratch_;
-    struct AttackMoveBuffers { std::vector<Move> checks, ordered; };
+    struct AttackMoveBuffers {
+        std::vector<Move> checks, ordered;
+        OslCheckGeneratedScratch ordering;
+    };
     std::vector<AttackMoveBuffers> attack_move_scratch_;
     std::vector<std::vector<DefenseNode::Child>> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
