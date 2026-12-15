@@ -182,6 +182,14 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
             const int number = numbers.number_at(*generator);
             if (number >= 0)
                 origin = number;
+            // 遠方駒の利きを開く桂は、PieceOnBoardの左桂・右桂の順。
+            if (*generator != move.from_sq() && type_of(pos.piece_on(move.from_sq())) == KNIGHT)
+            {
+                const int direction = (int(file_of(move.to_sq())) - int(file_of(move.from_sq())))
+                                    * (pos.side_to_move() == BLACK ? 1 : -1);
+                return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
+                                      direction > 0 ? 0 : 1, move.is_promote() ? 0 : 1};
+            }
             // 玉から筋・段ともに離れた飛車・龍は、縦移動の王手を先に生成する。
             if (*phase == OslCheckPhase::RookLong && *generator == move.from_sq())
             {
