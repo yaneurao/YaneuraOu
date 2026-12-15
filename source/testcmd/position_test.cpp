@@ -11322,6 +11322,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     pawnOracleResult.status == OracleVerifyStatus::Incomplete
                     && !pawnOracleResult.record.proof_disproof.is_final()
                     && pos.key() == pawnOracleKey && pos.sfen() == pawnOracleSfen);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        OracleVerifierConfig pawnCompareConfig;
+        pawnCompareConfig.osl_follow_pawn_foul = true;
+        const auto pawnCompare = oracleVerifier.verify(pos, pawnOracleTable, 100, 1, nullptr, pawnCompareConfig);
+        tester.test("GPS comparison visits pawn-drop foul but does not prove it",
+                    pawnOracleResult.nodes == 1 && pawnCompare.nodes == 2
+                    && pawnCompare.status == OracleVerifyStatus::Incomplete
+                    && !pawnCompare.record.proof_disproof.is_final()
+                    && pos.key() == pawnOracleKey && pos.sfen() == pawnOracleSfen);
+#endif
         pos_init(transferredSfen);
         Record invalidOracle = shortMate.record;
         invalidOracle.best_move = Move::none();

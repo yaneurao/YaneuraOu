@@ -81,6 +81,8 @@ struct OracleVerifierConfig {
     bool osl_reuse_unbounded_attack_entry = false;
     // 同じ経路表の訪問処理が本家の優越・訪問中判定を担う比較専用設定。
     bool osl_native_path_visits = false;
+    // 本家の打歩詰め候補の検証回数を再現する。詰み手としては返さない。
+    bool osl_follow_pawn_foul = false;
     // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
     bool osl_reuse_solved = false;
     bool osl_canonical_move_order = false;
@@ -353,9 +355,26 @@ class BasicOracleProofVerifier {
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;
-        const Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
+        Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
+        bool pawn_foul = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家のオラクルは打歩詰め候補も一手進め、応手なしを確認した後に
+        // 反則と判定する。通常探索では合法手でないため従来どおり除外する。
+        if (config_.osl_follow_pawn_foul && well_formed_oracle_move(source_check)
+            && source_check.is_drop() && source_check.move_dropped_piece() == PAWN
+            && color_of(source_check.moved_after_piece()) == pos.side_to_move()
+            && has_pawn_drop_mate_candidate(pos))
+        {
+            const auto to = Attacks::pawnEffect(~pos.side_to_move(), pos.square<KING>(~pos.side_to_move()));
+            if (to && source_check.to_sq() == to.lsb())
+            {
+                check = source_check;
+                pawn_foul = true;
+            }
+        }
+#endif
         if (!oracle.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(check)
-            || !pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))
+            || (!pawn_foul && (!pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))))
             return try_one_ply(pos, depth);
         if (oracle_pos_
 #if defined(GPS_DFPN_TRACE_COMPARE)
