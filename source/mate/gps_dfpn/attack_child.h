@@ -69,7 +69,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         {
             if (probed->record.best_move.is_ok())
             {
-                pos.do_move(move);
+                ASSERT_LV5(pos.gives_check(move));
+                pos.do_move(move, true);
                 probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
                 pos.undo_move(move);
             }
@@ -79,7 +80,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             return child;
         }
 
-    pos.do_move(move);
+    ASSERT_LV5(pos.gives_check(move));
+    pos.do_move(move, true);
     AttackChild child{records.probe(pos),
                       paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
     pos.undo_move(move);

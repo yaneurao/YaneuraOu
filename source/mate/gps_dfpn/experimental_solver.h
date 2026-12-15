@@ -1239,7 +1239,9 @@ class BasicExperimentalSolver {
             if (piece_numbers_)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             if (pv_progress_) active_line_.push_back(move);
-            pos.do_move(move);
+            // 攻方の候補は合法王手として生成済み。
+            ASSERT_LV5(pos.gives_check(move));
+            pos.do_move(move, true);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
                                       move, grandparent, visit.child_distance());
             invalidate_collected_paths(node.children, path_generation, paths);

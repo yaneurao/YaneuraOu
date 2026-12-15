@@ -5336,6 +5336,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         {
+            const auto checks = generate_check_moves(pos);
+            bool same = !checks.moves.empty();
+            for (const Move move : checks.moves)
+            {
+                pos.do_move(move);
+                const auto childSfen = pos.sfen();
+                const auto childKey = pos.key();
+                const auto checkers = pos.checkers();
+                pos.undo_move(move);
+                pos.do_move(move, true);
+                same &= bool(checkers) && pos.sfen() == childSfen && pos.key() == childKey
+                     && pos.checkers() == checkers;
+                pos.undo_move(move);
+            }
+            tester.test("GPS known-check move preserves child state",
+                        same && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
+        {
             ChildMask solved, retried;
             solved.set(1); solved.set(65);
             const bool retry = retry_after_solved_progress(65, 1, solved, retried);
