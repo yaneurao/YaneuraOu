@@ -444,7 +444,11 @@ class BasicOracleProofVerifier {
               || std::any_of(visited_.begin(), visited_.end(), [&](const Visit& v) {
                      return v.board == pos.board_key() && v.black == pos.hand_of(BLACK);
                  });
-            if (!repeating && valid_best && cached.proof_disproof.is_checkmate_success()
+            // 本家の比較設定では、確定済みの子は循環記録より優先する。
+            // 通常の検証では従来どおり祖先の循環候補を保守的に扱う。
+            const bool native_final_priority = config_.osl_native_path_visits && config_.visit_paths
+                                            && config_.visit_paths == config_.ancestor_paths;
+            if ((!repeating || native_final_priority) && valid_best && cached.proof_disproof.is_checkmate_success()
                 && cached.pieces_type == RecordBase::PiecesType::Proof)
                 cached_child = Result{OracleVerifyStatus::Proven, cached, {}, false};
             else if (valid_best && cached.proof_disproof.is_checkmate_fail())

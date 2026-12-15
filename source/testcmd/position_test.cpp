@@ -13808,6 +13808,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && diagnosticShallow.status == OracleVerifyStatus::Proven && !diagnosticShallow.line_complete
                     && diagnosticShallow.nodes == 1
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        auto diagnosticNativePathConfig = diagnosticReuseConfig;
+        diagnosticNativePathConfig.ancestor_paths = &cachedDefenseAncestors;
+        diagnosticNativePathConfig.visit_paths = &cachedDefenseAncestors;
+        diagnosticNativePathConfig.osl_native_path_visits = true;
+        const auto diagnosticNativePath = cachedDefenseVerifier.verify(pos, cachedDefenseTree, 1000, 1, nullptr,
+                                                                        diagnosticNativePathConfig);
+        tester.test("GPS native comparison prioritizes a final child over a path visit",
+                    repeatingDefense.status == OracleVerifyStatus::Incomplete
+                    && diagnosticNativePath.status == OracleVerifyStatus::Proven
+                    && diagnosticNativePath.nodes == 1 && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         // 本家は候補手の先が不詰と確定している場合も、受方を再検証しない。
         RecordTable failedDefenseTree(WHITE);
         bool failedDefenseReady = failedDefenseTree.store(oracleRootBoard, threeProof.record);
