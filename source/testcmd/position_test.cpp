@@ -7229,8 +7229,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 config.osl_immediate_filter = std::getenv("GPS_DFPN_OSL_IMMEDIATE");
                 config.osl_attack_three_ply_gold = std::getenv("GPS_DFPN_OSL_A3_GOLD");
                 config.osl_attack_three_ply_immediate_order = std::getenv("GPS_DFPN_OSL_A3_ORDER");
-                config.blocking_oracle_node_limit = 65536;
-                config.grandparent_oracle_node_limit = 65536;
+                // 移植側の内部ノードはOSLと数え方が異なるため、比較用に余裕を持たせる。
+                // 本家の上限そのものの再現ではなく、個別に変更して影響を調べられる。
+                const char* oracleLimit = std::getenv("GPS_DFPN_COMPARE_ORACLE_NODES");
+                const auto oracleNodes = oracleLimit ? std::strtoull(oracleLimit, nullptr, 10) : 1048576ULL;
+                config.blocking_oracle_node_limit = oracleNodes;
+                config.grandparent_oracle_node_limit = oracleNodes;
             }
             const bool traceLog = std::getenv("GPS_DFPN_TRACE_LOG");
             const bool longTrace = std::getenv("GPS_DFPN_LONG_TRACE");
