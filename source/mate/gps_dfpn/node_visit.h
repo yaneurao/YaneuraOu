@@ -41,6 +41,8 @@ class NodeVisit {
 
     NodeVisitStatus status() const { return status_; }
     const PathRecord& path_record() const { return *record_; }
+    // 局面を別経路から再訪すると距離が短縮され得るため、探索の深さとは区別する。
+    int child_distance() const { return record_->distance + 1; }
 
     // 子の探索距離から、合流判定に使う親の距離を更新する。
     void update_distance(int max_child_distance) {

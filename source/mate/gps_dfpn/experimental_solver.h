@@ -985,7 +985,7 @@ class BasicExperimentalSolver {
 
     Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
-                  Move incoming_move = Move::none()) {
+                  Move incoming_move = Move::none(), int path_distance = 0) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1006,12 +1006,12 @@ class BasicExperimentalSolver {
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         std::optional<NodeVisit> visit_holder;
-        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
         if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
         {
             visit_holder.reset();
             maybe_collect_paths(paths, true);
-            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
             if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
                 return {ExperimentalStatus::TableLimit, empty};
         }
@@ -1222,7 +1222,7 @@ class BasicExperimentalSolver {
             if (pv_progress_) active_line_.push_back(move);
             pos.do_move(move);
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                      move, grandparent);
+                                      move, grandparent, visit.child_distance());
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
@@ -1245,7 +1245,7 @@ class BasicExperimentalSolver {
 
     Result defense(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth, Move incoming_check,
-                   const GrandparentFrame* grandparent) {
+                   const GrandparentFrame* grandparent, int path_distance) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1266,12 +1266,12 @@ class BasicExperimentalSolver {
         if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
         std::optional<NodeVisit> visit_holder;
-        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
         if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
         {
             visit_holder.reset();
             maybe_collect_paths(paths, true);
-            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), depth);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
             if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
                 return {ExperimentalStatus::TableLimit, empty};
         }
@@ -1619,7 +1619,7 @@ class BasicExperimentalSolver {
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             pos.do_move(move);
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                     frame.sfen.empty() ? nullptr : &frame, move);
+                                     frame.sfen.empty() ? nullptr : &frame, move, visit.child_distance());
             invalidate_collected_paths(node.children, path_generation, paths);
             const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);

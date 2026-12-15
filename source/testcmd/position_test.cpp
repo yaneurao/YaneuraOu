@@ -5172,12 +5172,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             PathTable distancePaths(BLACK);
             NodeVisit visit(distancePaths, pos.board_key(), pos.hand_of(BLACK), 4);
             bool distanceValid = visit.status() == NodeVisitStatus::Ready && visit.path_record().distance == 4;
+            distanceValid = distanceValid && visit.child_distance() == 5;
             visit.update_distance(8);
             distanceValid = distanceValid && visit.path_record().distance == 4;
             visit.update_distance(3);
-            distanceValid = distanceValid && visit.path_record().distance == 2;
+            distanceValid = distanceValid && visit.path_record().distance == 2 && visit.child_distance() == 3;
             visit.update_distance(0);
-            distanceValid = distanceValid && visit.path_record().distance == -1;
+            distanceValid = distanceValid && visit.path_record().distance == -1 && visit.child_distance() == 0;
             tester.test("GPS path distance moves upward from child distances", distanceValid);
         }
         auto fixedChecks = generate_check_moves(pos).moves;
