@@ -80,7 +80,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
     if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move) || !pos.gives_check(move))
         return result;
     const Piece captured = pos.piece_on(move.to_sq());
-    pos.do_move(move);
+    pos.do_move(move, true); // 直前に王手であることを確認済み。
     Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
     const bool mate = set_defense_leaf(pos, generate_escape_moves(pos), child);
     pos.undo_move(move);
@@ -346,7 +346,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         if (!immediate_candidate && !generated_escapes)
             continue;
         const Piece captured = pos.piece_on(move.to_sq());
-        pos.do_move(move);
+        ASSERT_LV5(pos.gives_check(move)); // 王手生成器の出力。
+        pos.do_move(move, true);
         if ((ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
             || (local_paths && local_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK))))
         {
@@ -431,7 +432,8 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         ++result.nodes;
         progress.publish(result.nodes);
         const Piece captured = pos.piece_on(check.to_sq());
-        pos.do_move(check);
+        ASSERT_LV5(pos.gives_check(check)); // 上記の1手探索で生成した王手。
+        pos.do_move(check, true);
         if ((ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
             || (local_paths && local_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK))))
         {
