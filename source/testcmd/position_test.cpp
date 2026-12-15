@@ -4742,6 +4742,88 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !proofHint.proof_disproof.is_final() && !disproofHint.proof_disproof.is_final());
         }
         {
+            // 通常の64手と稀な64手超の印を、通常表・固定領域表で独立に保存する。
+            BoundedArena arena(65536);
+            bool compactRecordValid = true;
+            {
+                RecordList ordinary, bounded;
+                Record value;
+                value.proof_disproof = ProofDisproof(7, 9);
+                value.node_count = 123;
+                value.tried_oracle = 37;
+                value.min_pdp = 23;
+                value.working_threads = 5;
+                value.need_full_width = 2;
+                value.false_branch = value.dag_terminal = true;
+                value.pieces_type = RecordBase::PiecesType::Proof;
+                add_hand(value.pieces_candidate, KNIGHT);
+                value.last_to = SQ_55;
+                value.last_move = make_move(SQ_56, SQ_55, B_ROOK);
+                value.best_move = value.last_move;
+                value.last_captured = W_PAWN;
+                value.solved.set(0); value.solved.set(63); value.solved.set(64); value.solved.set(130);
+                value.dag_moves.set(1); value.dag_moves.set(65);
+                compactRecordValid &= ordinary.store(value) && bounded.store(value, &arena);
+                value.solved.reset(); value.dag_moves.reset();
+                for (const auto* table : {&ordinary, &bounded}) {
+                    Record read;
+                    compactRecordValid &= table->probe_exact(HAND_ZERO, HAND_ZERO, read)
+                        && read.proof_disproof == ProofDisproof(7, 9) && read.node_count == 123
+                        && read.tried_oracle == 37 && read.min_pdp == 23 && read.working_threads == 5
+                        && read.need_full_width == 2 && read.false_branch && read.dag_terminal
+                        && read.pieces_type == RecordBase::PiecesType::Proof
+                        && read.pieces_candidate == value.pieces_candidate && read.best_move == value.best_move
+                        && read.last_to == SQ_55 && read.last_captured == W_PAWN
+                        && read.solved.test(0) && read.solved.test(63) && read.solved.test(64)
+                        && read.solved.test(130) && read.dag_moves.test(1) && read.dag_moves.test(65);
+                }
+                value.solved.set(2); value.dag_moves.set(129);
+                compactRecordValid &= ordinary.store(value) && bounded.store(value, &arena);
+                for (const auto* table : {&ordinary, &bounded}) {
+                    Record read;
+                    compactRecordValid &= table->probe_exact(HAND_ZERO, HAND_ZERO, read)
+                        && read.solved.test(2) && !read.solved.test(64) && read.dag_moves.test(129)
+                        && !read.dag_moves.test(65);
+                }
+                value.dag_moves.reset();
+                compactRecordValid &= ordinary.store(value) && bounded.store(value, &arena);
+                for (const auto* table : {&ordinary, &bounded}) {
+                    Record read;
+                    compactRecordValid &= table->probe_exact(HAND_ZERO, HAND_ZERO, read)
+                        && read.solved.test(2) && read.dag_moves == 0;
+                }
+            }
+            tester.test("GPS compact position records retain extended flags and release storage",
+                        compactRecordValid && arena.used() == 0);
+        }
+        {
+            // 拡張印を追加できない場合、既存の固定長記録を変更しない。
+            BoundedArena arena(4096);
+            bool preserved = false;
+            {
+                RecordList table;
+                Record original;
+                original.proof_disproof = ProofDisproof(7, 9);
+                original.solved.set(2);
+                if (table.store(original, &arena)) {
+                    std::vector<void*> blocks;
+                    while (void* block = arena.allocate(64)) blocks.push_back(block);
+                    while (void* block = arena.allocate(1)) blocks.push_back(block);
+                    Record replacement = original;
+                    replacement.proof_disproof = ProofDisproof(8, 10);
+                    replacement.solved.set(64);
+                    const bool refused = !table.store(replacement, &arena);
+                    Record read;
+                    preserved = refused && table.probe_exact(HAND_ZERO, HAND_ZERO, read)
+                             && read.proof_disproof == original.proof_disproof
+                             && read.solved.test(2) && !read.solved.test(64);
+                    for (void* block : blocks) arena.release(block);
+                }
+            }
+            tester.test("GPS compact record preserves existing value on extension allocation failure",
+                        preserved && arena.used() == 0);
+        }
+        {
             auto previousPos = std::make_unique<Position>();
             const bool positionReady = !previousPos->set("4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1").has_value();
             const auto originalSfen = previousPos->sfen();
@@ -10903,7 +10985,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && repeatedCache.search.proof_tree_nodes == withCache.search.proof_tree_nodes
                         && pos.key() == cacheKey && pos.sfen() == cacheSfen);
         }
-        // 合流と証明再利用が成功した後、両表を回収して容量上限で戻る局面。
+        // 合流と証明再利用が成功した後、両表を回収して容量またはノードの上限で戻る局面。
         pos_init("Skg1n4/3L5/9/2BR5/9/9/9/8K/9 b P 1");
         const auto dagOracleGcSfen = pos.sfen();
         const auto dagOracleGcKey = pos.key();
@@ -10914,7 +10996,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         dagOracleConfig.record_collection = {128, 64, 10};
         const auto dagOracleGc = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS DAG tracing and oracle verification survive table collection",
-                    dagOracleGc.search.status == ExperimentalStatus::TableLimit
+                    (dagOracleGc.search.status == ExperimentalStatus::TableLimit
+                     || dagOracleGc.search.status == ExperimentalStatus::NodeLimit)
                     && dagOracleGc.result.status == EngineResultStatus::Unknown
                     && dagOracleGc.search.dag_final_found > 0
                     && dagOracleGc.search.grandparent_oracle_proven > 0

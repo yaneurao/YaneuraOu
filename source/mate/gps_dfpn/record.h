@@ -56,28 +56,6 @@ struct Record : RecordBase {
         false_branch = dag_terminal = false;
     }
 
-    // 子の可変長の印を別領域に保存する際、その他の情報だけをコピーする。
-    void set_without_extended_masks(const Record& source) {
-        proof_disproof = source.proof_disproof;
-        solved = source.solved.low_bits();
-        dag_moves = source.dag_moves.low_bits();
-        best_move = source.best_move;
-        pieces = source.pieces;
-        node_count = source.node_count;
-        tried_oracle = source.tried_oracle;
-        last_move = source.last_move;
-        pieces_candidate = source.pieces_candidate;
-        min_pdp = source.min_pdp;
-        working_threads = source.working_threads;
-        last_to = source.last_to;
-        pieces_type = source.pieces_type;
-        need_full_width = source.need_full_width;
-        false_branch = source.false_branch;
-        dag_terminal = source.dag_terminal;
-        last_captured = source.last_captured;
-        stands = source.stands;
-    }
-
     void set_last_move(Move move, Piece captured) {
         last_move = move;
         last_captured = move.is_ok() ? captured : PIECE_NB;

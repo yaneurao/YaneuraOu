@@ -21,6 +21,74 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 異なる初期局面で駒の総数が変わるときは、所有者が表をクリアする。
 // 並列利用時の同期は所有者が行う。
 class RecordList {
+    // 本家の記録と同様、通常の64手分はポインターを持たない固定長の値で保存する。
+    // 探索で使うRecordは64手を超える印も扱うため、表への出し入れ時に変換する。
+    struct StoredRecord {
+        ProofDisproof proof_disproof;
+        std::uint64_t solved = 0, dag_moves = 0;
+        Move best_move = Move::none();
+        Hand pieces = HAND_ZERO;
+        mutable std::uint32_t node_count = 0;
+        std::uint32_t tried_oracle = 0;
+        Move last_move = Move::none();
+        Hand pieces_candidate = HAND_ZERO;
+        std::uint32_t min_pdp = ProofDisproof::PROOF_MAX;
+        std::uint32_t working_threads = 0;
+        Square last_to = SQ_NB;
+        RecordBase::PiecesType pieces_type = RecordBase::PiecesType::Unset;
+        std::uint8_t need_full_width = 0;
+        bool false_branch = false, dag_terminal = false;
+        Piece last_captured = PIECE_NB;
+        std::array<Hand, COLOR_NB> stands{HAND_ZERO, HAND_ZERO};
+
+        void assign(const Record& value) {
+            proof_disproof = value.proof_disproof;
+            solved = value.solved.low_bits();
+            dag_moves = value.dag_moves.low_bits();
+            best_move = value.best_move;
+            pieces = value.pieces;
+            node_count = value.node_count;
+            tried_oracle = value.tried_oracle;
+            last_move = value.last_move;
+            pieces_candidate = value.pieces_candidate;
+            min_pdp = value.min_pdp;
+            working_threads = value.working_threads;
+            last_to = value.last_to;
+            pieces_type = value.pieces_type;
+            need_full_width = value.need_full_width;
+            false_branch = value.false_branch;
+            dag_terminal = value.dag_terminal;
+            last_captured = value.last_captured;
+            stands = value.stands;
+        }
+        Record materialize() const {
+            Record result(stands[BLACK], stands[WHITE]);
+            result.proof_disproof = proof_disproof;
+            result.solved = solved;
+            result.dag_moves = dag_moves;
+            result.best_move = best_move;
+            result.pieces = pieces;
+            result.node_count = node_count;
+            result.tried_oracle = tried_oracle;
+            result.last_move = last_move;
+            result.pieces_candidate = pieces_candidate;
+            result.min_pdp = min_pdp;
+            result.working_threads = working_threads;
+            result.last_to = last_to;
+            result.pieces_type = pieces_type;
+            result.need_full_width = need_full_width;
+            result.false_branch = false_branch;
+            result.dag_terminal = dag_terminal;
+            result.last_captured = last_captured;
+            return result;
+        }
+        Hand proof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Proof); return pieces; }
+        Hand disproof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Disproof); return pieces; }
+        void set_last_move(Move move, Piece captured) {
+            last_move = move;
+            last_captured = move.is_ok() ? captured : PIECE_NB;
+        }
+    };
     struct ExtraMasks {
         ChildMask::Extra solved{};
         ChildMask::Extra dag{};
@@ -29,27 +97,21 @@ class RecordList {
     };
     struct Node {
         explicit Node(Node* following) : next(following) {}
-        Record record;
+        StoredRecord record;
         Node* next;
         ExtraMasks* masks = nullptr;
 
         bool assign(const Record& value, BoundedArena* arena) {
-            if (!arena)
-            {
-                record = value;
-                return true;
-            }
             const auto* solved = value.solved.extended_words();
             const auto* dag = value.dag_moves.extended_words();
             if ((solved || dag) && !masks)
             {
-                void* memory = arena->allocate(sizeof(ExtraMasks));
+                void* memory = arena ? arena->allocate(sizeof(ExtraMasks)) : std::malloc(sizeof(ExtraMasks));
                 if (!memory)
                     return false;
                 masks = ::new (memory) ExtraMasks{};
             }
-            // 記録内の可変長部分は固定領域に置き、record自体には最初の64手だけ残す。
-            record.set_without_extended_masks(value);
+            record.assign(value);
             if (solved || dag)
             {
                 masks->has_solved = bool(solved);
@@ -60,13 +122,13 @@ class RecordList {
             else if (masks)
             {
                 masks->~ExtraMasks();
-                arena->release(masks);
+                if (arena) arena->release(masks); else std::free(masks);
                 masks = nullptr;
             }
             return true;
         }
         Record materialize() const {
-            Record result = record;
+            Record result = record.materialize();
             if (masks && masks->has_solved) result.solved.set_extended_words(masks->solved);
             if (masks && masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
             return result;
@@ -120,7 +182,7 @@ class RecordList {
 
         for (const Node* entry = records_; entry; entry = entry->next)
         {
-            const Record& record = entry->record;
+            const auto& record = entry->record;
             if (record.stands[BLACK] == black)
             {
                 assert(record.stands[WHITE] == white);
@@ -133,7 +195,7 @@ class RecordList {
             {
                 if (hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
                 {
-                    result.set_from(record);
+                    result.set_from(record.materialize());
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
@@ -142,7 +204,7 @@ class RecordList {
             {
                 if (hand_is_equal_or_superior(defense_stand, record.disproof_pieces()))
                 {
-                    result.set_from(record);
+                    result.set_from(record.materialize());
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
@@ -183,12 +245,12 @@ class RecordList {
         const Hand attack_stand = attack == BLACK ? black : white;
         for (const Node* entry = records_; entry; entry = entry->next)
         {
-            const Record& record = entry->record;
+            const auto& record = entry->record;
             if (!record.proof_disproof.is_checkmate_success()
                 || record.pieces_type != RecordBase::PiecesType::Proof
                 || !hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
                 continue;
-            result.set_from(record);
+            result.set_from(record.materialize());
             if (record.node_count < std::numeric_limits<std::uint32_t>::max())
                 ++record.node_count;
             if (record.last_move == last_move)
@@ -226,7 +288,7 @@ class RecordList {
         std::size_t exact = 0, maximum = 0;
         for (const Node* entry = records_; entry; entry = entry->next)
         {
-            const Record& record = entry->record;
+            const auto& record = entry->record;
             maximum = std::max(maximum, std::size_t(record.node_count));
             if (record.stands[BLACK] == black)
                 exact = record.node_count;
@@ -259,9 +321,8 @@ class RecordList {
     void destroy(Node* node) {
         if (node->masks)
         {
-            assert(arena_);
             node->masks->~ExtraMasks();
-            arena_->release(node->masks);
+            if (arena_) arena_->release(node->masks); else std::free(node->masks);
         }
         node->~Node();
         if (arena_)
