@@ -1405,6 +1405,22 @@ class BasicExperimentalSolver {
             for (std::size_t i = 0; i < node.children.size(); ++i)
             {
                 auto& child = node.children[i];
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                // 本家は応手を順に表から照会する。先の応手の祖父局面検証が
+                // 後の子を証明した場合、事前展開時の値をそのまま使わない。
+                if (defer_grandparent && i && !child.skipped && !node.record.solved.test(i)
+                    && child.state.record.proof_disproof == ProofDisproof::unknown())
+                {
+                    const auto refreshed = probe_defense_child(pos, child.move, records, paths);
+                    if (refreshed.record.proof_disproof.is_checkmate_success())
+                    {
+                        if (update_defense_child(pos, node, i, refreshed.record, refreshed.path)
+                            != ChildUpdateStatus::Continue)
+                            return {ExperimentalStatus::Unsupported, node.record};
+                        continue;
+                    }
+                }
+#endif
                 if (child.skipped || node.record.solved.test(i)
                     || child.state.record.proof_disproof != ProofDisproof::unknown())
                     continue;
