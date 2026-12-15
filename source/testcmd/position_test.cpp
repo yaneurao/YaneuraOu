@@ -13086,6 +13086,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && full.status == ShortMateStatus::Found && full.record.best_move == knight
                         && filtered.status == ShortMateStatus::NotFound);
         }
+        {
+            // zuko100: 4i4hは歩自身でなく龍による開き王手。本家の即詰み検査は見送る。
+            auto openedPos = std::make_unique<Position>();
+            const bool ready = !openedPos->set("g3p3+r/3lPG3/1s4ppp/1l1B4P/L2b2Pl1/3+p5/6N1S/1P+pkS4/1g+pS1P+R2 w G3N6p 1").has_value();
+            const Move escape = USIEngine::to_move(*openedPos, "6h5i");
+            if (escape.is_ok()) openedPos->do_move(escape);
+            const Move check = USIEngine::to_move(*openedPos, "4i4h");
+            const auto full = find_one_ply_mate(*openedPos, 100000);
+            const auto filtered = find_one_ply_mate(*openedPos, 100000, nullptr, {}, nullptr, nullptr,
+                                                    nullptr, nullptr, true);
+            tester.test("GPS OSL immediate filter rejects a discovered check on an adjacent square",
+                        ready && escape.is_ok() && check.is_ok() && !osl_immediate_matches_static_effects(*openedPos, check)
+                        && full.status == ShortMateStatus::Found && full.record.best_move == check
+                        && filtered.status == ShortMateStatus::NotFound);
+        }
         // muso003: 空の8eにも受方の金が利くため、本家は 8d8e を見送る。
         pos_init("1n7/1L1Bp4/1n7/1Gp2+R3/k1g2l3/+nP7/3n5/2P2+B3/9 b Pr2g4s2l13p 1");
         const auto defendedEmptySfen = pos.sfen();

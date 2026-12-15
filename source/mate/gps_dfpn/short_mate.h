@@ -116,14 +116,12 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
     assert(king != SQ_NB);
-    // OSLは玉の隣接升への王手と桂の王手のみを候補にする。
-    // 遠方への移動で開き王手が同時にかかる場合も候補には入らない。
-    if (!Attacks::kingEffect(king).test(move.to_sq()))
-    {
-        if (type_of(move.moved_after_piece()) != KNIGHT
-            || !Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
-            return false;
-    }
+    // OSLは移動した駒自身による隣接王手と桂の王手のみを候補にする。
+    // 着手先が隣接升でも、開いた遠方駒だけによる王手は候補にしない。
+    if (!Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king)
+        || (!Attacks::kingEffect(king).test(move.to_sq())
+            && type_of(move.moved_after_piece()) != KNIGHT))
+        return false;
     // OSLの桂による即詰み検査は、打つ場合も動かす場合も、着地点に
     // 受方の有効な利きがあれば候補から外す。
     if (type_of(move.moved_after_piece()) == KNIGHT)
