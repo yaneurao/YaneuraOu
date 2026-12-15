@@ -124,6 +124,15 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
             || !Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
             return false;
     }
+    // OSLの桂による即詰み検査は、打つ場合も動かす場合も、着地点に
+    // 受方の有効な利きがあれば候補から外す。
+    if (type_of(move.moved_after_piece()) == KNIGHT)
+    {
+        Bitboard defenders = pos.attackers_to(~attack, move.to_sq()) & pos.pieces(~attack);
+        const Bitboard pinned = defenders & pos.blockers_for_king(~attack);
+        if (defenders & ~pinned)
+            return false;
+    }
     if (move.is_drop())
         return true;
     // 本家は敵の遠方駒が移動元を利かせ、移動によって移動先へ
@@ -139,7 +148,7 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     // OSLの候補判定は、玉に隣接する着手先に玉以外の受方の駒が利くと、
     // 着手先が空き升や、着手で開き王手が生じる場合でも見送る。
-    // 桂の王手は着手先が玉に隣接しないため、取った駒への利きだけでは見送らない。
+    // 桂の着地点の利きは上で検査済み。
     const Piece captured = pos.piece_on(move.to_sq());
     if (Attacks::kingEffect(king).test(move.to_sq())
         || (captured != NO_PIECE && color_of(captured) != attack

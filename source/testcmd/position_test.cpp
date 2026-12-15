@@ -13071,6 +13071,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     defendedKnightCapture.is_ok() && osl_immediate_matches_static_effects(pos, defendedKnightCapture)
                     && knightCaptureFiltered.status == ShortMateStatus::Found
                     && knightCaptureFiltered.record.best_move == defendedKnightCapture);
+        {
+            // zuko100: 桂の着地点2fに受方の香が利くため、本家の即詰み検査は見送る。
+            auto knightPos = std::make_unique<Position>();
+            const bool ready = !knightPos->set("g3p3+r/3lPG3/1s2+B1ppp/1l6P/L2b3lk/3+p2N2/3+p3N1/1P+p1gS1SN/1g+p2P2+R w Ns6p 1").has_value();
+            const Move escape = USIEngine::to_move(*knightPos, "1e1d");
+            if (escape.is_ok()) knightPos->do_move(escape);
+            const Move knight = USIEngine::to_move(*knightPos, "1h2f");
+            const auto full = find_one_ply_mate(*knightPos, 100000);
+            const auto filtered = find_one_ply_mate(*knightPos, 100000, nullptr, {}, nullptr, nullptr,
+                                                    nullptr, nullptr, true);
+            tester.test("GPS OSL immediate filter rejects a defended knight destination",
+                        ready && escape.is_ok() && knight.is_ok() && !osl_immediate_matches_static_effects(*knightPos, knight)
+                        && full.status == ShortMateStatus::Found && full.record.best_move == knight
+                        && filtered.status == ShortMateStatus::NotFound);
+        }
         // muso003: 空の8eにも受方の金が利くため、本家は 8d8e を見送る。
         pos_init("1n7/1L1Bp4/1n7/1Gp2+R3/k1g2l3/+nP7/3n5/2P2+B3/9 b Pr2g4s2l13p 1");
         const auto defendedEmptySfen = pos.sfen();
