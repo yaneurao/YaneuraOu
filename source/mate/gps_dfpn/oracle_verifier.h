@@ -153,6 +153,27 @@ class BasicOracleProofVerifier {
         piece_numbers_ = config.osl_piece_numbers ? std::optional<OslPieceNumbers>(*config.osl_piece_numbers)
                                                   : std::nullopt;
         move_history_ = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
+        osl_path_.reset();
+        if (config.osl_native_path_visits && !move_history_.empty())
+        {
+            const Move first = move_history_.front().move;
+            if (well_formed_oracle_move(first))
+            {
+                osl_path_.emplace(color_of(first.moved_after_piece()));
+                for (const auto& item : move_history_)
+                {
+                    if (!well_formed_oracle_move(item.move)
+                        || color_of(item.move.moved_after_piece()) != osl_path_->turn())
+                    {
+                        osl_path_.reset();
+                        break;
+                    }
+                    osl_path_->push(item.move);
+                }
+                if (osl_path_ && osl_path_->turn() != pos.side_to_move())
+                    osl_path_.reset();
+            }
+        }
         if (config.osl_synthetic_oracle && oracle_pos) {
             synthetic_oracle_ = PredecessorKey{oracle_pos->board_key(),
                 {oracle_pos->hand_of(BLACK), oracle_pos->hand_of(WHITE)}, oracle_pos->side_to_move()};
@@ -185,6 +206,9 @@ class BasicOracleProofVerifier {
         std::vector<Move> line{};
         bool line_complete = true;
         bool direct_short_proof = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        bool path_loop = false;
+#endif
     };
     struct Visit { HASH_KEY board; Hand black; int distance;
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -229,6 +253,11 @@ class BasicOracleProofVerifier {
             // 既存記録により親の距離が短縮されている場合も、その値から進める。
             const int distance = visited_.empty() ? config_.initial_distance : visited_.back().distance + 1;
             table_visit.emplace(*config_.visit_paths, board, black, distance);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (table_visit->status() == NodeVisitStatus::DominanceLoop
+                && config_.osl_native_path_visits && osl_path_)
+                table_visit->remember_loop(*osl_path_, empty);
+#endif
             if (table_visit->status() != NodeVisitStatus::Ready)
                 return {OracleVerifyStatus::Incomplete, empty};
         }
@@ -283,6 +312,8 @@ class BasicOracleProofVerifier {
                                                 : defense(pos, depth, proof_limit);
         }();
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        if (result.path_loop && table_visit && osl_path_)
+            table_visit->remember_loop(*osl_path_, result.record);
         if (config_.osl_proof_budget && result.status == OracleVerifyStatus::Incomplete)
         {
             const Record prior = records_->probe(board, black, pos.hand_of(WHITE));
@@ -432,11 +463,19 @@ class BasicOracleProofVerifier {
             synthetic_board_.apply(check, captured, 1);
         }
         move_history_.push_back({check, captured != NO_PIECE});
+        if (osl_path_) osl_path_->push(check);
 #endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
         std::optional<OslPieceNumbers::Undo> number_undo;
         if (piece_numbers_ && !(number_undo = piece_numbers_->apply(check)))
+        {
+            move_history_.pop_back();
+            if (osl_path_) osl_path_->pop(check);
+            if (priorSynthetic)
+                synthetic_board_.apply(check, captured, -1);
+            synthetic_oracle_ = priorSynthetic;
             return {OracleVerifyStatus::Incomplete, result};
+        }
 #endif
         pos.do_move(check);
         if (oracle_pos_
@@ -470,6 +509,11 @@ class BasicOracleProofVerifier {
                 // 親局面の不詰や詰みは確定しない。
                 cached_child = Result{OracleVerifyStatus::Incomplete, cached};
         }
+        // 本家は未確定の子について、訪問中だけでなく同一手順の循環記録も確認する。
+        if (!cached_child && config_.osl_native_path_visits && config_.visit_paths && osl_path_)
+            if (const auto* child_path = config_.visit_paths->probe(pos.board_key(), pos.hand_of(BLACK)))
+                if (child_path->is_loop(*osl_path_, false))
+                    cached_child = Result{OracleVerifyStatus::Incomplete, Record(pos.hand_of(BLACK), pos.hand_of(WHITE))};
         auto child = cached_child ? std::move(*cached_child) : walk(pos,
 #else
         auto child = walk(pos,
@@ -488,6 +532,7 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         if (number_undo) piece_numbers_->undo(*number_undo);
         move_history_.pop_back();
+        if (osl_path_) osl_path_->pop(check);
         if (priorSynthetic)
             synthetic_board_.apply(check, captured, -1);
         synthetic_oracle_ = priorSynthetic;
@@ -684,6 +729,28 @@ class BasicOracleProofVerifier {
                     pos.undo_move(escapes.moves[i]);
             }
         }
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家の受方オラクルは、全応手の下見を終えた後、同一手順の
+        // 循環を検査する。循環した親手順は手順表に記録して未確定で返す。
+        if (config_.osl_native_path_visits && config_.visit_paths && osl_path_
+            && cached_children.size() == escapes.moves.size())
+        {
+            for (std::size_t i = 0; i < escapes.moves.size(); ++i)
+            {
+                if (previously_solved[i]) continue;
+                PathEncoding child_path = *osl_path_;
+                child_path.push(escapes.moves[i]);
+                pos.do_move(escapes.moves[i]);
+                const auto* entry = config_.visit_paths->probe(pos.board_key(), pos.hand_of(BLACK));
+                const bool final = cached_children[i].proof_disproof.is_final()
+                                || (!immediate.empty() && immediate[i].has_value());
+                const bool loop = entry && entry->is_loop(child_path, final);
+                pos.undo_move(escapes.moves[i]);
+                if (loop)
+                    return {OracleVerifyStatus::Incomplete, result, {}, false, false, true};
+            }
+        }
+#endif
         std::vector<Move> longest;
         bool longest_complete = true;
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -818,12 +885,14 @@ class BasicOracleProofVerifier {
                 synthetic_board_.apply(escape, synthetic_captured, 1);
             }
             move_history_.push_back({escape, !escape.is_drop() && pos.piece_on(escape.to_sq()) != NO_PIECE});
+            if (osl_path_) osl_path_->push(escape);
 #endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
             std::optional<OslPieceNumbers::Undo> number_undo;
             if (piece_numbers_ && !(number_undo = piece_numbers_->apply(escape)))
             {
                 move_history_.pop_back();
+                if (osl_path_) osl_path_->pop(escape);
                 if (priorSynthetic)
                     synthetic_board_.apply(escape, synthetic_captured, -1);
                 synthetic_oracle_ = priorSynthetic;
@@ -859,6 +928,7 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (number_undo) piece_numbers_->undo(*number_undo);
             move_history_.pop_back();
+            if (osl_path_) osl_path_->pop(escape);
             if (priorSynthetic)
                 synthetic_board_.apply(escape, synthetic_captured, -1);
             synthetic_oracle_ = priorSynthetic;
@@ -915,6 +985,7 @@ class BasicOracleProofVerifier {
     SyntheticOracleBoard synthetic_board_;
     std::vector<OslHistoryMove> move_history_;
     std::optional<OslPieceNumbers> piece_numbers_;
+    std::optional<PathEncoding> osl_path_;
 #endif
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;
