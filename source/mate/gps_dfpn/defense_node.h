@@ -55,6 +55,103 @@ struct DefenseNode {
     }
 };
 
+// 指定した１手の記録を照会し、受方ノードへ追加する。
+// falseは確定・循環・エラーなどで後続の子を準備しないことを示す。
+template<typename Records>
+inline bool append_defense_child(Position& pos, const Records& records, const PathTable& paths,
+                                 const PathEncoding& path, DefenseNode& node, Move move, std::size_t i,
+                                 HistorySearchContext* history, int remaining, bool adjudicate_fourfold,
+                                 bool defer_terminal) {
+#if !defined(GPS_DFPN_TRACE_COMPARE)
+    (void) defer_terminal;
+#endif
+    if (node.record.solved.test(i))
+    {
+        node.children.push_back({move, {}, true});
+        return true;
+    }
+    DefenseChild child;
+    if (history)
+    {
+        const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
+        if (probed.status == HistoryStatus::Fourfold)
+        {
+            if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, ~pos.side_to_move()))
+            {
+                // 仮の反証駒は完全な履歴で照合する表の外に流用しない。
+                Record refutation;
+                if (!set_history_refutation(refutation))
+                    node.status = DefenseNodeStatus::Unsupported;
+                else
+                {
+                    set_no_checkmate_defense(node.record, ~pos.side_to_move(), refutation, move,
+                                             pos.piece_on(move.to_sq()));
+                    node.status = DefenseNodeStatus::Final;
+                }
+                node.children.push_back({move, DefenseChild{refutation, nullptr}});
+                return false;
+            }
+            node.children.push_back({move, DefenseChild{}, false, true});
+            return true;
+        }
+        if (probed.status != HistoryStatus::Ready || !probed.child)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return false;
+        }
+        child = *probed.child;
+    }
+    else
+        child = probe_defense_child(pos, move, records, paths);
+    if (child.record.proof_disproof.is_checkmate_fail())
+    {
+        if (child.record.proof_disproof.is_loop_detection()
+            || child.record.pieces_type != RecordBase::PiecesType::Disproof)
+            node.status = DefenseNodeStatus::Unsupported;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        else if (defer_terminal && !history)
+        {
+            node.children.push_back({move, child, false});
+            node.deferred_refutation = i;
+            return false;
+        }
+#endif
+        else
+        {
+            set_no_checkmate_defense(node.record, ~pos.side_to_move(), child.record, move,
+                                     pos.piece_on(move.to_sq()));
+            node.status = DefenseNodeStatus::Final;
+        }
+    }
+    else if (child.record.proof_disproof.is_checkmate_success())
+    {
+        if (!add_checkmate_child_in_defense(node.record, child.record, i))
+            node.status = DefenseNodeStatus::Unsupported;
+    }
+    else if (child.path)
+    {
+        PathEncoding child_path = path;
+        child_path.push(move);
+        if (child.path->is_loop(child_path, false))
+        {
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (defer_terminal && !history)
+            {
+                node.children.push_back({move, child, false});
+                node.deferred_loop = i;
+                return false;
+            }
+#endif
+            node.record.proof_disproof = ProofDisproof::unknown();
+            node.status = DefenseNodeStatus::Loop;
+        }
+    }
+    node.children.push_back({move, child, false});
+    if (node.status != DefenseNodeStatus::Ready)
+        return false;
+    return true;
+}
+
 // 受方の合法応手を展開する。partial時はordered_movesを全応手の部分集合とし、
 // 空または既に全幅移行済みならNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
@@ -71,9 +168,6 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
                                         bool adjudicate_fourfold = false, bool defer_terminal = false,
                                         std::vector<DefenseNode::Child>* reusable_children = nullptr) {
-#if !defined(GPS_DFPN_TRACE_COMPARE)
-    (void) defer_terminal;
-#endif
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (reusable_children)
@@ -182,93 +276,9 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
     }
     node.children.reserve(moves.size());
     for (std::size_t i = 0; i < moves.size(); ++i)
-    {
-        const Move move = moves[i];
-        if (node.record.solved.test(i))
-        {
-            node.children.push_back({move, {}, true});
-            continue;
-        }
-        DefenseChild child;
-        if (history)
-        {
-            const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
-            if (probed.status == HistoryStatus::Fourfold)
-            {
-                if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, ~pos.side_to_move()))
-                {
-                    // 仮の反証駒は完全な履歴で照合する表の外に流用しない。
-                    Record refutation;
-                    if (!set_history_refutation(refutation))
-                        node.status = DefenseNodeStatus::Unsupported;
-                    else
-                    {
-                        set_no_checkmate_defense(node.record, ~pos.side_to_move(), refutation, move,
-                                                 pos.piece_on(move.to_sq()));
-                        node.status = DefenseNodeStatus::Final;
-                    }
-                    node.children.push_back({move, DefenseChild{refutation, nullptr}});
-                    return node;
-                }
-                node.children.push_back({move, DefenseChild{}, false, true});
-                continue;
-            }
-            if (probed.status != HistoryStatus::Ready || !probed.child)
-            {
-                node.status = DefenseNodeStatus::Unsupported;
-                return node;
-            }
-            child = *probed.child;
-        }
-        else
-            child = probe_defense_child(pos, move, records, paths);
-        if (child.record.proof_disproof.is_checkmate_fail())
-        {
-            if (child.record.proof_disproof.is_loop_detection()
-                || child.record.pieces_type != RecordBase::PiecesType::Disproof)
-                node.status = DefenseNodeStatus::Unsupported;
-#if defined(GPS_DFPN_TRACE_COMPARE)
-            else if (defer_terminal && !history)
-            {
-                node.children.push_back({move, child, false});
-                node.deferred_refutation = i;
-                return node;
-            }
-#endif
-            else
-            {
-                set_no_checkmate_defense(node.record, ~pos.side_to_move(), child.record, move,
-                                         pos.piece_on(move.to_sq()));
-                node.status = DefenseNodeStatus::Final;
-            }
-        }
-        else if (child.record.proof_disproof.is_checkmate_success())
-        {
-            if (!add_checkmate_child_in_defense(node.record, child.record, i))
-                node.status = DefenseNodeStatus::Unsupported;
-        }
-        else if (child.path)
-        {
-            PathEncoding child_path = path;
-            child_path.push(move);
-            if (child.path->is_loop(child_path, false))
-            {
-#if defined(GPS_DFPN_TRACE_COMPARE)
-                if (defer_terminal && !history)
-                {
-                    node.children.push_back({move, child, false});
-                    node.deferred_loop = i;
-                    return node;
-                }
-#endif
-                node.record.proof_disproof = ProofDisproof::unknown();
-                node.status = DefenseNodeStatus::Loop;
-            }
-        }
-        node.children.push_back({move, child, false});
-        if (node.status != DefenseNodeStatus::Ready)
+        if (!append_defense_child(pos, records, paths, path, node, moves[i], i, history, remaining,
+                                  adjudicate_fourfold, defer_terminal))
             return node;
-    }
     return node;
 }
 
