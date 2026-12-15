@@ -1031,7 +1031,9 @@ class BasicExperimentalSolver {
 
     Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                   ProofDisproof threshold, int depth, const GrandparentFrame* grandparent = nullptr,
-                  Move incoming_move = Move::none(), int path_distance = 0) {
+                  Move incoming_move = Move::none(), int path_distance = 0,
+                  const PathRecord** parent_path_out = nullptr) {
+        if (parent_path_out) *parent_path_out = nullptr;
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1062,6 +1064,9 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, empty};
         }
         NodeVisit& visit = *visit_holder;
+        // 訪問中はGCがこの記録を保持する。復帰直後から親が受け取るまで
+        // 同じPathTableでGCやclearは行われない。
+        if (parent_path_out) *parent_path_out = &visit.path_record();
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
@@ -1288,10 +1293,10 @@ class BasicExperimentalSolver {
             // 攻方の候補は合法王手として生成済み。
             ASSERT_LV5(pos.gives_check(move));
             pos.do_move(move, true);
+            const PathRecord* child_path = nullptr;
             const auto next = defense(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                      move, grandparent, visit.child_distance());
+                                      move, grandparent, visit.child_distance(), &child_path);
             invalidate_collected_paths(node.children, path_generation, paths);
-            const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_) move_history_.pop_back();
@@ -1312,7 +1317,9 @@ class BasicExperimentalSolver {
 
     Result defense(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
                    ProofDisproof threshold, int depth, Move incoming_check,
-                   const GrandparentFrame* grandparent, int path_distance) {
+                   const GrandparentFrame* grandparent, int path_distance,
+                   const PathRecord** parent_path_out = nullptr) {
+        if (parent_path_out) *parent_path_out = nullptr;
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, empty};
@@ -1343,6 +1350,8 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, empty};
         }
         NodeVisit& visit = *visit_holder;
+        // attack側と同じく、親は次のGCが起きる前にこの参照を受け取る。
+        if (parent_path_out) *parent_path_out = &visit.path_record();
         peak_path_records_ = std::max(peak_path_records_, paths.size());
         if (visit.status() != NodeVisitStatus::Ready || contains_path(visit.path_record(), path))
             return loop_result(visit, paths, path, empty);
@@ -1768,10 +1777,10 @@ class BasicExperimentalSolver {
             if (piece_numbers_)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             pos.do_move(move);
+            const PathRecord* child_path = nullptr;
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                     frame.sfen.empty() ? nullptr : &frame, move, visit.child_distance());
+                                     frame.sfen.empty() ? nullptr : &frame, move, visit.child_distance(), &child_path);
             invalidate_collected_paths(node.children, path_generation, paths);
-            const PathRecord* child_path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_) move_history_.pop_back();
