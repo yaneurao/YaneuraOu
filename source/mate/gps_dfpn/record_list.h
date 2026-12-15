@@ -39,6 +39,7 @@ class RecordList {
         std::uint8_t need_full_width = 0;
         bool false_branch = false, dag_terminal = false;
         Piece last_captured = PIECE_NB;
+        bool extended = false; // 保存領域の種別。assign()では変更しない。
         std::array<Hand, COLOR_NB> stands{HAND_ZERO, HAND_ZERO};
 
         void assign(const Record& value) {
@@ -99,41 +100,50 @@ class RecordList {
         explicit Node(Node* following) : next(following) {}
         StoredRecord record;
         Node* next;
-        ExtraMasks* masks = nullptr;
-
-        bool assign(const Record& value, BoundedArena* arena) {
-            const auto* solved = value.solved.extended_words();
-            const auto* dag = value.dag_moves.extended_words();
-            if ((solved || dag) && !masks)
-            {
-                void* memory = arena ? arena->allocate(sizeof(ExtraMasks)) : std::malloc(sizeof(ExtraMasks));
-                if (!memory)
-                    return false;
-                masks = ::new (memory) ExtraMasks{};
-            }
-            record.assign(value);
-            if (solved || dag)
-            {
-                masks->has_solved = bool(solved);
-                masks->has_dag = bool(dag);
-                if (solved) masks->solved = *solved;
-                if (dag) masks->dag = *dag;
-            }
-            else if (masks)
-            {
-                masks->~ExtraMasks();
-                if (arena) arena->release(masks); else std::free(masks);
-                masks = nullptr;
-            }
-            return true;
-        }
-        Record materialize() const {
-            Record result = record.materialize();
-            if (masks && masks->has_solved) result.solved.set_extended_words(masks->solved);
-            if (masks && masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
-            return result;
-        }
     };
+    // 64手を超える印が必要な場合だけ、記録と拡張領域を一緒に確保する。
+    struct ExtendedNode : Node {
+        explicit ExtendedNode(Node* following) : Node(following) { record.extended = true; }
+        ExtraMasks masks;
+    };
+
+    static bool needs_extension(const Record& value) {
+        return value.solved.extended_words() || value.dag_moves.extended_words();
+    }
+    static void assign(Node& node, const Record& value) {
+        const auto* solved = value.solved.extended_words();
+        const auto* dag = value.dag_moves.extended_words();
+        assert(node.record.extended || (!solved && !dag));
+        node.record.assign(value);
+        if (node.record.extended)
+        {
+            auto& masks = static_cast<ExtendedNode&>(node).masks;
+            masks.has_solved = bool(solved);
+            masks.has_dag = bool(dag);
+            if (solved) masks.solved = *solved;
+            if (dag) masks.dag = *dag;
+        }
+    }
+    static Record materialize(const Node& node) {
+        Record result = node.record.materialize();
+        if (node.record.extended)
+        {
+            const auto& masks = static_cast<const ExtendedNode&>(node).masks;
+            if (masks.has_solved) result.solved.set_extended_words(masks.solved);
+            if (masks.has_dag) result.dag_moves.set_extended_words(masks.dag);
+        }
+        return result;
+    }
+    static Node* make_node(const Record& value, Node* following, BoundedArena* arena) {
+        const bool extended = needs_extension(value);
+        const auto bytes = extended ? sizeof(ExtendedNode) : sizeof(Node);
+        void* memory = arena ? arena->allocate(bytes) : std::malloc(bytes);
+        if (!memory) return nullptr;
+        Node* node = extended ? static_cast<Node*>(::new (memory) ExtendedNode(following))
+                              : ::new (memory) Node(following);
+        assign(*node, value);
+        return node;
+    }
    public:
     RecordList() = default;
     ~RecordList() { clear(); }
@@ -143,27 +153,41 @@ class RecordList {
                                                size_(std::exchange(other.size_, 0)), arena_(other.arena_) {}
     RecordList& operator=(RecordList&&) = delete;
 
-    // 循環は手順依存なので保存しない。同じ手駒の記録は追加領域なしで更新する。
+    // 循環は手順依存なので保存しない。64手超への拡張時は確保に失敗しても元の記録を残す。
     bool store(const Record& value, BoundedArena* arena = nullptr) {
         if (value.proof_disproof.is_loop_detection())
             return false;
         assert(!records_ || arena_ == arena);
-        for (Node* entry = records_; entry; entry = entry->next)
+        for (Node** link = &records_; *link; link = &(*link)->next)
+        {
+            Node* entry = *link;
             if (entry->record.stands[BLACK] == value.stands[BLACK])
             {
                 assert(entry->record.stands[WHITE] == value.stands[WHITE]);
-                return entry->assign(value, arena);
+                if (!entry->record.extended && needs_extension(value))
+                {
+                    Node* replacement = make_node(value, entry->next, arena);
+                    if (!replacement) return false;
+                    *link = replacement;
+                    destroy(entry);
+                }
+                else if (entry->record.extended && !needs_extension(value))
+                {
+                    // 空きがあれば通常形式に戻す。確保できなくても更新は可能。
+                    Node* replacement = make_node(value, entry->next, arena);
+                    if (replacement) {
+                        *link = replacement;
+                        destroy(entry);
+                    } else
+                        assign(*entry, value);
+                }
+                else
+                    assign(*entry, value);
+                return true;
             }
-        void* memory = arena ? arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
-        if (!memory)
-            return false;
-        Node* node = ::new (memory) Node(records_);
-        if (!node->assign(value, arena))
-        {
-            node->~Node();
-            if (arena) arena->release(node); else std::free(node);
-            return false;
         }
+        Node* node = make_node(value, records_, arena);
+        if (!node) return false;
         arena_ = arena;
         records_ = node;
         ++size_;
@@ -186,7 +210,7 @@ class RecordList {
             if (record.stands[BLACK] == black)
             {
                 assert(record.stands[WHITE] == white);
-                result = entry->materialize();
+                result = materialize(*entry);
                 if (result.proof_disproof.is_final())
                     break;
                 continue;
@@ -230,7 +254,7 @@ class RecordList {
     bool probe_exact(Hand black, Hand white, Record& result) const {
         for (const Node* entry = records_; entry; entry = entry->next)
             if (entry->record.stands[BLACK] == black && entry->record.stands[WHITE] == white) {
-                result = entry->materialize();
+                result = materialize(*entry);
                 return true;
             }
         return false;
@@ -319,16 +343,16 @@ class RecordList {
 
    private:
     void destroy(Node* node) {
-        if (node->masks)
-        {
-            node->masks->~ExtraMasks();
-            if (arena_) arena_->release(node->masks); else std::free(node->masks);
+        void* memory;
+        if (node->record.extended) {
+            auto* extended = static_cast<ExtendedNode*>(node);
+            memory = extended;
+            extended->~ExtendedNode();
+        } else {
+            memory = node;
+            node->~Node();
         }
-        node->~Node();
-        if (arena_)
-            arena_->release(node);
-        else
-            std::free(node);
+        if (arena_) arena_->release(memory); else std::free(memory);
     }
     void clear() {
         while (records_)

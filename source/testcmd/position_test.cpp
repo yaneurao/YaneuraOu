@@ -4802,7 +4802,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !read.dag_moves.test(65);
                 }
                 value.dag_moves.reset();
+                const auto beforeShrink = arena.used();
                 compactRecordValid &= ordinary.store(value) && bounded.store(value, &arena);
+                compactRecordValid &= arena.used() < beforeShrink;
                 for (const auto* table : {&ordinary, &bounded}) {
                     Record read;
                     compactRecordValid &= table->probe_exact(HAND_ZERO, HAND_ZERO, read)
@@ -4811,6 +4813,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS compact position records retain extended flags and release storage",
                         compactRecordValid && arena.used() == 0);
+        }
+        {
+            // リストの中間の記録だけを64手超へ拡張し、他の手駒構成とGCに影響しないことを確認する。
+            const auto exerciseExtendedList = [](BoundedArena* arena) {
+                Hand pawn = HAND_ZERO, twoPawns = HAND_ZERO;
+                add_hand(pawn, PAWN);
+                add_hand(twoPawns, PAWN); add_hand(twoPawns, PAWN);
+                Record first(HAND_ZERO, twoPawns), middle(pawn, pawn), last(twoPawns, HAND_ZERO);
+                first.proof_disproof = middle.proof_disproof = last.proof_disproof = ProofDisproof(7, 9);
+                first.node_count = last.node_count = 100;
+                middle.node_count = 1;
+                RecordList records;
+                if (!records.store(first, arena) || !records.store(middle, arena) || !records.store(last, arena))
+                    return false;
+                middle.solved.set(130);
+                middle.dag_moves.set(65);
+                if (!records.store(middle, arena) || records.size() != 3)
+                    return false;
+                Record result;
+                if (!records.probe_exact(pawn, pawn, result) || !result.solved.test(130)
+                    || !result.dag_moves.test(65))
+                    return false;
+                RecordList moved(std::move(records));
+                if (records.size() != 0 || moved.collect(10) != 1 || moved.size() != 2)
+                    return false;
+                return !moved.probe_exact(pawn, pawn, result)
+                    && moved.probe_exact(HAND_ZERO, twoPawns, result) && result.node_count == 100
+                    && moved.probe_exact(twoPawns, HAND_ZERO, result) && result.node_count == 100;
+            };
+            BoundedArena arena(65536);
+            const bool heap = exerciseExtendedList(nullptr);
+            const bool bounded = exerciseExtendedList(&arena);
+            tester.test("GPS extended record replacement preserves list and collection",
+                        heap && bounded && arena.used() == 0);
         }
         {
             // 拡張印を追加できない場合、既存の固定長記録を変更しない。
@@ -4838,6 +4874,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS compact record preserves existing value on extension allocation failure",
                         preserved && arena.used() == 0);
+        }
+        {
+            // 通常形式へ戻す領域が一時的に不足しても、印の除去は失敗しない。
+            BoundedArena arena(4096);
+            bool updated = false;
+            {
+                RecordList table;
+                Record value;
+                value.proof_disproof = ProofDisproof(7, 9);
+                value.solved.set(130);
+                if (table.store(value, &arena)) {
+                    std::vector<void*> blocks;
+                    while (void* block = arena.allocate(64)) blocks.push_back(block);
+                    while (void* block = arena.allocate(1)) blocks.push_back(block);
+                    value.solved.reset(); value.solved.set(2);
+                    value.proof_disproof = ProofDisproof(8, 10);
+                    Record read;
+                    updated = table.store(value, &arena) && table.probe_exact(HAND_ZERO, HAND_ZERO, read)
+                           && read.proof_disproof == value.proof_disproof && read.solved.test(2)
+                           && !read.solved.test(130);
+                    for (void* block : blocks) arena.release(block);
+                }
+            }
+            tester.test("GPS extended record updates without shrink allocation",
+                        updated && arena.used() == 0);
         }
         {
             auto previousPos = std::make_unique<Position>();
