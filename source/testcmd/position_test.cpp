@@ -13150,6 +13150,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dragonCrossMate.status == ShortMateStatus::Found
                     && dragonCrossMate.record.best_move == USIEngine::to_move(pos, "3f3h")
                     && hand_count(dragonCrossMate.record.proof_pieces(), GOLD) == 0);
+        // muso051: 桂による香の開きと直接王手が、同じ２手を重複して生成する。
+        pos_init("9/2p6/2sk5/+Pp2RPp2/1l5s1/p1l1R4/P1lN5/+B+p1L+b4/2+p6 b 4g2s3n9p 15");
+        const auto duplicateNumbers = OslPieceNumbers::from_position(pos);
+        auto duplicateChecks = generate_check_moves(pos).moves;
+        append_osl_duplicate_lance_knight_checks(pos, duplicateChecks);
+        auto duplicateOrdered = duplicateChecks;
+        const bool duplicatesOrdered = duplicateNumbers
+          && order_osl_generated_checks(pos, *duplicateNumbers, duplicateOrdered);
+        const auto duplicateOrder = RecordMoveOrder::make(duplicateChecks, duplicateOrdered, true);
+        const auto duplicateLeft = USIEngine::to_move(pos, "6g5e");
+        const auto duplicateRight = USIEngine::to_move(pos, "6g7e");
+        tester.test("GPS OSL preserves duplicate lance-opening knight checks",
+                    duplicatesOrdered && duplicateOrder
+                    && std::count(duplicateOrdered.begin(), duplicateOrdered.end(), duplicateLeft) == 2
+                    && std::count(duplicateOrdered.begin(), duplicateOrdered.end(), duplicateRight) == 2
+                    && !RecordMoveOrder::make(duplicateChecks, duplicateOrdered));
         // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
         pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
         const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);

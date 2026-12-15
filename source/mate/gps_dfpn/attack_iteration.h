@@ -98,7 +98,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
                 && child.move.to_sq() == previous.to_sq())
             {
-                if (!previous.is_promote() || child.move.is_promote())
+                if ((!previous.is_promote() || child.move.is_promote())
+                    && !(node.allow_duplicate_moves && previous == child.move))
                     return out;
                 if (!exactHistory || study_visited) {
                     out.dag_moves.set(i);

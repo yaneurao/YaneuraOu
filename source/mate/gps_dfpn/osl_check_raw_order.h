@@ -68,6 +68,22 @@ inline bool osl_lance_blocker_knight_move(const Position& pos, Move move) {
     return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
 }
 
+// OSLは香の利きを開く桂と、桂の直接王手を別の生成段階で列挙する。
+// 両方に該当する手は同一手でも２個の子として扱われる。
+inline void append_osl_duplicate_lance_knight_checks(const Position& pos, std::vector<Move>& moves) {
+    const Square king = pos.square<KING>(~pos.side_to_move());
+    if (king == SQ_NB)
+        return;
+    const auto count = moves.size();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const Move move = moves[i];
+        if (!move.is_promote() && osl_lance_blocker_knight_move(pos, move)
+            && Attacks::attacks_bb(move.moved_after_piece(), move.to_sq()).test(king))
+            moves.push_back(move);
+    }
+}
+
 // 香の利きを遮る馬の移動は、玉への直接王手も含めて香の段階で生成される。
 inline bool osl_lance_blocker_horse_move(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop() || type_of(pos.piece_on(move.from_sq())) != HORSE)

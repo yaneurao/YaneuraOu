@@ -36,6 +36,7 @@ struct AttackNode {
     AttackNodeStatus status = AttackNodeStatus::Ready;
     bool no_checks = false; // この呼び出しで王手なしの末端と判定した。
     bool final_from_table = false; // 局面表の確定値を取得した。
+    bool allow_duplicate_moves = false; // 本家の重複生成を比較する場合のみ。
     HistoryNodeStamp history;
 
     // 局面表に保存する記録は固定順に戻す。探索中の記録は変更しない。
@@ -64,9 +65,11 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       HistorySearchContext* history = nullptr, int remaining = 0,
                                       Move incoming = Move::none(), Piece captured = PIECE_NB,
                                       bool adjudicate_fourfold = false,
-                                      std::vector<AttackNode::Child>* reusable_children = nullptr) {
+                                      std::vector<AttackNode::Child>* reusable_children = nullptr,
+                                      bool allow_duplicate_moves = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
+    node.allow_duplicate_moves = allow_duplicate_moves;
     if (reusable_children)
     {
         node.children = std::move(*reusable_children);
@@ -116,7 +119,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     }
     if (ordered_moves)
     {
-        node.move_order = RecordMoveOrder::make(checks->moves, *ordered_moves);
+        node.move_order = RecordMoveOrder::make(checks->moves, *ordered_moves, allow_duplicate_moves);
         if (!node.move_order || !node.move_order->to_ordered(node.record))
         {
             node.status = AttackNodeStatus::Unsupported;

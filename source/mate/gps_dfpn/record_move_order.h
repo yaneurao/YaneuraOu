@@ -14,11 +14,12 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // canonical は局面だけで定まる順序、ordered は探索時の順序。
-// 同一の指し手集合でない場合や重複がある場合は変換しない。
+// 同一の指し手集合でない場合は変換しない。比較用では同一手の出現を個別に対応づける。
 class RecordMoveOrder {
    public:
     static std::optional<RecordMoveOrder> make(const std::vector<Move>& canonical,
-                                               const std::vector<Move>& ordered) {
+                                               const std::vector<Move>& ordered,
+                                               bool allow_duplicates = false) {
         if (canonical.size() != ordered.size() || canonical.size() > MAX_MOVES)
             return std::nullopt;
         RecordMoveOrder result;
@@ -29,8 +30,11 @@ class RecordMoveOrder {
             const auto it = std::find(canonical.begin(), canonical.end(), move);
             if (it == canonical.end())
                 return std::nullopt;
-            const auto index = std::size_t(it - canonical.begin());
-            if (used[index])
+            auto index = std::size_t(it - canonical.begin());
+            if (allow_duplicates)
+                while (index < canonical.size() && (used[index] || canonical[index] != move))
+                    ++index;
+            if (index == canonical.size() || used[index])
                 return std::nullopt;
             used[index] = true;
             result.canonical_indices_.push_back(index);

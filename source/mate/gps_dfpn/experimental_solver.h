@@ -1149,6 +1149,10 @@ class BasicExperimentalSolver {
         if (piece_numbers_)
         {
             generated_checks = generate_check_moves(pos);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (short_search_.osl_fixed_depth_estimate)
+                append_osl_duplicate_lance_knight_checks(pos, generated_checks->moves);
+#endif
             history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order))
             {
@@ -1158,7 +1162,13 @@ class BasicExperimentalSolver {
         }
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
-                                        Move::none(), PIECE_NB, false, &attack_scratch_[depth]);
+                                        Move::none(), PIECE_NB, false, &attack_scratch_[depth],
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                                        short_search_.osl_fixed_depth_estimate
+#else
+                                        false
+#endif
+                                        );
         ChildBufferLease<AttackNode::Child> attackBuffer(node.children, attack_scratch_[depth]);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
