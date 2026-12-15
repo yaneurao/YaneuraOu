@@ -31,6 +31,12 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
     if constexpr (std::is_same_v<Records, RecordTable>)
         if (auto probed = probe_child_without_move(pos, move, records))
         {
+            if (probed->record.best_move.is_ok())
+            {
+                pos.do_move(move);
+                probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
+                pos.undo_move(move);
+            }
             DefenseChild child{std::move(probed->record), nullptr};
             if (!child.record.proof_disproof.is_checkmate_fail())
                 child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);

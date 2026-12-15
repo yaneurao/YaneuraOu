@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstddef>
 #include <unordered_map>
+#include <utility>
 
 #include "../../extra/key128.h"
 #include "../../position.h"
@@ -43,9 +44,10 @@ class RecordTable {
         return stored;
     }
 
-    Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+    Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         const auto* list = find(board);
-        return list ? list->probe(attack_, black, white) : Record(black, white);
+        if (dominance_hit) *dominance_hit = false;
+        return list ? list->probe(attack_, black, white, dominance_hit) : Record(black, white);
     }
 
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& result) const {
@@ -57,9 +59,13 @@ class RecordTable {
     // board_key()には手番が含まれ、攻方は表ごとに固定されている。
     Record probe(const Position& pos) const {
         bool dominance_hit = false;
-        const auto* list = find(pos.board_key());
-        Record record = list ? list->probe(attack_, pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance_hit)
-                             : Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        auto record = probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance_hit);
+        return validate_probe(pos, std::move(record), dominance_hit);
+    }
+
+    // 単独表でキーから取得した記録を、そのキーに対応する実局面で検証する。
+    // 呼び出し側は照会から検証まで表が変更されないことを保証する。
+    Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
         const Move move = record.best_move;
         if (move.is_ok() && (!pos.pseudo_legal(move, true) || !pos.legal(move)
                              || (pos.side_to_move() == attack_ && !pos.gives_check(move))))

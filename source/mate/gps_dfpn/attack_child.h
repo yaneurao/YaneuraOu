@@ -67,6 +67,12 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     if constexpr (std::is_same_v<Records, RecordTable>)
         if (auto probed = probe_child_without_move(pos, move, records))
         {
+            if (probed->record.best_move.is_ok())
+            {
+                pos.do_move(move);
+                probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
+                pos.undo_move(move);
+            }
             AttackChild child{std::move(probed->record), paths.probe(probed->key.board, probed->key.stands[BLACK]),
                               cost, false};
             if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;

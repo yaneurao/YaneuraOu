@@ -4548,6 +4548,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                              && source->board_key() == target->board_key()
                              && table.store(source->board_key(), noMate);
             const auto reused = table.probe(*target);
+            bool dominance = false;
+            auto rawReused = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
+                                         &dominance);
+            const auto validated = table.validate_probe(*target, std::move(rawReused), dominance);
             BoundedArena arena(1024 * 1024);
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, noMate);
@@ -4560,6 +4564,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool collisionStored = collision.store(target->board_key(), invalid);
             tester.test("GPS dominance reuses no-mate without unavailable attack drop",
                         stored && reused.proof_disproof.is_checkmate_fail() && !reused.best_move.is_ok()
+                        && dominance && validated.proof_disproof == reused.proof_disproof
+                        && validated.best_move == reused.best_move
                         && sharedStored && sharedReused.proof_disproof.is_checkmate_fail()
                         && !sharedReused.best_move.is_ok()
                         && collisionStored && !collision.probe(*target).proof_disproof.is_final());
@@ -4580,6 +4586,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                              && source->board_key() == target->board_key()
                              && table.store(source->board_key(), mate);
             const auto reused = table.probe(*target);
+            bool dominance = false;
+            auto rawReused = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
+                                         &dominance);
+            const auto validated = table.validate_probe(*target, std::move(rawReused), dominance);
             BoundedArena arena(1024 * 1024);
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, mate);
@@ -4599,6 +4609,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool badEscapeStored = badDominance.store(source->board_key(), occupied);
             tester.test("GPS dominance reuses mate without unavailable defense drop",
                         stored && reused.proof_disproof.is_checkmate_success() && !reused.best_move.is_ok()
+                        && dominance && validated.proof_disproof == reused.proof_disproof
+                        && validated.best_move == reused.best_move
                         && sharedStored && sharedReused.proof_disproof.is_checkmate_success()
                         && !sharedReused.best_move.is_ok()
                         && collisionStored && !collision.probe(*target).proof_disproof.is_final()
@@ -5351,10 +5363,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         wrongTurnRecord.proof_disproof = ProofDisproof::no_checkmate();
         const bool collisionStored = collisionRecords.store(pos.board_key(), wrongTurnRecord);
         pos.undo_move(checkingDrop);
-        const bool collisionFastPath = bool(probe_child_without_move(pos, checkingDrop, collisionRecords));
+        const auto collisionProbe = probe_child_without_move(pos, checkingDrop, collisionRecords);
         const auto collisionChild = probe_attack_child(pos, checkingDrop, collisionRecords, gpsPaths);
         tester.test("GPS child key lookup retains collision move validation",
-                    keyOnlyChild && firstChild && collisionStored && !collisionFastPath && collisionChild
+                    keyOnlyChild && firstChild && collisionStored && collisionProbe
+                    && collisionProbe->record.best_move == checkingDrop && collisionChild
                     && collisionChild->record.proof_disproof == firstChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
         std::optional<std::uint8_t> cachedLiberty;
