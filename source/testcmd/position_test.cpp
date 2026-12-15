@@ -2856,6 +2856,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL keeps a lance-opening silver in its generation phase",
                     lanceSilverOrdered && USIEngine::move(lanceSilverMoves)
                         == " 9g4b+ 4f5g 4f5e 4f3e P*4b 2a3a 9g3a+");
+        // muso031h: 香の利きを開く成銀も、別の馬の王手と同じ区間に入れない。
+        pos_init("6gk1/8n/P2n1n+B1p/4+R2+S1/3p2pLP/5Pl2/9/2N4PG/3G1+p3 b 4Prbg3s2l6p 29");
+        const auto lanceProSilverNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+        auto lanceProSilverMoves = generate_check_moves(pos).moves;
+        const bool lanceProSilverOrdered = lanceProSilverNumbers
+            && Mate::GpsDfpn::order_osl_generated_checks(pos, *lanceProSilverNumbers, lanceProSilverMoves);
+        if (lanceProSilverOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceProSilverMoves);
+        tester.test("GPS OSL keeps a lance-opening promoted silver in its generation phase",
+                    lanceProSilverOrdered && USIEngine::move(lanceProSilverMoves)
+                        == " 3c2b 2d3d 2d1d 2d1c 3c4c 3c3b 3c1a");
         // muso005: 玉から２升離れた角も、香の利きを開く角の段階にまとめる。
         pos_init("+r2k2ln1/5l3/2pBS1pnp/3L1pP1s/3s1N3/R4N3/9/9/9 b 2Pb4gsl11p 1");
         const auto distantLanceBishopNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);

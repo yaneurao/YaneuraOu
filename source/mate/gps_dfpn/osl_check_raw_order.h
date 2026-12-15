@@ -81,12 +81,12 @@ inline bool osl_lance_blocker_horse_move(const Position& pos, Move move) {
     return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
 }
 
-// 玉と香の間の金・銀は、香の段階で直接王手と開き王手をまとめて生成する。
+// 玉と香の間の金・銀・成銀は、香の段階でまとめて生成する。
 inline bool osl_lance_blocker_gold_or_silver_move(const Position& pos, Move move) {
     if (!move.is_ok() || move.is_drop())
         return false;
     const PieceType moving = type_of(pos.piece_on(move.from_sq()));
-    if (moving != GOLD && moving != SILVER)
+    if (moving != GOLD && moving != SILVER && moving != PRO_SILVER)
         return false;
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
