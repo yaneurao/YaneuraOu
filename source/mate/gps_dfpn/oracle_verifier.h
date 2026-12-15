@@ -239,6 +239,10 @@ class BasicOracleProofVerifier {
 #endif
         Result result = [&]() -> Result {
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            // 本家は受方のオラクルに入ってから王手の有無を検査する。
+            // 王手でない場合は表の証明を使わず、未確定として戻す。
+            if (config_.osl_native_path_visits && pos.side_to_move() != attack_ && !pos.checkers())
+                return {OracleVerifyStatus::Incomplete, empty};
             // 本家はオラクルの攻方局面に入るたび表を再照会し、確定済みなら戻る。
             // 受方の子を先読みした後に、別の応手で証明が追加される場合がある。
             if (config_.osl_reuse_unbounded_attack_entry && pos.side_to_move() == attack_)
@@ -363,7 +367,16 @@ class BasicOracleProofVerifier {
 #endif
         Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check, unique_alternate) : source_check;
         bool pawn_foul = false;
+        bool native_noncheck = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家のOracleAdjustは、元の移動元が使える場合、王手でなくても
+        // 合法な手を受方検証に渡す。受方側で必ず未確定として戻す。
+        if (config_.osl_native_path_visits && !check.is_ok() && well_formed_oracle_move(source_check)
+            && pos.pseudo_legal(source_check, true) && pos.legal(source_check) && !pos.gives_check(source_check))
+        {
+            check = source_check;
+            native_noncheck = true;
+        }
         // 本家のオラクルは打歩詰め候補も一手進め、応手なしを確認した後に
         // 反則と判定する。通常探索では合法手でないため従来どおり除外する。
         if (config_.osl_follow_pawn_foul && well_formed_oracle_move(source_check)
@@ -380,7 +393,8 @@ class BasicOracleProofVerifier {
         }
 #endif
         if (!oracle.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(check)
-            || (!pawn_foul && (!pos.pseudo_legal(check, true) || !pos.legal(check) || !pos.gives_check(check))))
+            || (!pawn_foul && (!pos.pseudo_legal(check, true) || !pos.legal(check)
+                               || (!native_noncheck && !pos.gives_check(check)))))
             return try_one_ply(pos, depth);
         if (oracle_pos_
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -420,7 +434,7 @@ class BasicOracleProofVerifier {
             oracle_pos_->do_move(source_check);
 #if defined(GPS_DFPN_TRACE_COMPARE)
         std::optional<Result> cached_child;
-        if (config_.osl_reuse_unbounded_defense)
+        if (config_.osl_reuse_unbounded_defense && !native_noncheck)
         {
             const Record cached = records_->probe(pos);
             const Move best = cached.best_move;

@@ -12397,6 +12397,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullImmediate.status == ShortMateStatus::Found
                     && fullImmediate.record.best_move == discoveredMate
                     && oslFiltered.status == ShortMateStatus::NotFound && pos.sfen() == discoveredSfen);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            // muso012: 証明元の王手は対象局面では香に遮られる。
+            auto target = std::make_unique<Position>();
+            auto source = std::make_unique<Position>();
+            target->set("2+r1l1R2/4p4/9/7Lk/1ln1+p1n2/p2s1sNng/9/4s4/2+p4+p1 b P2b3gsl12p 1");
+            source->set("2+r1l1R2/4p4/9/8k/1ln1+p1n2/p2s1sNng/9/4s4/2+p4+p1 b LP2b3gsl12p 1");
+            const auto targetBefore = target->sfen();
+            const auto sourceBefore = source->sfen();
+            const Move sourceMove = USIEngine::to_move(*source, "3a3d+");
+            const Move targetMove = USIEngine::to_move(*target, "3a3d+");
+            RecordTable table(BLACK);
+            Record sourceProof(source->hand_of(BLACK), source->hand_of(WHITE));
+            sourceProof.proof_disproof = ProofDisproof::checkmate();
+            sourceProof.set_proof_pieces(HAND_ZERO);
+            sourceProof.best_move = sourceMove;
+            bool ready = sourceMove.is_ok() && source->pseudo_legal(sourceMove, true)
+                      && source->legal(sourceMove) && source->gives_check(sourceMove)
+                      && targetMove.is_ok() && target->pseudo_legal(targetMove, true)
+                      && target->legal(targetMove) && !target->gives_check(targetMove)
+                      && table.store(source->board_key(), sourceProof);
+            if (ready) {
+                target->do_move(targetMove);
+                Record fakeProof(target->hand_of(BLACK), target->hand_of(WHITE));
+                fakeProof.proof_disproof = ProofDisproof::checkmate();
+                fakeProof.set_proof_pieces(HAND_ZERO);
+                ready = table.store(target->board_key(), fakeProof);
+                target->undo_move(targetMove);
+            }
+            OracleProofVerifier verifier;
+            OracleVerifierConfig config;
+            config.osl_native_path_visits = true;
+            config.osl_reuse_unbounded_defense = true;
+            const auto result = verifier.verify_guided(*target, *source, table, 1000, 3, nullptr, config);
+            tester.test("GPS oracle counts and rejects a nonchecking source move",
+                        ready && result.status == OracleVerifyStatus::Incomplete && result.nodes == 2
+                        && target->sfen() == targetBefore && source->sfen() == sourceBefore);
+        }
+#endif
         // muso012: 香が移動元を利かすため、本家は釘付けを考慮せず2c2d+を見送る。
         pos_init("2+r1l2l1/4p1B2/7R1/8k/1ln1+p1n2/p2s1sNng/9/4s4/2+p4+p1 b Pb3gsl12p 1");
         const auto pinnedLanceSfen = pos.sfen();
