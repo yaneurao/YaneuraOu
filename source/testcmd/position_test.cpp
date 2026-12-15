@@ -13013,6 +13013,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     defendedCapture.is_ok() && !osl_immediate_matches_static_effects(pos, defendedCapture)
                     && captureFull.status == ShortMateStatus::Found && captureFull.record.best_move == defendedCapture
                     && captureFiltered.status == ShortMateStatus::NotFound && pos.sfen() == defendedCaptureSfen);
+        // muso040h: 桂が敵の利く駒を取る王手は、本家の高速１手検査が見つける。
+        pos_init("7n1/4+B2P1/3S2l2/2l2k2P/4pp3/4sLpSr/4l2s1/3N5/+B8 b 2Pr4g2n11p 15");
+        const Move defendedKnightCapture = USIEngine::to_move(pos, "6h5f");
+        const auto knightCaptureFiltered = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, nullptr,
+                                                             nullptr, nullptr, true);
+        tester.test("GPS OSL immediate filter permits a defended knight capture",
+                    defendedKnightCapture.is_ok() && osl_immediate_matches_static_effects(pos, defendedKnightCapture)
+                    && knightCaptureFiltered.status == ShortMateStatus::Found
+                    && knightCaptureFiltered.record.best_move == defendedKnightCapture);
         // muso003: 空の8eにも受方の金が利くため、本家は 8d8e を見送る。
         pos_init("1n7/1L1Bp4/1n7/1Gp2+R3/k1g2l3/+nP7/3n5/2P2+B3/9 b Pr2g4s2l13p 1");
         const auto defendedEmptySfen = pos.sfen();

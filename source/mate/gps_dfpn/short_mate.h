@@ -139,9 +139,11 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     // OSLの候補判定は、玉に隣接する着手先に玉以外の受方の駒が利くと、
     // 着手先が空き升や、着手で開き王手が生じる場合でも見送る。
+    // 桂の王手は着手先が玉に隣接しないため、取った駒への利きだけでは見送らない。
     const Piece captured = pos.piece_on(move.to_sq());
     if (Attacks::kingEffect(king).test(move.to_sq())
-        || (captured != NO_PIECE && color_of(captured) != attack))
+        || (captured != NO_PIECE && color_of(captured) != attack
+            && type_of(move.moved_after_piece()) != KNIGHT))
     {
         Bitboard defenders = pos.attackers_to(~attack, move.to_sq()) & pos.pieces(~attack);
         defenders &= ~square_bb(king);
