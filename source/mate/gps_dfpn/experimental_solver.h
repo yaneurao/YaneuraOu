@@ -1216,7 +1216,7 @@ class BasicExperimentalSolver {
             history_order.clear();
             attack_move_scratch_[depth].ordered.swap(history_order);
         }
-        ChildBufferLease attackBuffer(node.children, attack_scratch_[depth]);
+        ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_scratch_[depth]);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -1438,7 +1438,7 @@ class BasicExperimentalSolver {
 #endif
                                          &defense_scratch_[depth], sequential_defense,
                                          preprobed_record ? &*preprobed_record : nullptr);
-        ChildBufferLease defenseBuffer(node.children, defense_scratch_[depth]);
+        ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
