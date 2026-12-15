@@ -548,8 +548,21 @@ class BasicExperimentalSolver {
         if (result != DagTraceStatus::InvalidFrame)
         {
             child.state.record.set_last_move(child.move, pos.captured_piece());
-            records.update_predecessor(pos.board_key(), pos.hand_of(BLACK), child.move,
-                                       pos.captured_piece(), child.state.record.dag_terminal);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            if (short_search_.osl_fixed_depth_estimate)
+            {
+                // 本家は選択時に保持していた子の記録全体を再保存する。
+                // 探索中に同じ局面が更新されていても、その時点の値に戻る。
+                if (!store_record(pos, records, child.state.record))
+                {
+                    pos.undo_move(child.move);
+                    return ExperimentalStatus::TableLimit;
+                }
+            }
+            else
+#endif
+                records.update_predecessor(pos.board_key(), pos.hand_of(BLACK), child.move,
+                                           pos.captured_piece(), child.state.record.dag_terminal);
         }
         pos.undo_move(child.move);
         return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
