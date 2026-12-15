@@ -978,6 +978,16 @@ class BasicExperimentalSolver {
 #endif
             if (proof.status == OracleVerifyStatus::Stopped)
                 return ExperimentalStatus::Stopped;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            // 本家は祖父局面の証明を再利用できなかった場合にも、オラクルが
+            // 作成した子の手順表を後続の合駒集約で参照する。
+            if (short_search_.osl_fixed_depth_estimate && short_search_.oracle_record_paths)
+            {
+                pos.do_move(child.move);
+                child.state.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
+                pos.undo_move(child.move);
+            }
+#endif
             if (proof.status == OracleVerifyStatus::Proven)
             {
                 proof.record.node_count = static_cast<std::uint32_t>(
