@@ -27,7 +27,7 @@ struct AttackChild {
     bool pawn_foul = false;
     unsigned working = 0;
     // 展開時に循環値へ置換する前の値。合流元の追跡は本家と同じくこちらで判定する。
-    std::optional<ProofDisproof> before_loop;
+    std::optional<ProofDisproof> before_loop = std::nullopt;
 };
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
