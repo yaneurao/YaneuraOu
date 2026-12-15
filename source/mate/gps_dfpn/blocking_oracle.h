@@ -59,6 +59,11 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
     auto oracle_history = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
     oracle_history.push_back({target_move, !target_move.is_drop() && pos.piece_on(target_move.to_sq()) != NO_PIECE});
     config.osl_move_history = &oracle_history;
+    auto target_numbers = config.osl_piece_numbers ? std::optional<OslPieceNumbers>(*config.osl_piece_numbers)
+                                                   : std::nullopt;
+    if (target_numbers && !target_numbers->apply(target_move))
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+    config.osl_piece_numbers = target_numbers ? &*target_numbers : nullptr;
 #endif
     pos.do_move(target_move);
     BasicOracleProofVerifier<Records> verifier;

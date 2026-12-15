@@ -802,6 +802,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
             oracle_config.osl_move_history = &move_history_;
+            oracle_config.osl_piece_numbers = short_search_.osl_fixed_depth_estimate && piece_numbers_
+                                            ? &*piece_numbers_ : nullptr;
 #endif
             if (short_search_.oracle_record_paths)
             {
@@ -952,6 +954,8 @@ class BasicExperimentalSolver {
             oracle_config.osl_synthetic_oracle = short_search_.oracle_synthetic_keys;
             oracle_config.osl_escape_order = short_search_.oracle_osl_escape_order;
             oracle_config.osl_move_history = &move_history_;
+            oracle_config.osl_piece_numbers = short_search_.osl_fixed_depth_estimate && piece_numbers_
+                                            ? &*piece_numbers_ : nullptr;
 #endif
             if (short_search_.oracle_record_paths)
             {

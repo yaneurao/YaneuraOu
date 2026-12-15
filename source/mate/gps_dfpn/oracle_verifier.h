@@ -95,6 +95,8 @@ struct OracleVerifierConfig {
     // 暫定比較。局面から駒番号を再構成し、根からの番号は維持しない。
     bool osl_escape_order = false;
     const std::vector<OslHistoryMove>* osl_move_history = nullptr;
+    // 検証対象の局面に同期した本家の駒番号。検証器内ではコピーして追跡する。
+    const OslPieceNumbers* osl_piece_numbers = nullptr;
     void* osl_dag_context = nullptr;
     void (*osl_dag_unresolved)(void*, const Position&, const Record&,
                                const std::vector<OracleDagVisit>&) = nullptr;
@@ -148,6 +150,8 @@ class BasicOracleProofVerifier {
         precheck_only_ = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
         synthetic_oracle_.reset();
+        piece_numbers_ = config.osl_piece_numbers ? std::optional<OslPieceNumbers>(*config.osl_piece_numbers)
+                                                  : std::nullopt;
         move_history_ = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
         if (config.osl_synthetic_oracle && oracle_pos) {
             synthetic_oracle_ = PredecessorKey{oracle_pos->board_key(),
@@ -365,7 +369,11 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         unique_alternate = config_.osl_unique_alternate_ray;
 #endif
-        Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check, unique_alternate) : source_check;
+        Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check, unique_alternate
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                                                       , piece_numbers_ ? &*piece_numbers_ : nullptr
+#endif
+                                                       ) : source_check;
         bool pawn_foul = false;
         bool native_noncheck = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -425,6 +433,11 @@ class BasicOracleProofVerifier {
         }
         move_history_.push_back({check, captured != NO_PIECE});
 #endif
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        std::optional<OslPieceNumbers::Undo> number_undo;
+        if (piece_numbers_ && !(number_undo = piece_numbers_->apply(check)))
+            return {OracleVerifyStatus::Incomplete, result};
+#endif
         pos.do_move(check);
         if (oracle_pos_
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -473,6 +486,7 @@ class BasicOracleProofVerifier {
             oracle_pos_->undo_move(source_check);
         pos.undo_move(check);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        if (number_undo) piece_numbers_->undo(*number_undo);
         move_history_.pop_back();
         if (priorSynthetic)
             synthetic_board_.apply(check, captured, -1);
@@ -801,6 +815,17 @@ class BasicOracleProofVerifier {
             }
             move_history_.push_back({escape, !escape.is_drop() && pos.piece_on(escape.to_sq()) != NO_PIECE});
 #endif
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            std::optional<OslPieceNumbers::Undo> number_undo;
+            if (piece_numbers_ && !(number_undo = piece_numbers_->apply(escape)))
+            {
+                move_history_.pop_back();
+                if (priorSynthetic)
+                    synthetic_board_.apply(escape, synthetic_captured, -1);
+                synthetic_oracle_ = priorSynthetic;
+                return {OracleVerifyStatus::Incomplete, result};
+            }
+#endif
             pos.do_move(escape);
             Position* saved_oracle = oracle_pos_;
             const bool unmatched = oracle_pos_ && !synthetic && !source_escape.is_ok();
@@ -828,6 +853,7 @@ class BasicOracleProofVerifier {
                 oracle_pos_->undo_move(source_escape);
             pos.undo_move(escape);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+            if (number_undo) piece_numbers_->undo(*number_undo);
             move_history_.pop_back();
             if (priorSynthetic)
                 synthetic_board_.apply(escape, synthetic_captured, -1);
@@ -884,6 +910,7 @@ class BasicOracleProofVerifier {
     std::optional<PredecessorKey> synthetic_oracle_;
     SyntheticOracleBoard synthetic_board_;
     std::vector<OslHistoryMove> move_history_;
+    std::optional<OslPieceNumbers> piece_numbers_;
 #endif
     const std::atomic<bool>* stop_ = nullptr;
     Color attack_ = BLACK;

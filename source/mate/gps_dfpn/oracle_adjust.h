@@ -5,6 +5,7 @@
 #define GPS_DFPN_ORACLE_ADJUST_H_INCLUDED
 
 #include "check_moves.h"
+#include "osl_piece_numbers.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -25,7 +26,8 @@ inline bool well_formed_oracle_move(Move move) {
 // オラクルの王手を、対象局面で同じ移動先・着手後の駒となる合法王手に対応させる。
 // 元の移動元が使えない遠方駒は、同じ方向から利く飛車・角・香に限り代用する。
 // 候補がない場合はMove::none()を返し、詰み・不詰は判定しない。
-inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool unique_alternate = false) {
+inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool unique_alternate = false,
+                                const OslPieceNumbers* numbers = nullptr) {
     if (!well_formed_oracle_move(oracle_move))
         return Move::none();
     const Piece after = oracle_move.moved_after_piece();
@@ -62,6 +64,7 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool uniq
     const int dy = sign(int(rank_of(oracle_move.from_sq())) - int(rank_of(to)));
     Move alternate = Move::none();
     bool multiple_alternates = false;
+    int alternate_number = -1;
     for (Move candidate : checks.moves)
     {
         if (candidate.is_drop() || candidate.to_sq() != to || candidate.moved_after_piece() != after)
@@ -74,12 +77,17 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool uniq
             return candidate;
         if (alternate.is_ok())
             multiple_alternates = true;
-        else
+        const int number = numbers ? numbers->number_at(candidate.from_sq()) : -1;
+        if (!alternate.is_ok() || (numbers && number > alternate_number))
+        {
             alternate = candidate;
+            alternate_number = number;
+        }
     }
     // 本家は同じ方向の候補がなくても最後の候補を試す場合がある。
     // 比較時は、候補が一つで本家の駒番号順に依存しない場合のみ再現する。
-    return unique_alternate && !multiple_alternates ? alternate : Move::none();
+    return unique_alternate && (!multiple_alternates || (numbers && alternate_number >= 0))
+         ? alternate : Move::none();
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

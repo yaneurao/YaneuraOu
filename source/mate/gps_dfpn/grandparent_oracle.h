@@ -80,6 +80,11 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
     auto oracle_history = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
     oracle_history.push_back({shared_escape, !shared_escape.is_drop() && current.piece_on(shared_escape.to_sq()) != NO_PIECE});
     config.osl_move_history = &oracle_history;
+    auto target_numbers = config.osl_piece_numbers ? std::optional<OslPieceNumbers>(*config.osl_piece_numbers)
+                                                   : std::nullopt;
+    if (target_numbers && !target_numbers->apply(shared_escape))
+        return {OracleVerifyStatus::Incomplete, initial, 0};
+    config.osl_piece_numbers = target_numbers ? &*target_numbers : nullptr;
 #endif
     current.do_move(shared_escape);
     BasicOracleProofVerifier<Records> verifier;

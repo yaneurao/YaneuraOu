@@ -6505,6 +6505,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && alternatePos->legal(adjusted) && alternatePos->gives_check(adjusted)
                         && alternatePos->sfen() == before);
         }
+        {
+            // muso047: 別方向の龍が２枚ある場合、本家は駒番号順の最後を使う。
+            auto alternatePos = std::make_unique<Position>();
+            const bool ready = !alternatePos->set("3l5/9/3l2S2/9/+p8/1+p3+R3/1NN2+R3/2G1p4/3+p2k2 b BGL2Pb2g3s2nl12p 17").has_value();
+            const auto numbers = OslPieceNumbers::from_position(*alternatePos);
+            const Move source = make_move(SQ_45, SQ_36, B_DRAGON);
+            const Move expected = make_move(SQ_47, SQ_36, B_DRAGON);
+            const Move adjusted = numbers ? adjust_oracle_check(*alternatePos, source, true, &*numbers) : Move::none();
+            tester.test("GPS oracle comparison selects the last numbered alternate rook",
+                        ready && numbers && !adjust_oracle_check(*alternatePos, source, true).is_ok()
+                        && adjusted == expected && alternatePos->pseudo_legal(adjusted, true)
+                        && alternatePos->legal(adjusted) && alternatePos->gives_check(adjusted));
+        }
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
         const Move oracleDrop = make_move_drop(GOLD, SQ_52, BLACK);
         tester.test("GPS oracle preserves a legal drop", adjust_oracle_check(pos, oracleDrop) == oracleDrop);
