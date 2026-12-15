@@ -5496,6 +5496,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         {
+            // 子候補の記録を移動しても、64手超の印が配列内に残る。
+            RecordTable records(BLACK);
+            PathTable paths(BLACK);
+            pos.do_move(checkingDrop);
+            Record attackChild(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            attackChild.proof_disproof = ProofDisproof(7, 9);
+            attackChild.solved.set(65);
+            attackChild.dag_moves.set(129);
+            bool ok = records.store(pos.board_key(), attackChild);
+            const auto escapes = generate_escape_moves(pos);
+            if (escapes.moves.empty())
+                ok = false;
+            else
+            {
+                const Move escape = escapes.moves.front();
+                pos.do_move(escape);
+                Record defenseChild(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                defenseChild.proof_disproof = ProofDisproof(11, 13);
+                defenseChild.solved.set(66);
+                defenseChild.dag_moves.set(130);
+                ok &= records.store(pos.board_key(), defenseChild);
+                pos.undo_move(escape);
+                const auto node = prepare_defense_node(pos, records, paths, PathEncoding(WHITE),
+                                                       false, nullptr, false, &escapes);
+                const auto it = std::find_if(node.children.begin(), node.children.end(),
+                                             [&](const auto& c) { return c.move == escape; });
+                ok &= it != node.children.end() && it->state.record.solved.test(66)
+                   && it->state.record.dag_moves.test(130);
+            }
+            pos.undo_move(checkingDrop);
+            const auto node = prepare_attack_node(pos, records, paths, PathEncoding(BLACK));
+            const auto it = std::find_if(node.children.begin(), node.children.end(),
+                                         [&](const auto& c) { return c.move == checkingDrop; });
+            ok &= it != node.children.end() && it->state.record.solved.test(65)
+               && it->state.record.dag_moves.test(129);
+            tester.test("GPS child preparation preserves extended record masks",
+                        ok && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
+        {
             const auto generated = generate_check_moves(pos);
             const auto original = generated.moves;
             auto reversed = original;

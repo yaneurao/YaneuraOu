@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "attack_child.h"
@@ -160,7 +161,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         std::optional<AttackChild> child;
         if (history)
         {
-            const auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
+            auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
             if (probed.status == HistoryStatus::Fourfold)
             {
                 if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, pos.side_to_move()))
@@ -184,7 +185,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                 node.status = AttackNodeStatus::Unsupported;
                 return node;
             }
-            child = probed.child;
+            child = std::move(probed.child);
         }
         else
             child = probe_attack_child(pos, move, records, paths, &liberty_mask);
@@ -229,7 +230,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                 child->record.proof_disproof = ProofDisproof::loop_detection();
             }
         }
-        node.children.push_back({move, *child, false});
+        // 子の記録は以後、候補配列が所有する。
+        node.children.push_back({move, std::move(*child), false});
         if (node.status != AttackNodeStatus::Ready)
             return node;
     }

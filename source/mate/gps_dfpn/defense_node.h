@@ -84,7 +84,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     DefenseChild child;
     if (history)
     {
-        const auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
+        auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
         if (probed.status == HistoryStatus::Fourfold)
         {
             if (adjudicate_fourfold && fourfold_definitely_not_mate(probed.fourfold, ~pos.side_to_move()))
@@ -110,7 +110,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
             node.status = DefenseNodeStatus::Unsupported;
             return false;
         }
-        child = *probed.child;
+        child = std::move(*probed.child);
     }
     else
         child = probe_defense_child(pos, move, records, paths);
@@ -122,7 +122,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
         else if (defer_terminal && !history)
         {
-            add_child({move, child, false});
+            add_child({move, std::move(child), false});
             node.deferred_refutation = i;
             return false;
         }
@@ -148,7 +148,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (defer_terminal && !history)
             {
-                add_child({move, child, false});
+                add_child({move, std::move(child), false});
                 node.deferred_loop = i;
                 return false;
             }
@@ -157,7 +157,8 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
             node.status = DefenseNodeStatus::Loop;
         }
     }
-    add_child({move, child, false});
+    // 子の記録は以後、候補配列が所有する。
+    add_child({move, std::move(child), false});
     if (node.status != DefenseNodeStatus::Ready)
         return false;
     return true;
