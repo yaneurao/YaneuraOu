@@ -13079,6 +13079,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && bishopBlockMate.record.best_move == USIEngine::to_move(pos, "2c2b")
                     && hand_count(bishopBlockMate.record.proof_pieces(), LANCE) == 1
                     && hand_count(bishopBlockMate.record.proof_pieces(), KNIGHT) == 1);
+        // muso031h: 角の開き王手を作る龍は、移動方向と距離の順に生成する。
+        pos_init("6g1k/9/P2n2+R1p/7N1/3p2p1P/3B1Pl2/p7N/2N4PG/3G1+p3 b LPrbg4s2l8p 57");
+        const auto dragonOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto dragonOpenChecks = generate_check_moves(pos).moves;
+        const bool dragonOpenOrdered = dragonOpenNumbers
+          && order_osl_generated_checks(pos, *dragonOpenNumbers, dragonOpenChecks);
+        const auto dragonOpenMate = dragonOpenNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*dragonOpenNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL orders dragon discovered checks by direction and distance",
+                    dragonOpenOrdered && USIEngine::move(dragonOpenChecks)
+                      == " 2d1b+ L*1b 3c4b 3c3b 3c3a 3c3d 3c3e 3c4c 3c5c 3c6c 3c2c 3c1c 3c2b"
+                    && dragonOpenMate.status == ShortMateStatus::Found
+                    && dragonOpenMate.record.best_move == USIEngine::to_move(pos, "3c3b")
+                    && hand_count(dragonOpenMate.record.proof_pieces(), LANCE) == 1);
         // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
         pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
         const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);

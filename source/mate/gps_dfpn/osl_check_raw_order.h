@@ -166,6 +166,27 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                     if (df == dirs[i][0] && dr == dirs[i][1])
                         return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, i, 0};
             }
+            // 角の利きを開く龍は、PieceOnBoardの移動方向・距離順。
+            // 移動先でも角の利きを遮る直接王手は、その後に生成される。
+            if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq() && moving == DRAGON)
+            {
+                const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+                const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+                const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+                const Square king = pos.square<KING>(~pos.side_to_move());
+                int direction = 8;
+                if (!Attacks::between_exclusive_bb(*generator, king).test(move.to_sq()))
+                {
+                    if (df && dr)
+                        direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
+                    else if (dr)
+                        direction = dr < 0 ? 4 : 5;
+                    else
+                        direction = df > 0 ? 6 : 7;
+                }
+                return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
+                                      direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
+            }
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
     if (move.is_drop() && (move.move_dropped_piece() == ROOK || move.move_dropped_piece() == BISHOP))
