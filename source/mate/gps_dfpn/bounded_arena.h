@@ -22,15 +22,23 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 個々のオブジェクトの構築・破棄は呼び出し側が行う。
 class BoundedArena {
     static constexpr std::size_t Alignment = alignof(std::max_align_t) > 32 ? alignof(std::max_align_t) : 32;
+    static constexpr std::size_t FreeFlag = 1;
     struct alignas(Alignment) Block {
-        std::size_t size; // ヘッダを除く領域のサイズ。
+        // サイズはAlignmentの倍数なので、最下位bitを空き状態に使う。
+        std::size_t size_and_flags;
         Block* prev;
         Block* next;
+        std::size_t size() const { return size_and_flags & ~FreeFlag; }
+        bool is_free() const { return bool(size_and_flags & FreeFlag); }
+        void set_size(std::size_t bytes) { size_and_flags = bytes | (size_and_flags & FreeFlag); }
+    };
+    // 空きブロックのpayload内にのみ存在する。確保中には使用しない。
+    struct FreeLinks {
         Block* free_prev;
         Block* free_next;
-        bool free;
     };
     static_assert(sizeof(Block) % Alignment == 0);
+    static_assert(sizeof(FreeLinks) <= Alignment);
 
    public:
     // 各割り当てで必要となる管理領域と整列の最大追加バイト数。
@@ -50,7 +58,8 @@ class BoundedArena {
         if (!storage_)
             return;
         capacity_ = bytes;
-        free_head_ = ::new (storage_) Block{bytes - sizeof(Block), nullptr, nullptr, nullptr, nullptr, true};
+        free_head_ = ::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr, nullptr};
+        ::new (static_cast<void*>(free_head_ + 1)) FreeLinks{nullptr, nullptr};
     }
     ~BoundedArena() {
         std_aligned_free(storage_);
@@ -69,25 +78,24 @@ class BoundedArena {
         if (!bytes || bytes > std::numeric_limits<std::size_t>::max() - (Alignment - 1))
             return nullptr;
         bytes = (bytes + Alignment - 1) / Alignment * Alignment;
-        for (Block* block = free_head_; block; block = block->free_next)
+        for (Block* block = free_head_; block; block = links(block).free_next)
         {
-            if (block->size < bytes)
+            if (block->size() < bytes)
                 continue;
             remove_free(block);
-            const auto remainder = block->size - bytes;
+            const auto remainder = block->size() - bytes;
             if (remainder >= sizeof(Block) + Alignment)
             {
                 auto* location = reinterpret_cast<unsigned char*>(block + 1) + bytes;
-                auto* split = ::new (location) Block{remainder - sizeof(Block), block, block->next,
-                                                       nullptr, nullptr, true};
+                auto* split = ::new (location) Block{(remainder - sizeof(Block)) | FreeFlag, block, block->next};
                 if (split->next)
                     split->next->prev = split;
                 block->next = split;
-                block->size = bytes;
+                block->set_size(bytes);
                 add_free(split);
             }
-            block->free = false;
-            used_ += sizeof(Block) + block->size;
+            block->size_and_flags &= ~FreeFlag;
+            used_ += sizeof(Block) + block->size();
             publish_usage();
             return block + 1;
         }
@@ -100,23 +108,23 @@ class BoundedArena {
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
         auto* block = static_cast<Block*>(ptr) - 1;
-        assert(!block->free && used_ >= sizeof(Block) + block->size);
-        used_ -= sizeof(Block) + block->size;
-        block->free = true;
-        if (block->next && block->next->free)
+        assert(!block->is_free() && used_ >= sizeof(Block) + block->size());
+        used_ -= sizeof(Block) + block->size();
+        block->size_and_flags |= FreeFlag;
+        if (block->next && block->next->is_free())
         {
             Block* next = block->next;
             remove_free(next);
-            block->size += sizeof(Block) + next->size;
+            block->set_size(block->size() + sizeof(Block) + next->size());
             block->next = next->next;
             if (block->next)
                 block->next->prev = block;
         }
-        if (block->prev && block->prev->free)
+        if (block->prev && block->prev->is_free())
         {
             Block* prev = block->prev;
             remove_free(prev);
-            prev->size += sizeof(Block) + block->size;
+            prev->set_size(prev->size() + sizeof(Block) + block->size());
             prev->next = block->next;
             if (prev->next)
                 prev->next->prev = prev;
@@ -146,23 +154,24 @@ class BoundedArena {
         if (peak_ && peak_->load(std::memory_order_relaxed) < used_)
             peak_->store(used_, std::memory_order_relaxed);
     }
+    static FreeLinks& links(Block* block) { return *reinterpret_cast<FreeLinks*>(block + 1); }
     void add_free(Block* block) {
-        assert(block->free);
-        block->free_prev = nullptr;
-        block->free_next = free_head_;
+        assert(block->is_free() && block->size() >= sizeof(FreeLinks));
+        ::new (static_cast<void*>(block + 1)) FreeLinks{nullptr, free_head_};
         if (free_head_)
-            free_head_->free_prev = block;
+            links(free_head_).free_prev = block;
         free_head_ = block;
     }
     void remove_free(Block* block) {
-        assert(block->free);
-        if (block->free_prev)
-            block->free_prev->free_next = block->free_next;
+        assert(block->is_free());
+        const auto previous = links(block).free_prev;
+        const auto next = links(block).free_next;
+        if (previous)
+            links(previous).free_next = next;
         else
-            free_head_ = block->free_next;
-        if (block->free_next)
-            block->free_next->free_prev = block->free_prev;
-        block->free_prev = block->free_next = nullptr;
+            free_head_ = next;
+        if (next)
+            links(next).free_prev = previous;
     }
     void* storage_ = nullptr;
     Block* free_head_ = nullptr;

@@ -176,6 +176,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     {
         using namespace Mate::GpsDfpn;
         {
+            // 大小の確保・解放を混ぜ、空き領域のリンクが使用中の領域を壊さないことを確認する。
+            std::atomic<std::size_t> used{0}, peak{0};
+            BoundedArena arena(8192, &used, &peak);
+            struct Allocation { unsigned char* pointer = nullptr; std::size_t size = 0; unsigned char value = 0; };
+            std::array<Allocation, 32> live{};
+            std::uint32_t random = 0x12345678;
+            bool ok = arena.capacity() == 8192 && !arena.allocate(0)
+                   && !arena.allocate(std::numeric_limits<std::size_t>::max());
+            for (int iteration = 0; iteration < 2000 && ok; ++iteration) {
+                for (const auto& allocation : live)
+                    for (std::size_t i = 0; i < allocation.size; ++i)
+                        if (allocation.pointer[i] != allocation.value) ok = false;
+                random = random * 1664525u + 1013904223u;
+                auto& slot = live[(random >> 16) % live.size()];
+                if (slot.pointer) {
+                    arena.release(slot.pointer);
+                    slot = {};
+                } else {
+                    const auto size = std::size_t((random >> 8) % 191 + 1);
+                    auto* memory = static_cast<unsigned char*>(arena.allocate(size));
+                    if (memory) {
+                        ok &= reinterpret_cast<std::uintptr_t>(memory) % BoundedArena::allocation_alignment() == 0;
+                        slot = {memory, size, static_cast<unsigned char>(iteration)};
+                        std::memset(memory, slot.value, size);
+                    }
+                }
+                ok &= used.load(std::memory_order_relaxed) == arena.used() && arena.used() <= arena.capacity();
+            }
+            for (const auto& allocation : live)
+                if (allocation.pointer) arena.release(allocation.pointer);
+            const auto header = BoundedArena::minimum_capacity() - BoundedArena::allocation_alignment();
+            void* whole = arena.allocate(arena.capacity() - header);
+            ok &= whole && arena.used() == arena.capacity();
+            arena.release(whole);
+            tester.test("GPS bounded arena preserves live data and coalesces all blocks",
+                        ok && arena.used() == 0 && used.load(std::memory_order_relaxed) == 0
+                        && peak.load(std::memory_order_relaxed) <= arena.capacity());
+        }
+        {
             BoundedArena arena(4096);
             StudyFrontierTable frontier(arena);
             const HASH_KEY first(1), other(2);
