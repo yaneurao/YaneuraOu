@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "defense_child.h"
@@ -57,17 +58,27 @@ struct DefenseNode {
 
 // 指定した１手の記録を照会し、受方ノードへ追加する。
 // falseは確定・循環・エラーなどで後続の子を準備しないことを示す。
+// postpone_loopは単独表の順次処理で、短手数探索後まで循環判定を遅らせる。
 template<typename Records>
 inline bool append_defense_child(Position& pos, const Records& records, const PathTable& paths,
                                  const PathEncoding& path, DefenseNode& node, Move move, std::size_t i,
                                  HistorySearchContext* history, int remaining, bool adjudicate_fourfold,
-                                 bool defer_terminal) {
+                                 bool defer_terminal, bool postpone_loop = false) {
 #if !defined(GPS_DFPN_TRACE_COMPARE)
     (void) defer_terminal;
 #endif
+    assert(!postpone_loop || !history);
+    assert(i <= node.children.size());
+    assert(i == node.children.size() || node.children[i].move == move);
+    const auto add_child = [&](DefenseNode::Child child) {
+        if (i < node.children.size())
+            node.children[i] = std::move(child);
+        else
+            node.children.push_back(std::move(child));
+    };
     if (node.record.solved.test(i))
     {
-        node.children.push_back({move, {}, true});
+        add_child({move, {}, true});
         return true;
     }
     DefenseChild child;
@@ -88,10 +99,10 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
                                              pos.piece_on(move.to_sq()));
                     node.status = DefenseNodeStatus::Final;
                 }
-                node.children.push_back({move, DefenseChild{refutation, nullptr}});
+                add_child({move, DefenseChild{refutation, nullptr}});
                 return false;
             }
-            node.children.push_back({move, DefenseChild{}, false, true});
+            add_child({move, DefenseChild{}, false, true});
             return true;
         }
         if (probed.status != HistoryStatus::Ready || !probed.child)
@@ -111,7 +122,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
         else if (defer_terminal && !history)
         {
-            node.children.push_back({move, child, false});
+            add_child({move, child, false});
             node.deferred_refutation = i;
             return false;
         }
@@ -128,7 +139,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
         if (!add_checkmate_child_in_defense(node.record, child.record, i))
             node.status = DefenseNodeStatus::Unsupported;
     }
-    else if (child.path)
+    else if (child.path && !postpone_loop)
     {
         PathEncoding child_path = path;
         child_path.push(move);
@@ -137,7 +148,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (defer_terminal && !history)
             {
-                node.children.push_back({move, child, false});
+                add_child({move, child, false});
                 node.deferred_loop = i;
                 return false;
             }
@@ -146,7 +157,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
             node.status = DefenseNodeStatus::Loop;
         }
     }
-    node.children.push_back({move, child, false});
+    add_child({move, child, false});
     if (node.status != DefenseNodeStatus::Ready)
         return false;
     return true;
@@ -159,6 +170,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 // history指定時は履歴付き表だけを使い、循環は設定に従って扱う。容量不足はUnsupported。
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
+// defer_childrenは単独表向けで、着手だけ準備し、各子の照会は呼び出し元が順に行う。
 template<typename Records>
 inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
@@ -167,7 +179,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         HistorySearchContext* history = nullptr, int remaining = 0,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
                                         bool adjudicate_fourfold = false, bool defer_terminal = false,
-                                        std::vector<DefenseNode::Child>* reusable_children = nullptr) {
+                                        std::vector<DefenseNode::Child>* reusable_children = nullptr,
+                                        bool defer_children = false) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (reusable_children)
@@ -275,6 +288,13 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         return node;
     }
     node.children.reserve(moves.size());
+    if (defer_children)
+    {
+        assert(!history);
+        for (std::size_t i = 0; i < moves.size(); ++i)
+            node.children.push_back({moves[i], {}, node.record.solved.test(i)});
+        return node;
+    }
     for (std::size_t i = 0; i < moves.size(); ++i)
         if (!append_defense_child(pos, records, paths, path, node, moves[i], i, history, remaining,
                                   adjudicate_fourfold, defer_terminal))

@@ -482,11 +482,15 @@ class BasicExperimentalSolver {
     };
 
     template<typename Node>
-    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const Records& records) {
+    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const Records& records,
+                                          std::optional<std::size_t> only_child = std::nullopt) {
         if (!short_search_.osl_dag_tracing)
             return ExperimentalStatus::Complete;
         constexpr std::uint32_t InitialDagThreshold = 256;
-        for (std::size_t i = 0; i < node.children.size(); ++i)
+        const std::size_t first = only_child ? *only_child : 0;
+        const std::size_t end = only_child ? first + 1 : node.children.size();
+        assert(end <= node.children.size());
+        for (std::size_t i = first; i < end; ++i)
         {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             // 本家は循環の子で戻るため、その子の合流追跡を行わない。
@@ -1371,6 +1375,14 @@ class BasicExperimentalSolver {
                 }
             }
         }
+        const bool defer_grandparent = short_search_.osl_fixed_depth_estimate && short_search_.defense_children
+                                    && !short_search_.defense_three_ply && depth + 2 <= depth_limit_;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        const bool sequential_defense = std::is_same_v<Records, RecordTable> && piece_numbers_
+                                     && short_search_.osl_defer_terminal && defer_grandparent;
+#else
+        const bool sequential_defense = false;
+#endif
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -1380,7 +1392,7 @@ class BasicExperimentalSolver {
 #else
                                          false,
 #endif
-                                         &defense_scratch_[depth]);
+                                         &defense_scratch_[depth], sequential_defense);
         ChildBufferLease<DefenseNode::Child> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
@@ -1408,12 +1420,13 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Complete, node.record};
         }
         DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_check);
-        const auto dagStatus = trace_dag_children(pos, node, records);
-        if (dagStatus != ExperimentalStatus::Complete)
-            return {dagStatus, node.record};
+        if (!sequential_defense)
+        {
+            const auto dagStatus = trace_dag_children(pos, node, records);
+            if (dagStatus != ExperimentalStatus::Complete)
+                return {dagStatus, node.record};
+        }
         // OSLでは各応手の短手数探索と初期値設定の後に、未確定の子だけを検証する。
-        const bool defer_grandparent = short_search_.osl_fixed_depth_estimate && short_search_.defense_children
-                                    && !short_search_.defense_three_ply && depth + 2 <= depth_limit_;
         // 複数応手で同じ祖父局面を参照する間だけ再利用し、再帰前に解放する。
         std::unique_ptr<Position> grandparent_position;
         if (!defer_grandparent)
@@ -1433,11 +1446,25 @@ class BasicExperimentalSolver {
             for (std::size_t i = 0; i < node.children.size(); ++i)
             {
                 auto& child = node.children[i];
+                if (sequential_defense)
+                {
+                    if (!append_defense_child(pos, records, paths, path, node, child.move, i,
+                                              nullptr, 0, false, false, true))
+                    {
+                        if (node.status == DefenseNodeStatus::Final)
+                        {
+                            if (!save_defense_node(pos, records, visit, node, start))
+                                return {ExperimentalStatus::TableLimit, node.record};
+                            return {ExperimentalStatus::Complete, node.record};
+                        }
+                        return {ExperimentalStatus::Unsupported, node.record};
+                    }
+                }
 #if defined(GPS_DFPN_TRACE_COMPARE)
                 // 本家は応手を順に表から照会する。先の応手の祖父局面検証が
                 // 後の子を証明した場合、事前展開時の未確定値をそのまま使わない。
                 // 未確定値は (1,1) 以外の推定値・探索済みの値の場合もある。
-                if (defer_grandparent && i && !child.skipped && !node.record.solved.test(i)
+                if (!sequential_defense && defer_grandparent && i && !child.skipped && !node.record.solved.test(i)
                     && !child.state.record.proof_disproof.is_final())
                 {
                     const auto refreshed = probe_defense_child(pos, child.move, records, paths);
@@ -1452,7 +1479,25 @@ class BasicExperimentalSolver {
 #endif
                 if (child.skipped || node.record.solved.test(i)
                     || child.state.record.proof_disproof != ProofDisproof::unknown())
+                {
+                    if (sequential_defense)
+                    {
+                        if (child.state.path && !child.state.record.proof_disproof.is_final())
+                        {
+                            PathEncoding child_path = path;
+                            child_path.push(child.move);
+                            if (child.state.path->is_loop(child_path, false))
+                            {
+                                node.record.proof_disproof = ProofDisproof::unknown();
+                                return loop_result(visit, paths, path, node.record);
+                            }
+                        }
+                        const auto status = trace_dag_children(pos, node, records, i);
+                        if (status != ExperimentalStatus::Complete)
+                            return {status, node.record};
+                    }
                     continue;
+                }
                 if (stopped())
                     return {ExperimentalStatus::Stopped, node.record};
                 if (nodes_ >= limit_)
@@ -1570,10 +1615,26 @@ class BasicExperimentalSolver {
                     return {ExperimentalStatus::NodeLimit, node.record};
                 if (defer_grandparent)
                 {
+                    if (sequential_defense && child.state.path && !child.state.record.proof_disproof.is_final())
+                    {
+                        PathEncoding child_path = path;
+                        child_path.push(child.move);
+                        if (child.state.path->is_loop(child_path, false))
+                        {
+                            node.record.proof_disproof = ProofDisproof::unknown();
+                            return loop_result(visit, paths, path, node.record);
+                        }
+                    }
                     const auto result = simulate_grandparent(pos, node, incoming_check, grandparent,
                                                               records, paths, depth, grandparent_position, i);
                     if (result != ExperimentalStatus::Complete)
                         return {result, node.record};
+                }
+                if (sequential_defense)
+                {
+                    const auto status = trace_dag_children(pos, node, records, i);
+                    if (status != ExperimentalStatus::Complete)
+                        return {status, node.record};
                 }
             }
         }

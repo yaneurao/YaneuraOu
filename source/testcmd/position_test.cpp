@@ -3145,6 +3145,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                           && remembered->skipped
                           && secondDelayNode.record.dag_moves.test(std::size_t(remembered - secondDelayNode.children.begin()));
         tester.test("GPS defense record follows moves when last destination changes", delayedRecordValid);
+        {
+            using namespace Mate::GpsDfpn;
+            RecordTable sequentialRecords(BLACK);
+            PathTable sequentialPaths(BLACK);
+            auto node = prepare_defense_node(pos, sequentialRecords, sequentialPaths, delayPath, false,
+                noDelay ? &*noDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, true);
+            bool sequential = noDelay && node.status == DefenseNodeStatus::Ready && node.children.size() >= 2;
+            if (sequential)
+            {
+                sequential = append_defense_child(pos, sequentialRecords, sequentialPaths, delayPath, node,
+                                                  node.children[0].move, 0, nullptr, 0, false, false, true);
+                const Move later = node.children[1].move;
+                pos.do_move(later);
+                Record proof(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                proof.proof_disproof = ProofDisproof::checkmate();
+                proof.set_proof_pieces(HAND_ZERO);
+                const bool stored = sequentialRecords.store(pos.board_key(), proof);
+                pos.undo_move(later);
+                sequential = append_defense_child(pos, sequentialRecords, sequentialPaths, delayPath, node,
+                                                  later, 1, nullptr, 0, false, false, true)
+                          && sequential && stored && node.record.solved.test(1)
+                          && node.children[1].state.record.proof_disproof.is_checkmate_success();
+            }
+            tester.test("GPS sequential defense sees a proof stored after the previous child", sequential);
+        }
         const auto cheapSubset = delayedCheap ? Mate::GpsDfpn::RecordMoveSubset::make(delayInput, *delayedCheap) : std::nullopt;
         const Move omittedEscape = USIEngine::to_move(pos, "9g8f");
         const auto omittedIt = std::find(delayInput.begin(), delayInput.end(), omittedEscape);
