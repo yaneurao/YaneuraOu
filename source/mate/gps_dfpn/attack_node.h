@@ -62,9 +62,15 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       const CheckMoves* generated_checks = nullptr,
                                       HistorySearchContext* history = nullptr, int remaining = 0,
                                       Move incoming = Move::none(), Piece captured = PIECE_NB,
-                                      bool adjudicate_fourfold = false) {
+                                      bool adjudicate_fourfold = false,
+                                      std::vector<AttackNode::Child>* reusable_children = nullptr) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
+    if (reusable_children)
+    {
+        node.children = std::move(*reusable_children);
+        node.children.clear();
+    }
     if (history)
     {
         if (remaining < 0 || !history->matches_position(pos))

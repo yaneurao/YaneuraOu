@@ -7244,6 +7244,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialMate = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
         const auto partialMateIterated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig,
                                                               nullptr, nullptr, nullptr, {32});
+        const auto partialLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        const auto partialRepeated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        tester.test("GPS reused child buffers preserve search after node limit",
+                    partialLimited.status == ExperimentalStatus::NodeLimit
+                    && partialRepeated.status == partialMate.status
+                    && partialRepeated.nodes == partialMate.nodes
+                    && partialRepeated.record.proof_disproof == partialMate.record.proof_disproof
+                    && partialRepeated.record.best_move == partialMate.record.best_move
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
         tester.test("GPS partial defense widens before proving mate",
                     partialMate.status == ExperimentalStatus::Complete
                     && partialMate.record.proof_disproof.is_checkmate_success()

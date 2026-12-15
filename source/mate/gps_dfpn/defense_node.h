@@ -68,12 +68,18 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const EscapeMoves* generated_escapes = nullptr,
                                         HistorySearchContext* history = nullptr, int remaining = 0,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
-                                        bool adjudicate_fourfold = false, bool defer_terminal = false) {
+                                        bool adjudicate_fourfold = false, bool defer_terminal = false,
+                                        std::vector<DefenseNode::Child>* reusable_children = nullptr) {
 #if !defined(GPS_DFPN_TRACE_COMPARE)
     (void) defer_terminal;
 #endif
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
+    if (reusable_children)
+    {
+        node.children = std::move(*reusable_children);
+        node.children.clear();
+    }
     if (history)
     {
         if (remaining < 0 || !history->matches_position(pos))

@@ -292,6 +292,12 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Stopped, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
             return {ExperimentalStatus::Unsupported, initial, 0};
+        // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
+        const auto scratch_size = std::size_t(depth_limit) + 1;
+        if (attack_scratch_.size() < scratch_size)
+            attack_scratch_.resize(scratch_size);
+        if (defense_scratch_.size() < scratch_size)
+            defense_scratch_.resize(scratch_size);
         if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -1147,7 +1153,9 @@ class BasicExperimentalSolver {
             }
         }
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
-                                        generated_checks ? &*generated_checks : nullptr);
+                                        generated_checks ? &*generated_checks : nullptr, nullptr, 0,
+                                        Move::none(), PIECE_NB, false, &attack_scratch_[depth]);
+        ChildBufferLease<AttackNode::Child> attackBuffer(node.children, attack_scratch_[depth]);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -1324,11 +1332,12 @@ class BasicExperimentalSolver {
                                          generated_escapes ? &*generated_escapes : nullptr,
                                          nullptr, 0, Move::none(), PIECE_NB, false,
 #if defined(GPS_DFPN_TRACE_COMPARE)
-                                         short_search_.osl_defer_terminal
+                                         short_search_.osl_defer_terminal,
 #else
-                                         false
+                                         false,
 #endif
-        );
+                                         &defense_scratch_[depth]);
+        ChildBufferLease<DefenseNode::Child> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
@@ -1672,6 +1681,19 @@ class BasicExperimentalSolver {
         }
     }
 
+    // 本家の深さ別Node領域と同様、再帰から戻った子配列を次の局面で再利用する。
+    // 局面や探索結果は残さず、容量だけをsolverの寿命中保持する。
+    template<typename Child>
+    struct ChildBufferLease {
+        std::vector<Child>& children;
+        std::vector<Child>& slot;
+        ChildBufferLease(std::vector<Child>& c, std::vector<Child>& s) : children(c), slot(s) {}
+        ~ChildBufferLease() { children.clear(); slot.swap(children); }
+        ChildBufferLease(const ChildBufferLease&) = delete;
+        ChildBufferLease& operator=(const ChildBufferLease&) = delete;
+    };
+    std::vector<std::vector<AttackNode::Child>> attack_scratch_;
+    std::vector<std::vector<DefenseNode::Child>> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
