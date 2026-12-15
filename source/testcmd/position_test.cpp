@@ -4813,6 +4813,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && badStored && rejectedOccupied && badEscapeStored
                         && !badDominance.probe(*target).proof_disproof.is_final());
         }
+        {
+            // muso100: 攻方玉のない局面で、証明元の歩合いが対象局面では持駒不足になる。
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            const bool sourceSet = !source->set("1+r7/kLn6/2+B1g3g/+R2pl2Bg/8N/8p/P1pP5/+p1P6/S4N1g1 w 9P3sn2l2p 82").has_value();
+            const bool targetSet = !target->set("1+r7/kLn6/2+B1g3g/+R2pl2Bg/8N/8p/P1pP5/+p1P6/S4N1g1 w 11P3sn2l 82").has_value();
+            Record mate(source->hand_of(BLACK), source->hand_of(WHITE));
+            mate.proof_disproof = ProofDisproof::checkmate();
+            mate.set_proof_pieces(HAND_ZERO);
+            mate.best_move = USIEngine::to_move(*source, "P*9c");
+            RecordTable table(BLACK);
+            const bool stored = sourceSet && targetSet && mate.best_move.is_ok()
+                             && source->pseudo_legal(mate.best_move, true) && source->legal(mate.best_move)
+                             && source->board_key() == target->board_key() && table.store(source->board_key(), mate);
+            const auto reused = table.probe(*target);
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable shared(arena, true);
+            const bool sharedStored = shared.store(source->board_key(), BLACK, mate);
+            const auto sharedReused = shared.probe(*target, BLACK);
+            RecordTable collision(BLACK);
+            Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
+            invalid.proof_disproof = ProofDisproof::checkmate();
+            invalid.set_proof_pieces(HAND_ZERO);
+            invalid.best_move = mate.best_move;
+            const bool collisionStored = collision.store(target->board_key(), invalid);
+            tester.test("GPS single-king dominance retains mate after unavailable pawn block",
+                        stored && reused.proof_disproof.is_checkmate_success() && !reused.best_move.is_ok()
+                        && sharedStored && sharedReused.proof_disproof.is_checkmate_success()
+                        && !sharedReused.best_move.is_ok()
+                        && collisionStored && !collision.probe(*target).proof_disproof.is_final());
+
+            // 二歩の歩合いを記録に混入させた場合は、証明ごと破棄する。
+            const bool badSourceSet = !source->set("1+r7/kLn6/2+B1g3g/+R2pl2Bg/p7N/8p/P1pP5/+p1P6/S4N1g1 w 9P3sn2l2p 82").has_value();
+            const bool badTargetSet = !target->set("1+r7/kLn6/2+B1g3g/+R2pl2Bg/p7N/8p/P1pP5/+p1P6/S4N1g1 w 11P3sn2l 82").has_value();
+            Record badMate(source->hand_of(BLACK), source->hand_of(WHITE));
+            badMate.proof_disproof = ProofDisproof::checkmate();
+            badMate.set_proof_pieces(HAND_ZERO);
+            badMate.best_move = make_move_drop(PAWN, SQ_93, WHITE);
+            RecordTable badTable(BLACK);
+            tester.test("GPS single-king dominance rejects a pawn block violating nifu",
+                        badSourceSet && badTargetSet && !source->pseudo_legal(badMate.best_move, true)
+                        && source->board_key() == target->board_key() && badTable.store(source->board_key(), badMate)
+                        && !badTable.probe(*target).proof_disproof.is_final());
+        }
         const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
         const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
         auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);

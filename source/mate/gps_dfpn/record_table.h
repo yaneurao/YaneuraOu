@@ -84,8 +84,10 @@ class RecordTable {
                 const Rank rank = relative_rank(us, rank_of(to));
                 if (move.moved_after_piece() != make_piece(us, pt) || pos.piece_on(to) != NO_PIECE
                     || ((pt == PAWN || pt == LANCE) && rank == RANK_1)
-                    || (pt == KNIGHT && rank <= RANK_2)
-                    || (pt == PAWN && (pos.square<KING>(~us) == SQ_NB || !pos.legal_pawn_drop(us, to))))
+                    || (pt == KNIGHT && rank <= RANK_2))
+                    return false;
+                // SQ_NBのBitboardは空なので、相手玉がない場合も二歩を検査できる。
+                if (pt == PAWN && !pos.legal_pawn_drop(us, to))
                     return false;
                 const Bitboard checkers = pos.checkers();
                 if (!checkers) return true;
