@@ -1146,6 +1146,12 @@ class BasicExperimentalSolver {
         const Move recordedLastMove = node.record.last_move;
         const Piece recordedLastCapture = node.record.last_captured;
         node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
+        // 本家は子を列挙する途中で合流を追跡する。後続の子で詰みが確定した
+        // 場合も、そこまでに照会した子の追跡を済ませてから戻る。
+        DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_move);
+        const auto dagStatus = trace_dag_children(pos, node, records);
+        if (dagStatus != ExperimentalStatus::Complete)
+            return {dagStatus, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
             // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
@@ -1155,10 +1161,6 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
-        DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_move);
-        const auto dagStatus = trace_dag_children(pos, node, records);
-        if (dagStatus != ExperimentalStatus::Complete)
-            return {dagStatus, node.record};
         const auto average = attack_frontier_proof_average(node);
         bool first = true;
         while (true)
