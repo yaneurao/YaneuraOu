@@ -99,7 +99,10 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
-    std::array<bool, MAX_MOVES> targets{};
+    // 本家と同じく、今回の候補手に対応する部分だけ初期化する。
+    // detect_false_branch() も node.children.size() 未満だけを参照する。
+    std::array<bool, MAX_MOVES> targets;
+    std::fill_n(targets.begin(), node.children.size(), false);
     std::size_t target_count = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
