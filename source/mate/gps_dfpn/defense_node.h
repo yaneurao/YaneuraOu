@@ -85,7 +85,6 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     DefenseChild child;
     if (history)
     {
-        assert(!preprobed_record);
         auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
         if (probed.status == HistoryStatus::Fourfold)
         {
@@ -195,6 +194,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
     }
     if (history)
     {
+        assert(!preprobed_record);
         if (remaining < 0 || !history->matches_position(pos))
         {
             node.status = DefenseNodeStatus::Unsupported;
