@@ -83,6 +83,8 @@ struct OracleVerifierConfig {
     bool osl_native_path_visits = false;
     // 本家の打歩詰め候補の検証回数を再現する。詰み手としては返さない。
     bool osl_follow_pawn_foul = false;
+    // 遠方駒の唯一の別方向候補を本家と照合する。
+    bool osl_unique_alternate_ray = false;
     // 手数・経路を検証しない、本家の解決済み応手の比較専用再利用。
     bool osl_reuse_solved = false;
     bool osl_canonical_move_order = false;
@@ -355,7 +357,11 @@ class BasicOracleProofVerifier {
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;
-        Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check) : source_check;
+        bool unique_alternate = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        unique_alternate = config_.osl_unique_alternate_ray;
+#endif
+        Move check = oracle_pos_ ? adjust_oracle_check(pos, source_check, unique_alternate) : source_check;
         bool pawn_foul = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
         // 本家のオラクルは打歩詰め候補も一手進め、応手なしを確認した後に

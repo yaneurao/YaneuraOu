@@ -6055,6 +6055,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const Move oppositeRay = make_move(SQ_54, SQ_55, B_ROOK);
         tester.test("GPS oracle rejects a rook from the opposite ray",
                     !adjust_oracle_check(pos, oppositeRay).is_ok());
+        {
+            // muso013: 元の飛車は3aから成るが、対象局面の龍は3bから2aへ動く。
+            auto alternatePos = std::make_unique<Position>();
+            const bool ready = !alternatePos->set("7l1/2Pp1S+R2/1+B7/3s1p2P/2p3Nk1/5PP2/9/7N1/5+B3 b R4g2s2n3l11p 1").has_value();
+            const auto before = alternatePos->sfen();
+            const Move source = make_move_promote(SQ_31, SQ_21, B_ROOK);
+            const Move expected = make_move(SQ_32, SQ_21, B_DRAGON);
+            const Move adjusted = adjust_oracle_check(*alternatePos, source, true);
+            tester.test("GPS oracle comparison can use the unique alternate rook ray",
+                        ready && !adjust_oracle_check(*alternatePos, source).is_ok()
+                        && adjusted == expected && alternatePos->pseudo_legal(adjusted, true)
+                        && alternatePos->legal(adjusted) && alternatePos->gives_check(adjusted)
+                        && alternatePos->sfen() == before);
+        }
         pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
         const Move oracleDrop = make_move_drop(GOLD, SQ_52, BLACK);
         tester.test("GPS oracle preserves a legal drop", adjust_oracle_check(pos, oracleDrop) == oracleDrop);

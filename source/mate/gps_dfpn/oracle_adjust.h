@@ -25,7 +25,7 @@ inline bool well_formed_oracle_move(Move move) {
 // オラクルの王手を、対象局面で同じ移動先・着手後の駒となる合法王手に対応させる。
 // 元の移動元が使えない遠方駒は、同じ方向から利く飛車・角・香に限り代用する。
 // 候補がない場合はMove::none()を返し、詰み・不詰は判定しない。
-inline Move adjust_oracle_check(const Position& pos, Move oracle_move) {
+inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool unique_alternate = false) {
     if (!well_formed_oracle_move(oracle_move))
         return Move::none();
     const Piece after = oracle_move.moved_after_piece();
@@ -60,6 +60,8 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move) {
     const Square to = oracle_move.to_sq();
     const int dx = sign(int(file_of(oracle_move.from_sq())) - int(file_of(to)));
     const int dy = sign(int(rank_of(oracle_move.from_sq())) - int(rank_of(to)));
+    Move alternate = Move::none();
+    bool multiple_alternates = false;
     for (Move candidate : checks.moves)
     {
         if (candidate.is_drop() || candidate.to_sq() != to || candidate.moved_after_piece() != after)
@@ -70,8 +72,14 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move) {
         if (sign(int(file_of(candidate.from_sq())) - int(file_of(to))) == dx
             && sign(int(rank_of(candidate.from_sq())) - int(rank_of(to))) == dy)
             return candidate;
+        if (alternate.is_ok())
+            multiple_alternates = true;
+        else
+            alternate = candidate;
     }
-    return Move::none();
+    // 本家は同じ方向の候補がなくても最後の候補を試す場合がある。
+    // 比較時は、候補が一つで本家の駒番号順に依存しない場合のみ再現する。
+    return unique_alternate && !multiple_alternates ? alternate : Move::none();
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
