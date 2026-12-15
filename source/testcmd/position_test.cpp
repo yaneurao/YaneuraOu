@@ -7177,6 +7177,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             config.osl_defense_one_ply = true;
             config.osl_attack_three_ply_precheck = true;
             const auto prechecked = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, config);
+            PathTable separatePaths(BLACK), sharedPaths(BLACK);
+            auto separateConfig = config;
+            separateConfig.ancestor_paths = &separatePaths;
+            auto sharedConfig = config;
+            sharedConfig.ancestor_paths = &sharedPaths;
+            sharedConfig.visit_paths = &sharedPaths;
+            const auto separateProof = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr,
+                                                                    separateConfig);
+            const auto sharedProof = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr,
+                                                                  sharedConfig);
+            const auto* sharedRoot = sharedPaths.probe(target->board_key(), target->hand_of(BLACK));
+            tester.test("GPS oracle short search shares active ancestor paths",
+                        setup && separateProof.status == OracleVerifyStatus::Proven
+                        && separateProof.status == sharedProof.status && separateProof.nodes == sharedProof.nodes
+                        && separateProof.record.proof_disproof == sharedProof.record.proof_disproof
+                        && separateProof.record.best_move == sharedProof.record.best_move
+                        && sharedRoot && !sharedRoot->visiting
+                        && source->sfen() == sourceBefore && target->sfen() == targetBefore);
             const auto limited = guidedVerifier.verify_guided(*target, *source, hints, 1, 9, nullptr, config);
             std::atomic<bool> stopped{true};
             const auto stoppedResult = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, &stopped, config);
@@ -7207,6 +7225,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto repeatConfig = config;
             repeatConfig.ancestor_paths = &ancestors;
             const auto repeated = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr, repeatConfig);
+            auto sharedRepeatConfig = repeatConfig;
+            sharedRepeatConfig.visit_paths = &ancestors;
+            const auto sharedRepeated = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr,
+                                                                      sharedRepeatConfig);
             auto withoutPrecheck = config;
             withoutPrecheck.osl_attack_three_ply_precheck = false;
             const auto rejected = guidedVerifier.verify_guided(*target, *source, hints, 100000, 9, nullptr,
@@ -7231,6 +7253,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS oracle prechecks unmatched defense without source move",
                         valid && rejected.status == OracleVerifyStatus::Incomplete
                         && marked && repeated.status == OracleVerifyStatus::Incomplete
+                        && sharedRepeated.status == repeated.status && sharedRepeated.nodes == repeated.nodes
                         && limited.status == OracleVerifyStatus::NodeLimit
                         && stoppedResult.status == OracleVerifyStatus::Stopped
                         && source->sfen() == sourceBefore && target->sfen() == targetBefore);

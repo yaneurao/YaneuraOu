@@ -565,8 +565,10 @@ class BasicOracleProofVerifier {
             return {OracleVerifyStatus::DepthLimit, empty};
         const bool three_ply = (precheck_three_ply || config_.three_ply_fallback) && depth_limit_ - depth >= 3;
         // 検証器自身の経路も短手数探索に渡し、内部での循環を証明に使わない。
+        // visit_pathsを使う場合、visited_の各局面は祖先表で訪問中として保持されている。
+        const bool need_local_paths = !config_.visit_paths;
         PathTable local_paths(attack_);
-        if (three_ply)
+        if (three_ply && need_local_paths)
             for (const auto& visit : visited_)
             {
                 LoopToDominance loop;
@@ -583,7 +585,7 @@ class BasicOracleProofVerifier {
         const auto proof = three_ply
           ? find_three_ply_mate(pos, limit_ - nodes_, stop_,
                                 {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
-                                numbers ? &*numbers : nullptr, &local_paths,
+                                numbers ? &*numbers : nullptr, need_local_paths ? &local_paths : nullptr,
                                 config_.osl_immediate_order, config_.osl_immediate_filter)
           : find_one_ply_mate(pos, limit_ - nodes_, stop_,
                               {config_.progress.value, config_.progress.base + nodes_});
@@ -681,11 +683,13 @@ class BasicOracleProofVerifier {
         {
             immediate.resize(escapes.moves.size());
             PathTable local_paths(attack_);
-            for (const auto& visit : visited_)
-            {
-                LoopToDominance loop;
-                local_paths.allocate(visit.board, visit.black, 0, loop).visiting = true;
-            }
+            const bool need_local_paths = !config_.visit_paths;
+            if (need_local_paths)
+                for (const auto& visit : visited_)
+                {
+                    LoopToDominance loop;
+                    local_paths.allocate(visit.board, visit.black, 0, loop).visiting = true;
+                }
             for (std::size_t i = 0; i < escapes.moves.size(); ++i)
             {
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -703,7 +707,7 @@ class BasicOracleProofVerifier {
 #else
                 constexpr bool native_precheck = false;
 #endif
-                const bool repeats = local_paths.may_repeat(pos.board_key(), pos.hand_of(BLACK))
+                const bool repeats = (need_local_paths && local_paths.may_repeat(pos.board_key(), pos.hand_of(BLACK)))
                   || (config_.ancestor_paths && config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)));
                 if (repeats && !native_precheck)
                 {
@@ -721,7 +725,8 @@ class BasicOracleProofVerifier {
                     config_.progress.publish(nodes_);
                     auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,
                         {config_.progress.value, config_.progress.base + nodes_}, native_precheck ? nullptr : config_.ancestor_paths,
-                        nullptr, nullptr, nullptr, config_.osl_immediate_filter, native_precheck ? nullptr : &local_paths,
+                        nullptr, nullptr, nullptr, config_.osl_immediate_filter,
+                        native_precheck || !need_local_paths ? nullptr : &local_paths,
                         config_.osl_immediate_order);
                     nodes_ += proof.nodes;
                     config_.progress.publish(nodes_);
