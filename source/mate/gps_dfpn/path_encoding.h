@@ -82,11 +82,6 @@ class PathEncoding {
         return *table;
     }
 
-    static std::size_t square_index(Square square) {
-        assert(is_ok(square));
-        return std::size_t(file_of(square) + 1) * 16 + std::size_t(rank_of(square) + 2);
-    }
-
     // OpenShogiLibの駒種番号。移動前と移動後で成りを区別する。
     static std::size_t piece_index(PieceType pt) {
         constexpr std::array<std::uint8_t, 16> indexes = {
@@ -95,19 +90,20 @@ class PathEncoding {
         return indexes[pt];
     }
 
-    static std::uint64_t key(int depth, std::size_t square, std::size_t piece) {
-        assert(depth >= 0 && square < OriginalSquareCount && stored_square(square) && piece < PieceCount);
-        const auto index = (std::size_t(depth) % DepthCount * StoredSquareCount + compact_square(square))
-                         * PieceCount + piece;
-        return values()[index];
-    }
-
     static std::uint64_t move_key(int depth, Move move) {
+        // 圧縮添字は打ち駒の移動元が0、盤上の升が1 + Square。
+        // 元の256升形式に変換してから圧縮し直す必要はない。
+        static_assert(SQ_11 == 0 && SQ_12 == 1 && SQ_21 == 9 && SQ_99 == 80 && SQ_NB == 81);
+        assert(depth >= 0 && int(move.to_sq()) < SQ_NB);
         const PieceType after = type_of(move.moved_after_piece());
         const PieceType before = move.is_promote() ? raw_type_of(move.moved_after_piece()) : after;
-        const std::size_t from = move.is_drop() ? 0 : square_index(move.from_sq());
-        return key(depth, from, piece_index(before))
-             + key(depth, square_index(move.to_sq()), piece_index(after)) + 1;
+        const std::size_t from = move.is_drop() ? 0 : 1 + std::size_t(move.from_sq());
+        const std::size_t to = 1 + std::size_t(move.to_sq());
+        assert(from < StoredSquareCount && to < StoredSquareCount);
+        const auto offset = std::size_t(depth) % DepthCount * StoredSquareCount * PieceCount;
+        const auto& table = values();
+        return table[offset + from * PieceCount + piece_index(before)]
+             + table[offset + to * PieceCount + piece_index(after)] + 1;
     }
 
     std::uint64_t path;

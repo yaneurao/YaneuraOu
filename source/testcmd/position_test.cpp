@@ -606,6 +606,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS mate-hint recheck rejects a fourfold defense", repeatedDefense(false));
         }
         {
+            // 従来の256升形式から圧縮する実装で得た参照値。
+            // 全升・駒種・先後と、深さ256をまたぐ手順を検査する。
+            using namespace Mate::GpsDfpn;
+            const std::array<int, 7> depths{0, 1, 127, 255, 256, 257, 511};
+            std::uint64_t digest = 1469598103934665603ULL;
+            bool roundtrip = true;
+            const auto check = [&](Color turn, int depth, Move move) {
+                PathEncoding path(turn, depth);
+                path.push(move);
+                digest = (digest ^ path.value()) * 1099511628211ULL;
+                path.pop(move);
+                roundtrip = roundtrip && path.depth() == depth && path.turn() == turn
+                         && path.value() == std::uint64_t(turn == WHITE);
+            };
+            for (int depth : depths)
+                for (int to = 0; to < SQ_NB; ++to)
+                    for (int pt = PAWN; pt < QUEEN; ++pt)
+                        for (int color = BLACK; color < COLOR_NB; ++color)
+                        {
+                            const auto turn = Color(color);
+                            int from = (to + depth + 1) % SQ_NB;
+                            if (from == to) from = (from + 1) % SQ_NB;
+                            check(turn, depth, make_move(Square(from), Square(to), turn, PieceType(pt)));
+                            if (pt <= ROOK)
+                                check(turn, depth, make_move_promote(Square(from), Square(to), turn, PieceType(pt)));
+                            if (pt < KING)
+                                check(turn, depth, make_move_drop(PieceType(pt), Square(to), turn));
+                        }
+            tester.test("GPS path encoding preserves reference values across squares and depths",
+                        roundtrip && digest == 1231794783765596130ULL);
+        }
+        {
             BoundedArena arena(4096);
             StudyDagMasks masks(arena);
             StudyDagContext first;
