@@ -5705,6 +5705,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const int initialGold5 = swapNumbers ? swapNumbers->number_at(SQ_58) : -1;
         auto firstOrder = generate_check_moves(pos).moves;
         const bool firstOrdered = swapNumbers && order_osl_generated_checks(pos, *swapNumbers, firstOrder);
+        auto firstSorted = firstOrder;
+        order_osl_segments(pos, firstSorted);
         RecordTable swapRecords(BLACK);
         PathTable swapPaths(BLACK);
         auto firstNode = prepare_attack_node(pos, swapRecords, swapPaths, rootPath, false, &firstOrder);
@@ -5740,6 +5742,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         auto secondOrder = generate_check_moves(pos).moves;
         const bool secondOrdered = swapValid && order_osl_generated_checks(pos, *swapNumbers, secondOrder);
+        auto secondSorted = secondOrder;
+        order_osl_segments(pos, secondSorted);
+        tester.test("GPS OSL segment sorting restores order after swapping gold numbers",
+                    firstOrdered && secondOrdered && firstOrder != secondOrder && firstSorted == secondSorted);
         auto secondNode = prepare_attack_node(pos, swapRecords, swapPaths, rootPath, false, &secondOrder);
         const auto markedChild = std::find_if(secondNode.children.begin(), secondNode.children.end(),
                                               [marked](const auto& child) { return child.move == marked; });
