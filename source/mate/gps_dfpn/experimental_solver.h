@@ -1435,9 +1435,10 @@ class BasicExperimentalSolver {
                 auto& child = node.children[i];
 #if defined(GPS_DFPN_TRACE_COMPARE)
                 // 本家は応手を順に表から照会する。先の応手の祖父局面検証が
-                // 後の子を証明した場合、事前展開時の値をそのまま使わない。
+                // 後の子を証明した場合、事前展開時の未確定値をそのまま使わない。
+                // 未確定値は (1,1) 以外の推定値・探索済みの値の場合もある。
                 if (defer_grandparent && i && !child.skipped && !node.record.solved.test(i)
-                    && child.state.record.proof_disproof == ProofDisproof::unknown())
+                    && !child.state.record.proof_disproof.is_final())
                 {
                     const auto refreshed = probe_defense_child(pos, child.move, records, paths);
                     if (refreshed.record.proof_disproof.is_checkmate_success())
