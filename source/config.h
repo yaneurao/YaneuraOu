@@ -358,7 +358,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	#define USE_BONA_PIECE
 	#define USE_MATE_1PLY
 	#define USE_MATE_SOLVER
-	#define USE_MATE_DFPN
 	#define USE_TIME_MANAGEMENT
 	#define USE_EVAL
 
