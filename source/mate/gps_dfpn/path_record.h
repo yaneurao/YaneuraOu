@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
-#include <forward_list>
 #include <new>
 #include <utility>
 
@@ -16,8 +15,8 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 既定では通常のリスト、領域を指定した場合は循環手順だけをその領域に保存する。
-// 領域はこのリストより長く生存しなければならない。
+// 循環手順を前方リストに保存する。領域を指定した場合、その領域は
+// このリストより長く生存しなければならない。
 class TwinList {
     struct Node { PathEncoding path; Node* next; };
    public:
@@ -25,51 +24,44 @@ class TwinList {
     ~TwinList() { clear(); }
     TwinList(const TwinList&) = delete;
     TwinList& operator=(const TwinList&) = delete;
-    TwinList(TwinList&& other) noexcept : fallback_(std::move(other.fallback_)), arena_(other.arena_),
-                                          head_(std::exchange(other.head_, nullptr)),
-                                          size_(std::exchange(other.size_, 0)) {}
+    TwinList(TwinList&& other) noexcept : arena_(other.arena_), head_(std::exchange(other.head_, nullptr)) {}
     TwinList& operator=(TwinList&&) = delete;
-    bool empty() const { return size_ == 0; }
-    std::size_t size() const { return size_; }
+    bool empty() const { return head_ == nullptr; }
+    // 件数は回収時にだけ必要なので、各経路記録には保持しない。
+    std::size_t size() const {
+        std::size_t count = 0;
+        for (const Node* node = head_; node; node = node->next)
+            ++count;
+        return count;
+    }
     bool contains(const PathEncoding& path) const {
-        if (!arena_)
-            return std::find(fallback_.begin(), fallback_.end(), path) != fallback_.end();
         for (const Node* node = head_; node; node = node->next)
             if (node->path == path)
                 return true;
         return false;
     }
     bool push_front(const PathEncoding& path) {
-        if (!arena_)
-            fallback_.push_front(path);
-        else
-        {
-            void* memory = arena_->allocate(sizeof(Node));
-            if (!memory)
-                return false;
-            head_ = ::new (memory) Node{path, head_};
-        }
-        ++size_;
+        void* memory = arena_ ? arena_->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
+        if (!memory)
+            return false;
+        head_ = ::new (memory) Node{path, head_};
         return true;
     }
     void clear() {
-        if (arena_)
-            while (head_)
-            {
-                Node* node = head_;
-                head_ = node->next;
-                node->~Node();
+        while (head_)
+        {
+            Node* node = head_;
+            head_ = node->next;
+            node->~Node();
+            if (arena_)
                 arena_->release(node);
-            }
-        else
-            fallback_.clear();
-        size_ = 0;
+            else
+                std::free(node);
+        }
     }
    private:
-    std::forward_list<PathEncoding> fallback_;
     BoundedArena* arena_ = nullptr;
     Node* head_ = nullptr;
-    std::size_t size_ = 0;
 };
 
 struct PathRecord {

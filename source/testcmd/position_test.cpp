@@ -5132,6 +5132,46 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         RecordTable gpsRecords(BLACK);
         PathTable gpsPaths(BLACK);
         const Move checkingDrop = make_move_drop(ROOK, SQ_57, BLACK);
+        {
+            const PathEncoding first(BLACK);
+            auto second = first;
+            second.push(checkingDrop);
+            const auto exerciseTwins = [&](BoundedArena* arena) {
+                TwinList source(arena);
+                if (!source.empty() || !source.push_front(first) || !source.push_front(second)
+                    || source.size() != 2 || !source.contains(first) || !source.contains(second))
+                    return false;
+                TwinList moved(std::move(source));
+                if (!source.empty() || moved.size() != 2 || !moved.contains(first) || !moved.contains(second))
+                    return false;
+                moved.clear();
+                return moved.empty() && moved.size() == 0;
+            };
+            BoundedArena twinArena(4096);
+            const bool heapTwins = exerciseTwins(nullptr);
+            const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
+            BoundedArena smallArena(BoundedArena::minimum_capacity());
+            TwinList limited(&smallArena);
+            const bool firstAdded = limited.push_front(first);
+            const bool secondRejected = !limited.push_front(second);
+            const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
+            limited.clear();
+            tester.test("GPS twin lists preserve entries, ownership and allocation failure",
+                        heapTwins && boundedTwins && firstAdded && secondRejected && retained
+                        && smallArena.used() == 0);
+            PathTable table(BLACK, &twinArena);
+            LoopToDominance loop;
+            auto& record = table.allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+            const bool added = table.add_twin(record, first) && table.add_twin(record, second);
+            bool kept;
+            {
+                VisitLock visit(record);
+                kept = table.collect() == 0 && table.twin_count() == 2 && record.twins.contains(first);
+            }
+            const bool collected = table.collect() == 1 && table.size() == 0 && table.twin_count() == 0;
+            tester.test("GPS path collection retains active twins and frees removed twins",
+                        added && kept && collected && twinArena.used() == 0);
+        }
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         {
