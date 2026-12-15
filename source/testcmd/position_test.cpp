@@ -2556,6 +2556,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL generated check ordering rejects missing promotion",
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
+        // OSLのAddEffectWithEffectは角打ちも各方向で遠い升から生成する。
+        const auto bishopDropOrder = [](const std::string& sfen, const std::string& expected) {
+            auto dropPos = std::make_unique<Position>();
+            if (dropPos->set(sfen).has_value())
+                return false;
+            const auto before = dropPos->sfen();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*dropPos);
+            auto moves = Mate::GpsDfpn::generate_check_moves(*dropPos).moves;
+            return numbers && Mate::GpsDfpn::order_osl_generated_checks(*dropPos, *numbers, moves)
+                && USIEngine::move(moves) == expected && dropPos->sfen() == before;
+        };
+        tester.test("GPS OSL bishop drops follow black and white ray order",
+                    bishopDropOrder("4k4/9/9/9/9/9/9/9/4K4 b B 1",
+                                    " B*1e B*2d B*3c B*4b B*9e B*8d B*7c B*6b")
+                    && bishopDropOrder("4k4/9/9/9/9/9/9/9/4K4 w b 1",
+                                       " B*9e B*8f B*7g B*6h B*1e B*2f B*3g B*4h"));
         {
             // muso014: 飛車の直接王手と、龍の利きを開く角の王手が混在する。
             auto orderPos = std::make_unique<Position>();
