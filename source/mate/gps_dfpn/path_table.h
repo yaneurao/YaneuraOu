@@ -30,7 +30,7 @@ class PathTable {
         if (!list)
             return nullptr;
         const auto before = list->size();
-        auto* record = list->try_allocate(attack_, black, depth, loop, twin_arena_, record_arena_);
+        auto* record = list->try_allocate(attack_, black, depth, loop, record_arena_);
         size_ += list->size() - before;
         // 領域不足で空のリストを作った場合は盤面記録を残さない。
         if (!record && !list->size())
@@ -65,7 +65,7 @@ class PathTable {
 
     // recordはこの表の訪問中の記録。循環手順の追加をここに集約する。
     bool add_twin(PathRecord& record, const PathEncoding& path) {
-        if (!record.twins.push_front(path))
+        if (!record.twins.push_front(path, twin_arena_))
             return false;
         ++twin_count_;
         return true;

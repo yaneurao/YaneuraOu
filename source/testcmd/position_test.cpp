@@ -5137,8 +5137,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto second = first;
             second.push(checkingDrop);
             const auto exerciseTwins = [&](BoundedArena* arena) {
-                TwinList source(arena);
-                if (!source.empty() || !source.push_front(first) || !source.push_front(second)
+                TwinList source;
+                if (!source.empty() || !source.push_front(first, arena) || !source.push_front(second, arena)
                     || source.size() != 2 || !source.contains(first) || !source.contains(second))
                     return false;
                 TwinList moved(std::move(source));
@@ -5151,14 +5151,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool heapTwins = exerciseTwins(nullptr);
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
             BoundedArena smallArena(BoundedArena::minimum_capacity());
-            TwinList limited(&smallArena);
-            const bool firstAdded = limited.push_front(first);
-            const bool secondRejected = !limited.push_front(second);
+            TwinList limited;
+            const bool firstAdded = limited.push_front(first, &smallArena);
+            const bool secondRejected = !limited.push_front(second, &smallArena);
             const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
             limited.clear();
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
                         heapTwins && boundedTwins && firstAdded && secondRejected && retained
                         && smallArena.used() == 0);
+            TwinList mixed;
+            const bool mixedAdded = mixed.push_front(first) && mixed.push_front(second, &twinArena);
+            const bool mixedFound = mixed.size() == 2 && mixed.contains(first) && mixed.contains(second);
+            mixed.clear();
+            tester.test("GPS twin list releases mixed allocation sources",
+                        mixedAdded && mixedFound && mixed.empty() && twinArena.used() == 0);
             PathTable table(BLACK, &twinArena);
             LoopToDominance loop;
             auto& record = table.allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);

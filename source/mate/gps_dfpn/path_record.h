@@ -15,16 +15,16 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 循環手順を前方リストに保存する。領域を指定した場合、その領域は
-// このリストより長く生存しなければならない。
+// 循環手順を前方リストに保存する。各手順の確保に領域を指定した場合、
+// その領域は手順を解放するまで生存しなければならない。
 class TwinList {
-    struct Node { PathEncoding path; Node* next; };
+    struct Node { PathEncoding path; Node* next; BoundedArena* arena; };
    public:
-    explicit TwinList(BoundedArena* arena = nullptr) : arena_(arena) {}
+    TwinList() = default;
     ~TwinList() { clear(); }
     TwinList(const TwinList&) = delete;
     TwinList& operator=(const TwinList&) = delete;
-    TwinList(TwinList&& other) noexcept : arena_(other.arena_), head_(std::exchange(other.head_, nullptr)) {}
+    TwinList(TwinList&& other) noexcept : head_(std::exchange(other.head_, nullptr)) {}
     TwinList& operator=(TwinList&&) = delete;
     bool empty() const { return head_ == nullptr; }
     // 件数は回収時にだけ必要なので、各経路記録には保持しない。
@@ -40,11 +40,11 @@ class TwinList {
                 return true;
         return false;
     }
-    bool push_front(const PathEncoding& path) {
-        void* memory = arena_ ? arena_->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
+    bool push_front(const PathEncoding& path, BoundedArena* arena = nullptr) {
+        void* memory = arena ? arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
         if (!memory)
             return false;
-        head_ = ::new (memory) Node{path, head_};
+        head_ = ::new (memory) Node{path, head_, arena};
         return true;
     }
     void clear() {
@@ -52,20 +52,19 @@ class TwinList {
         {
             Node* node = head_;
             head_ = node->next;
+            BoundedArena* arena = node->arena;
             node->~Node();
-            if (arena_)
-                arena_->release(node);
+            if (arena)
+                arena->release(node);
             else
                 std::free(node);
         }
     }
    private:
-    BoundedArena* arena_ = nullptr;
     Node* head_ = nullptr;
 };
 
 struct PathRecord {
-    explicit PathRecord(BoundedArena* arena = nullptr) : twins(arena) {}
     static constexpr int MaxDistance = 1024 * 128;
     TwinList twins;
     int distance = MaxDistance;
@@ -103,8 +102,7 @@ enum class LoopToDominance { None, BadAttackLoop };
 // 探索に限って共有する。並列利用時の同期は所有者が行う。
 class PathList {
     struct Node {
-        Node(Hand hand, BoundedArena* twin_arena, Node* following) :
-            black(hand), record(twin_arena), next(following) {}
+        Node(Hand hand, Node* following) : black(hand), next(following) {}
         Hand black;
         PathRecord record;
         Node* next;
@@ -119,7 +117,7 @@ class PathList {
     PathList& operator=(PathList&&) = delete;
 
     PathRecord* try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
-                             BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr) {
+                             BoundedArena* record_arena = nullptr) {
         assert((attack == BLACK || attack == WHITE) && depth >= 0);
         assert(!records_ || arena_ == record_arena);
         loop = LoopToDominance::None;
@@ -157,16 +155,15 @@ class PathList {
         if (!memory)
             return nullptr;
         arena_ = record_arena;
-        records_ = ::new (memory) Node(black, twin_arena, records_);
+        records_ = ::new (memory) Node(black, records_);
         ++size_;
         records_->record.distance = depth;
         return &records_->record;
     }
 
     // 無制限の呼び出し元向け。上限を指定する場合はtry_allocateを用いる。
-    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
-                         BoundedArena* twin_arena = nullptr) {
-        PathRecord* record = try_allocate(attack, black, depth, loop, twin_arena);
+    PathRecord& allocate(Color attack, Hand black, int depth, LoopToDominance& loop) {
+        PathRecord* record = try_allocate(attack, black, depth, loop);
         assert(record);
         return *record;
     }
