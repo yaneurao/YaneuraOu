@@ -2674,6 +2674,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto reversedMoves = canonicalMoves;
         std::reverse(reversedMoves.begin(), reversedMoves.end());
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
+        Mate::GpsDfpn::Record emptyOrderRecord;
+        Mate::GpsDfpn::ChildMask::Extra zeroWords{};
+        emptyOrderRecord.solved.set_extended_words(zeroWords);
+        emptyOrderRecord.dag_moves.set_extended_words(zeroWords);
+        const bool emptyConverted = moveOrder && moveOrder->to_ordered(emptyOrderRecord)
+                                 && moveOrder->to_canonical(emptyOrderRecord);
+        tester.test("GPS empty child flags convert without retaining empty extension",
+                    emptyConverted && emptyOrderRecord.solved == 0 && emptyOrderRecord.dag_moves == 0
+                    && !emptyOrderRecord.solved.has_extended_words()
+                    && !emptyOrderRecord.dag_moves.has_extended_words());
         Mate::GpsDfpn::Record orderRecord;
         orderRecord.solved.set(0);
         orderRecord.solved.set(65);

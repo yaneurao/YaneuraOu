@@ -3,6 +3,7 @@
 #define GPS_DFPN_RECORD_MOVE_ORDER_H_INCLUDED
 
 #include <algorithm>
+#include <bitset>
 #include <cstddef>
 #include <optional>
 #include <utility>
@@ -21,7 +22,8 @@ class RecordMoveOrder {
         if (canonical.size() != ordered.size() || canonical.size() > MAX_MOVES)
             return std::nullopt;
         RecordMoveOrder result;
-        std::vector<bool> used(canonical.size(), false);
+        result.canonical_indices_.reserve(ordered.size());
+        std::bitset<MAX_MOVES> used;
         for (Move move : ordered)
         {
             const auto it = std::find(canonical.begin(), canonical.end(), move);
@@ -42,6 +44,13 @@ class RecordMoveOrder {
 
    private:
     bool convert(Record& record, bool to_ordered) const {
+        if (record.solved == 0 && record.dag_moves == 0)
+        {
+            // 全bitが0の拡張領域も、通常の変換と同様に解放する。
+            record.solved.reset();
+            record.dag_moves.reset();
+            return true;
+        }
         ChildMask solved, dag;
         for (std::size_t i = 0; i < canonical_indices_.size(); ++i)
         {
@@ -72,7 +81,8 @@ class RecordMoveSubset {
                 return std::nullopt;
         RecordMoveSubset result;
         result.total_ = canonical.size();
-        std::vector<bool> used(canonical.size(), false);
+        result.indices_.reserve(selected.size());
+        std::bitset<MAX_MOVES> used;
         for (Move move : selected)
         {
             const auto it = std::find(canonical.begin(), canonical.end(), move);
@@ -109,7 +119,7 @@ class RecordMoveSubset {
         Record result = selected;
         result.solved.reset();
         result.dag_moves.reset();
-        std::vector<bool> included(total_, false);
+        std::bitset<MAX_MOVES> included;
         for (std::size_t i = 0; i < indices_.size(); ++i)
         {
             included[indices_[i]] = true;
@@ -127,6 +137,8 @@ class RecordMoveSubset {
 
    private:
     static bool valid_masks(const Record& record, std::size_t size) {
+        if (record.solved == 0 && record.dag_moves == 0)
+            return true;
         std::size_t solved = 0, dag = 0;
         for (std::size_t i = 0; i < size; ++i)
         {
