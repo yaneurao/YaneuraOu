@@ -12397,6 +12397,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullImmediate.status == ShortMateStatus::Found
                     && fullImmediate.record.best_move == discoveredMate
                     && oslFiltered.status == ShortMateStatus::NotFound && pos.sfen() == discoveredSfen);
+        // muso012: 香が移動元を利かすため、本家は釘付けを考慮せず2c2d+を見送る。
+        pos_init("2+r1l2l1/4p1B2/7R1/8k/1ln1+p1n2/p2s1sNng/9/4s4/2+p4+p1 b Pb3gsl12p 1");
+        const auto pinnedLanceSfen = pos.sfen();
+        const Move pinnedLanceMove = USIEngine::to_move(pos, "2c2d+");
+        const auto pinnedLanceFull = find_one_ply_mate(pos, 10000);
+        const auto pinnedLanceOsl = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                      nullptr, true, nullptr, true);
+        tester.test("GPS OSL immediate filter excludes enemy sliding attack behind mover",
+                    pinnedLanceMove.is_ok() && !osl_immediate_matches_static_effects(pos, pinnedLanceMove)
+                    && pinnedLanceFull.status == ShortMateStatus::Found
+                    && pinnedLanceFull.record.best_move == pinnedLanceMove
+                    && pinnedLanceOsl.status == ShortMateStatus::NotFound && pos.sfen() == pinnedLanceSfen);
         // muso001: 6b5cは詰みだが、本家の龍の高速検査は着手前の7cの利きで見送る。
         pos_init("4+B2l1/G1g+Rb4/3p4S/3kpS3/NG1+p5/7N1/9/9/9 b 2NPrg2s3l14p 1");
         const auto dragonOppositeSfen = pos.sfen();

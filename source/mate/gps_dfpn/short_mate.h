@@ -126,6 +126,17 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     }
     if (move.is_drop())
         return true;
+    // 本家は敵の遠方駒が移動元を利かせ、移動によって移動先へ
+    // 利きが伸びる候補を見送る。敵駒が玉に釘付けでも例外にしない。
+    Bitboard opposing_effects = pos.attackers_to(~attack, move.from_sq()) & pos.pieces(~attack);
+    while (opposing_effects)
+    {
+        const Square from = opposing_effects.pop_lsb();
+        if (Attacks::between_exclusive_bb(from, move.to_sq()).test(move.from_sq())
+            && Attacks::attacks_bb(pos.piece_on(from), from, pos.pieces() & ~square_bb(move.from_sq()))
+                 .test(move.to_sq()))
+            return false;
+    }
     // OSLの候補判定は、玉に隣接する着手先に玉以外の受方の駒が利くと、
     // 着手先が空き升や、着手で開き王手が生じる場合でも見送る。
     const Piece captured = pos.piece_on(move.to_sq());
