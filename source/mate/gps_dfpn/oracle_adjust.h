@@ -46,9 +46,10 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move) {
                  && candidate.is_promote() == oracle_move.is_promote())
             return candidate;
     }
-    if (oracle_move.is_drop() || !has_long_effect(after))
-        return Move::none();
     const Piece before = oracle_move.is_promote() ? raw_of(after) : after;
+    // 成香は遠方利きを失うが、成る前の香は移動元の調整対象になる。
+    if (oracle_move.is_drop() || !has_long_effect(before))
+        return Move::none();
     const Piece original_square = pos.piece_on(oracle_move.from_sq());
     if (original_square != NO_PIECE && type_of(original_square) == type_of(before))
         return Move::none();

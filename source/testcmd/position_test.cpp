@@ -6032,6 +6032,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS oracle adjusts lance along the original ray",
                     adjust_oracle_check(pos, make_move(SQ_55, SQ_53, B_LANCE))
                       == make_move(SQ_57, SQ_53, B_LANCE));
+        {
+            // muso008: 証明元の香が5d、対象側では同じ筋の5cにある。
+            auto lancePos = std::make_unique<Position>();
+            const bool ready = !lancePos->set("1p3k1nn/R4sg1p/4L1B2/6l1L/6p1R/6g2/4+p2N1/9/9 b BNP2g3sl13p 1").has_value();
+            const auto before = lancePos->sfen();
+            const Move oracle = make_move_promote(SQ_54, SQ_52, B_LANCE);
+            const Move adjusted = adjust_oracle_check(*lancePos, oracle);
+            tester.test("GPS oracle adjusts a promoting lance from another square",
+                        ready && adjusted == make_move_promote(SQ_53, SQ_52, B_LANCE)
+                        && lancePos->pseudo_legal(adjusted, true) && lancePos->legal(adjusted)
+                        && lancePos->gives_check(adjusted) && lancePos->sfen() == before);
+        }
         pos_init("4k4/4p4/9/9/9/9/K3R3r/9/9 b - 1");
         tester.test("GPS oracle rejects an illegal pinned rook substitution",
                     !adjust_oracle_check(pos, oracleRook).is_ok());
