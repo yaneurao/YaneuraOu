@@ -296,6 +296,11 @@ class BasicExperimentalSolver {
         const auto scratch_size = std::size_t(depth_limit) + 1;
         if (attack_scratch_.size() < scratch_size)
             attack_scratch_.resize(scratch_size);
+        if (piece_numbers_)
+        {
+            if (attack_move_scratch_.size() < scratch_size)
+                attack_move_scratch_.resize(scratch_size);
+        }
         if (defense_scratch_.size() < scratch_size)
             defense_scratch_.resize(scratch_size);
         if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
@@ -1179,11 +1184,12 @@ class BasicExperimentalSolver {
         const std::vector<Move>* ordered_moves = nullptr;
         if (piece_numbers_)
         {
-            generated_checks = generate_check_moves(pos);
+            generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (short_search_.osl_fixed_depth_estimate)
                 append_osl_duplicate_open_knight_checks(pos, generated_checks->moves);
 #endif
+            history_order = std::move(attack_move_scratch_[depth].ordered);
             history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order))
             {
@@ -1200,6 +1206,15 @@ class BasicExperimentalSolver {
                                         false
 #endif
                                         );
+        // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
+        // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
+        if (generated_checks)
+        {
+            generated_checks->moves.clear();
+            attack_move_scratch_[depth].checks.swap(generated_checks->moves);
+            history_order.clear();
+            attack_move_scratch_[depth].ordered.swap(history_order);
+        }
         ChildBufferLease<AttackNode::Child> attackBuffer(node.children, attack_scratch_[depth]);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
@@ -1848,6 +1863,8 @@ class BasicExperimentalSolver {
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
     std::vector<std::vector<AttackNode::Child>> attack_scratch_;
+    struct AttackMoveBuffers { std::vector<Move> checks, ordered; };
+    std::vector<AttackMoveBuffers> attack_move_scratch_;
     std::vector<std::vector<DefenseNode::Child>> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     TableLimits table_limits_;

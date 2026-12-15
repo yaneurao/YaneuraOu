@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "../../movegen.h"
@@ -33,8 +34,14 @@ inline void for_each_legal_check(const Position& pos, Append&& append) {
 }
 
 // 攻方の合法な王手を生成する。自玉に王手がある場合も回避王手を含む。
-inline CheckMoves generate_check_moves(const Position& pos, bool osl_order = false) {
+inline CheckMoves generate_check_moves(const Position& pos, bool osl_order = false,
+                                       std::vector<Move>* reusable_moves = nullptr) {
     CheckMoves result;
+    if (reusable_moves)
+    {
+        result.moves = std::move(*reusable_moves);
+        result.moves.clear();
+    }
     if (pos.square<KING>(~pos.side_to_move()) == SQ_NB) return result;
     if (!pos.checkers()) result.has_pawn_checkmate = has_pawn_drop_mate_candidate(pos);
     for_each_legal_check(pos, [&](Move move) { result.moves.push_back(move); });

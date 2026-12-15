@@ -2628,6 +2628,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && checks.has_pawn_checkmate == has_pawn_drop_mate_candidate(pos);
         }
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
+        {
+            std::vector<Move> scratch;
+            scratch.reserve(MAX_MOVES + 1);
+            bool reuseOk = true;
+            for (const auto& sfen : checkSfens)
+                for (bool oslOrder : {false, true})
+                {
+                    pos_init(sfen);
+                    const auto expected = generate_check_moves(pos, oslOrder);
+                    scratch.push_back(Move::none()); // 前回の内容は残さない。
+                    const Move* storage = scratch.data();
+                    auto reused = generate_check_moves(pos, oslOrder, &scratch);
+                    reuseOk = reuseOk && reused.moves == expected.moves
+                           && reused.has_pawn_checkmate == expected.has_pawn_checkmate
+                           && reused.moves.capacity() >= MAX_MOVES + 1
+                           && (reused.moves.empty() || reused.moves.data() == storage);
+                    reused.moves.clear();
+                    scratch.swap(reused.moves);
+                }
+            pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
+            scratch.push_back(Move::none());
+            const auto noKing = generate_check_moves(pos, false, &scratch);
+            tester.test("GPS checking move generation reuses storage without retaining prior moves",
+                        reuseOk && noKing.moves.empty() && !noKing.has_pawn_checkmate
+                        && noKing.moves.capacity() >= MAX_MOVES + 1);
+        }
         // cshogiのOSL版に同じ入力順を渡して得た順序。生成順とは別に検証する。
         struct OslOrderCase { const char* sfen; const char* input; const char* expected; };
         const OslOrderCase oslOrderCases[] = {
