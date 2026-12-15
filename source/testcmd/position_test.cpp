@@ -6391,7 +6391,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !differentDestinations.false_branch && differentDestinations.proof_sum == 4
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         potentialFalseBranch.children[0].state.record.best_move = Move::none();
-        const auto invalidContinuation = detect_false_branch(pos, potentialFalseBranch, {0});
+        std::array<bool, MAX_MOVES> invalidTargets{};
+        invalidTargets[0] = true;
+        const auto invalidContinuation = detect_false_branch(pos, potentialFalseBranch, invalidTargets);
         tester.test("GPS false branch rejects missing continuation and restores position",
                     !invalidContinuation && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         potentialFalseBranch.record.false_branch = true;

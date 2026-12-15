@@ -4,6 +4,7 @@
 #define GPS_DFPN_DEFENSE_ITERATION_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <optional>
@@ -33,11 +34,15 @@ struct DefenseIteration {
 // 対象の応手とその子のbest_moveを進め、全て同一局面に合流するかを調べる。
 // 手の適用ができない場合は判定不能。いずれの場合も局面は元に戻す。
 inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode& node,
-                                                const std::vector<std::size_t>& targets) {
+                                                const std::array<bool, MAX_MOVES>& targets) {
+    if (node.children.size() > targets.size())
+        return std::nullopt;
     std::optional<HASH_KEY> goal_board;
     Hand goal_black = HAND_ZERO;
-    for (const auto index : targets)
+    for (std::size_t index = 0; index < node.children.size(); ++index)
     {
+        if (!targets[index])
+            continue;
         const auto& child = node.children[index];
         const Move response = child.move;
         const Move continuation = child.state.record.best_move;
@@ -94,7 +99,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
-    std::vector<std::size_t> targets;
+    std::array<bool, MAX_MOVES> targets{};
+    std::size_t target_count = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
@@ -154,7 +160,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         }
         else
             out.max_child_distance = parent_distance + 1;
-        targets.push_back(i);
+        targets[i] = true;
+        ++target_count;
         std::uint64_t disproof = value.disproof();
         if (!value.is_final() && use_working) disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
@@ -175,7 +182,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         // OSLは、解決済みの子を除いた後に合流候補が空でも印を立てる。
         // 部分幅から全幅に移る際、この印を局面記録に引き継ぐ。
         // 履歴付き探索では経路依存のため合流補正を使わない。
-        if (!exactHistory && !selection.selected() && possible_false_branch && targets.empty())
+        if (!exactHistory && !selection.selected() && possible_false_branch && target_count == 0)
             out.false_branch = true;
         out.status = blocked && selection.selected() ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
         return out;
