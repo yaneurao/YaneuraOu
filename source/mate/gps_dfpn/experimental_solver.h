@@ -503,7 +503,7 @@ class BasicExperimentalSolver {
                 if (node.deferred_loop && i >= *node.deferred_loop)
                     break;
 #endif
-            auto& child = node.children[i];
+            auto&& child = node.children[i];
             auto value = child.state.record.proof_disproof;
             if constexpr (std::is_same_v<Node, AttackNode>)
                 if (child.state.before_loop)
@@ -536,7 +536,7 @@ class BasicExperimentalSolver {
         if (!short_search_.osl_dag_tracing)
             return ExperimentalStatus::Complete;
         constexpr std::uint32_t FinalDagThreshold = 64;
-        auto& child = node.children[index];
+        auto&& child = node.children[index];
         const auto value = child.state.record.proof_disproof;
         if (child.skipped || node.record.solved.test(index) || value.is_final()
             || !child.state.record.last_move.is_ok()
@@ -775,7 +775,7 @@ class BasicExperimentalSolver {
         std::unique_ptr<Position> source_cache;
         for (std::size_t i = 0; i < node.children.size(); ++i)
         {
-            auto& child = node.children[i];
+            auto&& child = node.children[i];
             if (i == source_index || child.skipped || node.record.solved.test(i)
                 || child.state.record.proof_disproof.is_final() || child.move.to_sq() != source.to_sq())
                 continue;
@@ -908,7 +908,7 @@ class BasicExperimentalSolver {
         assert(end <= node.children.size());
         for (std::size_t i = first; i < end; ++i)
         {
-            auto& child = node.children[i];
+            auto&& child = node.children[i];
             if (child.skipped || node.record.solved.test(i)
                 || child.state.record.proof_disproof != ProofDisproof::unknown())
                 continue;
@@ -1490,7 +1490,7 @@ class BasicExperimentalSolver {
             std::uint64_t short_nodes_here = 0;
             for (std::size_t i = 0; i < node.children.size(); ++i)
             {
-                auto& child = node.children[i];
+                auto&& child = node.children[i];
                 if (sequential_defense)
                 {
                     if (!append_defense_child(pos, records, paths, path, node, child.move, i,
@@ -1863,7 +1863,7 @@ class BasicExperimentalSolver {
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
-    std::vector<std::vector<AttackNode::Child>> attack_scratch_;
+    std::vector<AttackChildren> attack_scratch_;
     struct AttackMoveBuffers {
         std::vector<Move> checks, ordered;
         OslCheckGeneratedScratch ordering;

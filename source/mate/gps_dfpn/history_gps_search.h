@@ -391,7 +391,7 @@ class HistoryGpsSearch {
     template<typename Node>
     void study_cross_history_frontier(Position& pos, HistorySearchContext& context, Node& node, int remaining) {
         if (!dag_presence_ || !cross_history_frontier_study_ || remaining < 1) return;
-        for (auto& child : node.children) {
+        for (auto&& child : node.children) {
             if (child.skipped || child.history_blocked || child.state.record.proof_disproof.is_final()) continue;
             const auto exact = context.probe_child(pos, child.move, remaining - 1, pos.piece_on(child.move.to_sq()));
             if (exact.status != HistoryStatus::Ready || (exact.found && !cross_history_refresh_study_)) continue;
@@ -421,7 +421,7 @@ class HistoryGpsSearch {
         if (!d2_study_ || nodes_ < osl_activation_nodes_ || node.history.remaining < 2) return HistoryGpsStatus::Complete;
         std::uint64_t disproof_sum = 0, frontier_count = 0;
         for (std::size_t i = 0; i < node.children.size(); ++i) {
-            auto& child = node.children[i];
+            auto&& child = node.children[i];
             if (child.skipped || child.history_blocked || node.record.solved.test(i)
                 || child.state.record.proof_disproof != ProofDisproof::unknown()) continue;
             const auto entered = enter_node();

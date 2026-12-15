@@ -137,7 +137,7 @@ class PathTable {
 template<typename Children>
 inline void invalidate_collected_paths(Children& children, std::uint64_t before, const PathTable& paths) {
     if (before != paths.generation())
-        for (auto& child : children)
+        for (auto&& child : children)
             child.state.path = nullptr;
 }
 

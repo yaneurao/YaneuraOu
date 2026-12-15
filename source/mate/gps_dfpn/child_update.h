@@ -36,7 +36,7 @@ inline ChildUpdateStatus update_attack_child(const Position& pos, AttackNode& no
     if (node.status != AttackNodeStatus::Ready || index >= node.children.size() || index >= MAX_MOVES
         || node.children[index].skipped || node.record.solved.test(index))
         return ChildUpdateStatus::Unsupported;
-    auto& child = node.children[index];
+    auto&& child = node.children[index];
     const bool foul = child_record.proof_disproof.is_pawn_drop_foul(child.move);
     const auto value = result_after_move(child_record.proof_disproof, child.move);
     if (value.is_checkmate_success() && child_record.pieces_type != RecordBase::PiecesType::Proof)

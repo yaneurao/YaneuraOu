@@ -4646,7 +4646,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 auto choices = node;
                 choices.children = {node.children[promotionIndex], node.children[promotionIndex + 1]};
                 choices.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-                for (auto& child : choices.children) {
+                for (auto&& child : choices.children) {
                     child.state.record.proof_disproof = ProofDisproof(1, 1);
                     child.state.proof_cost = 0;
                 }
@@ -4674,7 +4674,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 auto choices = node;
                 choices.children = {node.children[promotionIndex], node.children[promotionIndex + 1]};
                 choices.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-                for (auto& child : choices.children) {
+                for (auto&& child : choices.children) {
                     child.state.record.proof_disproof = ProofDisproof(9, 4);
                     child.state.proof_cost = 0;
                 }
@@ -4697,7 +4697,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto pair = node;
             pair.children.resize(2);
             pair.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-            for (auto& child : pair.children) { child.state.record.proof_disproof = ProofDisproof(1, 1); child.state.proof_cost = 0; }
+            for (auto&& child : pair.children) { child.state.record.proof_disproof = ProofDisproof(1, 1); child.state.proof_cost = 0; }
             ChildMask blocked;
             blocked.set(0);
             const auto alternate = select_attack_iteration(pos, pair, promotionPath, ProofDisproof(99, 199),
@@ -6152,6 +6152,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack loop preserves disproved moves across different paths and order",
                     attackRevisitValid && pos.key() == rootKey && pos.sfen() == rootSfen);
         AttackNode pawnFoulNode;
+        {
+            AttackChildren children;
+            const Move alternateDrop = make_move_drop(PAWN, SQ_52, BLACK);
+            for (std::size_t i = 0; i < 70; ++i)
+                children.push_back({i % 2 ? alternateDrop : checkingDrop, {}, false});
+            children[66].state.record.solved.set(66);
+            children[66].history_blocked = true;
+            auto copy = children;
+            copy[66].state.record.solved.set(67);
+            copy[66].move = alternateDrop;
+            bool splitSafe;
+            {
+                const auto view = DagMoveView::from_children(copy);
+                splitSafe = children.size() == 70 && copy.size() == 70
+                    && children[66].move == checkingDrop && view[66] == alternateDrop
+                    && children[66].state.record.solved.test(66)
+                    && !children[66].state.record.solved.test(67)
+                    && copy[66].state.record.solved.test(67) && copy[66].history_blocked;
+            }
+            copy.resize(2);
+            copy.swap(children);
+            splitSafe = splitSafe && children.size() == 2 && copy.size() == 70
+                      && copy[66].state.record.solved.test(66)
+                      && !copy[66].state.record.solved.test(67) && copy[66].move == checkingDrop;
+            PathRecord pathMarker;
+            PathTable pathTable(BLACK);
+            copy[66].state.path = &pathMarker;
+            const auto generation = pathTable.generation();
+            invalidate_collected_paths(copy, generation, pathTable);
+            splitSafe = splitSafe && copy[66].state.path == &pathMarker;
+            pathTable.clear();
+            invalidate_collected_paths(copy, generation, pathTable);
+            splitSafe = splitSafe && copy[66].state.path == nullptr;
+            tester.test("GPS split attack children preserve move and record association", splitSafe);
+        }
         add_hand(pawnFoulNode.record.stands[BLACK], PAWN);
         const Move pawnFoulMove = make_move_drop(PAWN, SQ_52, BLACK);
         pawnFoulNode.children.push_back({pawnFoulMove, {}, false});

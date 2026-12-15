@@ -5,8 +5,11 @@
 
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
+#include <iterator>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -22,15 +25,87 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class AttackNodeStatus { Ready, Final, Unsupported };
 
-struct AttackNode {
+// 指し手と子の状態を別々に保持する。両配列の添字は常に一致する。
+// 参照は各配列の要素を指すため、追加・容量変更後は取り直す。
+class AttackChildren {
+   public:
     struct Child {
         Move move;
         AttackChild state;
         bool skipped = false;
         bool history_blocked = false;
     };
+   private:
+    struct Payload {
+        AttackChild state;
+        bool skipped = false;
+        bool history_blocked = false;
+    };
+    std::vector<Move> moves_;
+    std::vector<Payload> payloads_;
+   public:
+    template<bool Const> struct Reference {
+        using MoveRef = std::conditional_t<Const, const Move&, Move&>;
+        using StateRef = std::conditional_t<Const, const AttackChild&, AttackChild&>;
+        using BoolRef = std::conditional_t<Const, const bool&, bool&>;
+        MoveRef move;
+        StateRef state;
+        BoolRef skipped, history_blocked;
+        operator Child() const { return {move, state, skipped, history_blocked}; }
+    };
+    template<bool Const> class Iterator {
+        using Owner = std::conditional_t<Const, const AttackChildren, AttackChildren>;
+        Owner* owner_;
+        std::size_t index_;
+       public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = Child;
+        using difference_type = std::ptrdiff_t;
+        using reference = Reference<Const>;
+        struct Arrow { reference ref; const reference* operator->() const { return &ref; } };
+        using pointer = Arrow;
+        Iterator(Owner* owner, std::size_t index) : owner_(owner), index_(index) {}
+        reference operator*() const { return (*owner_)[index_]; }
+        Arrow operator->() const { return {**this}; }
+        Iterator& operator++() { ++index_; return *this; }
+        Iterator operator++(int) { auto old = *this; ++*this; return old; }
+        bool operator==(const Iterator& other) const { return owner_ == other.owner_ && index_ == other.index_; }
+        bool operator!=(const Iterator& other) const { return !(*this == other); }
+        difference_type operator-(const Iterator& other) const {
+            assert(owner_ == other.owner_);
+            return difference_type(index_) - difference_type(other.index_);
+        }
+    };
+    using iterator = Iterator<false>;
+    using const_iterator = Iterator<true>;
+    AttackChildren() = default;
+    AttackChildren& operator=(std::initializer_list<Child> children) {
+        clear(); reserve(children.size());
+        for (const auto& child : children) push_back(child);
+        return *this;
+    }
+    std::size_t size() const { assert(moves_.size() == payloads_.size()); return moves_.size(); }
+    bool empty() const { return size() == 0; }
+    void reserve(std::size_t n) { moves_.reserve(n); payloads_.reserve(n); }
+    void resize(std::size_t n) { moves_.resize(n); payloads_.resize(n); }
+    void clear() { moves_.clear(); payloads_.clear(); }
+    void swap(AttackChildren& other) { moves_.swap(other.moves_); payloads_.swap(other.payloads_); }
+    void push_back(Child child) {
+        moves_.push_back(child.move);
+        payloads_.push_back({std::move(child.state), child.skipped, child.history_blocked});
+    }
+    Reference<false> operator[](std::size_t i) { auto& p = payloads_[i]; return {moves_[i], p.state, p.skipped, p.history_blocked}; }
+    Reference<true> operator[](std::size_t i) const { const auto& p = payloads_[i]; return {moves_[i], p.state, p.skipped, p.history_blocked}; }
+    iterator begin() { return {this, 0}; }
+    iterator end() { return {this, size()}; }
+    const_iterator begin() const { return {this, 0}; }
+    const_iterator end() const { return {this, size()}; }
+};
+
+struct AttackNode {
+    using Child = AttackChildren::Child;
     Record record;
-    std::vector<Child> children;
+    AttackChildren children;
     std::optional<RecordMoveOrder> move_order;
     // OSLは局面表の値で平均を作った後に経路上の循環を扱う。
     std::optional<std::uint32_t> initial_frontier_average;
@@ -66,7 +141,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       HistorySearchContext* history = nullptr, int remaining = 0,
                                       Move incoming = Move::none(), Piece captured = PIECE_NB,
                                       bool adjudicate_fourfold = false,
-                                      std::vector<AttackNode::Child>* reusable_children = nullptr,
+                                      AttackChildren* reusable_children = nullptr,
                                       bool allow_duplicate_moves = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
