@@ -318,6 +318,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         stored && found && !hints.has_mate_hint(key) && !disabled.store_mate_hint(key));
         }
         {
+            RecordTable records(BLACK);
+            records.reserve(768);
+            Record value(HAND_ZERO, HAND_ZERO);
+            value.proof_disproof = ProofDisproof(2, 3);
+            value.node_count = 1;
+            const HASH_KEY keys[] = {HASH_KEY(1), HASH_KEY((u64(1) << 24) + 1), HASH_KEY((u64(2) << 24) + 1)};
+            bool ok = true;
+            for (const auto& key : keys)
+                ok = records.store(key, value) && ok;
+            for (const auto& key : keys)
+                ok = records.probe(key, HAND_ZERO, HAND_ZERO).proof_disproof == value.proof_disproof && ok;
+            ok = ok && records.size() == 3 && records.collect(2) == 3 && records.size() == 0;
+            for (const auto& key : keys)
+                ok = records.store(key, value) && ok;
+            records.clear();
+            tester.test("GPS record table handles reserve, collection and clear across partitions",
+                        ok && records.size() == 0 && !records.contains(keys[1], HAND_ZERO));
+        }
+        {
             const auto checkHint = [&](const char* sfen, const char* token, std::uint64_t limit, int expected) {
                 auto position = std::make_unique<Position>();
                 if (position->set(sfen).has_value()) return false;

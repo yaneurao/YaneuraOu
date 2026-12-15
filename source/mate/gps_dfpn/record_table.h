@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_RECORD_TABLE_H_INCLUDED
 #define GPS_DFPN_RECORD_TABLE_H_INCLUDED
 
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <unordered_map>
@@ -18,6 +19,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 攻方と駒の総数が同じ探索に使う。盤面キーは手番を含み、手駒を含まない。
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
+    using Table = std::unordered_map<HASH_KEY, RecordList>;
+
    public:
     explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)
         : attack_(attack), record_arena_(record_arena), bounded_(record_arena, initial_bucket_limit) {
@@ -28,7 +31,7 @@ class RecordTable {
         // 手順依存の循環は局面表には保存しない。空のリストも作らない。
         if (record.proof_disproof.is_loop_detection())
             return false;
-        RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_[board];
+        RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
         if (!list)
             return false;
         const auto before = list->size();
@@ -39,7 +42,7 @@ class RecordTable {
             if (record_arena_)
                 bounded_.erase(board);
             else
-                table_.erase(board);
+                table_for(board).erase(board);
         }
         return stored;
     }
@@ -115,8 +118,9 @@ class RecordTable {
         auto* list = record_arena_ ? bounded_.find(board) : nullptr;
         if (!record_arena_)
         {
-            const auto it = table_.find(board);
-            if (it != table_.end())
+            auto& table = table_for(board);
+            const auto it = table.find(board);
+            if (it != table.end())
                 list = &it->second;
         }
         return list && list->update_predecessor(black, move, captured, dag_terminal);
@@ -141,26 +145,31 @@ class RecordTable {
                 return list.size() == 0;
             });
         else
-            for (auto it = table_.begin(); it != table_.end();)
-            {
-                removed += it->second.collect(threshold);
-                if (it->second.size() == 0)
-                    it = table_.erase(it);
-                else
-                    ++it;
-            }
+            for (auto& table : tables_)
+                for (auto it = table.begin(); it != table.end();)
+                {
+                    removed += it->second.collect(threshold);
+                    if (it->second.size() == 0)
+                        it = table.erase(it);
+                    else
+                        ++it;
+                }
         assert(removed <= size_);
         size_ -= removed;
         return removed;
     }
 
     std::size_t size() const { return size_; }
-    void reserve(std::size_t count) { if (!record_arena_) table_.reserve(count); }
+    void reserve(std::size_t count) {
+        if (!record_arena_)
+            for (auto& table : tables_)
+                table.reserve((count + tables_.size() - 1) / tables_.size());
+    }
     void clear() {
         if (record_arena_)
             bounded_.clear();
         else
-            table_.clear();
+            for (auto& table : tables_) table.clear();
         size_ = 0;
     }
 
@@ -168,12 +177,17 @@ class RecordTable {
     const RecordList* find(const HASH_KEY& board) const {
         if (record_arena_)
             return bounded_.find(board);
-        const auto it = table_.find(board);
-        return it == table_.end() ? nullptr : &it->second;
+        const auto& table = table_for(board);
+        const auto it = table.find(board);
+        return it == table.end() ? nullptr : &it->second;
     }
+    // 本家の非TBB構成と同じく盤面キーで256個の表に分割する。
+    static std::size_t table_index(const HASH_KEY& board) { return (static_cast<u64>(board) >> 24) & 255; }
+    Table& table_for(const HASH_KEY& board) { return tables_[table_index(board)]; }
+    const Table& table_for(const HASH_KEY& board) const { return tables_[table_index(board)]; }
     Color attack_;
     BoundedArena* record_arena_;
-    std::unordered_map<HASH_KEY, RecordList> table_;
+    std::array<Table, 256> tables_;
     BoundedBoardMap<RecordList> bounded_;
     std::size_t size_ = 0;
 };
