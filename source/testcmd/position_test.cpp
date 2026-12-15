@@ -214,6 +214,49 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && arena.used() == 0 && used.load(std::memory_order_relaxed) == 0
                         && peak.load(std::memory_order_relaxed) <= arena.capacity());
         }
+#if !defined(__EMSCRIPTEN__)
+        {
+            // 共有時は各スレッドが別々の確保領域を保持したまま、他方が確保・解放する。
+            std::mutex mutex;
+            BoundedArena arena(65536);
+            arena.set_shared_mutex(&mutex);
+            std::array<bool, 4> valid{true, true, true, true};
+            std::array<int, 4> successes{};
+            std::array<std::thread, 4> workers;
+            for (std::size_t worker = 0; worker < workers.size(); ++worker)
+                workers[worker] = std::thread([&, worker] {
+                    struct Allocation { unsigned char* pointer = nullptr; std::size_t size = 0; unsigned char value = 0; };
+                    std::array<Allocation, 16> live{};
+                    std::uint32_t random = static_cast<std::uint32_t>(worker + 1);
+                    for (int iteration = 0; iteration < 1200; ++iteration) {
+                        for (const auto& allocation : live)
+                            for (std::size_t i = 0; i < allocation.size; ++i)
+                                if (allocation.pointer[i] != allocation.value) valid[worker] = false;
+                        random = random * 1664525u + 1013904223u;
+                        auto& slot = live[(random >> 16) % live.size()];
+                        if (slot.pointer) {
+                            arena.release(slot.pointer);
+                            slot = {};
+                        } else {
+                            const auto size = std::size_t((random >> 8) % 191 + 1);
+                            auto* memory = static_cast<unsigned char*>(arena.allocate(size));
+                            if (memory) {
+                                slot = {memory, size, static_cast<unsigned char>(iteration + worker)};
+                                std::memset(memory, slot.value, size);
+                                ++successes[worker];
+                            }
+                        }
+                    }
+                    for (const auto& allocation : live)
+                        if (allocation.pointer) arena.release(allocation.pointer);
+                });
+            for (auto& worker : workers) worker.join();
+            arena.set_shared_mutex(nullptr);
+            tester.test("GPS bounded arena protects concurrent allocations",
+                        arena.used() == 0 && std::all_of(valid.begin(), valid.end(), [](bool v) { return v; })
+                        && std::all_of(successes.begin(), successes.end(), [](int n) { return n > 0; }));
+        }
+#endif
         {
             BoundedArena arena(4096);
             StudyFrontierTable frontier(arena);
