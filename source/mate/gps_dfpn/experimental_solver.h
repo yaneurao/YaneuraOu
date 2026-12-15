@@ -1359,27 +1359,47 @@ class BasicExperimentalSolver {
 #endif
         std::optional<std::vector<Move>> history_order;
         std::optional<EscapeMoves> generated_escapes;
+        std::optional<Record> preprobed_record;
         bool partial_defense = false;
         Square record_last_to = SQ_NB;
         if (piece_numbers_)
         {
-            generated_escapes = generate_escape_moves(pos);
-            const auto& escapes = *generated_escapes;
-            if (escapes.in_check)
+            // 単独表なら、この局面の照会から準備まで表が変わらない。
+            // 本家互換の比較経路では、確定済みなら応手生成前に返す。
+            if constexpr (std::is_same_v<Records, RecordTable>)
+                if (pos.checkers())
+                    preprobed_record = records.probe(pos);
+            bool skip_escapes = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            skip_escapes = short_search_.osl_fixed_depth_estimate && preprobed_record
+                        && preprobed_record->proof_disproof.is_final();
+#endif
+            if (skip_escapes)
+                record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()),
+                                                          preprobed_record->last_to, move_history_);
+            else
             {
-                const auto previous = records.probe(pos);
-                partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
-                               && !previous.proof_disproof.is_final();
-                record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,
-                                                           move_history_);
-                const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
-                history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense);
-                if (!history_order || (partial_defense && history_order->empty()))
+                generated_escapes = generate_escape_moves(pos);
+                const auto& escapes = *generated_escapes;
+                if (escapes.in_check)
                 {
-                    if (partial_defense && history_order && history_order->empty())
-                        ++partial_defense_empty_;
-                    partial_defense = false;
-                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to);
+                    std::optional<Record> shared_record;
+                    if (!preprobed_record)
+                        shared_record = records.probe(pos);
+                    const Record& previous = preprobed_record ? *preprobed_record : *shared_record;
+                    partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
+                                   && !previous.proof_disproof.is_final();
+                    record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,
+                                                               move_history_);
+                    const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
+                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense);
+                    if (!history_order || (partial_defense && history_order->empty()))
+                    {
+                        if (partial_defense && history_order && history_order->empty())
+                            ++partial_defense_empty_;
+                        partial_defense = false;
+                        history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to);
+                    }
                 }
             }
         }
@@ -1400,7 +1420,8 @@ class BasicExperimentalSolver {
 #else
                                          false,
 #endif
-                                         &defense_scratch_[depth], sequential_defense);
+                                         &defense_scratch_[depth], sequential_defense,
+                                         preprobed_record ? &*preprobed_record : nullptr);
         ChildBufferLease<DefenseNode::Child> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;

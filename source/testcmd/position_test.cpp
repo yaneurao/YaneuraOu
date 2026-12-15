@@ -3170,6 +3170,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense record follows moves when last destination changes", delayedRecordValid);
         {
             using namespace Mate::GpsDfpn;
+            Record preprobed = delayRecords.probe(pos);
+            const auto reused = prepare_defense_node(pos, delayRecords, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &preprobed);
+            bool same = reused.status == secondDelayNode.status
+                     && reused.record.proof_disproof == secondDelayNode.record.proof_disproof
+                     && reused.children.size() == secondDelayNode.children.size();
+            for (std::size_t i = 0; same && i < reused.children.size(); ++i)
+                same = reused.children[i].move == secondDelayNode.children[i].move
+                    && reused.children[i].skipped == secondDelayNode.children[i].skipped
+                    && reused.record.solved.test(i) == secondDelayNode.record.solved.test(i)
+                    && reused.record.dag_moves.test(i) == secondDelayNode.record.dag_moves.test(i);
+            tester.test("GPS defense reuses a single-table probe without changing move order or flags", same);
+
+            RecordTable finalRecords(BLACK);
+            Record terminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            terminal.proof_disproof = ProofDisproof::no_checkmate();
+            terminal.set_disproof_pieces(HAND_ZERO);
+            const bool stored = finalRecords.store(pos.board_key(), terminal);
+            Record finalProbe = finalRecords.probe(pos);
+            const auto finalNode = prepare_defense_node(pos, finalRecords, delayPaths, delayPath, false,
+                nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &finalProbe);
+            tester.test("GPS defense returns a preprobed final record before expanding moves",
+                        stored && finalNode.status == DefenseNodeStatus::Final && finalNode.final_from_table
+                        && finalNode.record.proof_disproof == ProofDisproof::no_checkmate()
+                        && finalNode.children.empty());
+        }
+        {
+            using namespace Mate::GpsDfpn;
             RecordTable sequentialRecords(BLACK);
             PathTable sequentialPaths(BLACK);
             auto node = prepare_defense_node(pos, sequentialRecords, sequentialPaths, delayPath, false,

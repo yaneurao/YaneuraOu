@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -84,6 +85,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     DefenseChild child;
     if (history)
     {
+        assert(!preprobed_record);
         auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
         if (probed.status == HistoryStatus::Fourfold)
         {
@@ -172,6 +174,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 // defer_childrenは単独表向けで、着手だけ準備し、各子の照会は呼び出し元が順に行う。
+// preprobed_recordは照会後に表が変わらない単独表に限り、同じ局面の照会結果を渡す。
 template<typename Records>
 inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
@@ -181,7 +184,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
                                         bool adjudicate_fourfold = false, bool defer_terminal = false,
                                         std::vector<DefenseNode::Child>* reusable_children = nullptr,
-                                        bool defer_children = false) {
+                                        bool defer_children = false,
+                                        Record* preprobed_record = nullptr) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (reusable_children)
@@ -200,6 +204,16 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
         if (node.record.dag_moves.count() || node.record.false_branch)
+        {
+            node.status = DefenseNodeStatus::Unsupported;
+            return node;
+        }
+    }
+    else if (preprobed_record)
+    {
+        if constexpr (std::is_same_v<Records, RecordTable>)
+            node.record = std::move(*preprobed_record);
+        else
         {
             node.status = DefenseNodeStatus::Unsupported;
             return node;
