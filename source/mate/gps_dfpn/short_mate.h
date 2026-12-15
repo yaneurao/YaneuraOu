@@ -164,6 +164,22 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
             const Square horizontal = file_of(king) | rank_of(to);
             const Square vertical = file_of(to) | rank_of(king);
             const Piece h = pos.piece_on(horizontal), v = pos.piece_on(vertical);
+            // 本家は隣接升を挟んだ反対側の升も着手前の利きで調べる。
+            // 龍の移動後の利きや、龍の移動で開く利きはここでは数えない。
+            const auto uncovered_opposite = [&](Square between, int file, int rank) {
+                if (pos.piece_on(between) == NO_PIECE || file < 0 || file >= 9 || rank < 0 || rank >= 9)
+                    return false;
+                const Square opposite = File(file) | Rank(rank);
+                const Piece occupant = pos.piece_on(opposite);
+                if (occupant != NO_PIECE && color_of(occupant) != attack)
+                    return false;
+                Bitboard attackers = pos.attackers_to(attack, opposite);
+                attackers &= ~square_bb(from);
+                return !attackers;
+            };
+            if (uncovered_opposite(horizontal, int(file_of(to)) + 2 * df, int(rank_of(to)))
+                || uncovered_opposite(vertical, int(file_of(to)), int(rank_of(to)) + 2 * dr))
+                return false;
             if ((int(file_of(from)) == int(file_of(king))
                  && int(rank_of(from)) == int(rank_of(king)) - 2 * dr
                  && h != NO_PIECE && Attacks::attacks_bb(h, horizontal, pos.pieces()).test(to))

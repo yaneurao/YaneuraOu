@@ -12397,6 +12397,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullImmediate.status == ShortMateStatus::Found
                     && fullImmediate.record.best_move == discoveredMate
                     && oslFiltered.status == ShortMateStatus::NotFound && pos.sfen() == discoveredSfen);
+        // muso001: 6b5cは詰みだが、本家の龍の高速検査は着手前の7cの利きで見送る。
+        pos_init("4+B2l1/G1g+Rb4/3p4S/3kpS3/NG1+p5/7N1/9/9/9 b 2NPrg2s3l14p 1");
+        const auto dragonOppositeSfen = pos.sfen();
+        const Move dragonOppositeMove = USIEngine::to_move(pos, "6b5c");
+        const auto dragonOppositeFull = find_one_ply_mate(pos, 10000);
+        const auto dragonOppositeOsl = find_one_ply_mate(pos, 10000, nullptr, {}, nullptr, nullptr, nullptr,
+                                                        nullptr, true, nullptr, true);
+        tester.test("GPS OSL dragon immediate filter uses prior opposite-square effects",
+                    dragonOppositeMove.is_ok() && !osl_immediate_matches_static_effects(pos, dragonOppositeMove)
+                    && dragonOppositeFull.status == ShortMateStatus::Found
+                    && dragonOppositeFull.record.best_move == dragonOppositeMove
+                    && dragonOppositeOsl.status == ShortMateStatus::NotFound && pos.sfen() == dragonOppositeSfen);
         // muso002: 角を遠方へ動かし、背後の飛車も開く１手詰めはOSLの近接候補にない。
         pos_init("5g1l1/3+P4p/1R1B3k1/3np+BL2/6Sp1/5L2P/5rN2/6N2/8L b 3P3g3sn10p 13");
         const auto remoteDoubleSfen = pos.sfen();
