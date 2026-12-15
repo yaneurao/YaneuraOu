@@ -84,6 +84,20 @@ inline Move adjust_oracle_check(const Position& pos, Move oracle_move, bool uniq
             alternate_number = number;
         }
     }
+    // 本家は合法手へ絞る前に同じ方向の遠方駒を優先する。該当駒が
+    // 成れない等の理由で使えない場合、別方向の駒には切り替えない。
+    if (unique_alternate)
+    {
+        Bitboard attackers = pos.attackers_to(pos.side_to_move(), to);
+        while (attackers)
+        {
+            const Square from = attackers.pop_lsb();
+            if (raw_type_of(pos.piece_on(from)) == raw
+                && sign(int(file_of(from)) - int(file_of(to))) == dx
+                && sign(int(rank_of(from)) - int(rank_of(to))) == dy)
+                return Move::none();
+        }
+    }
     // 本家は同じ方向の候補がなくても最後の候補を試す場合がある。
     // 比較時は、候補が一つで本家の駒番号順に依存しない場合のみ再現する。
     return unique_alternate && (!multiple_alternates || (numbers && alternate_number >= 0))

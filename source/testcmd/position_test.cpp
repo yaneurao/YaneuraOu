@@ -6506,6 +6506,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && alternatePos->sfen() == before);
         }
         {
+            // zuko061: 同じ筋の飛車は成れない。別方向の龍は本家の代用候補にならない。
+            auto alternatePos = std::make_unique<Position>();
+            const bool ready = !alternatePos->set("9/9/9/1R+P6/n1B6/n1s6/+p8/2k6/S3+R4 b 2NPb4g2s4l15p 19").has_value();
+            const auto numbers = OslPieceNumbers::from_position(*alternatePos);
+            const Move source = make_move_promote(SQ_82, SQ_89, B_ROOK);
+            const Move alternate = make_move(SQ_59, SQ_89, B_DRAGON);
+            tester.test("GPS oracle comparison rejects an unusable same-ray rook",
+                        ready && numbers && alternatePos->pseudo_legal(alternate, true)
+                        && alternatePos->legal(alternate) && alternatePos->gives_check(alternate)
+                        && !adjust_oracle_check(*alternatePos, source, true, &*numbers).is_ok());
+        }
+        {
             // muso047: 別方向の龍が２枚ある場合、本家は駒番号順の最後を使う。
             auto alternatePos = std::make_unique<Position>();
             const bool ready = !alternatePos->set("3l5/9/3l2S2/9/+p8/1+p3+R3/1NN2+R3/2G1p4/3+p2k2 b BGL2Pb2g3s2nl12p 17").has_value();
