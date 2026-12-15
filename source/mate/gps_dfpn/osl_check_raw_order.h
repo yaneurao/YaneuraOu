@@ -187,6 +187,27 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                 return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
                                       direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
             }
+            // 飛車・龍の利きを開く馬も、移動先の升順ではなく
+            // PieceOnBoardの移動方向・距離順に生成される。
+            if (*phase == OslCheckPhase::RookLong && *generator != move.from_sq() && moving == HORSE)
+            {
+                const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+                const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+                const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+                int direction = 8;
+                const Square king = pos.square<KING>(~pos.side_to_move());
+                if (!Attacks::between_exclusive_bb(*generator, king).test(move.to_sq()))
+                {
+                    if (df && dr)
+                        direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
+                    else if (dr)
+                        direction = dr < 0 ? 4 : 5;
+                    else
+                        direction = df > 0 ? 6 : 7;
+                }
+                return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
+                                      direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
+            }
         }
     const int to = (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2;
     if (move.is_drop() && (move.move_dropped_piece() == ROOK || move.move_dropped_piece() == BISHOP))

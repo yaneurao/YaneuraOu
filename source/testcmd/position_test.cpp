@@ -13103,6 +13103,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && dragonOpenMate.status == ShortMateStatus::Found
                     && dragonOpenMate.record.best_move == USIEngine::to_move(pos, "3c3b")
                     && hand_count(dragonOpenMate.record.proof_pieces(), LANCE) == 1);
+        // muso041: 龍の利きを開く馬は移動方向・距離の順で固定深さ探索する。
+        pos_init("4n4/lk1+B1+R1+P1/s8/2Pp2Pb1/s2N3sN/N1+l1Pp3/9/9/6L2 b GPr3gsl11p 5");
+        const auto horseOpenNumbers = OslPieceNumbers::from_position(pos);
+        auto horseOpenChecks = generate_check_moves(pos).moves;
+        const bool horseOpenOrdered = horseOpenNumbers
+          && order_osl_generated_checks(pos, *horseOpenNumbers, horseOpenChecks);
+        const auto horseOpenMate = horseOpenNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*horseOpenNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        const auto horseOpenFirst = std::find(horseOpenChecks.begin(), horseOpenChecks.end(), USIEngine::to_move(pos, "6b7c"));
+        const auto horseOpenSecond = std::find(horseOpenChecks.begin(), horseOpenChecks.end(), USIEngine::to_move(pos, "6b7b"));
+        tester.test("GPS OSL orders discovered checks by horse move direction",
+                    horseOpenOrdered && horseOpenFirst != horseOpenChecks.end()
+                    && horseOpenSecond != horseOpenChecks.end() && horseOpenFirst < horseOpenSecond
+                    && horseOpenMate.status == ShortMateStatus::Found
+                    && horseOpenMate.record.best_move == USIEngine::to_move(pos, "6b7c")
+                    && hand_count(horseOpenMate.record.proof_pieces(), GOLD) == 0);
         // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
         pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
         const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);
