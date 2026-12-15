@@ -530,7 +530,11 @@ class BasicOracleProofVerifier {
         // OSL比較時は３手探索の最初の王手も生成順を揃える。
         // 局面からの駒番号再構成なので、全履歴で本家と一致する保証はない。
         const auto numbers = three_ply && config_.osl_immediate_order
+#if defined(GPS_DFPN_TRACE_COMPARE)
+          ? (piece_numbers_ ? piece_numbers_ : OslPieceNumbers::from_position(pos)) : std::nullopt;
+#else
           ? OslPieceNumbers::from_position(pos) : std::nullopt;
+#endif
         const auto proof = three_ply
           ? find_three_ply_mate(pos, limit_ - nodes_, stop_,
                                 {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
@@ -572,8 +576,8 @@ class BasicOracleProofVerifier {
           ? generate_escape_moves(pos, config_.osl_canonical_move_order).moves : std::vector<Move>{};
         if (config_.osl_escape_order)
         {
-            // 本家の根からの駒番号を保つ移植が必要。ここでは暫定的に再構成する。
-            const auto numbers = OslPieceNumbers::from_position(pos);
+            // 根からの番号を使い、指定がない呼び出しでは局面から再構成する。
+            const auto numbers = piece_numbers_ ? piece_numbers_ : OslPieceNumbers::from_position(pos);
             // 保存済みの升がないときは、直近３手が取り返しならその移動先を使う。
             const Record prior = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
             const Square king = pos.square<KING>(pos.side_to_move());
