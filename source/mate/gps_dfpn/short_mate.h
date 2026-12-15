@@ -473,6 +473,10 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             for (Move escape : escapes.moves)
                 if (!escape.is_drop())
                 {
+                    // OSLは取りと玉移動の数を判定した後に、生成時に省いた
+                    // 不成手を追加する。成・不成を２手として早期打切りしない。
+                    if (osl_ignored_unpromotion(escape, pos.side_to_move()))
+                        continue;
                     const bool king = type_of(pos.piece_on(escape.from_sq())) == KING;
                     const bool capture = escape.to_sq() == checker;
                     nonblock += king || capture;

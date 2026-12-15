@@ -13069,6 +13069,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && bishopBlockMate.record.best_move == USIEngine::to_move(pos, "2c2b")
                     && hand_count(bishopBlockMate.record.proof_pieces(), LANCE) == 1
                     && hand_count(bishopBlockMate.record.proof_pieces(), KNIGHT) == 1);
+        // muso028: 飛車の成・不成の取りを２手に数えると本家より早く打ち切る。
+        pos_init("4+R2+Pl/3gp4/1+P2Nk2S/6p2/8B/3l1SP1N/9/3r1L3/5N1Sg b GNbgsl13p 7");
+        const auto capturePromotionNumbers = OslPieceNumbers::from_position(pos);
+        const auto capturePromotionMate = capturePromotionNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*capturePromotionNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS OSL A3 defers unpromoted capture when counting escapes",
+                    capturePromotionMate.status == ShortMateStatus::Found
+                    && capturePromotionMate.record.best_move == USIEngine::to_move(pos, "4f5e"));
         // muso002: 金打ちに４応手あり、本家の固定深さ探索は未確定にする。
         pos_init("5k1l1/3+P1r3/4+Bsp1+L/3np4/9/5L1p1/5rN2/9/9 b 2G4Pb2g3s2nl10p 1");
         const auto a3CutSfen = pos.sfen();
