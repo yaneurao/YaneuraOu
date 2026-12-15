@@ -696,9 +696,16 @@ class BasicOracleProofVerifier {
                 if (nodes_ >= limit_)
                     return {OracleVerifyStatus::NodeLimit, result};
                 pos.do_move(escapes.moves[i]);
+#if defined(GPS_DFPN_TRACE_COMPARE)
+                // 本家のD2は全応手を下見してから、同一手順の循環を検査する。
+                // この比較設定では、下見中に経路候補だけで打ち切らない。
+                const bool native_precheck = config_.osl_native_path_visits && config_.visit_paths && osl_path_;
+#else
+                constexpr bool native_precheck = false;
+#endif
                 const bool repeats = local_paths.may_repeat(pos.board_key(), pos.hand_of(BLACK))
                   || (config_.ancestor_paths && config_.ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)));
-                if (repeats)
+                if (repeats && !native_precheck)
                 {
                     pos.undo_move(escapes.moves[i]);
                     return {OracleVerifyStatus::Incomplete, result};
@@ -713,8 +720,8 @@ class BasicOracleProofVerifier {
                     ++nodes_;
                     config_.progress.publish(nodes_);
                     auto proof = find_one_ply_mate(pos, limit_ - nodes_, stop_,
-                        {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
-                        nullptr, nullptr, nullptr, config_.osl_immediate_filter, &local_paths,
+                        {config_.progress.value, config_.progress.base + nodes_}, native_precheck ? nullptr : config_.ancestor_paths,
+                        nullptr, nullptr, nullptr, config_.osl_immediate_filter, native_precheck ? nullptr : &local_paths,
                         config_.osl_immediate_order);
                     nodes_ += proof.nodes;
                     config_.progress.publish(nodes_);
