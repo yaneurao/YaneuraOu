@@ -456,7 +456,6 @@ class BasicExperimentalSolver {
     struct Result { ExperimentalStatus status; Record record; };
     struct GrandparentFrame {
         const DefenseNode* node = nullptr;
-        std::string sfen;
         Move previous_check = Move::none();
         Move defense = Move::none();
         int depth = 0;
@@ -893,7 +892,7 @@ class BasicExperimentalSolver {
                                              PathTable& paths, int depth,
                                              std::unique_ptr<Position>& grandparent,
                                              std::optional<std::size_t> only_child = std::nullopt) {
-        if (!frame || frame->sfen.empty() || !frame->node || depth != frame->depth + 2
+        if (!frame || !frame->node || depth != frame->depth + 2
             || depth >= depth_limit_
             || !well_formed_oracle_move(incoming_check) || incoming_check.is_drop()
             || frame->previous_check.to_sq() != incoming_check.from_sq()
@@ -918,9 +917,9 @@ class BasicExperimentalSolver {
                 {
                     if (!grandparent)
                     {
-                        // setが使用する状態を初期化する。全履歴のゼロ埋めは不要。
+                        // 必要になったときだけ直前２手を戻して祖父局面を復元する。
                         grandparent.reset(new Position);
-                        if (grandparent->set(frame->sfen).has_value())
+                        if (!restore_grandparent_from_history(*grandparent, pos, frame->defense, incoming_check))
                             return ExperimentalStatus::Unsupported;
                         ++grandparent_position_loads_;
                     }
@@ -1760,7 +1759,6 @@ class BasicExperimentalSolver {
                 {
                     ++grandparent_frames_;
                     frame.node = &node;
-                    frame.sfen = pos.sfen();
                     frame.previous_check = incoming_check;
                     frame.defense = move;
                     frame.depth = depth;
@@ -1779,7 +1777,7 @@ class BasicExperimentalSolver {
             pos.do_move(move);
             const PathRecord* child_path = nullptr;
             const auto next = attack(pos, records, paths, next_path, *it.child_threshold, depth + 1,
-                                     frame.sfen.empty() ? nullptr : &frame, move, visit.child_distance(), &child_path);
+                                     frame.node ? &frame : nullptr, move, visit.child_distance(), &child_path);
             invalidate_collected_paths(node.children, path_generation, paths);
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);

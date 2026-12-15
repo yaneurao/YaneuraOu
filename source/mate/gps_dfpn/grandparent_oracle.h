@@ -19,6 +19,25 @@ inline bool same_grandparent_capture(const Position& current, const Position& gr
         && type_of(current.piece_on(move.to_sq())) == type_of(grandparent.piece_on(move.to_sq()));
 }
 
+// 探索中の直前２手をコピー上で戻し、SFENから設定した場合と同じく履歴のない根にする。
+// defenseとrecaptureはcurrentへ至った実際の連続した２手でなければならない。
+inline bool restore_grandparent_from_history(Position& grandparent, const Position& current,
+                                             Move defense, Move recapture) {
+    if (&grandparent == &current || current.rep_window() < 2
+        || !well_formed_oracle_move(defense) || !well_formed_oracle_move(recapture)
+        || color_of(recapture.moved_after_piece()) != ~current.side_to_move()
+        || current.piece_on(recapture.to_sq()) != recapture.moved_after_piece())
+        return false;
+    auto prior = std::unique_ptr<Position>(new Position);
+    prior->copy_from(current);
+    prior->undo_move(recapture);
+    if (color_of(defense.moved_after_piece()) != ~prior->side_to_move()
+        || prior->piece_on(defense.to_sq()) != defense.moved_after_piece())
+        return false;
+    prior->undo_move(defense);
+    return grandparent.copy_mate_root_from(*prior, 2);
+}
+
 // 二手前の受方局面で証明した応手を、現在の受方局面で再検証する。
 // 現在の局面がその二手を進めた結果であること、両局面で同じ応手が合法で
 // あることを確認する。成功時のRecordと手順は、その応手の後の攻方局面のもの。

@@ -32,6 +32,7 @@
 #endif
 #if defined(USE_MATE_DFPN)
 #include "../mate/gps_dfpn/shared_mate_table.h"
+#include "../mate/gps_dfpn/grandparent_oracle.h"
 #endif
 #if defined(YANEURAOU_MATE_ENGINE)
 #include "../mate/gps_dfpn/check_moves.h"
@@ -55,7 +56,6 @@
 #include "../mate/gps_dfpn/oracle_verifier.h"
 #include "../mate/gps_dfpn/oracle_adjust.h"
 #include "../mate/gps_dfpn/blocking_oracle.h"
-#include "../mate/gps_dfpn/grandparent_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/engine_solver.h"
@@ -1572,8 +1572,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         // 通常探索のリングバッファは2周させて履歴の折り返しを検証する。
         constexpr int historyMoves = int(MAX_HIST) * 2 + 12;
 #endif
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+        std::string grandparentSfen;
+        HASH_KEY grandparentKey{};
+        Move grandparentDefense = Move::none(), grandparentRecapture = Move::none();
+#endif
         for (int i = 0; i < historyMoves; ++i)
-            root->do_move(USIEngine::to_move(*root, cycle[i % 4]));
+        {
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+            if (i == historyMoves - 2) { grandparentSfen = root->sfen(); grandparentKey = root->key(); }
+#endif
+            const Move move = USIEngine::to_move(*root, cycle[i % 4]);
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+            if (i == historyMoves - 2) grandparentDefense = move;
+            if (i == historyMoves - 1) grandparentRecapture = move;
+#endif
+            root->do_move(move);
+        }
         const auto rootSfen = root->sfen();
         const auto rootKey = root->key();
         const auto rootRep = root->is_repetition(16);
@@ -1585,6 +1600,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const bool wrappedCopy = copy->copy_mate_history_from(*root, MAX_HIST, 0)
             && copy->key() == rootKey && copy->rep_window() == root->rep_window();
         tester.test("mate history reads and copies across ring wrap", wrappedKey && wrappedCopy);
+        auto restoredGrandparent = std::unique_ptr<Position>(new Position);
+        const bool restored = Mate::GpsDfpn::restore_grandparent_from_history(*restoredGrandparent, *root,
+                                                                              grandparentDefense, grandparentRecapture);
+        tester.test("GPS restores grandparent across history ring wrap",
+                    restored && restoredGrandparent->sfen() == grandparentSfen
+                    && restoredGrandparent->key() == grandparentKey && restoredGrandparent->rep_window() == 0
+                    && restoredGrandparent->pos_is_ok()
+                    && root->sfen() == rootSfen && root->key() == rootKey);
 #endif
 #if defined(USE_MATE_DFPN)
         const bool fresh = copy->copy_mate_root_from(*root, 16);
@@ -7486,6 +7509,55 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         const auto gpCurrentSfen = gpCurrent->sfen();
         const auto gpCurrentKey = gpCurrent->key();
+        auto restoredGrandparent = std::unique_ptr<Position>(new Position);
+        bool restoredHistory = gpSourceValid
+                            && restore_grandparent_from_history(*restoredGrandparent, *gpCurrent,
+                                                                gpDefense, gpRecapture)
+                            && restoredGrandparent->sfen() == gpSfen && restoredGrandparent->key() == gpKey
+                            && restoredGrandparent->rep_window() == 0 && restoredGrandparent->pos_is_ok();
+        if (restoredHistory)
+        {
+            restoredHistory &= restoredGrandparent->pseudo_legal(gpDefense, true)
+                            && restoredGrandparent->legal(gpDefense);
+            if (restoredHistory)
+            {
+                restoredGrandparent->do_move(gpDefense);
+                restoredHistory &= restoredGrandparent->pseudo_legal(gpRecapture, true)
+                                && restoredGrandparent->legal(gpRecapture);
+                if (restoredHistory)
+                {
+                    restoredGrandparent->do_move(gpRecapture);
+                    restoredHistory &= restoredGrandparent->sfen() == gpCurrentSfen
+                                    && restoredGrandparent->key() == gpCurrentKey;
+                }
+            }
+        }
+        tester.test("GPS restores grandparent from drop and capture history",
+                    restoredHistory && gpCurrent->sfen() == gpCurrentSfen && gpCurrent->key() == gpCurrentKey
+                    && !restore_grandparent_from_history(*restoredGrandparent, *gp, gpDefense, gpRecapture));
+        {
+            auto promoted = std::unique_ptr<Position>(new Position);
+            auto restored = std::unique_ptr<Position>(new Position);
+            bool ok = !promoted->set("k8/4P4/9/9/9/9/9/9/4K4 b - 1").has_value();
+            const auto before = promoted->sfen();
+            const auto key = promoted->key();
+            const Move promote = USIEngine::to_move(*promoted, "5b5a+");
+            ok &= promote.is_ok() && promoted->pseudo_legal(promote, true) && promoted->legal(promote);
+            if (ok)
+            {
+                promoted->do_move(promote);
+                const Move kingMove = USIEngine::to_move(*promoted, "9a9b");
+                ok &= kingMove.is_ok() && promoted->pseudo_legal(kingMove, true) && promoted->legal(kingMove);
+                if (ok)
+                {
+                    promoted->do_move(kingMove);
+                    ok &= restore_grandparent_from_history(*restored, *promoted, promote, kingMove)
+                       && restored->sfen() == before && restored->key() == key && restored->rep_window() == 0
+                       && restored->pos_is_ok();
+                }
+            }
+            tester.test("GPS restores grandparent across promotion", ok);
+        }
         const auto gpProof = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
                                                        gpRecapture, gpSharedEscape, gpTable, 1000, 3);
         const auto gpPriorityProof = verify_grandparent_oracle(*gpCurrent, *gp, gpPreviousCheck, gpDefense,
