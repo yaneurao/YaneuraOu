@@ -217,7 +217,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
                                          const OslPieceNumbers* osl_numbers = nullptr,
                                          bool osl_immediate_filter = false,
                                          const PathTable* local_paths = nullptr,
-                                         bool osl_immediate_order = false) {
+                                         bool osl_immediate_order = false,
+                                         bool preserve_generated_order = false) {
     ShortMateResult result;
     if (generated_checks)
         *generated_checks = {};
@@ -250,6 +251,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         if (order_osl_generated_checks(pos, *osl_numbers, ordered))
             checks.moves = std::move(ordered);
     }
+    std::vector<std::size_t> immediate_indices;
     if (osl_immediate_order)
     {
         // OSLのImmediateCheckmateは盤上の近接王手、桂馬、その他の打ち駒の順。
@@ -270,9 +272,21 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             default: return 8;
             }
         };
-        std::stable_sort(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
-            return priority(a) < priority(b);
-        });
+        if (preserve_generated_order)
+        {
+            // 先に調べる即詰みの順だけを変え、3手探索で再利用する
+            // 王手と応手の配列はOSLの通常の王手生成順に保つ。
+            immediate_indices.resize(checks.moves.size());
+            for (std::size_t i = 0; i < immediate_indices.size(); ++i)
+                immediate_indices[i] = i;
+            std::stable_sort(immediate_indices.begin(), immediate_indices.end(), [&](std::size_t a, std::size_t b) {
+                return priority(checks.moves[a]) < priority(checks.moves[b]);
+            });
+        }
+        else
+            std::stable_sort(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
+                return priority(a) < priority(b);
+            });
     }
     if (generated_checks)
         *generated_checks = std::move(checks);
@@ -284,8 +298,9 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         result.status = ShortMateStatus::Stopped;
         return result;
     }
-    for (std::size_t index = 0; index < moves.size(); ++index)
+    for (std::size_t ordinal = 0; ordinal < moves.size(); ++ordinal)
     {
+        const std::size_t index = immediate_indices.empty() ? ordinal : immediate_indices[ordinal];
         const Move move = moves[index];
         if (stop && stop->load(std::memory_order_relaxed))
         {
@@ -357,7 +372,8 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     CheckMoves checks;
     std::vector<EscapeMoves> escapes_by_check;
     ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks,
-                                               &escapes_by_check, osl_numbers, osl_immediate_filter, local_paths);
+                                               &escapes_by_check, osl_numbers, osl_immediate_filter, local_paths,
+                                               osl_immediate_order, true);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)

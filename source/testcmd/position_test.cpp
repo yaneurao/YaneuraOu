@@ -12606,6 +12606,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && proofOrderFiltered.record.best_move == proofOrder.record.best_move
                     && hand_count(proofOrderFiltered.record.proof_pieces(), GOLD) == 1
                     && pos.sfen() == proofOrderSfen);
+        // muso006: 桂打ちと龍移動がいずれも即詰み。本家は龍移動を先に選ぶ。
+        pos_init("l4+S1+P1/g1+LP5/1p1+B5/1k7/1N2N4/1S7/+R8/2p2+r3/9 b SNb3gsn2l14p 1");
+        const auto immediateRootSfen = pos.sfen();
+        const auto immediateRootNumbers = OslPieceNumbers::from_position(pos);
+        const auto immediateRoot = immediateRootNumbers
+          ? find_three_ply_mate(pos, 100000, nullptr, {}, nullptr, &*immediateRootNumbers, nullptr, true, true)
+          : ShortMateResult{};
+        tester.test("GPS three-ply immediate check uses OSL ordering at root",
+                    immediateRoot.status == ShortMateStatus::Found && immediateRoot.proof_plies == 1
+                    && immediateRoot.record.best_move == USIEngine::to_move(pos, "9g9e")
+                    && !hand_exists(immediateRoot.record.proof_pieces(), KNIGHT)
+                    && pos.sfen() == immediateRootSfen);
         // 本家が合駒のシミュレーション中に3手探索で証明した局面。
         pos_init("l2sk4/2p1lr3/sl1pn1+B2/2N1p4/L1+B6/9/1pP6/9/9 b R2N2P4g2s11p 1");
         const auto oracleThreeSfen = pos.sfen();
