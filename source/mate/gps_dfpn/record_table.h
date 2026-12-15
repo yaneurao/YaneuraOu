@@ -34,10 +34,10 @@ class RecordTable {
         RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
         if (!list)
             return false;
-        const auto before = list->size();
-        const bool stored = list->store(record, record_arena_);
-        size_ += list->size() - before;
-        if (!stored && !list->size())
+        bool inserted = false;
+        const bool stored = list->store(record, record_arena_, &inserted);
+        size_ += inserted;
+        if (!stored && list->empty())
         {
             if (record_arena_)
                 bounded_.erase(board);
@@ -142,14 +142,14 @@ class RecordTable {
         if (record_arena_)
             bounded_.erase_if([&](RecordList& list) {
                 removed += list.collect(threshold);
-                return list.size() == 0;
+                return list.empty();
             });
         else
             for (auto& table : tables_)
                 for (auto it = table.begin(); it != table.end();)
                 {
                     removed += it->second.collect(threshold);
-                    if (it->second.size() == 0)
+                    if (it->second.empty())
                         it = table.erase(it);
                     else
                         ++it;

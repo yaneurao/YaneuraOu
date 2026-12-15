@@ -337,6 +337,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && records.size() == 0 && !records.contains(keys[1], HAND_ZERO));
         }
         {
+            const auto checkCount = [](BoundedArena* arena) {
+                RecordTable records(BLACK, arena);
+                const HASH_KEY key(42);
+                Hand pawn = HAND_ZERO;
+                add_hand(pawn, PAWN);
+                Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO);
+                first.proof_disproof = second.proof_disproof = ProofDisproof(2, 3);
+                first.node_count = 1;
+                second.node_count = 10;
+                bool ok = records.store(key, first) && records.store(key, second) && records.size() == 2;
+                first.solved.set(130);
+                ok = records.store(key, first) && ok && records.size() == 2;
+                first.solved.reset();
+                ok = records.store(key, first) && ok && records.size() == 2;
+                Record loop = first;
+                loop.proof_disproof = ProofDisproof::loop_detection();
+                ok = !records.store(key, loop) && ok && records.size() == 2;
+                ok = records.collect(5) == 1 && ok && records.size() == 1
+                  && records.contains(key, pawn) && !records.contains(key, HAND_ZERO);
+                ok = records.store(key, first) && ok && records.size() == 2;
+                records.clear();
+                return ok && records.size() == 0;
+            };
+            BoundedArena arena(65536);
+            tester.test("GPS record table counts insertions, replacements and collection",
+                        checkCount(nullptr) && checkCount(&arena) && arena.used() == 0);
+        }
+        {
             const auto checkHint = [&](const char* sfen, const char* token, std::uint64_t limit, int expected) {
                 auto position = std::make_unique<Position>();
                 if (position->set(sfen).has_value()) return false;

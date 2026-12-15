@@ -149,12 +149,12 @@ class RecordList {
     ~RecordList() { clear(); }
     RecordList(const RecordList&) = delete;
     RecordList& operator=(const RecordList&) = delete;
-    RecordList(RecordList&& other) noexcept : records_(std::exchange(other.records_, nullptr)),
-                                               size_(std::exchange(other.size_, 0)), arena_(other.arena_) {}
+    RecordList(RecordList&& other) noexcept : records_(std::exchange(other.records_, nullptr)), arena_(other.arena_) {}
     RecordList& operator=(RecordList&&) = delete;
 
     // 循環は手順依存なので保存しない。64手超への拡張時は確保に失敗しても元の記録を残す。
-    bool store(const Record& value, BoundedArena* arena = nullptr) {
+    bool store(const Record& value, BoundedArena* arena = nullptr, bool* inserted = nullptr) {
+        if (inserted) *inserted = false;
         if (value.proof_disproof.is_loop_detection())
             return false;
         assert(!records_ || arena_ == arena);
@@ -190,7 +190,7 @@ class RecordList {
         if (!node) return false;
         arena_ = arena;
         records_ = node;
-        ++size_;
+        if (inserted) *inserted = true;
         return true;
     }
 
@@ -283,7 +283,13 @@ class RecordList {
         return result;
     }
 
-    std::size_t size() const { return size_; }
+    bool empty() const { return records_ == nullptr; }
+    std::size_t size() const {
+        std::size_t count = 0;
+        for (const Node* entry = records_; entry; entry = entry->next)
+            ++count;
+        return count;
+    }
 
     // 優越関係の判定を含めず、同じ先手の手駒の記録があるか確認する。
     bool contains(Hand black) const {
@@ -322,7 +328,7 @@ class RecordList {
 
     // 確定済み、または他スレッドが探索中の記録は残す。
     std::size_t collect(std::size_t threshold) {
-        const auto before = size_;
+        std::size_t removed = 0;
         Node** link = &records_;
         while (*link)
         {
@@ -333,12 +339,12 @@ class RecordList {
             {
                 *link = node->next;
                 destroy(node);
-                --size_;
+                ++removed;
             }
             else
                 link = &node->next;
         }
-        return before - size_;
+        return removed;
     }
 
    private:
@@ -361,10 +367,8 @@ class RecordList {
             records_ = node->next;
             destroy(node);
         }
-        size_ = 0;
     }
     Node* records_ = nullptr;
-    std::size_t size_ = 0;
     BoundedArena* arena_ = nullptr;
 };
 
