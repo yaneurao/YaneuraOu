@@ -13797,6 +13797,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS oracle skips a cached final disproof in comparison mode",
                     failedDefenseReady && diagnosticFailure.status == OracleVerifyStatus::Incomplete
                     && diagnosticFailure.nodes == 1 && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        PathTable failedDefensePaths(WHITE);
+        pos.do_move(threeProof.record.best_move);
+        LoopToDominance failedDefenseLoop;
+        auto& failedDefensePath = failedDefensePaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1,
+                                                               failedDefenseLoop);
+        failedDefensePath.visiting = true;
+        pos.undo_move(threeProof.record.best_move);
+        auto repeatedFailureConfig = diagnosticReuseConfig;
+        repeatedFailureConfig.ancestor_paths = &failedDefensePaths;
+        const auto repeatedFailure = cachedDefenseVerifier.verify(pos, failedDefenseTree, 1000, 3, nullptr,
+                                                                   repeatedFailureConfig);
+        tester.test("GPS oracle skips final disproof despite an ancestor path record",
+                    failedDefenseReady && repeatedFailure.status == OracleVerifyStatus::Incomplete
+                    && repeatedFailure.nodes == 1 && failedDefensePath.visiting
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         // 応手先の記録にも詰み手数はない。比較以外では浅い制限で流用しない。
         OracleVerifierConfig diagnosticAttackConfig;
         const auto boundedAttack = cachedDefenseVerifier.verify(pos, oracleTree, 1000, 2, nullptr,

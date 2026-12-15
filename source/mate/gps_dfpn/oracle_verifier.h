@@ -447,9 +447,10 @@ class BasicOracleProofVerifier {
             if (!repeating && valid_best && cached.proof_disproof.is_checkmate_success()
                 && cached.pieces_type == RecordBase::PiecesType::Proof)
                 cached_child = Result{OracleVerifyStatus::Proven, cached, {}, false};
-            else if (!repeating && valid_best && cached.proof_disproof.is_checkmate_fail())
+            else if (valid_best && cached.proof_disproof.is_checkmate_fail())
                 // 本家は確定した不詰も受方オラクルへ再入場しない。
-                // この証明候補を不成立とするだけで、親局面の不詰は確定しない。
+                // 循環記録があっても、この候補を不成立とするだけで
+                // 親局面の不詰や詰みは確定しない。
                 cached_child = Result{OracleVerifyStatus::Incomplete, cached};
         }
         auto child = cached_child ? std::move(*cached_child) : walk(pos,
