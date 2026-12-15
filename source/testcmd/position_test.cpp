@@ -5343,6 +5343,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
         }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        const auto keyOnlyChild = probe_child_without_move(pos, checkingDrop, gpsRecords);
+        RecordTable collisionRecords(BLACK);
+        pos.do_move(checkingDrop);
+        Record wrongTurnRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        wrongTurnRecord.best_move = checkingDrop;
+        wrongTurnRecord.proof_disproof = ProofDisproof::no_checkmate();
+        const bool collisionStored = collisionRecords.store(pos.board_key(), wrongTurnRecord);
+        pos.undo_move(checkingDrop);
+        const bool collisionFastPath = bool(probe_child_without_move(pos, checkingDrop, collisionRecords));
+        const auto collisionChild = probe_attack_child(pos, checkingDrop, collisionRecords, gpsPaths);
+        tester.test("GPS child key lookup retains collision move validation",
+                    keyOnlyChild && firstChild && collisionStored && !collisionFastPath && collisionChild
+                    && collisionChild->record.proof_disproof == firstChild->record.proof_disproof
+                    && pos.key() == rootKey && pos.sfen() == rootSfen);
         std::optional<std::uint8_t> cachedLiberty;
         const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
         const Move nextCheck = make_move_drop(ROOK, SQ_56, BLACK);

@@ -6,7 +6,9 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 
+#include "child_key_probe.h"
 #include "frontier_estimate.h"
 #include "king_liberty.h"
 #include "liberty_estimate.h"
@@ -61,6 +63,15 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     if (pos.square<KING>(~attack) == SQ_NB)
         return std::nullopt;
     const auto cost = attack_proof_cost(pos, move);
+
+    if constexpr (std::is_same_v<Records, RecordTable>)
+        if (auto probed = probe_child_without_move(pos, move, records))
+        {
+            AttackChild child{std::move(probed->record), paths.probe(probed->key.board, probed->key.stands[BLACK]),
+                              cost, false};
+            if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
+            return child;
+        }
 
     pos.do_move(move);
     AttackChild child{records.probe(pos),

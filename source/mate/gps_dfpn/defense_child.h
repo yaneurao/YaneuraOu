@@ -4,8 +4,10 @@
 #define GPS_DFPN_DEFENSE_CHILD_H_INCLUDED
 
 #include <cassert>
+#include <type_traits>
 
 #include "../../position.h"
+#include "child_key_probe.h"
 #include "path_table.h"
 #include "record_table.h"
 
@@ -26,6 +28,14 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
                                         const PathTable& paths) {
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
+    if constexpr (std::is_same_v<Records, RecordTable>)
+        if (auto probed = probe_child_without_move(pos, move, records))
+        {
+            DefenseChild child{std::move(probed->record), nullptr};
+            if (!child.record.proof_disproof.is_checkmate_fail())
+                child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
+            return child;
+        }
     pos.do_move(move);
     DefenseChild child{records.probe(pos), nullptr};
     if (!child.record.proof_disproof.is_checkmate_fail())
