@@ -2654,6 +2654,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL generated check ordering rejects missing promotion",
                     rawOrderNumbers && !Mate::GpsDfpn::order_osl_generated_checks(pos, *rawOrderNumbers, missingPromotion)
                     && missingPromotion == beforeMissingPromotion);
+        {
+            // zuko062: 飛車が角の利きを開く手は、升順ではなく飛車の方向順。
+            auto opened = std::make_unique<Position>();
+            const bool ready = !opened->set("7l+b/9/2B6/9/9/6G+R1/6Rg1/5+p1kS/5g+p2 b GS2s4n3l16p 1").has_value();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*opened);
+            auto moves = Mate::GpsDfpn::generate_check_moves(*opened).moves;
+            const bool sorted = numbers && Mate::GpsDfpn::order_osl_generated_checks(*opened, *numbers, moves);
+            const auto down = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, "3g3i"));
+            const auto right = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, "3g2g"));
+            tester.test("GPS OSL orders rook moves opening a bishop ray by direction",
+                        ready && sorted && down != moves.end() && right != moves.end() && down < right);
+        }
         // OSLのAddEffectWithEffectは角打ちも各方向で遠い升から生成する。
         const auto bishopDropOrder = [](const std::string& sfen, const std::string& expected) {
             auto dropPos = std::make_unique<Position>();

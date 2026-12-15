@@ -212,9 +212,10 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                     if (df == dirs[i][0] && dr == dirs[i][1])
                         return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, i, 0};
             }
-            // 角の利きを開く龍は、PieceOnBoardの移動方向・距離順。
+            // 角の利きを開く飛車・龍は、PieceOnBoardの移動方向・距離順。
             // 移動先でも角の利きを遮る直接王手は、その後に生成される。
-            if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq() && moving == DRAGON)
+            if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq()
+                && (moving == ROOK || moving == DRAGON))
             {
                 const int sign = pos.side_to_move() == BLACK ? 1 : -1;
                 const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
@@ -231,7 +232,8 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
                         direction = df > 0 ? 6 : 7;
                 }
                 return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0,
-                                      direction * 16 + std::max(std::abs(df), std::abs(dr)), 0};
+                                      direction * 16 + std::max(std::abs(df), std::abs(dr)),
+                                      moving == DRAGON || move.is_promote() ? 0 : 1};
             }
             // 飛車・龍の利きを開く角・馬も、移動先の升順ではなく
             // PieceOnBoardの移動方向・距離順に生成される。
