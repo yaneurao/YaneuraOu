@@ -23,6 +23,52 @@ struct PredecessorKey {
     Color turn;
 };
 
+#if defined(GPS_DFPN_TRACE_COMPARE)
+// XORでは同じ駒を同じ升に２回加えると消える。本家の加算式キーでは
+// 消えないので、実在しない捕獲などで生じる合成盤面を別途追跡する。
+// 不正な盤面でも後続の着手で復元され得るため、各駒の個数を保持する。
+class SyntheticOracleBoard {
+   public:
+    void reset(const Position& pos) {
+        counts_ = {};
+        invalid_ = 0;
+        for (int s = 0; s < SQ_NB; ++s)
+            if (Piece pc = pos.piece_on(Square(s)); pc != NO_PIECE)
+                counts_[s][pc] = 1;
+    }
+
+    bool representable() const { return invalid_ == 0; }
+
+    void apply(Move move, Piece captured, int direction) {
+        const Piece after = move.moved_after_piece();
+        if (!move.is_drop())
+            change(move.from_sq(), move.is_promote() ? raw_of(after) : after, -direction);
+        if (captured != NO_PIECE)
+            change(move.to_sq(), captured, -direction);
+        change(move.to_sq(), after, direction);
+    }
+
+   private:
+    bool valid_square(Square sq) const {
+        int total = 0;
+        for (int pc = 0; pc < PIECE_NB; ++pc) {
+            if (counts_[sq][pc] < 0)
+                return false;
+            total += counts_[sq][pc];
+        }
+        return total <= 1;
+    }
+    void change(Square sq, Piece pc, int delta) {
+        const bool before = valid_square(sq);
+        counts_[sq][pc] += delta;
+        const bool after = valid_square(sq);
+        invalid_ += int(before) - int(after);
+    }
+    std::array<std::array<int, PIECE_NB>, SQ_NB> counts_{};
+    int invalid_ = 0;
+};
+#endif
+
 // 本家のProofOracle::newOracleに合わせ、記録した指し手の捕獲駒を使って
 // 盤面キーと手駒を進める。盤面自体は持たないため、指定された捕獲駒が
 // 合成元の盤面に実在するかどうかは検査しない。手駒不足等は失敗とする。

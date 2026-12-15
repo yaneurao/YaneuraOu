@@ -145,9 +145,11 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         synthetic_oracle_.reset();
         move_history_ = config.osl_move_history ? *config.osl_move_history : std::vector<OslHistoryMove>{};
-        if (config.osl_synthetic_oracle && oracle_pos)
+        if (config.osl_synthetic_oracle && oracle_pos) {
             synthetic_oracle_ = PredecessorKey{oracle_pos->board_key(),
                 {oracle_pos->hand_of(BLACK), oracle_pos->hand_of(WHITE)}, oracle_pos->side_to_move()};
+            synthetic_board_.reset(*oracle_pos);
+        }
 #endif
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (depth_limit < 0 || pos.square<KING>(~attack_) == SQ_NB
@@ -342,6 +344,8 @@ class BasicOracleProofVerifier {
         const Position& source = oracle_pos_ ? *oracle_pos_ : pos;
         const Record oracle =
 #if defined(GPS_DFPN_TRACE_COMPARE)
+          synthetic_oracle_ && !synthetic_board_.representable()
+            ? Record(synthetic_oracle_->stands[BLACK], synthetic_oracle_->stands[WHITE]) :
           synthetic_oracle_ ? records_->find_proof_oracle(synthetic_oracle_->board, synthetic_oracle_->stands[BLACK],
                                                           synthetic_oracle_->stands[WHITE], last_move) :
 #endif
@@ -378,6 +382,7 @@ class BasicOracleProofVerifier {
                 synthetic_oracle_ = priorSynthetic;
                 return {OracleVerifyStatus::Incomplete, result};
             }
+            synthetic_board_.apply(check, captured, 1);
         }
         move_history_.push_back({check, captured != NO_PIECE});
 #endif
@@ -421,6 +426,8 @@ class BasicOracleProofVerifier {
         pos.undo_move(check);
 #if defined(GPS_DFPN_TRACE_COMPARE)
         move_history_.pop_back();
+        if (priorSynthetic)
+            synthetic_board_.apply(check, captured, -1);
         synthetic_oracle_ = priorSynthetic;
 #endif
         if (child.status != OracleVerifyStatus::Proven)
@@ -728,6 +735,7 @@ class BasicOracleProofVerifier {
             }
 #if defined(GPS_DFPN_TRACE_COMPARE)
             const auto priorSynthetic = synthetic_oracle_;
+            const Piece synthetic_captured = pos.piece_on(escape.to_sq());
             if (synthetic)
             {
                 synthetic_oracle_ = successor_key(synthetic_oracle_->board, synthetic_oracle_->stands,
@@ -741,6 +749,7 @@ class BasicOracleProofVerifier {
                     if (config_.osl_proof_budget) ++sum_proof;
                     continue;
                 }
+                synthetic_board_.apply(escape, synthetic_captured, 1);
             }
             move_history_.push_back({escape, !escape.is_drop() && pos.piece_on(escape.to_sq()) != NO_PIECE});
 #endif
@@ -772,6 +781,8 @@ class BasicOracleProofVerifier {
             pos.undo_move(escape);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             move_history_.pop_back();
+            if (priorSynthetic)
+                synthetic_board_.apply(escape, synthetic_captured, -1);
             synthetic_oracle_ = priorSynthetic;
 #endif
             if (child.status != OracleVerifyStatus::Proven)
@@ -823,6 +834,7 @@ class BasicOracleProofVerifier {
     OracleVerifierConfig config_;
 #if defined(GPS_DFPN_TRACE_COMPARE)
     std::optional<PredecessorKey> synthetic_oracle_;
+    SyntheticOracleBoard synthetic_board_;
     std::vector<OslHistoryMove> move_history_;
 #endif
     const std::atomic<bool>* stop_ = nullptr;

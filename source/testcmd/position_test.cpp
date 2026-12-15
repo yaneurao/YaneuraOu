@@ -6356,8 +6356,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             verifier.verify_guided(*target, *source, records, 10000, 5, nullptr, config);
             const bool foundPhysical = std::any_of(records.queries.begin(), records.queries.end(),
                 [&](const PredecessorKey& key) { return key.board == physical.board && key.stands == physical.stands; });
-            tester.test("GPS synthetic oracle uses target capture for source lookup",
-                        ready && distinct && foundSynthetic && foundPhysical
+            tester.test("GPS synthetic oracle rejects phantom capture source lookup",
+                        ready && distinct && !foundSynthetic && foundPhysical
                         && limited.status == OracleVerifyStatus::NodeLimit
                         && shallow.status == OracleVerifyStatus::DepthLimit
                         && stoppedResult.status == OracleVerifyStatus::Stopped
@@ -13137,6 +13137,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && repeatingDefense.status == OracleVerifyStatus::Incomplete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
 #if defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            auto source = std::make_unique<Position>();
+            auto target = std::make_unique<Position>();
+            source->set("1p2k2nn/R4sg1p/4s4/5Ll1L/4L1p1R/6g2/4+p2N1/9/9 b Bb2g2sn14p 9");
+            target->set("1p2k2nn/R4sg1p/4g4/5Ll1L/4L1p1R/6g2/4+p2N1/9/9 b Bbg3sn14p 9");
+            SyntheticOracleBoard shadow;
+            shadow.reset(*source);
+            const Move check = USIEngine::to_move(*target, "5e5c");
+            const Piece captured = target->piece_on(check.to_sq());
+            bool valid = check.is_ok() && shadow.representable();
+            shadow.apply(check, captured, 1);
+            valid &= !shadow.representable();
+            target->do_move(check);
+            const Move escape = USIEngine::to_move(*target, "4b5c");
+            const Piece recaptured = target->piece_on(escape.to_sq());
+            valid &= escape.is_ok();
+            shadow.apply(escape, recaptured, 1);
+            valid &= !shadow.representable();
+            shadow.apply(escape, recaptured, -1);
+            valid &= !shadow.representable();
+            shadow.apply(check, captured, -1);
+            valid &= shadow.representable();
+            tester.test("GPS synthetic oracle detects and reverses phantom captures", valid);
+        }
         // 本家比較専用の設定は手数を検証しないため、一般の設定との差を明示する。
         auto diagnosticReuseConfig = reuseDefenseConfig;
         diagnosticReuseConfig.osl_reuse_unbounded_defense = true;
