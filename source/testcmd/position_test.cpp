@@ -640,7 +640,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 if (!value) { ok = false; break; }
                 *value = static_cast<unsigned>(key);
             }
-            ok = ok && first && *first == 12345 && map.find(HASH_KEY(1)) == first;
+            ok = ok && first && *first == 12345 && map.find(HASH_KEY(1)) == first
+                    && map.get_or_create(HASH_KEY(1)) == first;
             for (u64 key = 2; key <= 10000 && ok; ++key) {
                 const auto* value = map.find(HASH_KEY(key));
                 ok = value && *value == key;
@@ -663,6 +664,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 ok = value && *value == key;
             }
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
+        }
+        {
+            // 全キーが同じバケットに入り、連結リスト途中の既存値を探す。
+            BoundedArena arena(65536);
+            BoundedBoardMap<unsigned> map(&arena, 1);
+            auto* first = map.get_or_create(HASH_KEY(1));
+            auto* second = map.get_or_create(HASH_KEY(2));
+            auto* third = map.get_or_create(HASH_KEY(3));
+            if (first) *first = 11;
+            if (second) *second = 22;
+            if (third) *third = 33;
+            const bool same = first && second && third && map.get_or_create(HASH_KEY(1)) == first
+                           && map.get_or_create(HASH_KEY(2)) == second && map.get_or_create(HASH_KEY(3)) == third
+                           && *first == 11 && *second == 22 && *third == 33;
+            tester.test("GPS board-key index reuses entries in a collision chain", same);
         }
         {
             BoundedArena arena(8 * 1024 * 1024);

@@ -61,12 +61,13 @@ class BoundedBoardMap {
     Value* get_or_create(const HASH_KEY& key) {
         if (!buckets_)
             return nullptr;
-        if (auto* value = find(key))
-            return value;
+        const auto index = bucket(key);
+        for (Node* node = buckets_[index]; node; node = node->next)
+            if (node->key == key)
+                return &node->value;
         void* memory = arena_->allocate(sizeof(Node));
         if (!memory)
             return nullptr;
-        const auto index = bucket(key);
         Node* node = ::new (memory) Node(key, buckets_[index]);
         buckets_[index] = node;
         ++size_;
