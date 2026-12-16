@@ -25,7 +25,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class AttackNodeStatus { Ready, Final, Unsupported };
 
-// 指し手・子記録・その他の状態を別々に保持する。各配列の添字は常に一致する。
+// 指し手・子記録・経路参照・証明コスト・その他の状態を別々に保持する。各配列の添字は常に一致する。
 // 参照は各配列の要素を指すため、追加・容量変更後は取り直す。
 class AttackChildren {
    public:
@@ -37,8 +37,6 @@ class AttackChildren {
     };
    private:
     struct Payload {
-        const PathRecord* path = nullptr;
-        std::uint32_t proof_cost = 0;
         bool pawn_foul = false;
         unsigned working = 0;
         std::optional<ProofDisproof> before_loop;
@@ -47,6 +45,8 @@ class AttackChildren {
     };
     std::vector<Move> moves_;
     std::vector<Record> records_;
+    std::vector<const PathRecord*> paths_;
+    std::vector<std::uint32_t> proof_costs_;
     std::vector<Payload> payloads_;
    public:
     template<bool Const> struct StateReference {
@@ -99,25 +99,27 @@ class AttackChildren {
         for (const auto& child : children) push_back(child);
         return *this;
     }
-    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
+    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == paths_.size() && moves_.size() == proof_costs_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
     bool empty() const { return size() == 0; }
-    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); payloads_.reserve(n); }
-    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); payloads_.resize(n); }
-    void clear() { moves_.clear(); records_.clear(); payloads_.clear(); }
-    void swap(AttackChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); payloads_.swap(other.payloads_); }
+    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); paths_.reserve(n); proof_costs_.reserve(n); payloads_.reserve(n); }
+    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); paths_.resize(n); proof_costs_.resize(n); payloads_.resize(n); }
+    void clear() { moves_.clear(); records_.clear(); paths_.clear(); proof_costs_.clear(); payloads_.clear(); }
+    void swap(AttackChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); paths_.swap(other.paths_); proof_costs_.swap(other.proof_costs_); payloads_.swap(other.payloads_); }
     void push_back(Child child) {
         moves_.push_back(child.move);
         records_.push_back(std::move(child.state.record));
-        payloads_.push_back({child.state.path, child.state.proof_cost, child.state.pawn_foul,
-                             child.state.working, child.state.before_loop, child.skipped, child.history_blocked});
+        paths_.push_back(child.state.path);
+        proof_costs_.push_back(child.state.proof_cost);
+        payloads_.push_back({child.state.pawn_foul, child.state.working, child.state.before_loop,
+                             child.skipped, child.history_blocked});
     }
     Reference<false> operator[](std::size_t i) {
         auto& p = payloads_[i];
-        return {moves_[i], {records_[i], p.path, p.proof_cost, p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
+        return {moves_[i], {records_[i], paths_[i], proof_costs_[i], p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         const auto& p = payloads_[i];
-        return {moves_[i], {records_[i], p.path, p.proof_cost, p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
+        return {moves_[i], {records_[i], paths_[i], proof_costs_[i], p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
     }
     iterator begin() { return {this, 0}; }
     iterator end() { return {this, size()}; }
