@@ -11,6 +11,7 @@
 
 #include "../../extra/key128.h"
 #include "../../position.h"
+#include "board_signature_hash.h"
 #include "bounded_board_map.h"
 #include "record_list.h"
 
@@ -19,7 +20,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 攻方と駒の総数が同じ探索に使う。盤面キーは手番を含み、手駒を含まない。
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
-    using Table = std::unordered_map<HASH_KEY, RecordList>;
+    using Table = std::unordered_map<HASH_KEY, RecordList, BoardSignatureHash>;
 
    public:
     explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)

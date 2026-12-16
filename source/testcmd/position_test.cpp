@@ -346,6 +346,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && records.size() == 0 && !records.contains(keys[1], HAND_ZERO));
         }
         {
+            const HASH_KEY first(1), second((u64(1) << 32) + 1);
+            RecordTable records(BLACK);
+            Record a(HAND_ZERO, HAND_ZERO), b(HAND_ZERO, HAND_ZERO);
+            a.proof_disproof = ProofDisproof(2, 3);
+            b.proof_disproof = ProofDisproof(4, 5);
+            PathTable paths(BLACK);
+            LoopToDominance loop;
+            auto* firstPath = &paths.allocate(first, HAND_ZERO, 0, loop);
+            auto* secondPath = &paths.allocate(second, HAND_ZERO, 0, loop);
+            const bool ok = BoardSignatureHash{}(first) == BoardSignatureHash{}(second)
+                         && records.store(first, a) && records.store(second, b)
+                         && records.probe(first, HAND_ZERO, HAND_ZERO).proof_disproof == a.proof_disproof
+                         && records.probe(second, HAND_ZERO, HAND_ZERO).proof_disproof == b.proof_disproof
+                         && firstPath != secondPath && paths.probe(first, HAND_ZERO) == firstPath
+                         && paths.probe(second, HAND_ZERO) == secondPath;
+            tester.test("GPS board tables distinguish keys with identical 32-bit signatures", ok);
+        }
+        {
             const auto checkCount = [](BoundedArena* arena) {
                 RecordTable records(BLACK, arena);
                 const HASH_KEY key(42);

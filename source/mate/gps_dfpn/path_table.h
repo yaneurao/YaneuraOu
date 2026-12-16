@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "../../extra/key128.h"
+#include "board_signature_hash.h"
 #include "bounded_board_map.h"
 #include "path_record.h"
 
@@ -124,7 +125,7 @@ class PathTable {
     Color attack_;
     BoundedArena* twin_arena_;
     BoundedArena* record_arena_;
-    std::unordered_map<HASH_KEY, PathList> table_;
+    std::unordered_map<HASH_KEY, PathList, BoardSignatureHash> table_;
     BoundedBoardMap<PathList> bounded_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;
