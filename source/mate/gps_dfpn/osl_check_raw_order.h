@@ -162,8 +162,23 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
         return OslCheckRawKey{int(OslCheckPhase::Up), 0, origin, 0, *open_order, move.is_promote() ? 0 : 1};
     }
     if (osl_lance_blocker_horse_move(pos, move))
-        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0,
-                              (int(file_of(move.to_sq())) + 1) * 16 + int(rank_of(move.to_sq())) + 2, 0};
+    {
+        const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+        const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+        const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+        // PieceOnBoardは開き王手をUL, DR, UR, DL, L, Rの順に生成し、
+        // 香の利き筋に残る直接王手を最後に追加する。
+        int direction = 8;
+        int distance = 0;
+        if (df && dr)
+        {
+            direction = df > 0 ? (dr < 0 ? 0 : 3) : (dr > 0 ? 1 : 2);
+            distance = std::abs(df);
+        }
+        else if (df)
+            direction = df > 0 ? 6 : 7;
+        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0, direction * 16 + distance, 0};
+    }
     if (osl_lance_blocker_goldlike_or_silver_move(pos, move))
     {
         const int sign = pos.side_to_move() == BLACK ? 1 : -1;

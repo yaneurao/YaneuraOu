@@ -3020,6 +3020,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && lanceKnightRaw && USIEngine::move(lanceKnightMoves)
                         == " P*4d 4e5c+ 4e5c 4e3c+ 4e3c 2e3d 6c5d+ 6c5d 6c5b+ 6c5b");
         // muso002: 香の遮り駒の馬をまとめ、別の角の成・不成を分断しない。
+        {
+            auto opened = std::make_unique<Position>();
+            const bool ready = !opened->set("9/7k1/5+Ll2/7+B1/5P1LP/6pSr/2p6/3N1N3/9 b GNL2Prb3g3sn12p 57").has_value();
+            const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(*opened);
+            auto moves = Mate::GpsDfpn::generate_check_moves(*opened).moves;
+            const bool sorted = numbers && Mate::GpsDfpn::order_osl_generated_checks(*opened, *numbers, moves);
+            const auto left = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, "2d3c"));
+            const auto right = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, "2d1c"));
+            const auto proof = Mate::GpsDfpn::find_three_ply_mate(*opened, 100000, nullptr, {}, nullptr,
+                                                                 numbers ? &*numbers : nullptr, nullptr, true, true);
+            tester.test("GPS OSL orders horse moves opening a lance ray by direction",
+                        ready && sorted && left != moves.end() && right != moves.end() && left < right
+                        && proof.status == Mate::GpsDfpn::ShortMateStatus::Found
+                        && USIEngine::move(proof.record.best_move) == "2d3c"
+                        && proof.record.proof_pieces() == HAND_ZERO);
+        }
         pos_init("5g1l1/3+P2s1p/3B1kp2/4p3P/1+R3+B1p1/5L3/5rN2/6N2/8L b N3P3g3snl9p 1");
         const auto lanceHorseNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto lanceHorseMoves = generate_check_moves(pos).moves;
