@@ -182,7 +182,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         out.status = AttackIterationStatus::NodeLimit;
     else
     {
-        const auto& chosen = node.children[*out.selected].state;
+        const auto child = node.children[*out.selected];
+        const auto& chosen = child.state;
         out.child_threshold = attack_child_threshold(out.threshold, out.second, proof_average,
                                                     chosen.proof_cost, sum,
                                                     chosen.record.proof_disproof.disproof());

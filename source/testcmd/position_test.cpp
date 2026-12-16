@@ -6159,9 +6159,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 children.push_back({i % 2 ? alternateDrop : checkingDrop, {}, false});
             children[66].state.record.solved.set(66);
             children[66].history_blocked = true;
+            children[66].state.proof_cost = 17;
+            children[66].state.working = 3;
+            children[66].state.before_loop = ProofDisproof(5, 7);
+            const AttackChildren::Child snapshot = children[66];
             auto copy = children;
             copy[66].state.record.solved.set(67);
             copy[66].move = alternateDrop;
+            copy[66].state.proof_cost = 19;
             bool splitSafe;
             {
                 const auto view = DagMoveView::from_children(copy);
@@ -6169,7 +6174,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && children[66].move == checkingDrop && view[66] == alternateDrop
                     && children[66].state.record.solved.test(66)
                     && !children[66].state.record.solved.test(67)
-                    && copy[66].state.record.solved.test(67) && copy[66].history_blocked;
+                    && copy[66].state.record.solved.test(67) && copy[66].history_blocked
+                    && snapshot.state.proof_cost == 17 && snapshot.state.working == 3
+                    && snapshot.state.before_loop == ProofDisproof(5, 7)
+                    && children[66].state.proof_cost == 17 && copy[66].state.proof_cost == 19;
             }
             copy.resize(2);
             copy.swap(children);
