@@ -390,9 +390,11 @@ class BasicOracleProofVerifier {
           synthetic_oracle_ && !synthetic_board_.representable()
             ? Record(synthetic_oracle_->stands[BLACK], synthetic_oracle_->stands[WHITE]) :
           synthetic_oracle_ ? records_->find_proof_oracle(synthetic_oracle_->board, synthetic_oracle_->stands[BLACK],
-                                                          synthetic_oracle_->stands[WHITE], last_move) :
+                                                          synthetic_oracle_->stands[WHITE], last_move,
+                                                          pos.captured_piece()) :
 #endif
-          records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK), source.hand_of(WHITE), last_move);
+          records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK), source.hand_of(WHITE), last_move,
+                                      pos.captured_piece());
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;

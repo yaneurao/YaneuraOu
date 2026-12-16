@@ -263,7 +263,8 @@ class RecordList {
     // 同じ盤面の詰み証明から、必要な攻方の手駒を満たす候補を探す。
     // 元実装と同じく直前手が一致する候補を優先し、無ければ最後の候補を使う。
     // 返した候補を異なる局面で使うには、別途手順の検証が必要。
-    Record find_proof_oracle(Color attack, Hand black, Hand white, Move last_move) const {
+    Record find_proof_oracle(Color attack, Hand black, Hand white, Move last_move,
+                             Piece last_captured = PIECE_NB) const {
         assert(attack == BLACK || attack == WHITE);
         Record result(black, white);
         const Hand attack_stand = attack == BLACK ? black : white;
@@ -277,7 +278,9 @@ class RecordList {
             result.set_from(record.materialize());
             if (record.node_count < std::numeric_limits<std::uint32_t>::max())
                 ++record.node_count;
-            if (record.last_move == last_move)
+            // OSLのMoveには捕獲駒も含まれる。やねうら王では別途比較する。
+            if (record.last_move == last_move
+                && (last_captured == PIECE_NB || record.last_captured == last_captured))
                 break;
         }
         return result;

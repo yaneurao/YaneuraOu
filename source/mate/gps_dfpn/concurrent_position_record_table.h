@@ -91,13 +91,14 @@ class ConcurrentPositionRecordTable {
         return table && table->contains(board, black);
     }
 
-    Record find_proof_oracle(const HASH_KEY& board, Color attacker, Hand black, Hand white, Move last_move) const {
+    Record find_proof_oracle(const HASH_KEY& board, Color attacker, Hand black, Hand white, Move last_move,
+                             Piece last_captured = PIECE_NB) const {
         if (!valid(attacker)) return Record(black, white);
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
         const auto& table = shard.records[attacker];
-        return table ? table->find_proof_oracle(board, black, white, last_move) : Record(black, white);
+        return table ? table->find_proof_oracle(board, black, white, last_move, last_captured) : Record(black, white);
     }
 
     std::size_t estimate_node_count(const HASH_KEY& board, Color attacker, Hand black,
@@ -232,8 +233,9 @@ class SharedPositionRecordView {
     bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
         return table_.update_predecessor(board, attacker_, black, move, captured, dag_terminal);
     }
-    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move) const {
-        return table_.find_proof_oracle(board, attacker_, black, white, last_move);
+    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move,
+                             Piece last_captured = PIECE_NB) const {
+        return table_.find_proof_oracle(board, attacker_, black, white, last_move, last_captured);
     }
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black, bool dominance_max = false) const {
         return table_.estimate_node_count(board, attacker_, black, dominance_max);

@@ -5629,6 +5629,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                     second.last_move);
             const auto fallback = oracleRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
                                                                    Move::none());
+            RecordTable captureRecords(BLACK);
+            first.last_move = second.last_move;
+            first.last_captured = B_LANCE;
+            second.last_captured = B_PRO_LANCE;
+            const bool captureStored = captureRecords.store(pos.board_key(), second)
+                                    && captureRecords.store(pos.board_key(), first);
+            const auto capturedLance = captureRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
+                                                                        first.last_move, B_LANCE);
+            const auto capturedPromoted = captureRecords.find_proof_oracle(pos.board_key(), rookHand, HAND_ZERO,
+                                                                           first.last_move, B_PRO_LANCE);
+            tester.test("GPS proof oracle matches captured piece in previous move",
+                        captureStored && capturedLance.best_move == first.best_move
+                        && capturedPromoted.best_move == second.best_move);
+            first.last_move = make_move(SQ_55, SQ_54, W_KING);
+            first.last_captured = second.last_captured = PIECE_NB;
             BoundedArena oracleArena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable sharedOracleRecords(oracleArena, true);
             const bool sharedStored = sharedOracleRecords.store(pos.board_key(), BLACK, first)
@@ -7224,9 +7239,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record probe(const HASH_KEY& board, Hand black, Hand white) const {
                     return table.probe(board, black, white);
                 }
-                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move) const {
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move,
+                                         Piece captured = PIECE_NB) const {
                     queries.push_back({board, {black, white}, BLACK});
-                    return table.find_proof_oracle(board, black, white, move);
+                    return table.find_proof_oracle(board, black, white, move, captured);
                 }
             };
             auto source = std::make_unique<Position>();
@@ -14643,8 +14659,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     return board == root ? prior : table.probe(board, black, white);
                 }
                 Record probe(const Position& p) const { return probe(p.board_key(), p.hand_of(BLACK), p.hand_of(WHITE)); }
-                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move) const {
-                    return table.find_proof_oracle(board, black, white, move);
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move move,
+                                         Piece captured = PIECE_NB) const {
+                    return table.find_proof_oracle(board, black, white, move, captured);
                 }
             };
             Record prior(pos.hand_of(BLACK), pos.hand_of(WHITE));

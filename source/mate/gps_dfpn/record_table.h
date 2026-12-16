@@ -128,9 +128,10 @@ class RecordTable {
         return list && list->update_predecessor(black, move, captured, dag_terminal);
     }
 
-    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move) const {
+    Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move,
+                             Piece last_captured = PIECE_NB) const {
         const auto* list = find(board);
-        return list ? list->find_proof_oracle(attack_, black, white, last_move) : Record(black, white);
+        return list ? list->find_proof_oracle(attack_, black, white, last_move, last_captured) : Record(black, white);
     }
 
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black,
