@@ -36,13 +36,13 @@ class DefenseChildren {
     };
    private:
     struct Payload {
-        const PathRecord* path = nullptr;
         unsigned working = 0;
         bool skipped = false;
         bool history_blocked = false;
     };
     std::vector<Move> moves_;
     std::vector<Record> records_;
+    std::vector<const PathRecord*> paths_;
     std::vector<Payload> payloads_;
    public:
     template<bool Const> struct StateReference {
@@ -92,29 +92,31 @@ class DefenseChildren {
         for (const auto& child : children) push_back(child);
         return *this;
     }
-    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
+    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == paths_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
     bool empty() const { return size() == 0; }
-    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); payloads_.reserve(n); }
-    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); payloads_.resize(n); }
-    void clear() { moves_.clear(); records_.clear(); payloads_.clear(); }
-    void swap(DefenseChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); payloads_.swap(other.payloads_); }
+    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); paths_.reserve(n); payloads_.reserve(n); }
+    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); paths_.resize(n); payloads_.resize(n); }
+    void clear() { moves_.clear(); records_.clear(); paths_.clear(); payloads_.clear(); }
+    void swap(DefenseChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); paths_.swap(other.paths_); payloads_.swap(other.payloads_); }
     void push_back(Child child) {
         moves_.push_back(child.move);
         records_.push_back(std::move(child.state.record));
-        payloads_.push_back({child.state.path, child.state.working, child.skipped, child.history_blocked});
+        paths_.push_back(child.state.path);
+        payloads_.push_back({child.state.working, child.skipped, child.history_blocked});
     }
     void set(std::size_t i, Child child) {
         moves_[i] = child.move;
         records_[i] = std::move(child.state.record);
-        payloads_[i] = {child.state.path, child.state.working, child.skipped, child.history_blocked};
+        paths_[i] = child.state.path;
+        payloads_[i] = {child.state.working, child.skipped, child.history_blocked};
     }
     Reference<false> operator[](std::size_t i) {
         auto& p = payloads_[i];
-        return {moves_[i], {records_[i], p.path, p.working}, p.skipped, p.history_blocked};
+        return {moves_[i], {records_[i], paths_[i], p.working}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         const auto& p = payloads_[i];
-        return {moves_[i], {records_[i], p.path, p.working}, p.skipped, p.history_blocked};
+        return {moves_[i], {records_[i], paths_[i], p.working}, p.skipped, p.history_blocked};
     }
     Reference<false> front() { return (*this)[0]; }
     Reference<true> front() const { return (*this)[0]; }
