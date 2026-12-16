@@ -1882,7 +1882,7 @@ class BasicExperimentalSolver {
         OslCheckGeneratedScratch ordering;
     };
     std::vector<AttackMoveBuffers> attack_move_scratch_;
-    std::vector<std::vector<DefenseNode::Child>> defense_scratch_;
+    std::vector<DefenseChildren> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;

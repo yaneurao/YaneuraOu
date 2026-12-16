@@ -6,6 +6,8 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -24,15 +26,108 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class DefenseNodeStatus { Ready, Final, Loop, NotInCheck, NeedsFullWidth, Unsupported };
 
-struct DefenseNode {
+class DefenseChildren {
+   public:
     struct Child {
         Move move;
         DefenseChild state;
         bool skipped = false;
         bool history_blocked = false;
     };
+   private:
+    struct Payload {
+        const PathRecord* path = nullptr;
+        unsigned working = 0;
+        bool skipped = false;
+        bool history_blocked = false;
+    };
+    std::vector<Move> moves_;
+    std::vector<Record> records_;
+    std::vector<Payload> payloads_;
+   public:
+    template<bool Const> struct StateReference {
+        template<typename T> using Ref = std::conditional_t<Const, const T&, T&>;
+        using Path = const PathRecord*;
+        Ref<Record> record;
+        Ref<Path> path;
+        Ref<unsigned> working;
+        operator DefenseChild() const { return {record, path, working}; }
+    };
+    template<bool Const> struct Reference {
+        using MoveRef = std::conditional_t<Const, const Move&, Move&>;
+        using BoolRef = std::conditional_t<Const, const bool&, bool&>;
+        MoveRef move;
+        StateReference<Const> state;
+        BoolRef skipped, history_blocked;
+        operator Child() const { return {move, static_cast<DefenseChild>(state), skipped, history_blocked}; }
+    };
+    template<bool Const> class Iterator {
+        using Owner = std::conditional_t<Const, const DefenseChildren, DefenseChildren>;
+        Owner* owner_;
+        std::size_t index_;
+       public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = Child;
+        using difference_type = std::ptrdiff_t;
+        using reference = Reference<Const>;
+        struct Arrow { reference ref; const reference* operator->() const { return &ref; } };
+        using pointer = Arrow;
+        Iterator(Owner* owner, std::size_t index) : owner_(owner), index_(index) {}
+        reference operator*() const { return (*owner_)[index_]; }
+        Arrow operator->() const { return {**this}; }
+        Iterator& operator++() { ++index_; return *this; }
+        Iterator operator++(int) { auto old = *this; ++*this; return old; }
+        bool operator==(const Iterator& other) const { return owner_ == other.owner_ && index_ == other.index_; }
+        bool operator!=(const Iterator& other) const { return !(*this == other); }
+        difference_type operator-(const Iterator& other) const {
+            assert(owner_ == other.owner_);
+            return difference_type(index_) - difference_type(other.index_);
+        }
+    };
+    using iterator = Iterator<false>;
+    using const_iterator = Iterator<true>;
+    DefenseChildren() = default;
+    DefenseChildren& operator=(std::initializer_list<Child> children) {
+        clear(); reserve(children.size());
+        for (const auto& child : children) push_back(child);
+        return *this;
+    }
+    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
+    bool empty() const { return size() == 0; }
+    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); payloads_.reserve(n); }
+    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); payloads_.resize(n); }
+    void clear() { moves_.clear(); records_.clear(); payloads_.clear(); }
+    void swap(DefenseChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); payloads_.swap(other.payloads_); }
+    void push_back(Child child) {
+        moves_.push_back(child.move);
+        records_.push_back(std::move(child.state.record));
+        payloads_.push_back({child.state.path, child.state.working, child.skipped, child.history_blocked});
+    }
+    void set(std::size_t i, Child child) {
+        moves_[i] = child.move;
+        records_[i] = std::move(child.state.record);
+        payloads_[i] = {child.state.path, child.state.working, child.skipped, child.history_blocked};
+    }
+    Reference<false> operator[](std::size_t i) {
+        auto& p = payloads_[i];
+        return {moves_[i], {records_[i], p.path, p.working}, p.skipped, p.history_blocked};
+    }
+    Reference<true> operator[](std::size_t i) const {
+        const auto& p = payloads_[i];
+        return {moves_[i], {records_[i], p.path, p.working}, p.skipped, p.history_blocked};
+    }
+    Reference<false> front() { return (*this)[0]; }
+    Reference<true> front() const { return (*this)[0]; }
+    iterator begin() { return {this, 0}; }
+    iterator end() { return {this, size()}; }
+    const_iterator begin() const { return {this, 0}; }
+    const_iterator end() const { return {this, size()}; }
+};
+
+struct DefenseNode {
+    using Child = DefenseChildren::Child;
     Record record;
-    std::vector<Child> children;
+    DefenseChildren children;
     std::optional<RecordMoveOrder> move_order;
     std::optional<RecordMoveSubset> move_subset;
     std::optional<Record> canonical_record;
@@ -73,7 +168,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     assert(i == node.children.size() || node.children[i].move == move);
     const auto add_child = [&](DefenseNode::Child child) {
         if (i < node.children.size())
-            node.children[i] = std::move(child);
+            node.children.set(i, std::move(child));
         else
             node.children.push_back(std::move(child));
     };
@@ -182,7 +277,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         HistorySearchContext* history = nullptr, int remaining = 0,
                                         Move incoming = Move::none(), Piece captured = PIECE_NB,
                                         bool adjudicate_fourfold = false, bool defer_terminal = false,
-                                        std::vector<DefenseNode::Child>* reusable_children = nullptr,
+                                        DefenseChildren* reusable_children = nullptr,
                                         bool defer_children = false,
                                         Record* preprobed_record = nullptr) {
     assert(path.turn() == pos.side_to_move());

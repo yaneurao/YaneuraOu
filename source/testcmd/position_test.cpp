@@ -6227,6 +6227,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS attack loop preserves disproved moves across different paths and order",
                     attackRevisitValid && pos.key() == rootKey && pos.sfen() == rootSfen);
+        {
+            DefenseChildren children;
+            const Move first = make_move_drop(PAWN, SQ_52, BLACK);
+            const Move second = make_move_drop(PAWN, SQ_53, BLACK);
+            for (std::size_t i = 0; i < 70; ++i)
+                children.push_back({i % 2 ? second : first, {}, false});
+            children[66].state.record.solved.set(66);
+            children[66].history_blocked = true;
+            children[66].state.working = 3;
+            auto copy = children;
+            copy[66].state.record.solved.set(67);
+            copy[66].move = second;
+            const DefenseChildren::Child snapshot = children[66];
+            bool valid = copy.size() == 70 && snapshot.move == first
+                      && snapshot.state.working == 3 && snapshot.history_blocked
+                      && !children[66].state.record.solved.test(67)
+                      && copy[66].state.record.solved.test(67);
+            PathRecord marker;
+            PathTable paths(BLACK);
+            copy[66].state.path = &marker;
+            const auto generation = paths.generation();
+            invalidate_collected_paths(copy, generation, paths);
+            valid = valid && copy[66].state.path == &marker;
+            paths.clear();
+            invalidate_collected_paths(copy, generation, paths);
+            valid = valid && copy[66].state.path == nullptr;
+            copy.resize(2);
+            copy.swap(children);
+            valid = valid && children.size() == 2 && copy.size() == 70 && copy[66].move == first;
+            tester.test("GPS split defense children preserve move and record association", valid);
+        }
         AttackNode pawnFoulNode;
         {
             AttackChildren children;

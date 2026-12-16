@@ -82,7 +82,7 @@ inline ChildUpdateStatus update_defense_child(const Position& pos, DefenseNode& 
     if (value.is_checkmate_fail() && !value.is_loop_detection()
         && child_record.pieces_type != RecordBase::PiecesType::Disproof)
         return ChildUpdateStatus::Unsupported;
-    auto& child = node.children[index];
+    auto&& child = node.children[index];
     child.state.record = child_record;
     child.state.path = path;
     if (value.is_loop_detection())
