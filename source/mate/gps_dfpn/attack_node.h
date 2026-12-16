@@ -165,7 +165,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       Move incoming = Move::none(), Piece captured = PIECE_NB,
                                       bool adjudicate_fourfold = false,
                                       AttackChildren* reusable_children = nullptr,
-                                      bool allow_duplicate_moves = false) {
+                                      bool allow_duplicate_moves = false,
+                                      bool osl_raw_record_order = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.allow_duplicate_moves = allow_duplicate_moves;
@@ -216,7 +217,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         order_osl_segments(pos, local_checks->moves);
         checks = &*local_checks;
     }
-    if (ordered_moves)
+    if (ordered_moves && !osl_raw_record_order)
     {
         node.move_order = RecordMoveOrder::make(checks->moves, *ordered_moves, allow_duplicate_moves);
         if (!node.move_order || !node.move_order->to_ordered(node.record))

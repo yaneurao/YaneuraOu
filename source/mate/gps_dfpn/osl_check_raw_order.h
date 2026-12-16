@@ -218,6 +218,23 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
             // 遠方利きを遮る金の動きは、移動先の升順ではなく、OSLの
             // PieceOnBoardが生成する方向順（UL, UR, U, D, L, R）になる。
             const PieceType moving = type_of(pos.piece_on(move.from_sq()));
+            if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq() && moving == SILVER)
+            {
+                const Square king = pos.square<KING>(~pos.side_to_move());
+                // 角の利き筋上へ移動する直接王手は、開き王手の後に生成する。
+                if (Attacks::between_exclusive_bb(*generator, king).test(move.to_sq()))
+                    return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, 8,
+                                          move.is_promote() ? 0 : 1};
+                const int sign = pos.side_to_move() == BLACK ? 1 : -1;
+                const int df = sign * (int(file_of(move.to_sq())) - int(file_of(move.from_sq())));
+                const int dr = sign * (int(rank_of(move.to_sq())) - int(rank_of(move.from_sq())));
+                // PieceOnBoardのUL, DR, UR, DL, Uの順。
+                constexpr int dirs[5][2] = {{1,-1}, {-1,1}, {-1,-1}, {1,1}, {0,-1}};
+                for (int i = 0; i < 5; ++i)
+                    if (df == dirs[i][0] && dr == dirs[i][1])
+                        return OslCheckRawKey{int(*phase), ordered_subphase, origin, 0, i,
+                                              move.is_promote() ? 0 : 1};
+            }
             if (*phase == OslCheckPhase::BishopLong && *generator != move.from_sq()
                 && (moving == GOLD || moving == PRO_PAWN
                 || moving == PRO_LANCE || moving == PRO_KNIGHT || moving == PRO_SILVER))

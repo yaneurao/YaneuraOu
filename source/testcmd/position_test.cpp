@@ -2806,6 +2806,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && compare(rawSortedOnce));
         }
         {
+            // muso040: 角の利きを遮る銀は、直接王手より開き王手を先に生成する。
+            using namespace Mate::GpsDfpn;
+            auto opened = std::make_unique<Position>();
+            const bool ready = !opened->set("9/4+S3k/4lNl2/2l2NS1P/5+B3/6pSr/4l4/3N1N3/9 b Grb3gs16p 29").has_value();
+            const auto ordered = [&](const char* first, const char* second, const char* third) {
+                const auto numbers = OslPieceNumbers::from_position(*opened);
+                auto moves = generate_check_moves(*opened).moves;
+                if (!numbers || !order_osl_generated_checks(*opened, *numbers, moves)) return false;
+                const auto a = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, first));
+                const auto b = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, second));
+                const auto c = std::find(moves.begin(), moves.end(), USIEngine::to_move(*opened, third));
+                return a != moves.end() && b != moves.end() && c != moves.end() && a < b && b < c;
+            };
+            const bool black = ready && ordered("3d2e", "3d3c+", "3d2c+");
+            const auto numbers = OslPieceNumbers::from_position(*opened);
+            const auto proof = numbers ? find_three_ply_mate(*opened, 100000, nullptr, {}, nullptr,
+                                                               &*numbers, nullptr, true, true)
+                                       : ShortMateResult{};
+            const bool nativeProof = numbers && proof.status == ShortMateStatus::Found
+                && proof.record.best_move == USIEngine::to_move(*opened, "3d3c+")
+                && hand_count(proof.record.proof_pieces(), GOLD) == 1;
+            const bool flipped = !opened->flip().has_value();
+            tester.test("GPS OSL orders silver checks opening a bishop ray",
+                        black && nativeProof && flipped && ordered("7f8e", "7f7g+", "7f8g+"));
+        }
+        {
             // zuko062: 飛車が角の利きを開く手は、升順ではなく飛車の方向順。
             auto opened = std::make_unique<Position>();
             const bool ready = !opened->set("7l+b/9/2B6/9/9/6G+R1/6Rg1/5+p1kS/5g+p2 b GS2s4n3l16p 1").has_value();
@@ -5743,6 +5769,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 same = nativeOrder.children[i].move == regenerated.children[i].move;
             tester.test("GPS attack node preserves generated and reordered moves",
                         same && generated.moves == original && pos.key() == rootKey && pos.sfen() == rootSfen);
+            if (original.size() > 1)
+            {
+                Record marked(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                marked.dag_moves.set(0);
+                RecordTable markedRecords(BLACK);
+                const bool stored = markedRecords.store(pos.board_key(), marked);
+                const auto normal = prepare_attack_node(pos, markedRecords, emptyPaths, path, false,
+                                                        &reversed, &generated);
+                const auto raw = prepare_attack_node(pos, markedRecords, emptyPaths, path, false,
+                                                     &reversed, &generated, nullptr, 0, Move::none(),
+                                                     PIECE_NB, false, nullptr, false, true);
+                const auto rawStored = raw.record_for_table();
+                tester.test("GPS comparison can retain raw child mask indices",
+                            stored && normal.status == AttackNodeStatus::Ready
+                            && raw.status == AttackNodeStatus::Ready
+                            && normal.record.dag_moves.test(original.size() - 1)
+                            && raw.record.dag_moves.test(0) && rawStored
+                            && rawStored->dag_moves.test(0));
+            }
         }
         {
             const auto checks = generate_check_moves(pos);

@@ -1202,9 +1202,11 @@ class BasicExperimentalSolver {
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_scratch_[depth],
 #if defined(GPS_DFPN_TRACE_COMPARE)
-                                        short_search_.osl_fixed_depth_estimate
+                                        short_search_.osl_fixed_depth_estimate,
+                                        // 本家比較では、履歴により手順が変わっても表のビット位置を変換しない。
+                                        short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order
 #else
-                                        false
+                                        false, false
 #endif
                                         );
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
