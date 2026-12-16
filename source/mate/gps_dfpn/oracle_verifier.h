@@ -30,6 +30,9 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(GPS_DFPN_TRACE_COMPARE)
+// GPS_DFPN_NO_TRACE_COUNT は本家互換の探索条件を保ち、比較用の
+// 計数・ハッシュ・イベント出力だけを外して速度を測るための設定。
+// この設定では本家方式のノード数と探索列ハッシュを取得できない。
 // 本家のnode_countが増える箇所の比較用。探索上限やUSIのノード数には使用しない。
 struct OslNodeCounters {
     std::uint64_t attack = 0, defense = 0, attack_a3 = 0, defense_d2 = 0;
@@ -269,8 +272,12 @@ class BasicOracleProofVerifier {
 #endif
         });
 #if defined(GPS_DFPN_TRACE_COMPARE)
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
         ++(pos.side_to_move() == attack_ ? osl_node_counters.oracle_attack : osl_node_counters.oracle_defense);
+#endif
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
         osl_node_event(pos.side_to_move() == attack_ ? 'a' : 'd', depth);
+#endif
 #endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
         bool reused_attack_proof = false;
@@ -389,8 +396,12 @@ class BasicOracleProofVerifier {
             if (target.node_count == 0 && !target.proof_disproof.is_final())
             {
 #if defined(GPS_DFPN_TRACE_COMPARE)
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                 ++osl_node_counters.oracle_a3;
+#endif
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                 osl_node_event('3', depth);
+#endif
 #endif
                 auto checked = try_one_ply(pos, depth, true);
                 if (checked.status != OracleVerifyStatus::Incomplete)
@@ -754,8 +765,12 @@ class BasicOracleProofVerifier {
                 if (child_record.node_count == 0)
                 {
 #if defined(GPS_DFPN_TRACE_COMPARE)
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                     ++osl_node_counters.oracle_d2;
+#endif
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                     osl_node_event('2', depth);
+#endif
 #endif
                     ++nodes_;
                     config_.progress.publish(nodes_);

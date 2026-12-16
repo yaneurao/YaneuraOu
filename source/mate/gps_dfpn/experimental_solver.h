@@ -431,6 +431,7 @@ class BasicExperimentalSolver {
     // 検証ビルド専用。攻受の局面、閾値、深さ、直前手の順序を比較する。
     // 64-bitハッシュなので、一致しても衝突の可能性は残る。
     void trace_call(const Position& pos, ProofDisproof threshold, int depth, Move incoming, bool defense) {
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
         if (trace_calls_ < trace_log_limit_) {
             std::cerr << "TRACE " << (defense ? 'D' : 'A') << ' ' << depth << ' '
                       << (incoming.is_ok() ? USIEngine::move(incoming) : "root") << '\n';
@@ -443,6 +444,7 @@ class BasicExperimentalSolver {
         ++trace_calls_;
         osl_node_counters.context = trace_calls_;
         ++(defense ? osl_node_counters.defense : osl_node_counters.attack);
+#endif
     }
     std::uint64_t trace_hash_ = 0, trace_calls_ = 0, oracle_intermediate_proofs_stored_ = 0;
     std::uint64_t trace_log_limit_ = 0;
@@ -1128,7 +1130,9 @@ class BasicExperimentalSolver {
                 if (previous.proof_disproof == ProofDisproof::unknown())
                 {
 #if defined(GPS_DFPN_TRACE_COMPARE)
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                     ++osl_node_counters.attack_a3;
+#endif
 #endif
                     const PathTable* a3_paths = &paths;
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -1562,8 +1566,12 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_TRACE_COMPARE)
                 if (!three_ply && short_search_.osl_fixed_depth_estimate)
                 {
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                     ++osl_node_counters.defense_d2;
+#endif
+#if !defined(GPS_DFPN_NO_TRACE_COUNT)
                     osl_node_event('D', depth);
+#endif
                 }
 #endif
                 ++short_search_nodes_;
