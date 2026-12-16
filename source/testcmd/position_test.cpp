@@ -14608,6 +14608,72 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !entryReusedAttack.line_complete && entryReusedAttack.nodes == 1
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         {
+            // 本家の固定深さ事前探索は、それ以前の手順を参照しない。
+            Position target;
+            const bool ready = !target.set("7g1/1pSks1pPl/2l3n2/+B2+B4P/4G1+P1N/5L3/9/1+r7/9 b GLPrg2s2n12p 33").has_value();
+            PathTable paths(BLACK);
+            const Move mate = USIEngine::to_move(target, "7b7a");
+            if (ready && mate.is_ok())
+            {
+                target.do_move(mate);
+                LoopToDominance loop;
+                paths.allocate(target.board_key(), target.hand_of(BLACK), 1, loop).visiting = true;
+                target.undo_move(mate);
+            }
+            RecordTable records(BLACK);
+            OracleVerifierConfig config;
+            config.ancestor_paths = &paths;
+            config.osl_attack_three_ply_precheck = true;
+            config.osl_immediate_order = true;
+            config.osl_immediate_filter = true;
+            config.osl_native_path_visits = true;
+            OracleProofVerifier verifier;
+            const auto proof = verifier.verify(target, records, 100000, 3, nullptr, config);
+            config.osl_native_path_visits = false;
+            const auto strict = verifier.verify(target, records, 100000, 3, nullptr, config);
+            tester.test("GPS fixed-depth oracle precheck matches native history handling",
+                        ready && mate.is_ok() && proof.status == OracleVerifyStatus::Proven
+                        && proof.record.best_move == mate
+                        && (strict.status != OracleVerifyStatus::Proven || strict.record.best_move != mate));
+        }
+        {
+            // 根はオラクルの探索を進め、子の攻方局面では確定済みの表を使う。
+            // 本家はその子を再保存しない。
+            struct OracleEntryRecords {
+                const RecordTable& table;
+                HASH_KEY root;
+                mutable int reused = 0;
+                Record probe(const Position& p) const {
+                    if (p.board_key() == root)
+                        return Record(p.hand_of(BLACK), p.hand_of(WHITE));
+                    auto result = table.probe(p);
+                    if (result.proof_disproof.is_checkmate_success())
+                        ++reused;
+                    return result;
+                }
+                Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+                    return table.probe(board, black, white);
+                }
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white,
+                                         Move last, Piece captured) const {
+                    return table.find_proof_oracle(board, black, white, last, captured);
+                }
+            } entryRecords{oracleTree, oracleRootBoard};
+            int stores = 0;
+            OracleVerifierConfig entryConfig;
+            entryConfig.osl_reuse_unbounded_attack_entry = true;
+            entryConfig.proven_context = &stores;
+            entryConfig.on_proven = [](void* context, const Position&, const Record&, int, std::uint64_t) {
+                ++*static_cast<int*>(context);
+            };
+            BasicOracleProofVerifier<OracleEntryRecords> entryVerifier;
+            const auto proof = entryVerifier.verify(pos, entryRecords, 1000, 3, nullptr, entryConfig);
+            tester.test("GPS oracle does not store a cached attack proof again",
+                        oracleChildrenStored && proof.status == OracleVerifyStatus::Proven
+                        && entryRecords.reused > 0 && stores == 0
+                        && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        }
+        {
             // 訪問中ではない循環記録だけがある場合、本家の訪問処理は一律には打ち切らない。
             PathTable twinPaths(WHITE);
             LoopToDominance loop;

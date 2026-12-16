@@ -272,6 +272,9 @@ class BasicOracleProofVerifier {
         ++(pos.side_to_move() == attack_ ? osl_node_counters.oracle_attack : osl_node_counters.oracle_defense);
         osl_node_event(pos.side_to_move() == attack_ ? 'a' : 'd', depth);
 #endif
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        bool reused_attack_proof = false;
+#endif
         Result result = [&]() -> Result {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             // 本家は受方のオラクルに入ってから王手の有無を検査する。
@@ -288,7 +291,11 @@ class BasicOracleProofVerifier {
                                                           && pos.gives_check(best));
                 if (valid_best && cached.proof_disproof.is_checkmate_success()
                     && cached.pieces_type == RecordBase::PiecesType::Proof)
+                {
+                    // 本家は表で確定済みなら即座に戻り、別の持駒に再保存しない。
+                    reused_attack_proof = true;
                     return {OracleVerifyStatus::Proven, cached, {}, false};
+                }
             }
             if (config_.osl_reuse_unbounded_defense && pos.side_to_move() != attack_)
             {
@@ -327,7 +334,11 @@ class BasicOracleProofVerifier {
         }
 #endif
         if (depth > 0 && pos.side_to_move() == attack_ && result.status == OracleVerifyStatus::Proven
-            && !result.direct_short_proof && config_.on_proven)
+            && !result.direct_short_proof && config_.on_proven
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !reused_attack_proof
+#endif
+        )
         {
             result.record.set_last_move(target_last_move,
                                         target_last_move.is_ok() ? pos.captured_piece() : PIECE_NB);
@@ -580,6 +591,13 @@ class BasicOracleProofVerifier {
         if (!can_move(pos, depth))
             return {OracleVerifyStatus::DepthLimit, empty};
         const bool three_ply = (precheck_three_ply || config_.three_ply_fallback) && depth_limit_ - depth >= 3;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家の固定深さ事前探索は局面履歴を受け取らない。比較設定では
+        // 経路依存の除外を行わず、本家と同じ証明を返す。
+        const bool native_precheck = precheck_three_ply && config_.osl_native_path_visits;
+#else
+        constexpr bool native_precheck = false;
+#endif
         // 検証器自身の経路も短手数探索に渡し、内部での循環を証明に使わない。
         // visit_pathsを使う場合、visited_の各局面は祖先表で訪問中として保持されている。
         const bool need_local_paths = !config_.visit_paths;
@@ -600,8 +618,10 @@ class BasicOracleProofVerifier {
 #endif
         const auto proof = three_ply
           ? find_three_ply_mate(pos, limit_ - nodes_, stop_,
-                                {config_.progress.value, config_.progress.base + nodes_}, config_.ancestor_paths,
-                                numbers ? &*numbers : nullptr, need_local_paths ? &local_paths : nullptr,
+                                {config_.progress.value, config_.progress.base + nodes_},
+                                native_precheck ? nullptr : config_.ancestor_paths,
+                                numbers ? &*numbers : nullptr,
+                                native_precheck || !need_local_paths ? nullptr : &local_paths,
                                 config_.osl_immediate_order, config_.osl_immediate_filter)
           : find_one_ply_mate(pos, limit_ - nodes_, stop_,
                               {config_.progress.value, config_.progress.base + nodes_});
@@ -609,7 +629,7 @@ class BasicOracleProofVerifier {
         config_.progress.publish(nodes_);
         if (proof.status == ShortMateStatus::Found)
         {
-            if (config_.ancestor_paths)
+            if (config_.ancestor_paths && !native_precheck)
             {
                 const Move mate = proof.record.best_move;
                 pos.do_move(mate);
