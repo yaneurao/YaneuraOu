@@ -860,10 +860,13 @@ class BasicExperimentalSolver {
                 // 合駒集計と循環判定で使う。経路記録を有効にした設定のみ。
                 if (short_search_.oracle_record_paths)
                     child.state.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
-                // 本家の表を使う合駒シミュレーションは、未確定でも
-                // 返却する子記録の直前手を今回の合駒に更新する。
+                // 本家は証明元の手を進めた後に未確定で戻った場合だけ
+                // 直前手を更新する。途中で諦めた場合は表の記録を保持する。
                 if (short_search_.oracle_record_paths && !target.proof_disproof.is_final())
-                    child.state.record.set_last_move(child.move, pos.captured_piece());
+                {
+                    const Record& predecessor = proof.record.last_move.is_ok() ? proof.record : target;
+                    child.state.record.set_last_move(predecessor.last_move, predecessor.last_captured);
+                }
                 pos.undo_move(child.move);
                 if (!target.proof_disproof.is_final())
                     child.state.record.proof_disproof = target.proof_disproof;

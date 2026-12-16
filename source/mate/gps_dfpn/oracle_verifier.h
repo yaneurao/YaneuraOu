@@ -208,6 +208,8 @@ class BasicOracleProofVerifier {
         bool direct_short_proof = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
         bool path_loop = false;
+        // 本家が証明元の手を進めた後に未確定で戻り、直前手を更新した。
+        bool native_predecessor_updated = false;
 #endif
     };
     struct Visit { HASH_KEY board; Hand black; int distance;
@@ -314,6 +316,9 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         if (result.path_loop && table_visit && osl_path_)
             table_visit->remember_loop(*osl_path_, result.record);
+        if (result.native_predecessor_updated)
+            result.record.set_last_move(target_last_move,
+                                        target_last_move.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (config_.osl_proof_budget && result.status == OracleVerifyStatus::Incomplete)
         {
             const Record prior = records_->probe(board, black, pos.hand_of(WHITE));
@@ -545,14 +550,23 @@ class BasicOracleProofVerifier {
             if (child.status == OracleVerifyStatus::Incomplete)
                 trace_unresolved_oracle(pos);
 #endif
-            return {child.status, result};
+            Result incomplete{child.status, result};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            incomplete.native_predecessor_updated = config_.osl_native_path_visits
+                                                 && child.status == OracleVerifyStatus::Incomplete;
+#endif
+            return incomplete;
         }
         if (!result_after_move(child.record.proof_disproof, check).is_checkmate_success())
         {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             trace_unresolved_oracle(pos);
 #endif
-            return {OracleVerifyStatus::Incomplete, result};
+            Result incomplete{OracleVerifyStatus::Incomplete, result};
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            incomplete.native_predecessor_updated = config_.osl_native_path_visits;
+#endif
+            return incomplete;
         }
         set_checkmate_attack(result, attack_, child.record, check, captured);
         child.line.insert(child.line.begin(), check);
