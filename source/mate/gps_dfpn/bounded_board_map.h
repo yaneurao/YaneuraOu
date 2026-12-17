@@ -16,14 +16,15 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // キー、バケットとリスト本体を指定領域に置く単一スレッド用の表。
 // 値が確保する追加領域は値自身が管理する。領域はこの表より長く生存すること。
-template<typename Value>
+template<typename Value, typename Key = HASH_KEY, typename Hash = std::hash<Key>>
 class BoundedBoardMap {
     struct Node {
-        Node(const HASH_KEY& board, Node* following) : key(board), next(following) {}
-        HASH_KEY key;
+        Node(const Key& board, Node* following) : key(board), next(following) {}
+        Key key;
         Value value;
         Node* next;
     };
+    static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
    public:
     explicit BoundedBoardMap(BoundedArena* arena, std::size_t initial_bucket_limit = 4096) : arena_(arena) {
         if (!arena_)
@@ -46,7 +47,7 @@ class BoundedBoardMap {
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
 
-    Value* find(const HASH_KEY& key) {
+    Value* find(const Key& key) {
         if (!buckets_)
             return nullptr;
         for (Node* node = buckets_[bucket(key)]; node; node = node->next)
@@ -54,11 +55,11 @@ class BoundedBoardMap {
                 return &node->value;
         return nullptr;
     }
-    const Value* find(const HASH_KEY& key) const {
+    const Value* find(const Key& key) const {
         return const_cast<BoundedBoardMap*>(this)->find(key);
     }
 
-    Value* get_or_create(const HASH_KEY& key) {
+    Value* get_or_create(const Key& key) {
         if (!buckets_)
             return nullptr;
         const auto index = bucket(key);
@@ -75,7 +76,7 @@ class BoundedBoardMap {
         return &node->value;
     }
 
-    bool erase(const HASH_KEY& key) {
+    bool erase(const Key& key) {
         if (!buckets_)
             return false;
         Node** link = &buckets_[bucket(key)];
@@ -125,7 +126,7 @@ class BoundedBoardMap {
     }
 
    private:
-    std::size_t bucket(const HASH_KEY& key) const { return std::hash<HASH_KEY>{}(key) % bucket_count_; }
+    std::size_t bucket(const Key& key) const { return Hash{}(key) % bucket_count_; }
     // Node自体は移動せず、探索中に保持しているValueへのポインターを維持する。
     void maybe_expand() {
         // 小さい領域では索引の追加確保が記録やGCに使う容量を圧迫する。
@@ -141,7 +142,7 @@ class BoundedBoardMap {
             Node* node = buckets_[i];
             while (node) {
                 Node* following = node->next;
-                const auto index = std::hash<HASH_KEY>{}(node->key) % count;
+                const auto index = Hash{}(node->key) % count;
                 node->next = next[index];
                 next[index] = node;
                 node = following;

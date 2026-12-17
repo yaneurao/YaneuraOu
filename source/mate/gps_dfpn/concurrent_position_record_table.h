@@ -16,6 +16,7 @@
 
 #include "proof_pieces.h"
 #include "record_table.h"
+#include "depth_record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -27,8 +28,10 @@ class PositionRestartSignals {
         HASH_KEY board;
         Hand black;
         Color attacker;
+        int remaining = -1; // -1は従来の手数を区別しない通知。
         bool operator==(const RestartKey& other) const {
-            return board == other.board && black == other.black && attacker == other.attacker;
+            return board == other.board && black == other.black && attacker == other.attacker
+                && remaining == other.remaining;
         }
     };
     struct RestartSignal {
@@ -92,6 +95,8 @@ class ConcurrentPositionRecordTable {
     struct Shard {
         mutable std::mutex mutex;
         std::optional<RecordTable> records[COLOR_NB];
+        // 手数制限付き表は必要な区画だけ生成する。
+        std::unique_ptr<DepthRecordTable> depth_records[COLOR_NB];
     };
 
    public:
@@ -130,6 +135,8 @@ class ConcurrentPositionRecordTable {
             const auto& shard = shards_[i];
             for (const auto& table : shard.records)
                 if (table && table->has_working()) return true;
+            for (const auto& table : shard.depth_records)
+                if (table && table->has_working()) return true;
         }
         return false;
     }
@@ -165,6 +172,101 @@ class ConcurrentPositionRecordTable {
         if (parallel_) lock.lock();
         const auto& table = shard.records[attacker];
         return table && table->probe_exact(board, black, white, record);
+    }
+
+    // 手数制限付きの記録。remainingを含めて完全一致する区画だけで持駒優越を調べる。
+    Record probe_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black, Hand white,
+                       bool* dominance_hit = nullptr) const {
+        if (dominance_hit) *dominance_hit = false;
+        if (!valid(attacker) || remaining < 0) return Record(black, white);
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.depth_records[attacker];
+        return table ? table->probe(board, remaining, black, white, dominance_hit) : Record(black, white);
+    }
+
+    bool probe_exact_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black, Hand white,
+                           Record& record) const {
+        if (!valid(attacker) || remaining < 0) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.depth_records[attacker];
+        return table && table->probe_exact(board, remaining, black, white, record);
+    }
+
+    bool contains_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black) const {
+        if (!valid(attacker) || remaining < 0) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.depth_records[attacker];
+        return table && table->contains(board, remaining, black);
+    }
+
+    Record find_proof_oracle_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black, Hand white,
+                                   Move last_move, Piece last_captured = PIECE_NB) const {
+        if (!valid(attacker) || remaining < 0) return Record(black, white);
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.depth_records[attacker];
+        return table ? table->find_proof_oracle(board, remaining, black, white, last_move, last_captured)
+                     : Record(black, white);
+    }
+
+    std::size_t estimate_node_count_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black,
+                                          bool dominance_max = false) const {
+        if (!valid(attacker) || remaining < 0) return 0;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        const auto& table = shard.depth_records[attacker];
+        return table ? table->estimate_node_count(board, remaining, black, dominance_max) : 0;
+    }
+
+    bool update_predecessor_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black, Move move,
+                                  Piece captured, bool dag_terminal) {
+        if (!valid(attacker) || remaining < 0) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto& table = shard.depth_records[attacker];
+        return table && table->update_predecessor(board, remaining, black, move, captured, dag_terminal);
+    }
+
+    bool store_depth(const HASH_KEY& board, int remaining, Color attacker, const Record& value,
+                     int leaving_worker = -1, Record* stored_value = nullptr) {
+        if (!valid(attacker) || remaining < 0 || value.proof_disproof.is_loop_detection()
+            || leaving_worker < -1 || leaving_worker >= 32) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto* table = get_depth_table(shard, attacker);
+        if (!table) return false;
+        const std::uint32_t leaving = leaving_worker < 0 ? 0 : std::uint32_t(1) << leaving_worker;
+        bool inserted = false;
+        if (!table->store_merged(board, remaining, value, parallel_, leaving, stored_value, &inserted)) return false;
+        if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
+    bool set_working_depth(const HASH_KEY& board, int remaining, Color attacker, Hand black, Hand white,
+                           unsigned worker, bool working, const Record* initial = nullptr) {
+        if (!valid(attacker) || remaining < 0 || worker >= 32) return false;
+        if (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white
+                        || initial->proof_disproof.is_loop_detection())) return false;
+        auto& shard = shard_for(board, attacker);
+        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+        if (parallel_) lock.lock();
+        auto* table = working ? get_depth_table(shard, attacker) : shard.depth_records[attacker].get();
+        if (!table) return false;
+        bool inserted = false;
+        if (!table->set_working(board, remaining, black, white, std::uint32_t(1) << worker,
+                                working, initial, &inserted)) return false;
+        if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
+        return true;
     }
 
     // 本家の局面表を使う探索に必要な、同一盤面の記録・証明候補の照会。
@@ -251,7 +353,16 @@ class ConcurrentPositionRecordTable {
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
               depth_(depth),
               active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial)) {}
-        ~WorkingGuard() { if (active_) table_.set_working(board_, attacker_, black_, white_, worker_, false); }
+        WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, int remaining, Color attacker,
+                     Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
+            : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
+              depth_(depth), remaining_(remaining),
+              active_(table_.set_working_depth(board_, remaining_, attacker_, black_, white_, worker_, true, initial)) {}
+        ~WorkingGuard() {
+            if (!active_) return;
+            if (remaining_ >= 0) table_.set_working_depth(board_, remaining_, attacker_, black_, white_, worker_, false);
+            else table_.set_working(board_, attacker_, black_, white_, worker_, false);
+        }
         WorkingGuard(const WorkingGuard&) = delete;
         WorkingGuard& operator=(const WorkingGuard&) = delete;
         bool active() const { return active_; }
@@ -261,8 +372,11 @@ class ConcurrentPositionRecordTable {
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
         bool store_and_leave(Record& value) {
-            if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_
-                || !table_.store(board_, attacker_, value, static_cast<int>(worker_), &value)) return false;
+            if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_) return false;
+            const bool stored = remaining_ >= 0
+                ? table_.store_depth(board_, remaining_, attacker_, value, static_cast<int>(worker_), &value)
+                : table_.store(board_, attacker_, value, static_cast<int>(worker_), &value);
+            if (!stored) return false;
             active_ = false;
             return true;
         }
@@ -274,6 +388,7 @@ class ConcurrentPositionRecordTable {
         Hand black_, white_;
         unsigned worker_;
         int depth_;
+        int remaining_ = -1;
         bool active_;
     };
 
@@ -285,6 +400,7 @@ class ConcurrentPositionRecordTable {
             std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
             if (parallel_) lock.lock();
             for (auto& table : shard.records) if (table) removed += table->collect(threshold);
+            for (auto& table : shard.depth_records) if (table) removed += table->collect(threshold);
         }
         size_.fetch_sub(removed, std::memory_order_relaxed);
         return removed;
@@ -292,8 +408,10 @@ class ConcurrentPositionRecordTable {
 
     void clear() {
         if (!shards_) return;
-        for (std::size_t i = 0; i < shard_count(); ++i)
+        for (std::size_t i = 0; i < shard_count(); ++i) {
             for (auto& table : shards_[i].records) table.reset();
+            for (auto& table : shards_[i].depth_records) table.reset();
+        }
         size_.store(0, std::memory_order_relaxed);
     }
 
@@ -309,6 +427,12 @@ class ConcurrentPositionRecordTable {
         auto& table = shard.records[attacker];
         if (!table) table.emplace(attacker, &arena_, single_shard_ ? 4096 : 1);
         return *table;
+    }
+
+    DepthRecordTable* get_depth_table(Shard& shard, Color attacker) {
+        auto& table = shard.depth_records[attacker];
+        if (!table) table.reset(new (std::nothrow) DepthRecordTable(attacker, arena_, single_shard_ ? 4096 : 1));
+        return table.get();
     }
 
     BoundedArena& arena_;

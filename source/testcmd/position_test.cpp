@@ -68,6 +68,7 @@
 #include "../mate/gps_dfpn/history_record_table.h"
 #include "../mate/gps_dfpn/bounded_history_record_table.h"
 #include "../mate/gps_dfpn/concurrent_position_record_table.h"
+#include "../mate/gps_dfpn/depth_record_table.h"
 #include "../mate/gps_dfpn/history_search_context.h"
 #include "../mate/gps_dfpn/history_attack_child.h"
 #include "../mate/gps_dfpn/history_defense_child.h"
@@ -923,6 +924,76 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                && table.collect(100) == 1 && table.size() == 0;
             tester.test("GPS shared position working guard releases and protects records", ok);
         }
+#if !defined(__EMSCRIPTEN__)
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x2468);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record initial(HAND_ZERO, pawn), read;
+            bool ok = table.available();
+            {
+                ConcurrentPositionRecordTable::WorkingGuard otherDepth(table, board, 0, BLACK,
+                                                                        HAND_ZERO, pawn, 0, &initial);
+                std::atomic<unsigned> ready{0}, failures{0};
+                std::atomic<bool> release{false};
+                std::array<std::thread, 4> workers;
+                for (unsigned i = 0; i < workers.size(); ++i)
+                    workers[i] = std::thread([&, i] {
+                        ConcurrentPositionRecordTable::WorkingGuard guard(table, board, 2, BLACK,
+                                                                          HAND_ZERO, pawn, i, &initial);
+                        if (!guard.active()) failures.fetch_add(1);
+                        ready.fetch_add(1, std::memory_order_release);
+                        while (!release.load(std::memory_order_acquire)) std::this_thread::yield();
+                        Record value(HAND_ZERO, pawn);
+                        value.solved.set(i);
+                        value.node_count = 23;
+                        if (!guard.store_and_leave(value)) failures.fetch_add(1);
+                    });
+                while (ready.load(std::memory_order_acquire) != workers.size()) std::this_thread::yield();
+                ok &= otherDepth.active() && table.has_working()
+                   && table.probe_exact_depth(board, 0, BLACK, HAND_ZERO, pawn, read) && read.working_threads == 1
+                   && table.probe_exact_depth(board, 2, BLACK, HAND_ZERO, pawn, read) && read.working_threads == 15
+                   && !table.probe_exact_depth(board, 1, BLACK, HAND_ZERO, pawn, read)
+                   && !table.probe_exact_depth(board, 2, WHITE, HAND_ZERO, pawn, read)
+                   && table.collect(100) == 0;
+                release.store(true, std::memory_order_release);
+                for (auto& worker : workers) worker.join();
+                const Move predecessor = make_move(SQ_55, SQ_54, B_KING);
+                ok &= failures.load() == 0
+                   && table.contains_depth(board, 2, BLACK, HAND_ZERO)
+                   && !table.contains_depth(board, 1, BLACK, HAND_ZERO)
+                   && table.estimate_node_count_depth(board, 2, BLACK, HAND_ZERO) > 0
+                   && table.estimate_node_count_depth(board, 1, BLACK, HAND_ZERO) == 0
+                   && table.update_predecessor_depth(board, 2, BLACK, HAND_ZERO, predecessor, NO_PIECE, true)
+                   && table.probe_exact_depth(board, 2, BLACK, HAND_ZERO, pawn, read)
+                   && read.working_threads == 0 && read.solved.count() == 4 && read.last_move == predecessor
+                   && table.probe_exact_depth(board, 0, BLACK, HAND_ZERO, pawn, read) && read.working_threads == 1
+                   && table.collect(100) == 1 && table.size() == 1;
+            }
+            ok &= !table.has_working() && table.collect(100) == 1 && table.size() == 0;
+            Record proof(HAND_ZERO, pawn);
+            proof.proof_disproof = ProofDisproof::checkmate();
+            proof.set_proof_pieces(HAND_ZERO);
+            ok &= table.store_depth(board, 5, BLACK, proof)
+               && table.find_proof_oracle_depth(board, 5, BLACK, HAND_ZERO, pawn, Move::none())
+                    .proof_disproof.is_checkmate_success()
+               && !table.find_proof_oracle_depth(board, 4, BLACK, HAND_ZERO, pawn, Move::none())
+                    .proof_disproof.is_checkmate_success();
+            Record unscoped(HAND_ZERO, pawn);
+            unscoped.proof_disproof = ProofDisproof(3, 4);
+            bool dominance = true;
+            ok &= table.store(board, BLACK, unscoped)
+               && table.probe(board, BLACK, HAND_ZERO, pawn).proof_disproof == unscoped.proof_disproof
+               && table.probe_depth(board, 5, BLACK, HAND_ZERO, pawn).proof_disproof.is_checkmate_success()
+               && table.probe_depth(board, -1, BLACK, HAND_ZERO, pawn, &dominance).proof_disproof
+                    == ProofDisproof::unknown()
+               && !dominance && table.size() == 2;
+            table.clear();
+            ok &= arena.used() == 0;
+            tester.test("GPS shared depth records separate concurrent workers and collection", ok);
+        }
+#endif
         {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
@@ -1048,6 +1119,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             using RestartKey = PositionRestartSignals::RestartKey;
             const RestartKey first{HASH_KEY(11), HAND_ZERO, BLACK};
             const RestartKey shallower{HASH_KEY(12), PIECE_TO_HAND[PAWN], WHITE};
+            const RestartKey bounded{HASH_KEY(11), HAND_ZERO, BLACK, 2};
+            const RestartKey otherDepth{HASH_KEY(11), HAND_ZERO, BLACK, 0};
             signals.notify_restart(first, 9, (std::uint32_t(1) << 0) | (std::uint32_t(1) << 31));
             const auto old = signals.restart_pending(0);
             const auto last = signals.restart_pending(31);
@@ -1064,7 +1137,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                && signals.clear_restart(0, *next) && !signals.restart_pending(0);
             signals.clear();
             tester.test("GPS position restart notifications preserve shallower and newer signals",
-                        selective && priority && !signals.restart_pending(31));
+                        selective && priority && !signals.restart_pending(31)
+                        && !(first == bounded) && !(bounded == otherDepth));
         }
 #if !defined(__EMSCRIPTEN__)
         {
@@ -9775,6 +9849,49 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     depthDominance &= stored && dominance && reused.proof_disproof.is_checkmate_success();
                 }
                 tester.test("GPS dominance proof does not encode remaining depth", depthDominance);
+                bool scopedDepthOk = shallowSet && deepSet;
+                if (scopedDepthOk) {
+                    BoundedArena depthArena(65536);
+                    DepthRecordTable scoped(WHITE, depthArena, 1);
+                    const auto board = shallow->board_key();
+                    Record proof(shallow->hand_of(BLACK), shallow->hand_of(WHITE));
+                    proof.proof_disproof = ProofDisproof::checkmate();
+                    proof.set_proof_pieces(PIECE_TO_HAND[GOLD]);
+                    bool dominance = false;
+                    scopedDepthOk = scoped.store(board, 2, proof)
+                                 && !scoped.store(board, -1, proof)
+                                 && scoped.probe(board, 0, deep->hand_of(BLACK), deep->hand_of(WHITE))
+                                      .proof_disproof == ProofDisproof::unknown()
+                                 && scoped.probe(board ^ HASH_KEY(1), 2, deep->hand_of(BLACK), deep->hand_of(WHITE))
+                                      .proof_disproof == ProofDisproof::unknown();
+                    const auto sameDepth = scoped.probe(board, 2, deep->hand_of(BLACK), deep->hand_of(WHITE), &dominance);
+                    scopedDepthOk &= dominance && sameDepth.proof_disproof.is_checkmate_success();
+                    Record pending(deep->hand_of(BLACK), deep->hand_of(WHITE));
+                    bool inserted = false;
+                    scopedDepthOk &= scoped.set_working(board, 0, pending.stands[BLACK], pending.stands[WHITE],
+                                                        1, true, &pending, &inserted) && inserted
+                                  && scoped.has_working() && scoped.collect(10) == 0
+                                  && scoped.probe(board, 0, pending.stands[BLACK], pending.stands[WHITE]).working_threads == 1;
+                    Record merged;
+                    inserted = false;
+                    scopedDepthOk &= scoped.store_merged(board, 0, pending, true, 1, &merged, &inserted)
+                                  && !inserted && merged.working_threads == 0
+                                  && !scoped.has_working() && scoped.collect(10) == 1 && scoped.size() == 1
+                                  && scoped.probe(board, 2, pending.stands[BLACK], pending.stands[WHITE])
+                                       .proof_disproof.is_checkmate_success();
+                    BoundedArena tiny(4096);
+                    DepthRecordTable limited(WHITE, tiny, 1);
+                    int count = 0;
+                    while (count < 10000 && limited.store(board, count, proof)) ++count;
+                    scopedDepthOk &= count > 0 && count < 10000
+                                  && limited.probe(board, 0, proof.stands[BLACK], proof.stands[WHITE])
+                                       .proof_disproof.is_checkmate_success()
+                                  && limited.probe(board, count - 1, proof.stands[BLACK], proof.stands[WHITE])
+                                       .proof_disproof.is_checkmate_success();
+                    scoped.clear();
+                    scopedDepthOk &= scoped.size() == 0 && !scoped.has_working();
+                }
+                tester.test("GPS bounded records separate depth, dominance and working state", scopedDepthOk);
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
                             solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter
                             && sharedTerminalOk && concurrentTerminalOk && childShared && untrustedProofIgnored && historyRejected
