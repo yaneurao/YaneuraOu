@@ -278,6 +278,39 @@ inline bool drop_leaves_king_liberty(const Position& pos, Move move) {
     return false;
 }
 
+// 移動の場合、移動元と玉の升を空けたときに開く遠方利きも調べる。
+// 着手先が空升なら占有を追加しないため、利きを広めに数える安全側の判定。
+inline bool move_leaves_king_liberty(const Position& pos, Move move) {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    if (move.is_drop() || !pos.gps_effect_valid())
+        return false;
+    const Color attack = pos.side_to_move();
+    const Square king = pos.square<KING>(~attack);
+    if (king == SQ_NB)
+        return false;
+    const auto liberty = std::uint8_t(pos.gps_king8_info(~attack) >> 8);
+    if (!liberty)
+        return false;
+    constexpr std::array<int, 8> dx = {1, 0, -1, 1, -1, 1, 0, -1};
+    constexpr std::array<int, 8> dy = {-1, -1, -1, 0, 0, 1, 1, 1};
+    const int sign = attack == BLACK ? -1 : 1;
+    const Bitboard moved_effects = Attacks::attacks_bb(move.moved_after_piece(), move.to_sq());
+    const Bitboard occupied = pos.pieces() & ~square_bb(king) & ~square_bb(move.from_sq());
+    for (unsigned i = 0; i < 8; ++i)
+        if (liberty & (1u << i)) {
+            const Square escape = File(int(file_of(king)) + sign * dx[i])
+                                | Rank(int(rank_of(king)) + sign * dy[i]);
+            if (escape != move.to_sq() && !(moved_effects & escape)
+                && !(pos.attackers_to(attack, escape, occupied) & ~square_bb(move.from_sq())))
+                return true;
+        }
+#else
+    (void) pos;
+    (void) move;
+#endif
+    return false;
+}
+
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
                                          const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
                                          const PathTable* ancestor_paths = nullptr,
@@ -398,7 +431,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         ++result.nodes;
         progress.publish(result.nodes);
         const bool immediate_candidate = (!osl_immediate_filter || osl_immediate_matches_static_effects(pos, move))
-                                      && !drop_leaves_king_liberty(pos, move);
+                                      && !drop_leaves_king_liberty(pos, move)
+                                      && !move_leaves_king_liberty(pos, move);
         // 3手探索に応手を渡すときは、高速1手検査で見送った王手も全幅で調べる。
         if (!immediate_candidate && !generated_escapes)
             continue;

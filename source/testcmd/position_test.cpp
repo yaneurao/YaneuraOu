@@ -13760,6 +13760,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif
         tester.test("GPS dropped check with surviving liberty cannot mate",
                     obviousEscape && !mateAfterDrop && dropFilterFallback);
+        const Move escapedMove = USIEngine::to_move(pos, "4d4a");
+        const bool moveEscape = escapedMove.is_ok() && pos.legal(escapedMove)
+                             && pos.gives_check(escapedMove) && move_leaves_king_liberty(pos, escapedMove);
+        bool mateAfterMove = true;
+        if (escapedMove.is_ok()) {
+            pos.do_move(escapedMove, true);
+            mateAfterMove = pos.is_mated();
+            pos.undo_move(escapedMove);
+        }
+        tester.test("GPS moving check with surviving liberty cannot mate", moveEscape && !mateAfterMove);
 #endif
         // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
         pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");
