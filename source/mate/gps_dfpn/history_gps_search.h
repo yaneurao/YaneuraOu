@@ -180,7 +180,14 @@ class HistoryGpsSearch {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
         attacker_ = attacker;
-        piece_numbers_ = osl_partial_study_ ? OslPieceNumbers::from_position(pos) : std::nullopt;
+        // 有効な利き表はdo_move/undo_moveで同じ駒番号を更新する。
+        // 探索開始時に使用できない場合は従来の独立した番号状態を維持する。
+        use_effect_piece_numbers_ = false;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        use_effect_piece_numbers_ = osl_partial_study_ && pos.gps_effect_valid();
+#endif
+        piece_numbers_ = osl_partial_study_ && !use_effect_piece_numbers_
+                       ? OslPieceNumbers::from_position(pos) : std::nullopt;
         std::atomic<std::size_t> record_peak{0};
         BoundedArena record_arena(external_arena ? 0 : record_bytes, nullptr, &record_peak);
         auto* arena = shared_records ? nullptr : external_arena ? external_arena : record_bytes ? &record_arena : nullptr;
@@ -614,6 +621,9 @@ class HistoryGpsSearch {
                             const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
         StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        if (use_effect_piece_numbers_ && !pos.gps_effect_valid()) return {HistoryGpsStatus::Unknown, empty};
+#endif
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
@@ -661,7 +671,7 @@ class HistoryGpsSearch {
             }
         }
         bool return_order_input = false;
-        if (piece_numbers_ && osl_this_node) {
+        if ((piece_numbers_ || use_effect_piece_numbers_) && osl_this_node) {
             if (!generated) {
                 checks = generate_check_moves(pos, false, &check_moves_scratch_);
                 generated = &checks;
@@ -670,7 +680,15 @@ class HistoryGpsSearch {
             auto osl_order = std::move(check_order_input_);
             osl_order = checks.moves;
             // 並べ替えは再帰前に完了し、結果は osl_order が所有する。
-            if (order_osl_generated_checks(pos, *piece_numbers_, osl_order, &check_order_scratch_)) {
+            bool ordered_ok = false;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+            if (use_effect_piece_numbers_) {
+                if (!pos.gps_effect_valid()) return {HistoryGpsStatus::Unknown, empty};
+                ordered_ok = order_osl_generated_checks(pos, OslEffectPieceNumbers(pos), osl_order, &check_order_scratch_);
+            } else
+#endif
+                ordered_ok = order_osl_generated_checks(pos, *piece_numbers_, osl_order, &check_order_scratch_);
+            if (ordered_ok) {
                 order_osl_segments(pos, osl_order);
                 const auto it = std::find(osl_order.begin(), osl_order.end(), hint);
                 if (it != osl_order.end()) std::rotate(osl_order.begin(), it, it + 1);
@@ -839,6 +857,9 @@ class HistoryGpsSearch {
                              const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
         StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        if (use_effect_piece_numbers_ && !pos.gps_effect_valid()) return {HistoryGpsStatus::Unknown, empty};
+#endif
         const auto start_nodes = nodes_;
         const auto entered = enter_node();
         if (entered != HistoryGpsStatus::Complete) return {entered, empty};
@@ -880,7 +901,11 @@ class HistoryGpsSearch {
         std::vector<Move> full_order;
         const std::vector<Move>* full_order_ptr = nullptr;
         Square study_last_to = SQ_NB;
-        if (piece_numbers_ && nodes_ >= osl_activation_nodes_) {
+        if ((piece_numbers_ || use_effect_piece_numbers_) && nodes_ >= osl_activation_nodes_) {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+            if (use_effect_piece_numbers_ && !pos.gps_effect_valid())
+                return {HistoryGpsStatus::Unknown, empty};
+#endif
             if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
             const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
@@ -889,8 +914,17 @@ class HistoryGpsSearch {
                 study_last_to = osl_recorded_delay_square(king, previous.last_to, study_ancestry_);
             }
             const Square delay = study_last_to == pos.square<KING>(pos.side_to_move()) ? SQ_NB : study_last_to;
+            const auto order_escapes = [&](bool full_width) -> std::optional<std::vector<Move>> {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+                if (use_effect_piece_numbers_) {
+                    if (!pos.gps_effect_valid()) return std::nullopt;
+                    return osl_escape_dfpn_order(pos, OslEffectPieceNumbers(pos), escapes.moves, delay, full_width);
+                }
+#endif
+                return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, full_width);
+            };
             if (escapes.in_check && !escapes.moves.empty()) {
-                const auto full = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay);
+                const auto full = order_escapes(true);
                 if (full) {
                     full_order = *full;
                     const auto it = std::find(full_order.begin(), full_order.end(), hint);
@@ -901,7 +935,7 @@ class HistoryGpsSearch {
             }
             if (escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
-                const auto selected = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, false);
+                const auto selected = order_escapes(false);
                 // 本家は応手が１手だけ、または簡易応手が全応手と一致しても部分幅として扱う。
                 if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
                     cheap = *selected;
@@ -1100,6 +1134,7 @@ class HistoryGpsSearch {
     std::uint64_t diagnostic_attack_calls_ = 0, diagnostic_defense_calls_ = 0, diagnostic_d2_calls_ = 0;
 #endif
     std::optional<OslPieceNumbers> piece_numbers_;
+    bool use_effect_piece_numbers_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

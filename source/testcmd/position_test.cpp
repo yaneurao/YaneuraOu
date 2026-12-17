@@ -4359,6 +4359,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto traceKey = pos.key();
         auto traceNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         bool traceOk = bool(traceNumbers);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        const auto effectNumbersMatch = [&] {
+            if (!traceNumbers || !pos.gps_effect_valid()) return false;
+            const Mate::GpsDfpn::OslEffectPieceNumbers view(pos);
+            if (view.turn() != traceNumbers->turn()) return false;
+            for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                if (view.number_at(sq) != traceNumbers->number_at(sq)) return false;
+            return view.number_at(SQ_NB) == -1;
+        };
+        bool effectNumbersOk = effectNumbersMatch();
+#endif
         std::vector<Move> traceMoves;
         std::vector<Mate::GpsDfpn::OslPieceNumbers::Undo> traceUndos;
         for (const char* token : {"5d5c+", "5a4a", "P*5b"})
@@ -4370,6 +4381,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             traceMoves.push_back(move);
             traceUndos.push_back(*saved);
             pos.do_move(move);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+            effectNumbersOk &= effectNumbersMatch();
+#endif
         }
         traceOk &= traceNumbers && traceNumbers->number_at(SQ_53) == 38
                 && traceNumbers->piece(38)->piece == B_DRAGON
@@ -4385,6 +4399,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             pos.undo_move(traceMoves.back());
             traceNumbers->undo(traceUndos.back());
+#if defined(GPS_PACKED_EFFECT_STUDY)
+            effectNumbersOk &= effectNumbersMatch();
+#endif
             traceMoves.pop_back();
             traceUndos.pop_back();
         }
@@ -4393,6 +4410,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 && traceNumbers->piece(38)->piece == B_ROOK && traceNumbers->piece(1)->square == SQ_NB
                 && traceNumbers->turn() == BLACK && pos.key() == traceKey && pos.sfen() == traceSfen;
         tester.test("GPS OSL piece numbers follow capture promotion and drop and undo", traceOk);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        tester.test("GPS effect piece numbers match OSL numbers after moves and undo", effectNumbersOk);
+#endif
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
         {

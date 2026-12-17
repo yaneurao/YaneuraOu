@@ -132,8 +132,9 @@ inline bool osl_lance_blocker_goldlike_or_silver_move(const Position& pos, Move 
 
 // 既に合法と確認された32bit王手を分類する。番号状態は同じ局面に同期していること。
 // 段階・駒番号を特定できない場合は失敗する。手の順序は変更しない。
+template<typename Numbers>
 inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move move,
-                                                       const OslPieceNumbers& numbers) {
+                                                       const Numbers& numbers) {
     if (numbers.turn() != pos.side_to_move())
         return std::nullopt;
     const auto phase = move.is_drop() ? osl_check_drop_phase(move) : osl_check_board_phase(pos, move);
@@ -344,7 +345,8 @@ inline bool osl_ignored_unpromotion(Move move, Color attack) {
 
 // 指し手生成順の試験用。未対応の局面・手があれば入力を変更せずfalseを返す。
 // 最後の不成手の並びは入力順に依存し、OSLの生成順を完全には再現しない。
-inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& numbers, std::vector<Move>& moves,
+template<typename Numbers>
+inline bool order_osl_raw_checks(const Position& pos, const Numbers& numbers, std::vector<Move>& moves,
                                  OslCheckRawScratch* reusable = nullptr) {
     if (numbers.turn() != pos.side_to_move())
         return false;
@@ -399,7 +401,8 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
 // cshogi版の初期生成順で、成り手に対応する不成手を追加する試験用処理。
 // 成り手が入力にない場合は、その不成手の生成順を決められない。
 // 失敗時はmovesを変更せず、成功時だけ完成した結果と入れ替える。
-inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumbers& numbers,
+template<typename Numbers>
+inline bool order_osl_generated_checks(const Position& pos, const Numbers& numbers,
                                        std::vector<Move>& moves, OslCheckGeneratedScratch* reusable = nullptr) {
     OslCheckGeneratedScratch local;
     auto& scratch = reusable ? *reusable : local;

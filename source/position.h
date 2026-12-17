@@ -506,6 +506,11 @@ class Position {
         const unsigned id = gps_effect_board.board_id[sq];
         return id < 40 ? u64(1) << id : 0;
     }
+    int gps_piece_number(Square sq) const {
+        ASSERT_LV3(gps_effect_valid() && sq < SQ_NB);
+        const unsigned id = gps_effect_board.board_id[sq];
+        return id < 40 ? int(id) : -1;
+    }
     Square gps_piece_number_square(unsigned id) const {
         ASSERT_LV3(gps_effect_valid() && id < 40);
         return Square(gps_effect_board.piece_square[id]);

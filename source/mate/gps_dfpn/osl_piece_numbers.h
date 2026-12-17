@@ -13,6 +13,22 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+#if defined(GPS_PACKED_EFFECT_STUDY)
+// 差分更新済みの利き表にある本家互換の駒番号を読み取る。
+// 利き表が一時保留中の場合は番号を返さない。
+class OslEffectPieceNumbers {
+   public:
+    explicit OslEffectPieceNumbers(const Position& pos) : pos_(pos) {}
+    Color turn() const { return pos_.side_to_move(); }
+    int number_at(Square square) const {
+        if (square < SQ_ZERO || square >= SQ_NB || !pos_.gps_effect_valid()) return -1;
+        return pos_.gps_piece_number(square);
+    }
+   private:
+    const Position& pos_;
+};
+#endif
+
 // 根局面から固定の駒番号を割り当てる。駒落ち・片玉を許し、
 // 各駒種の総数が通常の将棋の枚数を超える場合は失敗する。
 // 着手時は局面と手順の整合を呼び出し側が保つ。試験用探索でのみ使う。
