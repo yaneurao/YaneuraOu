@@ -39,10 +39,16 @@ bool          gps_step(Square from, int d, Square& out) {
 int gps_dir(Square from, Square to) {
     const int x = int(file_of(to)) - int(file_of(from)), y = int(rank_of(to)) - int(rank_of(from));
     const int dx = (x > 0) - (x < 0), dy = (y > 0) - (y < 0);
-    for (int d = 0; d < 8; ++d)
-        if (gps_dx[d] == dx && gps_dy[d] == dy)
-            return d;
-    std::abort();
+    // 本家の Board_Table.getShort8() と同様、相対方向を表引きする。
+    static constexpr int direction[3][3] = {{0, 3, 5}, {1, -1, 6}, {2, 4, 7}};
+    static_assert([] {
+        for (int d = 0; d < 8; ++d)
+            if (direction[gps_dx[d] + 1][gps_dy[d] + 1] != d) return false;
+        return direction[1][1] == -1;
+    }(), "GPS effect direction table must match the direction offsets");
+    const int d = direction[dx + 1][dy + 1];
+    if (d < 0) std::abort();
+    return d;
 }
 unsigned gps_long_directions(Piece pc) {
     switch (type_of(pc))
