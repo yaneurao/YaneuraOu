@@ -68,11 +68,14 @@ class RecordTable {
     }
 
     // 単独表でキーから取得した記録を、そのキーに対応する実局面で検証する。
-    // 呼び出し側は照会から検証まで表が変更されないことを保証する。
+    // 値はコピー済みなので、検証中に元の表が更新されても影響しない。
     Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
+        return validate_probe_for(pos, std::move(record), dominance_hit, attack_);
+    }
+    static Record validate_probe_for(const Position& pos, Record record, bool dominance_hit, Color attacker) {
         const Move move = record.best_move;
         if (move != Move::none() && (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
-                                     || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
+                                     || (pos.side_to_move() == attacker && !pos.gives_check(move))))
         {
             // 持駒優越で攻方の不詰または受方の詰みを引き継ぐと、
             // 証明元の候補手の打ち駒が対象側にないことがある。
@@ -97,8 +100,8 @@ class RecordTable {
                     && bool(Attacks::between_exclusive_bb(king, checkers.lsb()) & to);
             };
             if (move.is_ok() && dominance_hit && move.is_drop()
-                && ((pos.side_to_move() == attack_ && record.proof_disproof.is_checkmate_fail())
-                    || (pos.side_to_move() != attack_ && record.proof_disproof.is_checkmate_success()))
+                && ((pos.side_to_move() == attacker && record.proof_disproof.is_checkmate_fail())
+                    || (pos.side_to_move() != attacker && record.proof_disproof.is_checkmate_success()))
                 && move.move_dropped_piece() >= PAWN && move.move_dropped_piece() < PIECE_HAND_NB
                 && !hand_exists(pos.hand_of(pos.side_to_move()), move.move_dropped_piece())
                 && drop_otherwise_legal())

@@ -6436,6 +6436,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && collisionProbe->record.best_move == checkingDrop && collisionChild
                     && collisionChild->record.proof_disproof == firstChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const SharedPositionRecordView view(table, BLACK);
+            pos.do_move(checkingDrop);
+            Record invalid(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            invalid.proof_disproof = ProofDisproof::no_checkmate();
+            invalid.best_move = Move::null();
+            const bool stored = table.store(pos.board_key(), BLACK, invalid);
+            const auto direct = view.probe(pos);
+            pos.undo_move(checkingDrop);
+            const auto keyed = probe_child_without_move(pos, checkingDrop, view);
+            const auto child = probe_attack_child(pos, checkingDrop, view, gpsPaths);
+            tester.test("GPS shared child key rejects special stored move",
+                        stored && keyed && keyed->record.best_move == Move::null()
+                        && direct.best_move == Move::none() && child && firstChild
+                        && child->record.proof_disproof == firstChild->record.proof_disproof
+                        && child->record.best_move == Move::none()
+                        && pos.key() == rootKey && pos.sfen() == rootSfen);
+        }
         std::optional<std::uint8_t> cachedLiberty;
         const auto cachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &cachedLiberty);
         const Move nextCheck = make_move_drop(ROOK, SQ_56, BLACK);

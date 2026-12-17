@@ -4,10 +4,11 @@
 #define GPS_DFPN_CHILD_KEY_PROBE_H_INCLUDED
 
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 #include "predecessor.h"
-#include "record_table.h"
+#include "concurrent_position_record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -19,9 +20,14 @@ struct ChildKeyProbe {
 
 // 本家同様、実際に着手せず子のキーを計算する。
 // 保存手がある場合は、呼び出し側で実着手して合法手検査を行う。
-// 共有表や独自の照会器には適用しない。
+// 共有表では、記録と優越フラグを同じロック内でコピーする。
+template<typename Records>
+inline constexpr bool supports_child_key_probe = std::is_same_v<Records, RecordTable>
+                                              || std::is_same_v<Records, SharedPositionRecordView>;
+template<typename Records>
 inline std::optional<ChildKeyProbe> probe_child_without_move(const Position& pos, Move move,
-                                                              const RecordTable& records) {
+                                                              const Records& records) {
+    static_assert(supports_child_key_probe<Records>);
     const auto key = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
                                    pos.side_to_move(), move, pos.piece_on(move.to_sq()));
     if (!key)

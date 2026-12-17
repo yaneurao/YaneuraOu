@@ -28,10 +28,10 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
                                         const PathTable& paths) {
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
-    if constexpr (std::is_same_v<Records, RecordTable>)
+    if constexpr (supports_child_key_probe<Records>)
         if (auto probed = probe_child_without_move(pos, move, records))
         {
-            if (probed->record.best_move.is_ok())
+            if (probed->record.best_move != Move::none())
             {
 #if defined(GPS_LAZY_PROBE_STUDY)
                 // 一時着手した子局面で保存手の合法性を検証し、親へ戻す。
@@ -45,6 +45,8 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
 #endif
             }
             DefenseChild child{std::move(probed->record), nullptr};
+            if constexpr (!std::is_same_v<Records, RecordTable>)
+                child.working = child.record.working_thread_count();
             if (!child.record.proof_disproof.is_checkmate_fail())
                 child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
             return child;

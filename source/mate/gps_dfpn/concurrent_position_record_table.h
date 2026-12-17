@@ -14,6 +14,7 @@
 #include <new>
 #include <optional>
 
+#include "proof_pieces.h"
 #include "record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -142,13 +143,14 @@ class ConcurrentPositionRecordTable {
 
     // 合流元の追跡など、実局面がない内部処理用。返された手を着手に使う場合は
     // 別途その局面で合法性を検査する。
-    Record probe(const HASH_KEY& board, Color attacker, Hand black, Hand white) const {
+    Record probe(const HASH_KEY& board, Color attacker, Hand black, Hand white, bool* dominance_hit = nullptr) const {
+        if (dominance_hit) *dominance_hit = false;
         if (!valid(attacker)) return Record(black, white);
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
         const auto& table = shard.records[attacker];
-        return table ? table->probe(board, black, white) : Record(black, white);
+        return table ? table->probe(board, black, white, dominance_hit) : Record(black, white);
     }
 
     // 同じ持駒の更新・担当状態を取り出すための入口。返した指し手を使う際は
@@ -348,8 +350,11 @@ class SharedPositionRecordView {
         : table_(table), attacker_(attacker) {}
 
     Record probe(const Position& pos) const { return table_.probe(pos, attacker_); }
-    Record probe(const HASH_KEY& board, Hand black, Hand white) const {
-        return table_.probe(board, attacker_, black, white);
+    Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
+        return table_.probe(board, attacker_, black, white, dominance_hit);
+    }
+    Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
+        return RecordTable::validate_probe_for(pos, std::move(record), dominance_hit, attacker_);
     }
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& record) const {
         return table_.probe_exact(board, attacker_, black, white, record);

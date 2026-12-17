@@ -64,10 +64,10 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         return std::nullopt;
     const auto cost = attack_proof_cost(pos, move);
 
-    if constexpr (std::is_same_v<Records, RecordTable>)
+    if constexpr (supports_child_key_probe<Records>)
         if (auto probed = probe_child_without_move(pos, move, records))
         {
-            if (probed->record.best_move.is_ok())
+            if (probed->record.best_move != Move::none())
             {
                 ASSERT_LV5(pos.gives_check(move));
 #if defined(GPS_LAZY_PROBE_STUDY)
@@ -84,6 +84,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             }
             AttackChild child{std::move(probed->record), paths.probe(probed->key.board, probed->key.stands[BLACK]),
                               cost, false};
+            if constexpr (!std::is_same_v<Records, RecordTable>)
+                child.working = child.record.working_thread_count();
             if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
             return child;
         }
