@@ -70,9 +70,17 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             if (probed->record.best_move.is_ok())
             {
                 ASSERT_LV5(pos.gives_check(move));
+#if defined(GPS_LAZY_PROBE_STUDY)
+                // 保存手の合法性検証は通常の盤面情報で行う。検証後は親へ戻るため、
+                // この一時着手中のGPS利き表の更新は不要。
+                const bool suspended = pos.gps_begin_probe();
+#endif
                 pos.do_move(move, true);
                 probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
                 pos.undo_move(move);
+#if defined(GPS_LAZY_PROBE_STUDY)
+                if (suspended) pos.gps_end_probe();
+#endif
             }
             AttackChild child{std::move(probed->record), paths.probe(probed->key.board, probed->key.stands[BLACK]),
                               cost, false};

@@ -6718,6 +6718,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         {
+            // 子局面の保存手が衝突で不正な場合は記録を捨て、合法な王手は維持する。
+            RecordTable collisionDefense(WHITE), validDefense(WHITE);
+            pos.do_move(interpose);
+            Record wrongTurn(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            wrongTurn.best_move = interpose;
+            wrongTurn.proof_disproof = ProofDisproof::no_checkmate();
+            const bool badStored = collisionDefense.store(pos.board_key(), wrongTurn);
+            const Move savedCheck = USIEngine::to_move(pos, "5e5h");
+            Record valid(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            valid.best_move = savedCheck;
+            valid.proof_disproof = ProofDisproof::checkmate();
+            const bool validCheck = savedCheck.is_ok() && pos.pseudo_legal(savedCheck, true)
+                                 && pos.legal(savedCheck) && pos.gives_check(savedCheck);
+            const bool goodStored = validDefense.store(pos.board_key(), valid);
+            pos.undo_move(interpose);
+            const auto collision = probe_defense_child(pos, interpose, collisionDefense, defensePaths);
+            const auto good = probe_defense_child(pos, interpose, validDefense, defensePaths);
+            bool effectRestored = true;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+            effectRestored = pos.gps_effect_valid();
+            for (Color color : {BLACK, WHITE})
+                for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                    effectRestored &= pos.gps_effect_count(color, sq) == pos.attackers_to(color, sq).popcount();
+#endif
+            tester.test("GPS defense child validates saved moves and restores effects",
+                        badStored && goodStored && validCheck
+                        && !collision.record.best_move.is_ok()
+                        && collision.record.proof_disproof == ProofDisproof::unknown()
+                        && good.record.best_move == savedCheck && good.record.proof_disproof == valid.proof_disproof
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen && effectRestored);
+        }
+        {
             const auto generated = generate_escape_moves(pos);
             const auto original = generated.moves;
             auto reversed = original;

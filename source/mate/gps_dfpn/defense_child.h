@@ -33,9 +33,16 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
         {
             if (probed->record.best_move.is_ok())
             {
+#if defined(GPS_LAZY_PROBE_STUDY)
+                // 一時着手した子局面で保存手の合法性を検証し、親へ戻す。
+                const bool suspended = pos.gps_begin_probe();
+#endif
                 pos.do_move(move);
                 probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
                 pos.undo_move(move);
+#if defined(GPS_LAZY_PROBE_STUDY)
+                if (suspended) pos.gps_end_probe();
+#endif
             }
             DefenseChild child{std::move(probed->record), nullptr};
             if (!child.record.proof_disproof.is_checkmate_fail())
