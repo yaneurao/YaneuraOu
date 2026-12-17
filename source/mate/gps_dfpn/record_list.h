@@ -62,8 +62,8 @@ class RecordList {
             last_captured = value.last_captured;
             stands = value.stands;
         }
-        Record materialize() const {
-            Record result(stands[BLACK], stands[WHITE]);
+        void materialize_into(Record& result) const {
+            result.stands = stands;
             result.proof_disproof = proof_disproof;
             result.solved = solved;
             result.dag_moves = dag_moves;
@@ -81,7 +81,6 @@ class RecordList {
             result.false_branch = false_branch;
             result.dag_terminal = dag_terminal;
             result.last_captured = last_captured;
-            return result;
         }
         Hand proof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Proof); return pieces; }
         Hand disproof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Disproof); return pieces; }
@@ -124,15 +123,14 @@ class RecordList {
             if (dag) masks.dag = *dag;
         }
     }
-    static Record materialize(const Node& node) {
-        Record result = node.record.materialize();
+    static void materialize_into(const Node& node, Record& result) {
+        node.record.materialize_into(result);
         if (node.record.extended)
         {
             const auto& masks = static_cast<const ExtendedNode&>(node).masks;
             if (masks.has_solved) result.solved.set_extended_words(masks.solved);
             if (masks.has_dag) result.dag_moves.set_extended_words(masks.dag);
         }
-        return result;
     }
     static Node* make_node(const Record& value, Node* following, BoundedArena* arena) {
         const bool extended = needs_extension(value);
@@ -210,7 +208,7 @@ class RecordList {
             if (record.stands[BLACK] == black)
             {
                 assert(record.stands[WHITE] == white);
-                result = materialize(*entry);
+                materialize_into(*entry, result);
                 if (result.proof_disproof.is_final())
                     break;
                 continue;
@@ -254,7 +252,7 @@ class RecordList {
     bool probe_exact(Hand black, Hand white, Record& result) const {
         for (const Node* entry = records_; entry; entry = entry->next)
             if (entry->record.stands[BLACK] == black && entry->record.stands[WHITE] == white) {
-                result = materialize(*entry);
+                materialize_into(*entry, result);
                 return true;
             }
         return false;

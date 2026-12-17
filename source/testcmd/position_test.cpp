@@ -5496,7 +5496,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     return false;
                 return !moved.probe_exact(pawn, pawn, result)
                     && moved.probe_exact(HAND_ZERO, twoPawns, result) && result.node_count == 100
-                    && moved.probe_exact(twoPawns, HAND_ZERO, result) && result.node_count == 100;
+                    && !result.solved.has_extended_words() && !result.dag_moves.has_extended_words()
+                    && moved.probe_exact(twoPawns, HAND_ZERO, result) && result.node_count == 100
+                    && !result.solved.has_extended_words() && !result.dag_moves.has_extended_words();
             };
             BoundedArena arena(65536);
             const bool heap = exerciseExtendedList(nullptr);
