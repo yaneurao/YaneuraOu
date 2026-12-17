@@ -370,11 +370,19 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             continue;
         const Piece captured = pos.piece_on(move.to_sq());
         ASSERT_LV5(pos.gives_check(move)); // 王手生成器の出力。
+#if defined(GPS_LAZY_PROBE_STUDY)
+        // This candidate is checked and undone before the next one; during
+        // the check, effect queries can use the current board fallback.
+        const bool suspended = pos.gps_begin_probe();
+#endif
         pos.do_move(move, true);
         if ((ancestor_paths && ancestor_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK)))
             || (local_paths && local_paths->may_repeat(pos.board_key(), pos.hand_of(BLACK))))
         {
             pos.undo_move(move);
+#if defined(GPS_LAZY_PROBE_STUDY)
+            if (suspended) pos.gps_end_probe();
+#endif
             continue;
         }
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -389,6 +397,9 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             mate = pos.is_mated() && set_defense_leaf(pos, EscapeMoves{bool(pos.checkers()), {}}, child);
         }
         pos.undo_move(move);
+#if defined(GPS_LAZY_PROBE_STUDY)
+        if (suspended) pos.gps_end_probe();
+#endif
         if (stop && stop->load(std::memory_order_relaxed))
         {
             result.status = ShortMateStatus::Stopped;
