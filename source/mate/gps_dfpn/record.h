@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstdint>
 
+#include "../../extra/bitop.h"
 #include "proof_disproof.h"
 #include "child_mask.h"
 
@@ -28,6 +29,7 @@ struct RecordBase {
     Hand pieces_candidate = HAND_ZERO;
     std::uint32_t min_pdp = ProofDisproof::PROOF_MAX;
     std::uint32_t working_threads = 0;
+    unsigned working_thread_count() const { return static_cast<unsigned>(POPCNT32(working_threads)); }
     Square last_to = SQ_NB;
     PiecesType pieces_type = PiecesType::Unset;
     // 0: 一部の応手、1: 全応手へ展開、2: 合駒の検証済み。

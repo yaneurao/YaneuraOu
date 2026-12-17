@@ -94,6 +94,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                       paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
     pos.undo_move(move);
 
+    // 共有局面表の担当ビットはスレッド数として指し手選択へ渡す。
+    if constexpr (!std::is_same_v<Records, RecordTable>)
+        child.working = child.record.working_thread_count();
     if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
     return child;
 }

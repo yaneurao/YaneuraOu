@@ -54,6 +54,8 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
     if (!child.record.proof_disproof.is_checkmate_fail())
         child.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
     pos.undo_move(move);
+    if constexpr (!std::is_same_v<Records, RecordTable>)
+        child.working = child.record.working_thread_count();
     return child;
 }
 

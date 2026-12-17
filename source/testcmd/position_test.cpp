@@ -6342,6 +6342,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && knownChild->path == &savedPath && knownCachedChild && !unusedLiberty
                     && knownCachedChild->record.proof_disproof == knownChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
+        pos.do_move(checkingDrop);
+        const auto attackChildBoard = pos.board_key();
+        const Hand attackBlack = pos.hand_of(BLACK), attackWhite = pos.hand_of(WHITE);
+        pos.undo_move(checkingDrop);
+        const bool attackMarked = sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 0, true)
+                               && sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 5, true)
+                               && sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 31, true);
+        const auto busyAttack = probe_attack_child(pos, checkingDrop, sharedChildView, gpsPaths);
+        const bool attackUnmarked = sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 5, false);
+        const auto lessBusyAttack = probe_attack_child(pos, checkingDrop, sharedChildView, gpsPaths);
+        const bool attackCleared = sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 0, false)
+                                && sharedChildRecords.set_working(attackChildBoard, BLACK, attackBlack, attackWhite, 31, false);
+        tester.test("GPS shared attack child reports working thread count",
+                    attackMarked && attackUnmarked && attackCleared && busyAttack && busyAttack->working == 3
+                    && lessBusyAttack && lessBusyAttack->working == 2 && pos.key() == rootKey);
         {
             HistorySearchContext historyRecords(1, 2);
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
@@ -6595,9 +6610,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         Record returnedMate = attackIt->state.record;
         returnedMate.proof_disproof = ProofDisproof::no_escape();
         returnedMate.set_proof_pieces(HAND_ZERO);
+        returnedMate.working_threads = (std::uint32_t(1) << 31) | 1;
         tester.test("GPS attack child update propagates mate",
                     update_attack_child(pos, updateAttack, attackIndex, returnedMate, &savedPath)
-                        == ChildUpdateStatus::Final
+                        == ChildUpdateStatus::Final && updateAttack.children[attackIndex].state.working == 2
                     && updateAttack.record.best_move == checkingDrop
                     && updateAttack.record.proof_disproof == ProofDisproof::no_escape());
         auto loopAttack = prepare_attack_node(pos, RecordTable(BLACK), gpsPaths, rootPath);
@@ -7057,6 +7073,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sameDefenseChildren
                     && sharedDefense.path == knownDefense.path
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        pos.do_move(interpose);
+        const auto defenseChildBoard = pos.board_key();
+        const Hand defenseBlack = pos.hand_of(BLACK), defenseWhite = pos.hand_of(WHITE);
+        pos.undo_move(interpose);
+        const bool defenseMarked = sharedDefenseRecords.set_working(defenseChildBoard, WHITE, defenseBlack, defenseWhite, 2, true)
+                                && sharedDefenseRecords.set_working(defenseChildBoard, WHITE, defenseBlack, defenseWhite, 30, true);
+        const auto busyDefense = probe_defense_child(pos, interpose, sharedDefenseView, defensePaths);
+        const bool defenseUnmarked = sharedDefenseRecords.set_working(defenseChildBoard, WHITE, defenseBlack, defenseWhite, 2, false);
+        const auto lessBusyDefense = probe_defense_child(pos, interpose, sharedDefenseView, defensePaths);
+        const bool defenseCleared = sharedDefenseRecords.set_working(defenseChildBoard, WHITE, defenseBlack, defenseWhite, 30, false);
+        tester.test("GPS shared defense child reports working thread count",
+                    defenseMarked && defenseUnmarked && defenseCleared && busyDefense.working == 2
+                    && lessBusyDefense.working == 1 && pos.key() == defenseKey);
         {
             BoundedArena arena(4 * 1024 * 1024);
             HistorySearchContext context(1000, 4, &arena, 128, true);
@@ -7208,9 +7237,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         Record returnedEscape = defenseIt->state.record;
         returnedEscape.proof_disproof = ProofDisproof::no_checkmate();
         returnedEscape.set_disproof_pieces(HAND_ZERO);
+        returnedEscape.working_threads = (std::uint32_t(1) << 30) | 1;
         tester.test("GPS defense child update propagates no-mate",
                     update_defense_child(pos, updateDefense, defenseIndex, returnedEscape, &defensePath)
-                        == ChildUpdateStatus::Final
+                        == ChildUpdateStatus::Final && updateDefense.children[defenseIndex].state.working == 2
                     && updateDefense.record.best_move == interpose
                     && updateDefense.record.proof_disproof == ProofDisproof::no_checkmate());
         auto loopDefenseUpdate = prepare_defense_node(pos, RecordTable(WHITE), defensePaths, rootPath);

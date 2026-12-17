@@ -46,6 +46,7 @@ inline ChildUpdateStatus update_attack_child(const Position& pos, AttackNode& no
         return ChildUpdateStatus::Unsupported;
 
     child.state.record = child_record;
+    child.state.working = child_record.working_thread_count();
     child.state.record.proof_disproof = value;
     child.state.path = path;
     child.state.pawn_foul = foul;
@@ -84,6 +85,7 @@ inline ChildUpdateStatus update_defense_child(const Position& pos, DefenseNode& 
         return ChildUpdateStatus::Unsupported;
     auto&& child = node.children[index];
     child.state.record = child_record;
+    child.state.working = child_record.working_thread_count();
     child.state.path = path;
     if (value.is_loop_detection())
     {
