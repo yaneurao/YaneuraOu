@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #if defined(YANEURAOU_MATE_ENGINE) && !defined(__EMSCRIPTEN__)
 #include <thread>
@@ -9660,6 +9661,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                          nullptr, 8 * 1024 * 1024);
                     noMateCrossCheck &= bounded.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && checkedNoMate->sfen() == original;
+                    BoundedArena graphArena(16 * 1024 * 1024);
+                    std::vector<std::string> witness;
+                    const auto graph = analyze_bounded_cycle_graph(*checkedNoMate, graphArena, 10000, 100000,
+                                                                    nullptr, nullptr, 0, &witness);
+                    const auto identity = [](const std::string& sfen) {
+                        const auto last = sfen.rfind(' ');
+                        return last == std::string::npos ? sfen : sfen.substr(0, last);
+                    };
+                    std::unordered_set<std::string> states;
+                    for (const auto& sfen : witness) states.insert(identity(sfen));
+                    bool witnessOk = graph.status == CycleGraphStatus::NoMate
+                        && !witness.empty() && states.count(identity(original)) != 0;
+                    auto witnessPos = std::make_unique<Position>();
+                    for (const auto& sfen : witness) {
+                        if (!witnessOk || witnessPos->set(sfen).has_value()) { witnessOk = false; break; }
+                        const bool attacking = witnessPos->side_to_move() == checkedNoMate->side_to_move();
+                        if (!attacking && !witnessPos->checkers()) { witnessOk = false; break; }
+                        bool hasDefense = false;
+                        for (Move move : MoveList<LEGAL_ALL>(*witnessPos)) {
+                            if (attacking && !witnessPos->gives_check(move)) continue;
+                            witnessPos->do_move(move);
+                            const bool contained = states.count(identity(witnessPos->sfen())) != 0;
+                            witnessPos->undo_move(move);
+                            if (attacking && !contained) { witnessOk = false; break; }
+                            if (!attacking && contained) hasDefense = true;
+                        }
+                        if (!witnessOk || (!attacking && !hasDefense)) { witnessOk = false; break; }
+                    }
+                    tester.test("GPS cycle graph no-mate witness closes under legal checks", witnessOk);
                     Mate::Dfpn::MateConfig noMateConfig;
                     noMateConfig.max_nodes = 200000;
                     noMateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
