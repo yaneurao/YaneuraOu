@@ -34,6 +34,9 @@ struct ProofTreeConfig {
 // 3手詰めの補完は限定的で、証明済みでも復元できないことがある。
 template<typename Records>
 class BasicProofTreeTraversal {
+#if !STOCKFISH
+    friend void YaneuraOu::Position::UnitTest(Test::UnitTester&, IEngine&);
+#endif
    public:
     ProofLine run(Position& pos, const Records& records, const Record& root,
                   int max_plies, std::uint64_t node_limit,
@@ -90,6 +93,13 @@ class BasicProofTreeTraversal {
         bool operator==(const Visit& other) const { return state == other.state && last_move == other.last_move; }
     };
 
+    bool is_ancestor_position(const Position& pos) const {
+        return std::any_of(visited_.begin(), visited_.end(), [&](const Visit& previous) {
+            return previous.state.board == pos.board_key() && previous.state.black == pos.hand_of(BLACK)
+                && previous.state.white == pos.hand_of(WHITE);
+        });
+    }
+
     ProofLine walk(Position& pos, const Record& record, int ply, Move last_move) {
         if (stop_ && stop_->load(std::memory_order_relaxed))
             return {ProofLineStatus::Stopped, {}};
@@ -124,10 +134,7 @@ class BasicProofTreeTraversal {
         // オラクル候補の選択は直前手にも依存する。
         const Visit visit{proof_line_visit(pos, record), config_.proof_oracle_fallback ? last_move : Move::none()};
         const bool repeated = config_.strict_twofold
-            ? std::any_of(visited_.begin(), visited_.end(), [&](const Visit& previous) {
-                  return previous.state.board == visit.state.board && previous.state.black == visit.state.black
-                      && previous.state.white == visit.state.white;
-              })
+            ? is_ancestor_position(pos)
             : std::find(visited_.begin(), visited_.end(), visit) != visited_.end();
         if (repeated)
             return {ProofLineStatus::Cycle, {}};
@@ -243,9 +250,6 @@ class BasicProofTreeTraversal {
                 if (one_move.is_ok())
                     return {ProofLineStatus::Complete, {one_move}};
             }
-            // 3手以上の補完は祖先の局面を確認しないので、厳密な検証には使えない。
-            if (config_.strict_twofold)
-                return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
             // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
             auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply, checks);
             if (short_line.status != ProofLineStatus::MissingProof)
@@ -413,7 +417,8 @@ class BasicProofTreeTraversal {
     // 全合法王手と全合法応手を確認する。打歩詰めは合法王手に含まない。
     // 見つからない場合は3手以内の候補についてだけの結果であり、一般の不詰を意味しない。
     ProofLine mate_in_three(Position& pos, int ply, const std::vector<Move>& checks) {
-        bool use_cache = config_.cache_short_mate && max_plies_ - ply >= 3;
+        // 祖先が異なれば同じ局面でも3手以内の詰みが変わる。
+        bool use_cache = config_.cache_short_mate && !config_.strict_twofold && max_plies_ - ply >= 3;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         use_cache = use_cache && pos.remaining_state_capacity() >= 3;
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -444,6 +449,10 @@ class BasicProofTreeTraversal {
             if (status != ProofLineStatus::Complete)
                 return {status, {}};
             pos.do_move(check);
+            if (config_.strict_twofold && is_ancestor_position(pos)) {
+                pos.undo_move(check);
+                continue;
+            }
             const auto escapes = MoveList<LEGAL_ALL>(pos);
             if (escapes.size() == 0)
             {
@@ -475,6 +484,11 @@ class BasicProofTreeTraversal {
                     return {next_status, {}};
                 }
                 pos.do_move(escape);
+                if (config_.strict_twofold && is_ancestor_position(pos)) {
+                    pos.undo_move(escape);
+                    all_mated = false;
+                    break;
+                }
                 const auto [reply_status, reply] = mate_in_one(pos);
                 pos.undo_move(escape);
                 if (reply_status != ProofLineStatus::Complete)

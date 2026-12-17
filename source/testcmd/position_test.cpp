@@ -10444,6 +10444,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                        && resultB.outcome() == HistoryGpsOutcome::MateWithinDepth;
                 }
                 tester.test("GPS concurrent history searches isolate cycle and mate", concurrentHistoryOk);
+                // A/Bは同じ攻方局面に合流するが、9c9bの応手7b8cはAだけ祖先へ戻る。
+                // 3手補完とそのcacheは、同じ盤面でも現在の経路を使わなければならない。
+                ProofTreeTraversal strictShortTree;
+                strictShortTree.config_.strict_twofold = true;
+                strictShortTree.config_.cache_short_mate = true;
+                strictShortTree.attack_ = BLACK;
+                strictShortTree.limit_ = 50000;
+                strictShortTree.max_plies_ = 3;
+                auto shortConflictPos = std::make_unique<Position>();
+                const auto shortConflict = [&](const std::array<const char*, 4>& moves) {
+                    if (shortConflictPos->set(conflictingRoot).has_value()) return ProofLine{ProofLineStatus::InvalidMove, {}};
+                    strictShortTree.visited_.clear();
+                    for (const char* token : moves) {
+                        Record ancestor(shortConflictPos->hand_of(BLACK), shortConflictPos->hand_of(WHITE));
+                        strictShortTree.visited_.push_back({proof_line_visit(*shortConflictPos, ancestor), Move::none()});
+                        const Move move = USIEngine::to_move(*shortConflictPos, token);
+                        if (!move.is_ok() || !shortConflictPos->pseudo_legal(move, true) || !shortConflictPos->legal(move))
+                            return ProofLine{ProofLineStatus::InvalidMove, {}};
+                        shortConflictPos->do_move(move);
+                    }
+                    Record current(shortConflictPos->hand_of(BLACK), shortConflictPos->hand_of(WHITE));
+                    strictShortTree.visited_.push_back({proof_line_visit(*shortConflictPos, current), Move::none()});
+                    const Move check = USIEngine::to_move(*shortConflictPos, "9c9b");
+                    if (!check.is_ok() || !shortConflictPos->pseudo_legal(check, true) || !shortConflictPos->legal(check)
+                        || !shortConflictPos->gives_check(check)) return ProofLine{ProofLineStatus::InvalidMove, {}};
+                    return strictShortTree.mate_in_three(*shortConflictPos, 0, {check});
+                };
+                const auto shortB = shortConflict({"R*7c", "9c8b", "7c9c", "8b7b"});
+                const auto shortA = shortConflict({"R*9b", "9c8c", "9b9c", "8c7b"});
+                tester.test("GPS strict three-ply proof respects different ancestor paths",
+                            shortB.status == ProofLineStatus::Complete && shortB.moves.size() == 3
+                            && shortA.status == ProofLineStatus::MissingProof
+                            && strictShortTree.three_ply_cache_hits() == 0);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
@@ -17889,8 +17922,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threePlyLimited.status == ProofLineStatus::NodeLimit
                     && threePlyStopped.status == ProofLineStatus::Stopped
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
-        tester.test("GPS strict proof recovery rejects history-blind three-ply fallback",
-                    strictThreePly.status == ProofLineStatus::MissingProof);
+        tester.test("GPS strict proof recovery accepts history-safe three-ply fallback",
+                    strictThreePly.status == ProofLineStatus::Complete && strictThreePly.moves.size() == 3);
         bool threePlyValid = threePly.status == ProofLineStatus::Complete;
         const Color shortAttacker = pos.side_to_move();
         std::size_t threePlyApplied = 0;
