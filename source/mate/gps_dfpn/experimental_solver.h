@@ -213,16 +213,26 @@ struct ExperimentalResult {
     std::uint64_t grandparent_position_loads = 0;
 };
 
-// 検証用の単一スレッド探索。より深い固定深さ探索、合流シミュレーション、
-// 並列探索等は未接続。詰将棋エンジンでは試験用のGPSExperimentalとして選択できる。
+// 検証用探索。共有表の担当記録は試験可能だが、本家の並列探索の
+// ワーカー起動・再開通知は未接続。GPSExperimentalとして選択できる。
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 template<typename Records>
 class BasicExperimentalSolver {
    public:
     // 共有表を使う試験経路では、表とarenaを探索中生存させる。
-    // 探索木の協調分割やworkerの担当管理は未接続であり、単一探索でのみ使う。
+    // 探索木の協調分割や再開通知は未接続であり、通常は単一探索で使う。
     explicit BasicExperimentalSolver(ConcurrentPositionRecordTable* shared_records = nullptr)
         : shared_records_(shared_records) {}
+    // 共有局面表を使う試験探索で、探索中の局面に担当ビットを付ける。
+    // 複数ワーカーで使う際の探索分担・再開通知は別途必要。
+    bool set_worker_id(unsigned worker) {
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (!shared_records_ || !shared_records_->parallel_enabled() || worker >= 32) return false;
+            worker_id_ = worker;
+            return true;
+        }
+        return false;
+    }
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
@@ -290,6 +300,8 @@ class BasicExperimentalSolver {
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
             return {ExperimentalStatus::Stopped, initial, 0};
+        if (worker_id_ && (!shared_records_ || !shared_records_->parallel_enabled()))
+            return {ExperimentalStatus::Unsupported, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
             return {ExperimentalStatus::Unsupported, initial, 0};
         // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
@@ -689,6 +701,23 @@ class BasicExperimentalSolver {
         return stored;
     }
 
+    bool begin_work(const Position& pos, Records& records, const PathTable& paths,
+                    std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working, const Record& initial) {
+        if (!worker_id_ || !shared_records_ || !can_store_record(pos, records, initial)) return false;
+        const auto enter = [&] {
+            working.emplace(*shared_records_, pos.board_key(), paths.attack(), pos.hand_of(BLACK),
+                            pos.hand_of(WHITE), *worker_id_, &initial);
+            return working->active();
+        };
+        if (!enter()) {
+            working.reset();
+            maybe_collect_records(records, true);
+            if (!enter()) return false;
+        }
+        note_position_records(records);
+        return true;
+    }
+
 #if defined(GPS_DFPN_TRACE_COMPARE)
     struct OracleStoreContext {
         BasicExperimentalSolver* solver;
@@ -732,11 +761,19 @@ class BasicExperimentalSolver {
 #endif
 
     bool save_record(const Position& pos, Records& records, NodeVisit& visit,
-                     Record& record, std::uint64_t start, bool clear_mate_path = false) {
+                     Record& record, std::uint64_t start, bool clear_mate_path = false,
+                     ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
-        if (!store_record(pos, records, record))
+        if (working && !record.proof_disproof.is_loop_detection()) {
+            if (!can_store_record(pos, records, record)) return false;
+            if (!working->store_and_leave(record)) {
+                maybe_collect_records(records, true);
+                if (!working->store_and_leave(record)) return false;
+            }
+            note_position_records(records);
+        } else if (!store_record(pos, records, record))
             return false;
         // OSLでは攻方が詰みの子を見つけた際、手順記録の探索量を消去する。
         visit.set_node_count(clear_mate_path && record.proof_disproof.is_checkmate_success()
@@ -745,24 +782,37 @@ class BasicExperimentalSolver {
     }
 
     bool save_attack_node(const Position& pos, Records& records, NodeVisit& visit,
-                          AttackNode& node, std::uint64_t start, bool clear_mate_path = false) {
+                          AttackNode& node, std::uint64_t start, bool clear_mate_path = false,
+                          ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
         if (!node.move_order)
-            return save_record(pos, records, visit, node.record, start, clear_mate_path);
+            return save_record(pos, records, visit, node.record, start, clear_mate_path, working);
         auto stored = node.record_for_table();
-        if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path))
+        if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path, working))
             return false;
-        node.record.node_count = stored->node_count;
+        if (working) {
+            if (!node.move_order->to_ordered(*stored)) return false;
+            node.record = std::move(*stored);
+        } else node.record.node_count = stored->node_count;
         return true;
     }
 
     bool save_defense_node(const Position& pos, Records& records, NodeVisit& visit,
-                           DefenseNode& node, std::uint64_t start) {
+                           DefenseNode& node, std::uint64_t start,
+                           ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
         if (!node.move_order && !node.move_subset)
-            return save_record(pos, records, visit, node.record, start);
+            return save_record(pos, records, visit, node.record, start, false, working);
         auto stored = node.record_for_table();
-        if (!stored || !save_record(pos, records, visit, *stored, start))
+        if (!stored || !save_record(pos, records, visit, *stored, start, false, working))
             return false;
-        node.record.node_count = stored->node_count;
+        if (working && node.move_subset) {
+            auto selected = node.move_subset->select(*stored);
+            if (!selected) return false;
+            node.canonical_record = std::move(*stored);
+            node.record = std::move(*selected);
+        } else if (working) {
+            if (!node.move_order->to_ordered(*stored)) return false;
+            node.record = std::move(*stored);
+        } else node.record.node_count = stored->node_count;
         return true;
     }
 
@@ -1253,6 +1303,17 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::TableLimit, node.record};
             return {ExperimentalStatus::Complete, node.record};
         }
+        std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (worker_id_) {
+                auto initial = node.record_for_table();
+                if (!initial) return {ExperimentalStatus::Unsupported, node.record};
+                initial->last_move = recordedLastMove;
+                initial->last_captured = recordedLastCapture;
+                if (!begin_work(pos, records, paths, working, *initial))
+                    return {ExperimentalStatus::TableLimit, node.record};
+            }
+        }
         const auto average = attack_frontier_proof_average(node);
         bool first = true;
         while (true)
@@ -1260,7 +1321,7 @@ class BasicExperimentalSolver {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first,
-                                                     visit.path_record().distance);
+                                                     visit.path_record().distance, nullptr, bool(working));
             first = false;
             node.record.dag_moves = it.dag_moves;
             threshold = it.threshold;
@@ -1277,8 +1338,10 @@ class BasicExperimentalSolver {
                     // 循環は手順表に残すが、それまでの探索量と解決済みの手は
                     // 未確定の局面記録として保存する。
                     node.record.proof_disproof = ProofDisproof::unknown();
-                    if (!save_attack_node(pos, records, visit, node, start))
+                    if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr))
                         return {ExperimentalStatus::TableLimit, node.record};
+                    if (node.record.proof_disproof.is_final())
+                        return {ExperimentalStatus::Complete, node.record};
                     return loop_result(visit, paths, path, node.record);
                 }
                 node.record.proof_disproof = *value;
@@ -1297,7 +1360,7 @@ class BasicExperimentalSolver {
                             return {finalDag, node.record};
                     }
                 }
-                if (!save_attack_node(pos, records, visit, node, start))
+                if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
@@ -1332,7 +1395,7 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)
             {
-                if (!save_attack_node(pos, records, visit, node, start, true))
+                if (!save_attack_node(pos, records, visit, node, start, true, working ? &*working : nullptr))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
@@ -1727,6 +1790,15 @@ class BasicExperimentalSolver {
                     return {result, node.record};
             }
         }
+        std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (worker_id_) {
+                auto initial = node.record_for_table();
+                if (!initial) return {ExperimentalStatus::Unsupported, node.record};
+                if (!begin_work(pos, records, paths, working, *initial))
+                    return {ExperimentalStatus::TableLimit, node.record};
+            }
+        }
         std::uint64_t average_sum = 0, average_count = 0;
         for (const auto& child : node.children)
             if (!child.skipped && !child.state.record.proof_disproof.is_final()
@@ -1744,7 +1816,7 @@ class BasicExperimentalSolver {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
             const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
-                                                     threshold, average, nodes_, limit_, first);
+                                                     threshold, average, nodes_, limit_, first, nullptr, bool(working));
             first = false;
             node.record.false_branch = it.false_branch;
             threshold = it.threshold;
@@ -1759,7 +1831,7 @@ class BasicExperimentalSolver {
                 node.record.need_full_width = 1;
                 ++partial_defense_widened_;
                 node.record.proof_disproof = ProofDisproof::unknown();
-                if (!save_defense_node(pos, records, visit, node, start))
+                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
@@ -1773,7 +1845,7 @@ class BasicExperimentalSolver {
                     node.record.need_full_width = 1;
                     ++partial_defense_widened_;
                     node.record.proof_disproof = ProofDisproof::unknown();
-                    if (!save_defense_node(pos, records, visit, node, start))
+                    if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
                         return {ExperimentalStatus::TableLimit, node.record};
                     return {ExperimentalStatus::Complete, node.record};
                 }
@@ -1786,7 +1858,7 @@ class BasicExperimentalSolver {
                     if (finalDag != ExperimentalStatus::Complete)
                         return {finalDag, node.record};
                 }
-                if (!save_defense_node(pos, records, visit, node, start))
+                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
@@ -1844,15 +1916,17 @@ class BasicExperimentalSolver {
                 // 他の設定は従来の動作を維持する。
                 if (!short_search_.osl_fixed_depth_estimate)
                 {
-                    if (!save_defense_node(pos, records, visit, node, start))
+                    if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
                         return {ExperimentalStatus::TableLimit, node.record};
                     ++defense_loop_saves_;
+                    if (node.record.proof_disproof.is_final())
+                        return {ExperimentalStatus::Complete, node.record};
                 }
                 return loop_result(visit, paths, path, node.record);
             }
             if (update == ChildUpdateStatus::Final)
             {
-                if (!save_defense_node(pos, records, visit, node, start))
+                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
                     return {ExperimentalStatus::TableLimit, node.record};
                 return {ExperimentalStatus::Complete, node.record};
             }
@@ -1884,6 +1958,7 @@ class BasicExperimentalSolver {
     std::vector<AttackMoveBuffers> attack_move_scratch_;
     std::vector<DefenseChildren> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
+    std::optional<unsigned> worker_id_;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;

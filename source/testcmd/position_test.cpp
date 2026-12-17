@@ -8658,6 +8658,147 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateTree.line.status == ProofLineStatus::Complete
                     && partialTreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
+        {
+            BoundedArena workerArena(32 * 1024 * 1024);
+            ConcurrentPositionRecordTable workerTable(workerArena, true);
+            BasicExperimentalSolver<SharedPositionRecordView> worker(&workerTable);
+            const bool configured = worker.set_worker_id(0) && !worker.set_worker_id(32);
+            const auto workerMate = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            Record rootRecord;
+            const bool released = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                      pos.hand_of(BLACK), pos.hand_of(WHITE), rootRecord)
+                               && rootRecord.working_threads == 0;
+            workerTable.clear();
+            const auto limitedWorker = worker.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            workerTable.collect(std::numeric_limits<std::size_t>::max());
+            const bool emptyAfterLimit = workerTable.size() == 0;
+            bool limitedRelease = true;
+            for (std::uint64_t budget : {2, 8, 32}) {
+                workerTable.clear();
+                const auto first = worker.search(pos, budget, 50, 0, nullptr, {}, {}, {}, partialConfig);
+                Record after;
+                const bool rootFound = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                           pos.hand_of(BLACK), pos.hand_of(WHITE), after);
+                limitedRelease &= first.status != ExperimentalStatus::TableLimit
+                               && first.nodes <= budget && (!rootFound || after.working_threads == 0);
+                const auto resumed = worker.search(pos, budget, 50, 0, nullptr, {}, {}, {}, partialConfig);
+                limitedRelease &= resumed.status != ExperimentalStatus::TableLimit && resumed.nodes <= budget;
+            }
+            workerTable.clear();
+            const bool occupied = workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                                          pos.hand_of(WHITE), 0, true);
+            const auto duplicateOwner = worker.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            Record stillOccupied;
+            const bool retainedOwner = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                          pos.hand_of(BLACK), pos.hand_of(WHITE), stillOccupied)
+                                    && stillOccupied.working_threads == 1;
+            const bool clearedOwner = workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                                              pos.hand_of(WHITE), 0, false);
+            workerTable.set_parallel(false);
+            const auto disabledWorker = worker.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            workerTable.set_parallel(true);
+            tester.test("GPS position worker releases records on completion and limit",
+                        configured && workerMate.status == partialMateTree.status
+                        && workerMate.nodes == partialMateTree.nodes
+                        && workerMate.record.proof_disproof == partialMateTree.record.proof_disproof
+                        && workerMate.line.status == partialMateTree.line.status
+                        && workerMate.line.moves == partialMateTree.line.moves && released
+                        && limitedWorker.status == ExperimentalStatus::NodeLimit && emptyAfterLimit && limitedRelease
+                        && occupied && duplicateOwner.status == ExperimentalStatus::TableLimit
+                        && retainedOwner && clearedOwner
+                        && disabledWorker.status == ExperimentalStatus::Unsupported && disabledWorker.nodes == 0
+                        && pos.key() == partialKey && pos.sfen() == partialSfen);
+            auto orderedConfig = partialConfig;
+            orderedConfig.osl_move_order = true;
+            orderedConfig.osl_history_order = true;
+            const auto orderedLocal = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, orderedConfig);
+            workerTable.clear();
+            const auto orderedWorker = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, orderedConfig);
+            tester.test("GPS position worker preserves OSL move order and proof",
+                        orderedLocal.status == ExperimentalStatus::Complete
+                        && orderedWorker.status == orderedLocal.status && orderedWorker.nodes == orderedLocal.nodes
+                        && orderedWorker.record.proof_disproof == orderedLocal.record.proof_disproof
+                        && orderedWorker.line.status == orderedLocal.line.status
+                        && orderedWorker.line.moves == orderedLocal.line.moves && pos.key() == partialKey);
+        }
+#if !defined(__EMSCRIPTEN__)
+        {
+            // 協調探索の実装ではなく、同じ表を同時に使ったときの記録と担当解除を調べる。
+            BoundedArena workerArena(32 * 1024 * 1024);
+            ConcurrentPositionRecordTable workerTable(workerArena, true);
+            auto firstPos = std::make_unique<Position>();
+            auto secondPos = std::make_unique<Position>();
+            firstPos->copy_from(pos);
+            secondPos->copy_from(pos);
+            BasicExperimentalSolver<SharedPositionRecordView> first(&workerTable), second(&workerTable);
+            const bool configured = first.set_worker_id(0) && second.set_worker_id(1);
+            ExperimentalResult firstResult, secondResult;
+            std::atomic<unsigned> ready{0};
+            const auto runWorker = [&](BasicExperimentalSolver<SharedPositionRecordView>& solver,
+                                       Position& workerPos, ExperimentalResult& result) {
+                ready.fetch_add(1, std::memory_order_release);
+                while (ready.load(std::memory_order_acquire) != 2) std::this_thread::yield();
+                result = solver.search(workerPos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            };
+            std::thread firstThread([&] { runWorker(first, *firstPos, firstResult); });
+            std::thread secondThread([&] { runWorker(second, *secondPos, secondResult); });
+            firstThread.join();
+            secondThread.join();
+            const auto firstLine = make_engine_result(*firstPos, firstResult);
+            const auto secondLine = make_engine_result(*secondPos, secondResult);
+            const auto validResult = [](const ExperimentalResult& result, const EngineResult& line) {
+                if (result.status == ExperimentalStatus::TableLimit || result.status == ExperimentalStatus::Unsupported)
+                    return false;
+                if (result.status != ExperimentalStatus::Complete || result.record.proof_disproof.is_loop_detection())
+                    return true;
+                return !result.record.proof_disproof.is_checkmate_fail()
+                    && (!result.record.proof_disproof.is_checkmate_success() || line.status == EngineResultStatus::Mate);
+            };
+            Record rootRecord;
+            const bool released = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                      pos.hand_of(BLACK), pos.hand_of(WHITE), rootRecord)
+                               && rootRecord.working_threads == 0;
+            tester.test("GPS position workers release shared records after concurrent search",
+                        configured && released && validResult(firstResult, firstLine) && validResult(secondResult, secondLine)
+                        && (firstLine.status == EngineResultStatus::Mate || secondLine.status == EngineResultStatus::Mate)
+                        && firstPos->key() == partialKey && secondPos->key() == partialKey && pos.key() == partialKey);
+
+            workerTable.clear();
+            constexpr unsigned workerCount = 4;
+            using PositionWorker = BasicExperimentalSolver<SharedPositionRecordView>;
+            std::array<std::unique_ptr<Position>, workerCount> positions;
+            std::array<std::unique_ptr<PositionWorker>, workerCount> solvers;
+            std::array<ExperimentalResult, workerCount> results;
+            std::atomic<unsigned> allReady{0};
+            std::vector<std::thread> threads;
+            bool fourOk = true;
+            for (unsigned i = 0; i < workerCount; ++i) {
+                positions[i] = std::make_unique<Position>();
+                positions[i]->copy_from(pos);
+                solvers[i] = std::make_unique<PositionWorker>(&workerTable);
+                fourOk &= solvers[i]->set_worker_id(i);
+            }
+            for (unsigned i = 0; i < workerCount; ++i)
+                threads.emplace_back([&, i] {
+                    allReady.fetch_add(1, std::memory_order_release);
+                    while (allReady.load(std::memory_order_acquire) != workerCount) std::this_thread::yield();
+                    results[i] = solvers[i]->search(*positions[i], 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+                });
+            for (auto& thread : threads) thread.join();
+            bool foundMate = false;
+            for (unsigned i = 0; i < workerCount; ++i) {
+                const auto line = make_engine_result(*positions[i], results[i]);
+                fourOk &= validResult(results[i], line) && positions[i]->key() == partialKey;
+                foundMate |= line.status == EngineResultStatus::Mate;
+            }
+            Record fourRoot;
+            fourOk &= workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                             pos.hand_of(BLACK), pos.hand_of(WHITE), fourRoot)
+                   && fourRoot.working_threads == 0;
+            tester.test("GPS four position workers release shared records after concurrent search",
+                        fourOk && foundMate && pos.key() == partialKey);
+        }
+#endif
         // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。
         sharedSearchTable.clear();
         EngineSearchConfig boundaryConfig;

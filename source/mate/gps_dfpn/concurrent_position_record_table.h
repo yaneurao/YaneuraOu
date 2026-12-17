@@ -43,6 +43,7 @@ class ConcurrentPositionRecordTable {
     ConcurrentPositionRecordTable& operator=(const ConcurrentPositionRecordTable&) = delete;
 
     bool available() const { return bool(shards_) && arena_.capacity(); }
+    bool parallel_enabled() const { return parallel_; }
     void set_parallel(bool enabled) {
         parallel_ = enabled;
         arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);
