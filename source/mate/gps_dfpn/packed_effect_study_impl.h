@@ -90,6 +90,22 @@ Bitboard gps_long_attacks(Piece pc, Square sq, Bitboard occupied) {
         return Bitboard(ZERO);
     }
 }
+// 本家の駒種別固定オフセットと同じく、短い利きを方向ごとに更新する。
+// ビット番号は gps_dx/gps_dy の順（段差 -1 の3方向、0の2方向、+1の3方向）。
+unsigned gps_short_directions(Piece pc) {
+    const bool black = color_of(pc) == BLACK;
+    switch (type_of(pc)) {
+    case PAWN: return 1u << (black ? 1 : 6);
+    case SILVER: return black ? 0xa7 : 0xe5;
+    case GOLD: case PRO_PAWN: case PRO_LANCE: case PRO_KNIGHT: case PRO_SILVER: case GOLDS:
+        return black ? 0x5f : 0xfa;
+    case KING: return 0xff;
+    case HORSE: return 0x5a;
+    case DRAGON: return 0xa5;
+    default: return 0;
+    }
+}
+#if defined(GPS_PACKED_EFFECT_VERIFY)
 Bitboard gps_short_attacks(Piece pc, Square from) {
     switch (type_of(pc))
     {
@@ -105,6 +121,7 @@ Bitboard gps_short_attacks(Piece pc, Square from) {
         return Attacks::attacks_bb(pc, from);
     }
 }
+#endif
 constexpr std::uint64_t gps_count_unit(Color c) {
     return std::uint64_t(1) << (c == BLACK ? 48 : 54);
 }
@@ -159,11 +176,31 @@ template<bool Track> void GpsPackedEffect::piece_effect(Piece pc, Square from, u
         changed_pieces |= common;
         if (gps_long_directions(pc)) changed_pieces |= std::uint64_t(1) << (id + 8);
     }
-    for (auto targets = gps_short_attacks(pc, from); targets;)
-    {
-        const Square to = targets.pop_lsb();
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    Bitboard short_effect(ZERO);
+#endif
+    const auto apply_short = [&](Square to) {
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+        short_effect |= to;
+#endif
         apply_effect<Track>(to, color_of(pc), common, add);
+    };
+    if (type_of(pc) == KNIGHT) {
+        const bool black = color_of(pc) == BLACK;
+        Square middle, to;
+        if (gps_step(from, black ? 1 : 6, middle)) {
+            if (gps_step(middle, black ? 0 : 5, to)) apply_short(to);
+            if (gps_step(middle, black ? 2 : 7, to)) apply_short(to);
+        }
+    } else {
+        for (unsigned directions = gps_short_directions(pc); directions; directions &= directions - 1) {
+            Square to;
+            if (gps_step(from, LSB32(directions), to)) apply_short(to);
+        }
     }
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    if (short_effect != gps_short_attacks(pc, from)) std::abort();
+#endif
     for (unsigned directions = gps_long_directions(pc); directions; directions &= directions - 1)
     {
         const int d = LSB32(directions);
