@@ -901,6 +901,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
         {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x5679);
+            Record full(HAND_ZERO, HAND_ZERO), stale(HAND_ZERO, HAND_ZERO), read;
+            full.proof_disproof = ProofDisproof(3, 4);
+            full.need_full_width = 1;
+            stale.proof_disproof = ProofDisproof(5, 6);
+            stale.solved.set(2);
+            const bool ok = table.store(board, BLACK, full) && table.store(board, BLACK, stale)
+                && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                && read.need_full_width == 1 && read.solved.test(2);
+            table.clear();
+            const bool reverse = table.store(board, BLACK, stale) && table.store(board, BLACK, full)
+                && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                && read.need_full_width == 1 && read.solved.test(2);
+            tester.test("GPS shared position stale partial update preserves full width", ok && reverse);
+        }
+        {
             PositionRestartSignals signals;
             using RestartKey = PositionRestartSignals::RestartKey;
             const RestartKey first{HASH_KEY(11), HAND_ZERO, BLACK};

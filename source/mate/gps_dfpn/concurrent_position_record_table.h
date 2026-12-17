@@ -217,6 +217,8 @@ class ConcurrentPositionRecordTable {
                 merged.solved.merge_from(previous.solved);
                 merged.dag_moves.merge_from(previous.dag_moves);
                 merged.false_branch |= previous.false_branch;
+                // 他ワーカーが全幅へ移行した状態を、古い部分幅の記録で戻さない。
+                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
             }
         } else merged.working_threads &= ~leaving;
         if (!table.store(board, merged)) return false;
