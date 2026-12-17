@@ -9122,8 +9122,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             totalLimits.position_records = 100;
             totalLimits.path_record_bytes = 4 * 1024 * 1024 + 3;
             totalLimits.path_twin_bytes = 4 * 1024 * 1024 + 1;
+            const auto totalArena = workerArena.capacity() + totalLimits.path_record_bytes + totalLimits.path_twin_bytes;
             const auto allocated = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
-                                                          {}, {}, totalLimits);
+                                                          {}, {}, totalLimits, {}, totalArena);
             std::size_t paths = 0, twins = 0, pathBytes = 0, twinBytes = 0;
             for (const auto& limits : allocated.worker_table_limits) {
                 paths += limits.path_records;
@@ -9137,6 +9138,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                      && paths == totalLimits.path_records && twins == totalLimits.path_twins
                      && pathBytes == totalLimits.path_record_bytes && twinBytes == totalLimits.path_twin_bytes;
             workerTable.clear();
+            const auto overBudget = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
+                                                           {}, {}, totalLimits, {}, totalArena - 1);
+            auto unboundedLimits = totalLimits;
+            unboundedLimits.path_twin_bytes = 0;
+            const auto noBound = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
+                                                        {}, {}, unboundedLimits, {}, totalArena);
+            budgetOk &= !overBudget.started && !noBound.started && workerTable.size() == 0;
             totalLimits.path_record_bytes = BoundedArena::minimum_capacity() - 1;
             const auto tooSmall = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
                                                         {}, {}, totalLimits);

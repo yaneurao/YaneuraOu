@@ -108,6 +108,7 @@ class ConcurrentPositionRecordTable {
 
     bool available() const { return bool(shards_) && arena_.capacity(); }
     bool parallel_enabled() const { return parallel_; }
+    std::size_t arena_capacity() const { return arena_.capacity(); }
     void set_parallel(bool enabled) {
         parallel_ = enabled;
         arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);

@@ -37,16 +37,25 @@ struct PositionParallelResult {
 // 0は当該領域の固定上限を設定しない。公開接続時は必要な領域を明示する。
 // ノード枠は固定分配であり、他ワーカーの未使用分は再利用しない。
 // 指定した領域は探索作業領域やPosition本体などを含むプロセス全体の上限ではない。
+// total_arena_bytesが正なら共有局面表と手順・循環表のarenaの合計を制限する。
+// この場合、手順・循環表のarenaには正の上限が必要。
 // 既存のスレッドプールをexecutorとして受け取り、ここではスレッドを作らない。
 inline PositionParallelResult run_position_parallel(
   const Position& root, ConcurrentPositionRecordTable& records, std::size_t count,
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   PathCollectionConfig path_collection = {}, RecordCollectionConfig record_collection = {},
-  TableLimits table_limits = {}, ShortSearchConfig short_search = {}) {
+  TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0) {
     PositionParallelResult output;
     if (!records.available() || !records.parallel_enabled() || !executor || count == 0 || count > 32)
         return output;
+    if (total_arena_bytes) {
+        const auto position_bytes = records.arena_capacity();
+        if (!table_limits.path_record_bytes || !table_limits.path_twin_bytes || position_bytes > total_arena_bytes
+            || table_limits.path_record_bytes > total_arena_bytes - position_bytes
+            || table_limits.path_twin_bytes > total_arena_bytes - position_bytes - table_limits.path_record_bytes)
+            return output;
+    }
     // ゼロは無制限なので、正の上限を分割した結果をゼロにしない。
     if (node_limit && node_limit < count) count = static_cast<std::size_t>(node_limit);
     const auto restrict_count = [&](std::size_t total, std::size_t minimum) {
