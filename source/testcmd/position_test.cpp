@@ -9579,6 +9579,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     pool.wait_for_helpers();
                 };
                 ParallelPositionEngineSolver adapter;
+                std::vector<ExperimentalResult> reasonWorkers(2);
+                reasonWorkers[0].status = reasonWorkers[1].status = ExperimentalStatus::DepthLimit;
+                bool reasonOk = std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                             == "GPS parallel search depth limit reached";
+                reasonWorkers[1].status = ExperimentalStatus::Stopped;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                          == "GPS parallel search depth limit reached";
+                reasonWorkers[1].status = ExperimentalStatus::NodeLimit;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                          == "GPS parallel search did not resolve the position (multiple causes)";
+                reasonWorkers[0].status = reasonWorkers[1].status = ExperimentalStatus::TableLimit;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                          == "GPS parallel search table limit reached";
+                tester.test("GPS parallel incomplete reason distinguishes worker limits", reasonOk);
                 adapter.set_parallel_executor(4, adapterExecutor);
                 adapter.alloc(8);
                 Mate::Dfpn::MateConfig mateConfig;

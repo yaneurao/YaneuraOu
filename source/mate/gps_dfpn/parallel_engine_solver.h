@@ -24,6 +24,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 研究用。executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
 // 探索中に設定・破棄しない。根以前の履歴の考慮には対応しない。
 class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
+#if !STOCKFISH
+    friend void YaneuraOu::Position::UnitTest(Test::UnitTester&, IEngine&);
+#endif
    public:
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
     bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
@@ -109,7 +112,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 if (worker.status == ExperimentalStatus::TableLimit)
                     out_of_memory_.store(true, std::memory_order_relaxed);
             if (!stop.load(std::memory_order_relaxed))
-                reason_ = "GPS parallel search did not resolve the position";
+                reason_ = incomplete_search_reason(group.workers);
             return Move::none();
         }
         EngineResult result;
@@ -166,6 +169,29 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
+    // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。
+    static const char* incomplete_search_reason(const std::vector<ExperimentalResult>& workers) {
+        unsigned causes = 0;
+        for (const auto& worker : workers) {
+            switch (worker.status) {
+            case ExperimentalStatus::NodeLimit: causes |= 1; break;
+            case ExperimentalStatus::DepthLimit: causes |= 2; break;
+            case ExperimentalStatus::TableLimit: causes |= 4; break;
+            case ExperimentalStatus::Unsupported: causes |= 8; break;
+            case ExperimentalStatus::Stopped: break;
+            default: causes |= 16; break;
+            }
+        }
+        switch (causes) {
+        case 1: return "GPS parallel search node limit reached";
+        case 2: return "GPS parallel search depth limit reached";
+        case 4: return "GPS parallel search table limit reached";
+        case 8: return "GPS parallel search encountered an unsupported case";
+        case 0:
+        case 16: return "GPS parallel search did not resolve the position";
+        default: return "GPS parallel search did not resolve the position (multiple causes)";
+        }
+    }
     static const char* incomplete_line_reason(const ExperimentalResult& result) {
         if (result.record.proof_disproof.is_loop_detection())
             return "GPS parallel repetition requires further analysis";
