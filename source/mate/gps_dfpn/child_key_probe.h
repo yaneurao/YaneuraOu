@@ -33,7 +33,12 @@ inline std::optional<ChildKeyProbe> probe_child_without_move(const Position& pos
     if (!key)
         return std::nullopt;
     bool dominance_hit = false;
-    auto record = records.probe(key->board, key->stands[BLACK], key->stands[WHITE], &dominance_hit);
+    auto record = [&] {
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+            return records.probe_child(pos, key->board, key->stands[BLACK], key->stands[WHITE], &dominance_hit);
+        else
+            return records.probe(key->board, key->stands[BLACK], key->stands[WHITE], &dominance_hit);
+    }();
     return ChildKeyProbe{*key, std::move(record), dominance_hit};
 }
 

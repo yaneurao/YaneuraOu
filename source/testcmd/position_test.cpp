@@ -996,6 +996,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif
         {
             BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, false, true);
+            auto root = std::make_unique<Position>();
+            const bool rootSet = !root->set(StartSFEN).has_value();
+            bool ok = rootSet && table.available();
+            if (ok) {
+                SharedPositionRecordView view(table, root->side_to_move());
+                view.set_depth_scope(*root, 3);
+                const auto rootKey = root->board_key();
+                const MoveList<LEGAL_ALL> moves(*root);
+                ok = moves.size() > 0 && view.remaining(*root) == 3;
+                if (ok) {
+                    const Move move = *moves.begin();
+                    const auto child = successor_key(rootKey, {root->hand_of(BLACK), root->hand_of(WHITE)},
+                                                     root->side_to_move(), move, root->piece_on(move.to_sq()));
+                    ok = bool(child);
+                    if (child) {
+                        Record rootRecord(root->hand_of(BLACK), root->hand_of(WHITE));
+                        rootRecord.proof_disproof = ProofDisproof(3, 4);
+                        Record childRecord(child->stands[BLACK], child->stands[WHITE]);
+                        childRecord.proof_disproof = ProofDisproof(5, 6);
+                        ok &= table.store_depth(rootKey, 3, root->side_to_move(), rootRecord)
+                           && table.store_depth(child->board, 2, root->side_to_move(), childRecord)
+                           && view.probe(*root).proof_disproof == rootRecord.proof_disproof
+                           && view.probe(child->board, child->stands[BLACK], child->stands[WHITE]).proof_disproof
+                                == ProofDisproof::unknown()
+                           && view.probe_child(*root, child->board, child->stands[BLACK], child->stands[WHITE])
+                                .proof_disproof == childRecord.proof_disproof;
+                        root->do_move(move);
+                        ok &= view.remaining(*root) == 2 && view.probe(*root).proof_disproof == childRecord.proof_disproof
+                           && view.probe(rootKey, rootRecord.stands[BLACK], rootRecord.stands[WHITE]).proof_disproof
+                                == ProofDisproof::unknown();
+                        root->undo_move(move);
+                        SharedPositionRecordView zero(table, root->side_to_move());
+                        zero.set_depth_scope(*root, 0);
+                        ok &= view.remaining(*root) == 3
+                           && zero.probe_child(*root, child->board, child->stands[BLACK], child->stands[WHITE])
+                                .proof_disproof == ProofDisproof::unknown();
+                    }
+                }
+            }
+            tester.test("GPS depth-scoped view separates parent and child lookups", ok);
+        }
+        {
+            BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x5678);
             bool ok = table.available();
@@ -9819,6 +9863,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS parallel move-only result respects depth bound", boundedSafe);
+                ShortSearchConfig scopedConfig;
+                scopedConfig.depth_scoped_records = true;
+                scopedConfig.skip_proof_reconstruction = true;
+                BoundedArena scopedArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable scopedTable(scopedArena, false, true);
+                BasicExperimentalSolver<SharedPositionRecordView> scopedSolver(&scopedTable);
+                const auto scopedResult = scopedSolver.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, scopedConfig);
+                ExperimentalSolver unsupportedScoped;
+                const auto unsupportedResult = unsupportedScoped.search(pos, 5000, 50, 0, nullptr,
+                                                                         {}, {}, {}, scopedConfig);
+                Record scopedRoot, unscopedRoot;
+                bool scopedSearchOk = scopedResult.status == ExperimentalStatus::Complete
+                    && scopedResult.record.proof_disproof.is_checkmate_success()
+                    && scopedTable.probe_exact_depth(pos.board_key(), 50, pos.side_to_move(),
+                                                     pos.hand_of(BLACK), pos.hand_of(WHITE), scopedRoot)
+                    && !scopedTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                                pos.hand_of(BLACK), pos.hand_of(WHITE), unscopedRoot)
+                    && unsupportedResult.status == ExperimentalStatus::Unsupported;
+                if (boundedSet) {
+                    const Move tooLong = USIEngine::to_move(*boundedMate, "2b1d");
+                    for (std::size_t workers : {std::size_t(1), std::size_t(4)})
+                        for (int attempt = 0; attempt < 5; ++attempt) {
+                            const auto result = run_position_parallel_with_arena_budget(
+                                *boundedMate, hashBytes, workers, adapterExecutor, 200000, 7, 0,
+                                nullptr, scopedConfig);
+                            scopedSearchOk &= result.started && result.total_nodes <= 200000;
+                            if (result.winner) {
+                                const auto answer = make_engine_move_only_result(*boundedMate, result.workers[*result.winner]);
+                                scopedSearchOk &= answer.status == EngineResultStatus::Unknown
+                                               || (answer.status == EngineResultStatus::Mate
+                                                   && answer.line.size() == 1 && answer.line.front() != tooLong);
+                            }
+                        }
+                } else scopedSearchOk = false;
+                tester.test("GPS scoped parallel search separates records and bounds", scopedSearchOk);
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
                 auto shallow = std::make_unique<Position>();

@@ -120,6 +120,7 @@ struct ShortSearchConfig {
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
+    bool depth_scoped_records = false; // 研究用。共有局面記録を残り手数ごとに分離する。
     SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
@@ -320,6 +321,14 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Unsupported, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
             return {ExperimentalStatus::Unsupported, initial, 0};
+        if constexpr (std::is_same_v<Records, RecordTable>)
+            if (short_search_.depth_scoped_records)
+                return {ExperimentalStatus::Unsupported, initial, 0};
+        // 別のPositionや祖先のキーを照会するオラクルは、残り手数をまだ渡せない。
+        if (short_search_.depth_scoped_records
+            && (short_search_.osl_dag_tracing || short_search_.blocking_oracle_node_limit
+                || short_search_.grandparent_oracle_node_limit))
+            return {ExperimentalStatus::Unsupported, initial, 0};
         // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
         const auto scratch_size = std::size_t(depth_limit) + 1;
         if (attack_scratch_.size() < scratch_size)
@@ -348,6 +357,8 @@ class BasicExperimentalSolver {
             if (!shared_records_ || !shared_records_->available())
                 return {ExperimentalStatus::Unsupported, initial, 0};
             record_storage.emplace(*shared_records_, pos.side_to_move());
+            if (short_search_.depth_scoped_records)
+                record_storage->set_depth_scope(pos, depth_limit);
         }
         auto& records = *record_storage;
         BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
@@ -538,7 +549,12 @@ class BasicExperimentalSolver {
         if (!worker_id_ || !restart_signals_) return std::nullopt;
         const auto signal = restart_signals_->restart_pending(*worker_id_);
         if (!signal) return std::nullopt;
-        const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack()};
+        const int remaining = [&] {
+            if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+                return records.depth_scoped() ? records.remaining(pos) : -1;
+            else return -1;
+        }();
+        const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack(), remaining};
         if (!(signal->key == here)) {
             if (depth > 0) return Result{ExperimentalStatus::Restart, current};
             restart_signals_->clear_restart(*worker_id_, *signal);
@@ -790,8 +806,16 @@ class BasicExperimentalSolver {
                     int depth) {
         if (!worker_id_ || !shared_records_ || !can_store_record(pos, records, initial)) return false;
         const auto enter = [&] {
-            working.emplace(*shared_records_, pos.board_key(), paths.attack(), pos.hand_of(BLACK),
-                            pos.hand_of(WHITE), *worker_id_, &initial, depth);
+            if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+                if (records.depth_scoped()) {
+                    const int remaining = records.remaining(pos);
+                    if (remaining < 0) return false;
+                    working.emplace(*shared_records_, pos.board_key(), remaining, paths.attack(), pos.hand_of(BLACK),
+                                    pos.hand_of(WHITE), *worker_id_, &initial, depth);
+                } else
+                    working.emplace(*shared_records_, pos.board_key(), paths.attack(), pos.hand_of(BLACK),
+                                    pos.hand_of(WHITE), *worker_id_, &initial, depth);
+            }
             return working->active();
         };
         if (!enter()) {
@@ -866,7 +890,8 @@ class BasicExperimentalSolver {
             }
             // 本家は確定時と、ノード上限で未確定値を返すときに通知する。
             if ((record.proof_disproof.is_final() || notify_unresolved) && record.working_threads && restart_signals_)
-                restart_signals_->notify_restart({pos.board_key(), pos.hand_of(BLACK), working->attacker()},
+                restart_signals_->notify_restart({pos.board_key(), pos.hand_of(BLACK), working->attacker(),
+                                                  working->remaining()},
                                                  working->depth(), record.working_threads);
             note_position_records(records);
         } else if (!store_record(pos, records, record))

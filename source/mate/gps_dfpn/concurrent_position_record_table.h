@@ -368,6 +368,7 @@ class ConcurrentPositionRecordTable {
         bool active() const { return active_; }
         Color attacker() const { return attacker_; }
         int depth() const { return depth_; }
+        int remaining() const { return remaining_; }
 
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
@@ -451,37 +452,82 @@ class SharedPositionRecordView {
     SharedPositionRecordView(ConcurrentPositionRecordTable& table, Color attacker)
         : table_(table), attacker_(attacker) {}
 
-    Record probe(const Position& pos) const { return table_.probe(pos, attacker_); }
+    // rootはこのビューの生存中、探索と取り消しを行う同一のPosition。
+    // この設定を使うのは、残り手数付きの呼び出しがすべて対応した探索に限る。
+    void set_depth_scope(const Position& root, int depth_limit) {
+        root_ = &root;
+        root_ply_ = root.game_ply();
+        depth_limit_ = depth_limit;
+    }
+    bool depth_scoped() const { return root_ != nullptr; }
+    int remaining(const Position& pos) const {
+        if (!root_ || &pos != root_) return -1;
+        const auto elapsed = std::int64_t(pos.game_ply()) - root_ply_;
+        return elapsed >= 0 && elapsed <= depth_limit_ ? depth_limit_ - int(elapsed) : -1;
+    }
+
+    Record probe(const Position& pos) const {
+        if (!depth_scoped()) return table_.probe(pos, attacker_);
+        bool dominance = false;
+        auto record = table_.probe_depth(pos.board_key(), remaining(pos), attacker_,
+                                         pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance);
+        return RecordTable::validate_probe_for(pos, std::move(record), dominance, attacker_);
+    }
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
-        return table_.probe(board, attacker_, black, white, dominance_hit);
+        if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
+        return table_.probe_depth(board, current_remaining(board), attacker_, black, white, dominance_hit);
+    }
+    Record probe_child(const Position& parent, const HASH_KEY& board, Hand black, Hand white,
+                       bool* dominance_hit = nullptr) const {
+        if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
+        const int left = remaining(parent);
+        return table_.probe_depth(board, left > 0 ? left - 1 : -1, attacker_, black, white, dominance_hit);
     }
     Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
         return RecordTable::validate_probe_for(pos, std::move(record), dominance_hit, attacker_);
     }
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& record) const {
-        return table_.probe_exact(board, attacker_, black, white, record);
+        return depth_scoped() ? table_.probe_exact_depth(board, current_remaining(board), attacker_, black, white, record)
+                              : table_.probe_exact(board, attacker_, black, white, record);
     }
     bool store(const HASH_KEY& board, const Record& record, int leaving_worker = -1) {
-        return table_.store(board, attacker_, record, leaving_worker);
+        return depth_scoped() ? table_.store_depth(board, current_remaining(board), attacker_, record, leaving_worker)
+                              : table_.store(board, attacker_, record, leaving_worker);
     }
-    bool contains(const HASH_KEY& board, Hand black) const { return table_.contains(board, attacker_, black); }
+    bool contains(const HASH_KEY& board, Hand black) const {
+        return depth_scoped() ? table_.contains_depth(board, current_remaining(board), attacker_, black)
+                              : table_.contains(board, attacker_, black);
+    }
     bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
-        return table_.update_predecessor(board, attacker_, black, move, captured, dag_terminal);
+        return depth_scoped() ? table_.update_predecessor_depth(board, current_remaining(board), attacker_, black,
+                                                                move, captured, dag_terminal)
+                              : table_.update_predecessor(board, attacker_, black, move, captured, dag_terminal);
     }
     Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move,
                              Piece last_captured = PIECE_NB) const {
-        return table_.find_proof_oracle(board, attacker_, black, white, last_move, last_captured);
+        return depth_scoped() ? table_.find_proof_oracle_depth(board, current_remaining(board), attacker_, black,
+                                                               white, last_move, last_captured)
+                              : table_.find_proof_oracle(board, attacker_, black, white, last_move, last_captured);
     }
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black, bool dominance_max = false) const {
-        return table_.estimate_node_count(board, attacker_, black, dominance_max);
+        return depth_scoped() ? table_.estimate_node_count_depth(board, current_remaining(board), attacker_, black,
+                                                                 dominance_max)
+                              : table_.estimate_node_count(board, attacker_, black, dominance_max);
     }
     // GCは共有表全体に対して行う。探索中の記録と確定済みの記録は回収しない。
     std::size_t size() const { return table_.size(); }
     std::size_t collect(std::size_t threshold) { return table_.collect(threshold); }
 
    private:
+    // 盤面だけの照会では、現在局面と違うキーの残り手数を推定しない。
+    int current_remaining(const HASH_KEY& board) const {
+        return root_ && root_->board_key() == board ? remaining(*root_) : -1;
+    }
     ConcurrentPositionRecordTable& table_;
     Color attacker_;
+    const Position* root_ = nullptr;
+    std::int64_t root_ply_ = 0;
+    int depth_limit_ = 0;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
