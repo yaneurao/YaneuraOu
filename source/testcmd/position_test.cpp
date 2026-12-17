@@ -13914,6 +13914,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS moving check with surviving liberty cannot mate", moveEscape && !mateAfterMove);
 #endif
+        {
+            // １手検査で見送った王手の応手は、後から生成しても元の順序・内容に一致する。
+            pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
+            const auto before = pos.sfen();
+            const auto numbers = OslPieceNumbers::from_position(pos);
+            CheckMoves eagerChecks, deferredChecks;
+            std::vector<EscapeMoves> eagerEscapes, deferredEscapes;
+            const auto eager = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &eagerChecks, &eagerEscapes,
+                                                numbers ? &*numbers : nullptr, true, nullptr, true, true, false);
+            const auto deferred = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &deferredChecks, &deferredEscapes,
+                                                   numbers ? &*numbers : nullptr, true, nullptr, true, true, true);
+            bool same = eager.status == ShortMateStatus::NotFound && deferred.status == eager.status
+                     && eager.nodes == deferred.nodes && eagerChecks.moves == deferredChecks.moves
+                     && eagerChecks.has_pawn_checkmate == deferredChecks.has_pawn_checkmate
+                     && eagerEscapes.size() == deferredEscapes.size();
+            std::size_t delayed = 0;
+            for (std::size_t i = 0; same && i < eagerEscapes.size(); ++i) {
+                if (!deferredEscapes[i].in_check) {
+                    ++delayed;
+                    pos.do_move(deferredChecks.moves[i], true);
+                    deferredEscapes[i] = generate_escape_moves(pos);
+                    pos.undo_move(deferredChecks.moves[i]);
+                }
+                same &= eagerEscapes[i].in_check == deferredEscapes[i].in_check
+                     && eagerEscapes[i].moves == deferredEscapes[i].moves;
+            }
+            tester.test("GPS deferred short-mate escapes match eager generation",
+                        same && delayed > 0 && pos.sfen() == before);
+        }
         // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
         pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");
         const auto behindKingSfen = pos.sfen();
