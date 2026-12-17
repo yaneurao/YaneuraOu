@@ -5,6 +5,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -572,6 +573,21 @@ class HistoryGpsSearch {
         }
         return HistoryGpsStatus::Complete;
     }
+    // 親の配列は再帰中も使用する。深さごとに確保し、戻る際に容量を返す。
+    template<typename Children> struct ChildBufferLease {
+        Children& children;
+        Children& slot;
+        ChildBufferLease(Children& c, Children& s) : children(c), slot(s) {}
+        ~ChildBufferLease() { children.clear(); slot.swap(children); }
+        ChildBufferLease(const ChildBufferLease&) = delete;
+        ChildBufferLease& operator=(const ChildBufferLease&) = delete;
+    };
+    template<typename Children>
+    static Children& child_slot(std::deque<Children>& slots, int depth) {
+        assert(depth >= 0);
+        if (slots.size() <= std::size_t(depth)) slots.resize(std::size_t(depth) + 1);
+        return slots[std::size_t(depth)];
+    }
     HistoryGpsResult attack(Position& pos, HistorySearchContext& context, RecordTable& records, PathTable& paths,
                             const PathEncoding& path, int remaining, ProofDisproof threshold, Move incoming, Piece captured) {
         StudyAncestryGuard ancestry(study_ancestry_, grandparent_delay_study_, incoming, captured);
@@ -631,8 +647,10 @@ class HistoryGpsSearch {
                 order = &ordered;
             }
         }
+        auto& child_buffer = child_slot(attack_children_, path.depth());
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
-                                        &context, remaining, incoming, captured, adjudicate_fourfold_);
+                                        &context, remaining, incoming, captured, adjudicate_fourfold_, &child_buffer);
+        ChildBufferLease<AttackChildren> child_lease(node.children, child_buffer);
         if (node.status == AttackNodeStatus::Unsupported) return {HistoryGpsStatus::Unknown, empty};
         if (node.status == AttackNodeStatus::Final)
             return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
@@ -859,8 +877,11 @@ class HistoryGpsSearch {
                 }
             }
         }
+        auto& child_buffer = child_slot(defense_children_, path.depth());
         auto node = prepare_defense_node(pos, records, paths, path, false, order, partial, generated,
-                                         &context, remaining, incoming, captured, adjudicate_fourfold_);
+                                         &context, remaining, incoming, captured, adjudicate_fourfold_,
+                                         false, &child_buffer);
+        ChildBufferLease<DefenseChildren> child_lease(node.children, child_buffer);
         if (grandparent_delay_study_ && node.record.last_to == SQ_NB) node.record.last_to = study_last_to;
         if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
             partial = false;
@@ -989,6 +1010,8 @@ class HistoryGpsSearch {
                 blocked.set(index);
         }
     }
+    std::deque<AttackChildren> attack_children_;
+    std::deque<DefenseChildren> defense_children_;
     std::uint64_t nodes_ = 0, limit_ = 0, iteration_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     const std::atomic<bool>* parallel_done_ = nullptr;

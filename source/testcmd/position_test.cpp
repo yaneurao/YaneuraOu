@@ -3931,6 +3931,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         onePly.status() == HistoryGpsStatus::Complete && onePly.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && threePly.status() == HistoryGpsStatus::Complete && threePly.outcome() == HistoryGpsOutcome::MateWithinDepth
                         && threePly.mate_move() == USIEngine::to_move(pos, "B*6c") && pos.sfen() == exactThreeSfen);
+            {
+                // 同じ探索器の中断後にも、深さごとの子配列を再利用して同じ結果を返す。
+                HistoryGpsSearch reused, fresh;
+                const auto limited = reused.run(pos, exactThreeHistory, 3, 1, 10000, 0);
+                const auto resumed = reused.run(pos, exactThreeHistory, 3, 10000, 10000, 0);
+                const auto reference = fresh.run(pos, exactThreeHistory, 3, 10000, 10000, 0);
+                tester.test("GPS history child buffers survive interruption and reuse",
+                            limited.status() == HistoryGpsStatus::NodeLimit
+                            && resumed.status() == HistoryGpsStatus::Complete
+                            && resumed.outcome() == reference.outcome()
+                            && resumed.mate_move() == reference.mate_move()
+                            && resumed.nodes() == reference.nodes() && pos.sfen() == exactThreeSfen);
+            }
             HistoryGpsSearch partialSearch;
             partialSearch.set_osl_partial_study(true);
             HistoryGpsSearch d2Search;
