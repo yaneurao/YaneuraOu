@@ -49,7 +49,13 @@ class RecursiveWitnessSolver : public Dfpn::MateDfpnSolverInterface {
         refinement_nodes_.store(0, std::memory_order_relaxed);
         out_of_memory_ = false;
         reason_ = nullptr;
+        config_error_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
+        if (config_set_ && !config_is_supported()) {
+            config_error_ = "unsupported mate configuration";
+            reason_ = config_error_;
+            return Move::none();
+        }
         int depth = MaxPlies;
         if (max_game_ply_ > 0) {
             const auto remaining = std::int64_t(max_game_ply_) - root.game_ply() + 1;

@@ -75,11 +75,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         out_of_memory_.store(false, std::memory_order_relaxed);
         if (stop.load(std::memory_order_relaxed)) return Move::none();
         // ２引数の旧APIから直接呼ばれた場合も、未対応の方針で探索しない。
-        if (config_set_ && (config_.max_depth < 0 || config_.max_game_ply < 0
-            || config_.position_history_plies < -1 || !supports_goal(config_.goal)
-            || !supports_history_policy(config_.history) || !supports_repetition_policy(config_.repetition)
-            || (config_.position_history_plies >= 0
-                && (config_.history != Dfpn::MateHistoryPolicy::IncludePrior || !supports_position_history())))) {
+        if (config_set_ && !config_is_supported()) {
             config_error_ = "unsupported mate configuration";
             reason_ = config_error_;
             return Move::none();

@@ -304,11 +304,7 @@ namespace Mate::Dfpn
 		// 設定済み条件で探索する。従来の2引数版は既存呼び出しとの互換用。
 		Move mate_dfpn(const Position& pos) {
 			config_error_ = nullptr;
-			if (config_.max_depth < 0 || config_.max_game_ply < 0 || config_.position_history_plies < -1
-			    || !supports_goal(config_.goal) || !supports_history_policy(config_.history)
-			    || !supports_repetition_policy(config_.repetition)
-			    || (config_.position_history_plies >= 0
-			        && (config_.history != MateHistoryPolicy::IncludePrior || !supports_position_history()))) {
+			if (!config_is_supported()) {
 				config_error_ = "unsupported mate configuration";
 				return Move::none();
 			}
@@ -411,6 +407,14 @@ namespace Mate::Dfpn
 		virtual ~MateDfpnSolverInterface() {}
 
 	protected:
+		// 旧２引数APIからの直接呼び出しでも同じ設定検査を使う。
+		bool config_is_supported() const {
+			return config_.max_depth >= 0 && config_.max_game_ply >= 0
+			    && config_.position_history_plies >= -1 && supports_goal(config_.goal)
+			    && supports_history_policy(config_.history) && supports_repetition_policy(config_.repetition)
+			    && (config_.position_history_plies < 0
+			        || (config_.history == MateHistoryPolicy::IncludePrior && supports_position_history()));
+		}
 		MateConfig config_{};
 		bool config_set_ = false;
 		const char* config_error_ = nullptr;
@@ -495,12 +499,8 @@ namespace Mate::Dfpn
 		// nodes_limit : ノード制限。0を指定するとノード制限なし。(ただしメモリの制限から解けないことはある)
 		Move mate_dfpn(const Position& pos, u64 nodes_limit) override {
 			config_error_ = nullptr;
-			if (!impl || (config_set_ && (!supports_history_policy(config_.history)
-                || !supports_repetition_policy(config_.repetition)
-			    || config_.position_history_plies < -1
-			    || (config_.position_history_plies >= 0 && (config_.history != MateHistoryPolicy::IncludePrior
-			        || !supports_position_history()))))) {
-				config_error_ = "unsupported mate history policy";
+			if (!impl || (config_set_ && !config_is_supported())) {
+				config_error_ = "unsupported mate configuration";
 				return Move::none();
 			}
 			return impl->mate_dfpn(pos, nodes_limit);

@@ -83,6 +83,7 @@
 #include "../mate/gps_dfpn/history_dfpn_prototype.h"
 #include "../mate/gps_dfpn/history_dfpn_solver.h"
 #include "../mate/gps_dfpn/history_solver.h"
+#include "../mate/gps_dfpn/recursive_witness_solver.h"
 #include "../mate/gps_dfpn/replay_history.h"
 #include "../mate/gps_dfpn/grouped_move.h"
 #include "../mate/gps_dfpn/proof_cost.h"
@@ -13738,6 +13739,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS validated SFEN root preserves mismatch stop and replay behavior",
                             valid && normal.is_ok() && attackerKey && hintSearch && illegalHint && same && rejectedPly
                                 && invalidated && fromRoot && rerootHint && stopped && resumed);
+            }
+            {
+                auto position = std::make_unique<Position>();
+                const bool positionOk = !position->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+                auto engine = std::make_unique<ExperimentalEngineSolver>();
+                auto proof = std::make_unique<HistoryProofSolver>();
+                auto history = std::make_unique<HistoryDfpnSolver>();
+                auto witness = std::make_unique<RecursiveWitnessSolver>();
+                auto gps = std::make_unique<HistoryGpsSolver>();
+                auto wrapper = std::make_unique<Mate::Dfpn::MateDfpnSolver>(Mate::Dfpn::DfpnSolverType::Node32bit);
+                bool rejected = positionOk;
+                for (auto* solver : std::initializer_list<Mate::Dfpn::MateDfpnSolverInterface*>{
+                         engine.get(), proof.get(), history.get(), witness.get(), gps.get(), wrapper.get()}) {
+                    Mate::Dfpn::MateConfig config;
+                    config.max_depth = -1;
+                    solver->set_config(config);
+                    rejected &= solver->mate_dfpn(*position, 100) == Move::none() && solver->config_error();
+                    config.max_depth = 0;
+                    if (!solver->supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Fourfold))
+                        config.repetition = Mate::Dfpn::MateRepetitionPolicy::Fourfold;
+                    else
+                        config.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                    solver->set_config(config);
+                    rejected &= solver->mate_dfpn(*position, 100) == Move::none() && solver->config_error();
+                }
+                tester.test("GPS direct and wrapper APIs reject unsupported configurations", rejected);
             }
             bool verifiedPreferFallback = false;
             for (const auto& caseSfen : {"6+Rnl/4pg3/p4S1kp/1pP1S1pp1/9/4L4/PPN1gPP1P/2K1S+r2L/L8 w 2BG2N2Pgs4p 110",

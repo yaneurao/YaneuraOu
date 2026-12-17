@@ -107,12 +107,11 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
+        config_error_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
-        if (config_set_ && (!supports_goal(config_.goal) || !supports_history_policy(config_.history)
-            || !supports_repetition_policy(config_.repetition)
-            || config_.position_history_plies < -1
-            || (config_.position_history_plies >= 0 && config_.history != Dfpn::MateHistoryPolicy::IncludePrior))) {
-            reason_ = "history GPS configuration not supported";
+        if (config_set_ && !config_is_supported()) {
+            config_error_ = "unsupported mate configuration";
+            reason_ = config_error_;
             return Move::none();
         }
         const bool fromRoot = config_set_ && config_.history == Dfpn::MateHistoryPolicy::FromRoot;

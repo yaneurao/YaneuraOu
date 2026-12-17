@@ -55,6 +55,12 @@ class HistoryProofSolver : public Dfpn::MateDfpnSolverInterface {
         pv_.clear();
         pv_progress_.clear();
         reason_ = nullptr;
+        config_error_ = nullptr;
+        if (config_set_ && !config_is_supported()) {
+            config_error_ = "unsupported mate configuration";
+            reason_ = config_error_;
+            return Move::none();
+        }
         // 設定された深さが0ならユーザー側の手数制限はないが、試験実装の上限17手は残る。
         int depth = config_set_ && !config_.max_depth && !config_.max_game_ply ? MaxProofPlies : DefaultProofPlies;
         if (max_game_ply_ > 0)

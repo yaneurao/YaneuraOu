@@ -74,8 +74,14 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         out_of_memory_.store(false, std::memory_order_relaxed);
         incomplete_reason_ = nullptr;
         pv_.clear();
+        config_error_ = nullptr;
         if (external_stop.load(std::memory_order_relaxed))
             return Move::none();
+        if (config_set_ && !config_is_supported()) {
+            config_error_ = "unsupported mate configuration";
+            incomplete_reason_ = config_error_;
+            return Move::none();
+        }
         // 根以前の履歴を伴う千日手判定はGPS df-pnの試験版では未対応。
         // 詰みだけでなく不詰も断定しない。
         const bool from_root = config_set_ && config_.history == Dfpn::MateHistoryPolicy::FromRoot;

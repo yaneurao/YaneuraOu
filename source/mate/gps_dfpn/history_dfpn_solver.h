@@ -89,7 +89,13 @@ class HistoryDfpnSolver : public Dfpn::MateDfpnSolverInterface {
         pv_progress_.clear();
         reason_ = nullptr;
         out_of_memory_ = false;
+        config_error_ = nullptr;
         if (stop.load(std::memory_order_relaxed)) return Move::none();
+        if (config_set_ && !config_is_supported()) {
+            config_error_ = "unsupported mate configuration";
+            reason_ = config_error_;
+            return Move::none();
+        }
         const bool frontier = frontier_test_ || iterative_test_
 #if defined(GPS_DFPN_REFUTATION_STUDY)
                            || paired_test_
