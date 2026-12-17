@@ -1364,7 +1364,7 @@ class BasicExperimentalSolver {
                                         );
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
-        if (generated_checks)
+        if (generated_checks && piece_numbers_)
         {
             generated_checks->moves.clear();
             attack_move_scratch_[depth].checks.swap(generated_checks->moves);
