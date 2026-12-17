@@ -9156,6 +9156,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && parallel.started && parallel.winner && parallelLine.status == EngineResultStatus::Mate
                         && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk && budgetOk
                         && !workerTable.has_working() && pos.key() == partialKey);
+
+            constexpr std::size_t hashBytes = 8 * 1024 * 1024 + 5;
+            const auto plan = position_parallel_arena_plan(hashBytes);
+            const auto maxPlan = position_parallel_arena_plan(std::numeric_limits<std::size_t>::max());
+            const auto planned = run_position_parallel_with_arena_budget(pos, hashBytes, 4, executor, 5000, 50,
+                                                                          10000, nullptr, partialConfig);
+            const auto invalidPlan = run_position_parallel_with_arena_budget(pos, std::numeric_limits<std::size_t>::max(),
+                                                                              33, executor, 5000, 50, 0, nullptr);
+            const auto plannedLine = planned.winner ? make_engine_result(pos, planned.workers[*planned.winner]) : EngineResult{};
+            std::size_t plannedPath = 0, plannedTwin = 0;
+            for (const auto& limits : planned.worker_table_limits) {
+                plannedPath += limits.path_record_bytes;
+                plannedTwin += limits.path_twin_bytes;
+            }
+            tester.test("GPS worker group allocates within a single table arena budget",
+                        plan && plan->position_record_bytes == 4 * 1024 * 1024
+                        && plan->path_record_bytes == 3 * 1024 * 1024
+                        && plan->path_twin_bytes == 1024 * 1024 + 5
+                        && !position_parallel_arena_plan(1) && maxPlan
+                        && maxPlan->position_record_bytes + maxPlan->path_record_bytes
+                             + maxPlan->path_twin_bytes == std::numeric_limits<std::size_t>::max()
+                        && !invalidPlan.started && planned.started && planned.winner && plannedLine.status == EngineResultStatus::Mate
+                        && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
+                        && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
         }
 #endif
         // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。

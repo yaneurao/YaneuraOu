@@ -30,6 +30,21 @@ struct PositionParallelResult {
     std::uint64_t total_nodes = 0;
 };
 
+// 既存の試験ソルバーと同じ4:3:1の配分。端数は循環手順表に割り当てる。
+// いずれかのarenaを確保できない小さな総枠は拒否する。
+inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total_bytes) {
+    const auto unit = total_bytes / 8;
+    TableLimits limits;
+    limits.position_record_bytes = unit * 4;
+    limits.path_record_bytes = unit * 3;
+    limits.path_twin_bytes = total_bytes - unit * 7;
+    if (limits.position_record_bytes < BoundedArena::minimum_capacity()
+        || limits.path_record_bytes < BoundedArena::minimum_capacity()
+        || limits.path_twin_bytes < BoundedArena::minimum_capacity())
+        return std::nullopt;
+    return limits;
+}
+
 // 試験用。テーブルとワーカー番号はこのグループが実行中、他グループと共有しない。
 // 根以前の履歴は探索に使わない。履歴を考慮する探索への接続には使用しない。
 // node_limitは探索本体の全ワーカー合計の上限で、0は無制限。手順復元のノードは含まない。
@@ -112,6 +127,24 @@ inline PositionParallelResult run_position_parallel(
             output.winner = i;
     }
     return output;
+}
+
+// 単一の表arena予算から共有局面表と各ワーカーの手順表を確保する試験用入口。
+// 固定管理領域・Position・探索作業領域などはarena外であり、この枠には含まれない。
+inline PositionParallelResult run_position_parallel_with_arena_budget(
+  const Position& root, std::size_t total_arena_bytes, std::size_t count,
+  const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
+  std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
+  ShortSearchConfig short_search = {}) {
+    if (!executor || count == 0 || count > 32) return {};
+    const auto plan = position_parallel_arena_plan(total_arena_bytes);
+    if (!plan) return {};
+    BoundedArena arena(plan->position_record_bytes);
+    ConcurrentPositionRecordTable records(arena, true);
+    const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
+    const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
+    return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
+                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
