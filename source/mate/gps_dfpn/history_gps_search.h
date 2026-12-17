@@ -180,14 +180,16 @@ class HistoryGpsSearch {
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
         attacker_ = attacker;
-        // 有効な利き表はdo_move/undo_moveで同じ駒番号を更新する。
-        // 探索開始時に使用できない場合は従来の独立した番号状態を維持する。
+        // 利き表は元の履歴の駒番号を持つ。探索根から振り直した番号と
+        // 盤上・持駒とも一致する場合だけ、以後の差分更新を共用する。
         use_effect_piece_numbers_ = false;
+        piece_numbers_ = osl_partial_study_ ? OslPieceNumbers::from_position(pos) : std::nullopt;
 #if defined(GPS_PACKED_EFFECT_STUDY)
-        use_effect_piece_numbers_ = osl_partial_study_ && pos.gps_effect_valid();
+        if (piece_numbers_ && osl_effect_piece_numbers_match(pos, *piece_numbers_)) {
+            use_effect_piece_numbers_ = true;
+            piece_numbers_.reset();
+        }
 #endif
-        piece_numbers_ = osl_partial_study_ && !use_effect_piece_numbers_
-                       ? OslPieceNumbers::from_position(pos) : std::nullopt;
         std::atomic<std::size_t> record_peak{0};
         BoundedArena record_arena(external_arena ? 0 : record_bytes, nullptr, &record_peak);
         auto* arena = shared_records ? nullptr : external_arena ? external_arena : record_bytes ? &record_arena : nullptr;

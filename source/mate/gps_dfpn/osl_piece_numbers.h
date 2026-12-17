@@ -185,6 +185,29 @@ class OslPieceNumbers {
     Color turn_ = BLACK;
 };
 
+#if defined(GPS_PACKED_EFFECT_STUDY)
+// 探索根で振り直した番号と、履歴から引き継いだ利き表の番号を比較する。
+// 同種駒の入れ替えや捕獲があるため、盤上だけでなく持駒も照合する。
+inline bool osl_effect_piece_numbers_match(const Position& pos, const OslPieceNumbers& numbers) {
+    if (!pos.gps_effect_valid() || numbers.turn() != pos.side_to_move()) return false;
+    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+        if (pos.gps_piece_number(sq) != numbers.number_at(sq)) return false;
+    std::uint64_t hands[COLOR_NB][PIECE_HAND_NB]{};
+    for (int id = 0; id < 40; ++id) {
+        const auto* piece = numbers.piece(id);
+        if (piece && piece->square == SQ_NB) {
+            const auto type = type_of(piece->piece);
+            if (type < PAWN || type >= PIECE_HAND_NB) return false;
+            hands[color_of(piece->piece)][type] |= std::uint64_t(1) << id;
+        }
+    }
+    for (Color c : {BLACK, WHITE})
+        for (PieceType pt : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK})
+            if (hands[c][pt] != pos.gps_hand_piece_numbers(c, pt)) return false;
+    return true;
+}
+#endif
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_OSL_PIECE_NUMBERS_H_INCLUDED

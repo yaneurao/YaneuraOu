@@ -109,6 +109,16 @@ namespace YaneuraOu {
 namespace Mate::GpsDfpn {
 // 実際の再検証処理に偽の候補を与え、履歴や資源上限を検査する単体テスト用。
 struct HistoryGpsSearchTestAccess {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    static std::pair<bool, bool> number_mode_for_root(Position& pos) {
+        HistoryGpsSearch search;
+        search.set_osl_partial_study(true);
+        const std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(pos)};
+        const auto result = search.run(pos, trace, 0, 1000, 128, 0);
+        if (result.status() == HistoryGpsStatus::Invalid) return {false, false};
+        return {search.use_effect_piece_numbers_, bool(search.piece_numbers_)};
+    }
+#endif
     static HistoryGpsResult defense(HistoryGpsSearch& search, Position& pos, HistorySearchContext& context,
                                     Move incoming, Piece captured, int remaining, std::uint64_t limit) {
         search.attacker_ = BLACK;
@@ -4366,7 +4376,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (view.turn() != traceNumbers->turn()) return false;
             for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
                 if (view.number_at(sq) != traceNumbers->number_at(sq)) return false;
-            return view.number_at(SQ_NB) == -1;
+            return view.number_at(SQ_NB) == -1
+                && Mate::GpsDfpn::osl_effect_piece_numbers_match(pos, *traceNumbers);
         };
         bool effectNumbersOk = effectNumbersMatch();
 #endif
@@ -4412,6 +4423,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL piece numbers follow capture promotion and drop and undo", traceOk);
 #if defined(GPS_PACKED_EFFECT_STUDY)
         tester.test("GPS effect piece numbers match OSL numbers after moves and undo", effectNumbersOk);
+        {
+            using namespace Mate::GpsDfpn;
+            auto handPos = std::make_unique<Position>();
+            bool handOk = !handPos->set("k8/4G4/4r4/9/9/4R4/4g4/9/8K b - 1").has_value();
+            auto tracked = OslPieceNumbers::from_position(*handPos);
+            handOk &= tracked && osl_effect_piece_numbers_match(*handPos, *tracked);
+            const auto initialMode = HistoryGpsSearchTestAccess::number_mode_for_root(*handPos);
+            for (const char* token : {"5f5g", "5c5b"}) {
+                if (!handOk) break;
+                const Move move = USIEngine::to_move(*handPos, token);
+                if (!move.is_ok() || !handPos->pseudo_legal(move, true) || !handPos->legal(move)
+                    || !tracked->apply(move)) { handOk = false; break; }
+                handPos->do_move(move);
+                handOk &= osl_effect_piece_numbers_match(*handPos, *tracked);
+            }
+            const auto renumbered = OslPieceNumbers::from_position(*handPos);
+            bool boardMatches = renumbered && handPos->gps_effect_valid();
+            if (boardMatches)
+                for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                    boardMatches &= handPos->gps_piece_number(sq) == renumbered->number_at(sq);
+            auto reroot = std::make_unique<Position>();
+            const bool copied = reroot->copy_mate_root_from(*handPos, 1);
+            const auto rerootMode = copied ? HistoryGpsSearchTestAccess::number_mode_for_root(*reroot)
+                                           : std::pair<bool, bool>{false, false};
+            tester.test("GPS detects different hand piece numbers even when board numbers match",
+                        handOk && boardMatches && renumbered
+                        && !osl_effect_piece_numbers_match(*handPos, *renumbered)
+                        && initialMode.first && !initialMode.second
+                        && !rerootMode.first && rerootMode.second);
+        }
 #endif
         pos_init("9/9/9/9/9/9/9/9/4K4 b P 1");
         tester.test("GPS checking moves need a defender king", generate_check_moves(pos).moves.empty());
@@ -7216,6 +7257,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && secondNode.status == AttackNodeStatus::Ready && markedChild != secondNode.children.end()
                  && markedChild != secondNode.children.begin() && markedChild->skipped
                  && secondNode.record.dag_moves.test(std::size_t(markedChild - secondNode.children.begin()));
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        const auto renumberedSwap = OslPieceNumbers::from_position(pos);
+        tester.test("GPS detects root numbering changes after same-piece transposition",
+                    swapValid && renumberedSwap && osl_effect_piece_numbers_match(pos, *swapNumbers)
+                    && !osl_effect_piece_numbers_match(pos, *renumberedSwap));
+#endif
         while (!swapMoves.empty())
         {
             pos.undo_move(swapMoves.back());
