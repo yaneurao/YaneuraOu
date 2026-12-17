@@ -237,6 +237,11 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     // 逃げた玉の元の升も空く。そこを越えて新たに伸びる利きは、
     // OSLの着手前の逃げ道判定には含まれない。
     occupied_after &= ~square_bb(king);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    const bool use_effect_pieces = pos.gps_effect_valid();
+    const u64 moving_id = use_effect_pieces ? pos.gps_piece_number_mask(move.from_sq()) : 0;
+    const u64 to_attackers = use_effect_pieces ? pos.gps_effect_pieces(attack, move.to_sq()) : 0;
+#endif
     Bitboard neighbours = Attacks::kingEffect(king);
     while (neighbours)
     {
@@ -246,21 +251,42 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
             continue;
         if (sq == move.to_sq() || (moved_effect & sq))
             continue;
-        const Bitboard attackers = pos.attackers_to(attack, sq);
-        if (!attackers && (pos.attackers_to(attack, sq, occupied_after) & occupied_after))
-            return false;
-        Bitboard remaining = attackers;
-        remaining &= ~square_bb(move.from_sq());
-        // 移動先が既存の遠方利きを遮る場合も、本家はその利きを失うと数える。
-        // 移動元から新たに開く他の利きはここでは加算しない。
-        Bitboard blocked = remaining & pos.attackers_to(attack, move.to_sq());
-        while (blocked)
-        {
-            const Square slider = blocked.pop_lsb();
-            if (Attacks::between_exclusive_bb(slider, sq).test(move.to_sq()))
-                remaining &= ~square_bb(slider);
+        // 移動先が既存の遠方利きを遮る場合、その利きは失われる。
+        // 移動元から新たに開く他の利きは、ここでは加算しない。
+        const auto board_reject = [&] {
+            const Bitboard attackers = pos.attackers_to(attack, sq);
+            if (!attackers && (pos.attackers_to(attack, sq, occupied_after) & occupied_after))
+                return true;
+            Bitboard remaining = attackers & ~square_bb(move.from_sq());
+            Bitboard blocked = remaining & pos.attackers_to(attack, move.to_sq());
+            while (blocked) {
+                const Square slider = blocked.pop_lsb();
+                if (Attacks::between_exclusive_bb(slider, sq).test(move.to_sq()))
+                    remaining &= ~square_bb(slider);
+            }
+            return bool(attackers) && !remaining;
+        };
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        if (use_effect_pieces) {
+            const u64 attackers = pos.gps_effect_pieces(attack, sq);
+            bool rejected = !attackers && bool(pos.attackers_to(attack, sq, occupied_after) & occupied_after);
+            u64 remaining = attackers & ~moving_id;
+            u64 blocked = remaining & to_attackers;
+            while (blocked) {
+                const unsigned id = unsigned(pop_lsb(blocked));
+                const Square slider = pos.gps_piece_number_square(id);
+                if (Attacks::between_exclusive_bb(slider, sq).test(move.to_sq()))
+                    remaining &= ~(u64(1) << id);
+            }
+            rejected |= attackers && !remaining;
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+            if (rejected != board_reject()) std::abort();
+#endif
+            if (rejected) return false;
+            continue;
         }
-        if (attackers && !remaining)
+#endif
+        if (board_reject())
             return false;
     }
     return true;

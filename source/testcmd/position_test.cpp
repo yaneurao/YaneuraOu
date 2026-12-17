@@ -13952,6 +13952,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullBehindKing.status == ShortMateStatus::Found
                     && fullBehindKing.record.best_move == behindKingMate
                     && oslBehindKing.status == ShortMateStatus::NotFound && pos.sfen() == behindKingSfen);
+#if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_LAZY_PROBE_STUDY)
+        {
+            // 駒番号の利き表と、利き表を保留した場合の盤面からの計算を比較する。
+            bool same = true;
+            int checked = 0;
+            for (const auto* sfen : {
+                   "5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1",
+                   "l6nl/5+P1gk/2np1S3/p1p4Pp/3P2Sp1/1PPb2P1P/P5GS1/R8/LN4bKL w GR5pnsg 1"}) {
+                pos_init(sfen);
+                for (Move move : MoveList<CHECKS_ALL>(pos)) {
+                    if (move.is_drop() || !pos.legal(move)) continue;
+                    ++checked;
+                    const bool cached = osl_immediate_matches_static_effects(pos, move);
+                    const bool suspended = pos.gps_begin_probe();
+                    const bool reconstructed = osl_immediate_matches_static_effects(pos, move);
+                    if (suspended) pos.gps_end_probe();
+                    same &= suspended && cached == reconstructed;
+                }
+            }
+            tester.test("GPS immediate piece-mask matches bitboard filter", same && checked > 0);
+        }
+#endif
         // muso003: 高速１手検査が見逃しても、３手探索は応手なしの終端を発見する。
         pos_init("nn3R3/1LS1p4/1p1+R5/k4g3/2G2l3/+nP7/3n5/2P2+B3/9 b B2g3s2l14p 1");
         const auto missedImmediateSfen = pos.sfen();

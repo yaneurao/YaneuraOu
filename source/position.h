@@ -496,6 +496,20 @@ class Position {
     int gps_effect_count(Color c, Square sq) const {
         return gps_effect_valid() ? int(gps_effect_board.count(c, sq)) : attackers_to(c, sq).popcount();
     }
+    // GPSの駒番号付き利き。呼び出し側は利き表が有効なことを確認する。
+    u64 gps_effect_pieces(Color c, Square sq) const {
+        ASSERT_LV3(gps_effect_valid());
+        return gps_effect_board.effect[sq] & gps_effect_board.pieces_onboard[c];
+    }
+    u64 gps_piece_number_mask(Square sq) const {
+        ASSERT_LV3(gps_effect_valid());
+        const unsigned id = gps_effect_board.board_id[sq];
+        return id < 40 ? u64(1) << id : 0;
+    }
+    Square gps_piece_number_square(unsigned id) const {
+        ASSERT_LV3(gps_effect_valid() && id < 40);
+        return Square(gps_effect_board.piece_square[id]);
+    }
 #endif
 	Bitboard attackers_to(Color c, Square sq) const {
         return c == BLACK ? attackers_to<BLACK>(sq, pieces()) : attackers_to<WHITE>(sq, pieces());
