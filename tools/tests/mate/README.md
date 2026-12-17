@@ -4,6 +4,8 @@
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は研究用並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
 
+同ツールの `--verify-no-mate-reply` は、不詰と返された両玉局面について、攻方の全合法王手それぞれに「応手後に攻方の合法王手がない」玉方の応手が存在する場合、cshogiで不詰を独立に証明する。結果と応手はJSONの `nomate_proof` に記録する。この方法で証明できない場合は `unresolved` とし、詰みを意味しない。`data/gps_position_no_mate_one_reply.sfen` は、王手が存在しこの方法で証明できる100局面。問題集の局面から手番側の持駒を除いて作成したもので、反復を伴う不詰の安全性を検証するものではない。
+
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。

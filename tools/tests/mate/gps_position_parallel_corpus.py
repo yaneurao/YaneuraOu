@@ -35,6 +35,46 @@ def verify_line(sfen, moves):
     return 'verified line'
 
 
+def verify_nomate_one_reply(sfen):
+    """Prove non-mate when each checking move has a reply with no further checks.
+
+    Returning unresolved does not mean the position is mate. The proof applies
+    only to valid two-king positions and uses cshogi's legal move generator.
+    """
+    import cshogi
+
+    board = cshogi.Board(sfen)
+    if any(board.king_square(color) >= 81 for color in (cshogi.BLACK, cshogi.WHITE)) or not board.is_ok():
+        return 'unsupported', []
+
+    def checking_moves():
+        result = []
+        for move in list(board.legal_moves):
+            board.push(move)
+            is_check = board.is_check()
+            board.pop()
+            if is_check:
+                result.append(move)
+        return result
+
+    witnesses = []
+    for attack in checking_moves():
+        board.push(attack)
+        reply = None
+        for defense in list(board.legal_moves):
+            board.push(defense)
+            has_check = bool(checking_moves())
+            board.pop()
+            if not has_check:
+                reply = defense
+                break
+        board.pop()
+        if reply is None:
+            return 'unresolved', []
+        witnesses.append([cshogi.move_to_usi(attack), cshogi.move_to_usi(reply)])
+    return 'verified', witnesses
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
@@ -44,6 +84,8 @@ def main():
     parser.add_argument('--hash-mib', type=int, default=64)
     parser.add_argument('--nodes', type=int, default=0, help='total search-node limit; 0 means unlimited')
     parser.add_argument('--repeat', type=int, default=1)
+    parser.add_argument('--verify-no-mate-reply', action='store_true',
+                        help='independently check a limited class of no-mate results with cshogi')
     args = parser.parse_args()
     if not 1 <= args.threads <= 32 or args.hash_mib < 1 or args.nodes < 0 or args.repeat < 1:
         parser.error('threads must be 1..32, hash and repeat positive, nodes nonnegative')
@@ -87,7 +129,9 @@ def main():
         send(f'setoption name USI_Hash value {args.hash_mib}')
         send('setoption name PvInterval value 0')
         send('isready')
-        until('readyok')
+        ready = until('readyok')
+        if not any(line.startswith('info string USI_Hash limits GPS table arenas;') for line in ready):
+            raise RuntimeError('GPSPositionParallelExperimental was not activated')
         with args.output.open('w', encoding='utf-8') as output_file:
             for repetition in range(args.repeat):
                 for label, sfen in positions:
@@ -109,9 +153,15 @@ def main():
                         status = 'node limit exceeded'
                     if status not in ('verified line', 'none', 'nomate', 'timeout'):
                         failed = True
+                    proof = None
+                    if status == 'nomate' and args.verify_no_mate_reply:
+                        proof_status, witnesses = verify_nomate_one_reply(sfen)
+                        proof = dict(status=proof_status, witnesses=witnesses)
                     record = dict(label=label, sfen=sfen, repetition=repetition + 1, threads=args.threads,
                                   status=status, nodes=observed[-1] if observed else None, moves=moves,
                                   diagnostics=[line for line in lines if line.startswith('info string')])
+                    if proof is not None:
+                        record['nomate_proof'] = proof
                     output_file.write(json.dumps(record, ensure_ascii=False) + '\n')
                     output_file.flush()
                     print(label, repetition + 1, status, record['nodes'], flush=True)

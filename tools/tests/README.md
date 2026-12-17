@@ -16,6 +16,7 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 | `engine/test_movepick_sort.py`、`engine/movepick_sort_test.cpp` | 指し手の部分ソートと駒情報の保持 |
 | `engine/test_mate_hash_lifecycle.py`、`engine/mate_hash_lifecycle_test.cpp` | 詰将棋ハッシュのライフサイクル |
 | `engine/test_tt_ownership.py`、`engine/tt_ownership_test.cpp` | 置換表の所有関係とビルド |
+| `mate/` | 詰将棋探索・証明の検証。詳細は `mate/README.md` |
 | `nnue/test_cyf_arch.py` | CYFアーキテクチャ名の解析 |
 | `nnue/test_sfnn2.py`、`nnue/sfnn2_forward_test.cpp` | SFNN2の形式、整数推論、SIMDとスカラーの一致 |
 | `wasm/test_wasm_build.py` | WebAssemblyのビルド補助 |
