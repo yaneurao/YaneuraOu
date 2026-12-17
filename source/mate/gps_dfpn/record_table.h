@@ -6,6 +6,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <memory>
 #include <unordered_map>
 #include <utility>
 
@@ -21,10 +22,12 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
     using Table = std::unordered_map<HASH_KEY, RecordList, BoardSignatureHash>;
+    using Tables = std::array<Table, 256>;
 
    public:
     explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)
-        : attack_(attack), record_arena_(record_arena), bounded_(record_arena, initial_bucket_limit) {
+        : attack_(attack), record_arena_(record_arena),
+          tables_(record_arena ? nullptr : std::make_unique<Tables>()), bounded_(record_arena, initial_bucket_limit) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -195,7 +198,7 @@ class RecordTable {
                 return list.empty();
             });
         else
-            for (auto& table : tables_)
+            for (auto& table : *tables_)
                 for (auto it = table.begin(); it != table.end();)
                 {
                     removed += it->second.collect(threshold);
@@ -214,21 +217,21 @@ class RecordTable {
     bool has_working() const {
         if (record_arena_)
             return bounded_.any_of([](const RecordList& list) { return list.has_working(); });
-        for (const auto& table : tables_)
+        for (const auto& table : *tables_)
             for (const auto& entry : table)
                 if (entry.second.has_working()) return true;
         return false;
     }
     void reserve(std::size_t count) {
         if (!record_arena_)
-            for (auto& table : tables_)
-                table.reserve((count + tables_.size() - 1) / tables_.size());
+            for (auto& table : *tables_)
+                table.reserve((count + tables_->size() - 1) / tables_->size());
     }
     void clear() {
         if (record_arena_)
             bounded_.clear();
         else
-            for (auto& table : tables_) table.clear();
+            for (auto& table : *tables_) table.clear();
         size_ = 0;
     }
 
@@ -242,11 +245,13 @@ class RecordTable {
     }
     // 本家の非TBB構成と同じく盤面キーで256個の表に分割する。
     static std::size_t table_index(const HASH_KEY& board) { return (static_cast<u64>(board) >> 24) & 255; }
-    Table& table_for(const HASH_KEY& board) { return tables_[table_index(board)]; }
-    const Table& table_for(const HASH_KEY& board) const { return tables_[table_index(board)]; }
+    Table& table_for(const HASH_KEY& board) { return (*tables_)[table_index(board)]; }
+    const Table& table_for(const HASH_KEY& board) const { return (*tables_)[table_index(board)]; }
     Color attack_;
     BoundedArena* record_arena_;
-    std::array<Table, 256> tables_;
+    // The bounded implementation has its own index and never uses these maps.
+    // Keep them out of each shared shard; allocate them only for the unbounded table.
+    std::unique_ptr<Tables> tables_;
     BoundedBoardMap<RecordList> bounded_;
     std::size_t size_ = 0;
 };
