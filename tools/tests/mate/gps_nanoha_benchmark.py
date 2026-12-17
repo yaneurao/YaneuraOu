@@ -17,6 +17,11 @@ import time
 import shogi
 import shogi.KIF
 
+SOLVER_READY_PREFIX = {
+    'GPSHistoryExperimental': 'info string USI_Hash limits GPS record table;',
+    'GPSPositionParallelExperimental': 'info string USI_Hash limits GPS table arenas;',
+}
+
 
 def first_moves(text):
     result = []
@@ -60,8 +65,8 @@ def audit_line(sfen, moves):
 
 
 class Engine:
-    def __init__(self, path, threads, hash_mib):
-        self.path, self.threads, self.hash_mib = path, threads, hash_mib
+    def __init__(self, path, threads, hash_mib, solver):
+        self.path, self.threads, self.hash_mib, self.solver = path, threads, hash_mib, solver
         self.process = None
         self.reader = None
         try:
@@ -85,15 +90,15 @@ class Engine:
         self.send('usi')
         options = self.until('usiok', 60)
         if not any(line.startswith('option name SolverType type combo ')
-                   and 'var GPSHistoryExperimental' in line for line in options):
-            raise RuntimeError('engine does not advertise GPSHistoryExperimental in SolverType')
-        self.send('setoption name SolverType value GPSHistoryExperimental')
+                   and self.solver in line.split(' var ')[1:] for line in options):
+            raise RuntimeError(f'engine does not advertise {self.solver} in SolverType')
+        self.send(f'setoption name SolverType value {self.solver}')
         self.send(f'setoption name USI_Hash value {self.hash_mib}')
         self.send(f'setoption name Threads value {self.threads}')
         self.send('isready')
         ready = self.until('readyok', 60)
-        if not any(line.startswith('info string USI_Hash limits GPS record table;') for line in ready):
-            raise RuntimeError('engine did not activate GPSHistoryExperimental')
+        if not any(line.startswith(SOLVER_READY_PREFIX[self.solver]) for line in ready):
+            raise RuntimeError(f'engine did not activate {self.solver}')
 
     def close(self):
         if self.process is None:
@@ -163,6 +168,7 @@ def main():
     parser.add_argument('output', type=Path, help='new output directory')
     parser.add_argument('--timeout-ms', type=int, default=60000)
     parser.add_argument('--hash-mib', type=int, default=4096)
+    parser.add_argument('--solver', choices=SOLVER_READY_PREFIX, default='GPSHistoryExperimental')
     parser.add_argument('--threads', type=int, nargs='+', default=[1, 4], help='thread counts to test')
     parser.add_argument('--include', nargs='+', help='measure only the given case IDs')
     parser.add_argument('--first-each', type=int, help='take this many files from each collection')
@@ -204,6 +210,7 @@ def main():
     (args.output / 'cases.json').write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n')
     metadata = {'engine': str(args.engine.resolve()), 'engine_sha256': hashlib.sha256(args.engine.read_bytes()).hexdigest(),
                 'hash_mib': args.hash_mib, 'timeout_ms': args.timeout_ms, 'case_count': len(cases),
+                'solver': args.solver,
                 'threads': args.threads,
                 'timing': 'wall time from go to checkmate; one engine process at a time; thread order alternates by problem',
                 'validation': 'returned line legality and mate only; reference records first moves, not full proof'}
@@ -220,7 +227,7 @@ def main():
                 engine = None
                 start = time.monotonic_ns()
                 try:
-                    engine = Engine(args.engine, threads, args.hash_mib)
+                    engine = Engine(args.engine, threads, args.hash_mib, args.solver)
                     result = engine.search(case['sfen'], args.timeout_ms)
                 except (BrokenPipeError, TimeoutError, RuntimeError) as exc:
                     result = {'status': 'engine_error', 'error': str(exc), 'moves': [],

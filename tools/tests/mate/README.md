@@ -124,7 +124,7 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 
 標準出力は問題番号とUSI形式の手順のTSVです。未解決と例外、および集計は標準エラーに出ます。対象外の局面も含むため、得られた手順は別途合法性を検査してください。
 
-`gps_nanoha_benchmark.py ENGINE INPUT_DIR OUTPUT_DIR --timeout-ms 5000 --hash-mib 4096` は、なのは詰め付属のMAL局面を読み、1・4スレッドの順序を局面ごとに交互に変えて計測する。`python-shogi` が必要。出力先は未作成のディレクトリを指定し、入力局面、付属の初手、条件、各応答と経過時間を保存する。表示手順は合法性と終局のみ検査し、全応手の詰み証明ではない。付属資料が不詰とする局面も含む。
+`gps_nanoha_benchmark.py ENGINE INPUT_DIR OUTPUT_DIR --hash-mib 4096` は、なのは詰め付属のMAL局面を読み、1・4スレッドの順序を局面ごとに交互に変えて計測する。エンジンは同時に1プロセスだけ実行する。各局面の時間上限は既定60秒で、`--timeout-ms` で変更できる。`--solver` は既定の `GPSHistoryExperimental` または研究用 `GPSPositionParallelExperimental` を指定でき、候補と初期化応答の両方を確認する。両者は探索・手順検証の条件やノード数の意味が異なる。`python-shogi` が必要。出力先は未作成のディレクトリを指定し、入力局面、付属の初手、条件、各応答と経過時間を保存する。表示手順は合法性と終局のみ検査し、全応手の詰み証明ではない。付属資料が不詰とする局面も含む。
 
 `gps_long_depth_usi.py ENGINE [THREADS]` は履歴付き片玉局面を21手まで探索し、返された手順の合法性と詰み終端を確認する。全応手に対する独立証明ではない。
 
