@@ -1,7 +1,7 @@
 """USI smoke test for GPSPositionParallelExperimental (research builds only).
 
 Usage: python3 tools/tests/mate/gps_position_parallel_usi.py /path/to/engine
-Requires python-shogi for independent mate-line validation.
+Requires cshogi for independent mate-line validation.
 """
 import queue
 import re

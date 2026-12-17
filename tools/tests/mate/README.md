@@ -1,6 +1,6 @@
 # 詰み探索のテスト
 
-`gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。詰み手順の検証にはpython-shogiが必要。
+`gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。詰み手順の検証にはcshogiが必要。
 
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
