@@ -17,6 +17,9 @@
 #include "engine_result.h"
 #include "parallel_position_search.h"
 #include "shared_mate_table.h"
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#include "engine_search.h"
+#endif
 
 #if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -43,6 +46,11 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         workers_ = std::min<std::size_t>(count, 32);
         executor_ = std::move(executor);
     }
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    // 試験用。設定・破棄は探索中に行わない。合法な根の保証は呼び出し側の責任。
+    // 常に根の構造と合計ノード数を検査し、共有arenaは表予算以下に制限する。
+    void set_cycle_fallback_study(CycleFallbackConfig config) { cycle_fallback_ = config; }
+#endif
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
@@ -57,6 +65,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     Move mate_dfpn(const Position& root, u64 node_limit) override {
         progress_.reset();
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        cycle_progress_.reset();
+#endif
         pv_progress_.clear();
         pv_.clear();
         reason_ = nullptr;
@@ -126,6 +137,35 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 reason_ = incomplete_search_reason(group.workers);
             return Move::none();
         }
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // グラフは反復後も探索を許し、未展開を攻方有利として判定する。
+        // 循環の未確定時だけ使い、探索ノードとarenaの上限を共有する。
+        const auto& winning_worker = group.workers[*group.winner];
+        if (winning_worker.record.proof_disproof.is_loop_detection()
+            && cycle_fallback_.assume_legal_root && cycle_fallback_.max_states
+            && cycle_fallback_.max_edges && cycle_fallback_.shared_arena_bytes
+            && check_cycle_root_structure(root) == CycleRootStatus::Plausible
+            && !stop.load(std::memory_order_relaxed)
+            && (!node_limit || group.total_nodes < node_limit)) {
+            const auto remaining = node_limit ? node_limit - group.total_nodes
+                                              : std::numeric_limits<u64>::max();
+            const auto max_expanded = static_cast<std::size_t>(
+              std::min<u64>(cycle_fallback_.max_states, remaining));
+            const auto bytes = std::min(table_bytes_, cycle_fallback_.shared_arena_bytes);
+            CycleGraphStatus cycle_status;
+            {
+                BoundedArena arena(bytes, &cycle_progress_.arena_used, &cycle_progress_.arena_peak);
+                const auto graph = analyze_bounded_cycle_graph(
+                  root, arena, cycle_fallback_.max_states, cycle_fallback_.max_edges,
+                  &stop, &cycle_progress_, cycle_fallback_.early_check_initial, nullptr, max_expanded);
+                cycle_status = graph.status;
+            }
+            cycle_progress_.arena_capacity.store(0, std::memory_order_relaxed);
+            cycle_progress_.arena_usage_available.store(false, std::memory_order_relaxed);
+            if (cycle_status == CycleGraphStatus::NoMate && !stop.load(std::memory_order_relaxed))
+                return Move::null();
+        }
+#endif
         EngineResult result;
         {
             auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
@@ -169,7 +209,15 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
-    u64 get_nodes_searched() const override { return progress_.nodes(); }
+    u64 get_nodes_searched() const override {
+        const auto nodes = progress_.nodes();
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        return nodes + std::min<u64>(cycle_progress_.expanded.load(std::memory_order_relaxed),
+                                      std::numeric_limits<u64>::max() - nodes);
+#else
+        return nodes;
+#endif
+    }
     // need_pv=falseでは初手だけを保存するため、手数として使用しない。
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
@@ -177,11 +225,18 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     // 表arenaの使用率。固定管理領域・Position等は含まない。
     int hashfull() const override {
         if (!table_bytes_) return 0;
-        const long double used = static_cast<long double>(progress_.arena_bytes());
+        long double used = static_cast<long double>(progress_.arena_bytes());
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        used += static_cast<long double>(cycle_progress_.arena_used.load(std::memory_order_relaxed));
+#endif
         return static_cast<int>(std::min<long double>(1000, used * 1000 / table_bytes_));
     }
 
    private:
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    CycleFallbackConfig cycle_fallback_{};
+    CycleGraphProgress cycle_progress_{};
+#endif
     // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。
     static const char* incomplete_search_reason(const std::vector<ExperimentalResult>& workers) {
         unsigned causes = 0;

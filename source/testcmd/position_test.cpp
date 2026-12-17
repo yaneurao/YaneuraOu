@@ -9822,6 +9822,77 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool explicitTwofoldOk = adapter.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Twofold)
                     && defaultRepetitionMove.is_ok() && explicitTwofoldMove == defaultRepetitionMove
                     && adapter.get_nodes_searched() == defaultRepetitionNodes;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                {
+                    ParallelPositionEngineSolver cycleAdapter;
+                    cycleAdapter.alloc(32);
+                    cycleAdapter.set_parallel_executor(1, adapterExecutor);
+                    auto cycleRoot = std::make_unique<Position>();
+                    const bool validRoot = !cycleRoot->set("9/9/k8/9/K8/2b6/9/b8/9 w p 1").has_value();
+                    Mate::Dfpn::MateConfig cycleConfig;
+                    cycleConfig.max_nodes = 100000;
+                    cycleAdapter.set_config(cycleConfig);
+                    const auto original = cycleRoot->sfen();
+                    const Move withoutFallback = validRoot ? cycleAdapter.mate_dfpn(*cycleRoot) : Move::null();
+                    cycleAdapter.set_cycle_fallback_study({20000, 100000, true, 256, 32 * 1024 * 1024, true, true});
+                    bool proved = validRoot && withoutFallback == Move::none();
+                    for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
+                        cycleAdapter.set_parallel_executor(workers, adapterExecutor);
+                        const Move result = cycleAdapter.mate_dfpn(*cycleRoot);
+                        proved &= result == Move::null() && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes
+                               && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) > 0
+                               && cycleAdapter.cycle_progress_.arena_used.load(std::memory_order_relaxed) == 0
+                               && cycleAdapter.cycle_progress_.arena_capacity.load(std::memory_order_relaxed) == 0
+                               && !cycleAdapter.cycle_progress_.arena_usage_available.load(std::memory_order_relaxed)
+                               && cycleRoot->sfen() == original && cycleAdapter.get_pv().empty();
+                    }
+                    cycleAdapter.set_parallel_executor(1, adapterExecutor);
+                    cycleAdapter.set_cycle_fallback_study({20000, 100000, false, 256, 32 * 1024 * 1024, true, true});
+                    const bool noLegalAssumption = cycleAdapter.mate_dfpn(*cycleRoot) == Move::none()
+                        && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) == 0;
+                    cycleAdapter.set_cycle_fallback_study({20000, 1, true, 256, 32 * 1024 * 1024, true, true});
+                    const bool edgeLimited = cycleAdapter.mate_dfpn(*cycleRoot) == Move::none()
+                        && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes;
+                    cycleAdapter.set_cycle_fallback_study({20000, 100000, true, 256, 128, true, true});
+                    const bool memoryLimited = cycleAdapter.mate_dfpn(*cycleRoot) == Move::none()
+                        && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes
+                        && cycleAdapter.cycle_progress_.arena_used.load(std::memory_order_relaxed) == 0;
+                    cycleAdapter.set_cycle_fallback_study({20000, 100000, true, 256, 32 * 1024 * 1024, true, true});
+                    std::atomic<bool> cycleFinished{false};
+                    Move interruptedCycle = Move::null();
+                    std::thread cycleThread([&] {
+                        interruptedCycle = cycleAdapter.mate_dfpn(*cycleRoot);
+                        cycleFinished.store(true, std::memory_order_relaxed);
+                    });
+                    while (!cycleFinished.load(std::memory_order_relaxed)
+                           && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) < 256)
+                        std::this_thread::yield();
+                    const bool sawGraph = !cycleFinished.load(std::memory_order_relaxed);
+                    if (sawGraph) cycleAdapter.dfpn_stop(true);
+                    cycleThread.join();
+                    const bool interrupted = sawGraph && interruptedCycle == Move::none()
+                        && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes;
+                    cycleAdapter.dfpn_stop(false);
+                    cycleConfig.max_nodes = 1000;
+                    cycleAdapter.set_config(cycleConfig);
+                    const Move limitedCycle = cycleAdapter.mate_dfpn(*cycleRoot);
+                    const bool limited = limitedCycle == Move::none()
+                                      && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes;
+                    cycleAdapter.dfpn_stop(true);
+                    const bool stopped = cycleAdapter.mate_dfpn(*cycleRoot) == Move::none()
+                                      && cycleAdapter.get_nodes_searched() == 0;
+                    cycleAdapter.dfpn_stop(false);
+                    cycleConfig.max_nodes = 5000;
+                    cycleAdapter.set_config(cycleConfig);
+                    const Move ordinaryMate = cycleAdapter.mate_dfpn(pos);
+                    const bool mateUnaffected = ordinaryMate.is_ok() && pos.pseudo_legal(ordinaryMate, true)
+                        && pos.legal(ordinaryMate) && pos.gives_check(ordinaryMate)
+                        && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) == 0;
+                    tester.test("GPS parallel cycle fallback proves bounded non-mate",
+                                proved && noLegalAssumption && edgeLimited && memoryLimited && interrupted
+                                    && limited && stopped && mateUnaffected);
+                }
+#endif
                 mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Fourfold;
                 adapter.set_config(mateConfig);
                 const bool fourfoldRejected = !adapter.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Fourfold)
