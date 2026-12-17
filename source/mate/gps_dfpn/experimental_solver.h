@@ -124,6 +124,10 @@ struct ShortSearchConfig {
     bool depth_scoped_records = false; // 研究用。共有局面記録を残り手数ごとに分離する。
     bool depth_frontier_refutation = false; // 研究用。残り0手の枝を制限内の反証として扱う。
     SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    const HASH_KEY* hint_trace_key = nullptr;
+    Move hint_trace_move = Move::none();
+#endif
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
@@ -218,6 +222,9 @@ struct ExperimentalResult {
     std::uint64_t grandparent_oracle_nodes = 0;
     std::uint64_t grandparent_frames = 0, grandparent_frames_skipped = 0;
     std::uint64_t grandparent_position_loads = 0;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    std::uint64_t traced_defense_hint_promotions = 0;
+#endif
 };
 
 // 検証用探索。共有表の担当記録は試験可能だが、本家の並列探索の
@@ -294,6 +301,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         loop_events_ = 0;
         shared_defense_hint_promotions_ = 0;
+        traced_defense_hint_promotions_ = 0;
 #endif
         dag_frames_.clear();
         dag_trace_attempts_ = dag_trace_found_ = 0;
@@ -448,6 +456,9 @@ class BasicExperimentalSolver {
         output.grandparent_frames = grandparent_frames_;
         output.grandparent_frames_skipped = grandparent_frames_skipped_;
         output.grandparent_position_loads = grandparent_position_loads_;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        output.traced_defense_hint_promotions = traced_defense_hint_promotions_;
+#endif
         // 本家と同様、根で確定したら先に他ワーカーを停止してから手順を復元する。
         // group_stopは同一の根を探索するワーカーだけで共有し、呼び出し元が初期化する。
         // 手順復元には外部停止stopを渡すため、この通知で自分の復元は中断されない。
@@ -1723,8 +1734,12 @@ class BasicExperimentalSolver {
                     if (!history_order) history_order = legal;
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
                     const bool changes_order = !history_order->empty() && history_order->front() != hint;
-                    if (prioritize_shared_hint(legal, *history_order, hint) && changes_order && depth == 0)
-                        ++shared_defense_hint_promotions_;
+                    if (prioritize_shared_hint(legal, *history_order, hint) && changes_order) {
+                        if (depth == 0) ++shared_defense_hint_promotions_;
+                        if (short_search_.hint_trace_key && pos.key() == *short_search_.hint_trace_key
+                            && hint == short_search_.hint_trace_move)
+                            ++traced_defense_hint_promotions_;
+                    }
 #else
                     prioritize_shared_hint(legal, *history_order, hint);
 #endif
@@ -2297,6 +2312,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t loop_events_ = 0; // 研究用テストで循環を実際に通過したことを確認する。
     std::uint64_t shared_defense_hint_promotions_ = 0; // 研究用の受け方根での順序変更。
+    std::uint64_t traced_defense_hint_promotions_ = 0;
 #endif
     int depth_limit_ = 0;
 };

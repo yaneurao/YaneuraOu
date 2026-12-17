@@ -10722,6 +10722,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const Move first = solver.mate_dfpn(*boundedMate);
                     liveDefenseHint = first.is_ok() && validLine(solver.get_pv());
                     bool foundHint = false;
+                    bool parallelPromotion = false;
                     const Color attacker = boundedMate->side_to_move();
                     for (Move check : generate_check_moves(*boundedMate).moves) {
                         auto child = std::make_unique<Position>();
@@ -10730,12 +10731,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         const Move hint = hints.probe(child->key(), attacker);
                         if (hint.is_ok() && child->pseudo_legal(hint, true) && child->legal(hint)) {
                             foundHint = true;
-                            break;
+                            const auto legal = generate_escape_moves(*child).moves;
+                            if (legal.size() < 2 || legal.front() == hint) continue;
+                            // 保存された受け候補と、その親の王手だけを別の表に移す。
+                            // 再探索中に別の候補を生成しても、この局面・指し手の採用だけを数える。
+                            SharedMateTable retained(65536, 64);
+                            retained.store(boundedMate->key(), attacker, check);
+                            retained.store(child->key(), attacker, hint);
+                            const HASH_KEY targetKey = child->key();
+                            ShortSearchConfig traceConfig;
+                            traceConfig.shared_hints = &retained;
+                            traceConfig.hint_trace_key = &targetKey;
+                            traceConfig.hint_trace_move = hint;
+                            traceConfig.depth_scoped_records = true;
+                            traceConfig.depth_frontier_refutation = true;
+                            traceConfig.proof_tree_strict_twofold = true;
+                            const auto parallel = run_position_parallel_with_arena_budget(
+                                *boundedMate, hashBytes, 4, adapterExecutor, 200000, 7, 200000,
+                                nullptr, traceConfig, nullptr, true);
+                            std::uint64_t promotions = 0;
+                            for (const auto& worker : parallel.workers)
+                                promotions += worker.traced_defense_hint_promotions;
+                            parallelPromotion |= parallel.started && promotions > 0;
+                            if (parallelPromotion) break;
                         }
                     }
                     solver.set_parallel_executor(4, adapterExecutor);
                     const Move second = solver.mate_dfpn(*boundedMate);
-                    liveDefenseHint &= foundHint && second.is_ok() && validLine(solver.get_pv());
+                    liveDefenseHint &= foundHint && parallelPromotion && second.is_ok() && validLine(solver.get_pv());
                 }
                 tester.test("GPS defense hints survive live sequential searches", liveDefenseHint);
 #endif
