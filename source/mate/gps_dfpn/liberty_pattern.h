@@ -21,8 +21,8 @@ struct LibertyPattern {
 // liberty_maskは、玉から見た対応する8近傍のうち元々動ける升。
 // long_checkは玉から2升離れた位置に駒を置いた表に対応する。
 // 盤の端や局面の駒は表には含めず、呼び出し側でマスクに反映する。
-inline LibertyPattern liberty_pattern(PieceType type, unsigned direction, bool long_check,
-                                      std::uint8_t liberty_mask) {
+inline LibertyPattern calculate_liberty_pattern(PieceType type, unsigned direction, bool long_check,
+                                                std::uint8_t liberty_mask) {
     assert(type >= PAWN && type <= DRAGON && direction < 8);
     if (!long_check && type == KING)
         return {0, false};
@@ -39,6 +39,25 @@ inline LibertyPattern liberty_pattern(PieceType type, unsigned direction, bool l
                 ++count;
         }
     return {static_cast<std::uint8_t>(std::max(count, 1u)), bool(effects & king)};
+}
+
+// 本家の ProofNumberTable と同じく、逃げ道・駒種・方向ごとに事前計算する。
+// Attacks::init() 後の最初の問い合わせ時に初期化し、以降は全スレッドで共有する。
+inline LibertyPattern liberty_pattern(PieceType type, unsigned direction, bool long_check,
+                                      std::uint8_t liberty_mask) {
+    assert(type >= PAWN && type <= DRAGON && direction < 8);
+    using DirectionTable = std::array<LibertyPattern, 16>;
+    using PieceTable = std::array<DirectionTable, PIECE_TYPE_NB>;
+    static const auto table = [] {
+        std::array<PieceTable, 256> result{};
+        for (unsigned mask = 0; mask < result.size(); ++mask)
+            for (int piece = PAWN; piece <= DRAGON; ++piece)
+                for (unsigned dir = 0; dir < 16; ++dir)
+                    result[mask][piece][dir] = calculate_liberty_pattern(
+                      PieceType(piece), dir & 7, dir >= 8, std::uint8_t(mask));
+        return result;
+    }();
+    return table[liberty_mask][type][direction + (long_check ? 8 : 0)];
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
