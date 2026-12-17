@@ -40,7 +40,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart };
+enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart, Refresh };
 struct PathCollectionConfig {
     std::size_t trigger = 0; // 0は回収しない。
     std::uint64_t interval = 64;
@@ -484,7 +484,22 @@ class BasicExperimentalSolver {
     }
 
     struct Result { ExperimentalStatus status; Record record; };
-    // 確定通知を受けたら該当局面まで戻り、局面表を再照会する。
+    static bool valid_stored_move(const Position& pos, Color attacker, const Record& record) {
+        const Move best = record.best_move;
+        return best == Move::none() || (best.is_ok() && pos.pseudo_legal(best, true) && pos.legal(best)
+               && (pos.side_to_move() != attacker || pos.gives_check(best)));
+    }
+    // 自分の未保存の解決済み情報は、他ワーカーの未確定記録を読んでも失わない。
+    // 統合項目は共有局面表の未確定記録のstoreと同じ。
+    static void merge_restart_progress(Record& refreshed, const Record& local) {
+        refreshed.min_pdp = std::min(refreshed.min_pdp, local.min_pdp);
+        refreshed.pieces_candidate = max_pieces(refreshed.pieces_candidate, local.pieces_candidate);
+        refreshed.solved.merge_from(local.solved);
+        refreshed.dag_moves.merge_from(local.dag_moves);
+        refreshed.false_branch |= local.false_branch;
+        refreshed.need_full_width = std::max(refreshed.need_full_width, local.need_full_width);
+    }
+    // 更新通知を受けたら該当局面まで戻り、局面表を再照会する。
     // 通知が現在の祖先にない場合は根で捨てる。担当はスコープ終了時に解除される。
     std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
                                        const Record& current,
@@ -500,8 +515,10 @@ class BasicExperimentalSolver {
             return std::nullopt;
         }
         if (!restart_signals_->clear_restart(*worker_id_, *signal)) return std::nullopt;
-        Record found = records.probe(pos);
-        if (!found.proof_disproof.is_final()) return std::nullopt;
+        Record found;
+        if (!records.probe_exact(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), found)
+            || !valid_stored_move(pos, paths.attack(), found)) return std::nullopt;
+        if (!found.proof_disproof.is_final()) return Result{ExperimentalStatus::Refresh, std::move(found)};
         // 読み出した直後に自分の担当を解除し、そのビットは親に伝えない。
         working.reset();
         found.working_threads &= ~(std::uint32_t(1) << *worker_id_);
@@ -797,7 +814,8 @@ class BasicExperimentalSolver {
 
     bool save_record(const Position& pos, Records& records, NodeVisit& visit,
                      Record& record, std::uint64_t start, bool clear_mate_path = false,
-                     ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
+                     ConcurrentPositionRecordTable::WorkingGuard* working = nullptr,
+                     bool notify_unresolved = false) {
         const auto total = std::uint64_t(record.node_count) + (nodes_ - start);
         record.node_count = static_cast<std::uint32_t>(
           std::min<std::uint64_t>(total, std::numeric_limits<std::uint32_t>::max()));
@@ -809,15 +827,12 @@ class BasicExperimentalSolver {
             }
             // 保存時に他ワーカーの確定値が返ることがある。局面hashの完全衝突でも
             // 不正手を返さないよう、通常の局面表照会と同じ検証を行う。
-            const Move best = record.best_move;
-            if ((best != Move::none() && !best.is_ok())
-                || (best.is_ok() && (!pos.pseudo_legal(best, true) || !pos.legal(best)
-                    || (pos.side_to_move() == working->attacker() && !pos.gives_check(best))))) {
+            if (!valid_stored_move(pos, working->attacker(), record)) {
                 invalid_shared_move_ = true;
                 return false;
             }
-            // 確定値を他の担当ワーカーに通知する。未確定値の再開通知は未接続。
-            if (record.proof_disproof.is_final() && record.working_threads && restart_signals_)
+            // 本家は確定時と、ノード上限で未確定値を返すときに通知する。
+            if ((record.proof_disproof.is_final() || notify_unresolved) && record.working_threads && restart_signals_)
                 restart_signals_->notify_restart({pos.board_key(), pos.hand_of(BLACK), working->attacker()},
                                                  working->depth(), record.working_threads);
             note_position_records(records);
@@ -831,11 +846,12 @@ class BasicExperimentalSolver {
 
     bool save_attack_node(const Position& pos, Records& records, NodeVisit& visit,
                           AttackNode& node, std::uint64_t start, bool clear_mate_path = false,
-                          ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
+                          ConcurrentPositionRecordTable::WorkingGuard* working = nullptr,
+                          bool notify_unresolved = false) {
         if (!node.move_order)
-            return save_record(pos, records, visit, node.record, start, clear_mate_path, working);
+            return save_record(pos, records, visit, node.record, start, clear_mate_path, working, notify_unresolved);
         auto stored = node.record_for_table();
-        if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path, working))
+        if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path, working, notify_unresolved))
             return false;
         if (working) {
             if (!node.move_order->to_ordered(*stored)) return false;
@@ -846,11 +862,12 @@ class BasicExperimentalSolver {
 
     bool save_defense_node(const Position& pos, Records& records, NodeVisit& visit,
                            DefenseNode& node, std::uint64_t start,
-                           ConcurrentPositionRecordTable::WorkingGuard* working = nullptr) {
+                           ConcurrentPositionRecordTable::WorkingGuard* working = nullptr,
+                           bool notify_unresolved = false) {
         if (!node.move_order && !node.move_subset)
-            return save_record(pos, records, visit, node.record, start, false, working);
+            return save_record(pos, records, visit, node.record, start, false, working, notify_unresolved);
         auto stored = node.record_for_table();
-        if (!stored || !save_record(pos, records, visit, *stored, start, false, working))
+        if (!stored || !save_record(pos, records, visit, *stored, start, false, working, notify_unresolved))
             return false;
         if (working && node.move_subset) {
             auto selected = node.move_subset->select(*stored);
@@ -1368,8 +1385,13 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
-            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working))
-                return *restart;
+            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
+                if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                if (node.move_order && !node.move_order->to_ordered(restart->record))
+                    return {ExperimentalStatus::Unsupported, node.record};
+                merge_restart_progress(restart->record, node.record);
+                node.record = std::move(restart->record);
+            }
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first,
                                                      visit.path_record().distance, nullptr, bool(working));
             first = false;
@@ -1410,8 +1432,11 @@ class BasicExperimentalSolver {
                             return {finalDag, node.record};
                     }
                 }
-                if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr))
+                if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr,
+                                      it.status == AttackIterationStatus::NodeLimit))
                     return {ExperimentalStatus::TableLimit, node.record};
+                if (node.record.proof_disproof.is_final())
+                    return {ExperimentalStatus::Complete, node.record};
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
             }
@@ -1572,6 +1597,15 @@ class BasicExperimentalSolver {
             return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
             return {ExperimentalStatus::Unsupported, node.record};
+        if (node.status == DefenseNodeStatus::NeedsFullWidth)
+        {
+            // 部分幅を選んだ直後に別ワーカーが全幅へ移した場合もある。
+            // 親へ未確定値を返し、次回は全応手で準備する。
+            ++partial_defense_widened_;
+            if (!save_defense_node(pos, records, visit, node, start))
+                return {ExperimentalStatus::TableLimit, node.record};
+            return {ExperimentalStatus::Complete, node.record};
+        }
 #if defined(GPS_DFPN_TRACE_COMPARE)
         // 本家は局面表から得た確定値を、優越適用先の記録として保存しない。
         if (short_search_.osl_fixed_depth_estimate && node.final_from_table)
@@ -1866,8 +1900,35 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
-            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working))
-                return *restart;
+            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
+                if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
+                if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
+                    if (node.move_subset) {
+                        auto selected = node.move_subset->select(restart->record);
+                        if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                        merge_restart_progress(*selected, node.record);
+                        auto combined = node.move_subset->merge(restart->record, *selected);
+                        if (!combined) return {ExperimentalStatus::Unsupported, node.record};
+                        restart->record = std::move(*combined);
+                    }
+                    working.reset();
+                    restart->record.working_threads &= ~(std::uint32_t(1) << *worker_id_);
+                    return {ExperimentalStatus::Complete, std::move(restart->record)};
+                }
+                if (node.move_subset) {
+                    auto selected = node.move_subset->select(restart->record);
+                    if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                    node.canonical_record = std::move(restart->record);
+                    merge_restart_progress(*selected, node.record);
+                    node.record = std::move(*selected);
+                } else {
+                    if (node.move_order && !node.move_order->to_ordered(restart->record))
+                        return {ExperimentalStatus::Unsupported, node.record};
+                    merge_restart_progress(restart->record, node.record);
+                    node.record = std::move(restart->record);
+                }
+            }
             const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
                                                      threshold, average, nodes_, limit_, first, nullptr, bool(working));
             first = false;
@@ -1875,8 +1936,21 @@ class BasicExperimentalSolver {
             threshold = it.threshold;
             if (it.status == DefenseIterationStatus::Loop)
                 return loop_result(visit, paths, path, node.record);
-            if (it.status == DefenseIterationStatus::Unsupported || it.status == DefenseIterationStatus::FinalChild)
+            if (it.status == DefenseIterationStatus::Unsupported)
                 return {ExperimentalStatus::Unsupported, node.record};
+            if (it.status == DefenseIterationStatus::FinalChild) {
+                // 並行ワーカーが子の不詰を確定した後に、未確定の親を再開する場合がある。
+                // 通常の子探索から戻った場合と同じ処理で、その不詰を親に伝える。
+                if (!it.selected) return {ExperimentalStatus::Unsupported, node.record};
+                const auto index = *it.selected;
+                const auto& child = node.children[index];
+                if (update_defense_child(pos, node, index, child.state.record, child.state.path)
+                    != ChildUpdateStatus::Final)
+                    return {ExperimentalStatus::Unsupported, node.record};
+                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
+                    return {ExperimentalStatus::TableLimit, node.record};
+                return {ExperimentalStatus::Complete, node.record};
+            }
             visit.update_distance(it.max_child_distance);
             if (partial_defense && it.status == DefenseIterationStatus::NoCandidate)
             {
@@ -1911,8 +1985,11 @@ class BasicExperimentalSolver {
                     if (finalDag != ExperimentalStatus::Complete)
                         return {finalDag, node.record};
                 }
-                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
+                if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr,
+                                       it.status == DefenseIterationStatus::NodeLimit))
                     return {ExperimentalStatus::TableLimit, node.record};
+                if (node.record.proof_disproof.is_final())
+                    return {ExperimentalStatus::Complete, node.record};
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
             }

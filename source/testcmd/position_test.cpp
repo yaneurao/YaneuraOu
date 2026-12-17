@@ -8758,6 +8758,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS position worker notifies other workers on final record", notified);
             workerTable.clear();
             signals.clear();
+            const bool otherLimited = workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                                              pos.hand_of(WHITE), 1, true);
+            const auto notifiedLimit = worker.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            const auto limitSignal = signals.restart_pending(1);
+            Record limitedRecord;
+            const bool limitedNotified = otherLimited && notifiedLimit.status == ExperimentalStatus::NodeLimit
+                && workerTable.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                           pos.hand_of(WHITE), limitedRecord)
+                && !limitedRecord.proof_disproof.is_final() && limitSignal && limitSignal->depth == 0
+                && limitSignal->key.board == pos.board_key() && signals.clear_restart(1, *limitSignal)
+                && workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                           pos.hand_of(WHITE), 1, false);
+            tester.test("GPS position worker notifies other workers on node limit", limitedNotified);
+            workerTable.clear();
+            signals.clear();
             const HASH_KEY unrelated = pos.board_key() == HASH_KEY(0) ? HASH_KEY(1) : HASH_KEY(0);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 1, 1);
             const auto staleRestart = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
@@ -8791,6 +8806,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                            pos.hand_of(WHITE), afterRestart) && afterRestart.working_threads == 0;
             workerTable.clear();
             held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                         pos.hand_of(WHITE), 0, &initial, 0);
+            Record updated = initial;
+            updated.proof_disproof = ProofDisproof(7, 8);
+            const bool updatedStored = held->active()
+                && workerTable.store(pos.board_key(), pos.side_to_move(), updated);
+            signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const bool refreshedPending = updatedStored && refreshed && refreshed->status == ExperimentalStatus::Refresh
+                && refreshed->record.proof_disproof == updated.proof_disproof && held->active()
+                && !signals.restart_pending(0);
+            Record local = initial;
+            local.min_pdp = 4;
+            local.solved.set(2);
+            local.dag_moves.set(3);
+            local.false_branch = true;
+            local.need_full_width = 1;
+            Record merged = updated;
+            merged.min_pdp = 9;
+            merged.solved.set(1);
+            worker.merge_restart_progress(merged, local);
+            tester.test("GPS restart refresh preserves local progress",
+                        merged.proof_disproof == updated.proof_disproof && merged.min_pdp == 4
+                        && merged.solved.test(1) && merged.solved.test(2) && merged.dag_moves.test(3)
+                        && merged.false_branch && merged.need_full_width == 1);
+            held.reset();
+            workerTable.clear();
+            held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                          pos.hand_of(WHITE), 0, &initial, 1);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
             const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 1, initial, held);
@@ -8799,7 +8841,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             held.reset();
             const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
             tester.test("GPS position worker adopts final restart or unwinds stale target",
-                        finalAdopted && unwindRequested && !discarded && !signals.restart_pending(0)
+                        finalAdopted && refreshedPending && unwindRequested && !discarded && !signals.restart_pending(0)
                         && pos.key() == partialKey);
             worker.set_restart_signals(nullptr);
             workerTable.clear();
@@ -8975,6 +9017,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             fourOk &= workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
                                              pos.hand_of(BLACK), pos.hand_of(WHITE), fourRoot)
                    && fourRoot.working_threads == 0;
+            if (!fourOk || !foundMate) {
+                std::cout << "GPS four workers diagnostics: root working=" << fourRoot.working_threads;
+                for (unsigned i = 0; i < workerCount; ++i)
+                    std::cout << " [" << i << ": status=" << int(results[i].status)
+                              << " line=" << int(make_engine_result(*positions[i], results[i]).status)
+                              << " nodes=" << results[i].nodes << "]";
+                std::cout << std::endl;
+            }
             tester.test("GPS four position workers release shared records after concurrent search",
                         fourOk && foundMate && pos.key() == partialKey);
         }
