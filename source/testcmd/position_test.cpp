@@ -10655,6 +10655,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS shares defense best move only as ordering hint", savedDefenseHint);
+                bool liveDefenseHint = boundedSet;
+                if (liveDefenseHint) {
+                    SharedMateTable hints(65536, 64);
+                    ParallelPositionEngineSolver solver;
+                    solver.alloc(8);
+                    solver.set_shared_mate_table(&hints);
+                    Mate::Dfpn::MateConfig config;
+                    config.max_nodes = 200000;
+                    config.max_depth = 7;
+                    config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                    solver.set_config(config);
+                    const auto validLine = [&](const std::vector<Move>& line) {
+                        auto current = std::make_unique<Position>();
+                        current->copy_from(*boundedMate);
+                        const Color attacker = current->side_to_move();
+                        if (line.empty() || line.size() > 7) return false;
+                        for (Move move : line) {
+                            if (!move.is_ok() || !current->pseudo_legal(move, true) || !current->legal(move)
+                                || (current->side_to_move() == attacker && !current->gives_check(move))) return false;
+                            current->do_move(move);
+                        }
+                        return current->side_to_move() != attacker && current->checkers()
+                            && MoveList<LEGAL_ALL>(*current).size() == 0;
+                    };
+                    solver.set_parallel_executor(1, adapterExecutor);
+                    const Move first = solver.mate_dfpn(*boundedMate);
+                    liveDefenseHint = first.is_ok() && validLine(solver.get_pv());
+                    bool foundHint = false;
+                    const Color attacker = boundedMate->side_to_move();
+                    for (Move check : generate_check_moves(*boundedMate).moves) {
+                        auto child = std::make_unique<Position>();
+                        child->copy_from(*boundedMate);
+                        child->do_move(check);
+                        const Move hint = hints.probe(child->key(), attacker);
+                        if (hint.is_ok() && child->pseudo_legal(hint, true) && child->legal(hint)) {
+                            foundHint = true;
+                            break;
+                        }
+                    }
+                    solver.set_parallel_executor(4, adapterExecutor);
+                    const Move second = solver.mate_dfpn(*boundedMate);
+                    liveDefenseHint &= foundHint && second.is_ok() && validLine(solver.get_pv());
+                }
+                tester.test("GPS defense hints survive live sequential searches", liveDefenseHint);
 #endif
                 pool.shutdown();
                 tester.test("GPS worker group reuses generic thread pool", poolOk && pos.key() == partialKey);
