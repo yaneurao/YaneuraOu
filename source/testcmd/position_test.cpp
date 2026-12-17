@@ -9523,6 +9523,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const Move parentResult = adapter.mate_dfpn(*parent);
                             const auto parentNodes = adapter.get_nodes_searched();
                             const bool storedChild = sharedTerminals.probe_no_checks(child->key(), child->side_to_move()) >= 0;
+                            auto defense = std::make_unique<Position>();
+                            defense->copy_from(*parent);
+                            defense->do_move(check);
+                            const Move savedEscape = sharedTerminals.probe(defense->key(), parent->side_to_move());
+                            bool escapeHintOk = savedEscape.is_ok() && defense->pseudo_legal(savedEscape, true)
+                                             && defense->legal(savedEscape);
+                            if (escapeHintOk) {
+                                defense->do_move(savedEscape);
+                                escapeHintOk = sharedTerminals.probe_no_checks(defense->key(), parent->side_to_move()) >= 0;
+                            }
+                            escapeHintOk &= sharedTerminals.has_no_mate_hint(parent->key(), parent->side_to_move());
+                            HistoryGpsSolver historyConsumer;
+                            historyConsumer.alloc(8);
+                            historyConsumer.set_config(mateConfig);
+                            historyConsumer.set_shared_mate_table(&sharedTerminals);
+                            const Move historyResult = historyConsumer.mate_dfpn(*parent);
+                            const bool historySafe = (historyResult == Move::none() || historyResult == Move::null())
+                                                  && historyConsumer.get_nodes_searched() <= mateConfig.max_nodes;
                             // 根自体は未登録、子だけが共有済みの状態で経路内ヒットを強制する。
                             SharedMateTable preloadedChild(1024, 16);
                             preloadedChild.store_no_checks(child->key(), child->side_to_move(), false);
@@ -9555,7 +9573,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const bool attackerSeparated = !sharedTerminals.probe_gps_root_no_mate(
                                 parent->key(), ~parent->side_to_move(), 17);
                             childShared = noChecks && parentHasChecks && parentResult == Move::null() && parentNodes > 0
-                                       && storedChild && childHitOk && cachedChild && cachedRoot
+                                       && storedChild && escapeHintOk && historySafe && childHitOk && cachedChild && cachedRoot
                                        && depthSeparated && attackerSeparated;
                         }
                     }

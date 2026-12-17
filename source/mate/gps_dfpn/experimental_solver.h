@@ -1392,9 +1392,15 @@ class BasicExperimentalSolver {
             return {dagStatus, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
-            if (node.no_checks && short_search_.shared_terminals)
+            if (node.no_checks && short_search_.shared_terminals) {
                 short_search_.shared_terminals->store_no_checks(pos.key(), pos.side_to_move(),
                     node.record.proof_disproof == ProofDisproof::pawn_checkmate());
+#if defined(USE_MATE_DFPN)
+                // 直前の受けは別経路でも有望な候補だが、利用先で合法性と終端を再検証する。
+                if (incoming_move.is_ok())
+                    short_search_.shared_terminals->store_predecessor_hint(pos, incoming_move);
+#endif
+            }
             // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
             if (short_search_.osl_no_store_attack_leaf && node.no_checks)
                 return {ExperimentalStatus::Complete, node.record};
