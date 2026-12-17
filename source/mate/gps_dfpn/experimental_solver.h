@@ -233,6 +233,9 @@ class BasicExperimentalSolver {
         }
         return false;
     }
+    // 同じ根を探索するワーカーだけで共有する。探索中は変更・破棄しない。
+    // 異なる根で局面表を共有する場合も、同時使用するワーカー番号は表内で重複させない。
+    void set_restart_signals(PositionRestartSignals* signals) { restart_signals_ = signals; }
     ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
@@ -707,11 +710,12 @@ class BasicExperimentalSolver {
     }
 
     bool begin_work(const Position& pos, Records& records, const PathTable& paths,
-                    std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working, const Record& initial) {
+                    std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working, const Record& initial,
+                    int depth) {
         if (!worker_id_ || !shared_records_ || !can_store_record(pos, records, initial)) return false;
         const auto enter = [&] {
             working.emplace(*shared_records_, pos.board_key(), paths.attack(), pos.hand_of(BLACK),
-                            pos.hand_of(WHITE), *worker_id_, &initial);
+                            pos.hand_of(WHITE), *worker_id_, &initial, depth);
             return working->active();
         };
         if (!enter()) {
@@ -786,6 +790,10 @@ class BasicExperimentalSolver {
                 invalid_shared_move_ = true;
                 return false;
             }
+            // 確定値を他の担当ワーカーに通知する。未確定値の再開通知は未接続。
+            if (record.proof_disproof.is_final() && record.working_threads && restart_signals_)
+                restart_signals_->notify_restart({pos.board_key(), pos.hand_of(BLACK), working->attacker()},
+                                                 working->depth(), record.working_threads);
             note_position_records(records);
         } else if (!store_record(pos, records, record))
             return false;
@@ -1324,7 +1332,7 @@ class BasicExperimentalSolver {
                 if (!initial) return {ExperimentalStatus::Unsupported, node.record};
                 initial->last_move = recordedLastMove;
                 initial->last_captured = recordedLastCapture;
-                if (!begin_work(pos, records, paths, working, *initial))
+                if (!begin_work(pos, records, paths, working, *initial, depth))
                     return {ExperimentalStatus::TableLimit, node.record};
             }
         }
@@ -1809,7 +1817,7 @@ class BasicExperimentalSolver {
             if (worker_id_) {
                 auto initial = node.record_for_table();
                 if (!initial) return {ExperimentalStatus::Unsupported, node.record};
-                if (!begin_work(pos, records, paths, working, *initial))
+                if (!begin_work(pos, records, paths, working, *initial, depth))
                     return {ExperimentalStatus::TableLimit, node.record};
             }
         }
@@ -1973,6 +1981,7 @@ class BasicExperimentalSolver {
     std::vector<DefenseChildren> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;
+    PositionRestartSignals* restart_signals_ = nullptr;
     bool invalid_shared_move_ = false;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;

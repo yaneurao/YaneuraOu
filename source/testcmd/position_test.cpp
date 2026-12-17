@@ -900,6 +900,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                && after.proof_disproof == ProofDisproof::no_checkmate() && !after.working_threads;
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
+        {
+            PositionRestartSignals signals;
+            using RestartKey = PositionRestartSignals::RestartKey;
+            const RestartKey first{HASH_KEY(11), HAND_ZERO, BLACK};
+            const RestartKey shallower{HASH_KEY(12), PIECE_TO_HAND[PAWN], WHITE};
+            signals.notify_restart(first, 9, (std::uint32_t(1) << 0) | (std::uint32_t(1) << 31));
+            const auto old = signals.restart_pending(0);
+            const auto last = signals.restart_pending(31);
+            const bool selective = old && old->key == first && old->depth == 9
+                                && last && last->key == first && !signals.restart_pending(1)
+                                && !signals.restart_pending(32);
+            signals.notify_restart(shallower, 12, 1);
+            const auto afterDeep = signals.restart_pending(0);
+            signals.notify_restart(shallower, 3, 1);
+            const auto next = signals.restart_pending(0);
+            const bool priority = old && afterDeep && afterDeep->sequence == old->sequence
+                               && next && next->key == shallower && next->depth == 3
+                               && !signals.clear_restart(0, *old) && signals.restart_pending(0)
+                               && signals.clear_restart(0, *next) && !signals.restart_pending(0);
+            signals.clear();
+            tester.test("GPS position restart notifications preserve shallower and newer signals",
+                        selective && priority && !signals.restart_pending(31));
+        }
 #if !defined(__EMSCRIPTEN__)
         {
             BoundedArena arena(8 * 1024 * 1024);
@@ -925,6 +948,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                        && result.working_threads == 0;
             for (unsigned id = 0; id < 4; ++id) merged &= result.solved.test(id);
             tester.test("GPS shared position table merges simultaneous worker updates", ok.load() && merged);
+        }
+        {
+            PositionRestartSignals signals;
+            std::atomic<unsigned> ready{0};
+            std::vector<std::thread> threads;
+            for (unsigned id = 0; id < 4; ++id)
+                threads.emplace_back([&, id] {
+                    ready.fetch_add(1, std::memory_order_release);
+                    while (ready.load(std::memory_order_acquire) != 4) std::this_thread::yield();
+                    for (int i = 0; i < 100; ++i)
+                        signals.notify_restart({HASH_KEY(100 + id), HAND_ZERO, BLACK}, int(id), 1);
+                });
+            for (auto& thread : threads) thread.join();
+            const auto signal = signals.restart_pending(0);
+            tester.test("GPS concurrent restart notifications keep shallowest target",
+                        signal && signal->depth == 0 && signal->key.board == HASH_KEY(100)
+                        && signals.clear_restart(0, *signal) && !signals.restart_pending(0));
         }
 #endif
         {
@@ -8700,6 +8740,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool released = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
                                       pos.hand_of(BLACK), pos.hand_of(WHITE), rootRecord)
                                && rootRecord.working_threads == 0;
+            workerTable.clear();
+            PositionRestartSignals signals;
+            worker.set_restart_signals(&signals);
+            const bool otherWorking = workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                                              pos.hand_of(WHITE), 1, true);
+            const auto notifiedMate = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            const auto notification = signals.restart_pending(1);
+            const bool notified = otherWorking && notifiedMate.record.proof_disproof.is_checkmate_success()
+                               && notification && notification->key.board == pos.board_key()
+                               && notification->key.black == pos.hand_of(BLACK)
+                               && notification->key.attacker == pos.side_to_move() && notification->depth == 0
+                               && !signals.restart_pending(0)
+                               && signals.clear_restart(1, *notification)
+                               && workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                                          pos.hand_of(WHITE), 1, false);
+            tester.test("GPS position worker notifies other workers on final record", notified);
+            worker.set_restart_signals(nullptr);
             workerTable.clear();
             const auto limitedWorker = worker.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
             workerTable.collect(std::numeric_limits<std::size_t>::max());

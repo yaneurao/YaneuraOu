@@ -5,6 +5,7 @@
 #define GPS_DFPN_CONCURRENT_POSITION_RECORD_TABLE_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -16,6 +17,68 @@
 #include "record_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+// 再開通知は同じ根を探索するワーカー群ごとに所有する。局面表とは寿命を分ける。
+class PositionRestartSignals {
+   public:
+    // boardには手番を含む。駒の総数は表の寿命中固定されるため、持駒は先手分で識別する。
+    struct RestartKey {
+        HASH_KEY board;
+        Hand black;
+        Color attacker;
+        bool operator==(const RestartKey& other) const {
+            return board == other.board && black == other.black && attacker == other.attacker;
+        }
+    };
+    struct RestartSignal {
+        RestartKey key;
+        int depth;
+        std::uint64_t sequence;
+    };
+
+    // 同じ根を探索するワーカー群で使い、各ワーカーの最も根に近い通知を保持する。
+    // 異なる根の独立探索で通知番号や深さを共有してはならない。
+    void notify_restart(const RestartKey& key, int depth, std::uint32_t workers) {
+        if (depth < 0 || (key.attacker != BLACK && key.attacker != WHITE)) return;
+        for (unsigned i = 0; i < restart_slots_.size(); ++i) {
+            if (!(workers & (std::uint32_t(1) << i))) continue;
+            auto& slot = restart_slots_[i];
+            std::lock_guard<std::mutex> lock(slot.mutex);
+            if (!slot.pending || depth < slot.pending->depth) {
+                ++slot.sequence;
+                slot.pending = RestartSignal{key, depth, slot.sequence};
+            }
+        }
+    }
+    std::optional<RestartSignal> restart_pending(unsigned worker) const {
+        if (worker >= restart_slots_.size()) return std::nullopt;
+        auto& slot = restart_slots_[worker];
+        std::lock_guard<std::mutex> lock(slot.mutex);
+        return slot.pending;
+    }
+    // 読出し後により浅い通知が届いた場合、それを誤って消さない。
+    bool clear_restart(unsigned worker, const RestartSignal& observed) {
+        if (worker >= restart_slots_.size()) return false;
+        auto& slot = restart_slots_[worker];
+        std::lock_guard<std::mutex> lock(slot.mutex);
+        if (!slot.pending || slot.pending->sequence != observed.sequence) return false;
+        slot.pending.reset();
+        return true;
+    }
+    void clear() {
+        for (auto& slot : restart_slots_) {
+            std::lock_guard<std::mutex> lock(slot.mutex);
+            slot.pending.reset();
+        }
+    }
+   private:
+    struct RestartSlot {
+        mutable std::mutex mutex;
+        std::optional<RestartSignal> pending;
+        std::uint64_t sequence = 0;
+    };
+    mutable std::array<RestartSlot, 32> restart_slots_{};
+};
 
 // 本家と同じく盤面・手番を索引にし、同じ盤面の持駒別Recordをリストに持つ。
 // 循環や経路依存の結果はPathTable側で管理し、この表に保存しない。
@@ -190,14 +253,16 @@ class ConcurrentPositionRecordTable {
     class WorkingGuard {
        public:
         WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, Color attacker,
-                     Hand black, Hand white, unsigned worker, const Record* initial = nullptr)
+                     Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
+              depth_(depth),
               active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial)) {}
         ~WorkingGuard() { if (active_) table_.set_working(board_, attacker_, black_, white_, worker_, false); }
         WorkingGuard(const WorkingGuard&) = delete;
         WorkingGuard& operator=(const WorkingGuard&) = delete;
         bool active() const { return active_; }
         Color attacker() const { return attacker_; }
+        int depth() const { return depth_; }
 
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
@@ -214,6 +279,7 @@ class ConcurrentPositionRecordTable {
         Color attacker_;
         Hand black_, white_;
         unsigned worker_;
+        int depth_;
         bool active_;
     };
 
