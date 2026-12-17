@@ -9111,6 +9111,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto solo = run_position_parallel(pos, workerTable, 1, executor, 5000, 50, 10000,
                                                     nullptr, {}, {}, {}, partialConfig);
             const auto soloLine = solo.winner ? make_engine_result(pos, solo.workers[*solo.winner]) : EngineResult{};
+            BoundedArena serialArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable serialTable(serialArena, false);
+            const auto unlocked = run_position_parallel(pos, serialTable, 1, executor, 5000, 50, 10000,
+                                                        nullptr, {}, {}, {}, partialConfig);
+            const auto unlockedLine = unlocked.winner ? make_engine_result(pos, unlocked.workers[*unlocked.winner]) : EngineResult{};
+            const auto unsafeParallel = run_position_parallel(pos, serialTable, 4, executor, 5000, 50, 0, nullptr);
+            const bool unlockedOk = unlocked.started && unlocked.winner && unlockedLine.status == EngineResultStatus::Mate
+                                 && unlocked.total_nodes == local.nodes && !serialTable.has_working() && !unsafeParallel.started;
             workerTable.clear();
             const auto parallel = run_position_parallel(pos, workerTable, 4, executor, 5000, 50, 10000,
                                                         nullptr, {}, {}, {}, partialConfig);
@@ -9176,7 +9184,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && solo.total_nodes == solo.workers[*solo.winner].nodes
                         && solo.total_nodes == local.nodes && solo.workers[*solo.winner].record.proof_disproof == local.record.proof_disproof
                         && parallel.started && parallel.winner && parallelLine.status == EngineResultStatus::Mate
-                        && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk && budgetOk
+                        && unlockedOk && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk && budgetOk
                         && !workerTable.has_working() && pos.key() == partialKey);
 
             constexpr std::size_t hashBytes = 8 * 1024 * 1024 + 5;

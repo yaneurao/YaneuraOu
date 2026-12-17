@@ -110,7 +110,7 @@ inline PositionParallelResult run_position_parallel(
         progress->reset();
         records.refresh_arena_usage(progress->position_usage());
     }
-    if (!records.available() || !records.parallel_enabled() || !executor || count == 0 || count > 32)
+    if (!records.available() || !executor || count == 0 || count > 32)
         return output;
     if (total_arena_bytes) {
         const auto position_bytes = records.arena_capacity();
@@ -131,6 +131,8 @@ inline PositionParallelResult run_position_parallel(
         || !restrict_count(table_limits.path_record_bytes, BoundedArena::minimum_capacity())
         || !restrict_count(table_limits.path_twin_bytes, BoundedArena::minimum_capacity()))
         return output;
+    // １ワーカーの専有表では担当ビット・mutexは不要。
+    if (count > 1 && !records.parallel_enabled()) return output;
     using Worker = BasicExperimentalSolver<SharedPositionRecordView>;
     std::vector<std::unique_ptr<Position>> positions(count);
     std::vector<std::unique_ptr<Worker>> solvers(count);
@@ -151,7 +153,8 @@ inline PositionParallelResult run_position_parallel(
         limits.position_record_bytes = 0; // 共有局面表の領域は呼び出し元が確保済み。
         positions[i].reset(new (std::nothrow) Position);
         solvers[i].reset(new (std::nothrow) Worker(&records));
-        if (!positions[i] || !solvers[i] || !solvers[i]->set_worker_id(static_cast<unsigned>(i)))
+        if (!positions[i] || !solvers[i]
+            || (records.parallel_enabled() && !solvers[i]->set_worker_id(static_cast<unsigned>(i))))
             return output;
         positions[i]->copy_from(root);
         solvers[i]->set_restart_signals(&signals);
@@ -190,7 +193,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!plan) return {};
     BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr);
-    ConcurrentPositionRecordTable records(arena, true);
+    ConcurrentPositionRecordTable records(arena, count > 1);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
