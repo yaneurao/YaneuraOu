@@ -5557,6 +5557,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         updated && arena.used() == 0);
         }
         {
+            Record source(HAND_ZERO, HAND_ZERO), target(HAND_ZERO, HAND_ZERO);
+            source.proof_disproof = ProofDisproof(7, 9);
+            source.solved.set(3); source.solved.set(130);
+            source.dag_moves.set(4); source.dag_moves.set(131);
+            source.best_move = make_move_drop(GOLD, SQ_58, BLACK);
+            source.pieces = Hand(3);
+            source.node_count = 42; source.tried_oracle = 17;
+            source.last_move = source.best_move; source.last_captured = W_PAWN;
+            source.pieces_candidate = Hand(2); source.min_pdp = 5;
+            source.working_threads = 7; source.last_to = SQ_58;
+            source.pieces_type = RecordBase::PiecesType::Proof;
+            source.need_full_width = 2; source.false_branch = true; source.dag_terminal = true;
+            target.solved.set(200); target.dag_moves.set(201);
+            target.set_from(source);
+            tester.test("GPS dominance transfer clears extended masks and preserves fields",
+                        target.proof_disproof == source.proof_disproof && target.best_move == source.best_move
+                        && target.pieces == source.pieces && target.node_count == 1
+                        && target.tried_oracle == source.tried_oracle
+                        && target.pieces_candidate == source.pieces_candidate && target.min_pdp == source.min_pdp
+                        && target.working_threads == source.working_threads && target.pieces_type == source.pieces_type
+                        && target.solved == 0 && target.dag_moves == 0
+                        && !target.solved.has_extended_words() && !target.dag_moves.has_extended_words()
+                        && target.last_move == Move::none() && target.last_captured == PIECE_NB
+                        && target.last_to == SQ_NB && !target.need_full_width
+                        && !target.false_branch && !target.dag_terminal
+                        && source.solved.test(130) && source.dag_moves.test(131));
+        }
+        {
             auto previousPos = std::make_unique<Position>();
             const bool positionReady = !previousPos->set("4k4/9/9/9/4p4/4R4/9/9/4K4 b G 1").has_value();
             const auto originalSfen = previousPos->sfen();

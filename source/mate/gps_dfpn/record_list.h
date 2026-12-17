@@ -219,7 +219,7 @@ class RecordList {
             {
                 if (hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
                 {
-                    result.set_from(record.materialize());
+                    result.set_from(record);
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
@@ -228,7 +228,7 @@ class RecordList {
             {
                 if (hand_is_equal_or_superior(defense_stand, record.disproof_pieces()))
                 {
-                    result.set_from(record.materialize());
+                    result.set_from(record);
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
@@ -275,7 +275,7 @@ class RecordList {
                 || record.pieces_type != RecordBase::PiecesType::Proof
                 || !hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
                 continue;
-            result.set_from(record.materialize());
+            result.set_from(record);
             if (record.node_count < std::numeric_limits<std::uint32_t>::max())
                 ++record.node_count;
             // OSLのMoveには捕獲駒も含まれる。やねうら王では別途比較する。

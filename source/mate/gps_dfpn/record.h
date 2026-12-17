@@ -44,8 +44,19 @@ struct Record : RecordBase {
     Record(Hand black, Hand white) : stands{black, white} {}
 
     // 別の手駒構成から結果を引き継ぐ際、局面固有の子・直前手情報は消す。
-    void set_from(const RecordBase& source) {
-        static_cast<RecordBase&>(*this) = source;
+    template<typename Source>
+    void set_from(const Source& source) {
+        // 子の印は引き継がないため、64手超の拡張領域もコピーしない。
+        // SourceはRecordBaseまたは同じフィールドを持つ表内の圧縮記録。
+        // RecordBaseに引き継ぐ項目を追加したときはここも更新する。
+        proof_disproof = source.proof_disproof;
+        best_move = source.best_move;
+        pieces = source.pieces;
+        tried_oracle = source.tried_oracle;
+        pieces_candidate = source.pieces_candidate;
+        min_pdp = source.min_pdp;
+        working_threads = source.working_threads;
+        pieces_type = source.pieces_type;
         node_count = 1;
         solved.reset();
         dag_moves.reset();
