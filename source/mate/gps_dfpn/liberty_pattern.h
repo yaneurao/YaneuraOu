@@ -106,6 +106,45 @@ inline MoveLibertyPatterns move_liberty_patterns(std::uint8_t liberty, std::uint
     return table[liberty][moves];
 }
 
+// 本家の駒種順 GOLD, PAWN, LANCE, KNIGHT, SILVER, BISHOP, ROOK。
+inline constexpr std::array<PieceType, 7> drop_liberty_piece_types = {
+  GOLD, PAWN, LANCE, KNIGHT, SILVER, BISHOP, ROOK};
+
+// drop_liberty[逃げ道と打ち場所][残り逃げ道数] は、その数以下に
+// 抑えられる駒種のビット集合。本家 ProofNumberTable の表と同じ並び。
+inline const std::array<std::uint8_t, 8>& drop_liberty_patterns(std::uint8_t liberty,
+                                                               std::uint8_t drops) {
+    using Patterns = std::array<std::uint8_t, 8>;
+    struct Table {
+      std::array<Patterns, 65536> values{};
+      Table() {
+        for (unsigned mask = 0; mask < values.size(); ++mask) {
+            const auto liberty = std::uint8_t(mask >> 8);
+            const auto drops = std::uint8_t(mask);
+            int count = 0;
+            for (unsigned i = 0; i < 8; ++i)
+                count += (liberty >> i) & 1u;
+            if (count <= 2)
+                continue;
+            for (unsigned p = 0; p < drop_liberty_piece_types.size(); ++p) {
+                int minimum = count;
+                for (unsigned dir = 0; dir < 8; ++dir)
+                    if ((drops & (1u << dir)) && !(liberty & (1u << dir))) {
+                        const auto pattern = liberty_pattern(drop_liberty_piece_types[p], dir, false, liberty);
+                        if (pattern.has_effect)
+                            minimum = std::min(minimum, int(pattern.liberty));
+                    }
+                for (int remaining = minimum; remaining < count; ++remaining)
+                    values[mask][remaining] |= std::uint8_t(1u << p);
+            }
+        }
+      }
+    };
+    // 512 KiBの表を一時的にスタックへ置かず、静的領域で初期化する。
+    static const Table table;
+    return table.values[(unsigned(liberty) << 8) | drops];
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_LIBERTY_PATTERN_H_INCLUDED

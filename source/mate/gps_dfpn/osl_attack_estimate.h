@@ -62,14 +62,13 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
         liberty_count += (liberty >> i) & 1u;
     int proof = std::max(1, liberty_count - 1);
     if (proof >= 2) {
-        for (PieceType type : {GOLD, SILVER, KNIGHT, LANCE, PAWN, BISHOP, ROOK})
-            if (hand_exists(pos.hand_of(attack), type))
-                for (unsigned i = 0; i < 8; ++i)
-                    if ((drops & (1u << i)) && !(liberty & (1u << i))) {
-                        const auto pattern = liberty_pattern(type, i, false, liberty);
-                        if (pattern.has_effect)
-                            proof = std::min(proof, int(pattern.liberty));
-                    }
+        std::uint8_t hand_mask = 0;
+        for (unsigned p = 0; p < drop_liberty_piece_types.size(); ++p)
+            if (hand_exists(pos.hand_of(attack), drop_liberty_piece_types[p]))
+                hand_mask |= std::uint8_t(1u << p);
+        const auto& patterns = drop_liberty_patterns(liberty, drops);
+        while (proof > 1 && (hand_mask & patterns[proof - 1]))
+            --proof;
     }
     if (proof >= 2) {
         // 玉の周囲に移動できる大駒のうち、成駒または成れる駒があるか。

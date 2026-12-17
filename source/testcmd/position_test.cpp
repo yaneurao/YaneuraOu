@@ -5264,6 +5264,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
         tester.test("GPS move liberty tables match calculations and OSL",
                     movePatternsMatch && moveLibertyHash == 10670205273316723895ull);
+        // 本家の drop_liberty 表全体（65,536組×逃げ道数8種）のハッシュ。
+        std::uint64_t dropLibertyHash = 14695981039346656037ull;
+        for (unsigned mask = 0; mask < 65536; ++mask)
+            for (auto value : drop_liberty_patterns(std::uint8_t(mask >> 8), std::uint8_t(mask)))
+                dropLibertyHash = (dropLibertyHash ^ value) * 1099511628211ull;
+        tester.test("GPS drop liberty table matches OSL", dropLibertyHash == 13864635563276397957ull);
         pos_init("9/9/9/9/4k4/9/9/9/K8 b - 1");
         tester.test("GPS central king has eight liberty squares",
                     king_liberty_mask(pos, BLACK, false) == 0xff);
