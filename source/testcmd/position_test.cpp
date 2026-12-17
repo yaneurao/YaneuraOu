@@ -13740,6 +13740,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && fullOpenedLance.status == ShortMateStatus::Found
                     && fullOpenedLance.record.best_move == openedLanceMate
                     && oslOpenedLance.status == ShortMateStatus::NotFound && pos.sfen() == openedLanceSfen);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        // 玉の逃げ道が残る駒打ちと、利き表を一時保留した際のフォールバック。
+        pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
+        const Move escapedKnight = USIEngine::to_move(pos, "N*4c");
+        const bool obviousEscape = escapedKnight.is_ok() && pos.legal(escapedKnight)
+                                && pos.gives_check(escapedKnight) && drop_leaves_king_liberty(pos, escapedKnight);
+        bool mateAfterDrop = true;
+        if (escapedKnight.is_ok()) {
+            pos.do_move(escapedKnight, true);
+            mateAfterDrop = pos.is_mated();
+            pos.undo_move(escapedKnight);
+        }
+        bool dropFilterFallback = true;
+#if defined(GPS_LAZY_PROBE_STUDY)
+        const bool suspended = pos.gps_begin_probe();
+        dropFilterFallback = suspended && !drop_leaves_king_liberty(pos, escapedKnight);
+        if (suspended) pos.gps_end_probe();
+#endif
+        tester.test("GPS dropped check with surviving liberty cannot mate",
+                    obviousEscape && !mateAfterDrop && dropFilterFallback);
+#endif
         // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
         pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");
         const auto behindKingSfen = pos.sfen();
