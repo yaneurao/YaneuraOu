@@ -98,7 +98,8 @@ class ConcurrentPositionRecordTable {
     // single_shardは表の生存中固定する。set_parallel()で同期方式を変更しても
     // 既存のレコードが別の区画に移ったように見えてはならない。
     explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false, bool single_shard = false)
-        : arena_(arena), shards_(new (std::nothrow) Shard[ShardCount]), single_shard_(single_shard) {
+        : arena_(arena), shards_(new (std::nothrow) Shard[single_shard ? 1 : ShardCount]),
+          single_shard_(single_shard) {
         set_parallel(parallel);
     }
     ~ConcurrentPositionRecordTable() {
@@ -125,7 +126,7 @@ class ConcurrentPositionRecordTable {
     // 診断用。全ワーカーのjoin後に呼ぶ。通常の探索経路では走査しない。
     bool has_working() const {
         if (!shards_) return false;
-        for (std::size_t i = 0; i < ShardCount; ++i) {
+        for (std::size_t i = 0; i < shard_count(); ++i) {
             const auto& shard = shards_[i];
             for (const auto& table : shard.records)
                 if (table && table->has_working()) return true;
@@ -279,7 +280,7 @@ class ConcurrentPositionRecordTable {
     std::size_t collect(std::size_t threshold) {
         if (!available()) return 0;
         std::size_t removed = 0;
-        for (std::size_t i = 0; i < ShardCount; ++i) {
+        for (std::size_t i = 0; i < shard_count(); ++i) {
             auto& shard = shards_[i];
             std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
             if (parallel_) lock.lock();
@@ -291,12 +292,13 @@ class ConcurrentPositionRecordTable {
 
     void clear() {
         if (!shards_) return;
-        for (std::size_t i = 0; i < ShardCount; ++i)
+        for (std::size_t i = 0; i < shard_count(); ++i)
             for (auto& table : shards_[i].records) table.reset();
         size_.store(0, std::memory_order_relaxed);
     }
 
    private:
+    std::size_t shard_count() const { return single_shard_ ? 1 : ShardCount; }
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
         if (single_shard_) return shards_[0];

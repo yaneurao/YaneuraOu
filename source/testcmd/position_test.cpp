@@ -879,8 +879,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                      && read.proof_disproof == value.proof_disproof
                      && table.probe_exact(board, WHITE, HAND_ZERO, HAND_ZERO, read)
                      && read.proof_disproof == value.proof_disproof;
+            ok = ok && table.set_working(boards[0], BLACK, HAND_ZERO, HAND_ZERO, 0, true)
+                 && table.has_working() && table.collect(1) == 5 && table.size() == 1
+                 && table.set_working(boards[0], BLACK, HAND_ZERO, HAND_ZERO, 0, false)
+                 && !table.has_working() && table.collect(1) == 1;
             table.set_parallel(false);
-            ok = ok && table.size() == 6;
+            ok = ok && table.size() == 0;
             table.clear();
             ok = ok && table.size() == 0 && arena.used() == 0;
             tester.test("GPS single-shard position table retains records across synchronization changes", ok);
