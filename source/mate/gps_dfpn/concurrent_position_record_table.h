@@ -197,6 +197,7 @@ class ConcurrentPositionRecordTable {
         WorkingGuard(const WorkingGuard&) = delete;
         WorkingGuard& operator=(const WorkingGuard&) = delete;
         bool active() const { return active_; }
+        Color attacker() const { return attacker_; }
 
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。

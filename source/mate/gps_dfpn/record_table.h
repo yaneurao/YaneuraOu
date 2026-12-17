@@ -71,8 +71,8 @@ class RecordTable {
     // 呼び出し側は照会から検証まで表が変更されないことを保証する。
     Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
         const Move move = record.best_move;
-        if (move.is_ok() && (!pos.pseudo_legal(move, true) || !pos.legal(move)
-                             || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
+        if (move != Move::none() && (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)
+                                     || (pos.side_to_move() == attack_ && !pos.gives_check(move))))
         {
             // 持駒優越で攻方の不詰または受方の詰みを引き継ぐと、
             // 証明元の候補手の打ち駒が対象側にないことがある。
@@ -96,7 +96,7 @@ class RecordTable {
                 return king != SQ_NB && !checkers.more_than_one()
                     && bool(Attacks::between_exclusive_bb(king, checkers.lsb()) & to);
             };
-            if (dominance_hit && move.is_drop()
+            if (move.is_ok() && dominance_hit && move.is_drop()
                 && ((pos.side_to_move() == attack_ && record.proof_disproof.is_checkmate_fail())
                     || (pos.side_to_move() != attack_ && record.proof_disproof.is_checkmate_success()))
                 && move.move_dropped_piece() >= PAWN && move.move_dropped_piece() < PIECE_HAND_NB

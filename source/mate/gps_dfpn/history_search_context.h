@@ -242,8 +242,8 @@ class HistorySearchContext {
             hit = bounded_records_ ? bounded_records_->probe(context, found) : records_.probe(context, found);
         // hash衝突では別局面の手が混ざる。生成された手の手番は表の照合で保証し、
         // 局面に対する擬似合法性・自殺手・攻方の王手をここで確認する。
-        if (!hit || (found.best_move.is_ok()
-            && (!pos.pseudo_legal(found.best_move, true) || !pos.legal(found.best_move)
+        if (!hit || (found.best_move != Move::none()
+            && (!found.best_move.is_ok() || !pos.pseudo_legal(found.best_move, true) || !pos.legal(found.best_move)
                 || (pos.side_to_move() == attacker_ && !pos.gives_check(found.best_move))))) return false;
         record = std::move(found);
         return true;
@@ -303,6 +303,8 @@ class HistorySearchContext {
                                         : bounded_records_->probe(context, found);
         } else
             child.found = records_.probe(context, found);
+        if (child.found && found.best_move != Move::none() && !found.best_move.is_ok())
+            child.found = false;
         if (child.found && found.best_move.is_ok()) {
             const bool suspended = pos.gps_begin_probe();
             pos.do_move(move, entered->gives_check);

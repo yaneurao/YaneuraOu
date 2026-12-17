@@ -295,6 +295,7 @@ class BasicExperimentalSolver {
         path_collections_ = 0;
         path_records_collected_ = 0;
         nodes_ = 0;
+        invalid_shared_move_ = false;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -367,6 +368,10 @@ class BasicExperimentalSolver {
         }
         if (root_iteration.initial_nodes && stopped())
             result.status = ExperimentalStatus::Stopped;
+        if (invalid_shared_move_) {
+            if (result.status != ExperimentalStatus::Stopped) result.status = ExperimentalStatus::Unsupported;
+            result.record.best_move = Move::none();
+        }
         const auto status = result.status == ExperimentalStatus::Complete
                          && !result.record.proof_disproof.is_final()
                           ? ExperimentalStatus::Threshold : result.status;
@@ -771,6 +776,15 @@ class BasicExperimentalSolver {
             if (!working->store_and_leave(record)) {
                 maybe_collect_records(records, true);
                 if (!working->store_and_leave(record)) return false;
+            }
+            // 保存時に他ワーカーの確定値が返ることがある。局面hashの完全衝突でも
+            // 不正手を返さないよう、通常の局面表照会と同じ検証を行う。
+            const Move best = record.best_move;
+            if ((best != Move::none() && !best.is_ok())
+                || (best.is_ok() && (!pos.pseudo_legal(best, true) || !pos.legal(best)
+                    || (pos.side_to_move() == working->attacker() && !pos.gives_check(best))))) {
+                invalid_shared_move_ = true;
+                return false;
             }
             note_position_records(records);
         } else if (!store_record(pos, records, record))
@@ -1959,6 +1973,7 @@ class BasicExperimentalSolver {
     std::vector<DefenseChildren> defense_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;
+    bool invalid_shared_move_ = false;
     TableLimits table_limits_;
     ShortSearchConfig short_search_;
     std::optional<OslPieceNumbers> piece_numbers_;

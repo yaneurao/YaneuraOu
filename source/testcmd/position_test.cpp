@@ -5250,6 +5250,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && pos.legal(record.best_move) && !pos.gives_check(record.best_move)
                  && collisionGuard.store(pos.board_key(), record)
                  && collisionGuard.probe(pos).proof_disproof == ProofDisproof::unknown();
+            record.best_move = Move::null();
+            ok = ok && collisionGuard.store(pos.board_key(), record)
+                 && collisionGuard.probe(pos).proof_disproof == ProofDisproof::unknown();
+            record.best_move = Move::none();
+            ok = ok && collisionGuard.store(pos.board_key(), record)
+                 && collisionGuard.probe(pos).proof_disproof == record.proof_disproof;
             record.best_move = USIEngine::to_move(pos, "R*5b");
             ok = ok && record.best_move.is_ok() && pos.gives_check(record.best_move)
                  && collisionGuard.store(pos.board_key(), record)
@@ -6416,6 +6422,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS shared attack child reports working thread count",
                     attackMarked && attackUnmarked && attackCleared && busyAttack && busyAttack->working == 3
                     && lessBusyAttack && lessBusyAttack->working == 2 && pos.key() == rootKey);
+        {
+            BoundedArena arena(65536);
+            HistorySearchContext history(4, 2, &arena, 8, true);
+            const std::vector<ExactHistoryPosition> trace{ExactHistoryPosition(pos)};
+            const bool ready = history.start(pos, trace, BLACK, 0, 1) == HistoryStatus::Ready;
+            const auto put = [&](Move best) {
+                bool stored = false;
+                const auto state = history.visit_child<true>(pos, checkingDrop, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.proof_disproof = ProofDisproof(3, 4);
+                    record.best_move = best;
+                    stored = history.store(pos, 4, checkingDrop, NO_PIECE, record);
+                });
+                return state == HistoryStatus::Ready && stored;
+            };
+            const bool badStored = ready && put(Move::null());
+            const auto slowBad = history.probe_child_with_move<true>(pos, checkingDrop, 4, NO_PIECE);
+            const auto fastBad = history.probe_child<true>(pos, checkingDrop, 4, NO_PIECE);
+            const bool emptyStored = put(Move::none());
+            const auto slowEmpty = history.probe_child_with_move<true>(pos, checkingDrop, 4, NO_PIECE);
+            const auto fastEmpty = history.probe_child<true>(pos, checkingDrop, 4, NO_PIECE);
+            tester.test("GPS history child rejects special move in both probe paths",
+                        badStored && !slowBad.found && !fastBad.found && emptyStored
+                        && slowEmpty.found && fastEmpty.found && pos.key() == rootKey);
+        }
         {
             HistorySearchContext historyRecords(1, 2);
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
@@ -8708,6 +8740,47 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && retainedOwner && clearedOwner
                         && disabledWorker.status == ExperimentalStatus::Unsupported && disabledWorker.nodes == 0
                         && pos.key() == partialKey && pos.sfen() == partialSfen);
+            workerTable.clear();
+            Record collision(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            collision.proof_disproof = ProofDisproof::checkmate();
+            collision.set_proof_pieces(HAND_ZERO);
+            collision.best_move = make_move(SQ_55, SQ_54, make_piece(~pos.side_to_move(), KING));
+            const bool invalidMove = !pos.pseudo_legal(collision.best_move, true);
+            const bool collisionStored = workerTable.store(pos.board_key(), pos.side_to_move(), collision);
+            const auto collisionResult = worker.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            Record collisionAfter;
+            const bool collisionReleased = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                               pos.hand_of(BLACK), pos.hand_of(WHITE), collisionAfter)
+                                        && collisionAfter.working_threads == 0;
+            tester.test("GPS position worker rejects illegal move returned by shared store",
+                        invalidMove && collisionStored && collisionReleased
+                        && collisionResult.status == ExperimentalStatus::Unsupported
+                        && collisionResult.record.best_move == Move::none() && pos.key() == partialKey);
+            Move nonchecking = Move::none();
+            for (Move move : MoveList<LEGAL_ALL>(pos))
+                if (!pos.gives_check(move)) { nonchecking = move; break; }
+            workerTable.clear();
+            collision.best_move = nonchecking;
+            const bool noncheckingStored = nonchecking.is_ok()
+                && workerTable.store(pos.board_key(), pos.side_to_move(), collision);
+            const auto noncheckingResult = worker.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            const bool noncheckingReleased = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                                 pos.hand_of(BLACK), pos.hand_of(WHITE), collisionAfter)
+                                          && collisionAfter.working_threads == 0;
+            tester.test("GPS position worker rejects nonchecking move returned by shared store",
+                        noncheckingStored && noncheckingReleased
+                        && noncheckingResult.status == ExperimentalStatus::Unsupported
+                        && noncheckingResult.record.best_move == Move::none() && pos.key() == partialKey);
+            workerTable.clear();
+            collision.best_move = Move::null();
+            const bool specialStored = workerTable.store(pos.board_key(), pos.side_to_move(), collision);
+            const auto specialResult = worker.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            const bool specialReleased = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
+                                             pos.hand_of(BLACK), pos.hand_of(WHITE), collisionAfter)
+                                      && collisionAfter.working_threads == 0;
+            tester.test("GPS position worker rejects special move returned by shared store",
+                        specialStored && specialReleased && specialResult.status == ExperimentalStatus::Unsupported
+                        && specialResult.record.best_move == Move::none() && pos.key() == partialKey);
             auto orderedConfig = partialConfig;
             orderedConfig.osl_move_order = true;
             orderedConfig.osl_history_order = true;
