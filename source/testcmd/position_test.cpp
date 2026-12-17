@@ -4884,7 +4884,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             for (Move move : promotionChecks) {
                 const Piece captured = pos.piece_on(move.to_sq());
                 const auto compare = [&] {
-                    const auto slow = context.probe_child(pos, move, 1, captured);
+                    const auto slow = context.probe_child_with_move(pos, move, 1, captured);
                     const auto fast = context.probe_child<true>(pos, move, 1, captured);
                     return slow.status == fast.status && slow.fourfold == fast.fourfold
                         && slow.found == fast.found && slow.working == fast.working
@@ -6966,6 +6966,68 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sharedDefense.path == knownDefense.path
                     && knownDefense.path == &defensePath && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         {
+            BoundedArena arena(4 * 1024 * 1024);
+            HistorySearchContext context(1000, 4, &arena, 128, true);
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            bool equivalent = context.start(pos, history, WHITE, 0, 2) == HistoryStatus::Ready;
+            int checked = 0, validated = 0;
+            for (Move move : MoveList<LEGAL_ALL>(pos)) {
+                const Piece captured = pos.piece_on(move.to_sq());
+                const auto compare = [&] {
+                    const auto slow = context.probe_child_with_move(pos, move, 4, captured);
+                    const auto fast = context.probe_child(pos, move, 4, captured);
+                    return slow.status == fast.status && slow.fourfold == fast.fourfold
+                        && slow.found == fast.found && slow.working == fast.working
+                        && slow.record.stands == fast.record.stands
+                        && slow.record.best_move == fast.record.best_move
+                        && slow.record.proof_disproof == fast.record.proof_disproof
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen;
+                };
+                equivalent &= compare();
+                bool stored = false;
+                const auto visit = context.visit_child(pos, move, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    for (Move reply : MoveList<LEGAL_ALL>(pos))
+                        if (pos.gives_check(reply)) { record.best_move = reply; ++validated; break; }
+                    stored = context.store(pos, 4, move, captured, record);
+                });
+                equivalent &= visit == HistoryStatus::Ready && stored && compare();
+                stored = false;
+                context.visit_child(pos, move, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.best_move = move;
+                    stored = context.store(pos, 4, move, captured, record);
+                });
+                const auto invalid = context.probe_child(pos, move, 4, captured);
+                equivalent &= stored && !invalid.found && compare();
+                ++checked;
+            }
+            tester.test("GPS key-only defense probe matches move-based lookup",
+                        equivalent && checked > 0 && validated > 0);
+        }
+        {
+            auto counter = std::make_unique<Position>();
+            const bool set = !counter->set("4k4/9/9/9/4Rr3/9/9/9/4K4 w - 1").has_value();
+            const auto before = counter->sfen();
+            const Move move = USIEngine::to_move(*counter, "4e5e");
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(*counter)};
+            BoundedArena arena(4 * 1024 * 1024);
+            HistorySearchContext context(100, 4, &arena, 128, true);
+            const auto ready = context.start(*counter, history, BLACK, 0, 2);
+            bool equivalent = set && move.is_ok() && counter->legal(move) && counter->gives_check(move);
+            if (equivalent) {
+                const Piece captured = counter->piece_on(move.to_sq());
+                const auto slow = context.probe_child_with_move(*counter, move, 1, captured);
+                const auto fast = context.probe_child(*counter, move, 1, captured);
+                equivalent = slow.status == HistoryStatus::Ready && fast.status == slow.status
+                          && fast.fourfold == slow.fourfold && fast.found == slow.found
+                          && fast.record.stands == slow.record.stands && counter->sfen() == before;
+            }
+            tester.test("GPS key-only defense probe preserves countercheck", ready == HistoryStatus::Ready && equivalent);
+        }
+        {
             HistorySearchContext historyRecords(1, 2);
             const std::vector<ExactHistoryPosition> rootHistory{ExactHistoryPosition(pos)};
             const auto ready = historyRecords.start(pos, rootHistory, WHITE, 0, 1);
@@ -8965,15 +9027,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 BoundedArena keyArena(4 * 1024 * 1024);
                 HistorySearchContext keyContext(100, 32, &keyArena, 128, true);
                 const auto keyReady = keyContext.start(*historyPos, trace, BLACK, 16, 5);
-                const auto slowCycle = keyContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto slowCycle = keyContext.probe_child_with_move(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 const auto fastCycle = keyContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 keyContext.set_twofold_search(true);
-                const auto slowTwo = keyContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto slowTwo = keyContext.probe_child_with_move(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 const auto fastTwo = keyContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 BoundedArena limitedArena(4 * 1024 * 1024);
                 HistorySearchContext limitedContext(100, 32, &limitedArena, 128, true);
                 const auto limitedReady = limitedContext.start(*historyPos, trace, BLACK, 16, 0);
-                const auto slowLimit = limitedContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto slowLimit = limitedContext.probe_child_with_move(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 const auto fastLimit = limitedContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 tester.test("GPS key-only checking probe preserves perpetual-check repetition",
                             keyReady == HistoryStatus::Ready && slowCycle.status == HistoryStatus::Fourfold
@@ -9037,6 +9099,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const char* moves[] = {"2b1a", "3g2g", "1a2b", "2g3g", "7h5f", "6f7g",
                                    "5f7h", "7g6f", "7h5f", "6f7g", "5f7h", "7g6f"};
             bool legal = true;
+            int cycleIndex = 0;
             for (const char* text : moves)
             {
                 const auto move = USIEngine::to_move(*historyPos, text);
@@ -9045,8 +9108,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     legal = false;
                     break;
                 }
+                if (cycleIndex == 11) {
+                    const auto before = historyPos->sfen();
+                    BoundedArena arena(4 * 1024 * 1024);
+                    HistorySearchContext context(100, 32, &arena, 128, true);
+                    const auto ready = context.start(*historyPos, trace, historyPos->side_to_move(), 16, 5);
+                    const Piece captured = historyPos->piece_on(move.to_sq());
+                    const auto slow = context.probe_child_with_move(*historyPos, move, 0, captured);
+                    const auto fast = context.probe_child(*historyPos, move, 0, captured);
+                    context.set_twofold_search(true);
+                    const auto slowTwo = context.probe_child_with_move(*historyPos, move, 0, captured);
+                    const auto fastTwo = context.probe_child(*historyPos, move, 0, captured);
+                    tester.test("GPS key-only non-check probe preserves repetition policy",
+                                ready == HistoryStatus::Ready && !historyPos->gives_check(move)
+                                && slow.status == HistoryStatus::Fourfold && fast.status == slow.status
+                                && fast.fourfold == slow.fourfold && fast.fourfold == FourfoldCheck::Neither
+                                && slowTwo.status == HistoryStatus::Fourfold && fastTwo.status == slowTwo.status
+                                && fastTwo.fourfold == slowTwo.fourfold && historyPos->sfen() == before);
+                }
                 historyPos->do_move(move);
                 trace.emplace_back(*historyPos);
+                ++cycleIndex;
             }
             ExactRepetitionHistory exactPath;
             const auto status = exactPath.start(*historyPos, trace, 16, 5);

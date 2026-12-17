@@ -118,12 +118,17 @@ class HistorySearchContext {
     // 千日手の子には記録を使わず、履歴上限などの失敗も確定値に変換しない。
     template<bool KnownCheck = false>
     ChildRecord probe_child(Position& pos, Move move, int remaining, Piece captured) {
+        if (remaining < 0) return {};
+#if defined(GPS_LAZY_PROBE_STUDY)
+        if (auto fast = probe_without_move<KnownCheck>(pos, move, remaining, captured)) return std::move(*fast);
+#endif
+        return probe_child_with_move<KnownCheck>(pos, move, remaining, captured);
+    }
+    // 実着手を使う経路。完全履歴用のフォールバックと両方式の照合に使う。
+    template<bool KnownCheck = false>
+    ChildRecord probe_child_with_move(Position& pos, Move move, int remaining, Piece captured) {
         ChildRecord child;
         if (remaining < 0) return child;
-#if defined(GPS_LAZY_PROBE_STUDY)
-        if constexpr (KnownCheck)
-            if (auto fast = probe_check_without_move(pos, move, remaining, captured)) return std::move(*fast);
-#endif
 #if defined(GPS_LAZY_PROBE_STUDY)
         // This visit only inspects history, the table and move legality; it
         // always undoes the child before returning. No child effect state is
@@ -235,16 +240,18 @@ class HistorySearchContext {
 
    private:
 #if defined(GPS_LAZY_PROBE_STUDY)
-    // hashのみで履歴を照合する王手の下見。保存手の検証時だけ実着手する。
+    // hashのみで履歴を照合する下見。保存手の検証時だけ実着手する。
     // 合成できない場合は従来の着手・取り消し経路へ戻す。
-    std::optional<ChildRecord> probe_check_without_move(Position& pos, Move move, int remaining, Piece captured) {
+    template<bool KnownCheck>
+    std::optional<ChildRecord> probe_without_move(Position& pos, Move move, int remaining, Piece captured) {
         if (!use_digest_ || !current(pos) || !move.is_ok()
             || next_token_ == std::numeric_limits<std::uint64_t>::max()
             || pos.game_ply() == std::numeric_limits<int>::max()) return std::nullopt;
         const auto successor = successor_position_key(pos, move);
         if (!successor) return std::nullopt;
-        ASSERT_LV5(pos.gives_check(move));
-        ExactHistoryPosition next(successor->key, successor->position.turn, true);
+        if constexpr (KnownCheck) { ASSERT_LV5(pos.gives_check(move)); }
+        const bool gives_check = KnownCheck || pos.gives_check(move);
+        ExactHistoryPosition next(successor->key, successor->position.turn, gives_check);
         next.black = successor->position.stands[BLACK];
         next.white = successor->position.stands[WHITE];
         last_fourfold_ = FourfoldCheck::None;
@@ -269,7 +276,7 @@ class HistorySearchContext {
             child.found = records_.probe(context, found);
         if (child.found && found.best_move.is_ok()) {
             const bool suspended = pos.gps_begin_probe();
-            pos.do_move(move, true);
+            pos.do_move(move, gives_check);
             const Move best = found.best_move;
             child.found = pos.pseudo_legal(best, true) && pos.legal(best)
                        && (pos.side_to_move() != attacker_ || pos.gives_check(best));
