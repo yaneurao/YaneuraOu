@@ -2969,6 +2969,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && compare(rawSortedOnce));
         }
         {
+            // 同順位の手の元の順序と、短い列と長い列の切り替えを確認する。
+            bool matching = true;
+            for (int size : {0, 1, 32, 33, 600}) {
+                std::vector<std::pair<int, int>> original;
+                for (int i = 0; i < size; ++i)
+                    original.emplace_back((i * 17 + 3) % 9, i);
+                auto expected = original;
+                const auto less = [](const auto& a, const auto& b) { return a.first < b.first; };
+                std::stable_sort(expected.begin(), expected.end(), less);
+                Mate::GpsDfpn::stable_sort_mate_candidates(original.begin(), original.end(), less);
+                matching &= original == expected;
+            }
+            tester.test("GPS mate candidate stable ordering", matching);
+        }
+        {
             // muso040: 角の利きを遮る銀は、直接王手より開き王手を先に生成する。
             using namespace Mate::GpsDfpn;
             auto opened = std::make_unique<Position>();

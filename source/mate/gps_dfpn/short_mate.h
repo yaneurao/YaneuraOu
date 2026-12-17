@@ -4,6 +4,7 @@
 #ifndef GPS_DFPN_SHORT_MATE_H_INCLUDED
 #define GPS_DFPN_SHORT_MATE_H_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -30,6 +31,25 @@ struct NodeProgress {
 };
 
 enum class ShortMateStatus { Found, NotFound, NodeLimit, PlyLimit, Stopped, Unsupported };
+
+// 短い候補列は挿入ソートで同順位の順序を保つ。長い場合は二次時間を避ける。
+template<typename Iterator, typename Compare>
+inline void stable_sort_mate_candidates(Iterator first, Iterator last, Compare less) {
+    if (last - first > 32) {
+        std::stable_sort(first, last, less);
+        return;
+    }
+    for (auto current = first; current != last; ++current) {
+        auto value = std::move(*current);
+        auto hole = current;
+        while (hole != first && less(value, *(hole - 1))) {
+            *hole = std::move(*(hole - 1));
+            --hole;
+        }
+        *hole = std::move(value);
+    }
+}
+
 struct ShortMateResult {
     ShortMateStatus status = ShortMateStatus::NotFound;
     Record record;
@@ -392,12 +412,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             immediate_indices.resize(checks.moves.size());
             for (std::size_t i = 0; i < immediate_indices.size(); ++i)
                 immediate_indices[i] = i;
-            std::stable_sort(immediate_indices.begin(), immediate_indices.end(), [&](std::size_t a, std::size_t b) {
+            stable_sort_mate_candidates(immediate_indices.begin(), immediate_indices.end(), [&](std::size_t a, std::size_t b) {
                 return immediate_less(checks.moves[a], checks.moves[b]);
             });
         }
         else
-            std::stable_sort(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
+            stable_sort_mate_candidates(checks.moves.begin(), checks.moves.end(), [&](Move a, Move b) {
                 return immediate_less(a, b);
             });
     }
