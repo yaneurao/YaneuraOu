@@ -65,10 +65,15 @@ class ChildMask {
     }
 
     void merge_from(const ChildMask& other) {
-        low_ |= other.low_;
-        if (other.extra_) {
+        merge_bits(other.low_, other.extra_.get());
+    }
+    // Merge an inline mask and optional extended words without materializing
+    // a temporary ChildMask from a table record.
+    void merge_bits(std::uint64_t low, const Extra* extra) {
+        low_ |= low;
+        if (extra) {
             if (!extra_) extra_ = std::make_unique<Extra>();
-            for (std::size_t i = 0; i < ExtraWords; ++i) (*extra_)[i] |= (*other.extra_)[i];
+            for (std::size_t i = 0; i < ExtraWords; ++i) (*extra_)[i] |= (*extra)[i];
         }
     }
     void reset() { low_ = 0; extra_.reset(); }

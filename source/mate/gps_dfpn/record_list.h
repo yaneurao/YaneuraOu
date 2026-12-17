@@ -209,12 +209,10 @@ class RecordList {
             if (entry->record.stands[BLACK] != value.stands[BLACK]) continue;
             assert(entry->record.stands[WHITE] == value.stands[WHITE]);
             if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
-            Record previous;
-            materialize_into(*entry, previous);
+            const auto& previous = entry->record;
             if (previous.proof_disproof.is_final()) {
                 if (leaving) entry->record.working_threads &= ~leaving;
-                previous.working_threads &= ~leaving;
-                if (stored) *stored = std::move(previous);
+                if (stored) materialize_into(*entry, *stored);
                 return true;
             }
             Record merged = value;
@@ -222,8 +220,9 @@ class RecordList {
             if (parallel && !value.proof_disproof.is_final()) {
                 merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
                 merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-                merged.solved.merge_from(previous.solved);
-                merged.dag_moves.merge_from(previous.dag_moves);
+                const auto* extra = previous.extended ? &static_cast<const ExtendedNode&>(*entry).masks : nullptr;
+                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
+                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
                 merged.false_branch |= previous.false_branch;
                 merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
             }

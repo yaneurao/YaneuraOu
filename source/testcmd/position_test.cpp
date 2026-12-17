@@ -976,9 +976,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             bool ok = table.store(board, BLACK, value) && table.store(board, BLACK, update)
                    && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
                    && read.solved.test(2) && read.solved.test(80) && table.size() == 1;
+            value.solved.set(4);
+            value.dag_moves.set(90);
+            ok = ok && table.store(board, BLACK, value)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                 && read.solved.test(2) && read.solved.test(4) && read.solved.test(80)
+                 && read.dag_moves.test(90);
             read.proof_disproof = ProofDisproof::no_checkmate();
             read.set_disproof_pieces(HAND_ZERO);
-            ok = ok && table.store(board, BLACK, read) && table.store(board, BLACK, value)
+            Record returned(HAND_ZERO, HAND_ZERO);
+            ok = ok && table.store(board, BLACK, read) && table.store(board, BLACK, value, -1, &returned)
+                 && returned.proof_disproof.is_checkmate_fail() && returned.solved.test(80)
+                 && returned.dag_moves.test(90)
+                 && table.store(board, BLACK, value, -1, &value)
+                 && value.proof_disproof.is_checkmate_fail() && value.solved.test(80)
+                 && value.dag_moves.test(90)
                  && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
                  && read.proof_disproof.is_checkmate_fail() && read.solved.test(80);
             table.clear();
