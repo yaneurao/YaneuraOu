@@ -9690,6 +9690,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         if (!witnessOk || (!attacking && !hasDefense)) { witnessOk = false; break; }
                     }
                     tester.test("GPS cycle graph no-mate witness closes under legal checks", witnessOk);
+                    EngineSearchConfig fallback;
+                    fallback.nodes_limit = 200000;
+                    fallback.depth_limit = 50;
+                    fallback.cycle_fallback = {10000, 100000, true, 0, 16 * 1024 * 1024, true, true};
+                    ExperimentalSolver graphSolver;
+                    const auto graphSearch = run_engine_search(*checkedNoMate, graphSolver, fallback);
+                    fallback.nodes_limit = graphSearch.search.nodes + 1;
+                    const auto constrained = run_engine_search(*checkedNoMate, graphSolver, fallback);
+                    BoundedArena tinyGraphArena(1024 * 1024);
+                    const auto tinyGraph = analyze_bounded_cycle_graph(*checkedNoMate, tinyGraphArena, 10000, 100000,
+                                                                      nullptr, nullptr, 0, nullptr, 1);
+                    std::atomic<bool> graphStop{true};
+                    const auto stoppedGraph = run_engine_search(*checkedNoMate, graphSolver, fallback, &graphStop);
+                    tester.test("GPS cycle fallback validates no-mate within combined budget",
+                                graphSearch.cycle_attempted && graphSearch.cycle.status == CycleGraphStatus::NoMate
+                                && graphSearch.result.status == EngineResultStatus::NoMate
+                                && graphSearch.nodes_with_cycle() <= 200000
+                                && constrained.nodes_with_cycle() <= fallback.nodes_limit
+                                && constrained.result.status == EngineResultStatus::Unknown
+                                && tinyGraph.expanded <= 1 && tinyGraph.status == CycleGraphStatus::Unknown
+                                && !stoppedGraph.cycle_attempted && stoppedGraph.result.status == EngineResultStatus::Stopped
+                                && checkedNoMate->sfen() == original);
                     Mate::Dfpn::MateConfig noMateConfig;
                     noMateConfig.max_nodes = 200000;
                     noMateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
