@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "../../position.h"
+#include "effect_count.h"
 #include "proof_disproof.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -18,8 +19,9 @@ inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
     assert(move.is_ok() && liberty_proof > 0 && liberty_proof < ProofDisproof::PROOF_LIMIT - 2);
     const Color attack = pos.side_to_move();
     const Square to = move.to_sq();
-    const int attack_support = pos.attackers_to(attack, to).popcount();
-    const int defense_support = pos.attackers_to(~attack, to).popcount();
+    // 本家の countEffect と同様、差分更新済みの利き数を使う。
+    const int attack_support = effect_count(pos, attack, to);
+    const int defense_support = effect_count(pos, ~attack, to);
     std::uint32_t proof = liberty_proof + (defense_support >= 2 ? 1 : 0);
     std::uint32_t disproof = 1;
     if (attack_support + int(move.is_drop()) > defense_support)
