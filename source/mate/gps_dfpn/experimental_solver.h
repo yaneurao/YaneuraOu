@@ -290,6 +290,9 @@ class BasicExperimentalSolver {
         defense_three_ply_total_capped_ = 0;
         partial_defense_nodes_ = partial_defense_widened_ = partial_defense_empty_ = 0;
         defense_loop_saves_ = 0;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        loop_events_ = 0;
+#endif
         dag_frames_.clear();
         dag_trace_attempts_ = dag_trace_found_ = 0;
         dag_final_attempts_ = dag_final_found_ = 0;
@@ -753,6 +756,9 @@ class BasicExperimentalSolver {
     }
 
     Result loop_result(NodeVisit& visit, PathTable& paths, const PathEncoding& path, Record record) {
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        ++loop_events_;
+#endif
         if (visit.status() != NodeVisitStatus::AlreadyVisiting)
         {
             if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record))
@@ -2271,6 +2277,9 @@ class BasicExperimentalSolver {
     std::vector<Move> active_line_;
     std::uint64_t last_pv_nodes_ = 0;
     std::uint64_t nodes_ = 0, limit_ = 0;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    std::uint64_t loop_events_ = 0; // 研究用テストで循環を実際に通過したことを確認する。
+#endif
     int depth_limit_ = 0;
 };
 

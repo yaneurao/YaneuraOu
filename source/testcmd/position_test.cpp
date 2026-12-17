@@ -10017,6 +10017,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                  && pawnPosition->legal(answer.line.front());
                 }
                 tester.test("GPS bounded frontier rejects pawn-drop mate", boundedPawnOk);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                auto cycle = std::make_unique<Position>();
+                bool boundedCycleOk = !cycle->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
+                if (boundedCycleOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    auto config = scopedConfig;
+                    config.depth_frontier_refutation = true;
+                    const auto result = solver.search(*cycle, 50000, 9, 0, nullptr, {}, {}, {}, config);
+                    boundedCycleOk = solver.loop_events_ > 0
+                                  && make_engine_move_only_result(*cycle, result).status == EngineResultStatus::Unknown;
+                    const auto parallel = run_position_parallel_with_arena_budget(
+                        *cycle, hashBytes, 4, adapterExecutor, 50000, 9, 0, nullptr, config);
+                    boundedCycleOk &= parallel.started && !parallel.winner;
+                }
+                tester.test("GPS bounded frontier encounters cycle without false mate", boundedCycleOk);
+#endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
                 auto shallow = std::make_unique<Position>();
