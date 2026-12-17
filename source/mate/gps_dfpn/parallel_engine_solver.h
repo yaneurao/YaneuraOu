@@ -95,6 +95,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 局面表の詰みは、その証明元と現在の経路で循環する応手が異なり得る。
         // 手数制限がない場合も、初手を返す前に現在の根から全応手を確認する。
         search_config.proof_tree_uses_search_budget = !need_pv;
+        search_config.proof_tree_strict_twofold = true;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, search_config,
                                                                     &progress_, from_root);

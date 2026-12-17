@@ -103,6 +103,7 @@ struct ShortSearchConfig {
     bool proof_tree_require_shortest = false; // 試験用。最短と確認できない手順は返さない。
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
     bool proof_tree_uses_search_budget = false; // 復元も探索全体のノード上限に含める。
+    bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
     bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
     bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
     bool osl_attack_three_ply_immediate_order = false; // 試験用。３手探索末端の１手をOSL順にする。
@@ -474,7 +475,8 @@ class BasicExperimentalSolver {
                                              short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
                                              short_search_.proof_tree_eleven_ply_root,
                                              short_search_.proof_tree_require_shortest,
-                                             short_search_.proof_tree_prefer_proof_move});
+                                             short_search_.proof_tree_prefer_proof_move,
+                                             short_search_.proof_tree_strict_twofold});
                 output.proof_tree_nodes = traversal.nodes_searched();
                 if (short_search_.proof_tree_uses_search_budget) {
                     add_nodes(output.proof_tree_nodes);

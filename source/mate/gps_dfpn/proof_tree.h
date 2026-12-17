@@ -26,6 +26,7 @@ struct ProofTreeConfig {
     bool prefer_eleven_ply_root = false; // 試験用。根で11手以内を全幅確認する。
     bool require_shortest_root = false; // 試験用。最短手順を確認できなければ未確定とする。
     bool prefer_proof_move_order = false; // 試験用。表の証明手を候補の先頭に置く。
+    bool strict_twofold = false; // 現在の根からの同一局面再訪を認めない。
 };
 
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
@@ -122,7 +123,13 @@ class BasicProofTreeTraversal {
         // 根の記録と表から取得した記録は異なり得る。
         // オラクル候補の選択は直前手にも依存する。
         const Visit visit{proof_line_visit(pos, record), config_.proof_oracle_fallback ? last_move : Move::none()};
-        if (std::find(visited_.begin(), visited_.end(), visit) != visited_.end())
+        const bool repeated = config_.strict_twofold
+            ? std::any_of(visited_.begin(), visited_.end(), [&](const Visit& previous) {
+                  return previous.state.board == visit.state.board && previous.state.black == visit.state.black
+                      && previous.state.white == visit.state.white;
+              })
+            : std::find(visited_.begin(), visited_.end(), visit) != visited_.end();
+        if (repeated)
             return {ProofLineStatus::Cycle, {}};
         visited_.push_back(visit);
 
@@ -139,7 +146,7 @@ class BasicProofTreeTraversal {
         bool checked_one = false;
         std::optional<ProofLineStatus> checked_three;
         std::vector<Move> checks;
-        if (config_.prefer_short_mate)
+        if (config_.prefer_short_mate && !config_.strict_twofold)
         {
             // OSLの手順復元と同じく、記録された手より短い詰みを優先する。
             const auto [one_status, one_move] = mate_in_one(pos, &checks);
@@ -236,6 +243,9 @@ class BasicProofTreeTraversal {
                 if (one_move.is_ok())
                     return {ProofLineStatus::Complete, {one_move}};
             }
+            // 3手以上の補完は祖先の局面を確認しないので、厳密な検証には使えない。
+            if (config_.strict_twofold)
+                return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
             // GPS将棋と同様、3手詰めを探す前に全ての1手詰めを調べる。
             auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply, checks);
             if (short_line.status != ProofLineStatus::MissingProof)

@@ -14629,6 +14629,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto simple = reconstruct_proof_line(*rootPos, table, root, 20);
             ProofTreeTraversal tree;
             const auto full = tree.run(*rootPos, table, root, 20, 1000);
+            const auto fullNodes = tree.nodes_searched();
+            ProofTreeConfig strictCycleConfig;
+            strictCycleConfig.strict_twofold = true;
+            const auto strictCycle = tree.run(*rootPos, table, root, 20, 1000, nullptr, strictCycleConfig);
             const auto sharedSimple = reconstruct_proof_line(*rootPos, sharedProofView, root, 20);
             BasicProofTreeTraversal<SharedPositionRecordView> sharedTree;
             const auto sharedFull = sharedTree.run(*rootPos, sharedProofView, root, 20, 1000);
@@ -14642,9 +14646,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && full.status == ProofLineStatus::Complete && full.moves == simple.moves
                         && sharedSimple.status == simple.status && sharedSimple.moves == simple.moves
                         && sharedFull.status == full.status && sharedFull.moves == full.moves
-                        && sharedTree.nodes_searched() == tree.nodes_searched()
+                        && sharedTree.nodes_searched() == fullNodes
                         && engineResult.status == EngineResultStatus::Mate && engineResult.line == full.moves
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+            tester.test("GPS strict proof rejects repeated position with a different recorded move",
+                        strictCycle.status == ProofLineStatus::Cycle);
             const auto shallow = tree.run(*rootPos, table, root, 3, 1000);
             const auto retried = tree.run(*rootPos, table, root, 3, 1000, nullptr, {false, false, true});
             const auto retryAttempts = tree.oracle_attempts();
@@ -17730,6 +17736,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         missingRoot.best_move = Move::none();
         ProofTreeTraversal shortTree;
         const auto threePly = shortTree.run(pos, emptyProofTable, missingRoot, 3, 5000);
+        ProofTreeConfig strictProofConfig;
+        strictProofConfig.strict_twofold = true;
+        const auto strictThreePly = shortTree.run(pos, emptyProofTable, missingRoot, 3, 5000, nullptr, strictProofConfig);
         const auto threePlyLimited = shortTree.run(pos, emptyProofTable, missingRoot, 3, 1);
         const auto threePlyStopped = shortTree.run(pos, emptyProofTable, missingRoot, 3, 5000, &fallbackStop);
         tester.test("GPS proof tree recovers three-ply mate without recorded moves",
@@ -17737,6 +17746,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && threePlyLimited.status == ProofLineStatus::NodeLimit
                     && threePlyStopped.status == ProofLineStatus::Stopped
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        tester.test("GPS strict proof recovery rejects history-blind three-ply fallback",
+                    strictThreePly.status == ProofLineStatus::MissingProof);
         bool threePlyValid = threePly.status == ProofLineStatus::Complete;
         const Color shortAttacker = pos.side_to_move();
         std::size_t threePlyApplied = 0;
