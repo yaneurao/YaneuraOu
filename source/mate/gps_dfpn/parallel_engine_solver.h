@@ -71,8 +71,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
         }
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
+        ShortSearchConfig search_config;
+        search_config.proof_tree_oracle_fallback = true;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
-                                                                    node_limit, depth, 100000, &stop, {}, &progress_);
+                                                                    node_limit, depth, 100000, &stop, search_config, &progress_);
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -97,7 +99,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         if (result.status == EngineResultStatus::NoMate) return Move::null();
         if (result.status != EngineResultStatus::Mate || result.line.empty()) {
             if (result.status != EngineResultStatus::Stopped)
-                reason_ = "GPS parallel result could not be validated";
+                reason_ = incomplete_line_reason(group.workers[*group.winner]);
             return Move::none();
         }
         pv_ = std::move(result.line);
@@ -118,6 +120,24 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
 
    private:
+    static const char* incomplete_line_reason(const ExperimentalResult& result) {
+        if (result.record.proof_disproof.is_loop_detection())
+            return "GPS parallel repetition requires further analysis";
+        if (result.record.proof_disproof.is_checkmate_success()) {
+            switch (result.line.status) {
+            case ProofLineStatus::NodeLimit: return "GPS parallel proof reconstruction node limit reached";
+            case ProofLineStatus::PlyLimit: return "GPS parallel proof reconstruction depth limit reached";
+            case ProofLineStatus::Cycle: return "GPS parallel proof reconstruction encountered repetition";
+            case ProofLineStatus::MissingProof: return "GPS parallel proof reconstruction needs more records";
+            case ProofLineStatus::InvalidMove: return "GPS parallel proof reconstruction found an invalid move";
+            case ProofLineStatus::HistoryUnsupported: return "GPS parallel proof reconstruction needs history";
+            case ProofLineStatus::Stopped: return nullptr;
+            case ProofLineStatus::Complete:
+            case ProofLineStatus::NotMate: break;
+            }
+        }
+        return "GPS parallel result could not be validated";
+    }
     PositionParallelExecutor executor_;
     std::size_t workers_ = 0, table_bytes_ = 0;
     int max_game_ply_ = 0;
