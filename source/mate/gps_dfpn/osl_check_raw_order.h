@@ -398,6 +398,7 @@ inline bool order_osl_raw_checks(const Position& pos, const OslPieceNumbers& num
 
 // cshogi版の初期生成順で、成り手に対応する不成手を追加する試験用処理。
 // 成り手が入力にない場合は、その不成手の生成順を決められない。
+// 失敗時はmovesを変更せず、成功時だけ完成した結果と入れ替える。
 inline bool order_osl_generated_checks(const Position& pos, const OslPieceNumbers& numbers,
                                        std::vector<Move>& moves, OslCheckGeneratedScratch* reusable = nullptr) {
     OslCheckGeneratedScratch local;

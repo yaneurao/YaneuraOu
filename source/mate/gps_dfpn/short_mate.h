@@ -348,11 +348,8 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     auto checks = generate_check_moves(pos);
-    if (osl_numbers) {
-        auto ordered = checks.moves;
-        if (order_osl_generated_checks(pos, *osl_numbers, ordered))
-            checks.moves = std::move(ordered);
-    }
+    if (osl_numbers)
+        order_osl_generated_checks(pos, *osl_numbers, checks.moves);
     std::vector<std::size_t> immediate_indices;
     if (osl_immediate_order)
     {
