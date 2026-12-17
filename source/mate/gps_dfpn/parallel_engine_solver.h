@@ -144,6 +144,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
         }
         if (result.status == EngineResultStatus::NoMate) {
+            // 詰みと違い、ここでは根から全王手に対する独立した反証を再構築していない。
+            // 内部の局面表は経路依存の記録を区別できず、一般の不詰結果の安全性は未確証。
             if (shared_table_ && !stop.load(std::memory_order_relaxed)) {
                 if (from_root)
                     shared_table_->store_gps_root_no_mate(root.key(), root.side_to_move(), depth);

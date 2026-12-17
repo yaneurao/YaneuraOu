@@ -19,7 +19,8 @@ struct EngineResult {
 };
 
 // 研究用の未検証結果。局面表の証明は別手順の循環に依存する場合があるため、
-// エンジンの返答には使わず、現在の根から全応手を確認するmake_engine_resultを使う。
+// エンジンの返答には使わない。詰みは呼び出し元で現在の根から全応手を含む
+// 証明を復元し、make_engine_resultで返却手順の合法性を確認する。
 inline EngineResult make_unverified_engine_move_only_result(const Position& pos, const ExperimentalResult& search,
                                                  const std::atomic<bool>* stop = nullptr) {
     if ((stop && stop->load(std::memory_order_relaxed)) || search.status == ExperimentalStatus::Stopped)
