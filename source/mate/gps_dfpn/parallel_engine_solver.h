@@ -46,6 +46,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         pv_progress_.clear();
         pv_.clear();
         reason_ = nullptr;
+        out_of_memory_.store(false, std::memory_order_relaxed);
         if (stop.load(std::memory_order_relaxed)) return Move::none();
         if (root.rep_window() != 0) {
             reason_ = "GPS parallel position search with prior history is unsupported";
@@ -73,16 +74,21 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, {}, &progress_);
         if (!group.started) {
+            out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
             return Move::none();
         }
         if (!group.winner) {
+            for (const auto& worker : group.workers)
+                if (worker.status == ExperimentalStatus::TableLimit)
+                    out_of_memory_.store(true, std::memory_order_relaxed);
             if (!stop.load(std::memory_order_relaxed))
                 reason_ = "GPS parallel search did not resolve the position";
             return Move::none();
         }
         auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
         if (!validation_pos) {
+            out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS result validation could not allocate a position";
             return Move::none();
         }
@@ -102,7 +108,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override { return progress_.nodes(); }
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
-    bool is_out_of_memory() const override { return false; }
+    bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return reason_; }
     // 共有表のライブ使用量は未接続。0は現在の使用率の計測値ではない。
     int hashfull() const override { return 0; }
@@ -112,6 +118,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::size_t workers_ = 0, table_bytes_ = 0;
     int max_game_ply_ = 0;
     PositionParallelProgress progress_;
+    std::atomic<bool> out_of_memory_{false};
     PvProgress pv_progress_;
     std::vector<Move> pv_;
     const char* reason_ = nullptr;
