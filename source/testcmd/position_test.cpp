@@ -13959,6 +13959,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             int checked = 0;
             for (const auto* sfen : {
                    "5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1",
+                   "nn7/kS+R6/1p1+S5/9/2s2l3/+nP7/3n5/2P2+B3/9 b BG2Pr3gs3l13p 1",
                    "l6nl/5+P1gk/2np1S3/p1p4Pp/3P2Sp1/1PPb2P1P/P5GS1/R8/LN4bKL w GR5pnsg 1"}) {
                 pos_init(sfen);
                 for (Move move : MoveList<CHECKS_ALL>(pos)) {
