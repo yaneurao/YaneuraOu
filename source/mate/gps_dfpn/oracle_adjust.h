@@ -5,23 +5,10 @@
 #define GPS_DFPN_ORACLE_ADJUST_H_INCLUDED
 
 #include "check_moves.h"
+#include "move_validation.h"
 #include "osl_piece_numbers.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
-
-// 局面の指し手判定へ渡す前に、32bit指し手の升と駒種を確認する。
-inline bool well_formed_oracle_move(Move move) {
-    if (!move.is_ok() || !is_ok(move.to_sq()) || move.to_sq() == SQ_NB)
-        return false;
-    const Piece after = move.moved_after_piece();
-    if (after == NO_PIECE || !is_ok(after) || type_of(after) == NO_PIECE_TYPE
-        || type_of(after) > DRAGON)
-        return false;
-    if (move.is_drop())
-        return !move.is_promote() && move.move_dropped_piece() >= PAWN
-            && move.move_dropped_piece() < PIECE_HAND_NB && type_of(after) == move.move_dropped_piece();
-    return is_ok(move.from_sq()) && move.from_sq() != SQ_NB && move.from_sq() != move.to_sq();
-}
 
 // オラクルの王手を、対象局面で同じ移動先・着手後の駒となる合法王手に対応させる。
 // 元の移動元が使えない遠方駒は、同じ方向から利く飛車・角・香に限り代用する。

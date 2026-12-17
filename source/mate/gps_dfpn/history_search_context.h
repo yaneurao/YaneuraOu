@@ -10,6 +10,7 @@
 #include "bounded_history_record_table.h"
 #include "concurrent_history_record_table.h"
 #include "history_record_table.h"
+#include "move_validation.h"
 #include "predecessor.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -242,9 +243,7 @@ class HistorySearchContext {
             hit = bounded_records_ ? bounded_records_->probe(context, found) : records_.probe(context, found);
         // hash衝突では別局面の手が混ざる。生成された手の手番は表の照合で保証し、
         // 局面に対する擬似合法性・自殺手・攻方の王手をここで確認する。
-        if (!hit || (found.best_move != Move::none()
-            && (!found.best_move.is_ok() || !pos.pseudo_legal(found.best_move, true) || !pos.legal(found.best_move)
-                || (pos.side_to_move() == attacker_ && !pos.gives_check(found.best_move))))) return false;
+        if (!hit || (found.best_move != Move::none() && !valid_stored_move(pos, found.best_move, attacker_))) return false;
         record = std::move(found);
         return true;
     }
@@ -303,14 +302,13 @@ class HistorySearchContext {
                                         : bounded_records_->probe(context, found);
         } else
             child.found = records_.probe(context, found);
-        if (child.found && found.best_move != Move::none() && !found.best_move.is_ok())
+        if (child.found && found.best_move != Move::none() && !well_formed_oracle_move(found.best_move))
             child.found = false;
         if (child.found && found.best_move.is_ok()) {
             const bool suspended = pos.gps_begin_probe();
             pos.do_move(move, entered->gives_check);
             const Move best = found.best_move;
-            child.found = pos.pseudo_legal(best, true) && pos.legal(best)
-                       && (pos.side_to_move() != attacker_ || pos.gives_check(best));
+            child.found = valid_stored_move(pos, best, attacker_);
             pos.undo_move(move);
             if (suspended) pos.gps_end_probe();
         }

@@ -551,8 +551,7 @@ class BasicExperimentalSolver {
     struct Result { ExperimentalStatus status; Record record; };
     static bool valid_stored_move(const Position& pos, Color attacker, const Record& record) {
         const Move best = record.best_move;
-        return best == Move::none() || (best.is_ok() && pos.pseudo_legal(best, true) && pos.legal(best)
-               && (pos.side_to_move() != attacker || pos.gives_check(best)));
+        return best == Move::none() || GpsDfpn::valid_stored_move(pos, best, attacker);
     }
     // 自分の未保存の解決済み情報は、他ワーカーの未確定記録を読んでも失わない。
     // 統合項目は共有局面表の未確定記録のstoreと同じ。

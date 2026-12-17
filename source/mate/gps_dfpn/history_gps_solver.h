@@ -240,8 +240,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                 ? shared_hints_->probe_root_mate(root.key(), root.side_to_move(), depth, twofold)
                 : shared_hints_->probe_history_mate(root.key(), root.side_to_move(), depth,
                                                     historyDigest.first, historyDigest.second, trace.size(), twofold);
-            if (!stop.load(std::memory_order_relaxed) && cached.is_ok()
-                && root.pseudo_legal(cached, true) && root.legal(cached) && root.gives_check(cached)) {
+            if (!stop.load(std::memory_order_relaxed) && valid_stored_move(root, cached, root.side_to_move())) {
                 pv_ = {cached};
                 pv_progress_.publish(pv_);
                 return cached;
@@ -263,8 +262,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
         // 応手数を制限し、共有表の候補が欠ける場合は通常探索に戻る。
         if ((fromRoot || includePrior) && !needPv && shared_hints_ && depth > 0) {
             const auto hint = rootHint.move;
-            if (!stop.load(std::memory_order_relaxed) && hint.is_ok()
-                && root.pseudo_legal(hint, true) && root.legal(hint) && root.gives_check(hint)) {
+            if (!stop.load(std::memory_order_relaxed) && valid_stored_move(root, hint, root.side_to_move())) {
                 constexpr std::size_t MaxSharedDefenses = 8;
                 std::array<std::array<Move, 3>, MaxSharedDefenses> lines{};
                 std::size_t lineCount = 0;
@@ -290,8 +288,7 @@ class HistoryGpsSolver : public Dfpn::MateDfpnSolverInterface {
                             copy->do_move(escape);
                             const auto next = shared_hints_->probe(copy->key(), root.side_to_move());
                             bool mated = false;
-                            if (next.is_ok() && copy->pseudo_legal(next, true) && copy->legal(next)
-                                && copy->gives_check(next)
+                            if (valid_stored_move(*copy, next, root.side_to_move())
                                 && result_after_move(ProofDisproof::no_escape(), next).is_checkmate_success()) {
                                 if (!enterVerificationNode()) {
                                     allMated = false; copy->undo_move(escape); break;

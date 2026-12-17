@@ -1,0 +1,30 @@
+// Validation of stored moves before passing them to Position's move checks.
+#ifndef GPS_DFPN_MOVE_VALIDATION_H_INCLUDED
+#define GPS_DFPN_MOVE_VALIDATION_H_INCLUDED
+
+#include "../../position.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+inline bool well_formed_oracle_move(Move move) {
+    if (!move.is_ok() || !is_ok(move.to_sq()) || move.to_sq() == SQ_NB)
+        return false;
+    const Piece after = move.moved_after_piece();
+    if (after == NO_PIECE || !is_ok(after) || type_of(after) == NO_PIECE_TYPE
+        || type_of(after) > DRAGON)
+        return false;
+    if (move.is_drop())
+        return !move.is_promote() && move.move_dropped_piece() >= PAWN
+            && move.move_dropped_piece() < PIECE_HAND_NB && type_of(after) == move.move_dropped_piece();
+    return is_ok(move.from_sq()) && move.from_sq() != SQ_NB && move.from_sq() != move.to_sq();
+}
+
+// pseudo_legal()は正常な生成手を前提とし、相手玉を取る手も自らは除外しない。
+inline bool valid_stored_move(const Position& pos, Move move, Color attacker) {
+    return well_formed_oracle_move(move) && type_of(pos.piece_on(move.to_sq())) != KING
+        && pos.pseudo_legal(move, true) && pos.legal(move)
+        && (pos.side_to_move() != attacker || pos.gives_check(move));
+}
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif // GPS_DFPN_MOVE_VALIDATION_H_INCLUDED

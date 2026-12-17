@@ -5396,6 +5396,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 });
                 const auto invalid = context.probe_child<true>(pos, move, 1, captured);
                 equivalent &= stored && !invalid.found && compare();
+                stored = false;
+                context.visit_child<true>(pos, move, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.best_move = make_move(Square(127), SQ_55, W_ROOK);
+                    stored = context.store(pos, 1, move, captured, record);
+                });
+                const auto malformed = context.probe_child<true>(pos, move, 1, captured);
+                equivalent &= stored && !malformed.found && compare();
                 ++checked;
             }
             tester.test("GPS key-only checking probe matches move-based lookup",
@@ -5595,6 +5604,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                  && collisionGuard.probe(pos).proof_disproof == record.proof_disproof
                  && collisionGuard.probe(pos).best_move == record.best_move;
             tester.test("GPS board table rejects illegal and nonchecking stored moves", ok);
+        }
+        {
+            auto target = std::make_unique<Position>();
+            bool ok = !target->set("4k4/9/9/9/9/9/4R4/9/4K4 b - 1").has_value();
+            RecordTable records(BLACK);
+            Record record(target->hand_of(BLACK), target->hand_of(WHITE));
+            record.proof_disproof = ProofDisproof(3, 4);
+            const Move malformed[] = {make_move(Square(127), SQ_55, B_ROOK),
+                                      make_move(SQ_57, Square(127), B_ROOK),
+                                      make_move_drop(KING, SQ_55, BLACK),
+                                      make_move(SQ_57, SQ_51, B_ROOK)};
+            for (Move move : malformed) {
+                record.best_move = move;
+                ok &= records.store(target->board_key(), record)
+                   && records.probe(*target).proof_disproof == ProofDisproof::unknown();
+            }
+            tester.test("GPS board table rejects malformed and king-capturing stored moves", ok);
         }
         {
             // muso004: 桂を持つ局面の不詰は、桂のない攻方局面でも成立する。
@@ -12546,8 +12572,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 rootProofs.store(root->key(), BLACK, Move(1));
                 const bool illegalProofMove = proofSolver.mate_dfpn(*root) == normal
                     && proofSolver.get_nodes_searched() > 0;
+                const Move malformedProof = make_move(Square(127), SQ_55, B_ROOK);
+                rootProofs.store_root_mate(root->key(), BLACK, 0, malformedProof);
+                rootProofs.store(root->key(), BLACK, malformedProof);
+                const bool malformedProofMove = proofSolver.mate_dfpn(*root) == normal
+                    && proofSolver.get_nodes_searched() > 0;
                 tester.test("GPS root proof reuse respects history and PV policy",
-                            reusedRootProof && noCrossPolicy && fullPvSearch && illegalProofMove);
+                            reusedRootProof && noCrossPolicy && fullPvSearch && illegalProofMove && malformedProofMove);
                 SharedMateTable proofCollision(1);
                 proofCollision.store_root_mate(root->key(), BLACK, 5, normal);
                 const bool depths = proofCollision.probe_root_mate(root->key(), BLACK, 4) == Move::none()
