@@ -2582,6 +2582,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 king8Matches = false;
         }
         tester.test("King8Info agrees with OSL reference positions", king8Matches);
+        // なのは muso001 の単玉局面。値は OSL で各局面を再構築して取得。
+        const char* singleKingRoot =
+          "3g1n1l1/2p1g1r2/5k2S/4p1N+R1/3+p5/7N1/B8/9/9 b 2GSN1b2s3l15p 1";
+        bool singleKingMatches = !pos.set(singleKingRoot) && pos.gps_effect_valid()
+                              && pos.gps_king8_info(WHITE) == UINT64_C(378618552975872);
+        if (singleKingMatches) {
+            const auto initialSfen = pos.sfen();
+            const Move check = USIEngine::to_move(pos, "3d4b+");
+            singleKingMatches = check.is_ok() && pos.pseudo_legal(check, true) && pos.legal(check);
+            if (singleKingMatches) {
+                pos.do_move(check);
+                singleKingMatches = pos.gps_king8_info(WHITE) == UINT64_C(210123328520194);
+                const Move escape = USIEngine::to_move(pos, "5b4b");
+                if (escape.is_ok() && pos.pseudo_legal(escape, true) && pos.legal(escape)) {
+                    pos.do_move(escape);
+                    singleKingMatches &= pos.gps_king8_info(WHITE) == UINT64_C(386594412134402);
+                    pos.undo_move(escape);
+                    singleKingMatches &= pos.gps_king8_info(WHITE) == UINT64_C(210123328520194);
+                } else singleKingMatches = false;
+                pos.undo_move(check);
+                singleKingMatches &= pos.gps_king8_info(WHITE) == UINT64_C(378618552975872)
+                                  && pos.sfen() == initialSfen;
+            }
+        }
+        tester.test("single-king King8Info after check, escape and undo agrees with OSL", singleKingMatches);
 #if defined(GPS_PACKED_EFFECT_VERIFY)
         // 全駒種・全升で短い利きの方向と盤端処理を検証する。
         // set() 内でも更新した短い利きを attacks_bb と照合する。
