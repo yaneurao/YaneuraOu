@@ -49,6 +49,7 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
                                     , "GPSPositionParallelExperimental"
 #endif
+                                    , "GPSHistoryExperimental"
 };
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
 const string history_gps_name = "GPSHistoryExperimental";
