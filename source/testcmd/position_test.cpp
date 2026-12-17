@@ -9467,8 +9467,77 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool noMateSet = !noMate->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
                 const Move noMateMove = noMateSet ? adapter.mate_dfpn(*noMate) : Move::none();
                 const bool noMateAdapter = noMateSet && noMateMove == Move::null() && adapter.get_pv().empty();
+                SharedMateTable sharedTerminals(1024, 16);
+                adapter.set_shared_mate_table(&sharedTerminals);
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                mateConfig.need_pv = false;
+                adapter.set_config(mateConfig);
+                adapter.set_parallel_executor(1, adapterExecutor);
+                const Move firstTerminal = noMateSet ? adapter.mate_dfpn(*noMate) : Move::none();
+                const auto firstTerminalNodes = adapter.get_nodes_searched();
+                ParallelPositionEngineSolver secondAdapter;
+                secondAdapter.set_parallel_executor(4, adapterExecutor);
+                secondAdapter.alloc(8);
+                secondAdapter.set_config(mateConfig);
+                secondAdapter.set_shared_mate_table(&sharedTerminals);
+                const Move sharedTerminal = noMateSet ? secondAdapter.mate_dfpn(*noMate) : Move::none();
+                const bool sharedTerminalOk = firstTerminal == Move::null() && firstTerminalNodes > 0
+                    && sharedTerminal == Move::null() && secondAdapter.get_nodes_searched() == 0
+                    && secondAdapter.get_pv().empty()
+                    && sharedTerminals.probe_no_checks(noMate->key(), ~noMate->side_to_move()) < 0;
+                SharedMateTable concurrentTerminals(1024, 16);
+                ParallelPositionEngineSolver concurrentA, concurrentB;
+                const PositionParallelExecutor singleExecutor = [](std::size_t n, const PositionParallelTask& task) {
+                    if (n == 1) task(0);
+                };
+                for (auto* solver : {&concurrentA, &concurrentB}) {
+                    solver->set_parallel_executor(1, singleExecutor);
+                    solver->alloc(8);
+                    solver->set_config(mateConfig);
+                    solver->set_shared_mate_table(&concurrentTerminals);
+                }
+                Move concurrentResultA = Move::none(), concurrentResultB = Move::none();
+                std::thread threadA([&] { concurrentResultA = concurrentA.mate_dfpn(*noMate); });
+                std::thread threadB([&] { concurrentResultB = concurrentB.mate_dfpn(*noMate); });
+                threadA.join();
+                threadB.join();
+                const Move repeatedTerminal = concurrentA.mate_dfpn(*noMate);
+                const bool concurrentTerminalOk = concurrentResultA == Move::null() && concurrentResultB == Move::null()
+                    && repeatedTerminal == Move::null() && concurrentA.get_nodes_searched() == 0;
+                // 親の探索中の「王手なし」を、異なるソルバーの新たな根として再利用する。
+                auto parent = std::make_unique<Position>();
+                auto child = std::make_unique<Position>();
+                const bool parentSet = !parent->set("4k4/9/4G4/9/9/9/9/9/4K4 b - 1").has_value();
+                bool childShared = false;
+                if (parentSet) {
+                    child->copy_from(*parent);
+                    const Move check = USIEngine::to_move(*child, "5c5b");
+                    if (check.is_ok() && child->pseudo_legal(check, true) && child->legal(check)
+                        && child->gives_check(check)) {
+                        child->do_move(check);
+                        const Move capture = USIEngine::to_move(*child, "5a5b");
+                        if (capture.is_ok() && child->pseudo_legal(capture, true) && child->legal(capture)) {
+                            child->do_move(capture);
+                            const bool noChecks = generate_check_moves(*child).moves.empty();
+                            const Move parentResult = adapter.mate_dfpn(*parent);
+                            const bool storedChild = sharedTerminals.probe_no_checks(child->key(), child->side_to_move()) >= 0;
+                            const Move childResult = secondAdapter.mate_dfpn(*child);
+                            childShared = noChecks && parentResult == Move::null() && storedChild
+                                       && childResult == Move::null() && secondAdapter.get_nodes_searched() == 0;
+                        }
+                    }
+                }
+                // 経路や方針に依存し得る一般の不詰情報は、他ソルバーの証明として使わない。
+                sharedTerminals.store_root_no_mate(pos.key(), pos.side_to_move(), 50, true);
+                const Move mateWithUntrustedProof = adapter.mate_dfpn(pos);
+                const bool untrustedProofIgnored = mateWithUntrustedProof.is_ok()
+                    && pos.pseudo_legal(mateWithUntrustedProof, true) && pos.legal(mateWithUntrustedProof)
+                    && pos.gives_check(mateWithUntrustedProof) && adapter.get_nodes_searched() > 0;
+                adapter.set_shared_mate_table(nullptr);
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
                 mateConfig.need_pv = true;
                 adapter.set_config(mateConfig);
+                adapter.set_parallel_executor(4, adapterExecutor);
                 auto historyPos = std::make_unique<Position>();
                 historyPos->copy_from(pos);
                 const Move historyMove = *MoveList<LEGAL_ALL>(*historyPos).begin();
@@ -9513,7 +9582,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool fromRootOk = fromRootSingle && fromHistoryParallel == fromHistory && mateHistoryOk
                                      && historyPos->sfen() == historySfen;
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
-                            solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter && historyRejected
+                            solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter
+                            && sharedTerminalOk && concurrentTerminalOk && childShared && untrustedProofIgnored && historyRejected
                             && fromRootOk && pos.key() == partialKey);
 #endif
                 pool.shutdown();

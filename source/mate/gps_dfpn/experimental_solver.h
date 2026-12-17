@@ -32,6 +32,7 @@
 #include "proof_line.h"
 #include "pv_progress.h"
 #include "proof_tree.h"
+#include "shared_mate_table.h"
 #include "short_mate.h"
 
 #if defined(USE_MATE_1PLY)
@@ -118,6 +119,7 @@ struct ShortSearchConfig {
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
+    SharedMateTable* shared_terminals = nullptr; // 履歴に依存しない終端情報のみ共有する。
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
@@ -1326,7 +1328,14 @@ class BasicExperimentalSolver {
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
         const std::vector<Move>* ordered_moves = nullptr;
-        if (piece_numbers_)
+        if (short_search_.shared_terminals) {
+            const int cached = short_search_.shared_terminals->probe_no_checks(pos.key(), pos.side_to_move());
+            if (cached >= 0) {
+                generated_checks.emplace();
+                generated_checks->has_pawn_checkmate = bool(cached);
+            }
+        }
+        if (piece_numbers_ && !generated_checks)
         {
             generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -1383,6 +1392,9 @@ class BasicExperimentalSolver {
             return {dagStatus, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
+            if (node.no_checks && short_search_.shared_terminals)
+                short_search_.shared_terminals->store_no_checks(pos.key(), pos.side_to_move(),
+                    node.record.proof_disproof == ProofDisproof::pawn_checkmate());
             // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
             if (short_search_.osl_no_store_attack_leaf && node.no_checks)
                 return {ExperimentalStatus::Complete, node.record};

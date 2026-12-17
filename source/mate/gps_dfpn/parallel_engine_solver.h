@@ -16,6 +16,7 @@
 #include "../mate.h"
 #include "engine_result.h"
 #include "parallel_position_search.h"
+#include "shared_mate_table.h"
 
 #if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -28,6 +29,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
         return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot;
     }
+    // 共有表は呼び出し元が所有し、探索中は設定・破棄しない。
+    bool set_shared_mate_table(SharedMateTable* table) override { shared_table_ = table; return true; }
     void set_parallel_executor(std::size_t count, PositionParallelExecutor executor) {
         workers_ = std::min<std::size_t>(count, 32);
         executor_ = std::move(executor);
@@ -74,9 +77,16 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             }
             depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
         }
+        // 王手候補がないことは根以前の経路や千日手方針によらない。
+        // 表の他の詰み・不詰情報はこのソルバーの証明としては使わない。
+        if (shared_table_ && root.square<KING>(~root.side_to_move()) != SQ_NB
+            && shared_table_->probe_no_checks(root.key(), root.side_to_move()) >= 0
+            && !stop.load(std::memory_order_relaxed))
+            return Move::null();
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
+        search_config.shared_terminals = shared_table_;
         const bool need_pv = !config_set_ || config_.need_pv;
         search_config.skip_proof_reconstruction = !need_pv;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
@@ -114,7 +124,14 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 validation_pos->copy_from(root);
             result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
         }
-        if (result.status == EngineResultStatus::NoMate) return Move::null();
+        if (result.status == EngineResultStatus::NoMate) {
+            if (shared_table_ && !stop.load(std::memory_order_relaxed)) {
+                const auto checks = generate_check_moves(root);
+                if (checks.moves.empty())
+                    shared_table_->store_no_checks(root.key(), root.side_to_move(), checks.has_pawn_checkmate);
+            }
+            return Move::null();
+        }
         if (result.status != EngineResultStatus::Mate || result.line.empty()) {
             if (result.status != EngineResultStatus::Stopped)
                 reason_ = incomplete_line_reason(group.workers[*group.winner]);
@@ -158,6 +175,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         return "GPS parallel result could not be validated";
     }
     PositionParallelExecutor executor_;
+    SharedMateTable* shared_table_ = nullptr;
     std::size_t workers_ = 0, table_bytes_ = 0;
     int max_game_ply_ = 0;
     PositionParallelProgress progress_;
