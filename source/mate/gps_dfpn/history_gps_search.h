@@ -434,6 +434,11 @@ class HistoryGpsSearch {
             const Piece escape_capture = pos.piece_on(escape.to_sq());
             bool found = false, stored = true, interrupted = false, context_error = false, estimated = false;
             ProofDisproof estimate = ProofDisproof::unknown();
+#if defined(GPS_LAZY_PROBE_STUDY)
+            // This fixed-depth probe returns to the current position before
+            // searching another child. Queries during it use the board fallback.
+            const bool suspended = pos.gps_begin_probe();
+#endif
             const auto child_status = context.visit_child(pos, escape, [&](HistoryStatus state) {
                 if (state != HistoryStatus::Ready) return;
                 const Color attack = pos.side_to_move();
@@ -484,6 +489,9 @@ class HistoryGpsSearch {
                     estimated = true;
                 }
             });
+#if defined(GPS_LAZY_PROBE_STUDY)
+            if (suspended) pos.gps_end_probe();
+#endif
             if (interrupted || stopped()) return HistoryGpsStatus::Stopped;
             if (!stored) return HistoryGpsStatus::TableLimit;
             if (context_error) return HistoryGpsStatus::Unknown;
