@@ -4872,6 +4872,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS known checking probes preserve promotion and non-promotion", equivalent);
         }
+        {
+            using namespace Mate::GpsDfpn;
+            const auto original = pos.sfen();
+            const auto key = pos.key();
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            BoundedArena arena(4 * 1024 * 1024);
+            HistorySearchContext context(1000, 4, &arena, 128, true);
+            bool equivalent = context.start(pos, history, BLACK, 0, 2) == HistoryStatus::Ready;
+            int checked = 0, validated = 0;
+            for (Move move : promotionChecks) {
+                const Piece captured = pos.piece_on(move.to_sq());
+                const auto compare = [&] {
+                    const auto slow = context.probe_child(pos, move, 1, captured);
+                    const auto fast = context.probe_child<true>(pos, move, 1, captured);
+                    return slow.status == fast.status && slow.fourfold == fast.fourfold
+                        && slow.found == fast.found && slow.working == fast.working
+                        && slow.record.stands == fast.record.stands
+                        && slow.record.best_move == fast.record.best_move
+                        && slow.record.proof_disproof == fast.record.proof_disproof
+                        && pos.key() == key && pos.sfen() == original;
+                };
+                equivalent &= compare();
+                bool stored = false;
+                const auto visit = context.visit_child<true>(pos, move, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    const MoveList<LEGAL_ALL> replies(pos);
+                    if (replies.size()) { record.best_move = *replies.begin(); ++validated; }
+                    stored = context.store(pos, 1, move, captured, record);
+                });
+                equivalent &= visit == HistoryStatus::Ready && stored && compare();
+                stored = false;
+                context.visit_child<true>(pos, move, [&](HistoryStatus status) {
+                    if (status != HistoryStatus::Ready) return;
+                    Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    record.best_move = move; // 子では手番が異なる不正手。
+                    stored = context.store(pos, 1, move, captured, record);
+                });
+                const auto invalid = context.probe_child<true>(pos, move, 1, captured);
+                equivalent &= stored && !invalid.found && compare();
+                ++checked;
+            }
+            tester.test("GPS key-only checking probe matches move-based lookup",
+                        equivalent && checked > 1 && validated > 0);
+        }
         using namespace Mate::GpsDfpn;
         RecordTable promotionRecords(BLACK);
         PathTable promotionPaths(BLACK);
@@ -8917,6 +8962,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (move.is_ok() && historyPos->legal(move) && historyPos->gives_check(move))
             {
                 const auto before = historyPos->sfen();
+                BoundedArena keyArena(4 * 1024 * 1024);
+                HistorySearchContext keyContext(100, 32, &keyArena, 128, true);
+                const auto keyReady = keyContext.start(*historyPos, trace, BLACK, 16, 5);
+                const auto slowCycle = keyContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto fastCycle = keyContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                keyContext.set_twofold_search(true);
+                const auto slowTwo = keyContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto fastTwo = keyContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                BoundedArena limitedArena(4 * 1024 * 1024);
+                HistorySearchContext limitedContext(100, 32, &limitedArena, 128, true);
+                const auto limitedReady = limitedContext.start(*historyPos, trace, BLACK, 16, 0);
+                const auto slowLimit = limitedContext.probe_child(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                const auto fastLimit = limitedContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                tester.test("GPS key-only checking probe preserves perpetual-check repetition",
+                            keyReady == HistoryStatus::Ready && slowCycle.status == HistoryStatus::Fourfold
+                            && fastCycle.status == slowCycle.status && fastCycle.fourfold == slowCycle.fourfold
+                            && fastCycle.fourfold == FourfoldCheck::BlackOnly && !fastCycle.found
+                            && slowTwo.status == HistoryStatus::Fourfold && fastTwo.status == slowTwo.status
+                            && fastTwo.fourfold == slowTwo.fourfold && fastTwo.fourfold == FourfoldCheck::BlackOnly
+                            && limitedReady == HistoryStatus::Ready && slowLimit.status == HistoryStatus::PathLimit
+                            && fastLimit.status == slowLimit.status && !fastLimit.found
+                            && keyContext.path_size() == trace.size() && historyPos->sfen() == before);
                 const auto result = probe_history_attack_child(*historyPos, move, 4, attackContext);
                 AttackNode pending;
                 pending.history = {&attackContext, attackContext.path_token(), 5, Move::none(), PIECE_NB};

@@ -10,6 +10,7 @@
 #include "bounded_history_record_table.h"
 #include "concurrent_history_record_table.h"
 #include "history_record_table.h"
+#include "predecessor.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -120,6 +121,10 @@ class HistorySearchContext {
         ChildRecord child;
         if (remaining < 0) return child;
 #if defined(GPS_LAZY_PROBE_STUDY)
+        if constexpr (KnownCheck)
+            if (auto fast = probe_check_without_move(pos, move, remaining, captured)) return std::move(*fast);
+#endif
+#if defined(GPS_LAZY_PROBE_STUDY)
         // This visit only inspects history, the table and move legality; it
         // always undoes the child before returning. No child effect state is
         // retained or used for a recursive search.
@@ -229,6 +234,59 @@ class HistorySearchContext {
     }
 
    private:
+#if defined(GPS_LAZY_PROBE_STUDY)
+    // hashのみで履歴を照合する王手の下見。保存手の検証時だけ実着手する。
+    // 合成できない場合は従来の着手・取り消し経路へ戻す。
+    std::optional<ChildRecord> probe_check_without_move(Position& pos, Move move, int remaining, Piece captured) {
+        if (!use_digest_ || !current(pos) || !move.is_ok()
+            || next_token_ == std::numeric_limits<std::uint64_t>::max()
+            || pos.game_ply() == std::numeric_limits<int>::max()) return std::nullopt;
+        const auto successor = successor_position_key(pos, move);
+        if (!successor) return std::nullopt;
+        ASSERT_LV5(pos.gives_check(move));
+        ExactHistoryPosition next(successor->key, successor->position.turn, true);
+        next.black = successor->position.stands[BLACK];
+        next.white = successor->position.stands[WHITE];
+        last_fourfold_ = FourfoldCheck::None;
+        ChildRecord child;
+        child.status = path_.enter_key(next);
+        if (child.status == HistoryStatus::Fourfold) {
+            child.fourfold = last_fourfold_ = path_.last_fourfold_check();
+            return child;
+        }
+        if (child.status != HistoryStatus::Ready) return child;
+        path_tokens_.push_back(++next_token_);
+        digests_.push_back(extend_digest(digests_.back(), path_.positions().back()));
+        child.record = Record(next.black, next.white);
+        HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply() + 1, move, captured};
+        Record found;
+        if (bounded_records_ || shared_records_) {
+            context.digest = &digests_.back();
+            child.found = shared_records_ ? shared_records_->probe(context, found,
+                                      has_shared_records() ? &child.working : nullptr)
+                                        : bounded_records_->probe(context, found);
+        } else
+            child.found = records_.probe(context, found);
+        if (child.found && found.best_move.is_ok()) {
+            const bool suspended = pos.gps_begin_probe();
+            pos.do_move(move, true);
+            const Move best = found.best_move;
+            child.found = pos.pseudo_legal(best, true) && pos.legal(best)
+                       && (pos.side_to_move() != attacker_ || pos.gives_check(best));
+            pos.undo_move(move);
+            if (suspended) pos.gps_end_probe();
+        }
+        if (child.found) child.record = std::move(found);
+        if (!path_.leave()) child.status = HistoryStatus::InvalidHistory;
+        else {
+            path_tokens_.pop_back();
+            digests_.pop_back();
+            last_fourfold_ = FourfoldCheck::None;
+        }
+        if (child.status != HistoryStatus::Ready) child.found = false;
+        return child;
+    }
+#endif
     bool store_bounded(const HistoryRecordTable::Context& context, const Record& record) {
         if (!bounded_records_->can_store(context, record)) return false;
         while (!bounded_records_->store(context, record)) {

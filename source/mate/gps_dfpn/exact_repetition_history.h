@@ -122,10 +122,20 @@ class ExactRepetitionHistory {
     }
 
     HistoryStatus enter(const Position& pos) {
+        return enter_state(ExactHistoryPosition(pos, hash_only_));
+    }
+
+    // ハッシュのみで履歴を照合する探索に限り、着手せず合成した子も受け取る。
+    HistoryStatus enter_key(const ExactHistoryPosition& current) {
+        if (!hash_only_ || !current.key_only) return HistoryStatus::InvalidHistory;
+        return enter_state(current);
+    }
+
+   private:
+    HistoryStatus enter_state(const ExactHistoryPosition& current) {
         last_fourfold_ = FourfoldCheck::None;
         if (!initial_size_) return HistoryStatus::InvalidHistory;
         if (positions_.size() - initial_size_ >= path_limit_) return HistoryStatus::PathLimit;
-        const ExactHistoryPosition current(pos, hash_only_);
         if (positions_.back().turn == current.turn) return HistoryStatus::InvalidHistory;
         const unsigned previous_matches = twofold_search_ ? 1 : 3;
         if (has_matches(current, previous_matches))
@@ -136,6 +146,8 @@ class ExactRepetitionHistory {
         append(current);
         return HistoryStatus::Ready;
     }
+
+   public:
 
     bool leave() {
         if (positions_.size() <= initial_size_) return false;
