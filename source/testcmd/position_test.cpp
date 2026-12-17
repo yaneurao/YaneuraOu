@@ -9045,6 +9045,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS four position workers release shared records after concurrent search",
                         fourOk && foundMate && pos.key() == partialKey);
+
+            workerTable.clear();
+            groupSignals.clear();
+            std::atomic<bool> externalStop{false}, groupStop{false};
+            const auto limited = solvers[0]->search(*positions[0], 1, 50, 10000, &externalStop,
+                                                    {}, {}, {}, partialConfig, nullptr, nullptr, nullptr, {}, &groupStop);
+            const bool limitDidNotStop = limited.status == ExperimentalStatus::NodeLimit && !groupStop.load();
+            workerTable.clear();
+            groupSignals.clear();
+            allReady.store(0);
+            threads.clear();
+            for (unsigned i = 0; i < workerCount; ++i)
+                threads.emplace_back([&, i] {
+                    allReady.fetch_add(1, std::memory_order_release);
+                    while (allReady.load(std::memory_order_acquire) != workerCount) std::this_thread::yield();
+                    results[i] = solvers[i]->search(*positions[i], 5000, 50, 10000, &externalStop,
+                                                    {}, {}, {}, partialConfig, nullptr, nullptr, nullptr, {}, &groupStop);
+                });
+            for (auto& thread : threads) thread.join();
+            unsigned groupMates = 0;
+            bool groupOk = limitDidNotStop && groupStop.load() && !workerTable.has_working();
+            for (unsigned i = 0; i < workerCount; ++i) {
+                const auto line = make_engine_result(*positions[i], results[i]);
+                groupMates += line.status == EngineResultStatus::Mate;
+                groupOk &= (results[i].status == ExperimentalStatus::Complete
+                            || results[i].status == ExperimentalStatus::Stopped)
+                        && positions[i]->key() == partialKey;
+            }
+            tester.test("GPS final worker stops group without interrupting proof line", groupOk && groupMates == 1);
         }
 #endif
         // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。

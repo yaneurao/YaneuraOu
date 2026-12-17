@@ -249,7 +249,8 @@ class BasicExperimentalSolver {
                               std::atomic<std::uint64_t>* progress_nodes = nullptr,
                               TableMemoryProgress* memory_progress = nullptr,
                               PvProgress* pv_progress = nullptr,
-                              RootIterationConfig root_iteration = {}) {
+                              RootIterationConfig root_iteration = {},
+                              std::atomic<bool>* group_stop = nullptr) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
@@ -267,6 +268,7 @@ class BasicExperimentalSolver {
         if (progress_nodes_)
             progress_nodes_->store(0, std::memory_order_relaxed);
         stop_ = stop;
+        group_stop_ = group_stop;
         collection_ = collection;
         table_limits_ = table_limits;
         short_search_ = short_search;
@@ -305,6 +307,9 @@ class BasicExperimentalSolver {
         limit_ = node_limit;
         depth_limit_ = depth_limit;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        // 完了通知と外部停止を同一にすると、自分の手順復元も停止してしまう。
+        if (group_stop && group_stop == stop)
+            return {ExperimentalStatus::Unsupported, initial, 0};
         if (stopped())
             return {ExperimentalStatus::Stopped, initial, 0};
         if (worker_id_ && (!shared_records_ || !shared_records_->parallel_enabled()))
@@ -416,6 +421,18 @@ class BasicExperimentalSolver {
         output.grandparent_frames = grandparent_frames_;
         output.grandparent_frames_skipped = grandparent_frames_skipped_;
         output.grandparent_position_loads = grandparent_position_loads_;
+        // 本家と同様、根で確定したら先に他ワーカーを停止してから手順を復元する。
+        // group_stopは同一の根を探索するワーカーだけで共有し、呼び出し元が初期化する。
+        // 手順復元には外部停止stopを渡すため、この通知で自分の復元は中断されない。
+        if (group_stop_ && status == ExperimentalStatus::Complete
+            && (result.record.proof_disproof.is_final() || result.record.proof_disproof.is_loop_detection())) {
+            bool expected = false;
+            if (!group_stop_->compare_exchange_strong(expected, true, std::memory_order_relaxed)) {
+                // 既に別ワーカーが確定していれば、手順復元を重複させない。
+                output.status = ExperimentalStatus::Stopped;
+                return output;
+            }
+        }
         if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
         {
             if (proof_tree_node_limit)
@@ -661,7 +678,10 @@ class BasicExperimentalSolver {
                                                        : ExperimentalStatus::Complete;
     }
 
-    bool stopped() const { return stop_ && stop_->load(std::memory_order_relaxed); }
+    bool stopped() const {
+        return (stop_ && stop_->load(std::memory_order_relaxed))
+            || (group_stop_ && group_stop_->load(std::memory_order_relaxed));
+    }
 
     void maybe_collect_paths(PathTable& paths, bool force = false) {
         if (!collection_.trigger || (force && last_collection_check_ == nodes_)
@@ -2124,6 +2144,7 @@ class BasicExperimentalSolver {
     std::uint64_t last_collection_check_ = 0, path_collections_ = 0;
     std::size_t path_records_collected_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
+    std::atomic<bool>* group_stop_ = nullptr;
     std::atomic<std::uint64_t>* progress_nodes_ = nullptr;
     PvProgress* pv_progress_ = nullptr;
     std::vector<Move> active_line_;
