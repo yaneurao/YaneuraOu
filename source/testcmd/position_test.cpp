@@ -10034,6 +10034,96 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     boundedCycleOk &= parallel.started && !parallel.winner;
                 }
                 tester.test("GPS bounded frontier encounters cycle without false mate", boundedCycleOk);
+                auto boundary = std::make_unique<Position>();
+                bool boundaryOk = !boundary->set("+N8/k8/9/9/9/9/9/9/K8 w LP 4").has_value();
+                if (boundaryOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    SharedPositionRecordView records(table, BLACK);
+                    records.set_depth_scope(*boundary, 4, true);
+                    PathTable paths(BLACK);
+                    PathEncoding path(WHITE);
+                    const auto originalKey = boundary->key();
+                    NodeVisit ancestor(paths, boundary->board_key(), boundary->hand_of(BLACK), 0);
+                    boundaryOk &= ancestor.status() == NodeVisitStatus::Ready;
+                    Move last = Move::none();
+                    for (const char* token : {"9b8b", "9a8a", "8b9b", "8a9a"}) {
+                        const Move move = USIEngine::to_move(*boundary, token);
+                        if (!move.is_ok() || !boundary->pseudo_legal(move, true) || !boundary->legal(move)) {
+                            boundaryOk = false;
+                            break;
+                        }
+                        path.push(move);
+                        boundary->do_move(move);
+                        last = move;
+                    }
+                    if (boundaryOk) {
+                        BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                        solver.short_search_ = scopedConfig;
+                        solver.short_search_.depth_frontier_refutation = true;
+                        solver.depth_limit_ = 4;
+                        solver.limit_ = 100;
+                        const auto* prior = paths.probe(boundary->board_key(), boundary->hand_of(BLACK));
+                        boundaryOk &= boundary->key() == originalKey && boundary->checkers()
+                                   && prior && prior->visiting;
+                        const auto result = solver.defense(*boundary, records, paths, path,
+                                                          ProofDisproof(100, 100), 4, last, nullptr, 0);
+                        boundaryOk &= result.status == ExperimentalStatus::Complete
+                                   && result.record.proof_disproof == ProofDisproof::no_checkmate();
+                        solver.depth_limit_ = 5;
+                        const auto loop = solver.defense(*boundary, records, paths, path,
+                                                        ProofDisproof(100, 100), 4, last, nullptr, 0);
+                        boundaryOk &= loop.status == ExperimentalStatus::Complete
+                                   && loop.record.proof_disproof.is_loop_detection();
+                    }
+                }
+                tester.test("GPS cycle at zero remaining is bounded refutation", boundaryOk);
+                auto transposed = std::make_unique<Position>();
+                bool transposedOk = !transposed->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value();
+                if (transposedOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    SharedPositionRecordView records(table, BLACK);
+                    records.set_depth_scope(*transposed, 3, true);
+                    PathTable paths(BLACK);
+                    PathEncoding first(BLACK), second(BLACK);
+                    std::vector<Move> played;
+                    const auto play = [&](const std::array<const char*, 3>& moves, PathEncoding& path) {
+                        for (const char* token : moves) {
+                            const Move move = USIEngine::to_move(*transposed, token);
+                            if (!move.is_ok() || !transposed->pseudo_legal(move, true) || !transposed->legal(move))
+                                return false;
+                            const Color mover = transposed->side_to_move();
+                            path.push(move);
+                            transposed->do_move(move);
+                            played.push_back(move);
+                            if (mover == BLACK && !transposed->checkers()) return false;
+                        }
+                        return true;
+                    };
+                    transposedOk &= play({"L*9b", "9a8a", "9b9a+"}, first);
+                    const auto key = transposed->key();
+                    const auto board = transposed->board_key();
+                    const auto black = transposed->hand_of(BLACK);
+                    if (transposedOk) {
+                        NodeVisit visit(paths, board, black, 3);
+                        Record loop(transposed->hand_of(BLACK), transposed->hand_of(WHITE));
+                        transposedOk &= visit.status() == NodeVisitStatus::Ready && visit.remember_loop(first, loop);
+                        loop.proof_disproof = ProofDisproof::loop_detection();
+                        transposedOk &= !records.store(board, loop);
+                    }
+                    while (!played.empty()) {
+                        transposed->undo_move(played.back());
+                        played.pop_back();
+                    }
+                    transposedOk &= play({"L*9c", "9a8a", "9c9a+"}, second)
+                                  && transposed->key() == key && first != second;
+                    const auto* recorded = paths.probe(board, black);
+                    transposedOk &= recorded && recorded->is_loop(first, false)
+                                  && !recorded->is_loop(second, false)
+                                  && records.probe(*transposed).proof_disproof == ProofDisproof::unknown();
+                }
+                tester.test("GPS converging paths keep loop records separate", transposedOk);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
