@@ -10301,6 +10301,73 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             !bAncestor && !bCached && bProof.first == ExperimentalStatus::Complete
                             && bProof.second.is_checkmate_success() && aAncestor && aCached
                             && aProof.first == ExperimentalStatus::Complete && aProof.second.is_checkmate_success());
+                // 同じ反例を履歴digest付きの共有表にも入れ、別経路には詰みを返さない。
+                auto historyA = std::make_unique<Position>();
+                auto historyB = std::make_unique<Position>();
+                std::vector<ExactHistoryPosition> traceA, traceB;
+                Move incomingA = Move::none(), incomingB = Move::none();
+                const auto replayConflict = [&](Position& p, std::vector<ExactHistoryPosition>& trace,
+                                                const std::array<const char*, 5>& moves, Move& incoming) {
+                    if (p.set(conflictingRoot).has_value()) return false;
+                    trace.emplace_back(p, true);
+                    for (const char* token : moves) {
+                        const Move move = USIEngine::to_move(p, token);
+                        if (!move.is_ok() || !p.pseudo_legal(move, true) || !p.legal(move)) return false;
+                        p.do_move(move);
+                        incoming = move;
+                        trace.emplace_back(p, true);
+                    }
+                    return true;
+                };
+                bool historyIsolation = replayConflict(*historyA, traceA, {"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, incomingA)
+                    && replayConflict(*historyB, traceB, {"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, incomingB)
+                    && historyA->key() == historyB->key();
+                if (historyIsolation) {
+                    BoundedArena historyArena(8 * 1024 * 1024);
+                    ConcurrentHistoryRecordTable historyTable(historyArena, 1024, 16, 16);
+                    HistorySearchContext contextA(1024, 16, nullptr, 0, true, false, &historyTable, 0);
+                    HistorySearchContext contextB(1024, 16, nullptr, 0, true, false, &historyTable, 1);
+                    contextA.set_twofold_search(true);
+                    contextB.set_twofold_search(true);
+                    Record proven, found;
+                    historyIsolation &= historyTable.configure_workers(2)
+                        && contextA.start(*historyA, traceA, BLACK, 16, 9) == HistoryStatus::Ready
+                        && contextB.start(*historyB, traceB, BLACK, 16, 9) == HistoryStatus::Ready
+                        && !(contextA.path_digest() == contextB.path_digest())
+                        && conflictingTable.probe_exact_depth(historyB->board_key(), MAX_PLY + 4, BLACK,
+                                                               historyB->hand_of(BLACK), historyB->hand_of(WHITE), proven)
+                        && proven.proof_disproof.is_checkmate_success()
+                        && contextB.store(*historyB, 4, incomingB, historyB->captured_piece(), proven)
+                        && contextB.probe(*historyB, 4, incomingB, historyB->captured_piece(), found)
+                        && found.proof_disproof.is_checkmate_success()
+                        && !contextA.probe(*historyA, 4, incomingA, historyA->captured_piece(), found);
+                    if (historyIsolation) {
+                        std::atomic<bool> concurrentOk{true}, start{false};
+                        std::thread reader([&] {
+                            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                            for (int i = 0; i < 100; ++i) {
+                                Record read;
+                                if (contextA.probe(*historyA, 4, incomingA, historyA->captured_piece(), read))
+                                    concurrentOk.store(false, std::memory_order_relaxed);
+                            }
+                        });
+                        std::thread writer([&] {
+                            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                            for (int i = 0; i < 100; ++i) {
+                                Record read;
+                                if (!contextB.store(*historyB, 4, incomingB, historyB->captured_piece(), proven)
+                                    || !contextB.probe(*historyB, 4, incomingB, historyB->captured_piece(), read)
+                                    || !read.proof_disproof.is_checkmate_success())
+                                    concurrentOk.store(false, std::memory_order_relaxed);
+                            }
+                        });
+                        start.store(true, std::memory_order_release);
+                        reader.join();
+                        writer.join();
+                        historyIsolation &= concurrentOk.load(std::memory_order_relaxed);
+                    }
+                }
+                tester.test("GPS history digest isolates path-dependent proof", historyIsolation);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
