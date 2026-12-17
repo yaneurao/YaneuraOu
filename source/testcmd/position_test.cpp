@@ -10248,7 +10248,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 ConcurrentPositionRecordTable conflictingTable(conflictingArena, false, true);
                 const char* conflictingRoot = "ln2b4/3nS1+R2/k2gpp3/1pp3p2/ps1p+B3p/PLP2P3/3PP1P1P/2GS5/LN2KG1NL b RGS3P 67";
                 const auto conflictingSearch = [&](const std::array<const char*, 5>& moves,
-                                                   bool& hasAncestor, bool& cached) {
+                                                   bool& hasAncestor, bool& cached, bool& sawLoop) {
                     using Outcome = std::pair<ExperimentalStatus, ProofDisproof>;
                     if (mergePos->set(conflictingRoot).has_value()) return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
                     SharedPositionRecordView records(conflictingTable, BLACK);
@@ -10290,17 +10290,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     solver.defense_scratch_.resize(10);
                     const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(1000000, 1000000),
                                                        5, last, nullptr, 5);
+                    sawLoop = solver.loop_events_ != 0;
                     return Outcome{result.status, result.record.proof_disproof};
                 };
                 bool bAncestor = false, bCached = false, aAncestor = false, aCached = false;
-                const auto bProof = conflictingSearch({"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, bAncestor, bCached);
-                const auto aProof = conflictingSearch({"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, aAncestor, aCached);
+                bool bSawLoop = false, aSawLoop = false;
+                const auto bProof = conflictingSearch({"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, bAncestor, bCached, bSawLoop);
+                const auto aProof = conflictingSearch({"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, aAncestor, aCached, aSawLoop);
                 // 現在の共有局面表は祖先を含まないため、誤ってAへ証明を返す。
                 // この危険性を追跡するテストであり、未検証結果をエンジンの返答に使わない。
                 tester.test("GPS shared proof exposes path-specific defender cycle hazard",
                             !bAncestor && !bCached && bProof.first == ExperimentalStatus::Complete
                             && bProof.second.is_checkmate_success() && aAncestor && aCached
                             && aProof.first == ExperimentalStatus::Complete && aProof.second.is_checkmate_success());
+                tester.test("GPS proof without detected loop can depend on another path",
+                            !bSawLoop && bProof.first == ExperimentalStatus::Complete
+                            && bProof.second.is_checkmate_success() && aAncestor && aCached
+                            && aProof.second.is_checkmate_success());
                 // 同じ反例を履歴digest付きの共有表にも入れ、別経路には詰みを返さない。
                 auto historyA = std::make_unique<Position>();
                 auto historyB = std::make_unique<Position>();
