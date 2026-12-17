@@ -9890,11 +9890,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         boundedConfig.max_depth = mode == 0 ? 7 : 0;
                         boundedConfig.max_game_ply = mode == 1 ? boundedMate->game_ply() + 6 : 0;
                         adapter.set_config(boundedConfig);
+                        bool foundWithinBound = false;
                         for (int attempt = 0; attempt < 10; ++attempt) {
                             const Move found = adapter.mate_dfpn(*boundedMate);
+                            foundWithinBound |= found.is_ok() && found != tooLong;
                             boundedSafe &= found == Move::none()
                                         || (found.is_ok() && found != tooLong && adapter.get_pv().size() == 1);
                         }
+                        boundedSafe &= foundWithinBound;
                     }
                     boundedConfig.max_depth = 7;
                     boundedConfig.max_game_ply = 0;

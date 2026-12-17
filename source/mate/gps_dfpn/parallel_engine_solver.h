@@ -99,6 +99,12 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 手数制限がない場合も、初手を返す前に現在の根から全応手を確認する。
         search_config.proof_tree_uses_search_budget = !need_pv;
         search_config.proof_tree_strict_twofold = true;
+        // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
+        // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
+        if (max_game_ply_ > 0) {
+            search_config.depth_scoped_records = true;
+            search_config.depth_frontier_refutation = true;
+        }
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, search_config,
                                                                     &progress_, from_root);
