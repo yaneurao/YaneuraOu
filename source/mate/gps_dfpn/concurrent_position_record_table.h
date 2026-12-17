@@ -34,6 +34,7 @@ class PositionRestartSignals {
         RestartKey key;
         int depth;
         std::uint64_t sequence;
+        unsigned worker;
     };
 
     // 同じ根を探索するワーカー群で使い、各ワーカーの最も根に近い通知を保持する。
@@ -46,7 +47,7 @@ class PositionRestartSignals {
             std::lock_guard<std::mutex> lock(slot.mutex);
             if (!slot.pending || depth < slot.pending->depth) {
                 ++slot.sequence;
-                slot.pending = RestartSignal{key, depth, slot.sequence};
+                slot.pending = RestartSignal{key, depth, slot.sequence, i};
             }
         }
     }
@@ -61,7 +62,7 @@ class PositionRestartSignals {
         if (worker >= restart_slots_.size()) return false;
         auto& slot = restart_slots_[worker];
         std::lock_guard<std::mutex> lock(slot.mutex);
-        if (!slot.pending || slot.pending->sequence != observed.sequence) return false;
+        if (observed.worker != worker || !slot.pending || slot.pending->sequence != observed.sequence) return false;
         slot.pending.reset();
         return true;
     }

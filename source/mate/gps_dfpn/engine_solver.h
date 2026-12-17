@@ -248,6 +248,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         case ExperimentalStatus::Threshold: return "GPS proof threshold reached";
         case ExperimentalStatus::Unsupported: return "GPS position or search condition unsupported";
         case ExperimentalStatus::Stopped: return nullptr;
+        case ExperimentalStatus::Restart: return "GPS restart escaped the root";
         case ExperimentalStatus::Complete: break;
         }
         if (result.search.record.proof_disproof.is_loop_detection())

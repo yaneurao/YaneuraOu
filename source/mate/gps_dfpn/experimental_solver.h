@@ -40,7 +40,7 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit };
+enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart };
 struct PathCollectionConfig {
     std::size_t trigger = 0; // 0は回収しない。
     std::uint64_t interval = 64;
@@ -218,6 +218,9 @@ struct ExperimentalResult {
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 template<typename Records>
 class BasicExperimentalSolver {
+#if !STOCKFISH
+    friend void YaneuraOu::Position::UnitTest(Test::UnitTester&, IEngine&);
+#endif
    public:
     // 共有表を使う試験経路では、表とarenaを探索中生存させる。
     // 探索木の協調分割や再開通知は未接続であり、通常は単一探索で使う。
@@ -481,6 +484,29 @@ class BasicExperimentalSolver {
     }
 
     struct Result { ExperimentalStatus status; Record record; };
+    // 確定通知を受けたら該当局面まで戻り、局面表を再照会する。
+    // 通知が現在の祖先にない場合は根で捨てる。担当はスコープ終了時に解除される。
+    std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
+                                       const Record& current,
+                                       std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working) {
+        if constexpr (!std::is_same_v<Records, SharedPositionRecordView>) return std::nullopt;
+        if (!worker_id_ || !restart_signals_) return std::nullopt;
+        const auto signal = restart_signals_->restart_pending(*worker_id_);
+        if (!signal) return std::nullopt;
+        const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack()};
+        if (!(signal->key == here)) {
+            if (depth > 0) return Result{ExperimentalStatus::Restart, current};
+            restart_signals_->clear_restart(*worker_id_, *signal);
+            return std::nullopt;
+        }
+        if (!restart_signals_->clear_restart(*worker_id_, *signal)) return std::nullopt;
+        Record found = records.probe(pos);
+        if (!found.proof_disproof.is_final()) return std::nullopt;
+        // 読み出した直後に自分の担当を解除し、そのビットは親に伝えない。
+        working.reset();
+        found.working_threads &= ~(std::uint32_t(1) << *worker_id_);
+        return Result{ExperimentalStatus::Complete, std::move(found)};
+    }
     struct GrandparentFrame {
         const DefenseNode* node = nullptr;
         Move previous_check = Move::none();
@@ -1342,6 +1368,8 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
+            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working))
+                return *restart;
             const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first,
                                                      visit.path_record().distance, nullptr, bool(working));
             first = false;
@@ -1410,6 +1438,7 @@ class BasicExperimentalSolver {
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
+            if (next.status == ExperimentalStatus::Restart) continue;
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_attack_child(pos, node, index, next.record, child_path);
@@ -1837,6 +1866,8 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
+            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working))
+                return *restart;
             const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
                                                      threshold, average, nodes_, limit_, first, nullptr, bool(working));
             first = false;
@@ -1927,6 +1958,7 @@ class BasicExperimentalSolver {
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
+            if (next.status == ExperimentalStatus::Restart) continue;
             if (next.status != ExperimentalStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_defense_child(pos, node, index, next.record, child_path);

@@ -910,7 +910,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto last = signals.restart_pending(31);
             const bool selective = old && old->key == first && old->depth == 9
                                 && last && last->key == first && !signals.restart_pending(1)
-                                && !signals.restart_pending(32);
+                                && !signals.restart_pending(32) && !signals.clear_restart(31, *old);
             signals.notify_restart(shallower, 12, 1);
             const auto afterDeep = signals.restart_pending(0);
             signals.notify_restart(shallower, 3, 1);
@@ -8756,6 +8756,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                && workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                                                           pos.hand_of(WHITE), 1, false);
             tester.test("GPS position worker notifies other workers on final record", notified);
+            workerTable.clear();
+            signals.clear();
+            const HASH_KEY unrelated = pos.board_key() == HASH_KEY(0) ? HASH_KEY(1) : HASH_KEY(0);
+            signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 1, 1);
+            const auto staleRestart = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            const bool staleCleared = !signals.restart_pending(0)
+                                   && staleRestart.record.proof_disproof.is_checkmate_success()
+                                   && staleRestart.line.status == ProofLineStatus::Complete;
+            workerTable.clear();
+            signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto currentRestart = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            tester.test("GPS position worker clears stale and unresolved restart notifications",
+                        staleCleared && !signals.restart_pending(0)
+                        && currentRestart.record.proof_disproof.is_checkmate_success()
+                        && currentRestart.line.status == ProofLineStatus::Complete && pos.key() == partialKey);
+            workerTable.clear();
+            signals.clear();
+            SharedPositionRecordView restartView(workerTable, pos.side_to_move());
+            PathTable restartPaths(pos.side_to_move());
+            Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            initial.proof_disproof = ProofDisproof(3, 4);
+            std::optional<ConcurrentPositionRecordTable::WorkingGuard> held;
+            held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                         pos.hand_of(WHITE), 0, &initial, 0);
+            const bool finalStored = held->active()
+                && workerTable.store(pos.board_key(), pos.side_to_move(), partialMateTree.record);
+            signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            Record afterRestart;
+            const bool finalAdopted = finalStored && adopted && adopted->status == ExperimentalStatus::Complete
+                && adopted->record.proof_disproof.is_checkmate_success() && !held && !signals.restart_pending(0)
+                && workerTable.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                                           pos.hand_of(WHITE), afterRestart) && afterRestart.working_threads == 0;
+            workerTable.clear();
+            held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
+                         pos.hand_of(WHITE), 0, &initial, 1);
+            signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 1, initial, held);
+            const bool unwindRequested = held->active() && unwind && unwind->status == ExperimentalStatus::Restart
+                                      && signals.restart_pending(0);
+            held.reset();
+            const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            tester.test("GPS position worker adopts final restart or unwinds stale target",
+                        finalAdopted && unwindRequested && !discarded && !signals.restart_pending(0)
+                        && pos.key() == partialKey);
             worker.set_restart_signals(nullptr);
             workerTable.clear();
             const auto limitedWorker = worker.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
@@ -8860,8 +8905,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto secondPos = std::make_unique<Position>();
             firstPos->copy_from(pos);
             secondPos->copy_from(pos);
+            PositionRestartSignals groupSignals;
             BasicExperimentalSolver<SharedPositionRecordView> first(&workerTable), second(&workerTable);
             const bool configured = first.set_worker_id(0) && second.set_worker_id(1);
+            first.set_restart_signals(&groupSignals);
+            second.set_restart_signals(&groupSignals);
             ExperimentalResult firstResult, secondResult;
             std::atomic<unsigned> ready{0};
             const auto runWorker = [&](BasicExperimentalSolver<SharedPositionRecordView>& solver,
@@ -8894,6 +8942,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && firstPos->key() == partialKey && secondPos->key() == partialKey && pos.key() == partialKey);
 
             workerTable.clear();
+            groupSignals.clear();
             constexpr unsigned workerCount = 4;
             using PositionWorker = BasicExperimentalSolver<SharedPositionRecordView>;
             std::array<std::unique_ptr<Position>, workerCount> positions;
@@ -8907,6 +8956,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 positions[i]->copy_from(pos);
                 solvers[i] = std::make_unique<PositionWorker>(&workerTable);
                 fourOk &= solvers[i]->set_worker_id(i);
+                solvers[i]->set_restart_signals(&groupSignals);
             }
             for (unsigned i = 0; i < workerCount; ++i)
                 threads.emplace_back([&, i] {
