@@ -293,6 +293,7 @@ class BasicExperimentalSolver {
         defense_loop_saves_ = 0;
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         loop_events_ = 0;
+        shared_defense_hint_promotions_ = 0;
 #endif
         dag_frames_.clear();
         dag_trace_attempts_ = dag_trace_found_ = 0;
@@ -1720,7 +1721,13 @@ class BasicExperimentalSolver {
                 const auto& legal = generated_escapes->moves;
                 if (generated_escapes->in_check && std::find(legal.begin(), legal.end(), hint) != legal.end()) {
                     if (!history_order) history_order = legal;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                    const bool changes_order = !history_order->empty() && history_order->front() != hint;
+                    if (prioritize_shared_hint(legal, *history_order, hint) && changes_order && depth == 0)
+                        ++shared_defense_hint_promotions_;
+#else
                     prioritize_shared_hint(legal, *history_order, hint);
+#endif
                 }
             }
         }
@@ -2289,6 +2296,7 @@ class BasicExperimentalSolver {
     std::uint64_t nodes_ = 0, limit_ = 0;
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t loop_events_ = 0; // 研究用テストで循環を実際に通過したことを確認する。
+    std::uint64_t shared_defense_hint_promotions_ = 0; // 研究用の受け方根での順序変更。
 #endif
     int depth_limit_ = 0;
 };

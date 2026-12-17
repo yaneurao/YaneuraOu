@@ -10655,6 +10655,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS shares defense best move only as ordering hint", savedDefenseHint);
+                bool searchedDefenseHint = savedDefenseHint;
+                if (searchedDefenseHint) {
+                    const auto legal = generate_escape_moves(*defenseHintPos).moves;
+                    searchedDefenseHint = legal.size() > 1;
+                    if (searchedDefenseHint) {
+                        SharedMateTable hints(1024, 16);
+                        RecordTable savedRecords(BLACK);
+                        PathTable savedPaths(BLACK);
+                        NodeVisit visit(savedPaths, defenseHintPos->board_key(), defenseHintPos->hand_of(BLACK), 0);
+                        DefenseNode saved;
+                        saved.record = Record(defenseHintPos->hand_of(BLACK), defenseHintPos->hand_of(WHITE));
+                        saved.record.best_move = legal.back();
+                        ExperimentalSolver writer;
+                        writer.short_search_.shared_hints = &hints;
+                        writer.nodes_ = 1;
+                        searchedDefenseHint = visit.status() == NodeVisitStatus::Ready
+                            && writer.save_defense_node(*defenseHintPos, savedRecords, visit, saved, 0);
+                        const auto searchHint = [&]() {
+                            RecordTable records(BLACK);
+                            PathTable paths(BLACK);
+                            ExperimentalSolver reader;
+                            reader.short_search_.shared_hints = &hints;
+                            reader.limit_ = 10000;
+                            reader.depth_limit_ = 5;
+                            reader.attack_scratch_.resize(6);
+                            reader.defense_scratch_.resize(6);
+                            const auto before = defenseHintPos->sfen();
+                            const auto result = reader.defense(*defenseHintPos, records, paths, PathEncoding(WHITE),
+                                ProofDisproof(100, 100), 0, Move::none(), nullptr, 0);
+                            return std::make_pair(reader.shared_defense_hint_promotions_,
+                                result.status != ExperimentalStatus::Unsupported && defenseHintPos->sfen() == before);
+                        };
+                        const auto promoted = searchHint();
+                        hints.store(defenseHintPos->key(), BLACK, Move(1));
+                        const auto invalid = searchHint();
+                        searchedDefenseHint &= promoted.first > 0 && promoted.second && invalid.first == 0 && invalid.second;
+                    }
+                }
+                tester.test("GPS defense search promotes only legal shared hints", searchedDefenseHint);
                 bool liveDefenseHint = boundedSet;
                 if (liveDefenseHint) {
                     SharedMateTable hints(65536, 64);
