@@ -5384,9 +5384,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     Record record(pos.hand_of(BLACK), pos.hand_of(WHITE));
                     const MoveList<LEGAL_ALL> replies(pos);
                     if (replies.size()) { record.best_move = *replies.begin(); ++validated; }
+                    record.solved.set(65);
+                    record.dag_moves.set(67);
                     stored = context.store(pos, 1, move, captured, record);
                 });
                 equivalent &= visit == HistoryStatus::Ready && stored && compare();
+                const auto restored = probe_history_attack_child(pos, move, 1, context);
+                equivalent &= restored.found && restored.child && restored.child->record.solved.test(65)
+                           && restored.child->record.dag_moves.test(67);
                 stored = false;
                 context.visit_child<true>(pos, move, [&](HistoryStatus status) {
                     if (status != HistoryStatus::Ready) return;
@@ -7734,6 +7739,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && zeroDepth.record.proof_disproof == ProofDisproof::no_checkmate()
                         && zeroDepth.record.pieces_type == RecordBase::PiecesType::Disproof
                         && partialExpansion.status == DefenseNodeStatus::Ready
+                        && pos.sfen() == defenseSfen && pos.key() == defenseKey);
+            Record extendedDefense = savedDefense;
+            extendedDefense.solved.set(65);
+            extendedDefense.dag_moves.set(67);
+            bool extendedStored = false;
+            const auto extendedVisit = historyRecords.visit_child(pos, interpose, [&](HistoryStatus status) {
+                if (status == HistoryStatus::Ready)
+                    extendedStored = historyRecords.store(pos, 4, interpose, NO_PIECE, extendedDefense);
+            });
+            const auto extended = probe_history_defense_child(pos, interpose, 4, historyRecords);
+            tester.test("GPS defense child retains extended flags after lookup",
+                        extendedVisit == HistoryStatus::Ready && extendedStored && extended.found && extended.child
+                        && extended.child->record.solved.test(65) && extended.child->record.dag_moves.test(67)
                         && pos.sfen() == defenseSfen && pos.key() == defenseKey);
         }
         Record defenseRoot(pos.hand_of(BLACK), pos.hand_of(WHITE));

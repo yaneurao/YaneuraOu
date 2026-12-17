@@ -2,6 +2,8 @@
 #ifndef GPS_DFPN_HISTORY_ATTACK_CHILD_H_INCLUDED
 #define GPS_DFPN_HISTORY_ATTACK_CHILD_H_INCLUDED
 
+#include <utility>
+
 #include "attack_child.h"
 #include "history_search_context.h"
 
@@ -25,14 +27,14 @@ inline HistoryAttackChild probe_history_attack_child(Position& pos, Move move, i
     assert(pos.legal(move) && pos.gives_check(move));
     if (pos.square<KING>(~pos.side_to_move()) == SQ_NB) return result;
     const auto cost = attack_proof_cost(pos, move);
-    const auto probe = context.probe_child<true>(pos, move, remaining, pos.piece_on(move.to_sq()));
+    auto probe = context.probe_child<true>(pos, move, remaining, pos.piece_on(move.to_sq()));
     result.status = probe.status;
     result.fourfold = probe.fourfold;
     result.found = probe.found;
     if (probe.status == HistoryStatus::Ready)
     {
-        AttackChild child{probe.record, nullptr, cost, false, probe.working};
-        if (initialize_attack_child(pos, move, child, liberty_mask_cache)) result.child = child;
+        AttackChild child{std::move(probe.record), nullptr, cost, false, probe.working};
+        if (initialize_attack_child(pos, move, child, liberty_mask_cache)) result.child = std::move(child);
     }
     return result;
 }

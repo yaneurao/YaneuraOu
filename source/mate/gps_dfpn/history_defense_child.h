@@ -3,6 +3,7 @@
 #define GPS_DFPN_HISTORY_DEFENSE_CHILD_H_INCLUDED
 
 #include <optional>
+#include <utility>
 
 #include "defense_child.h"
 #include "history_search_context.h"
@@ -22,12 +23,12 @@ inline HistoryDefenseChild probe_history_defense_child(Position& pos, Move move,
                                                        HistorySearchContext& context) {
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
-    const auto probe = context.probe_child(pos, move, remaining, pos.piece_on(move.to_sq()));
+    auto probe = context.probe_child(pos, move, remaining, pos.piece_on(move.to_sq()));
     HistoryDefenseChild result;
     result.status = probe.status;
     result.fourfold = probe.fourfold;
     result.found = probe.found;
-    if (probe.status == HistoryStatus::Ready) result.child = DefenseChild{probe.record, nullptr, probe.working};
+    if (probe.status == HistoryStatus::Ready) result.child = DefenseChild{std::move(probe.record), nullptr, probe.working};
     return result;
 }
 
