@@ -6,6 +6,8 @@
 
 同ツールの `--verify-no-mate-reply` は、不詰と返された両玉局面について、攻方の全合法王手それぞれに「応手後に攻方の合法王手がない」玉方の応手が存在する場合、cshogiで不詰を独立に証明する。結果と応手はJSONの `nomate_proof` に記録する。この方法で証明できない場合は `unresolved` とし、詰みを意味しない。`data/gps_position_no_mate_one_reply.sfen` は、王手が存在しこの方法で証明できる100局面。問題集の局面から手番側の持駒を除いて作成したもので、反復を伴う不詰の安全性を検証するものではない。
 
+`certificate/gps_cycle_certificate.py 'SFEN' --max-states 20000 --write-certificate FILE` は、cshogiの合法手で局面グラフを作り、未展開の手と玉方の逆王手を攻方有利としても詰まない場合に限って不詰の証明を保存する。反復後も着手を許すため、循環を含む不詰の検証に使える。上限に達して `unknown` となる場合は不詰を意味しない。`certificate/gps_cycle_verify_certificate.py FILE --require-structural` は保存された局面集合を再検査する。両者とも合法手生成にはcshogiを使い、片玉は対象外。`data/gps_cycle_no_mate.json` は循環を含む両玉の不詰証明で、関連する単体テストは `certificate/test_gps_cycle_certificate.py` にある。
+
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。
