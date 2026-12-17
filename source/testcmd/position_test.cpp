@@ -1033,6 +1033,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok &= view.remaining(*root) == 3
                            && zero.probe_child(*root, child->board, child->stands[BLACK], child->stands[WHITE])
                                 .proof_disproof == ProofDisproof::unknown();
+                        SharedPositionRecordView exact(table, root->side_to_move());
+                        exact.set_depth_scope(*root, 3, true);
+                        const int normalSlot = view.storage_remaining(*root);
+                        const int exactSlot = exact.storage_remaining(*root);
+                        Record initial(root->hand_of(BLACK), root->hand_of(WHITE));
+                        {
+                            ConcurrentPositionRecordTable::WorkingGuard normalGuard(
+                                table, rootKey, normalSlot, root->side_to_move(), initial.stands[BLACK],
+                                initial.stands[WHITE], 0, &initial);
+                            ConcurrentPositionRecordTable::WorkingGuard exactGuard(
+                                table, rootKey, exactSlot, root->side_to_move(), initial.stands[BLACK],
+                                initial.stands[WHITE], 0, &initial);
+                            ok &= normalSlot != exactSlot && normalGuard.active() && exactGuard.active();
+                            PositionRestartSignals::RestartKey normalKey{rootKey, initial.stands[BLACK],
+                                                                         root->side_to_move(), normalSlot};
+                            PositionRestartSignals::RestartKey exactKey{rootKey, initial.stands[BLACK],
+                                                                        root->side_to_move(), exactSlot};
+                            ok &= !(normalKey == exactKey);
+                        }
+                        ok &= !table.has_working();
                     }
                 }
             }
@@ -9964,6 +9984,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                == ExperimentalStatus::Unsupported;
                 }
                 tester.test("GPS scoped frontier continues other checks", frontierOk);
+                bool boundedNoMateOk = true;
+                for (const char* sfen : {
+                         "4k4/9/9/9/9/9/9/9/4K4 b - 1",
+                         "4k4/9/9/9/9/9/9/9/4K4 b P 1",
+                         "l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76"}) {
+                    auto p = std::make_unique<Position>();
+                    if (p->set(sfen).has_value()) { boundedNoMateOk = false; break; }
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    auto config = scopedConfig;
+                    config.depth_frontier_refutation = true;
+                    const auto result = solver.search(*p, 200000, 3, 0, nullptr, {}, {}, {}, config);
+                    boundedNoMateOk &= result.status == ExperimentalStatus::DepthLimit
+                                    && make_engine_move_only_result(*p, result).status == EngineResultStatus::Unknown;
+                }
+                tester.test("GPS bounded refutations stay unresolved externally", boundedNoMateOk);
+                auto pawnPosition = std::make_unique<Position>();
+                bool boundedPawnOk = !pawnPosition->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1").has_value();
+                if (boundedPawnOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    auto config = scopedConfig;
+                    config.depth_frontier_refutation = true;
+                    const auto result = solver.search(*pawnPosition, 200000, 1, 0, nullptr, {}, {}, {}, config);
+                    const auto answer = make_engine_move_only_result(*pawnPosition, result);
+                    boundedPawnOk = answer.status == EngineResultStatus::Mate && answer.line.size() == 1
+                                 && answer.line.front() != make_move_drop(PAWN, SQ_52, BLACK)
+                                 && pawnPosition->pseudo_legal(answer.line.front(), true)
+                                 && pawnPosition->legal(answer.line.front());
+                }
+                tester.test("GPS bounded frontier rejects pawn-drop mate", boundedPawnOk);
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
                 auto shallow = std::make_unique<Position>();
