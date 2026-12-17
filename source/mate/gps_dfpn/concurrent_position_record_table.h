@@ -156,8 +156,11 @@ class ConcurrentPositionRecordTable {
     }
 
     // 本家のworking_threadsと同じbit集合。0～31のワーカーを区別する。
-    bool set_working(const HASH_KEY& board, Color attacker, Hand black, Hand white, unsigned worker, bool working) {
+    bool set_working(const HASH_KEY& board, Color attacker, Hand black, Hand white, unsigned worker, bool working,
+                     const Record* initial = nullptr) {
         if (!valid(attacker) || worker >= 32) return false;
+        if (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white
+                        || initial->proof_disproof.is_loop_detection())) return false;
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
@@ -165,6 +168,8 @@ class ConcurrentPositionRecordTable {
         Record record(black, white);
         const bool found = table.probe_exact(board, black, white, record);
         if (!found && !working) return false;
+        // 本家のsetWorkingは、未登録の場合に呼び出し元の局面記録を登録する。
+        if (!found && initial) record = *initial;
         const std::uint32_t bit = std::uint32_t(1) << worker;
         if (working ? bool(record.working_threads & bit) : !(record.working_threads & bit)) return false;
         if (working) record.working_threads |= bit;
@@ -173,6 +178,37 @@ class ConcurrentPositionRecordTable {
         if (!found) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
+
+    // setWorking後の全ての復帰経路で担当を解除する。表はguardより長く生存し、
+    // guardが残る間はclearやset_parallelを行わない。
+    class WorkingGuard {
+       public:
+        WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, Color attacker,
+                     Hand black, Hand white, unsigned worker, const Record* initial = nullptr)
+            : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
+              active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial)) {}
+        ~WorkingGuard() { if (active_) table_.set_working(board_, attacker_, black_, white_, worker_, false); }
+        WorkingGuard(const WorkingGuard&) = delete;
+        WorkingGuard& operator=(const WorkingGuard&) = delete;
+        bool active() const { return active_; }
+
+        // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
+        // 保存失敗時は担当を保持し、破棄時に解除する。
+        bool store_and_leave(const Record& value) {
+            if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_
+                || !table_.store(board_, attacker_, value, static_cast<int>(worker_))) return false;
+            active_ = false;
+            return true;
+        }
+
+       private:
+        ConcurrentPositionRecordTable& table_;
+        HASH_KEY board_;
+        Color attacker_;
+        Hand black_, white_;
+        unsigned worker_;
+        bool active_;
+    };
 
     std::size_t collect(std::size_t threshold) {
         if (!available()) return 0;

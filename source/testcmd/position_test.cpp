@@ -842,6 +842,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ok = ok && table.size() == 0 && arena.used() == 0;
             tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
         }
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x1234);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            bool ok = table.available();
+            {
+                Record initial(HAND_ZERO, pawn);
+                initial.proof_disproof = ProofDisproof(7, 8);
+                initial.node_count = 5;
+                ConcurrentPositionRecordTable::WorkingGuard first(table, board, BLACK, HAND_ZERO, pawn, 0, &initial);
+                ConcurrentPositionRecordTable::WorkingGuard second(table, board, BLACK, HAND_ZERO, pawn, 31);
+                ConcurrentPositionRecordTable::WorkingGuard duplicate(table, board, BLACK, HAND_ZERO, pawn, 0);
+                ConcurrentPositionRecordTable::WorkingGuard invalid(table, board, BLACK, HAND_ZERO, pawn, 32);
+                Record wrongHands(pawn, HAND_ZERO), loop(HAND_ZERO, pawn), value(HAND_ZERO, pawn), read;
+                loop.proof_disproof = ProofDisproof::loop_detection();
+                value.proof_disproof = ProofDisproof(3, 4);
+                ok &= first.active() && second.active() && !duplicate.active() && !invalid.active()
+                   && !first.store_and_leave(wrongHands) && first.active()
+                   && !first.store_and_leave(loop) && first.active()
+                   && table.collect(100) == 0
+                   && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                   && read.working_threads == ((std::uint32_t(1) << 31) | 1)
+                   && read.proof_disproof == initial.proof_disproof && read.node_count == initial.node_count
+                   && first.store_and_leave(value) && !first.active()
+                   && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                   && read.working_threads == (std::uint32_t(1) << 31)
+                   && read.proof_disproof == value.proof_disproof && table.collect(100) == 0;
+            }
+            Record after;
+            ok &= table.probe_exact(board, BLACK, HAND_ZERO, pawn, after) && !after.working_threads
+               && table.collect(100) == 1 && table.size() == 0;
+            tester.test("GPS shared position working guard releases and protects records", ok);
+        }
 #if !defined(__EMSCRIPTEN__)
         {
             BoundedArena arena(8 * 1024 * 1024);
@@ -852,13 +886,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::vector<std::thread> workers;
             for (unsigned id = 0; id < 4; ++id)
                 workers.emplace_back([&, id] {
-                    if (!table.set_working(board, BLACK, HAND_ZERO, HAND_ZERO, id, true)) ok.store(false);
+                    ConcurrentPositionRecordTable::WorkingGuard guard(table, board, BLACK, HAND_ZERO, HAND_ZERO, id);
+                    if (!guard.active()) ok.store(false);
                     entered.fetch_add(1, std::memory_order_release);
                     while (entered.load(std::memory_order_acquire) < 4) std::this_thread::yield();
                     Record value(HAND_ZERO, HAND_ZERO);
                     value.proof_disproof = ProofDisproof(2 + id, 3 + id);
                     value.solved.set(id);
-                    if (!table.store(board, BLACK, value, int(id))) ok.store(false);
+                    if (!(id & 1 ? guard.store_and_leave(value) : table.store(board, BLACK, value))) ok.store(false);
                 });
             for (auto& worker : workers) worker.join();
             Record result;
