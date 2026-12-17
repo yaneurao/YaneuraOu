@@ -35,6 +35,7 @@
 #include "../mate/gps_dfpn/grandparent_oracle.h"
 #endif
 #if defined(YANEURAOU_MATE_ENGINE)
+#include "../extra/generic_thread.h"
 #include "../mate/gps_dfpn/check_moves.h"
 #include "../mate/gps_dfpn/osl_move_order.h"
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
@@ -9184,6 +9185,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && planned.started && planned.winner && plannedLine.status == EngineResultStatus::Mate
                         && planned.total_nodes == plannedNodes && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
+            {
+                // 実エンジンと同じ待機スレッドに仕事を投入し、複数回の探索で再利用する。
+                Generic::ThreadPool pool;
+                pool.resize(4);
+                std::array<std::thread::id, 4> poolIds;
+                for (std::size_t i = 1; i < poolIds.size(); ++i)
+                    pool.run_on_thread(i, [&, i] { poolIds[i] = std::this_thread::get_id(); });
+                pool.wait_for_helpers();
+                const auto controlId = std::this_thread::get_id();
+                bool poolOk = true;
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    std::array<std::thread::id, 4> usedIds;
+                    const PositionParallelExecutor poolExecutor = [&](std::size_t n, const PositionParallelTask& task) {
+                        for (std::size_t i = 1; i < n; ++i)
+                            pool.run_on_thread(i, [&, i] { usedIds[i] = std::this_thread::get_id(); task(i); });
+                        usedIds[0] = std::this_thread::get_id();
+                        task(0);
+                        pool.wait_for_helpers();
+                    };
+                    PositionParallelProgress progress;
+                    const auto result = run_position_parallel_with_arena_budget(pos, hashBytes, 4, poolExecutor,
+                                                                                 5000, 50, 10000, nullptr,
+                                                                                 partialConfig, &progress);
+                    const auto line = result.winner ? make_engine_result(pos, result.workers[*result.winner]) : EngineResult{};
+                    poolOk &= result.started && result.workers.size() == 4 && result.winner
+                           && line.status == EngineResultStatus::Mate && progress.nodes() == result.total_nodes
+                           && result.total_nodes <= 5000 && usedIds[0] == controlId;
+                    for (std::size_t i = 1; i < usedIds.size(); ++i)
+                        poolOk &= usedIds[i] == poolIds[i];
+                }
+                pool.shutdown();
+                tester.test("GPS worker group reuses generic thread pool", poolOk && pos.key() == partialKey);
+            }
         }
 #endif
         // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。
