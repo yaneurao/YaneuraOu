@@ -60,6 +60,52 @@ inline LibertyPattern liberty_pattern(PieceType type, unsigned direction, bool l
     return table[liberty_mask][type][direction + (long_check ? 8 : 0)];
 }
 
+struct MoveLibertyPatterns {
+    std::uint8_t major;
+    std::uint8_t promoted;
+    std::uint8_t other;
+};
+
+// 本家の pmajor_liberty / promote_liberty / other_move_liberty に対応する。
+// 候補升と逃げ道が重なった場合も、従来の見積もりと同じ計算をする。
+inline MoveLibertyPatterns calculate_move_liberty_patterns(std::uint8_t liberty, std::uint8_t moves) {
+    int count = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        count += (liberty >> i) & 1u;
+    int major = std::max(2, count) - 1;
+    int promoted = major, other = major;
+    if (major > 1)
+        for (unsigned i = 0; i < 8; ++i)
+            if (moves & (1u << i)) {
+                major = std::min(major, int(liberty_pattern(DRAGON, i, false, liberty).liberty));
+                major = std::min(major, int(liberty_pattern(HORSE, i, false, liberty).liberty));
+                for (PieceType type : {PAWN, LANCE, KNIGHT, SILVER, BISHOP, ROOK, GOLD,
+                                       PRO_PAWN, PRO_LANCE, PRO_KNIGHT, PRO_SILVER}) {
+                    const auto pattern = liberty_pattern(type, i, false, liberty);
+                    if (!pattern.has_effect)
+                        continue;
+                    promoted = std::min(promoted, int(pattern.liberty));
+                    if (i != 1 || (type != GOLD && type != PRO_PAWN && type != PRO_LANCE
+                                   && type != PRO_KNIGHT && type != PRO_SILVER))
+                        other = std::min(other, int(pattern.liberty));
+                }
+            }
+    return {std::uint8_t(major), std::uint8_t(promoted), std::uint8_t(other)};
+}
+
+inline MoveLibertyPatterns move_liberty_patterns(std::uint8_t liberty, std::uint8_t moves) {
+    using MoveTable = std::array<MoveLibertyPatterns, 256>;
+    static const auto table = [] {
+        std::array<MoveTable, 256> result{};
+        for (unsigned liberty = 0; liberty < 256; ++liberty)
+            for (unsigned moves = 0; moves < 256; ++moves)
+                result[liberty][moves] = calculate_move_liberty_patterns(
+                  std::uint8_t(liberty), std::uint8_t(moves));
+        return result;
+    }();
+    return table[liberty][moves];
+}
+
 } // namespace YaneuraOu::Mate::GpsDfpn
 
 #endif // GPS_DFPN_LIBERTY_PATTERN_H_INCLUDED

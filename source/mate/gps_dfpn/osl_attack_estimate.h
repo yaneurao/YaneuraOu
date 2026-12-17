@@ -94,26 +94,8 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
                 promoted_area = bool(pos.attackers_to(attack, to) & pos.pieces(attack, GOLD));
             }
         }
-        int estimate = std::max(2, liberty_count) - 1;
-        if (estimate > 1)
-            for (unsigned i = 0; i < 8; ++i)
-                if (moves & (1u << i)) {
-                    if (major) {
-                        estimate = std::min(estimate, int(liberty_pattern(DRAGON, i, false, liberty).liberty));
-                        estimate = std::min(estimate, int(liberty_pattern(HORSE, i, false, liberty).liberty));
-                    } else {
-                        for (PieceType type : {PAWN, LANCE, KNIGHT, SILVER, BISHOP, ROOK, GOLD,
-                                               PRO_PAWN, PRO_LANCE, PRO_KNIGHT, PRO_SILVER}) {
-                            if (!promoted_area && i == 1
-                                && (type == GOLD || type == PRO_PAWN || type == PRO_LANCE
-                                    || type == PRO_KNIGHT || type == PRO_SILVER))
-                                continue;
-                            const auto pattern = liberty_pattern(type, i, false, liberty);
-                            if (pattern.has_effect)
-                                estimate = std::min(estimate, int(pattern.liberty));
-                        }
-                    }
-                }
+        const auto patterns = move_liberty_patterns(liberty, moves);
+        const int estimate = major ? patterns.major : promoted_area ? patterns.promoted : patterns.other;
         proof = std::min(proof, estimate);
     }
     int move_count = 0, drop_count = 0;

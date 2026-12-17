@@ -5249,6 +5249,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
         tester.test("GPS liberty patterns match OSL for all masks and directions",
                     libertyHash == 15539989664734491427ull);
+        // OSLは逃げ道と移動先が重ならない6,561通りについて3種の表を作る。
+        std::uint64_t moveLibertyHash = 14695981039346656037ull;
+        bool movePatternsMatch = true;
+        for (unsigned liberty = 0; liberty < 256; ++liberty)
+            for (unsigned moves = 0; moves < 256; ++moves) {
+                const auto value = move_liberty_patterns(std::uint8_t(liberty), std::uint8_t(moves));
+                const auto calculated = calculate_move_liberty_patterns(std::uint8_t(liberty), std::uint8_t(moves));
+                movePatternsMatch &= value.major == calculated.major && value.promoted == calculated.promoted
+                                  && value.other == calculated.other;
+                if (!(liberty & moves))
+                    for (auto v : {value.major, value.promoted, value.other})
+                        moveLibertyHash = (moveLibertyHash ^ v) * 1099511628211ull;
+            }
+        tester.test("GPS move liberty tables match calculations and OSL",
+                    movePatternsMatch && moveLibertyHash == 10670205273316723895ull);
         pos_init("9/9/9/9/4k4/9/9/9/K8 b - 1");
         tester.test("GPS central king has eight liberty squares",
                     king_liberty_mask(pos, BLACK, false) == 0xff);
