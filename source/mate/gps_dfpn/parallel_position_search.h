@@ -90,7 +90,8 @@ inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total
 
 // 試験用。テーブルとワーカー番号はこのグループが実行中、他グループと共有しない。
 // 根以前の履歴は探索に使わない。from_root指定時はワーカーへコピーする際に捨てる。
-// node_limitは探索本体の全ワーカー合計の上限で、0は無制限。手順復元のノードは含まない。
+// node_limitは全ワーカー合計の上限で、0は無制限。既定では手順復元を含まず、
+// proof_tree_uses_search_budget指定時は復元にも各ワーカーの残り枠を使う。
 // path/twinの記録数・領域は全体枠を分割する。position表はrecordsが所有する。
 // 0は当該領域の固定上限を設定しない。公開接続時は必要な領域を明示する。
 // ノード枠は固定分配であり、他ワーカーの未使用分は再利用しない。

@@ -96,6 +96,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 状態領域による制限がある場合、初手だけでも制限内の全応手を確認する。
         const bool validate_depth = max_game_ply_ > 0 || depth < MAX_PLY - 1;
         search_config.skip_proof_reconstruction = !need_pv && !validate_depth;
+        search_config.proof_tree_uses_search_budget = !need_pv && validate_depth;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, search_config,
                                                                     &progress_, from_root);

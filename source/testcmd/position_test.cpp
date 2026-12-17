@@ -9733,6 +9733,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         || (found.is_ok() && found != tooLong && adapter.get_pv().size() == 1);
                         }
                     }
+                    boundedConfig.max_depth = 7;
+                    boundedConfig.max_game_ply = 0;
+                    boundedConfig.max_nodes = 100;
+                    adapter.set_config(boundedConfig);
+                    for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
+                        adapter.set_parallel_executor(workers, adapterExecutor);
+                        const Move found = adapter.mate_dfpn(*boundedMate);
+                        boundedSafe &= adapter.get_nodes_searched() <= boundedConfig.max_nodes
+                                    && (found == Move::none() || (found.is_ok() && found != tooLong));
+                    }
                 }
                 tester.test("GPS parallel move-only result respects depth bound", boundedSafe);
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
@@ -14510,6 +14520,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && moveOnlySearch.nodes == experimentalMate.nodes && moveOnlySearch.proof_tree_nodes == 0
                     && moveOnlySearch.line.moves.empty()
                     && make_engine_move_only_result(pos, moveOnlySearch).status == EngineResultStatus::Mate
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+        ShortSearchConfig boundedProofConfig;
+        boundedProofConfig.proof_tree_uses_search_budget = true;
+        std::atomic<std::uint64_t> boundedProgress{0};
+        const auto proofBudget = experimentalMate.nodes + 1;
+        const auto boundedProof = experimental.search(pos, proofBudget, 20, 10000, nullptr, {}, {}, {},
+                                                       boundedProofConfig, &boundedProgress);
+        const auto boundedProgressNodes = boundedProgress.load();
+        const auto ampleProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
+                                                       {}, {}, {}, boundedProofConfig, &boundedProgress);
+        const auto automaticProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 0, nullptr,
+                                                           {}, {}, {}, boundedProofConfig);
+        tester.test("GPS bounded proof traversal shares the search node budget",
+                    boundedProof.status == ExperimentalStatus::Complete
+                    && boundedProof.line.status == ProofLineStatus::NodeLimit
+                    && boundedProof.proof_tree_nodes == 1 && boundedProof.nodes == proofBudget
+                    && boundedProgressNodes == boundedProof.nodes
+                    && ampleProof.line.status == ProofLineStatus::Complete
+                    && ampleProof.proof_tree_nodes > 0
+                    && ampleProof.nodes == experimentalMate.nodes + ampleProof.proof_tree_nodes
+                    && boundedProgress.load() == ampleProof.nodes
+                    && automaticProof.line.status == ProofLineStatus::Complete
+                    && automaticProof.nodes == experimentalMate.nodes + automaticProof.proof_tree_nodes
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         std::atomic<bool> resultStop{true};
         const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
