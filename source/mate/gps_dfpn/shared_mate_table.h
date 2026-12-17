@@ -14,8 +14,8 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 同一バケットの参照・更新は同じmutexで保護する。探索の停止中のみ破棄する。
-// ヒントは経路・手数に依存し得るため、詰みや不詰の証明としては使用しない。
-// 王手候補が存在しない攻方局面のみ、履歴に依存しない終端として別途記録する。
+// 通常の指し手ヒントは経路・手数に依存し得るため、証明としては使用しない。
+// 履歴非依存の終端と、履歴方針・探索深さを限定した根の確定結果は別に記録する。
 class SharedMateTable {
     struct Entry {
         HASH_KEY position_key{};
@@ -31,6 +31,8 @@ class SharedMateTable {
         Move root_mate = Move::none();
         int root_mate_depth = 0;
         int root_no_mate_depth = -1;
+        // 並列GPS固有の循環方針で、履歴なしの根から確定した不詰。
+        int gps_root_no_mate_depth = -1;
         unsigned root_proven_no_mate_nodes = 0;
         unsigned root_proven_no_mate_depth = 0;
         Move history_mate = Move::none();
@@ -225,6 +227,28 @@ class SharedMateTable {
         entry.root_no_mate_depth = std::max(entry.root_no_mate_depth, depth);
         entry.position_key = key;
         entry.attacker = attacker;
+        entry.valid = true;
+    }
+
+    // 他のソルバーの履歴・循環方針とは混ぜない。同じ根と探索深さでのみ使う。
+    bool probe_gps_root_no_mate(const HASH_KEY& key, Color attacker, int depth) const {
+        if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0) return false;
+        const auto index = bucket(key, attacker);
+        std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
+        const auto& entry = entries_[index];
+        return entry.valid && entry.attacker == attacker && entry.position_key == key
+            && entry.gps_root_no_mate_depth == depth;
+    }
+
+    void store_gps_root_no_mate(const HASH_KEY& key, Color attacker, int depth) {
+        if (!available() || (attacker != BLACK && attacker != WHITE) || depth < 0) return;
+        const auto index = bucket(key, attacker);
+        std::lock_guard<std::mutex> guard(mutexes_[index % mutex_count_]);
+        auto& entry = entries_[index];
+        if (!entry.valid || entry.attacker != attacker || entry.position_key != key) entry = Entry{};
+        entry.position_key = key;
+        entry.attacker = attacker;
+        entry.gps_root_no_mate_depth = depth;
         entry.valid = true;
     }
 

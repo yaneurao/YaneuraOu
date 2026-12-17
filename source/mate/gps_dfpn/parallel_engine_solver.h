@@ -83,6 +83,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             && shared_table_->probe_no_checks(root.key(), root.side_to_move()) >= 0
             && !stop.load(std::memory_order_relaxed))
             return Move::null();
+        if (from_root && shared_table_ && root.square<KING>(~root.side_to_move()) != SQ_NB
+            && shared_table_->probe_gps_root_no_mate(root.key(), root.side_to_move(), depth)
+            && !stop.load(std::memory_order_relaxed))
+            return Move::null();
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
@@ -126,6 +130,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if (result.status == EngineResultStatus::NoMate) {
             if (shared_table_ && !stop.load(std::memory_order_relaxed)) {
+                if (from_root)
+                    shared_table_->store_gps_root_no_mate(root.key(), root.side_to_move(), depth);
                 const auto checks = generate_check_moves(root);
                 if (checks.moves.empty())
                     shared_table_->store_no_checks(root.key(), root.side_to_move(), checks.has_pawn_checkmate);

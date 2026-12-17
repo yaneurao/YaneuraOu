@@ -9519,11 +9519,44 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         if (capture.is_ok() && child->pseudo_legal(capture, true) && child->legal(capture)) {
                             child->do_move(capture);
                             const bool noChecks = generate_check_moves(*child).moves.empty();
+                            const bool parentHasChecks = !generate_check_moves(*parent).moves.empty();
                             const Move parentResult = adapter.mate_dfpn(*parent);
+                            const auto parentNodes = adapter.get_nodes_searched();
                             const bool storedChild = sharedTerminals.probe_no_checks(child->key(), child->side_to_move()) >= 0;
+                            // 根自体は未登録、子だけが共有済みの状態で経路内ヒットを強制する。
+                            SharedMateTable preloadedChild(1024, 16);
+                            preloadedChild.store_no_checks(child->key(), child->side_to_move(), false);
+                            ExperimentalSolver cachedLeafSolver;
+                            ShortSearchConfig cachedLeafConfig;
+                            cachedLeafConfig.shared_terminals = &preloadedChild;
+                            const auto cachedLeaf = cachedLeafSolver.search(*child, 100, 10, 0, nullptr,
+                                                                           {}, {}, {}, cachedLeafConfig);
+                            ParallelPositionEngineSolver preloadedSolver;
+                            preloadedSolver.set_parallel_executor(1, singleExecutor);
+                            preloadedSolver.alloc(8);
+                            preloadedSolver.set_config(mateConfig);
+                            preloadedSolver.set_shared_mate_table(&preloadedChild);
+                            const Move preloadedResult = preloadedSolver.mate_dfpn(*parent);
+                            const bool childHitOk = preloadedResult == Move::null()
+                                && preloadedSolver.get_nodes_searched() > 0
+                                && cachedLeaf.status == ExperimentalStatus::Complete
+                                && cachedLeaf.record.proof_disproof.is_checkmate_fail();
                             const Move childResult = secondAdapter.mate_dfpn(*child);
-                            childShared = noChecks && parentResult == Move::null() && storedChild
-                                       && childResult == Move::null() && secondAdapter.get_nodes_searched() == 0;
+                            const bool cachedChild = childResult == Move::null() && secondAdapter.get_nodes_searched() == 0;
+                            const Move cachedParent = secondAdapter.mate_dfpn(*parent);
+                            const bool cachedRoot = cachedParent == Move::null() && secondAdapter.get_nodes_searched() == 0;
+                            mateConfig.max_depth = 2;
+                            secondAdapter.set_config(mateConfig);
+                            secondAdapter.mate_dfpn(*parent);
+                            const bool depthSeparated = secondAdapter.get_nodes_searched() > 0;
+                            mateConfig.max_depth = 0;
+                            secondAdapter.set_config(mateConfig);
+                            sharedTerminals.store_gps_root_no_mate(parent->key(), parent->side_to_move(), 17);
+                            const bool attackerSeparated = !sharedTerminals.probe_gps_root_no_mate(
+                                parent->key(), ~parent->side_to_move(), 17);
+                            childShared = noChecks && parentHasChecks && parentResult == Move::null() && parentNodes > 0
+                                       && storedChild && childHitOk && cachedChild && cachedRoot
+                                       && depthSeparated && attackerSeparated;
                         }
                     }
                 }
