@@ -69,6 +69,12 @@ class CycleCertificateTest(unittest.TestCase):
             self.assertGreater(frontier, 0)
             self.assertEqual(verify_certificate(json.loads(path.read_text()), require_structural=True), 446)
 
+    def test_cpp_graph_witness(self):
+        path = Path(__file__).parent.parent / 'data' / 'gps_cycle_no_mate_cpp.json'
+        proof = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(proof['root'], '9/9/k8/9/K8/2b6/9/b8/9 w p 1')
+        self.assertEqual(verify_certificate(proof, require_structural=True), 456)
+
 
 if __name__ == '__main__':
     unittest.main()

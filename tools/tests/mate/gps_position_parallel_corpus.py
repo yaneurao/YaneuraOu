@@ -75,6 +75,20 @@ def verify_nomate_one_reply(sfen):
     return 'verified', witnesses
 
 
+def verify_nomate_graph(sfen, certificate_path):
+    """Verify a graph certificate and ensure it belongs to this position."""
+    import cshogi
+    from certificate.gps_cycle_verify_certificate import verify_certificate
+
+    certificate = json.loads(certificate_path.read_text(encoding='utf-8'))
+    states = verify_certificate(certificate, require_structural=True)
+    expected = cshogi.Board(sfen).sfen().split()[:3]
+    actual = cshogi.Board(certificate['root']).sfen().split()[:3]
+    if expected != actual:
+        raise ValueError('graph certificate root differs from input position')
+    return states
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
@@ -86,6 +100,8 @@ def main():
     parser.add_argument('--repeat', type=int, default=1)
     parser.add_argument('--verify-no-mate-reply', action='store_true',
                         help='independently check a limited class of no-mate results with cshogi')
+    parser.add_argument('--verify-no-mate-graph', type=Path,
+                        help='verify a non-mate graph certificate for a single input position')
     args = parser.parse_args()
     if not 1 <= args.threads <= 32 or args.hash_mib < 1 or args.nodes < 0 or args.repeat < 1:
         parser.error('threads must be 1..32, hash and repeat positive, nodes nonnegative')
@@ -101,6 +117,11 @@ def main():
         positions.append((label, sfen))
     if not positions:
         parser.error('positions file is empty')
+    graph_states = None
+    if args.verify_no_mate_graph:
+        if len(positions) != 1:
+            parser.error('--verify-no-mate-graph requires exactly one input position')
+        graph_states = verify_nomate_graph(positions[0][1], args.verify_no_mate_graph)
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -151,6 +172,8 @@ def main():
                         status = 'missing node count'
                     elif args.nodes and max(observed) > args.nodes:
                         status = 'node limit exceeded'
+                    elif graph_states is not None and status == 'verified line':
+                        status = 'mate line contradicts independent non-mate graph'
                     if status not in ('verified line', 'none', 'nomate', 'timeout'):
                         failed = True
                     proof = None
@@ -162,6 +185,8 @@ def main():
                                   diagnostics=[line for line in lines if line.startswith('info string')])
                     if proof is not None:
                         record['nomate_proof'] = proof
+                    if graph_states is not None:
+                        record['independent_nomate_graph_states'] = graph_states
                     output_file.write(json.dumps(record, ensure_ascii=False) + '\n')
                     output_file.flush()
                     print(label, repetition + 1, status, record['nodes'], flush=True)

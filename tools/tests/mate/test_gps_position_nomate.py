@@ -2,7 +2,7 @@
 from pathlib import Path
 import unittest
 
-from gps_position_parallel_corpus import verify_nomate_one_reply
+from gps_position_parallel_corpus import verify_nomate_graph, verify_nomate_one_reply
 
 
 class NoMateOneReplyTest(unittest.TestCase):
@@ -23,6 +23,13 @@ class NoMateOneReplyTest(unittest.TestCase):
 
     def test_one_king_position_is_unsupported(self):
         self.assertEqual(verify_nomate_one_reply('4k4/9/9/9/9/9/9/9/9 b - 1'), ('unsupported', []))
+
+    def test_graph_certificate_must_match_input_position(self):
+        path = Path(__file__).parent / 'data' / 'gps_cycle_no_mate.json'
+        root = '9/9/k8/9/K8/2b6/9/b8/9 w p 1'
+        self.assertEqual(verify_nomate_graph(root, path), 446)
+        with self.assertRaisesRegex(ValueError, 'root differs'):
+            verify_nomate_graph('4k4/9/9/9/9/9/9/9/4K4 b - 1', path)
 
 
 if __name__ == '__main__':
