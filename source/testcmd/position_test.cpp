@@ -13919,29 +13919,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");
             const auto before = pos.sfen();
             const auto numbers = OslPieceNumbers::from_position(pos);
-            CheckMoves eagerChecks, deferredChecks;
-            std::vector<EscapeMoves> eagerEscapes, deferredEscapes;
+            CheckMoves eagerChecks, uncollectedChecks;
+            std::vector<EscapeMoves> eagerEscapes;
             const auto eager = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &eagerChecks, &eagerEscapes,
-                                                numbers ? &*numbers : nullptr, true, nullptr, true, true, false);
-            const auto deferred = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &deferredChecks, &deferredEscapes,
-                                                   numbers ? &*numbers : nullptr, true, nullptr, true, true, true);
-            bool same = eager.status == ShortMateStatus::NotFound && deferred.status == eager.status
-                     && eager.nodes == deferred.nodes && eagerChecks.moves == deferredChecks.moves
-                     && eagerChecks.has_pawn_checkmate == deferredChecks.has_pawn_checkmate
-                     && eagerEscapes.size() == deferredEscapes.size();
+                                                numbers ? &*numbers : nullptr, true, nullptr, true, true);
+            const auto uncollected = find_one_ply_mate(pos, 100000, nullptr, {}, nullptr, &uncollectedChecks, nullptr,
+                                                      numbers ? &*numbers : nullptr, true, nullptr, true, true);
+            bool same = eager.status == ShortMateStatus::NotFound && uncollected.status == eager.status
+                     && eager.nodes == uncollected.nodes && eagerChecks.moves == uncollectedChecks.moves
+                     && eagerChecks.has_pawn_checkmate == uncollectedChecks.has_pawn_checkmate
+                     && eagerEscapes.size() == uncollectedChecks.moves.size();
             std::size_t delayed = 0;
             for (std::size_t i = 0; same && i < eagerEscapes.size(); ++i) {
-                if (!deferredEscapes[i].in_check) {
-                    ++delayed;
-                    pos.do_move(deferredChecks.moves[i], true);
-                    deferredEscapes[i] = generate_escape_moves(pos);
-                    pos.undo_move(deferredChecks.moves[i]);
-                }
-                same &= eagerEscapes[i].in_check == deferredEscapes[i].in_check
-                     && eagerEscapes[i].moves == deferredEscapes[i].moves;
+                ++delayed;
+                pos.do_move(uncollectedChecks.moves[i], true);
+                const auto escapes = generate_escape_moves(pos);
+                pos.undo_move(uncollectedChecks.moves[i]);
+                same &= eagerEscapes[i].in_check == escapes.in_check && eagerEscapes[i].moves == escapes.moves;
             }
             tester.test("GPS deferred short-mate escapes match eager generation",
-                        same && delayed > 0 && delayed == deferredEscapes.size() && pos.sfen() == before);
+                        same && delayed > 0 && delayed == eagerEscapes.size() && pos.sfen() == before);
         }
         // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
         pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");
