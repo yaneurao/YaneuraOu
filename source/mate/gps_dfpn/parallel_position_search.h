@@ -29,9 +29,15 @@ class PositionParallelProgress {
    public:
     PositionParallelProgress() { reset(); }
     void reset() {
-        for (auto& slot : nodes_) slot.value.store(0, std::memory_order_relaxed);
+        position_bytes_.store(0, std::memory_order_relaxed);
+        for (auto& slot : nodes_) {
+            slot.value.store(0, std::memory_order_relaxed);
+            slot.memory.reset();
+        }
     }
     std::atomic<std::uint64_t>* slot(std::size_t worker) { return &nodes_[worker].value; }
+    TableMemoryProgress* worker_memory(std::size_t worker) { return &nodes_[worker].memory; }
+    std::atomic<std::size_t>* position_usage() { return &position_bytes_; }
     std::uint64_t nodes() const {
         std::uint64_t total = 0;
         for (const auto& slot : nodes_)
@@ -39,10 +45,24 @@ class PositionParallelProgress {
                               std::numeric_limits<std::uint64_t>::max() - total);
         return total;
     }
+    // 共有局面表がposition_usage()を監視している場合だけ、その使用量も含む。
+    // arena単位の読み取りは同時刻のスナップショットではないため、探索中は概算。
+    std::size_t arena_bytes() const {
+        std::size_t total = position_bytes_.load(std::memory_order_relaxed);
+        const auto add = [&](std::size_t value) {
+            total += std::min(value, std::numeric_limits<std::size_t>::max() - total);
+        };
+        for (const auto& slot : nodes_) {
+            add(slot.memory.path.load(std::memory_order_relaxed));
+            add(slot.memory.twin.load(std::memory_order_relaxed));
+        }
+        return total;
+    }
    private:
     // 別ワーカーの頻繁な更新で同じキャッシュ行を取り合わない。
-    struct alignas(64) Slot { std::atomic<std::uint64_t> value; };
+    struct alignas(64) Slot { std::atomic<std::uint64_t> value; TableMemoryProgress memory; };
     std::array<Slot, 32> nodes_;
+    std::atomic<std::size_t> position_bytes_;
 };
 
 struct PositionParallelResult {
@@ -86,7 +106,10 @@ inline PositionParallelResult run_position_parallel(
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
   PositionParallelProgress* progress = nullptr) {
     PositionParallelResult output;
-    if (progress) progress->reset();
+    if (progress) {
+        progress->reset();
+        records.refresh_arena_usage(progress->position_usage());
+    }
     if (!records.available() || !records.parallel_enabled() || !executor || count == 0 || count > 32)
         return output;
     if (total_arena_bytes) {
@@ -143,7 +166,8 @@ inline PositionParallelResult run_position_parallel(
             worker_collection.trigger = std::max<std::size_t>(1, worker_collection.trigger / count);
         output.workers[i] = solvers[i]->search(*positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
-          progress ? progress->slot(i) : nullptr, nullptr, nullptr, {}, &group_stop);
+          progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
+          nullptr, {}, &group_stop);
     });
     for (std::size_t i = 0; i < count; ++i) {
         const auto& result = output.workers[i];
@@ -165,7 +189,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!plan) return {};
-    BoundedArena arena(plan->position_record_bytes);
+    BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr);
     ConcurrentPositionRecordTable records(arena, true);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};

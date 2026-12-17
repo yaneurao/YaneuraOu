@@ -110,8 +110,12 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return reason_; }
-    // 共有表のライブ使用量は未接続。0は現在の使用率の計測値ではない。
-    int hashfull() const override { return 0; }
+    // 表arenaの使用率。固定管理領域・Position等は含まない。
+    int hashfull() const override {
+        if (!table_bytes_) return 0;
+        const long double used = static_cast<long double>(progress_.arena_bytes());
+        return static_cast<int>(std::min<long double>(1000, used * 1000 / table_bytes_));
+    }
 
    private:
     PositionParallelExecutor executor_;

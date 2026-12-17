@@ -104,7 +104,9 @@ try:
                 raise AssertionError((count, 'no live progress', progress, line))
             progress.append(line)
             if line.startswith('info time ') and nodes([line]) and nodes([line])[-1] >= 100:
-                break
+                usage = re.search(r'\bhashfull (\d+)', line)
+                if usage and 0 < int(usage.group(1)) <= 1000:
+                    break
         send('stop')
         until('checkmate ')
         send('position sfen ' + positions[0][0])

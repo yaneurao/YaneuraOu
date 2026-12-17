@@ -922,6 +922,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position stale partial update preserves full width", ok && reverse);
         }
         {
+            PositionParallelProgress progress;
+            BoundedArena shared(8192, progress.position_usage());
+            ConcurrentPositionRecordTable table(shared, true);
+            Record value(HAND_ZERO, HAND_ZERO);
+            const bool stored = table.store(HASH_KEY(0x7812), BLACK, value);
+            const auto positionUsed = shared.used();
+            progress.reset();
+            table.refresh_arena_usage(progress.position_usage());
+            BoundedArena path(1024, &progress.worker_memory(0)->path);
+            BoundedArena twin(1024, &progress.worker_memory(1)->twin);
+            void* pathBlock = path.allocate(128);
+            void* twinBlock = twin.allocate(256);
+            const bool observed = stored && positionUsed > 0 && pathBlock && twinBlock
+                && progress.arena_bytes() == positionUsed + path.used() + twin.used();
+            if (pathBlock) path.release(pathBlock);
+            if (twinBlock) twin.release(twinBlock);
+            tester.test("GPS worker progress aggregates live arena usage",
+                        observed && progress.arena_bytes() == positionUsed);
+        }
+        {
             PositionRestartSignals signals;
             using RestartKey = PositionRestartSignals::RestartKey;
             const RestartKey first{HASH_KEY(11), HAND_ZERO, BLACK};
@@ -9166,6 +9186,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto planned = run_position_parallel_with_arena_budget(pos, hashBytes, 4, executor, 5000, 50,
                                                                           10000, nullptr, partialConfig, &plannedProgress);
             const auto plannedNodes = plannedProgress.nodes();
+            const auto remainingArena = plannedProgress.arena_bytes();
             const auto invalidPlan = run_position_parallel_with_arena_budget(pos, std::numeric_limits<std::size_t>::max(),
                                                                               33, executor, 5000, 50, 0, nullptr,
                                                                               {}, &plannedProgress);
@@ -9184,7 +9205,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                              + maxPlan->path_twin_bytes == std::numeric_limits<std::size_t>::max()
                         && !invalidPlan.started && plannedProgress.nodes() == 0
                         && planned.started && planned.winner && plannedLine.status == EngineResultStatus::Mate
-                        && planned.total_nodes == plannedNodes && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
+                        && planned.total_nodes == plannedNodes && remainingArena == 0
+                        && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
             {
                 // 実エンジンと同じ待機スレッドに仕事を投入し、複数回の探索で再利用する。

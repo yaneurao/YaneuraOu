@@ -109,6 +109,10 @@ class ConcurrentPositionRecordTable {
     bool available() const { return bool(shards_) && arena_.capacity(); }
     bool parallel_enabled() const { return parallel_; }
     std::size_t arena_capacity() const { return arena_.capacity(); }
+    // 全ワーカーの開始前、同じ進捗先を初期化した場合に現在値を再通知する。
+    void refresh_arena_usage(const std::atomic<std::size_t>* observer) const {
+        if (arena_.observes_usage(observer)) arena_.refresh_usage();
+    }
     void set_parallel(bool enabled) {
         parallel_ = enabled;
         arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);
