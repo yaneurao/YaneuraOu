@@ -92,7 +92,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.proof_tree_oracle_fallback = true;
         search_config.shared_hints = shared_table_;
         const bool need_pv = !config_set_ || config_.need_pv;
-        search_config.skip_proof_reconstruction = !need_pv;
+        // 局面表の証明には残り手数が記録されていない。明示的な手数制限や
+        // 状態領域による制限がある場合、初手だけでも制限内の全応手を確認する。
+        const bool validate_depth = max_game_ply_ > 0 || depth < MAX_PLY - 1;
+        search_config.skip_proof_reconstruction = !need_pv && !validate_depth;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, search_config,
                                                                     &progress_, from_root);
@@ -110,7 +113,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         EngineResult result;
-        if (!need_pv)
+        if (!need_pv && !validate_depth)
             result = make_engine_move_only_result(root, group.workers[*group.winner], &stop);
         else {
             auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
@@ -144,6 +147,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         pv_ = std::move(result.line);
+        if (!need_pv) pv_.resize(1);
         if (shared_table_)
             shared_table_->store(root.key(), root.side_to_move(), pv_.front());
         pv_progress_.publish(pv_);

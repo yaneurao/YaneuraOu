@@ -9709,6 +9709,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
                 const bool fromRootOk = fromRootSingle && fromHistoryParallel == fromHistory && mateHistoryOk
                                      && historyPos->sfen() == historySfen;
+                // 2b1dに2f1fと応じると7手以内の詰みにはならない。
+                // 異なる深さの共有記録を使い、初手だけの経路がこの手を返した例。
+                auto boundedMate = std::make_unique<Position>();
+                const bool boundedSet = !boundedMate->set(
+                    "l2+N2bn+L/4kg1n1/p4s3/2ppp2p1/1L2+b4/1PP3SK1/+r1N1PP3/3+r1G1+p1/3P5 w G2Pg2sl5p 126").has_value();
+                bool boundedSafe = boundedSet;
+                if (boundedSet) {
+                    const Move tooLong = USIEngine::to_move(*boundedMate, "2b1d");
+                    Mate::Dfpn::MateConfig boundedConfig;
+                    boundedConfig.need_pv = false;
+                    boundedConfig.max_nodes = 200000;
+                    adapter.set_parallel_executor(4, adapterExecutor);
+                    boundedSafe = tooLong.is_ok() && boundedMate->pseudo_legal(tooLong, true)
+                               && boundedMate->legal(tooLong) && boundedMate->gives_check(tooLong);
+                    for (int mode = 0; mode < 2; ++mode) {
+                        boundedConfig.max_depth = mode == 0 ? 7 : 0;
+                        boundedConfig.max_game_ply = mode == 1 ? boundedMate->game_ply() + 6 : 0;
+                        adapter.set_config(boundedConfig);
+                        for (int attempt = 0; attempt < 10; ++attempt) {
+                            const Move found = adapter.mate_dfpn(*boundedMate);
+                            boundedSafe &= found == Move::none()
+                                        || (found.is_ok() && found != tooLong && adapter.get_pv().size() == 1);
+                        }
+                    }
+                }
+                tester.test("GPS parallel move-only result respects depth bound", boundedSafe);
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
                             solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter
                             && sharedTerminalOk && concurrentTerminalOk && childShared && untrustedProofIgnored && historyRejected
