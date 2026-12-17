@@ -10130,9 +10130,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 BoundedArena mergeArena(8 * 1024 * 1024), freshArena(8 * 1024 * 1024);
                 ConcurrentPositionRecordTable mergeTable(mergeArena, false, true), freshTable(freshArena, false, true);
                 auto mergePos = std::make_unique<Position>();
-                const auto runMerge = [&](ConcurrentPositionRecordTable& table, const std::array<const char*, 3>& moves,
-                                          bool* cached) {
-                    if (mergePos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value()) return false;
+                const auto runMerge = [&](ConcurrentPositionRecordTable& table, const char* root,
+                                          const std::array<const char*, 3>& moves, bool* cached, bool expectMate) {
+                    if (mergePos->set(root).has_value()) return false;
                     SharedPositionRecordView records(table, BLACK);
                     records.set_depth_scope(*mergePos, 9, true);
                     PathTable paths(BLACK);
@@ -10161,17 +10161,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     solver.limit_ = 50000;
                     solver.attack_scratch_.resize(10);
                     solver.defense_scratch_.resize(10);
-                    const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(100, 100),
+                    const auto threshold = expectMate ? ProofDisproof(1000000, 1000000) : ProofDisproof(100, 100);
+                    const auto result = solver.defense(*mergePos, records, paths, path, threshold,
                                                        3, last, nullptr, 3);
                     return result.status == ExperimentalStatus::Complete
-                        && !result.record.proof_disproof.is_checkmate_success();
+                        && result.record.proof_disproof.is_checkmate_success() == expectMate;
                 };
                 bool reused = false, empty = true;
-                actualMergeOk &= runMerge(mergeTable, {"L*9b", "9a8a", "9b9a+"}, nullptr);
-                actualMergeOk &= runMerge(mergeTable, {"L*9c", "9a8a", "9c9a+"}, &reused);
-                actualMergeOk &= runMerge(freshTable, {"L*9c", "9a8a", "9c9a+"}, &empty);
+                const char* noMateRoot = "k8/9/9/9/9/9/9/9/K8 b PLN 1";
+                actualMergeOk &= runMerge(mergeTable, noMateRoot, {"L*9b", "9a8a", "9b9a+"}, nullptr, false);
+                actualMergeOk &= runMerge(mergeTable, noMateRoot, {"L*9c", "9a8a", "9c9a+"}, &reused, false);
+                actualMergeOk &= runMerge(freshTable, noMateRoot, {"L*9c", "9a8a", "9c9a+"}, &empty, false);
                 tester.test("GPS bounded actual converging paths reuse records without false mate",
                             actualMergeOk && reused && !empty);
+                BoundedArena mateArena(8 * 1024 * 1024), freshMateArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable mateTable(mateArena, false, true), freshMateTable(freshMateArena, false, true);
+                const char* mateRoot = "ln2k2+L1/3g5/p1psSppP1/9/3p1N3/2r1pbP2/PL1P5/2GS1S3/LN1KG4 b GNrb8p 65";
+                bool reusedMate = false, emptyMate = true;
+                const bool actualMate = runMerge(mateTable, mateRoot, {"5c6b+", "5a6b", "N*5d"}, nullptr, true)
+                    && runMerge(mateTable, mateRoot, {"5c6b", "5a6b", "N*5d"}, &reusedMate, true)
+                    && runMerge(freshMateTable, mateRoot, {"5c6b", "5a6b", "N*5d"}, &emptyMate, true);
+                tester.test("GPS bounded converging mate paths reuse proof", actualMate && reusedMate && !emptyMate);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
