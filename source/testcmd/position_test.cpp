@@ -940,6 +940,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position stale partial update preserves full width", ok && reverse);
         }
         {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x567a);
+            Record value(HAND_ZERO, HAND_ZERO), update(HAND_ZERO, HAND_ZERO), read;
+            value.proof_disproof = ProofDisproof(3, 4);
+            value.solved.set(2);
+            update.proof_disproof = ProofDisproof(5, 6);
+            update.solved.set(80);
+            bool ok = table.store(board, BLACK, value) && table.store(board, BLACK, update)
+                   && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                   && read.solved.test(2) && read.solved.test(80) && table.size() == 1;
+            read.proof_disproof = ProofDisproof::no_checkmate();
+            read.set_disproof_pieces(HAND_ZERO);
+            ok = ok && table.store(board, BLACK, read) && table.store(board, BLACK, value)
+                 && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                 && read.proof_disproof.is_checkmate_fail() && read.solved.test(80);
+            table.clear();
+            ok = ok && table.size() == 0 && arena.used() == 0;
+            tester.test("GPS shared position merged store preserves extended masks and final result", ok);
+        }
+        {
             PositionParallelProgress progress;
             BoundedArena shared(8192, progress.position_usage());
             ConcurrentPositionRecordTable table(shared, true);

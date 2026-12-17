@@ -215,33 +215,10 @@ class ConcurrentPositionRecordTable {
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
         auto& table = get_table(shard, attacker);
-        Record previous;
-        const bool found = table.probe_exact(board, value.stands[BLACK], value.stands[WHITE], previous);
         const std::uint32_t leaving = leaving_worker < 0 ? 0 : std::uint32_t(1) << leaving_worker;
-        if (found && previous.proof_disproof.is_final()) {
-            if (leaving) {
-                previous.working_threads &= ~leaving;
-                if (!table.store(board, previous)) return false;
-            }
-            if (stored_value) *stored_value = previous;
-            return true;
-        }
-        Record merged = value;
-        if (found) {
-            merged.working_threads = previous.working_threads & ~leaving;
-            if (parallel_ && !value.proof_disproof.is_final()) {
-                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
-                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-                merged.solved.merge_from(previous.solved);
-                merged.dag_moves.merge_from(previous.dag_moves);
-                merged.false_branch |= previous.false_branch;
-                // 他ワーカーが全幅へ移行した状態を、古い部分幅の記録で戻さない。
-                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
-            }
-        } else merged.working_threads &= ~leaving;
-        if (!table.store(board, merged)) return false;
-        if (!found) size_.fetch_add(1, std::memory_order_relaxed);
-        if (stored_value) *stored_value = merged;
+        bool inserted = false;
+        if (!table.store_merged(board, value, parallel_, leaving, stored_value, &inserted)) return false;
+        if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 

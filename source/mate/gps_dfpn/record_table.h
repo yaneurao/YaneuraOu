@@ -48,6 +48,23 @@ class RecordTable {
         return stored;
     }
 
+    bool store_merged(const HASH_KEY& board, const Record& value, bool parallel,
+                      std::uint32_t leaving, Record* output, bool* inserted) {
+        if (inserted) *inserted = false;
+        if (value.proof_disproof.is_loop_detection()) return false;
+        RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
+        if (!list) return false;
+        bool added = false;
+        const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added);
+        size_ += added;
+        if (inserted) *inserted = added;
+        if (!stored && list->empty()) {
+            if (record_arena_) bounded_.erase(board);
+            else table_for(board).erase(board);
+        }
+        return stored;
+    }
+
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         const auto* list = find(board);
         if (dominance_hit) *dominance_hit = false;

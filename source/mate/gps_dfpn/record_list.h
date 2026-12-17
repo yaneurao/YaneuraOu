@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "bounded_arena.h"
+#include "proof_pieces.h"
 #include "record.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -194,6 +195,61 @@ class RecordList {
         arena_ = arena;
         records_ = node;
         if (inserted) *inserted = true;
+        return true;
+    }
+
+    // Called with the owning shard locked. Merge and store in one list traversal.
+    bool store_merged(const Record& value, bool parallel, std::uint32_t leaving,
+                      Record* stored, BoundedArena* arena, bool* inserted) {
+        if (inserted) *inserted = false;
+        if (value.proof_disproof.is_loop_detection()) return false;
+        assert(!records_ || arena_ == arena);
+        for (Node** link = &records_; *link; link = &(*link)->next) {
+            Node* entry = *link;
+            if (entry->record.stands[BLACK] != value.stands[BLACK]) continue;
+            assert(entry->record.stands[WHITE] == value.stands[WHITE]);
+            if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
+            Record previous;
+            materialize_into(*entry, previous);
+            if (previous.proof_disproof.is_final()) {
+                if (leaving) entry->record.working_threads &= ~leaving;
+                previous.working_threads &= ~leaving;
+                if (stored) *stored = std::move(previous);
+                return true;
+            }
+            Record merged = value;
+            merged.working_threads = previous.working_threads & ~leaving;
+            if (parallel && !value.proof_disproof.is_final()) {
+                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+                merged.solved.merge_from(previous.solved);
+                merged.dag_moves.merge_from(previous.dag_moves);
+                merged.false_branch |= previous.false_branch;
+                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+            }
+            if (!entry->record.extended && needs_extension(merged)) {
+                Node* replacement = make_node(merged, entry->next, arena);
+                if (!replacement) return false;
+                *link = replacement;
+                destroy(entry);
+            } else if (entry->record.extended && !needs_extension(merged)) {
+                Node* replacement = make_node(merged, entry->next, arena);
+                if (replacement) {
+                    *link = replacement;
+                    destroy(entry);
+                } else assign(*entry, merged);
+            } else assign(*entry, merged);
+            if (stored) *stored = std::move(merged);
+            return true;
+        }
+        Record merged = value;
+        merged.working_threads &= ~leaving;
+        Node* node = make_node(merged, records_, arena);
+        if (!node) return false;
+        arena_ = arena;
+        records_ = node;
+        if (inserted) *inserted = true;
+        if (stored) *stored = std::move(merged);
         return true;
     }
 
