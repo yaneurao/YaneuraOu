@@ -95,8 +95,10 @@ class ConcurrentPositionRecordTable {
     };
 
    public:
-    explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false)
-        : arena_(arena), shards_(new (std::nothrow) Shard[ShardCount]) {
+    // single_shardは表の生存中固定する。set_parallel()で同期方式を変更しても
+    // 既存のレコードが別の区画に移ったように見えてはならない。
+    explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false, bool single_shard = false)
+        : arena_(arena), shards_(new (std::nothrow) Shard[ShardCount]), single_shard_(single_shard) {
         set_parallel(parallel);
     }
     ~ConcurrentPositionRecordTable() {
@@ -297,17 +299,19 @@ class ConcurrentPositionRecordTable {
    private:
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
+        if (single_shard_) return shards_[0];
         const u64 key = static_cast<u64>(board) ^ (attacker == WHITE ? 0x9e3779b97f4a7c15ULL : 0);
         return shards_[std::hash<u64>{}(key ^ (key >> 32)) & (ShardCount - 1)];
     }
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
-        if (!table) table.emplace(attacker, &arena_, 1);
+        if (!table) table.emplace(attacker, &arena_, single_shard_ ? 4096 : 1);
         return *table;
     }
 
     BoundedArena& arena_;
     std::unique_ptr<Shard[]> shards_;
+    const bool single_shard_;
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
     // Record insertions update this across shards. Keep those updates off the

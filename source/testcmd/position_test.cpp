@@ -865,6 +865,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, false, true);
+            const HASH_KEY boards[] = {HASH_KEY(2), HASH_KEY(0x12345678), HASH_KEY(0x9abcdef0)};
+            Record value(HAND_ZERO, HAND_ZERO), read;
+            value.proof_disproof = ProofDisproof(3, 4);
+            bool ok = true;
+            for (const auto& board : boards)
+                ok = ok && table.store(board, BLACK, value) && table.store(board, WHITE, value);
+            // 同期方式の切り替え前後で、区画内の記録を見失わない。
+            table.set_parallel(true);
+            for (const auto& board : boards)
+                ok = ok && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                     && read.proof_disproof == value.proof_disproof
+                     && table.probe_exact(board, WHITE, HAND_ZERO, HAND_ZERO, read)
+                     && read.proof_disproof == value.proof_disproof;
+            table.set_parallel(false);
+            ok = ok && table.size() == 6;
+            table.clear();
+            ok = ok && table.size() == 0 && arena.used() == 0;
+            tester.test("GPS single-shard position table retains records across synchronization changes", ok);
+        }
+        {
+            BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x1234);
             const Hand pawn = PIECE_TO_HAND[PAWN];

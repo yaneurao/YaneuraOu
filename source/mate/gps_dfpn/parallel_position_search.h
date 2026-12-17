@@ -193,7 +193,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!plan) return {};
     BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr);
-    ConcurrentPositionRecordTable records(arena, count > 1);
+    // 本家と同様に単独探索では局面表を1区画にする。複数ワーカーは区画ロックを使う。
+    ConcurrentPositionRecordTable records(arena, count > 1, count == 1);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
