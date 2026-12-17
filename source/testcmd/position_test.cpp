@@ -10292,11 +10292,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 BoundedArena conflictingArena(8 * 1024 * 1024);
                 ConcurrentPositionRecordTable conflictingTable(conflictingArena, false, true);
                 const char* conflictingRoot = "ln2b4/3nS1+R2/k2gpp3/1pp3p2/ps1p+B3p/PLP2P3/3PP1P1P/2GS5/LN2KG1NL b RGS3P 67";
-                const auto conflictingSearch = [&](const std::array<const char*, 5>& moves,
+                const auto conflictingSearch = [&](ConcurrentPositionRecordTable& table,
+                                                   const std::array<const char*, 5>& moves,
                                                    bool& hasAncestor, bool& cached, bool& sawLoop) {
                     using Outcome = std::pair<ExperimentalStatus, ProofDisproof>;
                     if (mergePos->set(conflictingRoot).has_value()) return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
-                    SharedPositionRecordView records(conflictingTable, BLACK);
+                    SharedPositionRecordView records(table, BLACK);
                     records.set_depth_scope(*mergePos, 9, true);
                     PathTable paths(BLACK);
                     PathEncoding path(BLACK);
@@ -10317,7 +10318,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         last = move;
                     }
                     Record before;
-                    cached = conflictingTable.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
+                    cached = table.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
                                                                BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
                     const Move returning = USIEngine::to_move(*mergePos, "7b8c");
                     if (!returning.is_ok() || !mergePos->pseudo_legal(returning, true) || !mergePos->legal(returning))
@@ -10326,7 +10327,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto* ancestor = paths.probe(mergePos->board_key(), mergePos->hand_of(BLACK));
                     hasAncestor = ancestor && ancestor->visiting;
                     mergePos->undo_move(returning);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&conflictingTable);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
                     solver.short_search_ = scopedConfig;
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 9;
@@ -10340,8 +10341,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 };
                 bool bAncestor = false, bCached = false, aAncestor = false, aCached = false;
                 bool bSawLoop = false, aSawLoop = false;
-                const auto bProof = conflictingSearch({"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, bAncestor, bCached, bSawLoop);
-                const auto aProof = conflictingSearch({"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, aAncestor, aCached, aSawLoop);
+                const auto bProof = conflictingSearch(conflictingTable, {"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, bAncestor, bCached, bSawLoop);
+                const auto aProof = conflictingSearch(conflictingTable, {"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, aAncestor, aCached, aSawLoop);
                 // 現在の共有局面表は祖先を含まないため、誤ってAへ証明を返す。
                 // この危険性を追跡するテストであり、未検証結果をエンジンの返答に使わない。
                 tester.test("GPS shared proof exposes path-specific defender cycle hazard",
@@ -10352,6 +10353,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             !bSawLoop && bProof.first == ExperimentalStatus::Complete
                             && bProof.second.is_checkmate_success() && aAncestor && aCached
                             && aProof.second.is_checkmate_success());
+                BoundedArena conflictingReverseArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable conflictingReverse(conflictingReverseArena, false, true);
+                bool firstAncestor = false, firstCached = false, firstLoop = false;
+                bool nextAncestor = false, nextCached = false, nextLoop = false;
+                const auto firstConflict = conflictingSearch(conflictingReverse, {"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"},
+                                                             firstAncestor, firstCached, firstLoop);
+                const auto nextConflict = conflictingSearch(conflictingReverse, {"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"},
+                                                            nextAncestor, nextCached, nextLoop);
+                tester.test("GPS reverse path-specific cycle does not suppress known mate",
+                            firstAncestor && !firstCached && firstConflict.first == ExperimentalStatus::Complete
+                            && !firstConflict.second.is_checkmate_success() && !nextAncestor
+                            && nextConflict.first == ExperimentalStatus::Complete && nextConflict.second.is_checkmate_success());
                 // 同じ反例を履歴digest付きの共有表にも入れ、別経路には詰みを返さない。
                 auto historyA = std::make_unique<Position>();
                 auto historyB = std::make_unique<Position>();
