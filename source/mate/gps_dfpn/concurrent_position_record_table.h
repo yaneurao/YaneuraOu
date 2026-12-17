@@ -114,6 +114,17 @@ class ConcurrentPositionRecordTable {
     }
     std::size_t size() const { return size_.load(std::memory_order_relaxed); }
 
+    // 診断用。全ワーカーのjoin後に呼ぶ。通常の探索経路では走査しない。
+    bool has_working() const {
+        if (!shards_) return false;
+        for (std::size_t i = 0; i < ShardCount; ++i) {
+            const auto& shard = shards_[i];
+            for (const auto& table : shard.records)
+                if (table && table->has_working()) return true;
+        }
+        return false;
+    }
+
     Record probe(const Position& pos, Color attacker) const {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (!valid(attacker)) return empty;

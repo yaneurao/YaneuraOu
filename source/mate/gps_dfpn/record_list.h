@@ -144,6 +144,11 @@ class RecordList {
     }
    public:
     RecordList() = default;
+    bool has_working() const {
+        for (const Node* node = records_; node; node = node->next)
+            if (node->record.working_threads) return true;
+        return false;
+    }
     ~RecordList() { clear(); }
     RecordList(const RecordList&) = delete;
     RecordList& operator=(const RecordList&) = delete;

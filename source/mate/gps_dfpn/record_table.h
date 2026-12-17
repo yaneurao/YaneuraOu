@@ -164,6 +164,15 @@ class RecordTable {
     }
 
     std::size_t size() const { return size_; }
+    // 診断用。探索の停止後に担当が残っていないかを確認する。
+    bool has_working() const {
+        if (record_arena_)
+            return bounded_.any_of([](const RecordList& list) { return list.has_working(); });
+        for (const auto& table : tables_)
+            for (const auto& entry : table)
+                if (entry.second.has_working()) return true;
+        return false;
+    }
     void reserve(std::size_t count) {
         if (!record_arena_)
             for (auto& table : tables_)

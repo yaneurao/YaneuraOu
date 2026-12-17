@@ -859,7 +859,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record wrongHands(pawn, HAND_ZERO), loop(HAND_ZERO, pawn), value(HAND_ZERO, pawn), read;
                 loop.proof_disproof = ProofDisproof::loop_detection();
                 value.proof_disproof = ProofDisproof(3, 4);
-                ok &= first.active() && second.active() && !duplicate.active() && !invalid.active()
+                ok &= first.active() && second.active() && !duplicate.active() && !invalid.active() && table.has_working()
                    && !first.store_and_leave(wrongHands) && first.active()
                    && !first.store_and_leave(loop) && first.active()
                    && table.collect(100) == 0
@@ -872,7 +872,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && read.proof_disproof == value.proof_disproof && table.collect(100) == 0;
             }
             Record after;
-            ok &= table.probe_exact(board, BLACK, HAND_ZERO, pawn, after) && !after.working_threads
+            ok &= table.probe_exact(board, BLACK, HAND_ZERO, pawn, after) && !after.working_threads && !table.has_working()
                && table.collect(100) == 1 && table.size() == 0;
             tester.test("GPS shared position working guard releases and protects records", ok);
         }
@@ -16563,8 +16563,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && positions[i]->key() == deepNoMateKey && positions[i]->sfen() == deepNoMateSfen;
             Record root;
             ok &= table.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK), pos.hand_of(WHITE), root)
-               && root.working_threads == 0 && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen;
-            tester.test("GPS shared position workers stop and release root ownership", ok);
+               && root.working_threads == 0 && !table.has_working()
+               && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen;
+            tester.test("GPS shared position workers stop and release all ownership", ok);
         }
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver sharedStopSolver;

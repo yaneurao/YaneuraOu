@@ -111,6 +111,13 @@ class BoundedBoardMap {
             }
         }
     }
+    template<typename Predicate>
+    bool any_of(Predicate predicate) const {
+        for (std::size_t i = 0; i < bucket_count_; ++i)
+            for (const Node* node = buckets_[i]; node; node = node->next)
+                if (predicate(node->value)) return true;
+        return false;
+    }
     void clear() {
         erase_if([](Value&) { return true; });
         // 一時的な容量不足で拡張できなかった場合も、表の再利用時には再試行する。
