@@ -13,6 +13,7 @@
 namespace YaneuraOu::Zobrist {
 extern HASH_KEY side;
 extern HASH_KEY psq[PIECE_NB][SQ_NB_PLUS1];
+extern HASH_KEY hand[COLOR_NB][PIECE_HAND_NB];
 }
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -106,6 +107,26 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
         }
     }
     return result;
+}
+
+// 局面を変更せず、盤面・手駒に加えて千日手照合用の完全な局面キーを求める。
+// 指し手は呼び出し側で合法性を確認する。子盤面を構築するものではない。
+struct SuccessorPositionKey {
+    PredecessorKey position;
+    HASH_KEY key;
+};
+inline std::optional<SuccessorPositionKey> successor_position_key(const Position& pos, Move move) {
+    if (!well_formed_oracle_move(move)) return std::nullopt;
+    const Color turn = pos.side_to_move();
+    const Piece captured = pos.piece_on(move.to_sq());
+    auto child = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)}, turn, move, captured);
+    if (!child) return std::nullopt;
+    HASH_KEY hand_key = pos.key() ^ pos.board_key();
+    if (move.is_drop())
+        hand_key -= Zobrist::hand[turn][move.move_dropped_piece()];
+    else if (captured != NO_PIECE)
+        hand_key += Zobrist::hand[turn][raw_type_of(captured)];
+    return SuccessorPositionKey{*child, child->board ^ hand_key};
 }
 
 // 記録した直前手を、盤面キーと手駒だけで一手戻す。

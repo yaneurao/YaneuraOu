@@ -5695,8 +5695,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const Piece captured = predecessorPos->piece_on(move.to_sq());
                     const auto next = successor_key(beforeBoard, beforeHands, beforeTurn, move, captured);
+                    const auto fullNext = successor_position_key(*predecessorPos, move);
                     predecessorPos->do_move(move);
                     predecessorValid &= next && next->board == predecessorPos->board_key()
+                                     && fullNext && fullNext->key == predecessorPos->key()
+                                     && fullNext->position.board == predecessorPos->board_key()
+                                     && fullNext->position.stands[BLACK] == predecessorPos->hand_of(BLACK)
+                                     && fullNext->position.stands[WHITE] == predecessorPos->hand_of(WHITE)
                                      && next->stands[BLACK] == predecessorPos->hand_of(BLACK)
                                      && next->stands[WHITE] == predecessorPos->hand_of(WHITE)
                                      && next->turn == predecessorPos->side_to_move();
@@ -5719,7 +5724,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
             }
             tester.test("GPS predecessor and successor keys match legal moves and both hands",
-                        predecessorValid && examined > 100 && sawCapture && sawDrop && sawPromotion);
+                        predecessorValid && examined > 100 && sawCapture && sawDrop && sawPromotion
+                        && !successor_position_key(*predecessorPos, Move::none()));
             {
                 // 合成元は金、対象は銀を取る。同一の移動でも対象側の銀でキーを更新する。
                 auto source = std::make_unique<Position>();
