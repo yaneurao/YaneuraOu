@@ -462,10 +462,12 @@ class SharedPositionRecordView {
     }
     bool depth_scoped() const { return root_ != nullptr; }
     int remaining(const Position& pos) const {
-        if (!root_ || &pos != root_) return -1;
+        if (!root_ || &pos != root_ || depth_limit_ < 0 || depth_limit_ >= MAX_PLY) return -1;
         const auto elapsed = std::int64_t(pos.game_ply()) - root_ply_;
         return elapsed >= 0 && elapsed <= depth_limit_ ? depth_limit_ - int(elapsed) : -1;
     }
+    // 完全一致の反証は優越を使う表に混ぜない。担当・通知も同じキーを使う。
+    int storage_remaining(const Position& pos) const { return storage_depth(remaining(pos)); }
 
     Record probe(const Position& pos) const {
         if (!depth_scoped()) return table_.probe(pos, attacker_);
@@ -476,7 +478,7 @@ class SharedPositionRecordView {
     }
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
-        return scoped_probe(board, current_remaining(board), black, white, dominance_hit);
+        return scoped_probe(board, current_logical_remaining(board), black, white, dominance_hit);
     }
     Record probe_child(const Position& parent, const HASH_KEY& board, Hand black, Hand white,
                        bool* dominance_hit = nullptr) const {
@@ -530,12 +532,16 @@ class SharedPositionRecordView {
         if (!exact_hands_) return table_.probe_depth(board, remaining, attacker_, black, white, dominance_hit);
         if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
-        table_.probe_exact_depth(board, remaining, attacker_, black, white, result);
+        table_.probe_exact_depth(board, storage_depth(remaining), attacker_, black, white, result);
         return result;
+    }
+    int storage_depth(int remaining) const { return remaining < 0 ? -1 : remaining + (exact_hands_ ? MAX_PLY : 0); }
+    int current_logical_remaining(const HASH_KEY& board) const {
+        return root_ && root_->board_key() == board ? remaining(*root_) : -1;
     }
     // 盤面だけの照会では、現在局面と違うキーの残り手数を推定しない。
     int current_remaining(const HASH_KEY& board) const {
-        return root_ && root_->board_key() == board ? remaining(*root_) : -1;
+        return storage_depth(current_logical_remaining(board));
     }
     ConcurrentPositionRecordTable& table_;
     Color attacker_;

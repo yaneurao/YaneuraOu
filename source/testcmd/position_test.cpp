@@ -9916,6 +9916,54 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                      {}, {}, {}, incompatible).status == ExperimentalStatus::Unsupported;
                 }
                 tester.test("GPS scoped depth limit remains unresolved", depthCaseOk);
+                bool frontierOk = depthCaseOk;
+                if (frontierOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    auto config = scopedConfig;
+                    config.depth_frontier_refutation = true;
+                    const auto zero = solver.search(*depthCase, 200000, 0, 0, nullptr, {}, {}, {}, config);
+                    frontierOk = zero.status == ExperimentalStatus::DepthLimit;
+                    const auto result = solver.search(*depthCase, 200000, 3, 0, nullptr, {}, {}, {}, config);
+                    const Move first = result.record.best_move;
+                    frontierOk &= result.status == ExperimentalStatus::Complete
+                               && result.record.proof_disproof.is_checkmate_success()
+                               && first.is_ok() && depthCase->pseudo_legal(first, true)
+                               && depthCase->legal(first) && depthCase->gives_check(first);
+                    if (frontierOk) {
+                        depthCase->do_move(first);
+                        const MoveList<LEGAL_ALL> escapes(*depthCase);
+                        for (Move escape : escapes) {
+                            depthCase->do_move(escape);
+                            frontierOk &= find_one_ply_mate(*depthCase, 10000).status == ShortMateStatus::Found;
+                            depthCase->undo_move(escape);
+                        }
+                        depthCase->undo_move(first);
+                    }
+                    config.skip_proof_reconstruction = false;
+                    const auto withLine = solver.search(*depthCase, 200000, 3, 200000, nullptr,
+                                                        {}, {}, {}, config);
+                    frontierOk &= withLine.status == ExperimentalStatus::Complete
+                               && withLine.line.status == ProofLineStatus::Complete
+                               && !withLine.line.moves.empty() && withLine.line.moves.size() <= 3;
+                    config.skip_proof_reconstruction = true;
+                    if (boundedSet) {
+                        const Move tooLong = USIEngine::to_move(*boundedMate, "2b1d");
+                        const auto parallel = run_position_parallel_with_arena_budget(
+                            *boundedMate, hashBytes, 4, adapterExecutor, 200000, 7, 0, nullptr, config);
+                        frontierOk &= parallel.started && parallel.winner.has_value();
+                        if (parallel.winner) {
+                            const auto answer = make_engine_move_only_result(*boundedMate, parallel.workers[*parallel.winner]);
+                            frontierOk &= answer.status == EngineResultStatus::Mate && answer.line.size() == 1
+                                       && answer.line.front() != tooLong;
+                        }
+                    }
+                    config.depth_scoped_records = false;
+                    frontierOk &= solver.search(*depthCase, 200000, 3, 0, nullptr, {}, {}, {}, config).status
+                               == ExperimentalStatus::Unsupported;
+                }
+                tester.test("GPS scoped frontier continues other checks", frontierOk);
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
                 auto shallow = std::make_unique<Position>();
@@ -9958,6 +10006,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     SharedPositionRecordView normalView(table, WHITE), exactView(table, WHITE);
                     normalView.set_depth_scope(*shallow, 2);
                     exactView.set_depth_scope(*shallow, 2, true);
+                    exactHandsOk &= exactView.probe(*shallow).proof_disproof == ProofDisproof::unknown()
+                                 && exactView.store(board, proof);
                     bool dominance = false;
                     exactHandsOk &= normalView.probe(board, deep->hand_of(BLACK), deep->hand_of(WHITE), &dominance)
                                         .proof_disproof.is_checkmate_success() && dominance;

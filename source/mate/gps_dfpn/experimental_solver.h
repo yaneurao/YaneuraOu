@@ -121,6 +121,7 @@ struct ShortSearchConfig {
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
     bool depth_scoped_records = false; // 研究用。共有局面記録を残り手数ごとに分離する。
+    bool depth_frontier_refutation = false; // 研究用。残り0手の枝を制限内の反証として扱う。
     SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
@@ -329,6 +330,8 @@ class BasicExperimentalSolver {
             && (short_search_.osl_dag_tracing || short_search_.blocking_oracle_node_limit
                 || short_search_.grandparent_oracle_node_limit))
             return {ExperimentalStatus::Unsupported, initial, 0};
+        if (short_search_.depth_frontier_refutation && !short_search_.depth_scoped_records)
+            return {ExperimentalStatus::Unsupported, initial, 0};
         // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
         const auto scratch_size = std::size_t(depth_limit) + 1;
         if (attack_scratch_.size() < scratch_size)
@@ -358,7 +361,7 @@ class BasicExperimentalSolver {
                 return {ExperimentalStatus::Unsupported, initial, 0};
             record_storage.emplace(*shared_records_, pos.side_to_move());
             if (short_search_.depth_scoped_records)
-                record_storage->set_depth_scope(pos, depth_limit);
+                record_storage->set_depth_scope(pos, depth_limit, short_search_.depth_frontier_refutation);
         }
         auto& records = *record_storage;
         BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
@@ -398,9 +401,13 @@ class BasicExperimentalSolver {
             if (result.status != ExperimentalStatus::Stopped) result.status = ExperimentalStatus::Unsupported;
             result.record.best_move = Move::none();
         }
-        const auto status = result.status == ExperimentalStatus::Complete
+        auto status = result.status == ExperimentalStatus::Complete
                          && !result.record.proof_disproof.is_final()
                           ? ExperimentalStatus::Threshold : result.status;
+        // 境界の反証を含む可能性があるため、根の不詰を無制限の不詰として返さない。
+        if (short_search_.depth_frontier_refutation && status == ExperimentalStatus::Complete
+            && result.record.proof_disproof.is_checkmate_fail())
+            status = ExperimentalStatus::DepthLimit;
         ExperimentalResult output{status, result.record, nodes_};
         output.path_collections = path_collections_;
         output.path_records_collected = path_records_collected_;
@@ -551,7 +558,7 @@ class BasicExperimentalSolver {
         if (!signal) return std::nullopt;
         const int remaining = [&] {
             if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
-                return records.depth_scoped() ? records.remaining(pos) : -1;
+                return records.depth_scoped() ? records.storage_remaining(pos) : -1;
             else return -1;
         }();
         const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack(), remaining};
@@ -808,7 +815,7 @@ class BasicExperimentalSolver {
         const auto enter = [&] {
             if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
                 if (records.depth_scoped()) {
-                    const int remaining = records.remaining(pos);
+                    const int remaining = records.storage_remaining(pos);
                     if (remaining < 0) return false;
                     working.emplace(*shared_records_, pos.board_key(), remaining, paths.attack(), pos.hand_of(BLACK),
                                     pos.hand_of(WHITE), *worker_id_, &initial, depth);
@@ -1230,6 +1237,12 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::NodeLimit, empty};
         if (depth > depth_limit_)
             return {ExperimentalStatus::DepthLimit, empty};
+        if (short_search_.depth_frontier_refutation && depth == depth_limit_) {
+            add_nodes(1);
+            empty.set_disproof_pieces(HAND_ZERO);
+            empty.proof_disproof = ProofDisproof::no_checkmate();
+            return {ExperimentalStatus::Complete, empty};
+        }
         const auto start = nodes_;
         add_nodes(1);
         maybe_collect_paths(paths);
@@ -1591,6 +1604,16 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::NodeLimit, empty};
         if (depth > depth_limit_)
             return {ExperimentalStatus::DepthLimit, empty};
+        if (short_search_.depth_frontier_refutation && depth == depth_limit_) {
+            add_nodes(1);
+            const auto escapes = generate_escape_moves(pos);
+            if (!escapes.in_check) return {ExperimentalStatus::Unsupported, empty};
+            if (!set_defense_leaf(pos, escapes, empty)) {
+                empty.set_disproof_pieces(HAND_ZERO);
+                empty.proof_disproof = ProofDisproof::no_checkmate();
+            }
+            return {ExperimentalStatus::Complete, empty};
+        }
         const auto start = nodes_;
         add_nodes(1);
         maybe_collect_paths(paths);
