@@ -249,7 +249,8 @@ namespace Mate::GpsDfpn { class SharedMateTable; }
 
 namespace Mate::Dfpn
 {
-	// AnyMate: 詰む初手を優先。PreferShort: 制限内で短い詰みも探す。
+	// AnyMate: 詰む初手を優先。PVの受けは最長とは限らず、PVの長さを詰み手数として保証しない。
+	// PreferShort: 制限内で短い詰みも探す。
 	// OptimalLine: 攻方最短・玉方最長の手順を証明する。
 	enum class MateGoal { AnyMate, PreferShort, OptimalLine };
 	// Legacyは従来ソルバー固有の判定。FromRootでも探索中の千日手は判定する。
