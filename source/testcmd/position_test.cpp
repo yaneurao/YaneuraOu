@@ -9647,6 +9647,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool noMateSet = !noMate->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
                 const Move noMateMove = noMateSet ? adapter.mate_dfpn(*noMate) : Move::none();
                 const bool noMateAdapter = noMateSet && noMateMove == Move::null() && adapter.get_pv().empty();
+                // 王手候補がある不詰局面でも、別実装の履歴付き二回目循環探索と比較する。
+                auto checkedNoMate = std::make_unique<Position>();
+                bool noMateCrossCheck = !checkedNoMate->set("4rk3/9/9/9/9/9/4R4/9/4K4 b - 1").has_value();
+                if (noMateCrossCheck) {
+                    const auto original = checkedNoMate->sfen();
+                    noMateCrossCheck = !generate_check_moves(*checkedNoMate).moves.empty();
+                    std::vector<ExactHistoryPosition> rootTrace{ExactHistoryPosition(*checkedNoMate)};
+                    HistoryGpsSearch independent;
+                    independent.set_twofold_search(true);
+                    const auto bounded = independent.run(*checkedNoMate, rootTrace, 9, 200000, 10000, 16,
+                                                         nullptr, 8 * 1024 * 1024);
+                    noMateCrossCheck &= bounded.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                        && checkedNoMate->sfen() == original;
+                    Mate::Dfpn::MateConfig noMateConfig;
+                    noMateConfig.max_nodes = 200000;
+                    noMateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                    adapter.set_config(noMateConfig);
+                    for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
+                        adapter.set_parallel_executor(workers, adapterExecutor);
+                        const auto result = adapter.mate_dfpn(*checkedNoMate);
+                        noMateCrossCheck &= result == Move::none() && adapter.incomplete_reason()
+                            && std::string(adapter.incomplete_reason()).find("repetition") != std::string::npos
+                            && adapter.get_nodes_searched() <= 200000
+                            && checkedNoMate->sfen() == original;
+                    }
+                    adapter.set_config(mateConfig);
+                    adapter.set_parallel_executor(4, adapterExecutor);
+                }
+                tester.test("GPS unresolved cycle stays unknown despite bounded history refutation", noMateCrossCheck);
                 SharedMateTable sharedTerminals(1024, 16);
                 adapter.set_shared_mate_table(&sharedTerminals);
                 mateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
