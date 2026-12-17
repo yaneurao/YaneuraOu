@@ -73,6 +73,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
+        const bool need_pv = !config_set_ || config_.need_pv;
+        search_config.skip_proof_reconstruction = !need_pv;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth, 100000, &stop, search_config, &progress_);
         if (!group.started) {
@@ -88,14 +90,19 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 reason_ = "GPS parallel search did not resolve the position";
             return Move::none();
         }
-        auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
-        if (!validation_pos) {
-            out_of_memory_.store(true, std::memory_order_relaxed);
-            reason_ = "GPS result validation could not allocate a position";
-            return Move::none();
+        EngineResult result;
+        if (!need_pv)
+            result = make_engine_move_only_result(root, group.workers[*group.winner], &stop);
+        else {
+            auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            if (!validation_pos) {
+                out_of_memory_.store(true, std::memory_order_relaxed);
+                reason_ = "GPS result validation could not allocate a position";
+                return Move::none();
+            }
+            validation_pos->copy_from(root);
+            result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
         }
-        validation_pos->copy_from(root);
-        auto result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
         if (result.status == EngineResultStatus::NoMate) return Move::null();
         if (result.status != EngineResultStatus::Mate || result.line.empty()) {
             if (result.status != EngineResultStatus::Stopped)
@@ -109,6 +116,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     std::vector<Move> get_pv() const override { return pv_; }
     std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
     u64 get_nodes_searched() const override { return progress_.nodes(); }
+    // need_pv=falseでは初手だけを保存するため、手数として使用しない。
     int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
     bool is_out_of_memory() const override { return out_of_memory_.load(std::memory_order_relaxed); }
     const char* incomplete_reason() const override { return reason_; }

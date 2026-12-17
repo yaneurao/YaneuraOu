@@ -18,6 +18,27 @@ struct EngineResult {
     std::vector<Move> line;
 };
 
+// 初手だけが必要な呼び出し用。探索の証明を前提にしつつ、表の手は実局面で検証する。
+// PV全体や詰み手数を保証しない。表の衝突等で不正手なら未確定として返す。
+inline EngineResult make_engine_move_only_result(const Position& pos, const ExperimentalResult& search,
+                                                 const std::atomic<bool>* stop = nullptr) {
+    if ((stop && stop->load(std::memory_order_relaxed)) || search.status == ExperimentalStatus::Stopped)
+        return {EngineResultStatus::Stopped, {}};
+    if (search.status != ExperimentalStatus::Complete || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+        return {};
+    const auto value = search.record.proof_disproof;
+    if (value == ProofDisproof::no_checkmate() || value == ProofDisproof::pawn_checkmate())
+        return {EngineResultStatus::NoMate, {}};
+    const Move move = search.record.best_move;
+    if (!value.is_checkmate_success() || !well_formed_oracle_move(move)
+        || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
+        || !pos.legal(move) || !pos.gives_check(move))
+        return {};
+    if (stop && stop->load(std::memory_order_relaxed))
+        return {EngineResultStatus::Stopped, {}};
+    return {EngineResultStatus::Mate, {move}};
+}
+
 // USIへ渡す前の安全側の結果変換。詰み手順は対象局面で最後まで検査する。
 // 循環や詳細不明の特殊結果は不詰と断定せず、手順不足の詰みもUnknownにする。
 // 入力局面は元に戻す。オラクル証明や詰み探索自体の正しさを再検証するものではない。

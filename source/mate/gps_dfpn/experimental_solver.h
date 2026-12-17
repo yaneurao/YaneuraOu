@@ -117,6 +117,7 @@ struct ShortSearchConfig {
     bool oracle_osl_skip_store_short_proof = false; // 試験用。根の短手数証明は子の集約だけに使う。
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
+    bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
@@ -433,7 +434,8 @@ class BasicExperimentalSolver {
                 return output;
             }
         }
-        if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success())
+        if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success()
+            && !(short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest))
         {
             if (proof_tree_node_limit)
             {

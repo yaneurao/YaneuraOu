@@ -9440,6 +9440,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool solvedAdapter = adapterMove.is_ok() && !adapterPv.empty() && adapterPv.front() == adapterMove
                                         && adapter.get_current_pv() == adapterPv
                                         && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
+                mateConfig.need_pv = false;
+                adapter.set_config(mateConfig);
+                bool moveOnlyAdapter = true;
+                for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
+                    adapter.set_parallel_executor(workers, adapterExecutor);
+                    const Move move = adapter.mate_dfpn(pos);
+                    const auto pv = adapter.get_pv();
+                    moveOnlyAdapter &= move.is_ok() && pos.pseudo_legal(move, true) && pos.legal(move)
+                                    && pos.gives_check(move) && pv.size() == 1 && pv.front() == move
+                                    && adapter.get_current_pv() == pv && adapter.get_nodes_searched() > 0
+                                    && adapter.get_nodes_searched() <= mateConfig.max_nodes;
+                }
+                adapter.set_parallel_executor(4, adapterExecutor);
                 adapter.dfpn_stop(true);
                 const Move stoppedMove = adapter.mate_dfpn(pos);
                 const bool stoppedAdapter = stoppedMove == Move::none() && adapter.get_nodes_searched() == 0;
@@ -9454,6 +9467,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool noMateSet = !noMate->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
                 const Move noMateMove = noMateSet ? adapter.mate_dfpn(*noMate) : Move::none();
                 const bool noMateAdapter = noMateSet && noMateMove == Move::null() && adapter.get_pv().empty();
+                mateConfig.need_pv = true;
+                adapter.set_config(mateConfig);
                 auto historyPos = std::make_unique<Position>();
                 historyPos->copy_from(pos);
                 const Move historyMove = *MoveList<LEGAL_ALL>(*historyPos).begin();
@@ -9462,7 +9477,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool historyRejected = rejectedMove == Move::none() && adapter.incomplete_reason()
                     && std::string(adapter.incomplete_reason()) == "GPS parallel position search with prior history is unsupported";
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
-                            solvedAdapter && stoppedAdapter && limitedAdapter && noMateAdapter && historyRejected
+                            solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter && historyRejected
                             && pos.key() == partialKey);
 #endif
                 pool.shutdown();
@@ -14183,6 +14198,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif // !defined(__EMSCRIPTEN__)
 #endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
+        const auto moveOnlyResult = make_engine_move_only_result(pos, experimentalMate);
+        auto badMoveOnly = experimentalMate;
+        badMoveOnly.record.best_move = Move::null();
+        const auto rejectedMoveOnly = make_engine_move_only_result(pos, badMoveOnly);
+        auto unprovenMoveOnly = experimentalMate;
+        unprovenMoveOnly.record.proof_disproof = ProofDisproof::unknown();
+        const auto rejectedUnprovenMove = make_engine_move_only_result(pos, unprovenMoveOnly);
+        std::atomic<bool> moveOnlyStop{true};
+        const auto stoppedMoveOnly = make_engine_move_only_result(pos, experimentalMate, &moveOnlyStop);
+        ShortSearchConfig moveOnlyConfig;
+        moveOnlyConfig.skip_proof_reconstruction = true;
+        const auto moveOnlySearch = experimental.search(pos, 10000, 20, 10000, nullptr, {}, {}, {}, moveOnlyConfig);
+        tester.test("GPS move-only result validates proof, move and stop",
+                    moveOnlyResult.status == EngineResultStatus::Mate && moveOnlyResult.line.size() == 1
+                    && moveOnlyResult.line.front() == experimentalMate.record.best_move
+                    && rejectedMoveOnly.status == EngineResultStatus::Unknown
+                    && rejectedUnprovenMove.status == EngineResultStatus::Unknown
+                    && stoppedMoveOnly.status == EngineResultStatus::Stopped
+                    && moveOnlySearch.status == ExperimentalStatus::Complete
+                    && moveOnlySearch.nodes == experimentalMate.nodes && moveOnlySearch.proof_tree_nodes == 0
+                    && moveOnlySearch.line.moves.empty()
+                    && make_engine_move_only_result(pos, moveOnlySearch).status == EngineResultStatus::Mate
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
         std::atomic<bool> resultStop{true};
         const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
         resultStop.store(false, std::memory_order_relaxed);
