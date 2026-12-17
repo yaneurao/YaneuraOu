@@ -2674,6 +2674,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     exercise(hirateSfen));
         tester.test("matches attacks in a position with many legal moves",
                     exercise(matsuri_sfen));
+        // 詰将棋では玉がない局面もある。盤上の利きは玉の有無と独立
+        // なので、着手・取り消しの前後で通常の計算と照合する。
+        const char* missingKingSfens[] = {
+          "4k4/9/4P4/9/9/9/9/9/9 b G2r2b3g4s4n4l17p 1",
+          "9/9/4P4/9/4r4/9/9/9/9 b Gr2b3g4s4n4l17p 1",
+        };
+        bool missingKingCountsMatch = true;
+        for (const char* sfen : missingKingSfens) {
+            if (pos.set(sfen) || !pos.gps_effect_valid() || !countsMatch()) {
+                missingKingCountsMatch = false;
+                continue;
+            }
+            const auto root = pos.sfen();
+            const Move move = USIEngine::to_move(pos, "5c5b");
+            if (!move.is_ok()) { missingKingCountsMatch = false; continue; }
+            pos.do_move(move);
+            missingKingCountsMatch &= countsMatch();
+            pos.undo_move(move);
+            missingKingCountsMatch &= countsMatch() && pos.sfen() == root;
+        }
+        tester.test("matches attacks in positions with one or no kings", missingKingCountsMatch);
         pos_init(matsuri_sfen);
         const auto complexRoot = pos.sfen();
         bool seenDrop = false, seenPromotion = false, seenCapture = false, specialMovesMatch = true;
