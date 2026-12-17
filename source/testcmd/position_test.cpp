@@ -2073,6 +2073,136 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     Move16 m16;
     Move   m;
 
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    {
+        auto section2 = tester.section("GpsPackedEffect");
+        const auto countsMatch = [&] {
+            for (Color c : {BLACK, WHITE})
+                for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+                    if (pos.gps_effect_count(c, sq) != pos.attackers_to(c, sq).popcount())
+                        return false;
+            return true;
+        };
+        // Reference values from OpenShogiLib King8Info, including positions
+        // reached by moving each king and by opening long-range attacks.
+        struct King8Case { const char* sfen; std::uint64_t black, white; };
+        const King8Case king8Cases[] = {
+          {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1",
+           UINT64_C(844454995363584), UINT64_C(844454995363584)},
+          {"lns1kgsnl/3rg2b1/ppppppppp/9/9/6P2/PPPPPP1PP/1B2R4/LNSGKGSNL b - 5",
+           UINT64_C(562971428586752), UINT64_C(563022968983808)},
+          {"lns1kgsnl/1r2g2b1/p1ppppppp/1p7/9/6P2/PPPPPP1PP/1B3KR2/LNSG1GSNL w - 10",
+           UINT64_C(844613911587840), UINT64_C(844515125826816)},
+          {"lns2g1nl/1r2gksb1/p1ppppp1p/1p5p1/6P2/4P4/PPPP1P1PP/1B3KR2/LNSG1GSNL b - 15",
+           UINT64_C(1126093183331584), UINT64_C(563637158715392)},
+        };
+        bool king8Matches = true;
+        for (const auto& c : king8Cases) {
+            if (pos.set(c.sfen) || !pos.gps_effect_valid()
+                || pos.gps_king8_info(BLACK) != c.black || pos.gps_king8_info(WHITE) != c.white)
+                king8Matches = false;
+        }
+        tester.test("King8Info agrees with OSL reference positions", king8Matches);
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+        // Hash the complete OSL reference snapshot: occupied/promoted and
+        // effected masks, changes, pin/open, all 81 effects and 40x8 long
+        // effect entries and king mobility. Reference directions and absent values are mapped
+        // to the local representation before hashing.
+        const auto effectSnapshot = [&] {
+            const auto& e = pos.gps_effect_debug();
+            std::uint64_t h = UINT64_C(14695981039346656037);
+            const auto add = [&](std::uint64_t n) { h = (h ^ n) * UINT64_C(1099511628211); };
+            add(e.pieces_onboard[BLACK]); add(e.pieces_onboard[WHITE]); add(e.promoted);
+            add(e.effected_mask[BLACK]); add(e.effected_mask[WHITE]);
+            add(e.effected_changed[BLACK]); add(e.effected_changed[WHITE]);
+            add(e.pin_or_open[BLACK]); add(e.pin_or_open[WHITE]); add(e.changed_pieces);
+            for (Color c : {BLACK, WHITE})
+                for (int r = 0; r < 9; ++r)
+                    for (int f = 8; f >= 0; --f)
+                        add(bool(e.changed_effects[c] & (File(f) | Rank(r))));
+            for (int r = 0; r < 9; ++r)
+                for (int f = 8; f >= 0; --f)
+                    add(e.effect[File(f) | Rank(r)]);
+            constexpr int directionMap[8] = {2, 1, 0, 4, 3, 7, 6, 5};
+            for (int id = 0; id < 40; ++id)
+                for (int d : directionMap)
+                    add(e.effected_num[id][d]);
+            for (Color c : {BLACK, WHITE})
+                for (int d : directionMap)
+                    add(e.king_mobility[c][7 - d]);
+            return h;
+        };
+        struct EffectSnapshotCase { const char* move; std::uint64_t expected; };
+        const EffectSnapshotCase effectSnapshots[] = {
+          {"P*3h", UINT64_C(11324964474702502393)},
+          {"6f9i", UINT64_C(689829575597899091)},
+          {"3i1g+", UINT64_C(12762953042652099681)},
+        };
+        bool effectSnapshotsMatch = true;
+        for (const auto& c : effectSnapshots) {
+            if (pos.set(matsuri_sfen)) { effectSnapshotsMatch = false; continue; }
+            const Move move = USIEngine::to_move(pos, c.move);
+            if (!move.is_ok() || !pos.legal(move)) { effectSnapshotsMatch = false; continue; }
+            pos.do_move(move);
+            effectSnapshotsMatch &= pos.gps_effect_debug().changed_valid && effectSnapshot() == c.expected;
+            pos.undo_move(move);
+        }
+        tester.test("effect tables and change records agree with OSL after special moves", effectSnapshotsMatch);
+#endif
+        const auto exercise = [&](const std::string& sfen) {
+            if (pos.set(sfen) || !countsMatch())
+                return false;
+            const auto root = pos.sfen();
+            int firstCount = 0;
+            for (Move first : MoveList<LEGAL_ALL>(pos)) {
+                pos.do_move(first);
+                bool ok = countsMatch();
+                int secondCount = 0;
+                for (Move second : MoveList<LEGAL_ALL>(pos)) {
+                    pos.do_move(second);
+                    ok = ok && countsMatch();
+                    pos.undo_move(second);
+                    ok = ok && countsMatch();
+                    if (++secondCount == 12)
+                        break;
+                }
+                pos.undo_move(first);
+                if (!ok || !countsMatch() || pos.sfen() != root)
+                    return false;
+                if (++firstCount == 24)
+                    break;
+            }
+            return firstCount > 0;
+        };
+        hirate_init();
+        const auto hirateSfen = pos.sfen();
+        tester.test("matches attacks after move and undo from start position",
+                    exercise(hirateSfen));
+        tester.test("matches attacks in a position with many legal moves",
+                    exercise(matsuri_sfen));
+        pos_init(matsuri_sfen);
+        const auto complexRoot = pos.sfen();
+        bool seenDrop = false, seenPromotion = false, seenCapture = false, specialMovesMatch = true;
+        for (Move move : MoveList<LEGAL_ALL>(pos)) {
+            const bool capture = pos.piece_on(move.to_sq()) != NO_PIECE;
+            if ((!move.is_drop() || seenDrop) && (!move.is_promote() || seenPromotion)
+                && (!capture || seenCapture))
+                continue;
+            seenDrop |= move.is_drop();
+            seenPromotion |= move.is_promote();
+            seenCapture |= capture;
+            pos.do_move(move);
+            specialMovesMatch = specialMovesMatch && countsMatch();
+            pos.undo_move(move);
+            specialMovesMatch = specialMovesMatch && countsMatch() && pos.sfen() == complexRoot;
+            if (seenDrop && seenPromotion && seenCapture)
+                break;
+        }
+        tester.test("matches attacks after drop, promotion and capture",
+                    seenDrop && seenPromotion && seenCapture && specialMovesMatch);
+    }
+#endif // defined(GPS_PACKED_EFFECT_STUDY)
+
 #if defined(USE_MATE_1PLY)
     {
         auto section2 = tester.section("CompleteOnePlyMate");

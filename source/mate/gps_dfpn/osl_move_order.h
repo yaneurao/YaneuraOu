@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../position.h"
+#include "effect_count.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -23,7 +24,7 @@ inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
     const auto count = [&](Color color, Square square) {
         int& cached = effects[color][square];
         if (cached < 0)
-            cached = pos.attackers_to(color, square).popcount();
+            cached = effect_count(pos, color, square);
         return cached;
     };
     const auto before_type = [](Move move) {

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "../../position.h"
+#include "effect_count.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -22,8 +23,8 @@ inline std::uint32_t attack_proof_cost(const Position& pos, Move move) {
       0, 1, 2, 2, 2, 3, 3, 4, 0, 1, 2, 2, 2, 4, 4, 0};
     const Color attack = pos.side_to_move();
     const Square to = move.to_sq();
-    const int attacker_count = pos.attackers_to(attack, to).popcount() + int(move.is_drop());
-    const int defender_count = pos.attackers_to(~attack, to).popcount();
+    const int attacker_count = effect_count(pos, attack, to) + int(move.is_drop());
+    const int defender_count = effect_count(pos, ~attack, to);
     if (attacker_count > defender_count)
         return 0;
     auto cost = std::uint32_t(costs[type_of(move.moved_after_piece())]);

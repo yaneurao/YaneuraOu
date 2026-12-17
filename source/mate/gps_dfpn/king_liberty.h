@@ -23,6 +23,22 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
     constexpr std::array<int, 8> dx = {1, 0, -1, 1, -1, 1, 0, -1};
     constexpr std::array<int, 8> dy = {-1, -1, -1, 0, 0, 1, 1, 1};
     const int sign = attack == BLACK ? -1 : 1;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    const auto cached_liberty = [&] {
+        auto cached = std::uint8_t(pos.gps_king8_info(defense) >> 8);
+        if (exclude_edge)
+            for (unsigned i = 0; i < dx.size(); ++i) {
+                const int file = int(file_of(king)) + sign * dx[i];
+                const int rank = int(rank_of(king)) + sign * dy[i];
+                if (file <= 0 || file >= 8 || rank <= 0 || rank >= 8)
+                    cached &= std::uint8_t(~(1u << i));
+            }
+        return cached;
+    };
+#if !defined(GPS_PACKED_EFFECT_VERIFY)
+    if (pos.gps_effect_valid()) return cached_liberty();
+#endif
+#endif
     const Bitboard occupied = pos.pieces() ^ king;
     std::uint8_t result = 0;
     for (unsigned i = 0; i < dx.size(); ++i)
@@ -40,6 +56,9 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
         if (!pos.attackers_to(attack, to, occupied))
             result |= std::uint8_t(1u << i);
     }
+#if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
+    if (pos.gps_effect_valid() && cached_liberty() != result) std::abort();
+#endif
     return result;
 }
 

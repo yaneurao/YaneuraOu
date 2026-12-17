@@ -499,6 +499,8 @@ void Position::compute_threats() const {
 // その他のデータを計算する。
 // この関数は新しい局面をセットアップするときだけ使われる。
 
+#include "mate/gps_dfpn/packed_effect_study_impl.h"
+
 void Position::set_state() const {
 
 #if STOCKFISH
@@ -599,7 +601,9 @@ void Position::set_state() const {
         st->board_key ^= Zobrist::side;
 
 	// st->materialKeyは、put_piece_for_partial_key()で更新済み。
-
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    gps_effect_board.init(*this);
+#endif
 #endif
 }
 
@@ -2283,6 +2287,18 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
                             ) {
 
     ASSERT_LV3(m.is_ok());
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    const std::uint64_t gps_previous_changed[COLOR_NB] = {
+      gps_effect_board.effected_changed[BLACK], gps_effect_board.effected_changed[WHITE]};
+    std::uint64_t gps_previous_pin[COLOR_NB];
+    std::uint64_t gps_previous_king8[COLOR_NB];
+    std::uint8_t gps_previous_mobility[COLOR_NB][8];
+    std::memcpy(gps_previous_pin, gps_effect_board.pin_or_open, sizeof(gps_previous_pin));
+    std::memcpy(gps_previous_king8, gps_effect_board.king8_info, sizeof(gps_previous_king8));
+    std::memcpy(gps_previous_mobility, gps_effect_board.king_mobility, sizeof(gps_previous_mobility));
+    std::uint8_t gps_moving = 255, gps_taken = 255;
+    if (gps_effect_board.valid) gps_effect_board.forward(m, Us, gps_moving, gps_taken);
+#endif
 
 
     // ----------------------
@@ -2324,6 +2340,14 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 #else
     st = push_state();
     std::memcpy(static_cast<void*>(st), previousSt, offsetof(StateInfo, board_key));
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    st->gps_moving_id = gps_moving; st->gps_captured_id = gps_taken;
+    st->gps_previous_effected_changed[BLACK] = gps_previous_changed[BLACK];
+    st->gps_previous_effected_changed[WHITE] = gps_previous_changed[WHITE];
+    std::memcpy(st->gps_previous_pin_or_open, gps_previous_pin, sizeof(gps_previous_pin));
+    std::memcpy(st->gps_previous_king8_info, gps_previous_king8, sizeof(gps_previous_king8));
+    std::memcpy(st->gps_previous_king_mobility, gps_previous_mobility, sizeof(gps_previous_mobility));
+#endif
 #endif
 
     // --- 手数がらみのカウンターのインクリメント
@@ -2814,6 +2838,9 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     }
 #endif
 
+#if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
+    if (gps_effect_board.valid) gps_effect_board.verify(*this);
+#endif
 	ASSERT_LV5(pos_is_ok());
 }
 
@@ -2894,6 +2921,16 @@ HASH_KEY Position::key_after(Move m) const {
 // 指し手で盤面を1手戻す。do_move()の逆変換。
 template <Color Us>
 void Position::undo_move_impl(Move m) {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    if (gps_effect_board.valid) {
+        gps_effect_board.rewind(m, Us, st->capturedPiece, st->gps_moving_id, st->gps_captured_id);
+        gps_effect_board.effected_changed[BLACK] = st->gps_previous_effected_changed[BLACK];
+        gps_effect_board.effected_changed[WHITE] = st->gps_previous_effected_changed[WHITE];
+        std::memcpy(gps_effect_board.pin_or_open, st->gps_previous_pin_or_open, sizeof(st->gps_previous_pin_or_open));
+        std::memcpy(gps_effect_board.king8_info, st->gps_previous_king8_info, sizeof(st->gps_previous_king8_info));
+        std::memcpy(gps_effect_board.king_mobility, st->gps_previous_king_mobility, sizeof(st->gps_previous_king_mobility));
+    }
+#endif
     // Usは1手前の局面での手番(に呼び出し元でしてある)
 
     auto to = m.to_sq();
@@ -2986,6 +3023,9 @@ void Position::undo_move_impl(Move m) {
     // --- 相手番に変更
     sideToMove = Us;  // Usは先後入れ替えて呼び出されているはず。
 
+#if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
+    if (gps_effect_board.valid) gps_effect_board.verify(*this);
+#endif
     // --- StateInfoを巻き戻す
     pop_state();
 

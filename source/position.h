@@ -13,6 +13,15 @@
 #include "bitboard.h"
 #include "misc.h"
 #include "types.h"
+#if defined(GPS_PACKED_EFFECT_VERIFY) && !defined(GPS_PACKED_EFFECT_STUDY)
+#error GPS_PACKED_EFFECT_VERIFY requires GPS_PACKED_EFFECT_STUDY
+#endif
+#if defined(GPS_PACKED_EFFECT_STUDY) && (!defined(YANEURAOU_MATE_ENGINE) || STOCKFISH)
+#error GPS_PACKED_EFFECT_STUDY requires the YANEURAOU_MATE_ENGINE edition
+#endif
+#if defined(GPS_PACKED_EFFECT_STUDY)
+#include "mate/gps_dfpn/packed_effect_study.h"
+#endif
 
 #if !STOCKFISH
 #include "extra/key128.h"
@@ -124,6 +133,13 @@ struct StateInfo {
 
 	HASH_KEY board_key;
     HASH_KEY hand_key;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    std::uint8_t gps_moving_id, gps_captured_id;
+    std::uint64_t gps_previous_effected_changed[COLOR_NB];
+    std::uint64_t gps_previous_pin_or_open[COLOR_NB];
+    std::uint64_t gps_previous_king8_info[COLOR_NB];
+    std::uint8_t gps_previous_king_mobility[COLOR_NB][8];
+#endif
 
 	// この局面全体のキーはboard_keyとhand_keyのXORで求める。
 	// set()で初期化し、do_move()で次局面のキーへ更新する。
@@ -438,6 +454,17 @@ class Position {
     Bitboard threats_by(PieceType pt) const;
 #if !STOCKFISH
 
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    bool gps_effect_valid() const { return gps_effect_board.valid; }
+    std::uint64_t gps_king8_info(Color c) const { return gps_effect_board.king8_info[c]; }
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    const GpsPackedEffect& gps_effect_debug() const { return gps_effect_board; }
+#endif
+    bool gps_additional_attack(Square sq, Color c) const { return gps_effect_board.additional_attack(sq, c); }
+    int gps_effect_count(Color c, Square sq) const {
+        return gps_effect_board.valid ? int(gps_effect_board.count(c, sq)) : attackers_to(c, sq).popcount();
+    }
+#endif
 	Bitboard attackers_to(Color c, Square sq) const {
         return c == BLACK ? attackers_to<BLACK>(sq, pieces()) : attackers_to<WHITE>(sq, pieces());
     }
@@ -1023,6 +1050,9 @@ private:
 
     // 不成の省略に関する、その探索中の設定。
     bool generateAllLegalMoves = false;
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    mutable GpsPackedEffect gps_effect_board;
+#endif
 #endif
 
 #if STOCKFISH

@@ -1,0 +1,781 @@
+#if defined(GPS_PACKED_EFFECT_STUDY) && !STOCKFISH
+// Adapted from OpenShogiLib NumSimpleEffectTable and NumEffectState.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt.
+namespace {
+thread_local Move   gps_last_move = Move::none();
+thread_local bool   gps_last_undo = false;
+std::pair<int, int> gps_number_range(Piece pc) {
+    switch (type_of(pc) == KING ? KING : raw_type_of(pc))
+    {
+    case PAWN :
+        return {0, 18};
+    case KNIGHT :
+        return {18, 22};
+    case SILVER :
+        return {22, 26};
+    case GOLD :
+        return {26, 30};
+    case KING :
+        return {30, 32};
+    case LANCE :
+        return {32, 36};
+    case BISHOP :
+        return {36, 38};
+    case ROOK :
+        return {38, 40};
+    default :
+        return {0, 0};
+    }
+}
+constexpr int gps_dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+constexpr int gps_dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+bool          gps_step(Square from, int d, Square& out) {
+    const int f = int(file_of(from)) + gps_dx[d], r = int(rank_of(from)) + gps_dy[d];
+    if (f < 0 || f >= 9 || r < 0 || r >= 9)
+        return false;
+    out = File(f) | Rank(r);
+    return true;
+}
+int gps_dir(Square from, Square to) {
+    const int x = int(file_of(to)) - int(file_of(from)), y = int(rank_of(to)) - int(rank_of(from));
+    const int dx = (x > 0) - (x < 0), dy = (y > 0) - (y < 0);
+    for (int d = 0; d < 8; ++d)
+        if (gps_dx[d] == dx && gps_dy[d] == dy)
+            return d;
+    std::abort();
+}
+unsigned gps_long_directions(Piece pc) {
+    switch (type_of(pc))
+    {
+    case LANCE :
+        return 1u << (color_of(pc) == BLACK ? 1 : 6);
+    case BISHOP :
+    case HORSE :
+        return (1u << 0) | (1u << 2) | (1u << 5) | (1u << 7);
+    case ROOK :
+    case DRAGON :
+        return (1u << 1) | (1u << 3) | (1u << 4) | (1u << 6);
+    default :
+        return 0;
+    }
+}
+Bitboard gps_long_attacks(Piece pc, Square sq, Bitboard occupied) {
+    switch (type_of(pc))
+    {
+    case LANCE :
+        return Attacks::lanceEffect(color_of(pc), sq, occupied);
+    case BISHOP :
+    case HORSE :
+        return Attacks::bishopEffect(sq, occupied);
+    case ROOK :
+    case DRAGON :
+        return Attacks::rookEffect(sq, occupied);
+    default :
+        return Bitboard(ZERO);
+    }
+}
+Bitboard gps_short_attacks(Piece pc, Square from) {
+    switch (type_of(pc))
+    {
+    case LANCE :
+    case ROOK :
+    case BISHOP :
+        return Bitboard(ZERO);
+    case HORSE :
+        return Attacks::rookStepEffect(from) & Attacks::kingEffect(from);
+    case DRAGON :
+        return Attacks::bishopStepEffect(from) & Attacks::kingEffect(from);
+    default :
+        return Attacks::attacks_bb(pc, from);
+    }
+}
+constexpr std::uint64_t gps_count_unit(Color c) {
+    return std::uint64_t(1) << (c == BLACK ? 48 : 54);
+}
+void gps_add(std::uint64_t* board, Bitboard bb, Piece pc, unsigned id) {
+    const auto bit = std::uint64_t(1) << id;
+    while (bb)
+    {
+        const Square to = bb.pop_lsb();
+        board[to] += gps_count_unit(color_of(pc));
+        board[to] |= bit;
+    }
+}
+void gps_long_add(std::uint64_t* board, Bitboard bb, unsigned id) {
+    if (!bb)
+        return;
+    if (id < 32 || id >= 40)
+        std::abort();
+    const auto bit = std::uint64_t(1) << (id + 8);
+    while (bb)
+        board[bb.pop_lsb()] |= bit;
+}
+}
+template<bool Track> void GpsPackedEffect::apply_effect(Square target, Color attack, std::uint64_t change, bool add) {
+    if (add) effect[target] += change; else effect[target] -= change;
+    const auto receiving = shadow_id[target];
+    if constexpr (Track) {
+        changed_effects[attack] |= target;
+        if (receiving < 40) effected_changed[attack] |= std::uint64_t(1) << receiving;
+    }
+    if (receiving < 40) {
+        const auto bit = std::uint64_t(1) << receiving;
+        if (count(attack, target)) effected_mask[attack] |= bit;
+        else effected_mask[attack] &= ~bit;
+    }
+}
+void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t taken,
+                                             Square moving_square, Square taken_square) {
+    for (Color c : {BLACK, WHITE}) {
+        const auto moving_bit = std::uint64_t(1) << moving;
+        effected_mask[c] &= ~moving_bit;
+        if (moving_square < SQ_NB && count(c, moving_square)) effected_mask[c] |= moving_bit;
+        if (taken < 40) {
+            const auto taken_bit = std::uint64_t(1) << taken;
+            effected_mask[c] &= ~taken_bit;
+            if (taken_square < SQ_NB && count(c, taken_square)) effected_mask[c] |= taken_bit;
+        }
+    }
+}
+template<bool Track> void GpsPackedEffect::piece_effect(Piece pc, Square from, unsigned id, bool add) {
+    const std::uint64_t common = (std::uint64_t(1) << id) + gps_count_unit(color_of(pc));
+    if constexpr (Track) {
+        changed_pieces |= common;
+        if (gps_long_directions(pc)) changed_pieces |= std::uint64_t(1) << (id + 8);
+    }
+    for (auto targets = gps_short_attacks(pc, from); targets;)
+    {
+        const Square to = targets.pop_lsb();
+        apply_effect<Track>(to, color_of(pc), common, add);
+    }
+    for (unsigned directions = gps_long_directions(pc); directions; directions &= directions - 1)
+    {
+        const int d = LSB32(directions);
+        if (id < 32 || id >= 40)
+            std::abort();
+        const auto change = common + (std::uint64_t(1) << (id + 8));
+        Square     at     = from, next;
+        if (add)
+        {
+            Square last = SQ_NB;
+            while (gps_step(at, d, next))
+            {
+                at = next;
+                apply_effect<Track>(at, color_of(pc), change, true);
+                last = at;
+                if (shadow[at] != NO_PIECE)
+                    break;
+            }
+            mobility[id - 32][d / 2] = std::uint8_t(last);
+            if (last != SQ_NB && shadow[last] != NO_PIECE)
+            {
+                const auto target = shadow_id[last];
+                if (target >= 40)
+                    std::abort();
+                effected_num[target][d] = std::uint8_t(id);
+            }
+        }
+        else
+        {
+            const Square last = Square(mobility[id - 32][d / 2]);
+            if (last != SQ_NB)
+            {
+                if (shadow[last] != NO_PIECE)
+                {
+                    const auto target = shadow_id[last];
+                    if (target >= 40)
+                        std::abort();
+                    effected_num[target][d] = 255;
+                }
+                do
+                {
+                    if (!gps_step(at, d, next))
+                        std::abort();
+                    at = next;
+                    apply_effect<Track>(at, color_of(pc), change, false);
+                } while (at != last);
+            }
+            mobility[id - 32][d / 2] = SQ_NB;
+        }
+    }
+}
+template<bool Track> void GpsPackedEffect::block_at(Square sq, bool add, std::uint8_t blocker) {
+    if constexpr (Track) changed_pieces |= effect[sq];
+    auto sliders = (effect[sq] >> 40) & 0xff;
+    while (sliders)
+    {
+        const unsigned id = 32 + LSB64(sliders);
+        sliders &= sliders - 1;
+        const Square from = Square(piece_square[id]);
+        if (from >= SQ_NB || shadow[from] == NO_PIECE)
+            std::abort();
+        const Piece pc = shadow[from];
+        const int   d  = gps_dir(from, sq);
+        const auto  change =
+          (std::uint64_t(1) << id) + (std::uint64_t(1) << (id + 8)) + gps_count_unit(color_of(pc));
+        Square at = sq, next;
+        if (add)
+        {
+            Square last = sq;
+            while (gps_step(at, d, next))
+            {
+                at = next;
+                apply_effect<Track>(at, color_of(pc), change, true);
+                last = at;
+                if (shadow[at] != NO_PIECE)
+                    break;
+            }
+            mobility[id - 32][d / 2] = std::uint8_t(last);
+            if (last != sq && shadow[last] != NO_PIECE)
+            {
+                const auto target = shadow_id[last];
+                if (target >= 40)
+                    std::abort();
+                effected_num[target][d] = std::uint8_t(id);
+            }
+        }
+        else
+        {
+            const Square last = Square(mobility[id - 32][d / 2]);
+            if (last != SQ_NB && last != sq && shadow[last] != NO_PIECE)
+            {
+                const auto target = shadow_id[last];
+                if (target >= 40)
+                    std::abort();
+                effected_num[target][d] = 255;
+            }
+            if (blocker >= 40)
+                std::abort();
+            effected_num[blocker][d] = std::uint8_t(id);
+            if (last == SQ_NB)
+                std::abort();
+            while (at != last)
+            {
+                if (!gps_step(at, d, next))
+                    std::abort();
+                at = next;
+                apply_effect<Track>(at, color_of(pc), change, false);
+            }
+            mobility[id - 32][d / 2] = std::uint8_t(sq);
+        }
+    }
+}
+// OSL's KingMobility stores the first occupied square (or the board edge)
+// on each ray from a king. A pinned/open blocker has an opposing slider
+// behind it whose long effect reaches that blocker.
+void GpsPackedEffect::update_king_ray(Color defender, int direction) {
+    const Square old = Square(king_mobility[defender][direction]);
+    if (old < SQ_NB && shadow_id[old] < 40)
+        pin_or_open[defender] &= ~(std::uint64_t(1) << shadow_id[old]);
+    const Square king = Square(piece_square[30 + int(defender)]);
+    Square at = king, next;
+    king_mobility[defender][direction] = SQ_NB;
+    if (king >= SQ_NB)
+        return;
+    while (gps_step(at, direction, next)) {
+        at = next;
+        if (shadow[at] == NO_PIECE)
+            continue;
+        king_mobility[defender][direction] = std::uint8_t(at);
+        const auto blocker = shadow_id[at];
+        const auto slider = effected_num[blocker][7 - direction];
+        if (slider < 40 && (pieces_onboard[~defender] & (std::uint64_t(1) << slider)))
+            pin_or_open[defender] |= std::uint64_t(1) << blocker;
+        break;
+    }
+}
+void GpsPackedEffect::update_king_mobility(Move move, Color us, std::uint8_t moving, std::uint8_t taken) {
+    for (Color defender : {BLACK, WHITE}) {
+        pin_or_open[defender] &= ~(std::uint64_t(1) << moving);
+        if (taken < 40)
+            pin_or_open[defender] &= ~(std::uint64_t(1) << taken);
+        if (moving == 30 + int(defender)) {
+            pin_or_open[defender] = 0;
+            std::memset(king_mobility[defender], SQ_NB, sizeof(king_mobility[defender]));
+            for (int d = 0; d < 8; ++d) update_king_ray(defender, d);
+            continue;
+        }
+        const Square king = Square(piece_square[30 + int(defender)]);
+        if (king >= SQ_NB) continue;
+        unsigned directions = 0;
+        for (Square sq : {move.is_drop() ? SQ_NB : move.from_sq(), move.to_sq()}) {
+            if (sq >= SQ_NB || sq == king) continue;
+            const int dx = int(file_of(sq)) - int(file_of(king));
+            const int dy = int(rank_of(sq)) - int(rank_of(king));
+            if (dx == 0 || dy == 0 || std::abs(dx) == std::abs(dy))
+                directions |= 1u << gps_dir(king, sq);
+        }
+        while (directions) {
+            const int d = LSB32(directions);
+            directions &= directions - 1;
+            update_king_ray(defender, d);
+        }
+    }
+    (void)us;
+}
+// King8Info stores directions in OSL's player-relative order, whose file
+// direction is the reverse of the local gps_dx table.
+std::uint64_t GpsPackedEffect::make_king8_info(Color defender) const {
+    constexpr int osl_to_local[8] = {2, 1, 0, 4, 3, 7, 6, 5};
+    const Color attack = ~defender;
+    const Square king = Square(piece_square[30 + int(defender)]);
+    if (king >= SQ_NB) return 0;
+    const auto defense = pieces_onboard[defender] & ~(std::uint64_t(1) << (30 + int(defender)));
+    const auto pinned = pin_or_open[defender] & defense;
+    std::uint64_t result = 0;
+    for (int dir = 0; dir < 8; ++dir) {
+        const int local = attack == BLACK ? 7 - osl_to_local[dir] : osl_to_local[dir];
+        Square to;
+        if (!gps_step(king, local, to)) continue;
+        const Piece occupant = shadow[to];
+        const bool empty = occupant == NO_PIECE;
+        const bool movable = empty || color_of(occupant) != defender;
+        if (!count(attack, to)) {
+            if (movable)
+                result += UINT64_C(0x1000000000000)
+                        + ((empty ? UINT64_C(0x100010100) : UINT64_C(0x10100)) << dir);
+            continue;
+        }
+        auto defenders = effect[to] & defense;
+        bool enough = (defenders & ~pinned) != 0;
+        defenders &= pinned;
+        while (!enough && defenders) {
+            const auto id = LSB64(defenders);
+            defenders &= defenders - 1;
+            const int local_dir = gps_dir(king, Square(piece_square[id]));
+            const int osl_dir = osl_to_local[local_dir];
+            enough = (defender == BLACK ? osl_dir : 7 - osl_dir) == dir;
+        }
+        if (enough) {
+            if (movable)
+                result += (empty ? UINT64_C(0x10100010000) : UINT64_C(0x10000)) << dir;
+            else
+                result += UINT64_C(0x10000000000) << dir;
+        } else if (empty)
+            result += UINT64_C(0x10101010001) << dir;
+        else if (color_of(occupant) == attack)
+            result += UINT64_C(0x10000) << dir;
+        else
+            result += UINT64_C(0x10001000000) << dir;
+    }
+    auto sliders = ((effect[king] >> 40) & 0xff) & (pieces_onboard[attack] >> 32);
+    while (sliders) {
+        const unsigned id = 32 + LSB64(sliders);
+        sliders &= sliders - 1;
+        const int local_dir = gps_dir(king, Square(piece_square[id]));
+        const int osl_dir = osl_to_local[local_dir];
+        const int dir = attack == BLACK ? osl_dir : 7 - osl_dir;
+        if (result & (UINT64_C(0x100) << dir))
+            result -= (UINT64_C(0x100) << dir) + UINT64_C(0x1000000000000);
+    }
+    return result;
+}
+void GpsPackedEffect::init(const Position& pos) {
+    changed_valid = false;
+    changed_pieces = effected_changed[BLACK] = effected_changed[WHITE] = 0;
+    changed_effects[BLACK] = changed_effects[WHITE] = Bitboard(ZERO);
+    pin_or_open[BLACK] = pin_or_open[WHITE] = 0;
+    king8_info[BLACK] = king8_info[WHITE] = 0;
+    std::memset(king_mobility, SQ_NB, sizeof(king_mobility));
+    std::memset(effect, 0, sizeof(effect));
+    std::memset(hands, 0, sizeof(hands));
+    pieces_onboard[BLACK] = pieces_onboard[WHITE] = promoted = 0;
+    effected_mask[BLACK] = effected_mask[WHITE] = 0;
+    std::memset(board_id, 255, sizeof(board_id));
+    std::memset(piece_square, SQ_NB, sizeof(piece_square));
+    std::memset(mobility, SQ_NB, sizeof(mobility));
+    std::memset(shadow_id, 255, sizeof(shadow_id));
+    std::memset(effected_num, 255, sizeof(effected_num));
+    bool used[40]{};
+    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+        shadow[sq] = pos.piece_on(sq);
+    auto allocate = [&](Piece pc) -> int {
+        const auto [first, last] = gps_number_range(pc);
+        for (int id = first; id < last; ++id)
+            if (!used[id] && (type_of(pc) != KING || id == 30 + int(color_of(pc))))
+            {
+                used[id] = true;
+                return id;
+            }
+        return -1;
+    };
+    valid = true;
+    // Match the piece-number allocation order used by OSL's position setup.
+    for (int rank = RANK_1; rank < RANK_NB; ++rank)
+      for (int file = FILE_9; file >= FILE_1; --file)
+    {
+        const Square sq = File(file) | Rank(rank);
+        if (pos.piece_on(sq) == NO_PIECE)
+            continue;
+        const int    id = allocate(pos.piece_on(sq));
+        if (id < 0)
+        {
+            valid = false;
+            return;
+        }
+        board_id[sq]  = std::uint8_t(id);
+        shadow_id[sq] = std::uint8_t(id);
+        pieces_onboard[color_of(pos.piece_on(sq))] |= std::uint64_t(1) << id;
+        if (is_promoted(pos.piece_on(sq)))
+            promoted |= std::uint64_t(1) << id;
+        piece_square[id] = std::uint8_t(sq);
+    }
+    for (Color c : {BLACK, WHITE})
+        for (PieceType pt : {ROOK, BISHOP, GOLD, SILVER, KNIGHT, LANCE, PAWN})
+            for (int k = 0; k < hand_count(pos.hand_of(c), pt); ++k)
+            {
+                const int id = allocate(make_piece(c, pt));
+                if (id < 0)
+                {
+                    valid = false;
+                    return;
+                }
+                hands[c][pt] |= std::uint64_t(1) << id;
+            }
+    for (auto bb = pos.pieces(); bb;)
+    {
+        const Square sq = bb.pop_lsb();
+        piece_effect<false>(shadow[sq], sq, board_id[sq], true);
+    }
+    // NumEffectState::initEffect marks all currently effected pieces as changed.
+    effected_changed[BLACK] = effected_mask[BLACK];
+    effected_changed[WHITE] = effected_mask[WHITE];
+    for (Color c : {BLACK, WHITE})
+        for (int d = 0; d < 8; ++d)
+            update_king_ray(c, d);
+    for (Color c : {BLACK, WHITE}) king8_info[c] = make_king8_info(c);
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    verify(pos);
+#endif
+}
+void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8_t& taken) {
+    const std::uint64_t previous_pins[COLOR_NB] = {pin_or_open[BLACK], pin_or_open[WHITE]};
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    std::uint64_t previous_effect[SQ_NB];
+    std::memcpy(previous_effect, effect, sizeof(effect));
+#endif
+    changed_effects[BLACK] = changed_effects[WHITE] = Bitboard(ZERO);
+    changed_pieces = effected_changed[BLACK] = effected_changed[WHITE] = 0;
+    changed_valid = true;
+    gps_last_move         = m;
+    gps_last_undo         = false;
+    const Square to       = m.to_sq();
+    const Piece  captured = shadow[to];
+    taken                 = board_id[to];
+    if (m.is_drop())
+    {
+        const auto h = hands[us][m.move_dropped_piece()];
+        if (!h || captured != NO_PIECE)
+            std::abort();
+        moving = std::uint8_t(LSB64(h));
+        std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
+        block_at<true>(to, false, moving);
+        piece_effect<true>(m.moved_after_piece(), to, moving, true);
+        shadow[to]    = m.moved_after_piece();
+        shadow_id[to] = moving;
+    }
+    else
+    {
+        const Square from = m.from_sq();
+        moving            = board_id[from];
+        const Piece old   = shadow[from];
+        if (captured != NO_PIECE)
+        {
+            changed_pieces |= effect[to];
+            piece_effect<true>(captured, to, taken, false);
+        }
+        piece_effect<true>(old, from, moving, false);
+        if (captured == NO_PIECE)
+        {
+            std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
+            shadow[to]    = m.moved_after_piece();
+            shadow_id[to] = moving;
+            block_at<true>(to, false, moving);
+        }
+        shadow[from]    = NO_PIECE;
+        shadow_id[from] = 255;
+        block_at<true>(from, true);
+        if (captured != NO_PIECE)
+        {
+            std::memcpy(effected_num[moving], effected_num[taken], sizeof(effected_num[moving]));
+            std::memset(effected_num[taken], 255, sizeof(effected_num[taken]));
+        }
+        shadow[to]    = m.moved_after_piece();
+        shadow_id[to] = moving;
+        piece_effect<true>(shadow[to], to, moving, true);
+    }
+    do_ids(m, us, captured, moving, taken);
+    update_king_mobility(m, us, moving, taken);
+    for (Color c : {BLACK, WHITE}) {
+        const Square king = Square(piece_square[30 + int(c)]);
+        if (king >= SQ_NB) { king8_info[c] = 0; continue; }
+        Bitboard changed = changed_effects[BLACK] | changed_effects[WHITE];
+        changed |= to;
+        if (!m.is_drop()) changed |= m.from_sq();
+        if ((changed & (Attacks::kingEffect(king) | king)) || pin_or_open[c] != previous_pins[c])
+            king8_info[c] = make_king8_info(c);
+    }
+    refresh_occupied_masks(moving, taken, to, SQ_NB);
+    effected_changed[BLACK] |= std::uint64_t(1) << moving;
+    effected_changed[WHITE] |= std::uint64_t(1) << moving;
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    // The original lists a conservative superset: every actual change must be listed.
+    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq) {
+        const auto difference = previous_effect[sq] ^ effect[sq];
+        if ((difference & ((std::uint64_t(1) << 48) - 1) & ~changed_pieces) != 0)
+            std::abort();
+        for (Color c : {BLACK, WHITE}) {
+            const unsigned shift = c == BLACK ? 48 : 54;
+            if (((difference >> shift) & 63) && !(changed_effects[c] & sq))
+                std::abort();
+        }
+    }
+#endif
+}
+void GpsPackedEffect::rewind(
+  Move m, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken) {
+    changed_valid = false;
+    changed_pieces = ~std::uint64_t(0);
+    gps_last_move       = m;
+    gps_last_undo       = true;
+    const Square to     = m.to_sq();
+    const Piece  after  = shadow[to];
+    const Piece  before = Piece(after ^ ((m.to_u16() & MOVE_PROMOTE) >> 12));
+    if (m.is_drop())
+    {
+        shadow[to]    = NO_PIECE;
+        shadow_id[to] = 255;
+        std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
+        piece_effect<false>(after, to, moving, false);
+        block_at<false>(to, true);
+    }
+    else
+    {
+        const Square from = m.from_sq();
+        piece_effect<false>(after, to, moving, false);
+        if (captured != NO_PIECE)
+        {
+            std::memcpy(effected_num[taken], effected_num[moving], sizeof(effected_num[taken]));
+        }
+        std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
+        shadow[from]    = before;
+        shadow_id[from] = moving;
+        if (captured != NO_PIECE)
+        {
+            shadow[to]    = captured;
+            shadow_id[to] = taken;
+        }
+        block_at<false>(from, false, moving);
+        if (captured == NO_PIECE)
+        {
+            shadow[to]    = NO_PIECE;
+            shadow_id[to] = 255;
+            block_at<false>(to, true);
+        }
+        if (captured != NO_PIECE)
+            piece_effect<false>(captured, to, taken, true);
+        piece_effect<false>(before, from, moving, true);
+    }
+    undo_ids(m, us, captured, moving, taken);
+    refresh_occupied_masks(moving, taken, m.is_drop() ? SQ_NB : m.from_sq(),
+                           captured == NO_PIECE ? SQ_NB : to);
+}
+void GpsPackedEffect::do_ids(
+  Move m, Color us, Piece captured, std::uint8_t& moving, std::uint8_t& taken) {
+    const Square to = m.to_sq();
+    taken           = board_id[to];
+    if (m.is_drop())
+    {
+        auto& h = hands[us][m.move_dropped_piece()];
+        if (!h || taken != 255)
+            std::abort();
+        moving = std::uint8_t(LSB64(h));
+        h &= h - 1;
+        pieces_onboard[us] |= std::uint64_t(1) << moving;
+    }
+    else
+    {
+        moving                = board_id[m.from_sq()];
+        board_id[m.from_sq()] = 255;
+    }
+    if (moving >= 40)
+        std::abort();
+    if (captured != NO_PIECE)
+    {
+        if (taken >= 40)
+            std::abort();
+        hands[us][raw_type_of(captured)] |= std::uint64_t(1) << taken;
+        pieces_onboard[~us] &= ~(std::uint64_t(1) << taken);
+        promoted &= ~(std::uint64_t(1) << taken);
+        piece_square[taken] = SQ_NB;
+    }
+    board_id[to]         = moving;
+    piece_square[moving] = std::uint8_t(to);
+    if (is_promoted(m.moved_after_piece()))
+        promoted |= std::uint64_t(1) << moving;
+    else
+        promoted &= ~(std::uint64_t(1) << moving);
+}
+void GpsPackedEffect::undo_ids(
+  Move m, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken) {
+    const Square to = m.to_sq();
+    if (m.is_drop())
+    {
+        hands[us][m.move_dropped_piece()] |= std::uint64_t(1) << moving;
+        pieces_onboard[us] &= ~(std::uint64_t(1) << moving);
+        promoted &= ~(std::uint64_t(1) << moving);
+        board_id[to]         = 255;
+        piece_square[moving] = SQ_NB;
+    }
+    else
+    {
+        board_id[m.from_sq()] = moving;
+        board_id[to]          = taken;
+        piece_square[moving]  = std::uint8_t(m.from_sq());
+        if (is_promoted(shadow[m.from_sq()]))
+            promoted |= std::uint64_t(1) << moving;
+        else
+            promoted &= ~(std::uint64_t(1) << moving);
+        if (captured != NO_PIECE)
+        {
+            hands[us][raw_type_of(captured)] &= ~(std::uint64_t(1) << taken);
+            pieces_onboard[~us] |= std::uint64_t(1) << taken;
+            if (is_promoted(captured))
+                promoted |= std::uint64_t(1) << taken;
+            piece_square[taken] = std::uint8_t(to);
+        }
+    }
+}
+bool GpsPackedEffect::additional_attack(Square target, Color attack) const {
+    auto direct = effect[target] & pieces_onboard[attack];
+    while (direct)
+    {
+        const unsigned id = LSB64(direct);
+        direct &= direct - 1;
+        const Square from = Square(piece_square[id]);
+        if (from >= SQ_NB)
+            std::abort();
+        const Piece pc = shadow[from];
+        if (color_of(pc) != attack || type_of(pc) == KNIGHT)
+            continue;
+        const auto behind = effected_num[id][gps_dir(from, target)];
+        if (behind < 40)
+        {
+            const Square source = Square(piece_square[behind]);
+            if (source >= SQ_NB)
+                std::abort();
+            if (color_of(shadow[source]) == attack)
+                return true;
+        }
+    }
+    return false;
+}
+void GpsPackedEffect::verify(const Position& pos) const {
+    if (!valid)
+        return;
+    std::uint64_t expected[SQ_NB]{};
+    std::uint64_t expected_onboard[COLOR_NB]{}, expected_promoted = 0, used = 0;
+    std::uint8_t  expected_effected[40][8];
+    std::memset(expected_effected, 255, sizeof(expected_effected));
+    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+        if (shadow[sq] != pos.piece_on(sq) || shadow_id[sq] != board_id[sq])
+            std::abort();
+    for (auto bb = pos.pieces(); bb;)
+    {
+        const Square   from = bb.pop_lsb();
+        const Piece    pc   = pos.piece_on(from);
+        const unsigned id   = board_id[from];
+        if (id >= 40 || piece_square[id] != from)
+            std::abort();
+        const auto bit = std::uint64_t(1) << id;
+        if (used & bit)
+            std::abort();
+        used |= bit;
+        expected_onboard[color_of(pc)] |= bit;
+        if (is_promoted(pc))
+            expected_promoted |= bit;
+        gps_add(expected, Attacks::attacks_bb(pc, from, pos.pieces()), pc, id);
+        gps_long_add(expected, gps_long_attacks(pc, from, pos.pieces()), id);
+        auto longTargets = gps_long_attacks(pc, from, pos.pieces()) & pos.pieces();
+        while (longTargets)
+        {
+            const Square target    = longTargets.pop_lsb();
+            const auto   receiving = board_id[target];
+            if (receiving >= 40)
+                std::abort();
+            expected_effected[receiving][gps_dir(from, target)] = std::uint8_t(id);
+        }
+    }
+    std::uint64_t expected_mask[COLOR_NB]{};
+    for (auto bb = pos.pieces(); bb;) {
+        const Square sq = bb.pop_lsb();
+        for (Color c : {BLACK, WHITE})
+            if (pos.attackers_to(c, sq)) expected_mask[c] |= std::uint64_t(1) << board_id[sq];
+    }
+    if (expected_mask[BLACK] != effected_mask[BLACK] || expected_mask[WHITE] != effected_mask[WHITE]) {
+        std::cerr << "GPS_EFFECTED_MASK_MISMATCH " << pos.sfen() << std::endl; std::abort();
+    }
+    if (expected_onboard[BLACK] != pieces_onboard[BLACK]
+        || expected_onboard[WHITE] != pieces_onboard[WHITE] || expected_promoted != promoted)
+        std::abort();
+    for (Color c : {BLACK, WHITE})
+        for (PieceType pt : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK})
+        {
+            const auto h = hands[c][pt];
+            if ((used & h) || POPCNT64(h) != hand_count(pos.hand_of(c), pt))
+                std::abort();
+            used |= h;
+        }
+    for (int id = 0; id < 40; ++id)
+        for (int d = 0; d < 8; ++d)
+            if (effected_num[id][d] != expected_effected[id][d])
+            {
+                std::cerr << "GPS_EFFECTED_NUM_MISMATCH " << id << " " << d << " "
+                          << int(effected_num[id][d]) << " " << int(expected_effected[id][d])
+                          << " move=" << gps_last_move << " undo=" << gps_last_undo
+                          << " receiver=" << int(piece_square[id]) << " " << pos.sfen()
+                          << std::endl;
+                std::abort();
+            }
+    for (Color defender : {BLACK, WHITE}) {
+        std::uint64_t expected_pins = 0;
+        const Square king = Square(piece_square[30 + int(defender)]);
+        for (int d = 0; d < 8; ++d) {
+            Square at = king, next, first = SQ_NB;
+            if (king < SQ_NB)
+                while (gps_step(at, d, next)) {
+                    at = next;
+                    if (pos.piece_on(at) != NO_PIECE) { first = at; break; }
+                }
+            if (king_mobility[defender][d] != first) {
+                std::cerr << "GPS_KING_MOBILITY_MISMATCH " << pos.sfen() << std::endl;
+                std::abort();
+            }
+            if (first < SQ_NB) {
+                const unsigned blocker = board_id[first];
+                const unsigned slider = expected_effected[blocker][7 - d];
+                if (slider < 40 && (expected_onboard[~defender] & (std::uint64_t(1) << slider)))
+                    expected_pins |= std::uint64_t(1) << blocker;
+            }
+        }
+        if (pin_or_open[defender] != expected_pins) {
+            std::cerr << "GPS_PIN_OPEN_MISMATCH " << pos.sfen() << std::endl;
+            std::abort();
+        }
+        if (king8_info[defender] != make_king8_info(defender)) {
+            std::cerr << "GPS_KING8_CACHE_MISMATCH " << pos.sfen() << std::endl;
+            std::abort();
+        }
+    }
+    for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
+    {
+        if (expected[sq] != effect[sq]
+            || count(BLACK, sq) != unsigned(pos.attackers_to(BLACK, sq).popcount())
+            || count(WHITE, sq) != unsigned(pos.attackers_to(WHITE, sq).popcount()))
+        {
+            std::cerr << "GPS_PACKED_EFFECT_MISMATCH " << int(sq) << " " << pos.sfen() << std::endl;
+            std::abort();
+        }
+    }
+}
+#endif

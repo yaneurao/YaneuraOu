@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "../../position.h"
+#include "effect_count.h"
 #include "liberty_pattern.h"
 #include "additional_effect.h"
 
@@ -28,7 +29,7 @@ inline std::optional<std::uint32_t> liberty_proof_estimate(
         return std::nullopt;
     const Square to = move.to_sq();
     const PieceType type = type_of(move.moved_after_piece());
-    const int defense_support = pos.attackers_to(~attack, to).popcount();
+    const int defense_support = effect_count(pos, ~attack, to);
     int liberty_count = 0;
     for (unsigned bit = 0; bit < 8; ++bit)
         liberty_count += (liberty_mask >> bit) & 1u;
@@ -67,7 +68,7 @@ inline std::optional<std::uint32_t> liberty_proof_estimate(
     int result = pattern.liberty + int(!neighboring && pattern.has_effect) + defense_support;
     if (neighboring)
     {
-        const int support = pos.attackers_to(attack, to).popcount();
+        const int support = effect_count(pos, attack, to);
         if ((move.is_drop() && support > 0)
             || (!move.is_drop() && (support >= 2 || additional_effect)))
             --result;
