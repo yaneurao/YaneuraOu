@@ -76,6 +76,23 @@ class ChildMask {
     std::uint64_t low_bits() const { return low_; }
     const Extra* extended_words() const { return extra_.get(); }
     void set_extended_words(const Extra& words) { extra_ = std::make_unique<Extra>(words); }
+    // 未使用の手番号に印があるか。拡張領域の末尾にあるMAX_MOVES以降も検査する。
+    bool has_bits_at_or_above(std::size_t index) const {
+        if (index < 64 && (low_ >> index))
+            return true;
+        if (!extra_)
+            return false;
+        const std::size_t first = index < 64 ? 0 : index / 64 - 1;
+        if (first >= ExtraWords)
+            return false;
+        const unsigned shift = index < 64 ? 0 : unsigned(index % 64);
+        if ((*extra_)[first] >> shift)
+            return true;
+        for (std::size_t i = first + 1; i < ExtraWords; ++i)
+            if ((*extra_)[i])
+                return true;
+        return false;
+    }
     std::size_t count() const {
         const auto popcount = [](std::uint64_t word) {
             std::size_t count = 0;

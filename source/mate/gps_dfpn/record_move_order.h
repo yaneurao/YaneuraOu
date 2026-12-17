@@ -48,6 +48,9 @@ class RecordMoveOrder {
 
    private:
     bool convert(Record& record, bool to_ordered) const {
+        if (record.solved.has_bits_at_or_above(canonical_indices_.size())
+            || record.dag_moves.has_bits_at_or_above(canonical_indices_.size()))
+            return false;
         if (record.solved == 0 && record.dag_moves == 0)
         {
             // 全bitが0の拡張領域も、通常の変換と同様に解放する。
@@ -63,8 +66,6 @@ class RecordMoveOrder {
             if (record.solved.test(from)) solved.set(to);
             if (record.dag_moves.test(from)) dag.set(to);
         }
-        if (solved.count() != record.solved.count() || dag.count() != record.dag_moves.count())
-            return false;
         record.solved = std::move(solved);
         record.dag_moves = std::move(dag);
         return true;
@@ -137,15 +138,7 @@ class RecordMoveSubset {
 
    private:
     static bool valid_masks(const Record& record, std::size_t size) {
-        if (record.solved == 0 && record.dag_moves == 0)
-            return true;
-        std::size_t solved = 0, dag = 0;
-        for (std::size_t i = 0; i < size; ++i)
-        {
-            solved += record.solved.test(i);
-            dag += record.dag_moves.test(i);
-        }
-        return solved == record.solved.count() && dag == record.dag_moves.count();
+        return !record.solved.has_bits_at_or_above(size) && !record.dag_moves.has_bits_at_or_above(size);
     }
     std::size_t total_ = 0;
     std::vector<std::size_t> indices_;

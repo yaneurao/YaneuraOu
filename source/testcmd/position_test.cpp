@@ -3071,6 +3071,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
         Mate::GpsDfpn::Record emptyOrderRecord;
         Mate::GpsDfpn::ChildMask::Extra zeroWords{};
+        {
+            bool boundaries = true;
+            for (std::size_t bit : {0u, 63u, 64u, 127u, 128u, 599u, 600u, 639u}) {
+                Mate::GpsDfpn::ChildMask mask;
+                if (bit < MAX_MOVES)
+                    mask.set(bit);
+                else {
+                    auto words = zeroWords;
+                    words[bit / 64 - 1] = std::uint64_t(1) << (bit % 64);
+                    mask.set_extended_words(words);
+                }
+                for (std::size_t boundary : {0u, 1u, 63u, 64u, 65u, 127u, 128u, 599u, 600u, 639u, 640u, 641u})
+                    boundaries &= mask.has_bits_at_or_above(boundary) == (bit >= boundary);
+            }
+            Mate::GpsDfpn::ChildMask empty;
+            empty.set_extended_words(zeroWords);
+            tester.test("GPS child mask range checks include extension boundaries",
+                        boundaries && !empty.has_bits_at_or_above(0));
+        }
         emptyOrderRecord.solved.set_extended_words(zeroWords);
         emptyOrderRecord.dag_moves.set_extended_words(zeroWords);
         const bool emptyConverted = moveOrder && moveOrder->to_ordered(emptyOrderRecord)
