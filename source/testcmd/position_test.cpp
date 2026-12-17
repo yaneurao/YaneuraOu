@@ -2674,6 +2674,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(move);
         }
         tester.test("effect tables and change records agree with OSL after special moves", effectSnapshotsMatch);
+        // 不在の先手玉の mobility は OSL では未定義なので SQ_NB に揃えて
+        // ハッシュ化した。それ以外は本家の単玉局面での着手後の値。
+        bool singleKingEffectsMatch = !pos.set(singleKingRoot);
+        if (singleKingEffectsMatch) {
+            const Move check = USIEngine::to_move(pos, "3d4b+");
+            singleKingEffectsMatch = check.is_ok() && pos.pseudo_legal(check, true) && pos.legal(check);
+            if (singleKingEffectsMatch) {
+                pos.do_move(check);
+                singleKingEffectsMatch = pos.gps_effect_debug().changed_valid
+                                      && effectSnapshot() == UINT64_C(7526241854382504775);
+                const Move escape = USIEngine::to_move(pos, "5b4b");
+                if (escape.is_ok() && pos.pseudo_legal(escape, true) && pos.legal(escape)) {
+                    pos.do_move(escape);
+                    singleKingEffectsMatch &= pos.gps_effect_debug().changed_valid
+                                           && effectSnapshot() == UINT64_C(4295360449166720211);
+                    pos.undo_move(escape);
+                } else singleKingEffectsMatch = false;
+                pos.undo_move(check);
+            }
+        }
+        tester.test("single-king effect tables after check and escape agree with OSL", singleKingEffectsMatch);
 #endif
 #if defined(GPS_LAZY_PROBE_STUDY)
         pos_init(matsuri_sfen);
