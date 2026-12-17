@@ -10623,6 +10623,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter
                             && sharedTerminalOk && concurrentTerminalOk && childShared && untrustedProofIgnored && historyRejected
                             && fromRootOk && pos.key() == partialKey);
+                auto defenseHintPos = std::make_unique<Position>();
+                bool savedDefenseHint = !defenseHintPos->set("4k4/9/9/9/4R4/9/9/9/4K4 w - 1").has_value();
+                if (savedDefenseHint) {
+                    const MoveList<LEGAL_ALL> escapes(*defenseHintPos);
+                    savedDefenseHint = defenseHintPos->checkers() && escapes.size() > 1;
+                    if (savedDefenseHint) {
+                        SharedMateTable hints(1024, 16);
+                        RecordTable records(BLACK);
+                        PathTable paths(BLACK);
+                        NodeVisit visit(paths, defenseHintPos->board_key(), defenseHintPos->hand_of(BLACK), 0);
+                        DefenseNode node;
+                        node.record = Record(defenseHintPos->hand_of(BLACK), defenseHintPos->hand_of(WHITE));
+                        node.record.best_move = *escapes.begin();
+                        ExperimentalSolver solver;
+                        solver.short_search_.shared_hints = &hints;
+                        solver.nodes_ = 1;
+                        savedDefenseHint = visit.status() == NodeVisitStatus::Ready
+                            && solver.save_defense_node(*defenseHintPos, records, visit, node, 0)
+                            && hints.probe(defenseHintPos->key(), BLACK) == node.record.best_move
+                            && hints.probe(defenseHintPos->key(), WHITE) == Move::none()
+                            && hints.probe_no_checks(defenseHintPos->key(), BLACK) < 0;
+                        const std::vector<Move> canonical(escapes.begin(), escapes.end());
+                        auto reordered = canonical;
+                        std::reverse(reordered.begin(), reordered.end());
+                        node.move_order = RecordMoveOrder::make(canonical, reordered);
+                        node.record.best_move = reordered.front();
+                        savedDefenseHint &= bool(node.move_order)
+                            && solver.save_defense_node(*defenseHintPos, records, visit, node, 0)
+                            && hints.probe(defenseHintPos->key(), BLACK) == reordered.front();
+                    }
+                }
+                tester.test("GPS shares defense best move only as ordering hint", savedDefenseHint);
 #endif
                 pool.shutdown();
                 tester.test("GPS worker group reuses generic thread pool", poolOk && pos.key() == partialKey);

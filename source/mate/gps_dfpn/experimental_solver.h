@@ -944,8 +944,14 @@ class BasicExperimentalSolver {
                            DefenseNode& node, std::uint64_t start,
                            ConcurrentPositionRecordTable::WorkingGuard* working = nullptr,
                            bool notify_unresolved = false) {
-        if (!node.move_order && !node.move_subset)
-            return save_record(pos, records, visit, node.record, start, false, working, notify_unresolved);
+        if (!node.move_order && !node.move_subset) {
+            if (!save_record(pos, records, visit, node.record, start, false, working, notify_unresolved))
+                return false;
+            // 経路依存の結果でも候補手としては共有できる。利用先で合法応手を確認する。
+            if (short_search_.shared_hints && node.record.best_move.is_ok())
+                short_search_.shared_hints->store(pos.key(), ~pos.side_to_move(), node.record.best_move);
+            return true;
+        }
         auto stored = node.record_for_table();
         if (!stored || !save_record(pos, records, visit, *stored, start, false, working, notify_unresolved))
             return false;
@@ -958,6 +964,8 @@ class BasicExperimentalSolver {
             if (!node.move_order->to_ordered(*stored)) return false;
             node.record = std::move(*stored);
         } else node.record.node_count = stored->node_count;
+        if (short_search_.shared_hints && node.record.best_move.is_ok())
+            short_search_.shared_hints->store(pos.key(), ~pos.side_to_move(), node.record.best_move);
         return true;
     }
 
