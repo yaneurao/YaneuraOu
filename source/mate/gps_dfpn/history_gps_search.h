@@ -5,6 +5,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <limits>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "osl_escape_phase.h"
 #include "osl_delay_history.h"
 #include "shared_mate_table.h"
+#include "short_mate.h"
 #include "study_path_presence.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -457,6 +459,24 @@ class HistoryGpsSearch {
                 }
                 for (Move move : checks.moves) {
                     if (stopped()) { interrupted = true; break; }
+#if defined(GPS_LAZY_PROBE_STUDY)
+                    // 玉の逃げ道が確実に残る候補は１手詰めにならない。
+                    // 履歴・手数上限で下見が失敗する場合は従来の検査を通す。
+                    if (context.uses_hash_history() && check_has_known_king_escape(pos, move)) {
+                        const auto skipped = context.skip_nonmate_check(pos, move);
+                        if (skipped) {
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+                            pos.do_move(move, true);
+                            const bool mated = pos.is_mated();
+                            pos.undo_move(move);
+                            if (mated) std::abort();
+#endif
+                            if (*skipped == HistoryStatus::Fourfold) continue;
+                            if (*skipped != HistoryStatus::Ready) { context_error = true; break; }
+                            continue;
+                        }
+                    }
+#endif
                     const Piece captured = pos.piece_on(move.to_sq());
                     Record leaf;
                     bool mate = false;

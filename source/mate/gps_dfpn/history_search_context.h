@@ -189,6 +189,17 @@ class HistorySearchContext {
     bool can_verify_certificate(const Position& pos, std::size_t plies) const {
         return current(pos) && pos.side_to_move() == attacker_ && plies <= path_.remaining_path_capacity();
     }
+#if defined(GPS_LAZY_PROBE_STUDY)
+    bool uses_hash_history() const { return use_digest_; }
+    // 非詰みが確定した王手についても、実着手なしで履歴の進入・退出を行う。
+    // 合成不能なら呼び出し側が通常の visit_child を実行する。
+    std::optional<HistoryStatus> skip_nonmate_check(Position& pos, Move move) {
+        const auto entered = enter_without_move<true>(pos, move);
+        if (!entered) return std::nullopt;
+        if (entered->status == HistoryStatus::Ready && !leave_without_move()) return HistoryStatus::InvalidHistory;
+        return entered->status;
+    }
+#endif
     template<typename Callback>
     auto with_fourfold_checkpoint(Callback&& callback) {
         const auto saved = last_fourfold_;
@@ -240,10 +251,9 @@ class HistorySearchContext {
 
    private:
 #if defined(GPS_LAZY_PROBE_STUDY)
-    // hashのみで履歴を照合する下見。保存手の検証時だけ実着手する。
-    // 合成できない場合は従来の着手・取り消し経路へ戻す。
+    struct SyntheticEntry { HistoryStatus status; bool gives_check; };
     template<bool KnownCheck>
-    std::optional<ChildRecord> probe_without_move(Position& pos, Move move, int remaining, Piece captured) {
+    std::optional<SyntheticEntry> enter_without_move(Position& pos, Move move) {
         if (!use_digest_ || !current(pos) || !move.is_ok()
             || next_token_ == std::numeric_limits<std::uint64_t>::max()
             || pos.game_ply() == std::numeric_limits<int>::max()) return std::nullopt;
@@ -255,15 +265,34 @@ class HistorySearchContext {
         next.black = successor->position.stands[BLACK];
         next.white = successor->position.stands[WHITE];
         last_fourfold_ = FourfoldCheck::None;
-        ChildRecord child;
-        child.status = path_.enter_key(next);
-        if (child.status == HistoryStatus::Fourfold) {
-            child.fourfold = last_fourfold_ = path_.last_fourfold_check();
-            return child;
+        const auto status = path_.enter_key(next);
+        if (status == HistoryStatus::Fourfold) {
+            last_fourfold_ = path_.last_fourfold_check();
+            return SyntheticEntry{status, gives_check};
         }
-        if (child.status != HistoryStatus::Ready) return child;
+        if (status != HistoryStatus::Ready) return SyntheticEntry{status, gives_check};
         path_tokens_.push_back(++next_token_);
         digests_.push_back(extend_digest(digests_.back(), path_.positions().back()));
+        return SyntheticEntry{status, gives_check};
+    }
+    bool leave_without_move() {
+        if (!path_.leave()) return false;
+        path_tokens_.pop_back();
+        digests_.pop_back();
+        last_fourfold_ = FourfoldCheck::None;
+        return true;
+    }
+    // hashのみで履歴を照合する下見。保存手の検証時だけ実着手する。
+    // 合成できない場合は従来の着手・取り消し経路へ戻す。
+    template<bool KnownCheck>
+    std::optional<ChildRecord> probe_without_move(Position& pos, Move move, int remaining, Piece captured) {
+        const auto entered = enter_without_move<KnownCheck>(pos, move);
+        if (!entered) return std::nullopt;
+        ChildRecord child;
+        child.status = entered->status;
+        if (child.status == HistoryStatus::Fourfold) { child.fourfold = last_fourfold_; return child; }
+        if (child.status != HistoryStatus::Ready) return child;
+        const auto& next = path_.positions().back();
         child.record = Record(next.black, next.white);
         HistoryRecordTable::Context context{path_.positions(), attacker_, remaining, pos.game_ply() + 1, move, captured};
         Record found;
@@ -276,7 +305,7 @@ class HistorySearchContext {
             child.found = records_.probe(context, found);
         if (child.found && found.best_move.is_ok()) {
             const bool suspended = pos.gps_begin_probe();
-            pos.do_move(move, gives_check);
+            pos.do_move(move, entered->gives_check);
             const Move best = found.best_move;
             child.found = pos.pseudo_legal(best, true) && pos.legal(best)
                        && (pos.side_to_move() != attacker_ || pos.gives_check(best));
@@ -284,12 +313,7 @@ class HistorySearchContext {
             if (suspended) pos.gps_end_probe();
         }
         if (child.found) child.record = std::move(found);
-        if (!path_.leave()) child.status = HistoryStatus::InvalidHistory;
-        else {
-            path_tokens_.pop_back();
-            digests_.pop_back();
-            last_fourfold_ = FourfoldCheck::None;
-        }
+        if (!leave_without_move()) child.status = HistoryStatus::InvalidHistory;
         if (child.status != HistoryStatus::Ready) child.found = false;
         return child;
     }

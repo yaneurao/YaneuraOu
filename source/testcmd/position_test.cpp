@@ -4894,6 +4894,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.key() == key && pos.sfen() == original;
                 };
                 equivalent &= compare();
+#if defined(GPS_LAZY_PROBE_STUDY)
+                const auto token = context.path_token();
+                const auto skipped = context.skip_nonmate_check(pos, move);
+                equivalent &= skipped && *skipped == HistoryStatus::Ready && context.path_token() == token;
+#endif
                 bool stored = false;
                 const auto visit = context.visit_child<true>(pos, move, [&](HistoryStatus status) {
                     if (status != HistoryStatus::Ready) return;
@@ -9037,6 +9042,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto limitedReady = limitedContext.start(*historyPos, trace, BLACK, 16, 0);
                 const auto slowLimit = limitedContext.probe_child_with_move(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
                 const auto fastLimit = limitedContext.probe_child<true>(*historyPos, move, 4, historyPos->piece_on(move.to_sq()));
+                bool skippedCorrectly = true;
+#if defined(GPS_LAZY_PROBE_STUDY)
+                const auto skippedTwo = keyContext.skip_nonmate_check(*historyPos, move);
+                const auto skippedLimit = limitedContext.skip_nonmate_check(*historyPos, move);
+                skippedCorrectly = skippedTwo && *skippedTwo == fastTwo.status
+                                && keyContext.last_fourfold_check() == fastTwo.fourfold
+                                && skippedLimit && *skippedLimit == fastLimit.status;
+#endif
                 tester.test("GPS key-only checking probe preserves perpetual-check repetition",
                             keyReady == HistoryStatus::Ready && slowCycle.status == HistoryStatus::Fourfold
                             && fastCycle.status == slowCycle.status && fastCycle.fourfold == slowCycle.fourfold
@@ -9044,7 +9057,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             && slowTwo.status == HistoryStatus::Fourfold && fastTwo.status == slowTwo.status
                             && fastTwo.fourfold == slowTwo.fourfold && fastTwo.fourfold == FourfoldCheck::BlackOnly
                             && limitedReady == HistoryStatus::Ready && slowLimit.status == HistoryStatus::PathLimit
-                            && fastLimit.status == slowLimit.status && !fastLimit.found
+                            && fastLimit.status == slowLimit.status && !fastLimit.found && skippedCorrectly
                             && keyContext.path_size() == trace.size() && historyPos->sfen() == before);
                 const auto result = probe_history_attack_child(*historyPos, move, 4, attackContext);
                 AttackNode pending;
@@ -14082,6 +14095,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS moving check with surviving liberty cannot mate", moveEscape && !mateAfterMove);
 #endif
+        {
+            bool safe = true;
+            int skipped = 0, mates = 0;
+            for (const auto* sfen : {
+                   "l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1",
+                   "5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1"}) {
+                pos_init(sfen);
+                const auto before = pos.sfen();
+                for (Move move : MoveList<LEGAL_ALL>(pos)) {
+                    if (!pos.gives_check(move)) continue;
+                    const bool escape = check_has_known_king_escape(pos, move);
+                    pos.do_move(move, true);
+                    const bool mate = pos.is_mated();
+                    pos.undo_move(move);
+                    safe &= !escape || !mate;
+                    skipped += int(escape);
+                    mates += int(mate);
+                }
+                safe &= pos.sfen() == before;
+            }
+            tester.test("GPS known king escape never excludes a mate", safe && skipped > 0 && mates > 0);
+        }
         {
             // １手検査で見送った王手の応手は、後から生成しても元の順序・内容に一致する。
             pos_init("l2sk4/2p1l4/sl1p5/4p+R3/L1+B3+r2/9/1pP6/9/9 b B3NP4g2sn12p 1");

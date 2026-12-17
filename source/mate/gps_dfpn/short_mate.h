@@ -306,6 +306,28 @@ inline bool osl_immediate_matches_static_effects(const Position& pos, Move move)
     return true;
 }
 
+// 王手後に必ず残る合法な玉の逃げ道があれば、その手は１手詰めではない。
+// 指し手は合法な王手。駒の利きは広めに数え、遮断や釘付けを考慮しない。
+inline bool check_has_known_king_escape(const Position& pos, Move move) {
+    const Color attack = pos.side_to_move();
+    const Color defense = ~attack;
+    const Square king = pos.square<KING>(defense);
+    if (king == SQ_NB) return false;
+    Bitboard occupied = pos.pieces() & ~square_bb(king);
+    Bitboard from(ZERO);
+    if (!move.is_drop()) { from = square_bb(move.from_sq()); occupied &= ~from; }
+    occupied |= move.to_sq();
+    const Bitboard moved_effects = Attacks::attacks_bb(move.moved_after_piece(), move.to_sq());
+    Bitboard candidates = Attacks::kingEffect(king) & ~pos.pieces(defense) & ~square_bb(move.to_sq());
+    while (candidates) {
+        const Square escape = candidates.pop_lsb();
+        // 玉の捕獲は合法な回避手ではない。
+        if (type_of(pos.piece_on(escape)) == KING || (moved_effects & escape)) continue;
+        if (!(pos.attackers_to(attack, escape, occupied) & ~from)) return true;
+    }
+    return false;
+}
+
 // 駒打ちは既存の利きを開かない。着手前に玉が逃げられる升のうち、
 // 打ち駒が占有せず、空盤でも利かない升が残れば、その手は詰みでない。
 // 空盤での利きを使うため、遮蔽物がある場合も保守的な判定になる。
