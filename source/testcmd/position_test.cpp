@@ -790,6 +790,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index reuses entries in a collision chain", same);
         }
         {
+            // 2の累乗以外の初期バケット数と、その拡張後も照会・削除を維持する。
+            BoundedArena arena(4 * 1024 * 1024);
+            BoundedBoardMap<unsigned> map(&arena, 3);
+            bool ok = true;
+            for (u64 key = 1; key <= 300 && ok; ++key) {
+                auto* value = map.get_or_create(HASH_KEY(key));
+                ok = value != nullptr;
+                if (value) *value = static_cast<unsigned>(key);
+            }
+            for (u64 key = 1; key <= 300 && ok; ++key) {
+                const auto* value = map.find(HASH_KEY(key));
+                ok = value && *value == key;
+            }
+            ok = ok && map.erase(HASH_KEY(99)) && !map.find(HASH_KEY(99))
+                 && map.find(HASH_KEY(100));
+            tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena);
             const HASH_KEY board(2);
