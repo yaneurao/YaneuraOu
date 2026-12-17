@@ -1373,9 +1373,7 @@ class BasicExperimentalSolver {
                     history_order = legal;
                     if (short_search_.osl_move_order) order_osl_segments(pos, history_order);
                 }
-                const auto it = std::find(history_order.begin(), history_order.end(), shared_hint);
-                if (it != history_order.end()) {
-                    std::rotate(history_order.begin(), it, it + 1);
+                if (prioritize_shared_hint(legal, history_order, shared_hint)) {
                     ordered_moves = &history_order;
                 }
             }
@@ -1649,9 +1647,7 @@ class BasicExperimentalSolver {
                 const auto& legal = generated_escapes->moves;
                 if (generated_escapes->in_check && std::find(legal.begin(), legal.end(), hint) != legal.end()) {
                     if (!history_order) history_order = legal;
-                    auto it = std::find(history_order->begin(), history_order->end(), hint);
-                    if (it != history_order->end())
-                        std::rotate(history_order->begin(), it, it + 1);
+                    prioritize_shared_hint(legal, *history_order, hint);
                 }
             }
         }

@@ -8,10 +8,20 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <vector>
 
 #include "../../position.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+// 共有手は現在の合法手集合と探索対象の両方に含まれる場合だけ優先する。
+inline bool prioritize_shared_hint(const std::vector<Move>& legal, std::vector<Move>& ordered, Move hint) {
+    if (!hint.is_ok() || std::find(legal.begin(), legal.end(), hint) == legal.end()) return false;
+    const auto it = std::find(ordered.begin(), ordered.end(), hint);
+    if (it == ordered.end()) return false;
+    std::rotate(ordered.begin(), it, it + 1);
+    return true;
+}
 
 // 同一バケットの参照・更新は同じmutexで保護する。探索の停止中のみ破棄する。
 // 通常の指し手ヒントは経路・手数に依存し得るため、証明としては使用しない。

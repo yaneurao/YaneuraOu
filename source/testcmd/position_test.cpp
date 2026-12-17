@@ -9552,6 +9552,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     badHint.store(orderKey, parent->side_to_move(), Move(1));
                                 }
                                 const auto attackChecks = generate_check_moves(*parent);
+                                bool promotionOk = false;
+                                if (attackChecks.moves.size() > 1) {
+                                    const auto& legal = attackChecks.moves;
+                                    auto ordered = legal;
+                                    const Move hint = legal.back();
+                                    const bool promoted = prioritize_shared_hint(legal, ordered, hint);
+                                    const auto mapping = RecordMoveOrder::make(legal, ordered);
+                                    Record marked;
+                                    marked.solved.set(legal.size() - 1);
+                                    const bool converted = mapping && mapping->to_ordered(marked)
+                                        && marked.solved.test(0) && mapping->to_canonical(marked)
+                                        && marked.solved.test(legal.size() - 1);
+                                    const auto before = ordered;
+                                    const bool invalidIgnored = !prioritize_shared_hint(legal, ordered, Move(1))
+                                        && ordered == before;
+                                    auto subset = legal;
+                                    subset.pop_back();
+                                    const auto subsetBefore = subset;
+                                    const bool excludedIgnored = !prioritize_shared_hint(legal, subset, hint)
+                                        && subset == subsetBefore;
+                                    promotionOk = promoted && ordered.front() == hint && converted
+                                        && invalidIgnored && excludedIgnored;
+                                }
                                 if (attackChecks.moves.size() > 1) {
                                     hintOnly.store(parent->key(), parent->side_to_move(), attackChecks.moves.back());
                                     badHint.store(parent->key(), parent->side_to_move(), Move(1));
@@ -9577,7 +9600,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 partialHintConfig.shared_hints = &hintOnly;
                                 const auto partialHintResult = partialHintSolver.search(*parent, 5000, 50, 0, nullptr,
                                                                                        {}, {}, {}, partialHintConfig);
-                                hintOrderingOk = orderHint.is_ok() && hintsStored
+                                hintOrderingOk = orderHint.is_ok() && hintsStored && promotionOk
                                               && hintedResult == Move::null() && malformedResult == Move::null()
                                               && hinted.get_nodes_searched() > 0 && malformed.get_nodes_searched() > 0
                                               && partialHintResult.status == ExperimentalStatus::Complete
