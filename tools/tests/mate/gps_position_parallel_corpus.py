@@ -105,6 +105,24 @@ def verify_nomate_graphs(positions, certificate_path):
     return states
 
 
+def verify_known_mate(sfen, depth, node_limit):
+    """Prove existence of mate without allowing any repeated position."""
+    from certificate.gps_verify_history_mate import HistoryVerifier, UNKNOWN
+
+    class NoRepeatedPosition(HistoryVerifier):
+        def fourfold(self):
+            key = self.states[-1][0]
+            return 'not-mate' if any(state[0] == key for state in self.states[:-1]) else None
+
+    verifier = NoRepeatedPosition(sfen, [], node_limit, any_mate=True)
+    result = verifier.search(depth)
+    if result is UNKNOWN:
+        return 'unresolved', verifier.nodes
+    if result is None:
+        return 'not-proven', verifier.nodes
+    return 'verified', verifier.nodes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
@@ -121,8 +139,14 @@ def main():
                         help='verify a non-mate graph certificate for a single input position')
     graphs.add_argument('--verify-no-mate-graphs', type=Path,
                         help='verify labeled non-mate graph certificates in JSON Lines')
+    graphs.add_argument('--verify-known-mate-depth', type=int,
+                        help='prove every input is mate within this many plies with cshogi')
+    parser.add_argument('--verify-known-mate-nodes', type=int, default=100000,
+                        help='node limit per independent known-mate proof')
     args = parser.parse_args()
-    if not 1 <= args.threads <= 32 or args.hash_mib < 1 or args.nodes < 0 or args.repeat < 1:
+    if (not 1 <= args.threads <= 32 or args.hash_mib < 1 or args.nodes < 0 or args.repeat < 1
+            or args.verify_known_mate_nodes < 1
+            or (args.verify_known_mate_depth is not None and args.verify_known_mate_depth < 1)):
         parser.error('threads must be 1..32, hash and repeat positive, nodes nonnegative')
     if args.positions.resolve() == args.output.resolve():
         parser.error('output must differ from input')
@@ -143,6 +167,14 @@ def main():
         graph_states = [verify_nomate_graph(positions[0][1], args.verify_no_mate_graph)]
     elif args.verify_no_mate_graphs:
         graph_states = verify_nomate_graphs(positions, args.verify_no_mate_graphs)
+    known_mate_nodes = None
+    if args.verify_known_mate_depth is not None:
+        known_mate_nodes = []
+        for label, sfen in positions:
+            status, nodes = verify_known_mate(sfen, args.verify_known_mate_depth, args.verify_known_mate_nodes)
+            if status != 'verified':
+                raise ValueError(f'independent mate proof {status}: {label}')
+            known_mate_nodes.append(nodes)
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -195,6 +227,8 @@ def main():
                         status = 'node limit exceeded'
                     elif graph_states is not None and status == 'verified line':
                         status = 'mate line contradicts independent non-mate graph'
+                    elif known_mate_nodes is not None and status == 'nomate':
+                        status = 'non-mate contradicts independent mate proof'
                     if status not in ('verified line', 'none', 'nomate', 'timeout'):
                         failed = True
                     proof = None
@@ -208,6 +242,8 @@ def main():
                         record['nomate_proof'] = proof
                     if graph_states is not None:
                         record['independent_nomate_graph_states'] = graph_states[position_index]
+                    if known_mate_nodes is not None:
+                        record['independent_mate_proof_nodes'] = known_mate_nodes[position_index]
                     output_file.write(json.dumps(record, ensure_ascii=False) + '\n')
                     output_file.flush()
                     print(label, repetition + 1, status, record['nodes'], flush=True)

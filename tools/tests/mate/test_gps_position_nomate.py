@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 
-from gps_position_parallel_corpus import verify_nomate_graph, verify_nomate_graphs, verify_nomate_one_reply
+from gps_position_parallel_corpus import verify_known_mate, verify_nomate_graph, verify_nomate_graphs, verify_nomate_one_reply
 
 
 class NoMateOneReplyTest(unittest.TestCase):
@@ -22,6 +22,12 @@ class NoMateOneReplyTest(unittest.TestCase):
     def test_known_mate_is_not_certified_as_nonmate(self):
         sfen = 'l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 3GSP4p 93'
         self.assertEqual(verify_nomate_one_reply(sfen), ('unresolved', []))
+        self.assertEqual(verify_known_mate(sfen, 3, 100000)[0], 'verified')
+        self.assertEqual(verify_known_mate(sfen, 3, 1)[0], 'unresolved')
+
+    def test_known_nonmate_is_not_certified_as_mate(self):
+        sfen = '4k4/9/9/9/9/9/9/9/4K4 b - 1'
+        self.assertEqual(verify_known_mate(sfen, 3, 100000)[0], 'not-proven')
 
     def test_one_king_position_is_unsupported(self):
         self.assertEqual(verify_nomate_one_reply('4k4/9/9/9/9/9/9/9/9 b - 1'), ('unsupported', []))
