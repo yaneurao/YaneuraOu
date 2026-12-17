@@ -16,6 +16,9 @@
 #if defined(GPS_PACKED_EFFECT_VERIFY) && !defined(GPS_PACKED_EFFECT_STUDY)
 #error GPS_PACKED_EFFECT_VERIFY requires GPS_PACKED_EFFECT_STUDY
 #endif
+#if defined(GPS_LAZY_PROBE_STUDY) && !defined(GPS_PACKED_EFFECT_STUDY)
+#error GPS_LAZY_PROBE_STUDY requires GPS_PACKED_EFFECT_STUDY
+#endif
 #if defined(GPS_PACKED_EFFECT_STUDY) && (!defined(YANEURAOU_MATE_ENGINE) || STOCKFISH)
 #error GPS_PACKED_EFFECT_STUDY requires the YANEURAOU_MATE_ENGINE edition
 #endif
@@ -455,14 +458,43 @@ class Position {
 #if !STOCKFISH
 
 #if defined(GPS_PACKED_EFFECT_STUDY)
-    bool gps_effect_valid() const { return gps_effect_board.valid; }
-    std::uint64_t gps_king8_info(Color c) const { return gps_effect_board.king8_info[c]; }
-#if defined(GPS_PACKED_EFFECT_VERIFY)
-    const GpsPackedEffect& gps_effect_debug() const { return gps_effect_board; }
+    bool gps_effect_valid() const {
+#if defined(GPS_LAZY_PROBE_STUDY)
+        return gps_effect_board.valid && !gps_probe_suspended;
+#else
+        return gps_effect_board.valid;
 #endif
-    bool gps_additional_attack(Square sq, Color c) const { return gps_effect_board.additional_attack(sq, c); }
+    }
+    std::uint64_t gps_king8_info(Color c) const {
+        ASSERT_LV3(gps_effect_valid());
+        return gps_effect_board.king8_info[c];
+    }
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    const GpsPackedEffect& gps_effect_debug() const {
+        ASSERT_LV3(gps_effect_valid());
+        return gps_effect_board;
+    }
+#endif
+#if defined(GPS_LAZY_PROBE_STUDY)
+    // The caller must undo the temporary move before resuming the effect state.
+    bool gps_begin_probe() {
+        if (!gps_effect_valid()) return false;
+        gps_probe_suspended = true;
+        return true;
+    }
+    void gps_end_probe() {
+        gps_probe_suspended = false;
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+        gps_effect_board.verify(*this);
+#endif
+    }
+#endif
+    bool gps_additional_attack(Square sq, Color c) const {
+        ASSERT_LV3(gps_effect_valid());
+        return gps_effect_board.additional_attack(sq, c);
+    }
     int gps_effect_count(Color c, Square sq) const {
-        return gps_effect_board.valid ? int(gps_effect_board.count(c, sq)) : attackers_to(c, sq).popcount();
+        return gps_effect_valid() ? int(gps_effect_board.count(c, sq)) : attackers_to(c, sq).popcount();
     }
 #endif
 	Bitboard attackers_to(Color c, Square sq) const {
@@ -1052,6 +1084,9 @@ private:
     bool generateAllLegalMoves = false;
 #if defined(GPS_PACKED_EFFECT_STUDY)
     mutable GpsPackedEffect gps_effect_board;
+#if defined(GPS_LAZY_PROBE_STUDY)
+    bool gps_probe_suspended = false;
+#endif
 #endif
 #endif
 

@@ -2149,6 +2149,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("effect tables and change records agree with OSL after special moves", effectSnapshotsMatch);
 #endif
+#if defined(GPS_LAZY_PROBE_STUDY)
+        pos_init(matsuri_sfen);
+        const auto probeRoot = pos.sfen();
+        const Move probeMove = USIEngine::to_move(pos, "P*3h");
+        const bool suspended = pos.gps_begin_probe();
+        bool probeMatches = suspended && !pos.gps_effect_valid() && probeMove.is_ok();
+        if (probeMatches) {
+            pos.do_move(probeMove);
+            probeMatches = !pos.gps_effect_valid() && countsMatch();
+            pos.undo_move(probeMove);
+        }
+        if (suspended) pos.gps_end_probe();
+        probeMatches = probeMatches && pos.gps_effect_valid() && countsMatch() && pos.sfen() == probeRoot;
+        tester.test("temporary probe falls back to current-position attacks and restores cached effects", probeMatches);
+#endif
         const auto exercise = [&](const std::string& sfen) {
             if (pos.set(sfen) || !countsMatch())
                 return false;

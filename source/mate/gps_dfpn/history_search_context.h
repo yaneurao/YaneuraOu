@@ -119,6 +119,12 @@ class HistorySearchContext {
     ChildRecord probe_child(Position& pos, Move move, int remaining, Piece captured) {
         ChildRecord child;
         if (remaining < 0) return child;
+#if defined(GPS_LAZY_PROBE_STUDY)
+        // This visit only inspects history, the table and move legality; it
+        // always undoes the child before returning. No child effect state is
+        // retained or used for a recursive search.
+        const bool suspended = pos.gps_begin_probe();
+#endif
         child.status = visit_child<KnownCheck>(pos, move, [&](HistoryStatus status) {
             if (status == HistoryStatus::Fourfold)
                 child.fourfold = last_fourfold_check();
@@ -130,6 +136,9 @@ class HistorySearchContext {
                                     has_shared_records() ? &child.working : nullptr);
             }
         });
+#if defined(GPS_LAZY_PROBE_STUDY)
+        if (suspended) pos.gps_end_probe();
+#endif
         if (child.status != HistoryStatus::Ready) child.found = false;
         return child;
     }

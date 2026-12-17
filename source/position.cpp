@@ -2297,7 +2297,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     std::memcpy(gps_previous_king8, gps_effect_board.king8_info, sizeof(gps_previous_king8));
     std::memcpy(gps_previous_mobility, gps_effect_board.king_mobility, sizeof(gps_previous_mobility));
     std::uint8_t gps_moving = 255, gps_taken = 255;
-    if (gps_effect_board.valid) gps_effect_board.forward(m, Us, gps_moving, gps_taken);
+    if (gps_effect_valid()) gps_effect_board.forward(m, Us, gps_moving, gps_taken);
 #endif
 
 
@@ -2839,7 +2839,7 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 #endif
 
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
-    if (gps_effect_board.valid) gps_effect_board.verify(*this);
+    if (gps_effect_valid()) gps_effect_board.verify(*this);
 #endif
 	ASSERT_LV5(pos_is_ok());
 }
@@ -2922,7 +2922,7 @@ HASH_KEY Position::key_after(Move m) const {
 template <Color Us>
 void Position::undo_move_impl(Move m) {
 #if defined(GPS_PACKED_EFFECT_STUDY)
-    if (gps_effect_board.valid) {
+    if (gps_effect_valid()) {
         gps_effect_board.rewind(m, Us, st->capturedPiece, st->gps_moving_id, st->gps_captured_id);
         gps_effect_board.effected_changed[BLACK] = st->gps_previous_effected_changed[BLACK];
         gps_effect_board.effected_changed[WHITE] = st->gps_previous_effected_changed[WHITE];
@@ -3024,7 +3024,7 @@ void Position::undo_move_impl(Move m) {
     sideToMove = Us;  // Usは先後入れ替えて呼び出されているはず。
 
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
-    if (gps_effect_board.valid) gps_effect_board.verify(*this);
+    if (gps_effect_valid()) gps_effect_board.verify(*this);
 #endif
     // --- StateInfoを巻き戻す
     pop_state();
