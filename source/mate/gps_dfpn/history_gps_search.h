@@ -578,7 +578,9 @@ class HistoryGpsSearch {
         Children& children;
         Children& slot;
         ChildBufferLease(Children& c, Children& s) : children(c), slot(s) {}
-        ~ChildBufferLease() { children.clear(); slot.swap(children); }
+        // 全幅への作り直しでも、ノードの代入前に容量を返して再利用する。
+        void recycle() { children.clear(); slot.swap(children); }
+        ~ChildBufferLease() { recycle(); }
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
@@ -885,8 +887,10 @@ class HistoryGpsSearch {
         if (grandparent_delay_study_ && node.record.last_to == SQ_NB) node.record.last_to = study_last_to;
         if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
             partial = false;
+            child_lease.recycle();
             node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
-                                        &context, remaining, incoming, captured, adjudicate_fourfold_);
+                                        &context, remaining, incoming, captured, adjudicate_fourfold_,
+                                        false, &child_buffer);
         }
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck
             || node.status == DefenseNodeStatus::Loop || node.status == DefenseNodeStatus::NeedsFullWidth)
@@ -937,8 +941,10 @@ class HistoryGpsSearch {
                         return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                                 node.record};
                     if (!save_history_defense_node(pos, context, node)) return {HistoryGpsStatus::TableLimit, node.record};
+                    child_lease.recycle();
                     node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
-                                                &context, remaining, incoming, captured, adjudicate_fourfold_);
+                                                &context, remaining, incoming, captured, adjudicate_fourfold_,
+                                                false, &child_buffer);
                     if (node.status == DefenseNodeStatus::Final)
                         return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete
                                                                              : HistoryGpsStatus::TableLimit, node.record};
