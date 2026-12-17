@@ -638,9 +638,11 @@ class HistoryGpsSearch {
                 }
             }
         }
+        bool return_order_input = false;
         if (piece_numbers_ && osl_this_node) {
             if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
-            auto osl_order = checks.moves;
+            auto osl_order = std::move(check_order_input_);
+            osl_order = checks.moves;
             // 並べ替えは再帰前に完了し、結果は osl_order が所有する。
             if (order_osl_generated_checks(pos, *piece_numbers_, osl_order, &check_order_scratch_)) {
                 order_osl_segments(pos, osl_order);
@@ -648,11 +650,17 @@ class HistoryGpsSearch {
                 if (it != osl_order.end()) std::rotate(osl_order.begin(), it, it + 1);
                 ordered = std::move(osl_order);
                 order = &ordered;
+                return_order_input = true;
+            } else {
+                osl_order.clear();
+                check_order_input_.swap(osl_order);
             }
         }
         auto& child_buffer = child_slot(attack_children_, path.depth());
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_, &child_buffer);
+        // ノードの指し手と順序変換表は独立しているので、再帰の前に配列を返せる。
+        if (return_order_input) { ordered.clear(); check_order_input_.swap(ordered); }
         ChildBufferLease<AttackChildren> child_lease(node.children, child_buffer);
         if (node.status == AttackNodeStatus::Unsupported) return {HistoryGpsStatus::Unknown, empty};
         if (node.status == AttackNodeStatus::Final)
@@ -1020,6 +1028,7 @@ class HistoryGpsSearch {
     std::deque<AttackChildren> attack_children_;
     std::deque<DefenseChildren> defense_children_;
     OslCheckGeneratedScratch check_order_scratch_;
+    std::vector<Move> check_order_input_;
     std::uint64_t nodes_ = 0, limit_ = 0, iteration_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     const std::atomic<bool>* parallel_done_ = nullptr;
