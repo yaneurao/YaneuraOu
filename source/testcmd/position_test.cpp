@@ -9476,9 +9476,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const Move rejectedMove = adapter.mate_dfpn(*historyPos);
                 const bool historyRejected = rejectedMove == Move::none() && adapter.incomplete_reason()
                     && std::string(adapter.incomplete_reason()) == "GPS parallel position search with prior history is unsupported";
+                const auto historySfen = historyPos->sfen();
+                auto freshRoot = std::make_unique<Position>();
+                const bool freshCopied = freshRoot->copy_mate_root_from(*historyPos, 0);
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                mateConfig.need_pv = false;
+                adapter.set_config(mateConfig);
+                adapter.set_parallel_executor(1, adapterExecutor);
+                const Move fromHistory = adapter.mate_dfpn(*historyPos);
+                const auto fromHistoryNodes = adapter.get_nodes_searched();
+                const auto fromHistoryPv = adapter.get_pv();
+                const Move fromFresh = freshCopied ? adapter.mate_dfpn(*freshRoot) : Move::none();
+                const bool fromRootSingle = freshCopied && historyPos->rep_window() > 0
+                    && fromHistory == fromFresh && fromHistory != Move::none()
+                    && fromHistoryNodes == adapter.get_nodes_searched() && fromHistoryPv == adapter.get_pv()
+                    && historyPos->sfen() == historySfen;
+                adapter.set_parallel_executor(4, adapterExecutor);
+                const Move fromHistoryParallel = adapter.mate_dfpn(*historyPos);
+                auto mateFromHistory = std::make_unique<Position>();
+                const bool mateHistorySet = !mateFromHistory->set("4k4/9/9/9/9/9/9/9/4K4 w RBGSNLP 1").has_value();
+                bool mateHistoryOk = false;
+                if (mateHistorySet && MoveList<LEGAL_ALL>(*mateFromHistory).size()) {
+                    mateFromHistory->do_move(*MoveList<LEGAL_ALL>(*mateFromHistory).begin());
+                    const auto before = mateFromHistory->sfen();
+                    const Move mateMove = adapter.mate_dfpn(*mateFromHistory);
+                    mateHistoryOk = mateFromHistory->rep_window() > 0 && mateMove.is_ok()
+                                 && mateFromHistory->pseudo_legal(mateMove, true) && mateFromHistory->legal(mateMove)
+                                 && mateFromHistory->gives_check(mateMove) && adapter.get_pv().size() == 1
+                                 && mateFromHistory->sfen() == before;
+                }
+                const bool fromRootOk = fromRootSingle && fromHistoryParallel == fromHistory && mateHistoryOk
+                                     && historyPos->sfen() == historySfen;
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
                             solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter && historyRejected
-                            && pos.key() == partialKey);
+                            && fromRootOk && pos.key() == partialKey);
 #endif
                 pool.shutdown();
                 tester.test("GPS worker group reuses generic thread pool", poolOk && pos.key() == partialKey);
