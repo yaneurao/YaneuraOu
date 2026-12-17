@@ -58,6 +58,7 @@
 #include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/engine_search.h"
+#include "../mate/gps_dfpn/parallel_position_search.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
@@ -9074,6 +9075,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && positions[i]->key() == partialKey;
             }
             tester.test("GPS final worker stops group without interrupting proof line", groupOk && groupMates == 1);
+
+            // 実際のスレッドプール接続と同じ契約のexecutorで起動と結果集約を検証する。
+            const PositionParallelExecutor executor = [](std::size_t n, const PositionParallelTask& task) {
+                std::vector<std::thread> helpers;
+                for (std::size_t i = 1; i < n; ++i)
+                    helpers.emplace_back([&, i] { task(i); });
+                task(0);
+                for (auto& helper : helpers) helper.join();
+            };
+            workerTable.clear();
+            const auto local = experimental.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
+            const auto solo = run_position_parallel(pos, workerTable, 1, executor, 5000, 50, 10000,
+                                                    nullptr, {}, {}, {}, partialConfig);
+            const auto soloLine = solo.winner ? make_engine_result(pos, solo.workers[*solo.winner]) : EngineResult{};
+            workerTable.clear();
+            const auto parallel = run_position_parallel(pos, workerTable, 4, executor, 5000, 50, 10000,
+                                                        nullptr, {}, {}, {}, partialConfig);
+            const auto parallelLine = parallel.winner ? make_engine_result(pos, parallel.workers[*parallel.winner]) : EngineResult{};
+            const bool parallelReleased = !workerTable.has_working();
+            std::uint64_t total = 0;
+            for (const auto& result : parallel.workers) total += result.nodes;
+            const auto invalid = run_position_parallel(pos, workerTable, 33, executor, 5000, 50, 0, nullptr);
+            workerTable.clear();
+            std::atomic<bool> alreadyStopped{true};
+            const auto cancelled = run_position_parallel(pos, workerTable, 4, executor, 5000, 50, 0, &alreadyStopped);
+            bool cancelOk = cancelled.started && !cancelled.winner && cancelled.total_nodes == 0;
+            for (const auto& result : cancelled.workers) cancelOk &= result.status == ExperimentalStatus::Stopped;
+            tester.test("GPS position worker group uses caller executor and aggregates results",
+                        solo.started && solo.winner && soloLine.status == EngineResultStatus::Mate
+                        && solo.total_nodes == solo.workers[*solo.winner].nodes
+                        && solo.total_nodes == local.nodes && solo.workers[*solo.winner].record.proof_disproof == local.record.proof_disproof
+                        && parallel.started && parallel.winner && parallelLine.status == EngineResultStatus::Mate
+                        && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk
+                        && !workerTable.has_working() && pos.key() == partialKey);
         }
 #endif
         // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。
