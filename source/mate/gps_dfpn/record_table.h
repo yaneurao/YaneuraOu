@@ -65,6 +65,32 @@ class RecordTable {
         return stored;
     }
 
+    bool set_working(const HASH_KEY& board, Hand black, Hand white, std::uint32_t bit, bool working,
+                     const Record* initial, bool* inserted) {
+        if (inserted) *inserted = false;
+        RecordList* list = nullptr;
+        if (record_arena_)
+            list = working ? bounded_.get_or_create(board) : bounded_.find(board);
+        else {
+            auto& table = table_for(board);
+            if (working) list = &table[board];
+            else {
+                auto it = table.find(board);
+                if (it != table.end()) list = &it->second;
+            }
+        }
+        if (!list) return false;
+        bool added = false;
+        const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added);
+        size_ += added;
+        if (inserted) *inserted = added;
+        if (!success && list->empty()) {
+            if (record_arena_) bounded_.erase(board);
+            else table_for(board).erase(board);
+        }
+        return success;
+    }
+
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         const auto* list = find(board);
         if (dominance_hit) *dominance_hit = false;

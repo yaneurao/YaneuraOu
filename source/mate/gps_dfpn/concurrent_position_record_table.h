@@ -232,17 +232,10 @@ class ConcurrentPositionRecordTable {
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
         auto& table = get_table(shard, attacker);
-        Record record(black, white);
-        const bool found = table.probe_exact(board, black, white, record);
-        if (!found && !working) return false;
-        // 本家のsetWorkingは、未登録の場合に呼び出し元の局面記録を登録する。
-        if (!found && initial) record = *initial;
         const std::uint32_t bit = std::uint32_t(1) << worker;
-        if (working ? bool(record.working_threads & bit) : !(record.working_threads & bit)) return false;
-        if (working) record.working_threads |= bit;
-        else record.working_threads &= ~bit;
-        if (!table.store(board, record)) return false;
-        if (!found) size_.fetch_add(1, std::memory_order_relaxed);
+        bool inserted = false;
+        if (!table.set_working(board, black, white, bit, working, initial, &inserted)) return false;
+        if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 

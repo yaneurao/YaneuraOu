@@ -253,6 +253,32 @@ class RecordList {
         return true;
     }
 
+    // The caller holds the shard lock. Existing records need no allocation.
+    bool set_working(Hand black, Hand white, std::uint32_t bit, bool working,
+                     const Record* initial, BoundedArena* arena, bool* inserted) {
+        if (inserted) *inserted = false;
+        assert(!records_ || arena_ == arena);
+        for (Node* node = records_; node; node = node->next) {
+            auto& record = node->record;
+            if (record.stands[BLACK] != black) continue;
+            assert(record.stands[WHITE] == white);
+            if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
+            if (working) record.working_threads |= bit;
+            else record.working_threads &= ~bit;
+            return true;
+        }
+        if (!working) return false;
+        Record record = initial ? *initial : Record(black, white);
+        if (record.working_threads & bit) return false;
+        record.working_threads |= bit;
+        Node* node = make_node(record, records_, arena);
+        if (!node) return false;
+        arena_ = arena;
+        records_ = node;
+        if (inserted) *inserted = true;
+        return true;
+    }
+
     Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         assert(attack == BLACK || attack == WHITE);
         if (dominance_hit) *dominance_hit = false;

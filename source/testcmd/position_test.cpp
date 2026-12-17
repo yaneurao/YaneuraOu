@@ -922,6 +922,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
         {
+            BoundedArena arena(32768);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x567b);
+            Record initial(HAND_ZERO, HAND_ZERO), read;
+            initial.proof_disproof = ProofDisproof(3, 4);
+            bool ok = table.store(board, BLACK, initial);
+            std::vector<void*> blocks;
+            {
+                ConcurrentPositionRecordTable::WorkingGuard guard(table, board, BLACK, HAND_ZERO, HAND_ZERO, 0);
+                ok = ok && guard.active();
+                while (void* block = arena.allocate(32)) blocks.push_back(block);
+                Record update = initial;
+                update.solved.set(80);
+                ok = ok && !guard.store_and_leave(update) && guard.active()
+                     && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                     && read.proof_disproof == initial.proof_disproof && !read.solved.test(80)
+                     && read.working_threads == 1;
+            }
+            ok = ok && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                 && read.working_threads == 0 && !table.has_working();
+            for (void* block : blocks) arena.release(block);
+            table.clear();
+            tester.test("GPS shared working guard releases after record allocation failure", ok && arena.used() == 0);
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x5679);
