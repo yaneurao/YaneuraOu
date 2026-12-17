@@ -18,11 +18,11 @@ namespace YaneuraOu::Mate::GpsDfpn {
 template<typename Records>
 inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move, Move target_move,
                                                  const Records& records, std::uint64_t node_limit,
-                                                 int depth_limit, const std::atomic<bool>* stop = nullptr,
+                                                 int depth_limit, StopToken stop = {},
                                                  OracleVerifierConfig config = {},
                                                  std::unique_ptr<Position>* source_cache = nullptr) {
     Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
         return {OracleVerifyStatus::Stopped, initial, 0};
     if (!pos.checkers() || !well_formed_oracle_move(source_move) || !well_formed_oracle_move(target_move)
         || source_move == target_move || source_move.to_sq() != target_move.to_sq()

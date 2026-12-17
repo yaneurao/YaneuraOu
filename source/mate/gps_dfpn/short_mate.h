@@ -20,6 +20,18 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 外部停止と同一根のワーカー完了通知を、既存の停止確認点で調べる。
+struct StopToken {
+    const std::atomic<bool>* external = nullptr;
+    const std::atomic<bool>* group = nullptr;
+    StopToken(const std::atomic<bool>* external_stop = nullptr,
+              const std::atomic<bool>* group_stop = nullptr) : external(external_stop), group(group_stop) {}
+    bool requested() const {
+        return (external && external->load(std::memory_order_relaxed))
+            || (group && group->load(std::memory_order_relaxed));
+    }
+};
+
 // 探索を実行するスレッドだけが書き込み、他のスレッドは値だけを読む。
 struct NodeProgress {
     std::atomic<std::uint64_t>* value = nullptr;
@@ -61,11 +73,11 @@ struct ShortMateResult {
 // 高速な近接王手の検出だけを試す。見つからなくても1手詰めの不在を意味しない。
 // 検出器の呼び出しを1ノードとして数え、見つかった手は全合法応手で検証する。
 inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node_limit,
-                                               const std::atomic<bool>* stop = nullptr, NodeProgress progress = {}) {
+                                               StopToken stop = {}, NodeProgress progress = {}) {
     ShortMateResult result;
     const Color attack = pos.side_to_move();
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
     {
         result.status = ShortMateStatus::Stopped;
         return result;
@@ -93,7 +105,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
     ++result.nodes;
     progress.publish(result.nodes);
     const Move move = Mate::mate_1ply(pos);
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
     {
         result.status = ShortMateStatus::Stopped;
         return result;
@@ -105,7 +117,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
     Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
     const bool mate = set_defense_leaf(pos, generate_escape_moves(pos), child);
     pos.undo_move(move);
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
     {
         result.status = ShortMateStatus::Stopped;
         return result;
@@ -394,7 +406,7 @@ inline bool move_leaves_king_liberty(const Position& pos, Move move) {
 }
 
 inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit,
-                                         const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
+                                         StopToken stop = {}, NodeProgress progress = {},
                                          const PathTable* ancestor_paths = nullptr,
                                          CheckMoves* generated_checks = nullptr,
                                          std::vector<EscapeMoves>* generated_escapes = nullptr,
@@ -412,7 +424,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     assert(!local_paths || local_paths->attack() == attack);
     result.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
     {
         result.status = ShortMateStatus::Stopped;
         return result;
@@ -492,7 +504,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     const auto& moves = generated_checks ? generated_checks->moves : checks.moves;
     if (generated_escapes)
         generated_escapes->resize(moves.size());
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
     {
         result.status = ShortMateStatus::Stopped;
         return result;
@@ -501,7 +513,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     {
         const std::size_t index = immediate_indices.empty() ? ordinal : immediate_indices[ordinal];
         const Move move = moves[index];
-        if (stop && stop->load(std::memory_order_relaxed))
+        if (stop.requested())
         {
             result.status = ShortMateStatus::Stopped;
             return result;
@@ -553,7 +565,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 #if defined(GPS_LAZY_PROBE_STUDY)
         if (suspended) pos.gps_end_probe();
 #endif
-        if (stop && stop->load(std::memory_order_relaxed))
+        if (stop.requested())
         {
             result.status = ShortMateStatus::Stopped;
             return result;
@@ -567,7 +579,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
             return result;
         }
     }
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
         result.status = ShortMateStatus::Stopped;
     return result;
 }
@@ -578,7 +590,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
 // ancestor_pathsを指定した場合、探索中の祖先または保存された循環と
 // 優越関係がある局面を含む候補は保守的に除外する。
 inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_limit,
-                                           const std::atomic<bool>* stop = nullptr, NodeProgress progress = {},
+                                           StopToken stop = {}, NodeProgress progress = {},
                                            const PathTable* ancestor_paths = nullptr,
                                            const OslPieceNumbers* osl_numbers = nullptr,
                                            const PathTable* local_paths = nullptr,
@@ -613,7 +625,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     for (std::size_t check_index = 0; check_index < checks.moves.size(); ++check_index)
     {
         const Move check = checks.moves[check_index];
-        if (stop && stop->load(std::memory_order_relaxed))
+        if (stop.requested())
         {
             result.status = ShortMateStatus::Stopped;
             return result;
@@ -691,7 +703,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         std::vector<Move> proof_line;
         for (std::size_t i = 0; i < escapes.moves.size(); ++i)
         {
-            if (stop && stop->load(std::memory_order_relaxed))
+            if (stop.requested())
             {
                 pos.undo_move(check);
                 result.status = ShortMateStatus::Stopped;
@@ -753,7 +765,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             set_checkmate_defense(defense, attack, unblockable_check(pos));
         }
         pos.undo_move(check);
-        if (stop && stop->load(std::memory_order_relaxed))
+        if (stop.requested())
         {
             result.status = ShortMateStatus::Stopped;
             return result;
@@ -767,7 +779,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
             return result;
         }
     }
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
         result.status = ShortMateStatus::Stopped;
     return result;
 }

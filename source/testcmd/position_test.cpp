@@ -15432,6 +15432,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     oneBeforeThree.status == ShortMateStatus::NotFound && reusedChecksMatch && reusedEscapesMatch
                     && stoppedWithChecks.status == ShortMateStatus::Stopped && reusedChecks.moves.empty() && reusedEscapes.empty()
                     && !reusedChecks.has_pawn_checkmate && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
+        std::atomic<bool> externalFlag{false}, groupFlag{true};
+        const StopToken groupToken{&externalFlag, &groupFlag};
+        const auto stoppedQuick = find_one_ply_mate_quick(pos, 100000, groupToken);
+        const auto stoppedOne = find_one_ply_mate(pos, 100000, groupToken);
+        const auto stoppedThree = find_three_ply_mate(pos, 100000, groupToken);
+        groupFlag.store(false);
+        externalFlag.store(true);
+        const auto stoppedExternal = find_three_ply_mate(pos, 100000, groupToken);
+        tester.test("GPS short mate checks both external and group stop",
+                    stoppedQuick.status == ShortMateStatus::Stopped && stoppedOne.status == ShortMateStatus::Stopped
+                    && stoppedThree.status == ShortMateStatus::Stopped && stoppedExternal.status == ShortMateStatus::Stopped
+                    && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto threeProof = find_three_ply_mate(pos, 100000);
         std::atomic<std::uint64_t> shortProgress{42};
         const auto threeWithProgress = find_three_ply_mate(pos, 100000, nullptr, {&shortProgress, 42});
@@ -15509,7 +15521,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             valid &= nodeLimited.status == OracleVerifyStatus::NodeLimit && observed.empty();
             std::atomic<bool> stopped{true};
             const auto stoppedResult = verifier.verify(pos, hints, 100000, 3, &stopped, config);
-            valid &= stoppedResult.status == OracleVerifyStatus::Stopped && observed.empty();
+            const auto groupStoppedResult = verifier.verify(pos, hints, 100000, 3, StopToken{nullptr, &stopped}, config);
+            valid &= stoppedResult.status == OracleVerifyStatus::Stopped
+                  && groupStoppedResult.status == OracleVerifyStatus::Stopped && observed.empty();
             RecordTable empty(pos.side_to_move());
             auto directConfig = config;
             directConfig.three_ply_fallback = true;

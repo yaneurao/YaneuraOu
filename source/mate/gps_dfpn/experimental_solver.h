@@ -974,7 +974,7 @@ class BasicExperimentalSolver {
             }
             const bool sourceWasReady = bool(source_cache);
             auto proof = verify_blocking_oracle(pos, source, child.move, records, allowance,
-                                                depth_limit_ - depth - 1, stop_, oracle_config, &source_cache);
+                                                depth_limit_ - depth - 1, StopToken{stop_, group_stop_}, oracle_config, &source_cache);
             if (!sourceWasReady && source_cache) ++blocking_source_positions_;
             peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
@@ -1129,7 +1129,7 @@ class BasicExperimentalSolver {
             }
             auto proof = verify_grandparent_oracle(pos, *grandparent, frame->previous_check,
                                                     frame->defense, incoming_check, child.move, records,
-                                                    allowance, depth_limit_ - depth - 1, stop_, oracle_config);
+                                                    allowance, depth_limit_ - depth - 1, StopToken{stop_, group_stop_}, oracle_config);
             peak_path_records_ = std::max(peak_path_records_, paths.size());
             add_nodes(proof.nodes);
             grandparent_oracle_nodes_ += proof.nodes;
@@ -1276,7 +1276,7 @@ class BasicExperimentalSolver {
                     if (short_search_.osl_fixed_depth_estimate)
                         a3_paths = nullptr;
 #endif
-                    const auto proof = find_three_ply_mate(pos, limit_ - nodes_, stop_,
+                    const auto proof = find_three_ply_mate(pos, limit_ - nodes_, StopToken{stop_, group_stop_},
                         {progress_nodes_, nodes_}, a3_paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
                         short_search_.osl_attack_three_ply_immediate_order, short_search_.osl_immediate_filter);
                     add_nodes(proof.nodes);
@@ -1298,8 +1298,8 @@ class BasicExperimentalSolver {
             && (short_search_.exhaustive_root || short_search_.three_ply_root))
         {
             const auto short_result = short_search_.three_ply_root && depth_limit_ >= 3
-                                    ? find_three_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
-                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_});
+                                    ? find_three_ply_mate(pos, limit_ - nodes_, StopToken{stop_, group_stop_}, {progress_nodes_, nodes_})
+                                    : find_one_ply_mate(pos, limit_ - nodes_, StopToken{stop_, group_stop_}, {progress_nodes_, nodes_});
             add_nodes(short_result.nodes);
             short_search_nodes_ += short_result.nodes;
             if (short_result.status == ShortMateStatus::Stopped)
@@ -1769,10 +1769,10 @@ class BasicExperimentalSolver {
                 if (three_ply && short_search_.defense_three_ply_total_limit)
                     allowance = std::min(allowance, short_search_.defense_three_ply_total_limit - short_nodes_here);
                 auto short_result = three_ply
-                                  ? find_three_ply_mate(pos, allowance, stop_, {progress_nodes_, nodes_}, &paths)
+                                  ? find_three_ply_mate(pos, allowance, StopToken{stop_, group_stop_}, {progress_nodes_, nodes_}, &paths)
                                   : short_search_.defense_quick_only
-                                    ? find_one_ply_mate_quick(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_})
-                                    : find_one_ply_mate(pos, limit_ - nodes_, stop_, {progress_nodes_, nodes_},
+                                    ? find_one_ply_mate_quick(pos, limit_ - nodes_, StopToken{stop_, group_stop_}, {progress_nodes_, nodes_})
+                                    : find_one_ply_mate(pos, limit_ - nodes_, StopToken{stop_, group_stop_}, {progress_nodes_, nodes_},
                                                         nullptr, nullptr, nullptr, nullptr,
                                                         short_search_.osl_immediate_filter, nullptr,
                                                         short_search_.osl_attack_three_ply_immediate_order);

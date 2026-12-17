@@ -123,7 +123,7 @@ template<typename Records>
 class BasicOracleProofVerifier {
    public:
     OracleVerifyResult verify(Position& pos, const Records& records, std::uint64_t node_limit,
-                              int depth_limit, const std::atomic<bool>* stop = nullptr,
+                              int depth_limit, StopToken stop = {},
                               OracleVerifierConfig config = {}) {
         return run(pos, nullptr, records, node_limit, depth_limit, stop, config);
     }
@@ -131,7 +131,7 @@ class BasicOracleProofVerifier {
     // oracle_posは証明元、posは検証対象。双方の局面は呼び出し前後で変わらない。
     OracleVerifyResult verify_guided(Position& pos, Position& oracle_pos, const Records& records,
                                      std::uint64_t node_limit, int depth_limit,
-                                     const std::atomic<bool>* stop = nullptr,
+                                     StopToken stop = {},
                                      OracleVerifierConfig config = {}) {
         if (&pos == &oracle_pos)
             return {OracleVerifyStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0};
@@ -140,7 +140,7 @@ class BasicOracleProofVerifier {
 
    private:
     OracleVerifyResult run(Position& pos, Position* oracle_pos, const Records& records,
-                           std::uint64_t node_limit, int depth_limit, const std::atomic<bool>* stop,
+                           std::uint64_t node_limit, int depth_limit, StopToken stop,
                            OracleVerifierConfig config) {
         records_ = &records;
         oracle_pos_ = oracle_pos;
@@ -225,7 +225,7 @@ class BasicOracleProofVerifier {
     // last_moveは証明元を問い合わせる手、target_last_moveは実際の対象局面に至った手。
     Result walk(Position& pos, Move last_move, Move target_last_move, int depth, std::int64_t proof_limit) {
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        if (stop_ && stop_->load(std::memory_order_relaxed))
+        if (stop_.requested())
             return {OracleVerifyStatus::Stopped, empty};
         if (nodes_ >= limit_)
             return {OracleVerifyStatus::NodeLimit, empty};
@@ -423,7 +423,7 @@ class BasicOracleProofVerifier {
 #endif
           records_->find_proof_oracle(source.board_key(), source.hand_of(BLACK), source.hand_of(WHITE), last_move,
                                       pos.captured_piece());
-        if (stop_ && stop_->load(std::memory_order_relaxed))
+        if (stop_.requested())
             return {OracleVerifyStatus::Stopped, result};
         const Move source_check = oracle.best_move;
         bool unique_alternate = false;
@@ -683,7 +683,7 @@ class BasicOracleProofVerifier {
                     escapes.moves = std::move(*ordered);
         }
 #endif
-        if (stop_ && stop_->load(std::memory_order_relaxed))
+        if (stop_.requested())
             return {OracleVerifyStatus::Stopped, result};
         if (!escapes.in_check)
             return {OracleVerifyStatus::Incomplete, result};
@@ -743,7 +743,7 @@ class BasicOracleProofVerifier {
 #if defined(GPS_DFPN_TRACE_COMPARE)
                 if (previously_solved[i]) continue;
 #endif
-                if (stop_ && stop_->load(std::memory_order_relaxed))
+                if (stop_.requested())
                     return {OracleVerifyStatus::Stopped, result};
                 if (nodes_ >= limit_)
                     return {OracleVerifyStatus::NodeLimit, result};
@@ -1051,7 +1051,7 @@ class BasicOracleProofVerifier {
     std::optional<OslPieceNumbers> piece_numbers_;
     std::optional<PathEncoding> osl_path_;
 #endif
-    const std::atomic<bool>* stop_ = nullptr;
+    StopToken stop_{};
     Color attack_ = BLACK;
     std::uint64_t limit_ = 0, nodes_ = 0;
     int depth_limit_ = 0;

@@ -47,10 +47,10 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
                                                     Move previous_check, Move defense, Move recapture,
                                                     Move shared_escape, const Records& records,
                                                     std::uint64_t node_limit, int depth_limit,
-                                                    const std::atomic<bool>* stop = nullptr,
+                                                    StopToken stop = {},
                                                     OracleVerifierConfig config = {}) {
     Record initial(current.hand_of(BLACK), current.hand_of(WHITE));
-    if (stop && stop->load(std::memory_order_relaxed))
+    if (stop.requested())
         return {OracleVerifyStatus::Stopped, initial, 0};
     if (&current == &grandparent || !current.checkers() || !grandparent.checkers()
         || current.side_to_move() != grandparent.side_to_move()
