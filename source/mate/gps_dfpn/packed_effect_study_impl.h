@@ -217,9 +217,9 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
 #if defined(GPS_PACKED_EFFECT_VERIFY)
     if (short_effect != gps_short_attacks(pc, from)) std::abort();
 #endif
-    for (unsigned directions = gps_long_directions(pc); directions; directions &= directions - 1)
-    {
-        const int d = LSB32(directions);
+    // 本家 doEffectLong と同様、長い利きの方向も駒種ごとに展開する。
+    const auto update_long = [&](auto direction) {
+        constexpr int d = decltype(direction)::value;
         if (id < 32 || id >= 40)
             std::abort();
         const auto change = common + (std::uint64_t(1) << (id + 8));
@@ -266,6 +266,25 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
             }
             mobility[id - 32][d / 2] = SQ_NB;
         }
+    };
+    switch (type_of(pc)) {
+    case LANCE:
+        if (color_of(pc) == BLACK) update_long(std::integral_constant<int, 1>{});
+        else                       update_long(std::integral_constant<int, 6>{});
+        break;
+    case BISHOP: case HORSE:
+        update_long(std::integral_constant<int, 0>{});
+        update_long(std::integral_constant<int, 2>{});
+        update_long(std::integral_constant<int, 5>{});
+        update_long(std::integral_constant<int, 7>{});
+        break;
+    case ROOK: case DRAGON:
+        update_long(std::integral_constant<int, 1>{});
+        update_long(std::integral_constant<int, 3>{});
+        update_long(std::integral_constant<int, 4>{});
+        update_long(std::integral_constant<int, 6>{});
+        break;
+    default: break;
     }
 }
 template<bool Track, bool Add> void GpsPackedEffect::block_at(Square sq, std::uint8_t blocker) {
