@@ -25,14 +25,18 @@ using PositionParallelExecutor = std::function<void(std::size_t, const PositionP
 struct PositionParallelResult {
     bool started = false;
     std::vector<ExperimentalResult> workers;
+    std::vector<TableLimits> worker_table_limits;
     std::optional<std::size_t> winner;
     std::uint64_t total_nodes = 0;
 };
 
 // 試験用。テーブルとワーカー番号はこのグループが実行中、他グループと共有しない。
 // 根以前の履歴は探索に使わない。履歴を考慮する探索への接続には使用しない。
-// node_limitとpath/twin用table_limitsはワーカーごとの上限であり、全体の上限ではない。
-// メモリと総ノード数の割当・制限は呼び出し側が行う。position表はrecordsが所有する。
+// node_limitは探索本体の全ワーカー合計の上限で、0は無制限。手順復元のノードは含まない。
+// path/twinの記録数・領域は全体枠を分割する。position表はrecordsが所有する。
+// 0は当該領域の固定上限を設定しない。公開接続時は必要な領域を明示する。
+// ノード枠は固定分配であり、他ワーカーの未使用分は再利用しない。
+// 指定した領域は探索作業領域やPosition本体などを含むプロセス全体の上限ではない。
 // 既存のスレッドプールをexecutorとして受け取り、ここではスレッドを作らない。
 inline PositionParallelResult run_position_parallel(
   const Position& root, ConcurrentPositionRecordTable& records, std::size_t count,
@@ -43,13 +47,36 @@ inline PositionParallelResult run_position_parallel(
     PositionParallelResult output;
     if (!records.available() || !records.parallel_enabled() || !executor || count == 0 || count > 32)
         return output;
+    // ゼロは無制限なので、正の上限を分割した結果をゼロにしない。
+    if (node_limit && node_limit < count) count = static_cast<std::size_t>(node_limit);
+    const auto restrict_count = [&](std::size_t total, std::size_t minimum) {
+        if (!total) return true;
+        if (total < minimum) return false;
+        count = std::min(count, total / minimum);
+        return true;
+    };
+    if (!restrict_count(table_limits.path_records, 1) || !restrict_count(table_limits.path_twins, 1)
+        || !restrict_count(table_limits.path_record_bytes, BoundedArena::minimum_capacity())
+        || !restrict_count(table_limits.path_twin_bytes, BoundedArena::minimum_capacity()))
+        return output;
     using Worker = BasicExperimentalSolver<SharedPositionRecordView>;
     std::vector<std::unique_ptr<Position>> positions(count);
     std::vector<std::unique_ptr<Worker>> solvers(count);
     output.workers.resize(count);
+    output.worker_table_limits.resize(count);
     PositionRestartSignals signals;
     std::atomic<bool> group_stop{false};
     for (std::size_t i = 0; i < count; ++i) {
+        const auto share = [count, i](std::size_t total) {
+            return total ? total / count + (i < total % count ? 1 : 0) : 0;
+        };
+        auto& limits = output.worker_table_limits[i];
+        limits = table_limits;
+        limits.path_records = share(table_limits.path_records);
+        limits.path_twins = share(table_limits.path_twins);
+        limits.path_record_bytes = share(table_limits.path_record_bytes);
+        limits.path_twin_bytes = share(table_limits.path_twin_bytes);
+        limits.position_record_bytes = 0; // 共有局面表の領域は呼び出し元が確保済み。
         positions[i].reset(new (std::nothrow) Position);
         solvers[i].reset(new (std::nothrow) Worker(&records));
         if (!positions[i] || !solvers[i] || !solvers[i]->set_worker_id(static_cast<unsigned>(i)))
@@ -59,8 +86,14 @@ inline PositionParallelResult run_position_parallel(
     }
     output.started = true;
     executor(count, [&](std::size_t i) {
-        output.workers[i] = solvers[i]->search(*positions[i], node_limit, depth_limit, proof_tree_node_limit,
-          external_stop, path_collection, record_collection, table_limits, short_search,
+        const std::uint64_t worker_limit = node_limit
+          ? node_limit / count + (i < node_limit % count ? 1 : 0)
+          : std::numeric_limits<std::uint64_t>::max();
+        auto worker_collection = path_collection;
+        if (worker_collection.trigger)
+            worker_collection.trigger = std::max<std::size_t>(1, worker_collection.trigger / count);
+        output.workers[i] = solvers[i]->search(*positions[i], worker_limit, depth_limit, proof_tree_node_limit,
+          external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           nullptr, nullptr, nullptr, {}, &group_stop);
     });
     for (std::size_t i = 0; i < count; ++i) {

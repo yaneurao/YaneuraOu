@@ -9102,12 +9102,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto cancelled = run_position_parallel(pos, workerTable, 4, executor, 5000, 50, 0, &alreadyStopped);
             bool cancelOk = cancelled.started && !cancelled.winner && cancelled.total_nodes == 0;
             for (const auto& result : cancelled.workers) cancelOk &= result.status == ExperimentalStatus::Stopped;
+            workerTable.clear();
+            const auto bounded = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr);
+            bool budgetOk = bounded.started && bounded.workers.size() == 4 && bounded.total_nodes <= 7;
+            for (std::size_t i = 0; i < bounded.workers.size(); ++i)
+                budgetOk &= bounded.workers[i].nodes <= (i < 3 ? 2u : 1u);
+            workerTable.clear();
+            const auto tinyBudget = run_position_parallel(pos, workerTable, 4, executor, 2, 50, 0, nullptr);
+            budgetOk &= tinyBudget.started && tinyBudget.workers.size() == 2 && tinyBudget.total_nodes <= 2;
+            workerTable.clear();
+            const auto unlimited = run_position_parallel(pos, workerTable, 1, executor, 0, 50, 10000,
+                                                         nullptr, {}, {}, {}, partialConfig);
+            budgetOk &= unlimited.started && unlimited.winner && unlimited.workers[*unlimited.winner].nodes > 7;
+            workerTable.clear();
+            TableLimits totalLimits;
+            totalLimits.path_records = 41;
+            totalLimits.path_twins = 45;
+            totalLimits.path_twins_per_record = 5;
+            totalLimits.position_records = 100;
+            totalLimits.path_record_bytes = 4 * 1024 * 1024 + 3;
+            totalLimits.path_twin_bytes = 4 * 1024 * 1024 + 1;
+            const auto allocated = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
+                                                          {}, {}, totalLimits);
+            std::size_t paths = 0, twins = 0, pathBytes = 0, twinBytes = 0;
+            for (const auto& limits : allocated.worker_table_limits) {
+                paths += limits.path_records;
+                twins += limits.path_twins;
+                pathBytes += limits.path_record_bytes;
+                twinBytes += limits.path_twin_bytes;
+                budgetOk &= limits.path_twins_per_record == 5 && limits.position_records == 100
+                         && limits.position_record_bytes == 0;
+            }
+            budgetOk &= allocated.started && allocated.worker_table_limits.size() == 4
+                     && paths == totalLimits.path_records && twins == totalLimits.path_twins
+                     && pathBytes == totalLimits.path_record_bytes && twinBytes == totalLimits.path_twin_bytes;
+            workerTable.clear();
+            totalLimits.path_record_bytes = BoundedArena::minimum_capacity() - 1;
+            const auto tooSmall = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr,
+                                                        {}, {}, totalLimits);
+            budgetOk &= !tooSmall.started;
             tester.test("GPS position worker group uses caller executor and aggregates results",
                         solo.started && solo.winner && soloLine.status == EngineResultStatus::Mate
                         && solo.total_nodes == solo.workers[*solo.winner].nodes
                         && solo.total_nodes == local.nodes && solo.workers[*solo.winner].record.proof_disproof == local.record.proof_disproof
                         && parallel.started && parallel.winner && parallelLine.status == EngineResultStatus::Mate
-                        && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk
+                        && parallel.total_nodes == total && parallelReleased && !invalid.started && cancelOk && budgetOk
                         && !workerTable.has_working() && pos.key() == partialKey);
         }
 #endif
