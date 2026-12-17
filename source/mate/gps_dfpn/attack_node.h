@@ -289,7 +289,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             child = std::move(probed.child);
         }
         else
-            child = probe_attack_child(pos, move, records, paths, &liberty_mask);
+            child = probe_attack_child(pos, move, records, paths, &liberty_mask, true);
         if (!child)
         {
             node.status = AttackNodeStatus::Unsupported;

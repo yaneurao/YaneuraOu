@@ -52,11 +52,13 @@ inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child
 // 未探索の値(1,1)だけ自由度から初期化する。打歩詰めの変換は子の
 // ローカルな結果に適用し、局面表に保存されたNoEscapeを変更しない。
 // liberty_mask_cacheは同じ親局面の子に限って共有できる。
+// skip_mate_pathは詰み確定で直ちに戻る呼び出し元だけが指定する。
 template<typename Records>
 inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                                                       const Records& records,
                                                       const PathTable& paths,
-                                                      std::optional<std::uint8_t>* liberty_mask_cache = nullptr) {
+                                                      std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
+                                                      bool skip_mate_path = false) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
@@ -82,24 +84,28 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                 if (suspended) pos.gps_end_probe();
 #endif
             }
-            AttackChild child{std::move(probed->record), paths.probe(probed->key.board, probed->key.stands[BLACK]),
-                              cost, false};
+            AttackChild child{std::move(probed->record), nullptr, cost, false};
             if constexpr (!std::is_same_v<Records, RecordTable>)
                 child.working = child.record.working_thread_count();
             if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
+            if (!skip_mate_path || !child.record.proof_disproof.is_checkmate_success())
+                child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
             return child;
         }
 
     ASSERT_LV5(pos.gives_check(move));
     pos.do_move(move, true);
-    AttackChild child{records.probe(pos),
-                      paths.probe(pos.board_key(), pos.hand_of(BLACK)), cost, false};
+    AttackChild child{records.probe(pos), nullptr, cost, false};
+    const auto child_board = pos.board_key();
+    const Hand child_black = pos.hand_of(BLACK);
     pos.undo_move(move);
 
     // 共有局面表の担当ビットはスレッド数として指し手選択へ渡す。
     if constexpr (!std::is_same_v<Records, RecordTable>)
         child.working = child.record.working_thread_count();
     if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
+    if (!skip_mate_path || !child.record.proof_disproof.is_checkmate_success())
+        child.path = paths.probe(child_board, child_black);
     return child;
 }
 

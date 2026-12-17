@@ -6558,6 +6558,46 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto& savedPath = gpsPaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, gpsLoop);
         pos.undo_move(checkingDrop);
         const auto knownChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
+        {
+            RecordTable winningRecords(BLACK);
+            pos.do_move(checkingDrop);
+            Record winning(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            winning.proof_disproof = ProofDisproof::checkmate();
+            winning.set_proof_pieces(HAND_ZERO);
+            const bool stored = winningRecords.store(pos.board_key(), winning);
+            pos.undo_move(checkingDrop);
+            const auto normal = probe_attack_child(pos, checkingDrop, winningRecords, gpsPaths);
+            const auto early = probe_attack_child(pos, checkingDrop, winningRecords, gpsPaths, nullptr, true);
+            const auto node = prepare_attack_node(pos, winningRecords, gpsPaths, PathEncoding(BLACK));
+            tester.test("GPS attack mate can skip path lookup before returning",
+                        stored && normal && early && normal->path == &savedPath && !early->path
+                        && normal->record.proof_disproof == early->record.proof_disproof
+                        && early->record.proof_disproof.is_checkmate_success()
+                        && node.status == AttackNodeStatus::Final && pos.key() == rootKey);
+        }
+        {
+            auto pawnPos = std::make_unique<Position>();
+            const bool set = !pawnPos->set("4k4/9/9/9/9/9/9/9/4K4 b P 1").has_value();
+            const Move pawnDrop = make_move_drop(PAWN, SQ_52, BLACK);
+            RecordTable records(BLACK);
+            PathTable paths(BLACK);
+            bool ok = set && pawnPos->pseudo_legal(pawnDrop, true) && pawnPos->legal(pawnDrop)
+                   && pawnPos->gives_check(pawnDrop);
+            if (ok) {
+                pawnPos->do_move(pawnDrop);
+                Record child(pawnPos->hand_of(BLACK), pawnPos->hand_of(WHITE));
+                child.proof_disproof = ProofDisproof::no_escape();
+                child.set_proof_pieces(HAND_ZERO);
+                LoopToDominance loop;
+                auto& path = paths.allocate(pawnPos->board_key(), pawnPos->hand_of(BLACK), 1, loop);
+                ok = records.store(pawnPos->board_key(), child);
+                pawnPos->undo_move(pawnDrop);
+                const auto result = probe_attack_child(*pawnPos, pawnDrop, records, paths, nullptr, true);
+                ok = ok && result && result->pawn_foul
+                   && result->record.proof_disproof == ProofDisproof::pawn_checkmate() && result->path == &path;
+            }
+            tester.test("GPS pawn-drop foul keeps path when mate lookup is skipped", ok);
+        }
         BoundedArena sharedChildArena(8 * 1024 * 1024);
         ConcurrentPositionRecordTable sharedChildRecords(sharedChildArena, true);
         pos.do_move(checkingDrop);
