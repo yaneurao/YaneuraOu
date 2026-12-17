@@ -28,4 +28,6 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 
 `engine/usi_stop_smoke.py` はビルド済み通常探索エンジンを引数に取り、即時停止と合法手のない局面での停止・ponderhitを確認する。
 
+`mate/certificate/verify_gps_threshold_proof.py` は保存済みの詰み証明木を引数に取り、cshogiで玉方の全応手と詰みを検証する。同一局面の反復は攻方に不利として扱う。
+
 `nnue/sfnn_progress_smoke.py` はビルド済みエンジンを引数に取り、進行度ネットワークの読み込みと評価を確認する。`wasm/` の `wasm_*_smoke.js` は各ビルドの動作確認、`build_wasm_deep_mock.py` と `wasm_deep_mock_nn.cpp` はその模擬Deepエンジンのビルドに使う。`deep/dual_engine_mock_smoke.py` はONNX Runtimeを用いたデュアルエンジンの確認に使う。これらの実行方法は `.github/workflows/` の対応ジョブを参照する。
