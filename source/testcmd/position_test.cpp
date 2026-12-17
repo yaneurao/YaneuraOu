@@ -8509,6 +8509,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     stagedMove.is_ok() && !stagedPv.empty() && stagedPv.front() == stagedMove
                     && stagedInterface.get_nodes_searched() == partialMate.nodes
                     && stagedPv == partialMate.line.moves && pos.key() == partialKey && pos.sfen() == partialSfen);
+        ExperimentalEngineSolver sharedStagedInterface(ExperimentalEngineMode::Staged);
+        sharedStagedInterface.set_shared_position_table(true);
+        sharedStagedInterface.alloc(8);
+        sharedStagedInterface.set_max_game_ply(pos.game_ply() + 49);
+        const auto sharedStagedMove = sharedStagedInterface.mate_dfpn(pos, 5000);
+        tester.test("GPS engine adapter supports shared position records",
+                    sharedStagedMove == stagedMove && sharedStagedInterface.get_pv() == stagedPv
+                    && sharedStagedInterface.get_nodes_searched() == stagedInterface.get_nodes_searched()
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
+        const auto sharedLimitedMove = sharedStagedInterface.mate_dfpn(pos, 1);
+        const auto sharedLimitedNodes = sharedStagedInterface.get_nodes_searched();
+        const bool sharedLimitedPvEmpty = sharedStagedInterface.get_pv().empty();
+        const auto sharedRepeatedMove = sharedStagedInterface.mate_dfpn(pos, 5000);
+        tester.test("GPS shared position adapter resets after node limit",
+                    sharedLimitedMove == Move::none() && sharedLimitedNodes == 1 && sharedLimitedPvEmpty
+                    && sharedRepeatedMove == stagedMove && sharedStagedInterface.get_pv() == stagedPv
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
 #endif // defined(USE_MATE_DFPN)
         pos_init("pk7/9/G8/2LKP4/9/9/9/9/9 b Bn 1");
         const auto partialEmptySfen = pos.sfen();

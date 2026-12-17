@@ -31,6 +31,10 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             || (goal == Dfpn::MateGoal::OptimalLine && mode_ == ExperimentalEngineMode::Precise);
     }
     explicit ExperimentalEngineSolver(ExperimentalEngineMode mode = ExperimentalEngineMode::Standard) : mode_(mode) {}
+    // 比較用。本家型の局面表を共有可能な実装にして、同じ単一探索を実行する。
+    // 探索木の並列分割や根以前の履歴への対応を有効にするものではない。
+    // 探索中に設定を変更しない。
+    void set_shared_position_table(bool enabled) { shared_position_table_ = enabled; }
     // 表用のバイト数を設定し、実際の領域は各探索で確保する。
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;
@@ -147,8 +151,20 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         config.table_limits.path_twin_bytes = table_bytes_ - unit * 7;
         config.path_collection = {std::max<std::size_t>(1, config.table_limits.path_record_bytes / 512), 64};
         config.record_collection = {std::max<std::size_t>(1, config.table_limits.position_record_bytes / 512), 64, 10};
-        auto result = run_engine_search(*pos, solver_, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
-                                        mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
+        EngineSearchResult result;
+        if (shared_position_table_) {
+            BoundedArena position_arena(config.table_limits.position_record_bytes, &memory_progress_.position);
+            ConcurrentPositionRecordTable records(position_arena);
+            if (!records.available()) {
+                out_of_memory_.store(true, std::memory_order_relaxed);
+                return Move::none();
+            }
+            BasicExperimentalSolver<SharedPositionRecordView> shared_solver(&records);
+            result = run_engine_search(*pos, shared_solver, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
+                                       mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
+        } else
+            result = run_engine_search(*pos, solver_, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
+                                       mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
         pv_progress_.clear();
         if (result.search.status == ExperimentalStatus::TableLimit)
             out_of_memory_.store(true, std::memory_order_relaxed);
@@ -262,6 +278,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     PvProgress pv_progress_;
     std::size_t table_bytes_ = 0;
     ExperimentalEngineMode mode_;
+    bool shared_position_table_ = false;
     int max_game_ply_ = 0;
     const char* incomplete_reason_ = nullptr; // 探索終了後のみ読む。文字列は静的に生存する。
     std::vector<Move> pv_;
