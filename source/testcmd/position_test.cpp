@@ -10775,6 +10775,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS shares defense best move only as ordering hint", savedDefenseHint);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
                 bool searchedDefenseHint = savedDefenseHint;
                 if (searchedDefenseHint) {
                     const auto legal = generate_escape_moves(*defenseHintPos).moves;
@@ -10814,6 +10815,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS defense search promotes only legal shared hints", searchedDefenseHint);
+#endif
                 bool liveDefenseHint = boundedSet;
                 if (liveDefenseHint) {
                     SharedMateTable hints(65536, 64);
@@ -10842,7 +10844,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const Move first = solver.mate_dfpn(*boundedMate);
                     liveDefenseHint = first.is_ok() && validLine(solver.get_pv());
                     bool foundHint = false;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
                     bool parallelPromotion = false;
+#endif
                     const Color attacker = boundedMate->side_to_move();
                     for (Move check : generate_check_moves(*boundedMate).moves) {
                         auto child = std::make_unique<Position>();
@@ -10851,6 +10855,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         const Move hint = hints.probe(child->key(), attacker);
                         if (hint.is_ok() && child->pseudo_legal(hint, true) && child->legal(hint)) {
                             foundHint = true;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
                             const auto legal = generate_escape_moves(*child).moves;
                             if (legal.size() < 2 || legal.front() == hint) continue;
                             // 保存された受け候補と、その親の王手だけを別の表に移す。
@@ -10874,11 +10879,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 promotions += worker.traced_defense_hint_promotions;
                             parallelPromotion |= parallel.started && promotions > 0;
                             if (parallelPromotion) break;
+#else
+                            break;
+#endif
                         }
                     }
                     solver.set_parallel_executor(4, adapterExecutor);
                     const Move second = solver.mate_dfpn(*boundedMate);
-                    liveDefenseHint &= foundHint && parallelPromotion && second.is_ok() && validLine(solver.get_pv());
+                    liveDefenseHint &= foundHint && second.is_ok() && validLine(solver.get_pv());
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                    liveDefenseHint &= parallelPromotion;
+#endif
                 }
                 tester.test("GPS defense hints survive live sequential searches", liveDefenseHint);
 #endif
