@@ -9946,6 +9946,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     depthDominance &= stored && dominance && reused.proof_disproof.is_checkmate_success();
                 }
                 tester.test("GPS dominance proof does not encode remaining depth", depthDominance);
+                bool exactHandsOk = shallowSet && deepSet;
+                if (exactHandsOk) {
+                    BoundedArena arena(65536);
+                    ConcurrentPositionRecordTable table(arena, false, true);
+                    Record proof(shallow->hand_of(BLACK), shallow->hand_of(WHITE));
+                    proof.proof_disproof = ProofDisproof::checkmate();
+                    proof.set_proof_pieces(PIECE_TO_HAND[GOLD]);
+                    const auto board = shallow->board_key();
+                    exactHandsOk = table.store_depth(board, 2, WHITE, proof);
+                    SharedPositionRecordView normalView(table, WHITE), exactView(table, WHITE);
+                    normalView.set_depth_scope(*shallow, 2);
+                    exactView.set_depth_scope(*shallow, 2, true);
+                    bool dominance = false;
+                    exactHandsOk &= normalView.probe(board, deep->hand_of(BLACK), deep->hand_of(WHITE), &dominance)
+                                        .proof_disproof.is_checkmate_success() && dominance;
+                    dominance = true;
+                    exactHandsOk &= exactView.probe(board, deep->hand_of(BLACK), deep->hand_of(WHITE), &dominance)
+                                        .proof_disproof == ProofDisproof::unknown() && !dominance
+                                 && exactView.probe(*shallow).proof_disproof.is_checkmate_success()
+                                 && !exactView.contains(board, shallow->hand_of(BLACK))
+                                 && exactView.estimate_node_count(board, shallow->hand_of(BLACK)) == 0
+                                 && !exactView.update_predecessor(board, shallow->hand_of(BLACK), Move::none(),
+                                                                  PIECE_NB, false)
+                                 && exactView.find_proof_oracle(board, deep->hand_of(BLACK), deep->hand_of(WHITE),
+                                                                Move::none()).proof_disproof == ProofDisproof::unknown();
+                    exactView.set_depth_scope(*shallow, 3, true);
+                    exactHandsOk &= exactView.probe_child(*shallow, board, shallow->hand_of(BLACK), shallow->hand_of(WHITE))
+                                        .proof_disproof.is_checkmate_success()
+                                 && exactView.probe_child(*shallow, board, deep->hand_of(BLACK), deep->hand_of(WHITE))
+                                        .proof_disproof == ProofDisproof::unknown();
+                }
+                tester.test("GPS scoped exact-hand probes reject dominance", exactHandsOk);
                 bool scopedDepthOk = shallowSet && deepSet;
                 if (scopedDepthOk) {
                     BoundedArena depthArena(65536);

@@ -454,10 +454,11 @@ class SharedPositionRecordView {
 
     // rootはこのビューの生存中、探索と取り消しを行う同一のPosition。
     // この設定を使うのは、残り手数付きの呼び出しがすべて対応した探索に限る。
-    void set_depth_scope(const Position& root, int depth_limit) {
+    void set_depth_scope(const Position& root, int depth_limit, bool exact_hands = false) {
         root_ = &root;
         root_ply_ = root.game_ply();
         depth_limit_ = depth_limit;
+        exact_hands_ = exact_hands;
     }
     bool depth_scoped() const { return root_ != nullptr; }
     int remaining(const Position& pos) const {
@@ -469,19 +470,19 @@ class SharedPositionRecordView {
     Record probe(const Position& pos) const {
         if (!depth_scoped()) return table_.probe(pos, attacker_);
         bool dominance = false;
-        auto record = table_.probe_depth(pos.board_key(), remaining(pos), attacker_,
-                                         pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance);
+        auto record = scoped_probe(pos.board_key(), remaining(pos), pos.hand_of(BLACK),
+                                   pos.hand_of(WHITE), &dominance);
         return RecordTable::validate_probe_for(pos, std::move(record), dominance, attacker_);
     }
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
-        return table_.probe_depth(board, current_remaining(board), attacker_, black, white, dominance_hit);
+        return scoped_probe(board, current_remaining(board), black, white, dominance_hit);
     }
     Record probe_child(const Position& parent, const HASH_KEY& board, Hand black, Hand white,
                        bool* dominance_hit = nullptr) const {
         if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
         const int left = remaining(parent);
-        return table_.probe_depth(board, left > 0 ? left - 1 : -1, attacker_, black, white, dominance_hit);
+        return scoped_probe(board, left > 0 ? left - 1 : -1, black, white, dominance_hit);
     }
     Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
         return RecordTable::validate_probe_for(pos, std::move(record), dominance_hit, attacker_);
@@ -495,21 +496,27 @@ class SharedPositionRecordView {
                               : table_.store(board, attacker_, record, leaving_worker);
     }
     bool contains(const HASH_KEY& board, Hand black) const {
+        // これらの補助APIは先手持駒しか受け取らず、完全一致を確認できない。
+        if (depth_scoped() && exact_hands_) return false;
         return depth_scoped() ? table_.contains_depth(board, current_remaining(board), attacker_, black)
                               : table_.contains(board, attacker_, black);
     }
     bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
+        if (depth_scoped() && exact_hands_) return false;
         return depth_scoped() ? table_.update_predecessor_depth(board, current_remaining(board), attacker_, black,
                                                                 move, captured, dag_terminal)
                               : table_.update_predecessor(board, attacker_, black, move, captured, dag_terminal);
     }
     Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last_move,
                              Piece last_captured = PIECE_NB) const {
+        // オラクルは異なる持駒から証明を流用するため、完全一致のみの設定では使えない。
+        if (depth_scoped() && exact_hands_) return Record(black, white);
         return depth_scoped() ? table_.find_proof_oracle_depth(board, current_remaining(board), attacker_, black,
                                                                white, last_move, last_captured)
                               : table_.find_proof_oracle(board, attacker_, black, white, last_move, last_captured);
     }
     std::size_t estimate_node_count(const HASH_KEY& board, Hand black, bool dominance_max = false) const {
+        if (depth_scoped() && exact_hands_) return 0;
         return depth_scoped() ? table_.estimate_node_count_depth(board, current_remaining(board), attacker_, black,
                                                                  dominance_max)
                               : table_.estimate_node_count(board, attacker_, black, dominance_max);
@@ -519,6 +526,13 @@ class SharedPositionRecordView {
     std::size_t collect(std::size_t threshold) { return table_.collect(threshold); }
 
    private:
+    Record scoped_probe(const HASH_KEY& board, int remaining, Hand black, Hand white, bool* dominance_hit) const {
+        if (!exact_hands_) return table_.probe_depth(board, remaining, attacker_, black, white, dominance_hit);
+        if (dominance_hit) *dominance_hit = false;
+        Record result(black, white);
+        table_.probe_exact_depth(board, remaining, attacker_, black, white, result);
+        return result;
+    }
     // 盤面だけの照会では、現在局面と違うキーの残り手数を推定しない。
     int current_remaining(const HASH_KEY& board) const {
         return root_ && root_->board_key() == board ? remaining(*root_) : -1;
@@ -528,6 +542,7 @@ class SharedPositionRecordView {
     const Position* root_ = nullptr;
     std::int64_t root_ply_ = 0;
     int depth_limit_ = 0;
+    bool exact_hands_ = false;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
