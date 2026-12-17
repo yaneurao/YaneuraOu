@@ -10182,6 +10182,67 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && runMerge(mateTable, mateRoot, {"5c6b", "5a6b", "N*5d"}, &reusedMate, true)
                     && runMerge(freshMateTable, mateRoot, {"5c6b", "5a6b", "N*5d"}, &emptyMate, true);
                 tester.test("GPS bounded converging mate paths reuse proof", actualMate && reusedMate && !emptyMate);
+                // 合流後の7b8bは一方の手順に限り祖先局面へ戻る。
+                // 別手順の探索記録があっても偽の詰みにならないか、両順序で調べる。
+                BoundedArena cycleArena(8 * 1024 * 1024), reverseArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable cycleTable(cycleArena, false, true), reverseTable(reverseArena, false, true);
+                const auto cycleMerge = [&](ConcurrentPositionRecordTable& table,
+                                            const std::array<const char*, 7>& moves, bool& ancestorHit,
+                                            bool& loopResult, bool& hadRecord) {
+                    if (mergePos->set(noMateRoot).has_value()) return false;
+                    SharedPositionRecordView records(table, BLACK);
+                    records.set_depth_scope(*mergePos, 13, true);
+                    PathTable paths(BLACK);
+                    PathEncoding path(BLACK);
+                    std::vector<std::unique_ptr<NodeVisit>> ancestors;
+                    Move last = Move::none();
+                    for (const char* token : moves) {
+                        ancestors.emplace_back(new NodeVisit(paths, mergePos->board_key(), mergePos->hand_of(BLACK),
+                                                             static_cast<int>(ancestors.size())));
+                        const Move move = USIEngine::to_move(*mergePos, token);
+                        if (ancestors.back()->status() != NodeVisitStatus::Ready || !move.is_ok()
+                            || !mergePos->pseudo_legal(move, true) || !mergePos->legal(move)) return false;
+                        const Color mover = mergePos->side_to_move();
+                        path.push(move);
+                        mergePos->do_move(move);
+                        if (mover == BLACK && !mergePos->checkers()) return false;
+                        last = move;
+                    }
+                    Record before;
+                    hadRecord = table.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
+                                                       BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
+                    const Move returning = USIEngine::to_move(*mergePos, "7b8b");
+                    if (!returning.is_ok() || !mergePos->pseudo_legal(returning, true) || !mergePos->legal(returning))
+                        return false;
+                    mergePos->do_move(returning);
+                    const auto* ancestor = paths.probe(mergePos->board_key(), mergePos->hand_of(BLACK));
+                    ancestorHit = ancestor && ancestor->visiting;
+                    mergePos->undo_move(returning);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    solver.short_search_ = scopedConfig;
+                    solver.short_search_.depth_frontier_refutation = true;
+                    solver.depth_limit_ = 13;
+                    solver.limit_ = 50000;
+                    solver.attack_scratch_.resize(14);
+                    solver.defense_scratch_.resize(14);
+                    const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(100, 100),
+                                                       7, last, nullptr, 7);
+                    loopResult = result.record.proof_disproof.is_loop_detection();
+                    return result.status == ExperimentalStatus::Complete
+                        && !result.record.proof_disproof.is_checkmate_success();
+                };
+                const std::array<const char*, 7> cyclePathA{"N*8c", "9a8a", "8c7a+", "8a8b", "7a8a", "8b7b", "8a7a"};
+                const std::array<const char*, 7> cyclePathB{"N*8c", "9a8a", "8c9a+", "8a7a", "9a8a", "7a7b", "8a7a"};
+                bool aHit = false, aLoop = false, aRecord = false, bHit = false, bLoop = false, bRecord = false;
+                bool reverseBHit = false, reverseBLoop = false, reverseBRecord = false;
+                bool reverseAHit = false, reverseALoop = false, reverseARecord = false;
+                const bool cycleMergeOk = cycleMerge(cycleTable, cyclePathA, aHit, aLoop, aRecord)
+                    && cycleMerge(cycleTable, cyclePathB, bHit, bLoop, bRecord)
+                    && cycleMerge(reverseTable, cyclePathB, reverseBHit, reverseBLoop, reverseBRecord)
+                    && cycleMerge(reverseTable, cyclePathA, reverseAHit, reverseALoop, reverseARecord);
+                tester.test("GPS shared records respect path-specific ancestor cycle",
+                            cycleMergeOk && aHit && aLoop && !bHit && !reverseBHit && reverseAHit);
+                tester.test("GPS ancestor cycle test reuses convergent record", cycleMergeOk && reverseARecord);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
