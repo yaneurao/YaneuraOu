@@ -876,6 +876,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                && table.collect(100) == 1 && table.size() == 0;
             tester.test("GPS shared position working guard releases and protects records", ok);
         }
+        {
+            BoundedArena arena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            const HASH_KEY board(0x5678);
+            bool ok = table.available();
+            {
+                ConcurrentPositionRecordTable::WorkingGuard first(table, board, BLACK, HAND_ZERO, HAND_ZERO, 0);
+                ConcurrentPositionRecordTable::WorkingGuard second(table, board, BLACK, HAND_ZERO, HAND_ZERO, 1);
+                Record finalRecord(HAND_ZERO, HAND_ZERO), stale(HAND_ZERO, HAND_ZERO), read;
+                finalRecord.proof_disproof = ProofDisproof::no_checkmate();
+                finalRecord.set_disproof_pieces(HAND_ZERO);
+                stale.proof_disproof = ProofDisproof(3, 4);
+                ok &= first.active() && second.active() && table.store(board, BLACK, finalRecord)
+                   && first.store_and_leave(stale) && !first.active()
+                   && stale.proof_disproof == ProofDisproof::no_checkmate()
+                   && stale.pieces_type == RecordBase::PiecesType::Disproof && stale.working_threads == 2
+                   && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                   && read.proof_disproof == stale.proof_disproof && read.working_threads == 2;
+            }
+            Record after;
+            ok &= table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, after)
+               && after.proof_disproof == ProofDisproof::no_checkmate() && !after.working_threads;
+            tester.test("GPS shared position store returns concurrent final result", ok);
+        }
 #if !defined(__EMSCRIPTEN__)
         {
             BoundedArena arena(8 * 1024 * 1024);

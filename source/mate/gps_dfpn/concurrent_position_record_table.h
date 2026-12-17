@@ -124,7 +124,8 @@ class ConcurrentPositionRecordTable {
     // 本家のstoreと同様、確定済み記録を古い未確定値で上書きしない。
     // 並列中の未確定記録は解決済み子・必要駒・DAG情報を統合する。
     // leaving_worker >= 0なら、記録の更新と担当解除を同じロック内で行う。
-    bool store(const HASH_KEY& board, Color attacker, const Record& value, int leaving_worker = -1) {
+    bool store(const HASH_KEY& board, Color attacker, const Record& value, int leaving_worker = -1,
+               Record* stored_value = nullptr) {
         if (!valid(attacker) || value.proof_disproof.is_loop_detection() || leaving_worker < -1
             || leaving_worker >= 32) return false;
         auto& shard = shard_for(board, attacker);
@@ -135,9 +136,12 @@ class ConcurrentPositionRecordTable {
         const bool found = table.probe_exact(board, value.stands[BLACK], value.stands[WHITE], previous);
         const std::uint32_t leaving = leaving_worker < 0 ? 0 : std::uint32_t(1) << leaving_worker;
         if (found && previous.proof_disproof.is_final()) {
-            if (!leaving) return true;
-            previous.working_threads &= ~leaving;
-            return table.store(board, previous);
+            if (leaving) {
+                previous.working_threads &= ~leaving;
+                if (!table.store(board, previous)) return false;
+            }
+            if (stored_value) *stored_value = previous;
+            return true;
         }
         Record merged = value;
         if (found) {
@@ -152,6 +156,7 @@ class ConcurrentPositionRecordTable {
         } else merged.working_threads &= ~leaving;
         if (!table.store(board, merged)) return false;
         if (!found) size_.fetch_add(1, std::memory_order_relaxed);
+        if (stored_value) *stored_value = merged;
         return true;
     }
 
@@ -194,9 +199,9 @@ class ConcurrentPositionRecordTable {
 
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
-        bool store_and_leave(const Record& value) {
+        bool store_and_leave(Record& value) {
             if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_
-                || !table_.store(board_, attacker_, value, static_cast<int>(worker_))) return false;
+                || !table_.store(board_, attacker_, value, static_cast<int>(worker_), &value)) return false;
             active_ = false;
             return true;
         }
