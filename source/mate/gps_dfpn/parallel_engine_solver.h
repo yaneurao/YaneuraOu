@@ -56,25 +56,11 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             reason_ = "GPS parallel position search with prior history is unsupported";
             return Move::none();
         }
-        std::unique_ptr<Position> fresh_root;
-        const Position* search_root = &root;
-        if (from_root) {
-            fresh_root.reset(new (std::nothrow) Position);
-            if (!fresh_root) {
-                out_of_memory_.store(true, std::memory_order_relaxed);
-                return Move::none();
-            }
-            if (!fresh_root->copy_mate_root_from(root, 0)) {
-                reason_ = "GPS parallel root copy failed";
-                return Move::none();
-            }
-            search_root = fresh_root.get();
-        }
         if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_)) {
             reason_ = "GPS parallel worker configuration unavailable";
             return Move::none();
         }
-        const auto capacity = search_root->remaining_state_capacity();
+        const auto capacity = from_root ? Position::MAX_HIST - 1 : root.remaining_state_capacity();
         if (capacity < 3) {
             reason_ = "GPS depth limit reached";
             return Move::none();
@@ -93,8 +79,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.proof_tree_oracle_fallback = true;
         const bool need_pv = !config_set_ || config_.need_pv;
         search_config.skip_proof_reconstruction = !need_pv;
-        const auto group = run_position_parallel_with_arena_budget(*search_root, table_bytes_, workers_, executor_,
-                                                                    node_limit, depth, 100000, &stop, search_config, &progress_);
+        const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
+                                                                    node_limit, depth, 100000, &stop, search_config,
+                                                                    &progress_, from_root);
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -110,7 +97,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         EngineResult result;
         if (!need_pv)
-            result = make_engine_move_only_result(*search_root, group.workers[*group.winner], &stop);
+            result = make_engine_move_only_result(root, group.workers[*group.winner], &stop);
         else {
             auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
             if (!validation_pos) {
@@ -118,7 +105,13 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 reason_ = "GPS result validation could not allocate a position";
                 return Move::none();
             }
-            validation_pos->copy_from(*search_root);
+            if (from_root) {
+                if (!validation_pos->copy_mate_root_from(root, 0)) {
+                    reason_ = "GPS parallel root copy failed";
+                    return Move::none();
+                }
+            } else
+                validation_pos->copy_from(root);
             result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
         }
         if (result.status == EngineResultStatus::NoMate) return Move::null();

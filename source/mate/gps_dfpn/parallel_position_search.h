@@ -89,7 +89,7 @@ inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total
 }
 
 // 試験用。テーブルとワーカー番号はこのグループが実行中、他グループと共有しない。
-// 根以前の履歴は探索に使わない。履歴を考慮する探索への接続には使用しない。
+// 根以前の履歴は探索に使わない。from_root指定時はワーカーへコピーする際に捨てる。
 // node_limitは探索本体の全ワーカー合計の上限で、0は無制限。手順復元のノードは含まない。
 // path/twinの記録数・領域は全体枠を分割する。position表はrecordsが所有する。
 // 0は当該領域の固定上限を設定しない。公開接続時は必要な領域を明示する。
@@ -104,7 +104,7 @@ inline PositionParallelResult run_position_parallel(
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   PathCollectionConfig path_collection = {}, RecordCollectionConfig record_collection = {},
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
-  PositionParallelProgress* progress = nullptr) {
+  PositionParallelProgress* progress = nullptr, bool from_root = false) {
     PositionParallelResult output;
     if (progress) {
         progress->reset();
@@ -156,7 +156,14 @@ inline PositionParallelResult run_position_parallel(
         if (!positions[i] || !solvers[i]
             || (records.parallel_enabled() && !solvers[i]->set_worker_id(static_cast<unsigned>(i))))
             return output;
-        positions[i]->copy_from(root);
+        if (from_root) {
+#if defined(USE_MATE_DFPN)
+            if (!positions[i]->copy_mate_root_from(root, 0)) return output;
+#else
+            return output;
+#endif
+        } else
+            positions[i]->copy_from(root);
         solvers[i]->set_restart_signals(&signals);
     }
     output.started = true;
@@ -187,7 +194,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   const Position& root, std::size_t total_arena_bytes, std::size_t count,
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
-  ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr) {
+  ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false) {
     if (progress) progress->reset();
     if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
@@ -198,7 +205,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
-                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes, progress);
+                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes, progress,
+                                 from_root);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

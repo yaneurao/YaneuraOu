@@ -9504,6 +9504,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                  && mateFromHistory->pseudo_legal(mateMove, true) && mateFromHistory->legal(mateMove)
                                  && mateFromHistory->gives_check(mateMove) && adapter.get_pv().size() == 1
                                  && mateFromHistory->sfen() == before;
+                    mateConfig.need_pv = true;
+                    adapter.set_config(mateConfig);
+                    const Move withPv = adapter.mate_dfpn(*mateFromHistory);
+                    mateHistoryOk &= withPv.is_ok() && !adapter.get_pv().empty()
+                                  && adapter.get_pv().front() == withPv && mateFromHistory->sfen() == before;
                 }
                 const bool fromRootOk = fromRootSingle && fromHistoryParallel == fromHistory && mateHistoryOk
                                      && historyPos->sfen() == historySfen;
