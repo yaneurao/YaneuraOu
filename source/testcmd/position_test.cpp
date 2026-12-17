@@ -13941,7 +13941,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                      && eagerEscapes[i].moves == deferredEscapes[i].moves;
             }
             tester.test("GPS deferred short-mate escapes match eager generation",
-                        same && delayed > 0 && pos.sfen() == before);
+                        same && delayed > 0 && delayed == deferredEscapes.size() && pos.sfen() == before);
         }
         // muso002: 馬が香の前を空けると、玉が4bに逃げた後も香が利く。
         pos_init("5g1l1/3+P2s2/5k2p/3n5/4+B+BSp1/5L3/5rN2/6N2/8L b 6Pr3g2snl9p 1");

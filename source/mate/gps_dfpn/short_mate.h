@@ -128,6 +128,7 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 // ノード数は調べた王手の数。呼び出し前後で局面は同じ状態になる。
 // generated_checksとgenerated_escapesを指定した場合は、生成した王手とその応手を返す。
 // 応手は王手と同じ順序。途中で停止した場合や循環を避けた王手には未生成の要素が残る。
+// defer_escapes指定時は応手を後から生成し、未生成の要素はin_check=falseとする。
 // OSLのImmediateCheckmateは、着手前に王手駒だけが利かせていた玉の隣接升を、
 // 着手後の王手駒も利かせない場合、背後の駒の新しい利きを考慮せず候補を除外する。
 // 着手で既存の遠方利きを遮る場合は、その利きを除外する。
@@ -341,7 +342,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
                                          const PathTable* local_paths = nullptr,
                                          bool osl_immediate_order = false,
                                          bool preserve_generated_order = false,
-                                         bool defer_non_candidates = false) {
+                                         bool defer_escapes = false) {
     ShortMateResult result;
     if (generated_checks)
         *generated_checks = {};
@@ -453,7 +454,7 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         ++result.nodes;
         progress.publish(result.nodes);
         // 応手の遅延生成が有効なら、１手詰めにならない候補の着手を後回しにする。
-        const bool defer_escape = generated_escapes && defer_non_candidates;
+        const bool defer_escape = generated_escapes && defer_escapes;
         const bool immediate_candidate = ((generated_escapes && !defer_escape)
                                            || (!drop_leaves_king_liberty(pos, move)
                                                && !move_leaves_king_liberty(pos, move)))
@@ -480,12 +481,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         }
         Record child(pos.hand_of(BLACK), pos.hand_of(WHITE));
         bool mate;
-        if (generated_escapes) {
+        if (generated_escapes && !defer_escape) {
             auto escapes = generate_escape_moves(pos);
             mate = set_defense_leaf(pos, escapes, child);
             (*generated_escapes)[index] = std::move(escapes);
         } else {
-            // 応手を後で使わない場合は、合法手の有無だけを調べる。
+            // 応手を後で使わない場合、または遅延生成する場合は、合法手の有無だけを調べる。
             // is_mated()は不成を省くが、合法手の存在判定はLEGAL_ALLと同じ。
             mate = pos.is_mated() && set_defense_leaf(pos, EscapeMoves{bool(pos.checkers()), {}}, child);
         }
@@ -527,13 +528,13 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
     CheckMoves checks;
     std::vector<EscapeMoves> escapes_by_check;
 #if defined(GPS_LAZY_PROBE_STUDY)
-    constexpr bool defer_non_candidates = true;
+    constexpr bool defer_escapes = true;
 #else
-    constexpr bool defer_non_candidates = false;
+    constexpr bool defer_escapes = false;
 #endif
     ShortMateResult result = find_one_ply_mate(pos, node_limit, stop, progress, ancestor_paths, &checks,
                                                &escapes_by_check, osl_numbers, osl_immediate_filter, local_paths,
-                                               osl_immediate_order, true, defer_non_candidates);
+                                               osl_immediate_order, true, defer_escapes);
     if (result.status != ShortMateStatus::NotFound)
         return result;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -574,7 +575,7 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
         }
         auto& escapes = escapes_by_check[check_index];
         // １手検査で見送った王手も、この３手探索では必ず全応手を生成する。
-        if (defer_non_candidates && !escapes.in_check)
+        if (defer_escapes && !escapes.in_check)
             escapes = generate_escape_moves(pos);
         Record defense(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (escapes.moves.size() > MAX_MOVES)
