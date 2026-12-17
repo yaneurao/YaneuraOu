@@ -75,17 +75,33 @@ def verify_nomate_one_reply(sfen):
     return 'verified', witnesses
 
 
-def verify_nomate_graph(sfen, certificate_path):
+def verify_nomate_graph_data(sfen, certificate):
     """Verify a graph certificate and ensure it belongs to this position."""
     import cshogi
     from certificate.gps_cycle_verify_certificate import verify_certificate
 
-    certificate = json.loads(certificate_path.read_text(encoding='utf-8'))
     states = verify_certificate(certificate, require_structural=True)
     expected = cshogi.Board(sfen).sfen().split()[:3]
     actual = cshogi.Board(certificate['root']).sfen().split()[:3]
     if expected != actual:
         raise ValueError('graph certificate root differs from input position')
+    return states
+
+
+def verify_nomate_graph(sfen, certificate_path):
+    certificate = json.loads(certificate_path.read_text(encoding='utf-8'))
+    return verify_nomate_graph_data(sfen, certificate)
+
+
+def verify_nomate_graphs(positions, certificate_path):
+    rows = [json.loads(line) for line in certificate_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+    if len(rows) != len(positions):
+        raise ValueError('graph certificate count differs from input positions')
+    states = []
+    for (label, sfen), row in zip(positions, rows):
+        if row.get('label') != label:
+            raise ValueError('graph certificate label differs from input position')
+        states.append(verify_nomate_graph_data(sfen, row['certificate']))
     return states
 
 
@@ -100,8 +116,11 @@ def main():
     parser.add_argument('--repeat', type=int, default=1)
     parser.add_argument('--verify-no-mate-reply', action='store_true',
                         help='independently check a limited class of no-mate results with cshogi')
-    parser.add_argument('--verify-no-mate-graph', type=Path,
+    graphs = parser.add_mutually_exclusive_group()
+    graphs.add_argument('--verify-no-mate-graph', type=Path,
                         help='verify a non-mate graph certificate for a single input position')
+    graphs.add_argument('--verify-no-mate-graphs', type=Path,
+                        help='verify labeled non-mate graph certificates in JSON Lines')
     args = parser.parse_args()
     if not 1 <= args.threads <= 32 or args.hash_mib < 1 or args.nodes < 0 or args.repeat < 1:
         parser.error('threads must be 1..32, hash and repeat positive, nodes nonnegative')
@@ -121,7 +140,9 @@ def main():
     if args.verify_no_mate_graph:
         if len(positions) != 1:
             parser.error('--verify-no-mate-graph requires exactly one input position')
-        graph_states = verify_nomate_graph(positions[0][1], args.verify_no_mate_graph)
+        graph_states = [verify_nomate_graph(positions[0][1], args.verify_no_mate_graph)]
+    elif args.verify_no_mate_graphs:
+        graph_states = verify_nomate_graphs(positions, args.verify_no_mate_graphs)
 
     process = subprocess.Popen([args.engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -155,7 +176,7 @@ def main():
             raise RuntimeError('GPSPositionParallelExperimental was not activated')
         with args.output.open('w', encoding='utf-8') as output_file:
             for repetition in range(args.repeat):
-                for label, sfen in positions:
+                for position_index, (label, sfen) in enumerate(positions):
                     send('position sfen ' + sfen)
                     send('go mate infinite' + (f' nodes {args.nodes}' if args.nodes else ''))
                     lines = until('checkmate ')
@@ -186,7 +207,7 @@ def main():
                     if proof is not None:
                         record['nomate_proof'] = proof
                     if graph_states is not None:
-                        record['independent_nomate_graph_states'] = graph_states
+                        record['independent_nomate_graph_states'] = graph_states[position_index]
                     output_file.write(json.dumps(record, ensure_ascii=False) + '\n')
                     output_file.flush()
                     print(label, repetition + 1, status, record['nodes'], flush=True)

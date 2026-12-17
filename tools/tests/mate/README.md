@@ -10,6 +10,8 @@
 
 `gps_position_parallel_corpus.py` に `--verify-no-mate-graph FILE` を指定すると、入力が1局面のとき、その局面と一致するグラフ証明を検証してからエンジンを実行する。証明済みの局面で合法な詰み手順が返った場合は矛盾として失敗し、エンジンの未確定はそのまま記録する。入力局面と証明根の不一致や不正な証明は探索前に拒否する。
 
+複数局面では `--verify-no-mate-graphs FILE` にラベル付きJSON Linesの証明を指定する。局面数・ラベル・各証明の根が入力と一致する必要がある。`data/gps_cycle_no_mate_123.sfen` と `data/gps_cycle_no_mate_123.jsonl` は、研究用局面表ソルバーの循環処理を検討するための123局面と不詰証明である。各証明はcshogiの合法手生成で検証するため、合法手生成そのものの独立比較ではない。
+
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。

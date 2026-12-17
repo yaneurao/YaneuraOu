@@ -1,8 +1,10 @@
 """Exercise the limited independent non-mate proof used by the GPS corpus."""
 from pathlib import Path
+import json
+import tempfile
 import unittest
 
-from gps_position_parallel_corpus import verify_nomate_graph, verify_nomate_one_reply
+from gps_position_parallel_corpus import verify_nomate_graph, verify_nomate_graphs, verify_nomate_one_reply
 
 
 class NoMateOneReplyTest(unittest.TestCase):
@@ -30,6 +32,23 @@ class NoMateOneReplyTest(unittest.TestCase):
         self.assertEqual(verify_nomate_graph(root, path), 446)
         with self.assertRaisesRegex(ValueError, 'root differs'):
             verify_nomate_graph('4k4/9/9/9/9/9/9/9/4K4 b - 1', path)
+
+    def test_labeled_graph_certificates_match_all_positions(self):
+        data = Path(__file__).parent / 'data'
+        positions = [line.split('\t') for line in (data / 'gps_cycle_no_mate_123.sfen').read_text().splitlines()]
+        proofs = data / 'gps_cycle_no_mate_123.jsonl'
+        states = verify_nomate_graphs(positions, proofs)
+        self.assertEqual(len(states), 123)
+        self.assertTrue(all(count > 0 for count in states))
+        with tempfile.TemporaryDirectory() as directory:
+            wrong = Path(directory) / 'wrong.jsonl'
+            row = json.loads(proofs.read_text().splitlines()[0])
+            row['label'] = 'incorrect'
+            wrong.write_text(json.dumps(row) + '\n')
+            with self.assertRaisesRegex(ValueError, 'label differs'):
+                verify_nomate_graphs(positions[:1], wrong)
+            with self.assertRaisesRegex(ValueError, 'count differs'):
+                verify_nomate_graphs(positions[:2], wrong)
 
 
 if __name__ == '__main__':
