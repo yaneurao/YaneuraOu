@@ -105,9 +105,7 @@ class RecordMoveSubset {
     std::optional<Record> select(const Record& canonical) const {
         if (!valid_masks(canonical, total_))
             return std::nullopt;
-        Record result = canonical;
-        result.solved.reset();
-        result.dag_moves.reset();
+        Record result = canonical.copy_without_child_masks();
         for (std::size_t i = 0; i < indices_.size(); ++i)
         {
             if (canonical.solved.test(indices_[i])) result.solved.set(i);
@@ -120,9 +118,7 @@ class RecordMoveSubset {
     std::optional<Record> merge(const Record& canonical, const Record& selected) const {
         if (!valid_masks(canonical, total_) || !valid_masks(selected, indices_.size()))
             return std::nullopt;
-        Record result = selected;
-        result.solved.reset();
-        result.dag_moves.reset();
+        Record result = selected.copy_without_child_masks();
         std::bitset<MAX_MOVES> included;
         for (std::size_t i = 0; i < indices_.size(); ++i)
         {

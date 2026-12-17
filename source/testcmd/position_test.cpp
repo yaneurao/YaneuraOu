@@ -5559,7 +5559,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         updated && arena.used() == 0);
         }
         {
-            Record source(HAND_ZERO, HAND_ZERO), target(HAND_ZERO, HAND_ZERO);
+            Record source(Hand(3), Hand(4)), target(Hand(5), Hand(6));
             source.proof_disproof = ProofDisproof(7, 9);
             source.solved.set(3); source.solved.set(130);
             source.dag_moves.set(4); source.dag_moves.set(131);
@@ -5584,7 +5584,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && target.last_move == Move::none() && target.last_captured == PIECE_NB
                         && target.last_to == SQ_NB && !target.need_full_width
                         && !target.false_branch && !target.dag_terminal
+                        && target.stands[BLACK] == Hand(5) && target.stands[WHITE] == Hand(6)
                         && source.solved.test(130) && source.dag_moves.test(131));
+            const Record unmarked = source.copy_without_child_masks();
+            tester.test("GPS record copy without child masks preserves all other fields",
+                        unmarked.proof_disproof == source.proof_disproof && unmarked.best_move == source.best_move
+                        && unmarked.pieces == source.pieces && unmarked.node_count == source.node_count
+                        && unmarked.tried_oracle == source.tried_oracle && unmarked.last_move == source.last_move
+                        && unmarked.last_captured == source.last_captured && unmarked.last_to == source.last_to
+                        && unmarked.pieces_candidate == source.pieces_candidate && unmarked.min_pdp == source.min_pdp
+                        && unmarked.working_threads == source.working_threads && unmarked.pieces_type == source.pieces_type
+                        && unmarked.need_full_width == source.need_full_width
+                        && unmarked.false_branch == source.false_branch && unmarked.dag_terminal == source.dag_terminal
+                        && unmarked.stands == source.stands && unmarked.solved == 0 && unmarked.dag_moves == 0
+                        && !unmarked.solved.has_extended_words() && !unmarked.dag_moves.has_extended_words());
         }
         {
             auto previousPos = std::make_unique<Position>();

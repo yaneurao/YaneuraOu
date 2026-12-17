@@ -35,6 +35,27 @@ struct RecordBase {
     bool false_branch = false;
     bool dag_terminal = false;
     Piece last_captured = PIECE_NB; // 直前手で取った駒。PIECE_NBは不明、NO_PIECEは非捕獲。
+
+    // 子の印以外をコピーする。Sourceは表内の圧縮記録にも対応する。
+    // フィールドを追加したときは、この関数も更新する。
+    template<typename Source>
+    void copy_without_masks(const Source& source) {
+        proof_disproof = source.proof_disproof;
+        best_move = source.best_move;
+        pieces = source.pieces;
+        node_count = source.node_count;
+        tried_oracle = source.tried_oracle;
+        last_move = source.last_move;
+        pieces_candidate = source.pieces_candidate;
+        min_pdp = source.min_pdp;
+        working_threads = source.working_threads;
+        last_to = source.last_to;
+        pieces_type = source.pieces_type;
+        need_full_width = source.need_full_width;
+        false_branch = source.false_branch;
+        dag_terminal = source.dag_terminal;
+        last_captured = source.last_captured;
+    }
 };
 
 struct Record : RecordBase {
@@ -47,16 +68,7 @@ struct Record : RecordBase {
     template<typename Source>
     void set_from(const Source& source) {
         // 子の印は引き継がないため、64手超の拡張領域もコピーしない。
-        // SourceはRecordBaseまたは同じフィールドを持つ表内の圧縮記録。
-        // RecordBaseに引き継ぐ項目を追加したときはここも更新する。
-        proof_disproof = source.proof_disproof;
-        best_move = source.best_move;
-        pieces = source.pieces;
-        tried_oracle = source.tried_oracle;
-        pieces_candidate = source.pieces_candidate;
-        min_pdp = source.min_pdp;
-        working_threads = source.working_threads;
-        pieces_type = source.pieces_type;
+        copy_without_masks(source);
         node_count = 1;
         solved.reset();
         dag_moves.reset();
@@ -65,6 +77,12 @@ struct Record : RecordBase {
         last_captured = PIECE_NB;
         need_full_width = 0;
         false_branch = dag_terminal = false;
+    }
+
+    Record copy_without_child_masks() const {
+        Record result(stands[BLACK], stands[WHITE]);
+        result.copy_without_masks(*this);
+        return result;
     }
 
     void set_last_move(Move move, Piece captured) {
