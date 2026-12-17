@@ -30,6 +30,9 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::PreferShort
             || (goal == Dfpn::MateGoal::OptimalLine && mode_ == ExperimentalEngineMode::Precise);
     }
+    bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
+        return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot;
+    }
     explicit ExperimentalEngineSolver(ExperimentalEngineMode mode = ExperimentalEngineMode::Standard) : mode_(mode) {}
     // 比較用。本家型の局面表を共有可能な実装にして、同じ単一探索を実行する。
     // 探索木の並列分割や根以前の履歴への対応を有効にするものではない。
@@ -75,7 +78,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         // 根以前の履歴を伴う千日手判定はGPS df-pnの試験版では未対応。
         // 詰みだけでなく不詰も断定しない。
-        if (root.rep_window() != 0)
+        const bool from_root = config_set_ && config_.history == Dfpn::MateHistoryPolicy::FromRoot;
+        if (!from_root && root.rep_window() != 0)
         {
             incomplete_reason_ = mode_ == ExperimentalEngineMode::Precise
                                ? "GPS shortest mate search with prior history is unsupported"
@@ -96,7 +100,14 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
             out_of_memory_.store(true, std::memory_order_relaxed);
             return Move::none();
         }
-        pos->copy_from(root);
+        if (from_root) {
+            // 根以前の履歴だけを捨て、探索中の循環は本家型の経路表で判定する。
+            if (!pos->copy_mate_root_from(root, 0)) {
+                incomplete_reason_ = "GPS root copy failed";
+                return Move::none();
+            }
+        } else
+            pos->copy_from(root);
         EngineSearchConfig config;
         config.nodes_limit = nodes_limit;
         if (mode_ == ExperimentalEngineMode::StagedThree)

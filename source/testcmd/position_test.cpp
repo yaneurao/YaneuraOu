@@ -1784,6 +1784,71 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             played.push_back(parsed);
             root->do_move(parsed);
         }
+#if defined(YANEURAOU_MATE_ENGINE)
+        {
+            auto fresh = std::make_unique<Position>();
+            const auto originalSfen = root->sfen();
+            const auto originalKey = root->key();
+            bool fromRootOk = !fresh->set(originalSfen).has_value() && root->rep_window() == 4
+                           && fresh->rep_window() == 0;
+            for (bool shared : {false, true}) {
+                Mate::GpsDfpn::ExperimentalEngineSolver retained, withoutHistory;
+                retained.alloc(8);
+                withoutHistory.alloc(8);
+                retained.set_shared_position_table(shared);
+                withoutHistory.set_shared_position_table(shared);
+                // 従来設定は根以前の履歴を引き続き拒否する。
+                fromRootOk &= retained.mate_dfpn(*root, 1000) == Move::none()
+                           && retained.get_nodes_searched() == 0;
+                Mate::Dfpn::MateConfig fromRoot;
+                fromRoot.max_nodes = 1000;
+                fromRoot.max_depth = 1;
+                fromRoot.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                retained.set_config(fromRoot);
+                withoutHistory.set_config(fromRoot);
+                const auto retainedResult = retained.mate_dfpn(*root);
+                const auto freshResult = withoutHistory.mate_dfpn(*fresh);
+                fromRootOk &= retainedResult == Move::null() && retainedResult == freshResult
+                           && retained.get_nodes_searched() > 0
+                           && retained.get_nodes_searched() == withoutHistory.get_nodes_searched()
+                           && retained.get_pv() == withoutHistory.get_pv();
+            }
+            tester.test("GPS original-style adapter supports from-root history policy",
+                        fromRootOk && root->sfen() == originalSfen && root->key() == originalKey
+                            && root->rep_window() == 4);
+
+            auto mateWithHistory = std::make_unique<Position>();
+            auto mateFresh = std::make_unique<Position>();
+            bool mateOk = !mateWithHistory->set("9/4k4/3LGL3/9/9/9/9/9/4K4 w G 1").has_value();
+            const Move escape = mateOk ? USIEngine::to_move(*mateWithHistory, "5b5a") : Move::none();
+            mateOk &= escape.is_ok() && mateWithHistory->pseudo_legal(escape, true)
+                   && mateWithHistory->legal(escape);
+            if (mateOk) mateWithHistory->do_move(escape);
+            mateOk &= mateWithHistory->rep_window() == 1
+                   && !mateFresh->set(mateWithHistory->sfen()).has_value();
+            for (bool shared : {false, true}) {
+                Mate::GpsDfpn::ExperimentalEngineSolver retained, withoutHistory;
+                retained.alloc(8);
+                withoutHistory.alloc(8);
+                retained.set_shared_position_table(shared);
+                withoutHistory.set_shared_position_table(shared);
+                Mate::Dfpn::MateConfig fromRoot;
+                fromRoot.max_nodes = 1000;
+                fromRoot.max_depth = 1;
+                fromRoot.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                retained.set_config(fromRoot);
+                withoutHistory.set_config(fromRoot);
+                const Move retainedMove = mateOk ? retained.mate_dfpn(*mateWithHistory) : Move::none();
+                const Move freshMove = mateOk ? withoutHistory.mate_dfpn(*mateFresh) : Move::none();
+                mateOk &= retainedMove.is_ok() && retainedMove == freshMove
+                       && mateWithHistory->pseudo_legal(retainedMove, true) && mateWithHistory->legal(retainedMove)
+                       && mateWithHistory->gives_check(retainedMove)
+                       && retained.get_nodes_searched() == withoutHistory.get_nodes_searched()
+                       && retained.get_pv() == withoutHistory.get_pv();
+            }
+            tester.test("GPS from-root adapter solves mate after prior move", mateOk);
+        }
+#endif
         Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);
         solver.alloc_by_nodes_limit(100);
         Mate::Dfpn::MateConfig config;
