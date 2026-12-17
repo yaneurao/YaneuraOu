@@ -308,9 +308,11 @@ class ConcurrentPositionRecordTable {
 
     BoundedArena& arena_;
     std::unique_ptr<Shard[]> shards_;
-    std::mutex arena_mutex_;
-    std::atomic<std::size_t> size_{0};
     bool parallel_ = false;
+    alignas(64) std::mutex arena_mutex_;
+    // Record insertions update this across shards. Keep those updates off the
+    // cache line used by the shared arena lock.
+    alignas(64) std::atomic<std::size_t> size_{0};
 };
 
 // 探索中は攻方が一定なので、攻方別の表として子局面の照会に渡す。
