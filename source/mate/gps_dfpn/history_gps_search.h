@@ -609,6 +609,7 @@ class HistoryGpsSearch {
 #endif
         auto working = context.mark_working();
         CheckMoves checks;
+        bool return_generated_checks = false;
         std::vector<Move> ordered;
         const CheckMoves* generated = nullptr;
         const std::vector<Move>* order = nullptr;
@@ -621,7 +622,8 @@ class HistoryGpsSearch {
                 checks.has_pawn_checkmate = bool(noChecks);
                 generated = &checks;
             } else {
-                checks = generate_check_moves(pos);
+                checks = generate_check_moves(pos, false, &check_moves_scratch_);
+                return_generated_checks = true;
                 generated = &checks;
                 // 玉のない局面は詰み・不詰を確定できないので共有しない。
                 if (checks.moves.empty() && pos.square<KING>(~pos.side_to_move()) != SQ_NB)
@@ -640,7 +642,11 @@ class HistoryGpsSearch {
         }
         bool return_order_input = false;
         if (piece_numbers_ && osl_this_node) {
-            if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
+            if (!generated) {
+                checks = generate_check_moves(pos, false, &check_moves_scratch_);
+                generated = &checks;
+                return_generated_checks = true;
+            }
             auto osl_order = std::move(check_order_input_);
             osl_order = checks.moves;
             // 並べ替えは再帰前に完了し、結果は osl_order が所有する。
@@ -660,6 +666,7 @@ class HistoryGpsSearch {
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_, &child_buffer);
         // ノードの指し手と順序変換表は独立しているので、再帰の前に配列を返せる。
+        if (return_generated_checks) { checks.moves.clear(); check_moves_scratch_.swap(checks.moves); }
         if (return_order_input) { ordered.clear(); check_order_input_.swap(ordered); }
         ChildBufferLease<AttackChildren> child_lease(node.children, child_buffer);
         if (node.status == AttackNodeStatus::Unsupported) return {HistoryGpsStatus::Unknown, empty};
@@ -1029,6 +1036,7 @@ class HistoryGpsSearch {
     std::deque<DefenseChildren> defense_children_;
     OslCheckGeneratedScratch check_order_scratch_;
     std::vector<Move> check_order_input_;
+    std::vector<Move> check_moves_scratch_;
     std::uint64_t nodes_ = 0, limit_ = 0, iteration_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     const std::atomic<bool>* parallel_done_ = nullptr;
