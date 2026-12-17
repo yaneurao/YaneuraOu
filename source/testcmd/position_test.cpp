@@ -9551,6 +9551,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     hintOnly.store(orderKey, parent->side_to_move(), orderHint);
                                     badHint.store(orderKey, parent->side_to_move(), Move(1));
                                 }
+                                const auto attackChecks = generate_check_moves(*parent);
+                                if (attackChecks.moves.size() > 1) {
+                                    hintOnly.store(parent->key(), parent->side_to_move(), attackChecks.moves.back());
+                                    badHint.store(parent->key(), parent->side_to_move(), Move(1));
+                                }
+                                const bool hintsStored = hintOnly.probe(orderKey, parent->side_to_move()) == orderHint
+                                    && attackChecks.moves.size() > 1
+                                    && hintOnly.probe(parent->key(), parent->side_to_move()) == attackChecks.moves.back()
+                                    && badHint.probe(orderKey, parent->side_to_move()) == Move(1)
+                                    && badHint.probe(parent->key(), parent->side_to_move()) == Move(1);
                                 ParallelPositionEngineSolver hinted, malformed;
                                 for (auto* solver : {&hinted, &malformed}) {
                                     solver->set_parallel_executor(1, singleExecutor);
@@ -9564,10 +9574,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 ExperimentalSolver partialHintSolver;
                                 ShortSearchConfig partialHintConfig;
                                 partialHintConfig.osl_partial_defense = true;
-                                partialHintConfig.shared_terminals = &hintOnly;
+                                partialHintConfig.shared_hints = &hintOnly;
                                 const auto partialHintResult = partialHintSolver.search(*parent, 5000, 50, 0, nullptr,
                                                                                        {}, {}, {}, partialHintConfig);
-                                hintOrderingOk = orderHint.is_ok() && hintedResult == Move::null() && malformedResult == Move::null()
+                                hintOrderingOk = orderHint.is_ok() && hintsStored
+                                              && hintedResult == Move::null() && malformedResult == Move::null()
                                               && hinted.get_nodes_searched() > 0 && malformed.get_nodes_searched() > 0
                                               && partialHintResult.status == ExperimentalStatus::Complete
                                               && partialHintResult.record.proof_disproof.is_checkmate_fail();
@@ -9587,7 +9598,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             preloadedChild.store_no_checks(child->key(), child->side_to_move(), false);
                             ExperimentalSolver cachedLeafSolver;
                             ShortSearchConfig cachedLeafConfig;
-                            cachedLeafConfig.shared_terminals = &preloadedChild;
+                            cachedLeafConfig.shared_hints = &preloadedChild;
                             const auto cachedLeaf = cachedLeafSolver.search(*child, 100, 10, 0, nullptr,
                                                                            {}, {}, {}, cachedLeafConfig);
                             ParallelPositionEngineSolver preloadedSolver;
@@ -9625,7 +9636,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const Move mateWithUntrustedProof = adapter.mate_dfpn(pos);
                 const bool untrustedProofIgnored = mateWithUntrustedProof.is_ok()
                     && pos.pseudo_legal(mateWithUntrustedProof, true) && pos.legal(mateWithUntrustedProof)
-                    && pos.gives_check(mateWithUntrustedProof) && adapter.get_nodes_searched() > 0;
+                    && pos.gives_check(mateWithUntrustedProof) && adapter.get_nodes_searched() > 0
+                    && sharedTerminals.probe(pos.key(), pos.side_to_move()) == mateWithUntrustedProof;
                 adapter.set_shared_mate_table(nullptr);
                 mateConfig.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
                 mateConfig.need_pv = true;

@@ -90,7 +90,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
-        search_config.shared_terminals = shared_table_;
+        search_config.shared_hints = shared_table_;
         const bool need_pv = !config_set_ || config_.need_pv;
         search_config.skip_proof_reconstruction = !need_pv;
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
@@ -144,6 +144,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             return Move::none();
         }
         pv_ = std::move(result.line);
+        if (shared_table_)
+            shared_table_->store(root.key(), root.side_to_move(), pv_.front());
         pv_progress_.publish(pv_);
         return pv_.front();
     }

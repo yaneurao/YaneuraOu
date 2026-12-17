@@ -119,7 +119,7 @@ struct ShortSearchConfig {
     bool oracle_osl_continue_after_unresolved = false; // 試験用。未確定後も一部の応手を検証。
     bool oracle_osl_traceable_drops = false; // 試験用。証明元の実局面の持駒で打ち手を検査。
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
-    SharedMateTable* shared_terminals = nullptr; // 履歴に依存しない終端情報のみ共有する。
+    SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
 #if defined(GPS_DFPN_TRACE_COMPARE)
     // 本家との探索列照合専用。TTには証明手数がないため一般の手数制限探索には使わない。
     bool oracle_store_intermediate = false;
@@ -872,8 +872,13 @@ class BasicExperimentalSolver {
                           AttackNode& node, std::uint64_t start, bool clear_mate_path = false,
                           ConcurrentPositionRecordTable::WorkingGuard* working = nullptr,
                           bool notify_unresolved = false) {
-        if (!node.move_order)
-            return save_record(pos, records, visit, node.record, start, clear_mate_path, working, notify_unresolved);
+        if (!node.move_order) {
+            if (!save_record(pos, records, visit, node.record, start, clear_mate_path, working, notify_unresolved))
+                return false;
+            if (short_search_.shared_hints && node.record.best_move.is_ok())
+                short_search_.shared_hints->store(pos.key(), pos.side_to_move(), node.record.best_move);
+            return true;
+        }
         auto stored = node.record_for_table();
         if (!stored || !save_record(pos, records, visit, *stored, start, clear_mate_path, working, notify_unresolved))
             return false;
@@ -881,6 +886,8 @@ class BasicExperimentalSolver {
             if (!node.move_order->to_ordered(*stored)) return false;
             node.record = std::move(*stored);
         } else node.record.node_count = stored->node_count;
+        if (short_search_.shared_hints && node.record.best_move.is_ok())
+            short_search_.shared_hints->store(pos.key(), pos.side_to_move(), node.record.best_move);
         return true;
     }
 
@@ -1328,11 +1335,13 @@ class BasicExperimentalSolver {
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
         const std::vector<Move>* ordered_moves = nullptr;
-        if (short_search_.shared_terminals) {
-            const int cached = short_search_.shared_terminals->probe_no_checks(pos.key(), pos.side_to_move());
-            if (cached >= 0) {
+        Move shared_hint = Move::none();
+        if (short_search_.shared_hints) {
+            const auto cached = short_search_.shared_hints->probe_attack(pos.key(), pos.side_to_move());
+            shared_hint = cached.move;
+            if (cached.no_checks >= 0) {
                 generated_checks.emplace();
-                generated_checks->has_pawn_checkmate = bool(cached);
+                generated_checks->has_pawn_checkmate = bool(cached.no_checks);
             }
         }
         if (piece_numbers_ && !generated_checks)
@@ -1349,6 +1358,26 @@ class BasicExperimentalSolver {
             {
                 order_osl_segments(pos, history_order);
                 ordered_moves = &history_order;
+            }
+        }
+        // 経路依存の候補は確定値に使わず、合法王手に含まれる場合だけ優先する。
+        if (shared_hint.is_ok() && (!generated_checks || !generated_checks->moves.empty())
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !(short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order)
+#endif
+        ) {
+            if (!generated_checks) generated_checks = generate_check_moves(pos, false);
+            const auto& legal = generated_checks->moves;
+            if (std::find(legal.begin(), legal.end(), shared_hint) != legal.end()) {
+                if (!ordered_moves) {
+                    history_order = legal;
+                    if (short_search_.osl_move_order) order_osl_segments(pos, history_order);
+                }
+                const auto it = std::find(history_order.begin(), history_order.end(), shared_hint);
+                if (it != history_order.end()) {
+                    std::rotate(history_order.begin(), it, it + 1);
+                    ordered_moves = &history_order;
+                }
             }
         }
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
@@ -1392,13 +1421,13 @@ class BasicExperimentalSolver {
             return {dagStatus, node.record};
         if (node.status == AttackNodeStatus::Final)
         {
-            if (node.no_checks && short_search_.shared_terminals) {
-                short_search_.shared_terminals->store_no_checks(pos.key(), pos.side_to_move(),
+            if (node.no_checks && short_search_.shared_hints) {
+                short_search_.shared_hints->store_no_checks(pos.key(), pos.side_to_move(),
                     node.record.proof_disproof == ProofDisproof::pawn_checkmate());
 #if defined(USE_MATE_DFPN)
                 // 直前の受けは別経路でも有望な候補だが、利用先で合法性と終端を再検証する。
                 if (incoming_move.is_ok())
-                    short_search_.shared_terminals->store_predecessor_hint(pos, incoming_move);
+                    short_search_.shared_hints->store_predecessor_hint(pos, incoming_move);
 #endif
             }
             // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
@@ -1609,12 +1638,12 @@ class BasicExperimentalSolver {
         }
         // 異なる経路の候補手は評価値として使わない。生成済みの合法応手に
         // 含まれる場合だけ順序を変え、記録の子インデックスは後段で変換する。
-        if (short_search_.shared_terminals
+        if (short_search_.shared_hints
 #if defined(GPS_DFPN_TRACE_COMPARE)
             && !(short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order)
 #endif
         ) {
-            const Move hint = short_search_.shared_terminals->probe(pos.key(), ~pos.side_to_move());
+            const Move hint = short_search_.shared_hints->probe(pos.key(), ~pos.side_to_move());
             if (hint.is_ok()) {
                 if (!generated_escapes) generated_escapes = generate_escape_moves(pos);
                 const auto& legal = generated_escapes->moves;
