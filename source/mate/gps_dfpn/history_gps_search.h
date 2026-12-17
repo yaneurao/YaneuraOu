@@ -641,7 +641,8 @@ class HistoryGpsSearch {
         if (piece_numbers_ && osl_this_node) {
             if (!generated) { checks = generate_check_moves(pos); generated = &checks; }
             auto osl_order = checks.moves;
-            if (order_osl_generated_checks(pos, *piece_numbers_, osl_order)) {
+            // 並べ替えは再帰前に完了し、結果は osl_order が所有する。
+            if (order_osl_generated_checks(pos, *piece_numbers_, osl_order, &check_order_scratch_)) {
                 order_osl_segments(pos, osl_order);
                 const auto it = std::find(osl_order.begin(), osl_order.end(), hint);
                 if (it != osl_order.end()) std::rotate(osl_order.begin(), it, it + 1);
@@ -1018,6 +1019,7 @@ class HistoryGpsSearch {
     }
     std::deque<AttackChildren> attack_children_;
     std::deque<DefenseChildren> defense_children_;
+    OslCheckGeneratedScratch check_order_scratch_;
     std::uint64_t nodes_ = 0, limit_ = 0, iteration_limit_ = 0;
     const std::atomic<bool>* stop_ = nullptr;
     const std::atomic<bool>* parallel_done_ = nullptr;
