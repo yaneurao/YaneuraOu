@@ -108,6 +108,17 @@ namespace YaneuraOu {
 namespace Mate::GpsDfpn {
 // 実際の再検証処理に偽の候補を与え、履歴や資源上限を検査する単体テスト用。
 struct HistoryGpsSearchTestAccess {
+    static HistoryGpsResult defense(HistoryGpsSearch& search, Position& pos, HistorySearchContext& context,
+                                    Move incoming, Piece captured, int remaining, std::uint64_t limit) {
+        search.attacker_ = BLACK;
+        search.adjudicate_fourfold_ = true;
+        search.limit_ = search.iteration_limit_ = limit;
+        RecordTable records(BLACK);
+        PathTable paths(BLACK);
+        PathEncoding path(WHITE);
+        return search.defense(pos, context, records, paths, path, remaining,
+                              ProofDisproof(1000000, 1000000), incoming, captured);
+    }
     static HistoryGpsStatus verify(HistoryGpsSearch& search, Position& pos, HistorySearchContext& context,
                                    RecordTable& records, PathTable& paths, const PathEncoding& path,
                                    AttackNode& node, StudyPathPresence& hints, int remaining, std::uint64_t limit,
@@ -10374,6 +10385,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS history digest isolates path-dependent proof", historyIsolation);
+                bool historySearchOk = historyIsolation;
+                if (historySearchOk) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentHistoryRecordTable table(arena, 1024, 16, 16);
+                    HistorySearchContext contextA(1024, 16, nullptr, 0, true, false, &table, 0);
+                    HistorySearchContext contextB(1024, 16, nullptr, 0, true, false, &table, 1);
+                    contextA.set_twofold_search(true);
+                    contextB.set_twofold_search(true);
+                    historySearchOk = table.configure_workers(2)
+                        && contextA.start(*historyA, traceA, BLACK, 16, 4) == HistoryStatus::Ready
+                        && contextB.start(*historyB, traceB, BLACK, 16, 4) == HistoryStatus::Ready;
+                    if (historySearchOk) {
+                        HistoryGpsSearch searchB, searchA;
+                        const auto bResult = HistoryGpsSearchTestAccess::defense(
+                            searchB, *historyB, contextB, incomingB, historyB->captured_piece(), 4, 50000);
+                        Record bStored, aStored;
+                        const bool bStoredBeforeA = contextB.probe(*historyB, 4, incomingB, historyB->captured_piece(), bStored);
+                        const bool aStoredBeforeA = contextA.probe(*historyA, 4, incomingA, historyA->captured_piece(), aStored);
+                        const auto aResult = HistoryGpsSearchTestAccess::defense(
+                            searchA, *historyA, contextA, incomingA, historyA->captured_piece(), 4, 50000);
+                        historySearchOk &= bResult.outcome() == HistoryGpsOutcome::MateWithinDepth
+                                        && aResult.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                                        && bStoredBeforeA && bStored.proof_disproof.is_checkmate_success() && !aStoredBeforeA;
+                    }
+                }
+                tester.test("GPS history-scoped search distinguishes mate from ancestor cycle", historySearchOk);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
