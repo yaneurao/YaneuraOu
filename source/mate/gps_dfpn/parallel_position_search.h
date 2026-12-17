@@ -4,6 +4,7 @@
 #define GPS_DFPN_PARALLEL_POSITION_SEARCH_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,28 @@ namespace YaneuraOu::Mate::GpsDfpn {
 using PositionParallelTask = std::function<void(std::size_t)>;
 // executorは各番号を一度ずつ実行し、全タスクが終わってから戻る。
 using PositionParallelExecutor = std::function<void(std::size_t, const PositionParallelTask&)>;
+
+// ワーカーは自分のスロットだけを書き、監視側は読み取り時に合計する。
+// resetは探索開始前に呼ぶ。探索中は破棄・他グループとの共有をしない。
+class PositionParallelProgress {
+   public:
+    PositionParallelProgress() { reset(); }
+    void reset() {
+        for (auto& slot : nodes_) slot.value.store(0, std::memory_order_relaxed);
+    }
+    std::atomic<std::uint64_t>* slot(std::size_t worker) { return &nodes_[worker].value; }
+    std::uint64_t nodes() const {
+        std::uint64_t total = 0;
+        for (const auto& slot : nodes_)
+            total += std::min(slot.value.load(std::memory_order_relaxed),
+                              std::numeric_limits<std::uint64_t>::max() - total);
+        return total;
+    }
+   private:
+    // 別ワーカーの頻繁な更新で同じキャッシュ行を取り合わない。
+    struct alignas(64) Slot { std::atomic<std::uint64_t> value; };
+    std::array<Slot, 32> nodes_;
+};
 
 struct PositionParallelResult {
     bool started = false;
@@ -60,8 +83,10 @@ inline PositionParallelResult run_position_parallel(
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   PathCollectionConfig path_collection = {}, RecordCollectionConfig record_collection = {},
-  TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0) {
+  TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
+  PositionParallelProgress* progress = nullptr) {
     PositionParallelResult output;
+    if (progress) progress->reset();
     if (!records.available() || !records.parallel_enabled() || !executor || count == 0 || count > 32)
         return output;
     if (total_arena_bytes) {
@@ -118,7 +143,7 @@ inline PositionParallelResult run_position_parallel(
             worker_collection.trigger = std::max<std::size_t>(1, worker_collection.trigger / count);
         output.workers[i] = solvers[i]->search(*positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
-          nullptr, nullptr, nullptr, {}, &group_stop);
+          progress ? progress->slot(i) : nullptr, nullptr, nullptr, {}, &group_stop);
     });
     for (std::size_t i = 0; i < count; ++i) {
         const auto& result = output.workers[i];
@@ -135,7 +160,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   const Position& root, std::size_t total_arena_bytes, std::size_t count,
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
-  ShortSearchConfig short_search = {}) {
+  ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr) {
+    if (progress) progress->reset();
     if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!plan) return {};
@@ -144,7 +170,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
-                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes);
+                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes, progress);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

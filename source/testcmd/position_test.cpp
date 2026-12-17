@@ -9160,10 +9160,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             constexpr std::size_t hashBytes = 8 * 1024 * 1024 + 5;
             const auto plan = position_parallel_arena_plan(hashBytes);
             const auto maxPlan = position_parallel_arena_plan(std::numeric_limits<std::size_t>::max());
+            PositionParallelProgress plannedProgress;
             const auto planned = run_position_parallel_with_arena_budget(pos, hashBytes, 4, executor, 5000, 50,
-                                                                          10000, nullptr, partialConfig);
+                                                                          10000, nullptr, partialConfig, &plannedProgress);
+            const auto plannedNodes = plannedProgress.nodes();
             const auto invalidPlan = run_position_parallel_with_arena_budget(pos, std::numeric_limits<std::size_t>::max(),
-                                                                              33, executor, 5000, 50, 0, nullptr);
+                                                                              33, executor, 5000, 50, 0, nullptr,
+                                                                              {}, &plannedProgress);
             const auto plannedLine = planned.winner ? make_engine_result(pos, planned.workers[*planned.winner]) : EngineResult{};
             std::size_t plannedPath = 0, plannedTwin = 0;
             for (const auto& limits : planned.worker_table_limits) {
@@ -9177,8 +9180,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !position_parallel_arena_plan(1) && maxPlan
                         && maxPlan->position_record_bytes + maxPlan->path_record_bytes
                              + maxPlan->path_twin_bytes == std::numeric_limits<std::size_t>::max()
-                        && !invalidPlan.started && planned.started && planned.winner && plannedLine.status == EngineResultStatus::Mate
-                        && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
+                        && !invalidPlan.started && plannedProgress.nodes() == 0
+                        && planned.started && planned.winner && plannedLine.status == EngineResultStatus::Mate
+                        && planned.total_nodes == plannedNodes && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
         }
 #endif
@@ -16715,6 +16719,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                && root.working_threads == 0 && !table.has_working()
                && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen;
             tester.test("GPS shared position workers stop and release all ownership", ok);
+        }
+        {
+            PositionParallelProgress groupProgress;
+            std::atomic<bool> groupExternalStop{false}, groupDone{false};
+            PositionParallelResult groupResult;
+            const PositionParallelExecutor executor = [](std::size_t n, const PositionParallelTask& task) {
+                std::vector<std::thread> helpers;
+                for (std::size_t i = 1; i < n; ++i)
+                    helpers.emplace_back([&, i] { task(i); });
+                task(0);
+                for (auto& helper : helpers) helper.join();
+            };
+            std::thread groupThread([&] {
+                groupResult = run_position_parallel_with_arena_budget(pos, 8 * 1024 * 1024, 4, executor,
+                                                                      1000000, 50, 0, &groupExternalStop,
+                                                                      {}, &groupProgress);
+                groupDone.store(true, std::memory_order_release);
+            });
+            while (groupProgress.nodes() < 100 && !groupDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            groupExternalStop.store(true, std::memory_order_relaxed);
+            groupThread.join();
+            tester.test("GPS position worker group reports live nodes and stops",
+                        groupResult.started && groupResult.total_nodes >= 100
+                        && groupProgress.nodes() == groupResult.total_nodes && groupResult.total_nodes <= 1000000
+                        && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
         }
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver sharedStopSolver;
