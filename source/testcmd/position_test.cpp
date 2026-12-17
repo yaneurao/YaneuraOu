@@ -9910,7 +9910,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 nullptr, scopedConfig);
                             scopedSearchOk &= result.started && result.total_nodes <= 200000;
                             if (result.winner) {
-                                const auto answer = make_engine_move_only_result(*boundedMate, result.workers[*result.winner]);
+                                const auto answer = make_unverified_engine_move_only_result(*boundedMate, result.workers[*result.winner]);
                                 scopedSearchOk &= answer.status == EngineResultStatus::Unknown
                                                || (answer.status == EngineResultStatus::Mate
                                                    && answer.line.size() == 1 && answer.line.front() != tooLong);
@@ -9974,7 +9974,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             *boundedMate, hashBytes, 4, adapterExecutor, 200000, 7, 0, nullptr, config);
                         frontierOk &= parallel.started && parallel.winner.has_value();
                         if (parallel.winner) {
-                            const auto answer = make_engine_move_only_result(*boundedMate, parallel.workers[*parallel.winner]);
+                            const auto answer = make_unverified_engine_move_only_result(*boundedMate, parallel.workers[*parallel.winner]);
                             frontierOk &= answer.status == EngineResultStatus::Mate && answer.line.size() == 1
                                        && answer.line.front() != tooLong;
                         }
@@ -9998,7 +9998,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*p, 200000, 3, 0, nullptr, {}, {}, {}, config);
                     boundedNoMateOk &= result.status == ExperimentalStatus::DepthLimit
-                                    && make_engine_move_only_result(*p, result).status == EngineResultStatus::Unknown;
+                                    && make_unverified_engine_move_only_result(*p, result).status == EngineResultStatus::Unknown;
                 }
                 tester.test("GPS bounded refutations stay unresolved externally", boundedNoMateOk);
                 auto pawnPosition = std::make_unique<Position>();
@@ -10010,7 +10010,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     auto config = scopedConfig;
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*pawnPosition, 200000, 1, 0, nullptr, {}, {}, {}, config);
-                    const auto answer = make_engine_move_only_result(*pawnPosition, result);
+                    const auto answer = make_unverified_engine_move_only_result(*pawnPosition, result);
                     boundedPawnOk = answer.status == EngineResultStatus::Mate && answer.line.size() == 1
                                  && answer.line.front() != make_move_drop(PAWN, SQ_52, BLACK)
                                  && pawnPosition->pseudo_legal(answer.line.front(), true)
@@ -10028,7 +10028,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*cycle, 50000, 9, 0, nullptr, {}, {}, {}, config);
                     boundedCycleOk = solver.loop_events_ > 0
-                                  && make_engine_move_only_result(*cycle, result).status == EngineResultStatus::Unknown;
+                                  && make_unverified_engine_move_only_result(*cycle, result).status == EngineResultStatus::Unknown;
                     const auto parallel = run_position_parallel_with_arena_budget(
                         *cycle, hashBytes, 4, adapterExecutor, 50000, 9, 0, nullptr, config);
                     boundedCycleOk &= parallel.started && !parallel.winner;
@@ -10243,6 +10243,64 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS shared records respect path-specific ancestor cycle",
                             cycleMergeOk && aHit && aLoop && !bHit && !reverseBHit && reverseAHit);
                 tester.test("GPS ancestor cycle test reuses convergent record", cycleMergeOk && reverseARecord);
+                // 共有先の祖先だけに戻る合法応手がある。Bで詰みを証明してもAに流用できない。
+                BoundedArena conflictingArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable conflictingTable(conflictingArena, false, true);
+                const char* conflictingRoot = "ln2b4/3nS1+R2/k2gpp3/1pp3p2/ps1p+B3p/PLP2P3/3PP1P1P/2GS5/LN2KG1NL b RGS3P 67";
+                const auto conflictingSearch = [&](const std::array<const char*, 5>& moves,
+                                                   bool& hasAncestor, bool& cached) {
+                    using Outcome = std::pair<ExperimentalStatus, ProofDisproof>;
+                    if (mergePos->set(conflictingRoot).has_value()) return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                    SharedPositionRecordView records(conflictingTable, BLACK);
+                    records.set_depth_scope(*mergePos, 9, true);
+                    PathTable paths(BLACK);
+                    PathEncoding path(BLACK);
+                    std::vector<std::unique_ptr<NodeVisit>> ancestors;
+                    Move last = Move::none();
+                    for (const char* token : moves) {
+                        ancestors.emplace_back(new NodeVisit(paths, mergePos->board_key(), mergePos->hand_of(BLACK),
+                                                             static_cast<int>(ancestors.size())));
+                        const Move move = USIEngine::to_move(*mergePos, token);
+                        if (ancestors.back()->status() != NodeVisitStatus::Ready || !move.is_ok()
+                            || !mergePos->pseudo_legal(move, true) || !mergePos->legal(move))
+                            return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                        const Color mover = mergePos->side_to_move();
+                        path.push(move);
+                        mergePos->do_move(move);
+                        if (mover == BLACK && !mergePos->checkers())
+                            return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                        last = move;
+                    }
+                    Record before;
+                    cached = conflictingTable.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
+                                                               BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
+                    const Move returning = USIEngine::to_move(*mergePos, "7b8c");
+                    if (!returning.is_ok() || !mergePos->pseudo_legal(returning, true) || !mergePos->legal(returning))
+                        return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                    mergePos->do_move(returning);
+                    const auto* ancestor = paths.probe(mergePos->board_key(), mergePos->hand_of(BLACK));
+                    hasAncestor = ancestor && ancestor->visiting;
+                    mergePos->undo_move(returning);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&conflictingTable);
+                    solver.short_search_ = scopedConfig;
+                    solver.short_search_.depth_frontier_refutation = true;
+                    solver.depth_limit_ = 9;
+                    solver.limit_ = 50000;
+                    solver.attack_scratch_.resize(10);
+                    solver.defense_scratch_.resize(10);
+                    const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(1000000, 1000000),
+                                                       5, last, nullptr, 5);
+                    return Outcome{result.status, result.record.proof_disproof};
+                };
+                bool bAncestor = false, bCached = false, aAncestor = false, aCached = false;
+                const auto bProof = conflictingSearch({"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"}, bAncestor, bCached);
+                const auto aProof = conflictingSearch({"R*9b", "9c8c", "9b9c", "8c7b", "9c9b"}, aAncestor, aCached);
+                // 現在の共有局面表は祖先を含まないため、誤ってAへ証明を返す。
+                // この危険性を追跡するテストであり、未検証結果をエンジンの返答に使わない。
+                tester.test("GPS shared proof exposes path-specific defender cycle hazard",
+                            !bAncestor && !bCached && bProof.first == ExperimentalStatus::Complete
+                            && bProof.second.is_checkmate_success() && aAncestor && aCached
+                            && aProof.first == ExperimentalStatus::Complete && aProof.second.is_checkmate_success());
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
@@ -15074,15 +15132,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif // !defined(__EMSCRIPTEN__)
 #endif // defined(USE_MATE_DFPN)
         const auto mateEngineResult = make_engine_result(pos, experimentalMate);
-        const auto moveOnlyResult = make_engine_move_only_result(pos, experimentalMate);
+        const auto moveOnlyResult = make_unverified_engine_move_only_result(pos, experimentalMate);
         auto badMoveOnly = experimentalMate;
         badMoveOnly.record.best_move = Move::null();
-        const auto rejectedMoveOnly = make_engine_move_only_result(pos, badMoveOnly);
+        const auto rejectedMoveOnly = make_unverified_engine_move_only_result(pos, badMoveOnly);
         auto unprovenMoveOnly = experimentalMate;
         unprovenMoveOnly.record.proof_disproof = ProofDisproof::unknown();
-        const auto rejectedUnprovenMove = make_engine_move_only_result(pos, unprovenMoveOnly);
+        const auto rejectedUnprovenMove = make_unverified_engine_move_only_result(pos, unprovenMoveOnly);
         std::atomic<bool> moveOnlyStop{true};
-        const auto stoppedMoveOnly = make_engine_move_only_result(pos, experimentalMate, &moveOnlyStop);
+        const auto stoppedMoveOnly = make_unverified_engine_move_only_result(pos, experimentalMate, &moveOnlyStop);
         ShortSearchConfig moveOnlyConfig;
         moveOnlyConfig.skip_proof_reconstruction = true;
         const auto moveOnlySearch = experimental.search(pos, 10000, 20, 10000, nullptr, {}, {}, {}, moveOnlyConfig);
@@ -15095,7 +15153,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && moveOnlySearch.status == ExperimentalStatus::Complete
                     && moveOnlySearch.nodes == experimentalMate.nodes && moveOnlySearch.proof_tree_nodes == 0
                     && moveOnlySearch.line.moves.empty()
-                    && make_engine_move_only_result(pos, moveOnlySearch).status == EngineResultStatus::Mate
+                    && make_unverified_engine_move_only_result(pos, moveOnlySearch).status == EngineResultStatus::Mate
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         ShortSearchConfig boundedProofConfig;
         boundedProofConfig.proof_tree_uses_search_budget = true;

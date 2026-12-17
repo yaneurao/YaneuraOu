@@ -18,9 +18,9 @@ struct EngineResult {
     std::vector<Move> line;
 };
 
-// 初手だけが必要な呼び出し用。探索の証明を前提にしつつ、表の手は実局面で検証する。
-// PV全体や詰み手数を保証しない。表の衝突等で不正手なら未確定として返す。
-inline EngineResult make_engine_move_only_result(const Position& pos, const ExperimentalResult& search,
+// 研究用の未検証結果。局面表の証明は別手順の循環に依存する場合があるため、
+// エンジンの返答には使わず、現在の根から全応手を確認するmake_engine_resultを使う。
+inline EngineResult make_unverified_engine_move_only_result(const Position& pos, const ExperimentalResult& search,
                                                  const std::atomic<bool>* stop = nullptr) {
     if ((stop && stop->load(std::memory_order_relaxed)) || search.status == ExperimentalStatus::Stopped)
         return {EngineResultStatus::Stopped, {}};
