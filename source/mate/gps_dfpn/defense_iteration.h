@@ -13,6 +13,7 @@
 #include "defense_node.h"
 #include "grouped_contribution.h"
 #include "grouped_move.h"
+#include "move_validation.h"
 #include "threshold.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -46,10 +47,10 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
         const auto& child = node.children[index];
         const Move response = child.move;
         const Move continuation = child.state.record.best_move;
-        if (!response.is_ok() || !pos.pseudo_legal(response, true) || !pos.legal(response))
+        if (!valid_position_move(pos, response))
             return std::nullopt;
         pos.do_move(response);
-        if (!continuation.is_ok() || !pos.pseudo_legal(continuation, true) || !pos.legal(continuation))
+        if (!valid_position_move(pos, continuation))
         {
             pos.undo_move(response);
             return std::nullopt;

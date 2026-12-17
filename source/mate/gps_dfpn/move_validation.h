@@ -20,10 +20,12 @@ inline bool well_formed_oracle_move(Move move) {
 }
 
 // pseudo_legal()は正常な生成手を前提とし、相手玉を取る手も自らは除外しない。
-inline bool valid_stored_move(const Position& pos, Move move, Color attacker) {
+inline bool valid_position_move(const Position& pos, Move move) {
     return well_formed_oracle_move(move) && type_of(pos.piece_on(move.to_sq())) != KING
-        && pos.pseudo_legal(move, true) && pos.legal(move)
-        && (pos.side_to_move() != attacker || pos.gives_check(move));
+        && pos.pseudo_legal(move, true) && pos.legal(move);
+}
+inline bool valid_stored_move(const Position& pos, Move move, Color attacker) {
+    return valid_position_move(pos, move) && (pos.side_to_move() != attacker || pos.gives_check(move));
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

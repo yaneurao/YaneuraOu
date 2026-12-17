@@ -7898,6 +7898,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         kingEscape.record.node_count = 1;
         kingEscape.record.best_move = make_move(SQ_55, SQ_58, W_ROOK);
         potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_49, B_KING), kingEscape, false});
+        {
+            auto invalidBranch = potentialFalseBranch;
+            invalidBranch.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
+            std::array<bool, MAX_MOVES> targets{};
+            targets[0] = true;
+            const auto before = pos.sfen();
+            const auto result = detect_false_branch(pos, invalidBranch, targets);
+            tester.test("GPS false-branch rejects malformed stored continuation", !result && pos.sfen() == before);
+        }
         const auto pendingFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                 ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS defense iteration detects false branch and restores position",
