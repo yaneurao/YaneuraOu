@@ -436,6 +436,9 @@ inline bool save_history_defense_node(const Position& pos, HistorySearchContext&
         || !node.history.matches(pos, history) || node.record.dag_moves.count() || node.record.false_branch
         // 省略した応手を調べる前に詰みを確定してはならない。
         || (node.move_subset && node.record.proof_disproof.is_checkmate_success())) return false;
+    // 固定順に戻す必要がなければ、一時的な完全記録を作らずに保存する。
+    if (!node.move_order && !node.move_subset)
+        return history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, node.record);
     const auto record = node.record_for_table();
     return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }

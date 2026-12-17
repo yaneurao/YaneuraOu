@@ -6330,6 +6330,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && parentRestored && otherRejected && restarted == HistoryStatus::Ready && staleRejected
                         && pos.sfen() == rootSfen);
         }
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(2, 2);
+            const auto ready = context.start(pos, history, BLACK, 0, 1);
+            AttackNode node;
+            node.status = AttackNodeStatus::Ready;
+            node.history = {&context, context.path_token(), 5, Move::none(), PIECE_NB};
+            node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            node.record.solved.set(130);
+            const bool saved = save_history_attack_node(pos, context, node);
+            node.record.solved.reset();
+            Record read;
+            tester.test("GPS history attack direct save retains independent extended flags",
+                        ready == HistoryStatus::Ready && saved
+                        && context.probe(pos, 5, Move::none(), PIECE_NB, read)
+                        && read.solved.test(130) && read.solved.count() == 1 && pos.sfen() == rootSfen);
+        }
         reversedChecks.pop_back();
         const auto invalidOrder = prepare_attack_node(pos, reorderedRecords, gpsPaths, rootPath, false, &reversedChecks);
         tester.test("GPS attack node rejects a changed move set", invalidOrder.status == AttackNodeStatus::Unsupported);
@@ -6777,6 +6794,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ready == HistoryStatus::Ready && otherReady == HistoryStatus::Ready && saved && canonical
                         && parentRestored && otherRejected && restarted == HistoryStatus::Ready && staleRejected
                         && pos.sfen() == defenseSfen);
+        }
+        {
+            const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
+            HistorySearchContext context(2, 2);
+            const auto ready = context.start(pos, history, WHITE, 0, 1);
+            DefenseNode node;
+            node.status = DefenseNodeStatus::Ready;
+            node.history = {&context, context.path_token(), 5, Move::none(), PIECE_NB};
+            node.record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            node.record.solved.set(130);
+            const bool saved = save_history_defense_node(pos, context, node);
+            node.record.solved.reset();
+            Record read;
+            tester.test("GPS history defense direct save retains independent extended flags",
+                        ready == HistoryStatus::Ready && saved
+                        && context.probe(pos, 5, Move::none(), PIECE_NB, read)
+                        && read.solved.test(130) && read.solved.count() == 1 && pos.sfen() == defenseSfen);
         }
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         {

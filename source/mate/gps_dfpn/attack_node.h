@@ -345,6 +345,9 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
 inline bool save_history_attack_node(const Position& pos, HistorySearchContext& history, const AttackNode& node) {
     if ((node.status != AttackNodeStatus::Ready && node.status != AttackNodeStatus::Final)
         || !node.history.matches(pos, history) || node.record.dag_moves.count() || node.record.false_branch) return false;
+    // 変換が不要なら探索中の記録を直接保存する。
+    if (!node.move_order)
+        return history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, node.record);
     const auto record = node.record_for_table();
     return record && history.store(pos, node.history.remaining, node.history.incoming, node.history.captured, *record);
 }
