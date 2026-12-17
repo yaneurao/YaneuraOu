@@ -10411,6 +10411,39 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS history-scoped search distinguishes mate from ancestor cycle", historySearchOk);
+                bool concurrentHistoryOk = historyIsolation;
+                for (int attempt = 0; attempt < 5 && concurrentHistoryOk; ++attempt) {
+                    BoundedArena arena(8 * 1024 * 1024);
+                    ConcurrentHistoryRecordTable table(arena, 1024, 16, 16);
+                    HistorySearchContext contextA(1024, 16, nullptr, 0, true, false, &table, 0);
+                    HistorySearchContext contextB(1024, 16, nullptr, 0, true, false, &table, 1);
+                    contextA.set_twofold_search(true);
+                    contextB.set_twofold_search(true);
+                    concurrentHistoryOk = table.configure_workers(2)
+                        && contextA.start(*historyA, traceA, BLACK, 16, 4) == HistoryStatus::Ready
+                        && contextB.start(*historyB, traceB, BLACK, 16, 4) == HistoryStatus::Ready;
+                    if (!concurrentHistoryOk) break;
+                    HistoryGpsResult resultA, resultB;
+                    std::atomic<bool> start{false};
+                    std::thread threadA([&] {
+                        HistoryGpsSearch search;
+                        while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                        resultA = HistoryGpsSearchTestAccess::defense(
+                            search, *historyA, contextA, incomingA, historyA->captured_piece(), 4, 50000);
+                    });
+                    std::thread threadB([&] {
+                        HistoryGpsSearch search;
+                        while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                        resultB = HistoryGpsSearchTestAccess::defense(
+                            search, *historyB, contextB, incomingB, historyB->captured_piece(), 4, 50000);
+                    });
+                    start.store(true, std::memory_order_release);
+                    threadA.join();
+                    threadB.join();
+                    concurrentHistoryOk = resultA.outcome() == HistoryGpsOutcome::NoMateWithinDepth
+                                       && resultB.outcome() == HistoryGpsOutcome::MateWithinDepth;
+                }
+                tester.test("GPS concurrent history searches isolate cycle and mate", concurrentHistoryOk);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
