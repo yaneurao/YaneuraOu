@@ -16504,6 +16504,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                      || liveResult.status == ExperimentalStatus::Complete)
                     && liveResult.nodes >= 100 && liveNodes.load(std::memory_order_relaxed) == liveResult.nodes
                     && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
+        {
+            // 同じ根を担当する複数ワーカーを探索途中で止め、全員の担当解除を調べる。
+            constexpr unsigned count = 4;
+            BoundedArena arena(32 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            PositionRestartSignals signals;
+            using Worker = BasicExperimentalSolver<SharedPositionRecordView>;
+            std::array<std::unique_ptr<Position>, count> positions;
+            std::array<std::unique_ptr<Worker>, count> workers;
+            std::array<ExperimentalResult, count> results;
+            std::array<std::atomic<std::uint64_t>, count> progress{};
+            std::array<std::atomic<bool>, count> done{};
+            std::atomic<unsigned> ready{0};
+            std::atomic<bool> stop{false};
+            std::vector<std::thread> threads;
+            bool ok = true;
+            for (unsigned i = 0; i < count; ++i) {
+                positions[i] = std::make_unique<Position>();
+                positions[i]->copy_from(pos);
+                workers[i] = std::make_unique<Worker>(&table);
+                ok &= workers[i]->set_worker_id(i);
+                workers[i]->set_restart_signals(&signals);
+            }
+            for (unsigned i = 0; i < count; ++i)
+                threads.emplace_back([&, i] {
+                    ready.fetch_add(1, std::memory_order_release);
+                    while (ready.load(std::memory_order_acquire) != count) std::this_thread::yield();
+                    results[i] = workers[i]->search(*positions[i], 1000000, 50, 0, &stop, {}, {}, {}, {}, &progress[i]);
+                    done[i].store(true, std::memory_order_release);
+                });
+            for (unsigned i = 0; i < count; ++i)
+                while (progress[i].load(std::memory_order_relaxed) < 100 && !done[i].load(std::memory_order_acquire))
+                    std::this_thread::yield();
+            stop.store(true, std::memory_order_relaxed);
+            for (auto& thread : threads) thread.join();
+            for (unsigned i = 0; i < count; ++i)
+                ok &= (results[i].status == ExperimentalStatus::Stopped || results[i].status == ExperimentalStatus::Complete)
+                   && results[i].nodes >= 100 && progress[i].load(std::memory_order_relaxed) == results[i].nodes
+                   && positions[i]->key() == deepNoMateKey && positions[i]->sfen() == deepNoMateSfen;
+            Record root;
+            ok &= table.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK), pos.hand_of(WHITE), root)
+               && root.working_threads == 0 && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen;
+            tester.test("GPS shared position workers stop and release root ownership", ok);
+        }
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver sharedStopSolver;
         sharedStopSolver.alloc(8);
