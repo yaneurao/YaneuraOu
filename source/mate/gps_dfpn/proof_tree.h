@@ -92,9 +92,17 @@ class BasicProofTreeTraversal {
         {
             if (!pos.checkers())
                 return {ProofLineStatus::InvalidMove, {}};
-            if (MoveList<LEGAL_ALL>(pos).size() == 0)
+            const MoveList<LEGAL_ALL> escapes(pos);
+            if (escapes.size() == 0)
                 return {ProofLineStatus::Complete, {}};
+            return walk_nonterminal(pos, record, ply, last_move, &escapes);
         }
+        return walk_nonterminal(pos, record, ply, last_move, nullptr);
+    }
+
+    // 受方の合法応手は末端判定と全応手の復元で共用する。
+    ProofLine walk_nonterminal(Position& pos, const Record& record, int ply, Move last_move,
+                               const MoveList<LEGAL_ALL>* escapes) {
         if (ply >= max_plies_)
             return {ProofLineStatus::PlyLimit, {}};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -109,10 +117,10 @@ class BasicProofTreeTraversal {
         visited_.push_back(visit);
 
         ProofLine result;
-        if (attacking)
-            result = attack_line(pos, record, ply, last_move);
+        if (escapes)
+            result = defense_line(pos, ply, *escapes);
         else
-            result = defense_line(pos, ply);
+            result = attack_line(pos, record, ply, last_move);
         visited_.pop_back();
         return result;
     }
@@ -556,9 +564,9 @@ class BasicProofTreeTraversal {
         }
     }
 
-    ProofLine defense_line(Position& pos, int ply) {
+    ProofLine defense_line(Position& pos, int ply, const MoveList<LEGAL_ALL>& escapes) {
         ProofLine longest{ProofLineStatus::Complete, {}};
-        for (Move move : MoveList<LEGAL_ALL>(pos))
+        for (Move move : escapes)
         {
             pos.do_move(move);
             const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
