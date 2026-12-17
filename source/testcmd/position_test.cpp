@@ -10124,6 +10124,54 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                   && records.probe(*transposed).proof_disproof == ProofDisproof::unknown();
                 }
                 tester.test("GPS converging paths keep loop records separate", transposedOk);
+                // 二つの合法王手手順が合流する。先行手順の実探索で作った表を
+                // 後続手順で再利用し、同じ手順を空表で探索した場合とも比べる。
+                bool actualMergeOk = true;
+                BoundedArena mergeArena(8 * 1024 * 1024), freshArena(8 * 1024 * 1024);
+                ConcurrentPositionRecordTable mergeTable(mergeArena, false, true), freshTable(freshArena, false, true);
+                auto mergePos = std::make_unique<Position>();
+                const auto runMerge = [&](ConcurrentPositionRecordTable& table, const std::array<const char*, 3>& moves,
+                                          bool* cached) {
+                    if (mergePos->set("k8/9/9/9/9/9/9/9/K8 b PLN 1").has_value()) return false;
+                    SharedPositionRecordView records(table, BLACK);
+                    records.set_depth_scope(*mergePos, 9, true);
+                    PathTable paths(BLACK);
+                    PathEncoding path(BLACK);
+                    std::vector<std::unique_ptr<NodeVisit>> ancestors;
+                    Move last = Move::none();
+                    for (const char* token : moves) {
+                        ancestors.emplace_back(new NodeVisit(paths, mergePos->board_key(), mergePos->hand_of(BLACK),
+                                                             static_cast<int>(ancestors.size())));
+                        const Move move = USIEngine::to_move(*mergePos, token);
+                        if (ancestors.back()->status() != NodeVisitStatus::Ready || !move.is_ok()
+                            || !mergePos->pseudo_legal(move, true) || !mergePos->legal(move)) return false;
+                        const Color mover = mergePos->side_to_move();
+                        path.push(move);
+                        mergePos->do_move(move);
+                        if (mover == BLACK && !mergePos->checkers()) return false;
+                        last = move;
+                    }
+                    Record before;
+                    if (cached) *cached = table.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
+                                                                 BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
+                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    solver.short_search_ = scopedConfig;
+                    solver.short_search_.depth_frontier_refutation = true;
+                    solver.depth_limit_ = 9;
+                    solver.limit_ = 50000;
+                    solver.attack_scratch_.resize(10);
+                    solver.defense_scratch_.resize(10);
+                    const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(100, 100),
+                                                       3, last, nullptr, 3);
+                    return result.status == ExperimentalStatus::Complete
+                        && !result.record.proof_disproof.is_checkmate_success();
+                };
+                bool reused = false, empty = true;
+                actualMergeOk &= runMerge(mergeTable, {"L*9b", "9a8a", "9b9a+"}, nullptr);
+                actualMergeOk &= runMerge(mergeTable, {"L*9c", "9a8a", "9c9a+"}, &reused);
+                actualMergeOk &= runMerge(freshTable, {"L*9c", "9a8a", "9c9a+"}, &empty);
+                tester.test("GPS bounded actual converging paths reuse records without false mate",
+                            actualMergeOk && reused && !empty);
 #endif
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
