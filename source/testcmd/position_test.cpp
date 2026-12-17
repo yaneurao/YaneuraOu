@@ -9858,21 +9858,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes
                         && cycleAdapter.cycle_progress_.arena_used.load(std::memory_order_relaxed) == 0;
                     cycleAdapter.set_cycle_fallback_study({20000, 100000, true, 256, 32 * 1024 * 1024, true, true});
-                    std::atomic<bool> cycleFinished{false};
-                    Move interruptedCycle = Move::null();
-                    std::thread cycleThread([&] {
-                        interruptedCycle = cycleAdapter.mate_dfpn(*cycleRoot);
-                        cycleFinished.store(true, std::memory_order_relaxed);
-                    });
-                    while (!cycleFinished.load(std::memory_order_relaxed)
-                           && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) < 256)
-                        std::this_thread::yield();
-                    const bool sawGraph = !cycleFinished.load(std::memory_order_relaxed);
-                    if (sawGraph) cycleAdapter.dfpn_stop(true);
-                    cycleThread.join();
-                    const bool interrupted = sawGraph && interruptedCycle == Move::none()
-                        && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes;
-                    cycleAdapter.dfpn_stop(false);
+                    bool interrupted = true;
+                    for (std::size_t workers : {std::size_t(1), std::size_t(4)}) {
+                        cycleAdapter.set_parallel_executor(workers, adapterExecutor);
+                        cycleAdapter.cycle_progress_.reset();
+                        std::atomic<bool> cycleFinished{false};
+                        Move interruptedCycle = Move::null();
+                        std::thread cycleThread([&] {
+                            interruptedCycle = cycleAdapter.mate_dfpn(*cycleRoot);
+                            cycleFinished.store(true, std::memory_order_relaxed);
+                        });
+                        while (!cycleFinished.load(std::memory_order_relaxed)
+                               && cycleAdapter.cycle_progress_.expanded.load(std::memory_order_relaxed) < 256)
+                            std::this_thread::yield();
+                        const bool sawGraph = !cycleFinished.load(std::memory_order_relaxed);
+                        if (sawGraph) cycleAdapter.dfpn_stop(true);
+                        cycleThread.join();
+                        interrupted &= sawGraph && interruptedCycle == Move::none()
+                            && cycleAdapter.get_nodes_searched() <= cycleConfig.max_nodes;
+                        cycleAdapter.dfpn_stop(false);
+                    }
+                    cycleAdapter.set_parallel_executor(1, adapterExecutor);
                     cycleConfig.max_nodes = 1000;
                     cycleAdapter.set_config(cycleConfig);
                     const Move limitedCycle = cycleAdapter.mate_dfpn(*cycleRoot);
