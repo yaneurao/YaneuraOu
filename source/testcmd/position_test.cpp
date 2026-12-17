@@ -60,6 +60,7 @@
 #include "../mate/gps_dfpn/engine_result.h"
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/parallel_position_search.h"
+#include "../mate/gps_dfpn/parallel_engine_solver.h"
 #include "../mate/gps_dfpn/engine_solver.h"
 #include "../mate/gps_dfpn/repetition_history.h"
 #include "../mate/gps_dfpn/history_bounded_proof.h"
@@ -9215,6 +9216,49 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     for (std::size_t i = 1; i < usedIds.size(); ++i)
                         poolOk &= usedIds[i] == poolIds[i];
                 }
+#if defined(USE_MATE_DFPN)
+                const PositionParallelExecutor adapterExecutor = [&](std::size_t n, const PositionParallelTask& task) {
+                    for (std::size_t i = 1; i < n; ++i)
+                        pool.run_on_thread(i, [&, i] { task(i); });
+                    task(0);
+                    pool.wait_for_helpers();
+                };
+                ParallelPositionEngineSolver adapter;
+                adapter.set_parallel_executor(4, adapterExecutor);
+                adapter.alloc(8);
+                Mate::Dfpn::MateConfig mateConfig;
+                mateConfig.max_nodes = 5000;
+                adapter.set_config(mateConfig);
+                const Move adapterMove = adapter.mate_dfpn(pos);
+                const auto adapterPv = adapter.get_pv();
+                const bool solvedAdapter = adapterMove.is_ok() && !adapterPv.empty() && adapterPv.front() == adapterMove
+                                        && adapter.get_current_pv() == adapterPv
+                                        && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
+                adapter.dfpn_stop(true);
+                const Move stoppedMove = adapter.mate_dfpn(pos);
+                const bool stoppedAdapter = stoppedMove == Move::none() && adapter.get_nodes_searched() == 0;
+                adapter.dfpn_stop(false);
+                mateConfig.max_nodes = 1;
+                adapter.set_config(mateConfig);
+                const Move limitedMove = adapter.mate_dfpn(pos);
+                const bool limitedAdapter = limitedMove == Move::none() && adapter.get_nodes_searched() <= 1;
+                mateConfig.max_nodes = 5000;
+                adapter.set_config(mateConfig);
+                auto noMate = std::make_unique<Position>();
+                const bool noMateSet = !noMate->set("4k4/9/9/9/9/9/9/9/4K4 b - 1").has_value();
+                const Move noMateMove = noMateSet ? adapter.mate_dfpn(*noMate) : Move::none();
+                const bool noMateAdapter = noMateSet && noMateMove == Move::null() && adapter.get_pv().empty();
+                auto historyPos = std::make_unique<Position>();
+                historyPos->copy_from(pos);
+                const Move historyMove = *MoveList<LEGAL_ALL>(*historyPos).begin();
+                historyPos->do_move(historyMove);
+                const Move rejectedMove = adapter.mate_dfpn(*historyPos);
+                const bool historyRejected = rejectedMove == Move::none() && adapter.incomplete_reason()
+                    && std::string(adapter.incomplete_reason()) == "GPS parallel position search with prior history is unsupported";
+                tester.test("GPS parallel adapter uses pool and honors stop and node limit",
+                            solvedAdapter && stoppedAdapter && limitedAdapter && noMateAdapter && historyRejected
+                            && pos.key() == partialKey);
+#endif
                 pool.shutdown();
                 tester.test("GPS worker group reuses generic thread pool", poolOk && pos.key() == partialKey);
             }

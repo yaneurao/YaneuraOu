@@ -1,0 +1,122 @@
+// Internal experimental adapter for the shared-position GPS worker group.
+// Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
+#ifndef GPS_DFPN_PARALLEL_ENGINE_SOLVER_H_INCLUDED
+#define GPS_DFPN_PARALLEL_ENGINE_SOLVER_H_INCLUDED
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <new>
+#include <utility>
+#include <vector>
+
+#include "../mate.h"
+#include "engine_result.h"
+#include "parallel_position_search.h"
+
+#if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
+namespace YaneuraOu::Mate::GpsDfpn {
+
+// 研究用。executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
+// 探索中に設定・破棄しない。根以前の履歴には対応しない。
+class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
+   public:
+    using Dfpn::MateDfpnSolverInterface::mate_dfpn;
+    void set_parallel_executor(std::size_t count, PositionParallelExecutor executor) {
+        workers_ = std::min<std::size_t>(count, 32);
+        executor_ = std::move(executor);
+    }
+    void alloc(std::size_t size_mb) override {
+        constexpr std::size_t MB = 1024 * 1024;
+        table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
+                     ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+    }
+    void alloc_by_nodes_limit(std::size_t nodes_limit) override {
+        constexpr std::size_t BytesPerNode = 512;
+        table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
+                     ? std::numeric_limits<std::size_t>::max() : nodes_limit * BytesPerNode;
+    }
+    void set_hash_table(MateHashTable*) override {}
+    void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
+    Move mate_dfpn(const Position& root, u64 node_limit) override {
+        progress_.reset();
+        pv_progress_.clear();
+        pv_.clear();
+        reason_ = nullptr;
+        if (stop.load(std::memory_order_relaxed)) return Move::none();
+        if (root.rep_window() != 0) {
+            reason_ = "GPS parallel position search with prior history is unsupported";
+            return Move::none();
+        }
+        if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_)) {
+            reason_ = "GPS parallel worker configuration unavailable";
+            return Move::none();
+        }
+        const auto capacity = root.remaining_state_capacity();
+        if (capacity < 3) {
+            reason_ = "GPS depth limit reached";
+            return Move::none();
+        }
+        int depth = std::min<int>(MAX_PLY - 1, static_cast<int>(capacity - 3));
+        if (max_game_ply_ > 0) {
+            const auto remaining = std::int64_t(max_game_ply_) - std::int64_t(root.game_ply()) + 1;
+            if (remaining <= 0) {
+                reason_ = "GPS depth limit reached";
+                return Move::none();
+            }
+            depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
+        }
+        // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
+        const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
+                                                                    node_limit, depth, 100000, &stop, {}, &progress_);
+        if (!group.started) {
+            reason_ = "GPS parallel worker group could not start";
+            return Move::none();
+        }
+        if (!group.winner) {
+            if (!stop.load(std::memory_order_relaxed))
+                reason_ = "GPS parallel search did not resolve the position";
+            return Move::none();
+        }
+        auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+        if (!validation_pos) {
+            reason_ = "GPS result validation could not allocate a position";
+            return Move::none();
+        }
+        validation_pos->copy_from(root);
+        auto result = make_engine_result(*validation_pos, group.workers[*group.winner], &stop);
+        if (result.status == EngineResultStatus::NoMate) return Move::null();
+        if (result.status != EngineResultStatus::Mate || result.line.empty()) {
+            if (result.status != EngineResultStatus::Stopped)
+                reason_ = "GPS parallel result could not be validated";
+            return Move::none();
+        }
+        pv_ = std::move(result.line);
+        pv_progress_.publish(pv_);
+        return pv_.front();
+    }
+    std::vector<Move> get_pv() const override { return pv_; }
+    std::vector<Move> get_current_pv() const override { return pv_progress_.snapshot(); }
+    u64 get_nodes_searched() const override { return progress_.nodes(); }
+    int get_mate_ply() const override { return static_cast<int>(pv_.size()); }
+    bool is_out_of_memory() const override { return false; }
+    const char* incomplete_reason() const override { return reason_; }
+    // 共有表のライブ使用量は未接続。0は現在の使用率の計測値ではない。
+    int hashfull() const override { return 0; }
+
+   private:
+    PositionParallelExecutor executor_;
+    std::size_t workers_ = 0, table_bytes_ = 0;
+    int max_game_ply_ = 0;
+    PositionParallelProgress progress_;
+    PvProgress pv_progress_;
+    std::vector<Move> pv_;
+    const char* reason_ = nullptr;
+};
+
+} // namespace YaneuraOu::Mate::GpsDfpn
+#endif
+#endif // GPS_DFPN_PARALLEL_ENGINE_SOLVER_H_INCLUDED
