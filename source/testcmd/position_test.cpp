@@ -9903,9 +9903,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 adapter.set_config(mateConfig);
                 const bool fourfoldRejected = !adapter.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Fourfold)
                     && adapter.mate_dfpn(pos) == Move::none() && adapter.config_error() != nullptr;
-                tester.test("GPS parallel accepts explicit twofold and rejects fourfold",
-                            explicitTwofoldOk && fourfoldRejected);
+                const bool fourfoldDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
+                    && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
                 mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::SolverDefault;
+                mateConfig.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                adapter.set_config(mateConfig);
+                const bool goalDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
+                    && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
+                mateConfig.goal = Mate::Dfpn::MateGoal::AnyMate;
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::IncludePrior;
+                adapter.set_config(mateConfig);
+                const bool historyDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
+                    && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                mateConfig.position_history_plies = 0;
+                adapter.set_config(mateConfig);
+                const bool positionHistoryDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
+                    && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
+                mateConfig.position_history_plies = -1;
+                adapter.set_config(mateConfig);
+                const Move supportedDirectMove = adapter.mate_dfpn(pos, 5000);
+                const bool supportedDirectOk = supportedDirectMove.is_ok() && pos.pseudo_legal(supportedDirectMove, true)
+                    && pos.legal(supportedDirectMove) && pos.gives_check(supportedDirectMove)
+                    && adapter.config_error() == nullptr && adapter.get_nodes_searched() > 0;
+                tester.test("GPS parallel accepts explicit twofold and rejects fourfold",
+                            explicitTwofoldOk && fourfoldRejected && fourfoldDirectRejected
+                                && goalDirectRejected && historyDirectRejected && positionHistoryDirectRejected
+                                && supportedDirectOk);
+                mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::SolverDefault;
+                mateConfig.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
+                mateConfig.position_history_plies = -1;
                 adapter.set_config(mateConfig);
                 mateConfig.need_pv = false;
                 adapter.set_config(mateConfig);
