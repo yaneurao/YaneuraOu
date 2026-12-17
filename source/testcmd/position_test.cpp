@@ -9898,6 +9898,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         }
                 } else scopedSearchOk = false;
                 tester.test("GPS scoped parallel search separates records and bounds", scopedSearchOk);
+                // この3手詰めでは、先に調べる枝が手数上限に達する。
+                // 他の王手に詰みがあっても現在は探索全体が未確定で戻る。
+                auto depthCase = std::make_unique<Position>();
+                bool depthCaseOk = !depthCase->set(
+                    "l3k3l/4g1G2/p1npsp+P1p/4p3g/2p3K1B/P1P1P2GP/4+n+rP2/9/L+p3+ns1L w rb2sn5p 136").has_value();
+                if (depthCaseOk) {
+                    BoundedArena caseArena(8 * 1024 * 1024);
+                    ConcurrentPositionRecordTable caseTable(caseArena, false, true);
+                    BasicExperimentalSolver<SharedPositionRecordView> caseSolver(&caseTable);
+                    const auto result = caseSolver.search(*depthCase, 200000, 3, 0, nullptr,
+                                                          {}, {}, {}, scopedConfig);
+                    depthCaseOk = result.status == ExperimentalStatus::DepthLimit;
+                    auto incompatible = scopedConfig;
+                    incompatible.osl_dag_tracing = true;
+                    depthCaseOk &= caseSolver.search(*depthCase, 200000, 3, 0, nullptr,
+                                                     {}, {}, {}, incompatible).status == ExperimentalStatus::Unsupported;
+                }
+                tester.test("GPS scoped depth limit remains unresolved", depthCaseOk);
                 // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
                 // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
                 auto shallow = std::make_unique<Position>();
