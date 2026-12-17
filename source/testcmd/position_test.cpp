@@ -5368,6 +5368,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, noMate);
             const auto sharedReused = shared.probe(*target, BLACK);
+            const SharedPositionRecordView sharedView(shared, BLACK);
+            bool sharedDominance = false;
+            auto sharedRaw = sharedView.probe(target->board_key(), target->hand_of(BLACK),
+                                               target->hand_of(WHITE), &sharedDominance);
+            const auto sharedValidated = sharedView.validate_probe(*target, std::move(sharedRaw), sharedDominance);
             RecordTable collision(BLACK);
             Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
             invalid.proof_disproof = ProofDisproof::no_checkmate();
@@ -5380,6 +5385,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && validated.best_move == reused.best_move
                         && sharedStored && sharedReused.proof_disproof.is_checkmate_fail()
                         && !sharedReused.best_move.is_ok()
+                        && sharedDominance && sharedValidated.proof_disproof == sharedReused.proof_disproof
+                        && sharedValidated.best_move == sharedReused.best_move
                         && collisionStored && !collision.probe(*target).proof_disproof.is_final());
         }
         {
@@ -5406,6 +5413,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, mate);
             const auto sharedReused = shared.probe(*target, BLACK);
+            const SharedPositionRecordView sharedView(shared, BLACK);
+            bool sharedDominance = false;
+            auto sharedRaw = sharedView.probe(target->board_key(), target->hand_of(BLACK),
+                                               target->hand_of(WHITE), &sharedDominance);
+            const auto sharedValidated = sharedView.validate_probe(*target, std::move(sharedRaw), sharedDominance);
             RecordTable collision(BLACK);
             Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
             invalid.proof_disproof = ProofDisproof::checkmate();
@@ -5425,6 +5437,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && validated.best_move == reused.best_move
                         && sharedStored && sharedReused.proof_disproof.is_checkmate_success()
                         && !sharedReused.best_move.is_ok()
+                        && sharedDominance && sharedValidated.proof_disproof == sharedReused.proof_disproof
+                        && sharedValidated.best_move == sharedReused.best_move
                         && collisionStored && !collision.probe(*target).proof_disproof.is_final()
                         && badStored && rejectedOccupied && badEscapeStored
                         && !badDominance.probe(*target).proof_disproof.is_final());
