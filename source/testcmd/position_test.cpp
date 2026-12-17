@@ -2583,6 +2583,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("King8Info agrees with OSL reference positions", king8Matches);
 #if defined(GPS_PACKED_EFFECT_VERIFY)
+        // 全駒種・全升で短い利きの方向と盤端処理を検証する。
+        // set() 内でも更新した短い利きを attacks_bb と照合する。
+        bool allSinglePieceEffectsMatch = true;
+        for (const char* piece : {"P", "L", "N", "S", "G", "B", "R", "K",
+                                  "+P", "+L", "+N", "+S", "+B", "+R",
+                                  "p", "l", "n", "s", "g", "b", "r", "k",
+                                  "+p", "+l", "+n", "+s", "+b", "+r"}) {
+            for (int rank = 0; rank < 9 && allSinglePieceEffectsMatch; ++rank)
+                for (int file = 0; file < 9 && allSinglePieceEffectsMatch; ++file) {
+                    std::string sfen;
+                    for (int r = 0; r < 9; ++r) {
+                        if (r) sfen += '/';
+                        if (r != rank) { sfen += '9'; continue; }
+                        if (file) sfen += char('0' + file);
+                        sfen += piece;
+                        if (file != 8) sfen += char('0' + 8 - file);
+                    }
+                    sfen += " b - 1";
+                    allSinglePieceEffectsMatch = !pos.set(sfen) && pos.gps_effect_valid() && countsMatch();
+                }
+        }
+        tester.test("matches attacks for every piece and board square", allSinglePieceEffectsMatch);
         // Hash the complete OSL reference snapshot: occupied/promoted and
         // effected masks, changes, pin/open, all 81 effects and 40x8 long
         // effect entries and king mobility. Reference directions and absent values are mapped

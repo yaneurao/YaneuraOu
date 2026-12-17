@@ -90,21 +90,6 @@ Bitboard gps_long_attacks(Piece pc, Square sq, Bitboard occupied) {
         return Bitboard(ZERO);
     }
 }
-// 本家の駒種別固定オフセットと同じく、短い利きを方向ごとに更新する。
-// ビット番号は gps_dx/gps_dy の順（段差 -1 の3方向、0の2方向、+1の3方向）。
-unsigned gps_short_directions(Piece pc) {
-    const bool black = color_of(pc) == BLACK;
-    switch (type_of(pc)) {
-    case PAWN: return 1u << (black ? 1 : 6);
-    case SILVER: return black ? 0xa7 : 0xe5;
-    case GOLD: case PRO_PAWN: case PRO_LANCE: case PRO_KNIGHT: case PRO_SILVER: case GOLDS:
-        return black ? 0x5f : 0xfa;
-    case KING: return 0xff;
-    case HORSE: return 0x5a;
-    case DRAGON: return 0xa5;
-    default: return 0;
-    }
-}
 #if defined(GPS_PACKED_EFFECT_VERIFY)
 Bitboard gps_short_attacks(Piece pc, Square from) {
     switch (type_of(pc))
@@ -193,9 +178,40 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
             if (gps_step(middle, black ? 2 : 7, to)) apply_short(to);
         }
     } else {
-        for (unsigned directions = gps_short_directions(pc); directions; directions &= directions - 1) {
-            Square to;
-            if (gps_step(from, LSB32(directions), to)) apply_short(to);
+        // OSL の doEffectBy と同様、駒種に応じた方向をコンパイル時に展開する。
+        const auto update_directions = [&](auto mask_value) {
+            constexpr unsigned mask = decltype(mask_value)::value;
+            const auto update = [&](int direction) {
+                Square to;
+                if (gps_step(from, direction, to)) apply_short(to);
+            };
+            if constexpr (mask & 0x01) update(0);
+            if constexpr (mask & 0x02) update(1);
+            if constexpr (mask & 0x04) update(2);
+            if constexpr (mask & 0x08) update(3);
+            if constexpr (mask & 0x10) update(4);
+            if constexpr (mask & 0x20) update(5);
+            if constexpr (mask & 0x40) update(6);
+            if constexpr (mask & 0x80) update(7);
+        };
+        const bool black = color_of(pc) == BLACK;
+        switch (type_of(pc)) {
+        case PAWN:
+            if (black) update_directions(std::integral_constant<unsigned, 0x02>{});
+            else       update_directions(std::integral_constant<unsigned, 0x40>{});
+            break;
+        case SILVER:
+            if (black) update_directions(std::integral_constant<unsigned, 0xa7>{});
+            else       update_directions(std::integral_constant<unsigned, 0xe5>{});
+            break;
+        case GOLD: case PRO_PAWN: case PRO_LANCE: case PRO_KNIGHT: case PRO_SILVER: case GOLDS:
+            if (black) update_directions(std::integral_constant<unsigned, 0x5f>{});
+            else       update_directions(std::integral_constant<unsigned, 0xfa>{});
+            break;
+        case KING:   update_directions(std::integral_constant<unsigned, 0xff>{}); break;
+        case HORSE:  update_directions(std::integral_constant<unsigned, 0x5a>{}); break;
+        case DRAGON: update_directions(std::integral_constant<unsigned, 0xa5>{}); break;
+        default: break;
         }
     }
 #if defined(GPS_PACKED_EFFECT_VERIFY)
