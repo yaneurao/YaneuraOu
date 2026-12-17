@@ -29,11 +29,21 @@ std::pair<int, int> gps_number_range(Piece pc) {
 }
 constexpr int gps_dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
 constexpr int gps_dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+// 本家の盤外番兵付き升と固定オフセットに相当する、盤端を含む隣接升表。
+constexpr auto gps_next_square = [] {
+    std::array<std::array<std::uint8_t, 8>, SQ_NB> result{};
+    for (int sq = 0; sq < SQ_NB; ++sq)
+        for (int d = 0; d < 8; ++d) {
+            const int f = sq / 9 + gps_dx[d], r = sq % 9 + gps_dy[d];
+            result[sq][d] = std::uint8_t(f >= 0 && f < 9 && r >= 0 && r < 9 ? f * 9 + r : SQ_NB);
+        }
+    return result;
+}();
 bool          gps_step(Square from, int d, Square& out) {
-    const int f = int(file_of(from)) + gps_dx[d], r = int(rank_of(from)) + gps_dy[d];
-    if (f < 0 || f >= 9 || r < 0 || r >= 9)
+    const Square next = Square(gps_next_square[from][d]);
+    if (next == SQ_NB)
         return false;
-    out = File(f) | Rank(r);
+    out = next;
     return true;
 }
 int gps_dir(Square from, Square to) {
