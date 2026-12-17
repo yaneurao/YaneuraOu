@@ -8482,6 +8482,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialMateTree.line.status == ProofLineStatus::Complete
                     && partialTreeResult.status == EngineResultStatus::Mate
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
+        // エンジン接続境界でも、本家型の共有局面表を同じ探索に使えることを確認する。
+        sharedSearchTable.clear();
+        EngineSearchConfig boundaryConfig;
+        boundaryConfig.nodes_limit = 5000;
+        boundaryConfig.depth_limit = 50;
+        boundaryConfig.proof_tree_node_limit = 10000;
+        boundaryConfig.short_search = partialConfig;
+        const auto localBoundary = run_engine_search(pos, experimental, boundaryConfig);
+        const auto sharedBoundary = run_engine_search(pos, sharedSearch, boundaryConfig);
+        tester.test("GPS engine boundary supports shared position records",
+                    localBoundary.search.status == sharedBoundary.search.status
+                    && localBoundary.search.nodes == sharedBoundary.search.nodes
+                    && localBoundary.search.record.proof_disproof == sharedBoundary.search.record.proof_disproof
+                    && localBoundary.result.status == EngineResultStatus::Mate
+                    && sharedBoundary.result.status == EngineResultStatus::Mate
+                    && localBoundary.result.line == sharedBoundary.result.line
+                    && pos.key() == partialKey && pos.sfen() == partialSfen);
 #if defined(USE_MATE_DFPN)
         ExperimentalEngineSolver stagedInterface(ExperimentalEngineMode::Staged);
         stagedInterface.alloc(8);

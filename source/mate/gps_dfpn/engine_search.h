@@ -59,7 +59,8 @@ struct EngineSearchResult {
 // posとsolverは呼び出し終了まで他スレッドから操作しない。
 // stopと各progressは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
 // cycle_witnessは呼び出し中に操作せず、グラフが不詰を証明した場合にのみ出力する。
-inline EngineSearchResult run_engine_search(Position& pos, ExperimentalSolver& solver,
+template<typename Records>
+inline EngineSearchResult run_engine_search(Position& pos, BasicExperimentalSolver<Records>& solver,
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
                                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
