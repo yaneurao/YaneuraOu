@@ -1607,6 +1607,25 @@ class BasicExperimentalSolver {
                 }
             }
         }
+        // 異なる経路の候補手は評価値として使わない。生成済みの合法応手に
+        // 含まれる場合だけ順序を変え、記録の子インデックスは後段で変換する。
+        if (short_search_.shared_terminals
+#if defined(GPS_DFPN_TRACE_COMPARE)
+            && !(short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order)
+#endif
+        ) {
+            const Move hint = short_search_.shared_terminals->probe(pos.key(), ~pos.side_to_move());
+            if (hint.is_ok()) {
+                if (!generated_escapes) generated_escapes = generate_escape_moves(pos);
+                const auto& legal = generated_escapes->moves;
+                if (generated_escapes->in_check && std::find(legal.begin(), legal.end(), hint) != legal.end()) {
+                    if (!history_order) history_order = legal;
+                    auto it = std::find(history_order->begin(), history_order->end(), hint);
+                    if (it != history_order->end())
+                        std::rotate(history_order->begin(), it, it + 1);
+                }
+            }
+        }
         const bool defer_grandparent = short_search_.osl_fixed_depth_estimate && short_search_.defense_children
                                     && !short_search_.defense_three_ply && depth + 2 <= depth_limit_;
 #if defined(GPS_DFPN_TRACE_COMPARE)

@@ -9526,10 +9526,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             auto defense = std::make_unique<Position>();
                             defense->copy_from(*parent);
                             defense->do_move(check);
-                            const Move savedEscape = sharedTerminals.probe(defense->key(), parent->side_to_move());
+                            const auto defenseKey = defense->key();
+                            const Move savedEscape = sharedTerminals.probe(defenseKey, parent->side_to_move());
                             bool escapeHintOk = savedEscape.is_ok() && defense->pseudo_legal(savedEscape, true)
                                              && defense->legal(savedEscape);
+                            bool hintOrderingOk = false;
                             if (escapeHintOk) {
+                                // 候補手が先頭以外にある応手局面を選び、順序変更を実際に通す。
+                                auto orderPosition = std::make_unique<Position>();
+                                Move orderHint = Move::none();
+                                HASH_KEY orderKey{};
+                                for (Move candidate : generate_check_moves(*parent).moves) {
+                                    orderPosition->copy_from(*parent);
+                                    orderPosition->do_move(candidate);
+                                    const auto escapes = generate_escape_moves(*orderPosition);
+                                    if (escapes.moves.size() > 1) {
+                                        orderKey = orderPosition->key();
+                                        orderHint = escapes.moves.back();
+                                        break;
+                                    }
+                                }
+                                SharedMateTable hintOnly(1024, 16), badHint(1024, 16);
+                                if (orderHint.is_ok()) {
+                                    hintOnly.store(orderKey, parent->side_to_move(), orderHint);
+                                    badHint.store(orderKey, parent->side_to_move(), Move(1));
+                                }
+                                ParallelPositionEngineSolver hinted, malformed;
+                                for (auto* solver : {&hinted, &malformed}) {
+                                    solver->set_parallel_executor(1, singleExecutor);
+                                    solver->alloc(8);
+                                    solver->set_config(mateConfig);
+                                }
+                                hinted.set_shared_mate_table(&hintOnly);
+                                malformed.set_shared_mate_table(&badHint);
+                                const Move hintedResult = hinted.mate_dfpn(*parent);
+                                const Move malformedResult = malformed.mate_dfpn(*parent);
+                                ExperimentalSolver partialHintSolver;
+                                ShortSearchConfig partialHintConfig;
+                                partialHintConfig.osl_partial_defense = true;
+                                partialHintConfig.shared_terminals = &hintOnly;
+                                const auto partialHintResult = partialHintSolver.search(*parent, 5000, 50, 0, nullptr,
+                                                                                       {}, {}, {}, partialHintConfig);
+                                hintOrderingOk = orderHint.is_ok() && hintedResult == Move::null() && malformedResult == Move::null()
+                                              && hinted.get_nodes_searched() > 0 && malformed.get_nodes_searched() > 0
+                                              && partialHintResult.status == ExperimentalStatus::Complete
+                                              && partialHintResult.record.proof_disproof.is_checkmate_fail();
                                 defense->do_move(savedEscape);
                                 escapeHintOk = sharedTerminals.probe_no_checks(defense->key(), parent->side_to_move()) >= 0;
                             }
@@ -9573,7 +9614,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const bool attackerSeparated = !sharedTerminals.probe_gps_root_no_mate(
                                 parent->key(), ~parent->side_to_move(), 17);
                             childShared = noChecks && parentHasChecks && parentResult == Move::null() && parentNodes > 0
-                                       && storedChild && escapeHintOk && historySafe && childHitOk && cachedChild && cachedRoot
+                                       && storedChild && escapeHintOk && hintOrderingOk && historySafe
+                                       && childHitOk && cachedChild && cachedRoot
                                        && depthSeparated && attackerSeparated;
                         }
                     }
