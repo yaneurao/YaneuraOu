@@ -83,12 +83,17 @@ class Engine:
         self.reader = threading.Thread(target=reader, daemon=True)
         self.reader.start()
         self.send('usi')
-        self.until('usiok', 60)
+        options = self.until('usiok', 60)
+        if not any(line.startswith('option name SolverType type combo ')
+                   and 'var GPSHistoryExperimental' in line for line in options):
+            raise RuntimeError('engine does not advertise GPSHistoryExperimental in SolverType')
         self.send('setoption name SolverType value GPSHistoryExperimental')
         self.send(f'setoption name USI_Hash value {self.hash_mib}')
         self.send(f'setoption name Threads value {self.threads}')
         self.send('isready')
-        self.until('readyok', 60)
+        ready = self.until('readyok', 60)
+        if not any(line.startswith('info string USI_Hash limits GPS record table;') for line in ready):
+            raise RuntimeError('engine did not activate GPSHistoryExperimental')
 
     def close(self):
         if self.process is None:
@@ -200,7 +205,7 @@ def main():
     metadata = {'engine': str(args.engine.resolve()), 'engine_sha256': hashlib.sha256(args.engine.read_bytes()).hexdigest(),
                 'hash_mib': args.hash_mib, 'timeout_ms': args.timeout_ms, 'case_count': len(cases),
                 'threads': args.threads,
-                'timing': 'wall time from go to checkmate; sequential; thread order alternates by problem',
+                'timing': 'wall time from go to checkmate; one engine process at a time; thread order alternates by problem',
                 'validation': 'returned line legality and mate only; reference records first moves, not full proof'}
     (args.output / 'metadata.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
     # SIGTERM / Ctrl-Cでもfinallyを通し、起動したエンジンを終了・回収する。
@@ -208,35 +213,29 @@ def main():
         raise SystemExit(128 + signum)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, interrupted)
-    engines = {}
-    try:
-        for threads in args.threads:
-            engines[threads] = Engine(args.engine, threads, args.hash_mib)
-        with (args.output / 'results.jsonl').open('w', encoding='utf-8', buffering=1) as output:
-            for i, case in enumerate(cases):
-                order = args.threads if i % 2 == 0 else list(reversed(args.threads))
-                for threads in order:
-                    start = time.monotonic_ns()
-                    try:
-                        result = engines[threads].search(case['sfen'], args.timeout_ms)
-                    except (BrokenPipeError, TimeoutError, RuntimeError) as exc:
-                        result = {'status': 'engine_error', 'error': str(exc), 'moves': [],
-                                  'elapsed_ns': time.monotonic_ns() - start}
-                        try:
-                            engines[threads].start()
-                        except Exception as restart:
-                            result['restart_error'] = str(restart)
-                    result.update({'id': case['id'], 'threads': threads, 'sfen': case['sfen'],
-                                   'reference': case['reference']})
-                    if result['status'] == 'mate':
-                        result['line_validation'] = audit_line(case['sfen'], result['moves'])
-                        result['reference_first_move'] = (result['moves'][0] in case['first_moves']
-                                                          if case['first_moves'] else None)
-                    output.write(json.dumps(result, ensure_ascii=False) + '\n')
-                print(f"{i + 1}/{len(cases)} {case['id']}", flush=True)
-    finally:
-        for engine in engines.values():
-            engine.close()
+    with (args.output / 'results.jsonl').open('w', encoding='utf-8', buffering=1) as output:
+        for i, case in enumerate(cases):
+            order = args.threads if i % 2 == 0 else list(reversed(args.threads))
+            for threads in order:
+                engine = None
+                start = time.monotonic_ns()
+                try:
+                    engine = Engine(args.engine, threads, args.hash_mib)
+                    result = engine.search(case['sfen'], args.timeout_ms)
+                except (BrokenPipeError, TimeoutError, RuntimeError) as exc:
+                    result = {'status': 'engine_error', 'error': str(exc), 'moves': [],
+                              'elapsed_ns': time.monotonic_ns() - start}
+                finally:
+                    if engine is not None:
+                        engine.close()
+                result.update({'id': case['id'], 'threads': threads, 'sfen': case['sfen'],
+                              'reference': case['reference']})
+                if result['status'] == 'mate':
+                    result['line_validation'] = audit_line(case['sfen'], result['moves'])
+                    result['reference_first_move'] = (result['moves'][0] in case['first_moves']
+                                                      if case['first_moves'] else None)
+                output.write(json.dumps(result, ensure_ascii=False) + '\n')
+            print(f"{i + 1}/{len(cases)} {case['id']}", flush=True)
 
 
 if __name__ == '__main__':
