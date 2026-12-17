@@ -61,6 +61,16 @@ class BasicProofTreeTraversal {
         limit_ = node_limit;
         if (max_plies < 0)
             return {ProofLineStatus::PlyLimit, {}};
+#if defined(GPS_LAZY_PROBE_STUDY)
+        // 復元は通常の盤面から合法手や利きを求められる。すべての着手を
+        // 取り消してから利き表を再開し、呼び出し元の保留状態は変更しない。
+        struct SuspendEffect {
+            Position& pos;
+            bool suspended;
+            explicit SuspendEffect(Position& p) : pos(p), suspended(p.gps_begin_probe()) {}
+            ~SuspendEffect() { if (suspended) pos.gps_end_probe(); }
+        } suspend_effect(pos);
+#endif
         return walk(pos, root, 0, Move::none());
     }
 

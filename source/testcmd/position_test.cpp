@@ -14652,6 +14652,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && limitedTree.proof_tree_nodes == 1
                     && limitedTree.line.moves.empty()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+#if defined(GPS_LAZY_PROBE_STUDY)
+        // 復元が途中で打ち切られても利き表を再開し、外側の保留は解除しない。
+        bool effectRestored = pos.gps_effect_valid();
+        const bool outerSuspended = pos.gps_begin_probe();
+        RecordTable nestedRecords(BLACK);
+        ProofTreeTraversal nestedTraversal;
+        const auto nestedTree = nestedTraversal.run(pos, nestedRecords, multiMate.record, 20, 1);
+        effectRestored &= outerSuspended && !pos.gps_effect_valid()
+                       && nestedTree.status == ProofLineStatus::NodeLimit
+                       && pos.key() == multiMateKey && pos.sfen() == multiMateSfen;
+        if (outerSuspended) pos.gps_end_probe();
+        tester.test("GPS proof tree preserves suspended effect state",
+                    effectRestored && pos.gps_effect_valid());
+#endif
         RecordTable noProofRecords(BLACK);
         stopRequested.store(true);
         const auto stoppedLine = reconstruct_proof_line(pos, noProofRecords, multiMate.record, 20, &stopRequested);
