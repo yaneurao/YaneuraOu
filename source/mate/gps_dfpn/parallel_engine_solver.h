@@ -32,6 +32,11 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
         return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot;
     }
+    bool supports_repetition_policy(Dfpn::MateRepetitionPolicy policy) const override {
+        // 探索と証明復元は探索内の二回目の同一局面を循環として扱う。
+        // 四回目までの厳密な履歴判定は、この並列ソルバーでは未対応。
+        return policy == Dfpn::MateRepetitionPolicy::SolverDefault || policy == Dfpn::MateRepetitionPolicy::Twofold;
+    }
     // 共有表は呼び出し元が所有し、探索中は設定・破棄しない。
     bool set_shared_mate_table(SharedMateTable* table) override { shared_table_ = table; return true; }
     void set_parallel_executor(std::size_t count, PositionParallelExecutor executor) {

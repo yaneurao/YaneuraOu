@@ -9603,6 +9603,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool solvedAdapter = adapterMove.is_ok() && !adapterPv.empty() && adapterPv.front() == adapterMove
                                         && adapter.get_current_pv() == adapterPv
                                         && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
+                adapter.set_parallel_executor(1, adapterExecutor);
+                const Move defaultRepetitionMove = adapter.mate_dfpn(pos);
+                const auto defaultRepetitionNodes = adapter.get_nodes_searched();
+                mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Twofold;
+                adapter.set_config(mateConfig);
+                const Move explicitTwofoldMove = adapter.mate_dfpn(pos);
+                const bool explicitTwofoldOk = adapter.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Twofold)
+                    && defaultRepetitionMove.is_ok() && explicitTwofoldMove == defaultRepetitionMove
+                    && adapter.get_nodes_searched() == defaultRepetitionNodes;
+                mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::Fourfold;
+                adapter.set_config(mateConfig);
+                const bool fourfoldRejected = !adapter.supports_repetition_policy(Mate::Dfpn::MateRepetitionPolicy::Fourfold)
+                    && adapter.mate_dfpn(pos) == Move::none() && adapter.config_error() != nullptr;
+                tester.test("GPS parallel accepts explicit twofold and rejects fourfold",
+                            explicitTwofoldOk && fourfoldRejected);
+                mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::SolverDefault;
+                adapter.set_config(mateConfig);
                 mateConfig.need_pv = false;
                 adapter.set_config(mateConfig);
                 bool moveOnlyAdapter = true;
