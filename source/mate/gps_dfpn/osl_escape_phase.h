@@ -12,6 +12,7 @@
 
 #include "../../attacks.h"
 #include "../../position.h"
+#include "effect_count.h"
 #include "osl_check_raw_order.h"
 #include "osl_move_order.h"
 
@@ -140,9 +141,11 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         return std::nullopt;
     if (last_to != SQ_NB)
     {
-        const Bitboard defenders = pos.attackers_to(pos.side_to_move(), last_to);
-        const Bitboard non_king = defenders & ~square_bb(king);
-        const bool delay = defenders && (non_king || !pos.attackers_to(~pos.side_to_move(), last_to));
+        // 本家と同じ利き数を使い、玉以外の利きの有無も判定する。
+        const auto defenders = effect_count(pos, pos.side_to_move(), last_to);
+        const bool king_defends = bool(Attacks::kingEffect(king) & last_to);
+        const bool non_king = defenders > unsigned(king_defends);
+        const bool delay = defenders && (non_king || !effect_count(pos, ~pos.side_to_move(), last_to));
         if (delay)
             cheap.erase(std::remove_if(cheap.begin(), cheap.end(),
                                        [last_to](Move move) { return move.to_sq() != last_to; }), cheap.end());

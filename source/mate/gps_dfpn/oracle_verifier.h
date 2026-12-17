@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "effect_count.h"
 #include "node_result.h"
 #include "node_visit.h"
 #include "oracle_adjust.h"
@@ -897,9 +898,9 @@ class BasicOracleProofVerifier {
             }
             // OSLでは未確定が出た後、攻方が利かせている一部の応手を省く。
             // 省いた場合もunresolvedは残るため、この局面を詰みとはしない。
-            if (unresolved && pos.attackers_to(attack_, escape.to_sq()))
+            if (unresolved && effect_count(pos, attack_, escape.to_sq()))
             {
-                const int defenders = pos.attackers_to(~attack_, escape.to_sq()).popcount();
+                const int defenders = effect_count(pos, ~attack_, escape.to_sq());
                 if (defenders == 0 || (defenders == 1 && !escape.is_drop()))
                     continue;
             }
