@@ -430,9 +430,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         }
         ++result.nodes;
         progress.publish(result.nodes);
-        const bool immediate_candidate = (!osl_immediate_filter || osl_immediate_matches_static_effects(pos, move))
-                                      && !drop_leaves_king_liberty(pos, move)
-                                      && !move_leaves_king_liberty(pos, move);
+        // 応手を収集する場合は着手が必要なので、逃げ道による事前除外を省く。
+        // 収集しない場合は、着手不要と分かる候補を先に除く。
+        const bool immediate_candidate = (generated_escapes
+                                           || (!drop_leaves_king_liberty(pos, move)
+                                               && !move_leaves_king_liberty(pos, move)))
+                                      && (!osl_immediate_filter || osl_immediate_matches_static_effects(pos, move));
         // 3手探索に応手を渡すときは、高速1手検査で見送った王手も全幅で調べる。
         if (!immediate_candidate && !generated_escapes)
             continue;
