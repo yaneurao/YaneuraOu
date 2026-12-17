@@ -368,8 +368,12 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
     }
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     auto checks = generate_check_moves(pos);
-    if (osl_numbers)
-        order_osl_generated_checks(pos, *osl_numbers, checks.moves);
+    if (osl_numbers) {
+        // 並べ替えの途中で再帰探索は行わない。スレッドごとに作業領域を
+        // 再利用し、１手詰め探索のたびに複数の配列を確保し直さない。
+        thread_local OslCheckGeneratedScratch ordering_scratch;
+        order_osl_generated_checks(pos, *osl_numbers, checks.moves, &ordering_scratch);
+    }
     std::vector<std::size_t> immediate_indices;
     if (osl_immediate_order)
     {
