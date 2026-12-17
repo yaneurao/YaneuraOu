@@ -1847,6 +1847,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                        && retained.get_pv() == withoutHistory.get_pv();
             }
             tester.test("GPS from-root adapter solves mate after prior move", mateOk);
+
+            bool shortOk = mateOk;
+            for (bool shared : {false, true}) {
+                Mate::GpsDfpn::ExperimentalEngineSolver retained, withoutHistory;
+                retained.alloc(8);
+                withoutHistory.alloc(8);
+                retained.set_shared_position_table(shared);
+                withoutHistory.set_shared_position_table(shared);
+                Mate::Dfpn::MateConfig fromRoot;
+                fromRoot.max_nodes = 1000;
+                fromRoot.max_depth = 1;
+                fromRoot.goal = Mate::Dfpn::MateGoal::PreferShort;
+                fromRoot.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+                retained.set_config(fromRoot);
+                withoutHistory.set_config(fromRoot);
+                const Move retainedMove = retained.mate_dfpn(*mateWithHistory);
+                const Move freshMove = withoutHistory.mate_dfpn(*mateFresh);
+                shortOk &= retainedMove.is_ok() && retainedMove == freshMove
+                        && retained.get_nodes_searched() == withoutHistory.get_nodes_searched()
+                        && retained.get_pv() == withoutHistory.get_pv();
+            }
+            tester.test("GPS from-root adapter refines mate with prior history", shortOk);
         }
 #endif
         Mate::Dfpn::MateDfpnSolver solver(Mate::Dfpn::DfpnSolverType::GpsHistoryExperimental);

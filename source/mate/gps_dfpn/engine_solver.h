@@ -200,7 +200,8 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 const int depth = config.depth_limit ? std::min(config.depth_limit, MaxRefinementPlies)
                                                      : MaxRefinementPlies;
                 const auto remaining = nodes_limit ? nodes_limit - used : std::numeric_limits<u64>::max();
-                auto refined = run_history_proof(false, root.sfen(), {}, root, depth, remaining, 128,
+                // FromRootでは元のrootに以前の履歴が残るため、探索に使った局面を渡す。
+                auto refined = run_history_proof(false, pos->sfen(), {}, *pos, depth, remaining, 128,
                                                  &external_stop, &refinement_progress_, true, pv_.front());
                 if (refined.history == ReplayHistoryStatus::Complete
                     && refined.line.status == ProofLineStatus::Complete && !refined.line.moves.empty())
