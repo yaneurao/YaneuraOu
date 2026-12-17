@@ -9735,6 +9735,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                 }
                 tester.test("GPS parallel move-only result respects depth bound", boundedSafe);
+                // 同じ盤面で持駒だけが違う浅い局面の詰み証明は、残り手数を含まない
+                // 局面表では優越ヒットする。残り0手では受方に応手があり詰みではない。
+                auto shallow = std::make_unique<Position>();
+                auto deep = std::make_unique<Position>();
+                const bool shallowSet = !shallow->set(
+                    "l2+N2bn+L/4k4/p4sg2/2ppp2Kn/1L2+b4/1PP3Ss1/+r1N1PP3/3+r1G1+p1/3P5 b G3Pgsl5p 131").has_value();
+                const bool deepSet = !deep->set(
+                    "l2+N2bn+L/4k4/p4sg2/2ppp2Kn/1L2+b4/1PP3Ss1/+r1N1PP3/3+r1G1+p1/3P5 b G4Pgsl4p 133").has_value();
+                bool depthDominance = shallowSet && deepSet;
+                if (depthDominance) {
+                    const MoveList<LEGAL_ALL> sourceEscapes(*shallow);
+                    depthDominance = shallow->board_key() == deep->board_key()
+                                  && shallow->checkers() && deep->checkers()
+                                  && sourceEscapes.size() == 2 && MoveList<LEGAL_ALL>(*deep).size() == 2;
+                    for (Move escape : sourceEscapes) {
+                        shallow->do_move(escape);
+                        depthDominance &= find_one_ply_mate(*shallow, 10000).status == ShortMateStatus::Found;
+                        shallow->undo_move(escape);
+                    }
+                    RecordTable table(WHITE);
+                    Record proven(shallow->hand_of(BLACK), shallow->hand_of(WHITE));
+                    proven.proof_disproof = ProofDisproof::checkmate();
+                    proven.set_proof_pieces(PIECE_TO_HAND[GOLD]);
+                    const bool stored = table.store(shallow->board_key(), proven);
+                    bool dominance = false;
+                    const auto reused = table.probe(deep->board_key(), deep->hand_of(BLACK),
+                                                    deep->hand_of(WHITE), &dominance);
+                    depthDominance &= stored && dominance && reused.proof_disproof.is_checkmate_success();
+                }
+                tester.test("GPS dominance proof does not encode remaining depth", depthDominance);
                 tester.test("GPS parallel adapter uses pool and honors stop and node limit",
                             solvedAdapter && moveOnlyAdapter && stoppedAdapter && limitedAdapter && noMateAdapter
                             && sharedTerminalOk && concurrentTerminalOk && childShared && untrustedProofIgnored && historyRejected
