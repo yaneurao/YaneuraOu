@@ -141,22 +141,21 @@ class ConcurrentHistoryRecordTable {
             auto* entry = records.find(context);
             const bool found = entry != nullptr;
             if (found && entry->record.proof_disproof.is_final()) return true;
-            Record merged = record;
+            std::optional<Record> merged;
             if (found && !record.proof_disproof.is_final()) {
-                // 未確定記録の統合が必要なときだけ、拡張マスクを含めて復元する。
-                Record existing;
-                records.restore_found(context, *entry, existing);
-                // Preserve completed-child information across concurrent workers.
-                merged.min_pdp = std::min(merged.min_pdp, existing.min_pdp);
-                merged.pieces_candidate = max_pieces(merged.pieces_candidate, existing.pieces_candidate);
-                merged.solved.merge_from(existing.solved);
-                merged.dag_moves.merge_from(existing.dag_moves);
-                merged.false_branch |= existing.false_branch;
-                merged.node_count = std::max(merged.node_count, existing.node_count);
-                // A worker holding an older partial-width snapshot must not undo
-                // another worker's decision to search all defense moves.
-                merged.need_full_width = std::max(merged.need_full_width, existing.need_full_width);
+                merged.emplace(record);
+                const auto& existing = entry->record;
+                // 表内の圧縮記録から直接統合し、64手超の印も必要な場合だけ読む。
+                merged->min_pdp = std::min(merged->min_pdp, existing.min_pdp);
+                merged->pieces_candidate = max_pieces(merged->pieces_candidate, existing.pieces_candidate);
+                merged->solved.merge_bits(existing.solved, entry->extra ? entry->extra->solved : nullptr);
+                merged->dag_moves.merge_bits(existing.dag_moves, entry->extra ? entry->extra->dag : nullptr);
+                merged->false_branch |= existing.false_branch;
+                merged->node_count = std::max(merged->node_count, existing.node_count);
+                // 古い部分幅の記録で、別ワーカーが広げた全幅を戻さない。
+                merged->need_full_width = std::max(merged->need_full_width, existing.need_full_width);
             }
+            const Record& saved = merged ? *merged : record;
             bool reserved = false;
             if (!found) {
                 auto total = size_.load(std::memory_order_relaxed);
@@ -166,11 +165,11 @@ class ConcurrentHistoryRecordTable {
                         break;
                     }
             }
-            if ((found || reserved) && records.can_store(context, merged)
-                && records.store_found(context, merged, entry)) {
+            if ((found || reserved) && records.can_store(context, saved)
+                && records.store_found(context, saved, entry)) {
                 // 本家のrestart通知のうち、まず確定結果に対する通知を扱う。
                 // 未確定値を返す際の通知は探索継続処理と併せて別途対応する。
-                if (merged.proof_disproof.is_final()) {
+                if (saved.proof_disproof.is_final()) {
                     const auto key = scheduling_key(*context.digest, context.history.size());
                     const auto it = shard.working.find(key);
                     if (it != shard.working.end()) for (auto id : it->second) {

@@ -14310,6 +14310,40 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && shared.probe(ctx, read) && read.need_full_width == 2;
                 tester.test("GPS concurrent record retains widened defense state", ok);
             }
+            {
+                BoundedArena arena(1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record previous = record;
+                previous.proof_disproof = ProofDisproof(3, 4);
+                previous.solved.reset(); previous.dag_moves.reset();
+                previous.solved.set(63); previous.solved.set(65);
+                previous.dag_moves.set(130);
+                previous.min_pdp = 5; previous.node_count = 22;
+                previous.false_branch = true; previous.need_full_width = 2;
+                Record incoming = record;
+                incoming.proof_disproof = ProofDisproof(7, 8);
+                incoming.solved.reset(); incoming.dag_moves.reset();
+                incoming.solved.set(2); incoming.dag_moves.set(66);
+                incoming.min_pdp = 9; incoming.node_count = 7;
+                incoming.false_branch = false; incoming.need_full_width = 0;
+                auto run = [&] {
+                    Record result;
+                    return shared.store(ctx, previous) && shared.store(ctx, incoming) && shared.probe(ctx, result)
+                        && result.proof_disproof == incoming.proof_disproof
+                        && result.solved.test(2) && result.solved.test(63) && result.solved.test(65)
+                        && result.dag_moves.test(66) && result.dag_moves.test(130)
+                        && result.min_pdp == 5 && result.node_count == 22
+                        && result.false_branch && result.need_full_width == 2
+                        && incoming.solved.test(2) && !incoming.solved.test(63) && !incoming.solved.test(65);
+                };
+                const bool pilot = run();
+                const bool activated = shared.activate_parallel();
+                digest.first = 1;
+                const bool parallel = activated && run();
+                tester.test("GPS shared history merges compressed extended masks", pilot && parallel);
+            }
 #if !defined(__EMSCRIPTEN__)
             {
                 // A worker saves an old partial snapshot after a second worker
