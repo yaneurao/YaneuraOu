@@ -971,7 +971,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ready.fetch_add(1, std::memory_order_release);
                         while (!release.load(std::memory_order_acquire)) std::this_thread::yield();
                         Record value(HAND_ZERO, pawn);
-                        value.solved.set(i);
+                        constexpr std::array<std::size_t, 4> child = {62, 63, 64, 130};
+                        value.solved.set(child[i]);
                         value.node_count = 23;
                         if (!guard.store_and_leave(value)) failures.fetch_add(1);
                     });
@@ -992,7 +993,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && table.estimate_node_count_depth(board, 1, BLACK, HAND_ZERO) == 0
                    && table.update_predecessor_depth(board, 2, BLACK, HAND_ZERO, predecessor, NO_PIECE, true)
                    && table.probe_exact_depth(board, 2, BLACK, HAND_ZERO, pawn, read)
-                   && read.working_threads == 0 && read.solved.count() == 4 && read.last_move == predecessor
+                   && read.working_threads == 0 && read.solved.count() == 4
+                   && read.solved.test(62) && read.solved.test(63) && read.solved.test(64) && read.solved.test(130)
+                   && read.last_move == predecessor
                    && table.probe_exact_depth(board, 0, BLACK, HAND_ZERO, pawn, read) && read.working_threads == 1
                    && table.collect(100) == 1 && table.size() == 1;
             }
