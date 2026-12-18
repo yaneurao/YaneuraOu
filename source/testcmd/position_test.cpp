@@ -43,6 +43,7 @@
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/osl_check_drops_study.h"
+#include "../mate/gps_dfpn/osl_front_checks_study.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
@@ -3432,6 +3433,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && checks.has_pawn_checkmate == has_pawn_drop_mate_candidate(pos);
         }
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        {
+            bool frontChecksOk = true;
+            const std::pair<const char*, const char*> cases[] = {
+                {"4k4/9/3G5/9/9/9/9/9/4K4 b - 1", "6c5b"},
+                {"4k4/9/9/9/9/9/3g5/9/4K4 w - 1", "6g5h"},
+            };
+            for (const auto& [sfen, expected] : cases) {
+                pos_init(sfen);
+                const auto checks = Mate::GpsDfpn::osl_front_board_checks(pos);
+                frontChecksOk &= checks && checks->size == 1 && checks->moves[0] == USIEngine::to_move(pos, expected);
+            }
+            pos_init("4k4/9/9/9/9/9/9/4r4/4K4 b - 1");
+            frontChecksOk &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_front_board_checks(pos);
+            tester.test("GPS direct board checks in front of king", frontChecksOk);
+        }
+#endif
         {
             bool dropsMatch = true;
             const std::string dropSfens[] = {
