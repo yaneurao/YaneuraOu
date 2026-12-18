@@ -95,11 +95,32 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
     }
     // 飛・龍は移動元と玉の位置により、縦・横の候補の列挙順が変わる。
     const OslEffectPieceNumbers numbers(pos);
+#if defined(GPS_DIRECT_ROOK_NATIVE_ORDER_STUDY)
+    // この段階では飛・龍自身の直接王手だけを扱う。開き王手を含む
+    // 汎用キーを手ごとに作らず、駒番号と縦横の生成順を直接比較する。
+    for (std::size_t i = rook_begin; i < result.moves.size(); ++i)
+        if (numbers.number_at(result.moves[i].from_sq()) < 0) return std::nullopt;
+    const Square rook_king = pos.square<KING>(~us);
+    std::sort(result.moves.begin() + rook_begin, result.moves.end(), [&](Move a, Move b) {
+        const int ai = numbers.number_at(a.from_sq()), bi = numbers.number_at(b.from_sq());
+        if (ai != bi) return ai < bi;
+        const Square from = a.from_sq();
+        if (std::abs(int(file_of(rook_king)) - int(file_of(from))) > 1
+            && std::abs(int(rank_of(rook_king)) - int(rank_of(from))) > 1) {
+            const int ad = file_of(from) == file_of(a.to_sq()) ? 0 : 1;
+            const int bd = file_of(from) == file_of(b.to_sq()) ? 0 : 1;
+            if (ad != bd) return ad < bd;
+        } else if (a.to_sq() != b.to_sq())
+            return a.to_sq() < b.to_sq();
+        return a.is_promote() && !b.is_promote();
+    });
+#else
     for (std::size_t i = rook_begin; i < result.moves.size(); ++i)
         if (!osl_check_raw_key(pos, result.moves[i], numbers)) return std::nullopt;
     std::sort(result.moves.begin() + rook_begin, result.moves.end(), [&](Move a, Move b) {
         return *osl_check_raw_key(pos, a, numbers) < *osl_check_raw_key(pos, b, numbers);
     });
+#endif
 #endif
 #if defined(GPS_DIRECT_BISHOP_STUDY)
     // 玉周辺段階に含まれない角・馬の遠方王手を追加する。
