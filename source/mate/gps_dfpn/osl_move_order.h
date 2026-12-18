@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <tuple>
 #include <vector>
@@ -53,7 +54,32 @@ inline void order_osl_segments_for(const Position& pos, std::vector<Move>& moves
         return std::make_tuple(count(turn, to) + int(move.is_drop()) > count(~turn, to),
                                (rank * 16 + x) * 256 + origin, move.is_promote());
     };
+#if defined(GPS_SEGMENT_KEY_CACHE_STUDY)
+    // キーを比較ごとではなく手ごとに計算する研究用経路。
+    // 単一局面の整列中に限る一時領域で、同値キーの比較結果も従来と揃える。
+    struct KeyedMove { std::uint64_t order; Move move; };
+    // 長い区間は従来の比較に戻し、再帰探索のスタック使用量を抑える。
+    std::array<KeyedMove, 64> keyed;
+#endif
     const auto sort_range = [&](std::size_t first, std::size_t last) {
+#if defined(GPS_SEGMENT_KEY_CACHE_STUDY)
+        const auto size = last - first;
+        if (size <= 1) return;
+        if (size <= keyed.size()) {
+            for (std::size_t i = 0; i < size; ++i) {
+                const Move move = moves[first + i];
+                const auto k = key(move);
+                // signedの第２要素を符号反転でunsignedの昇順へ写す。
+                const auto middle = std::uint32_t(std::get<1>(k)) ^ 0x80000000u;
+                keyed[i] = { (std::uint64_t(std::get<0>(k)) << 33)
+                           | (std::uint64_t(middle) << 1) | std::uint64_t(std::get<2>(k)), move };
+            }
+            std::sort(keyed.begin(), keyed.begin() + size,
+                      [](const KeyedMove& left, const KeyedMove& right) { return left.order > right.order; });
+            for (std::size_t i = 0; i < size; ++i) moves[first + i] = keyed[i].move;
+            return;
+        }
+#endif
         std::sort(moves.begin() + first, moves.begin() + last,
                   [&](Move left, Move right) { return key(left) > key(right); });
     };
