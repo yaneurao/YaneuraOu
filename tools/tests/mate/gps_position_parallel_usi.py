@@ -10,6 +10,7 @@ import sys
 import threading
 
 from gps_public_corpus import validate
+from gps_position_parallel_corpus import verify_line
 
 engine = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -31,10 +32,10 @@ def send(command):
     engine.stdin.flush()
 
 
-def until(prefix):
+def until(prefix, timeout=60):
     result = []
     while True:
-        line = lines.get(timeout=60)
+        line = lines.get(timeout=timeout)
         if line is None:
             raise AssertionError(f'engine exited: {result[-10:]}')
         result.append(line)
@@ -126,6 +127,19 @@ try:
         moves = output[-1].split()[1:]
         if not moves or validate(positions[0][0], moves, 1, 100000) != 'verified':
             raise AssertionError((solver, 'solver switch', output))
+    # This position needs more than the former 100,000-node proof traversal
+    # limit. No timeout is imposed on the unlimited search by this test.
+    hard = '5g1ks/2l1s1p1p/3N1p3/4P1G1L/5N1p1/4G1N1+p/+B3+R3B/1R7/5L2L b N2P1g2s10p 1'
+    send('setoption name Threads value 1')
+    send('setoption name USI_Hash value 4096')
+    send('isready')
+    until('readyok')
+    send('position sfen ' + hard)
+    send('go mate infinite')
+    output = until('checkmate ', None)
+    moves = output[-1].split()[1:]
+    if not moves or moves[0] in ('none', 'nomate', 'timeout') or verify_line(hard, moves) != 'verified line':
+        raise AssertionError(('unlimited proof traversal', output[-5:]))
     print('GPS position parallel USI smoke passed')
 finally:
     if engine.poll() is None:

@@ -9926,6 +9926,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool solvedAdapter = adapterMove.is_ok() && !adapterPv.empty() && adapterPv.front() == adapterMove
                                         && adapter.get_current_pv() == adapterPv
                                         && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
+                {
+                    // Obtain the search-only cost with the same traversal and
+                    // verify that a PV request includes validation in its budget.
+                    ShortSearchConfig referenceConfig;
+                    referenceConfig.proof_tree_oracle_fallback = true;
+                    referenceConfig.proof_tree_strict_twofold = true;
+                    const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
+                    const auto reference = run_position_parallel_with_arena_budget(
+                        pos, 8 * 1024 * 1024, 1, adapterExecutor, 0, referenceDepth,
+                        std::numeric_limits<u64>::max(), nullptr, referenceConfig);
+                    bool proofBudgetOk = reference.started && reference.winner
+                                      && reference.workers[*reference.winner].proof_tree_nodes > 0
+                                      && reference.workers[*reference.winner].line.status == ProofLineStatus::Complete
+                                      && reference.total_nodes > 0;
+                    if (proofBudgetOk) {
+                        const auto proofNodes = reference.workers[*reference.winner].proof_tree_nodes;
+                        ParallelPositionEngineSolver budgetAdapter;
+                        budgetAdapter.alloc(8);
+                        budgetAdapter.set_parallel_executor(1, adapterExecutor);
+                        Mate::Dfpn::MateConfig budgetConfig;
+                        budgetConfig.need_pv = true;
+                        budgetConfig.max_nodes = reference.total_nodes;
+                        budgetAdapter.set_config(budgetConfig);
+                        const Move exhausted = budgetAdapter.mate_dfpn(pos);
+                        proofBudgetOk &= exhausted == Move::none()
+                                      && budgetAdapter.get_nodes_searched() <= budgetConfig.max_nodes;
+                        budgetConfig.max_nodes += proofNodes;
+                        budgetAdapter.set_config(budgetConfig);
+                        const Move enough = budgetAdapter.mate_dfpn(pos);
+                        proofBudgetOk &= enough.is_ok() && budgetAdapter.get_pv().size() > 0
+                                      && budgetAdapter.get_nodes_searched() <= budgetConfig.max_nodes;
+                        budgetConfig.max_nodes = 0;
+                        budgetAdapter.set_config(budgetConfig);
+                        proofBudgetOk &= budgetAdapter.mate_dfpn(pos).is_ok();
+                    }
+                    tester.test("GPS parallel PV validation shares search node budget", proofBudgetOk);
+                }
                 adapter.set_parallel_executor(1, adapterExecutor);
                 const Move defaultRepetitionMove = adapter.mate_dfpn(pos);
                 const auto defaultRepetitionNodes = adapter.get_nodes_searched();
