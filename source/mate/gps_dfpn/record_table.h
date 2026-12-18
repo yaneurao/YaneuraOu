@@ -252,7 +252,8 @@ class RecordTable {
     // The bounded implementation has its own index and never uses these maps.
     // Keep them out of each shared shard; allocate them only for the unbounded table.
     std::unique_ptr<Tables> tables_;
-    BoundedBoardMap<RecordList> bounded_;
+    // 本家・上限なし表と同じ32bit署名を索引に用い、キー全体で一致を判定する。
+    BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> bounded_;
     std::size_t size_ = 0;
 };
 

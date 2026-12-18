@@ -6828,6 +6828,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && stillMaximum.proof_disproof == ProofDisproof::unknown()
                         && stillMaximum.node_count == maxCount && retained);
         }
+        {
+            // 32bit署名が同じ別盤面を区別し、GCでも個別に回収する。
+            BoundedArena recordArena(65536);
+            RecordTable records(BLACK, &recordArena);
+            const HASH_KEY firstKey = HASH_KEY(u64(0x1234));
+            const HASH_KEY secondKey = HASH_KEY(u64(0x100001234ULL));
+            Record first(HAND_ZERO, HAND_ZERO), second(HAND_ZERO, HAND_ZERO);
+            first.node_count = 100;
+            second.node_count = 1;
+            const bool stored = records.store(firstKey, first) && records.store(secondKey, second);
+            Record foundFirst, foundSecond;
+            const bool separate = records.probe_exact(firstKey, HAND_ZERO, HAND_ZERO, foundFirst)
+                               && records.probe_exact(secondKey, HAND_ZERO, HAND_ZERO, foundSecond)
+                               && foundFirst.node_count == 100 && foundSecond.node_count == 1;
+            const bool collected = records.collect(10) == 1 && records.size() == 1
+                                && records.probe_exact(firstKey, HAND_ZERO, HAND_ZERO, foundFirst)
+                                && !records.probe_exact(secondKey, HAND_ZERO, HAND_ZERO, foundSecond);
+            tester.test("GPS bounded record table distinguishes colliding signatures through GC",
+                        stored && separate && collected);
+        }
         RecordTable gpsRecords(BLACK);
         PathTable gpsPaths(BLACK);
         const Move checkingDrop = make_move_drop(ROOK, SQ_57, BLACK);
