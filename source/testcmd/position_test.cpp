@@ -3432,6 +3432,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
         {
+            bool sameLanceEffects = true;
+            for (const auto& sfen : checkSfens) {
+                pos_init(sfen);
+                for (Color color : {BLACK, WHITE})
+                    for (int sq = 0; sq < SQ_NB; ++sq)
+                        sameLanceEffects &= Mate::GpsDfpn::osl_has_lance_effect(pos, color, Square(sq))
+                            == bool(pos.attackers_to(color, Square(sq)) & pos.pieces(color, LANCE));
+            }
+            pos_init("4k4/9/4L4/9/4p4/9/4l4/9/4K4 b - 1");
+            for (Color color : {BLACK, WHITE})
+                for (int sq = 0; sq < SQ_NB; ++sq)
+                    sameLanceEffects &= Mate::GpsDfpn::osl_has_lance_effect(pos, color, Square(sq))
+                        == bool(pos.attackers_to(color, Square(sq)) & pos.pieces(color, LANCE));
+            tester.test("GPS lance-only effect matches full attackers on all squares", sameLanceEffects);
+        }
+        {
             std::vector<Move> scratch;
             scratch.reserve(MAX_MOVES + 1);
             bool reuseOk = true;

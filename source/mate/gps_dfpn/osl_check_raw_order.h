@@ -30,6 +30,12 @@ struct OslCheckGeneratedScratch {
     OslCheckRawScratch raw;
 };
 
+// sqに利く攻方の香だけを調べる。逆向きの香の利きは占有升で止まる。
+inline bool osl_has_lance_effect(const Position& pos, Color attack, Square sq) {
+    const Bitboard lances = pos.pieces(attack, LANCE);
+    return lances && bool(lances & Attacks::lanceEffect(~attack, sq, pos.pieces()));
+}
+
 // 玉と同じ筋の角が香の利きを開く場合、OSLは移動先の王手方向ではなく
 // PieceOnBoardの角移動方向・距離の順に生成する。
 inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move move) {
@@ -37,7 +43,7 @@ inline std::optional<int> osl_lance_open_bishop_order(const Position& pos, Move 
         return std::nullopt;
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
-    if (king == SQ_NB || !(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE)))
+    if (king == SQ_NB || !osl_has_lance_effect(pos, attack, move.from_sq()))
         return std::nullopt;
     const int sign = attack == BLACK ? 1 : -1;
     const int kf = sign * (int(file_of(king)) - int(file_of(move.from_sq())));
@@ -64,7 +70,7 @@ inline bool osl_lance_blocker_pawn_push(const Position& pos, Move move) {
         || !pos.blockers_for_king(~attack).test(move.from_sq())
         || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
         return false;
-    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+    return osl_has_lance_effect(pos, attack, move.from_sq());
 }
 
 // 桂が玉と香の間から動く開き王手は、香の段階で成・不成を組にして生成する。
@@ -77,7 +83,7 @@ inline bool osl_lance_blocker_knight_move(const Position& pos, Move move) {
         || !pos.blockers_for_king(~attack).test(move.from_sq())
         || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
         return false;
-    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+    return osl_has_lance_effect(pos, attack, move.from_sq());
 }
 
 // OSLは遠方駒の利きを開く桂と、桂の直接王手を別の生成段階で列挙する。
@@ -110,7 +116,7 @@ inline bool osl_lance_blocker_horse_move(const Position& pos, Move move) {
         || !pos.blockers_for_king(~attack).test(move.from_sq())
         || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
         return false;
-    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+    return osl_has_lance_effect(pos, attack, move.from_sq());
 }
 
 // 玉と香の間の金・銀・金と同じ動きの成駒は、香の段階でまとめて生成する。
@@ -127,7 +133,7 @@ inline bool osl_lance_blocker_goldlike_or_silver_move(const Position& pos, Move 
         || !pos.blockers_for_king(~attack).test(move.from_sq())
         || (Attacks::between_exclusive_bb(king, move.from_sq()) & pos.pieces()))
         return false;
-    return bool(pos.attackers_to(attack, move.from_sq()) & pos.pieces(attack, LANCE));
+    return osl_has_lance_effect(pos, attack, move.from_sq());
 }
 
 // 既に合法と確認された32bit王手を分類する。番号状態は同じ局面に同期していること。
