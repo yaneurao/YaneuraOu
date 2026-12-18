@@ -138,8 +138,9 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::apply_effe
     }
     if (UpdateMask && receiving < 40) {
         const auto bit = std::uint64_t(1) << receiving;
-        if (count(attack, target)) effected_mask[attack] |= bit;
-        else effected_mask[attack] &= ~bit;
+        // OSL と同様、追加時は利きが必ず存在するため数え直さない。
+        if constexpr (Add) effected_mask[attack] |= bit;
+        else if (!count(attack, target)) effected_mask[attack] &= ~bit;
     }
 }
 void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t taken,
