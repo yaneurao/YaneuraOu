@@ -698,12 +698,24 @@ class BasicExperimentalSolver {
                 continue;
             if (stopped())
                 return ExperimentalStatus::Stopped;
-            pos.do_move(child.move);
             ++dag_trace_attempts_;
-            const auto result = trace_dag_source(pos.board_key(), child.state.record.stands, pos.side_to_move(),
-                                                 child.state.record, records, dag_frames_, 0,
-                                                 std::min<std::size_t>(1600, depth_limit_));
-            pos.undo_move(child.move);
+            // 本家と同じく、盤面を進めず子のキーから合流元を調べる。
+            // 子キーが構成できない場合は、従来どおり実着手して調べる。
+            const auto key = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
+                                           pos.side_to_move(), child.move, pos.piece_on(child.move.to_sq()));
+            DagTraceStatus result;
+            if (key)
+                result = trace_dag_source(key->board, child.state.record.stands, key->turn,
+                                          child.state.record, records, dag_frames_, 0,
+                                          std::min<std::size_t>(1600, depth_limit_));
+            else
+            {
+                pos.do_move(child.move);
+                result = trace_dag_source(pos.board_key(), child.state.record.stands, pos.side_to_move(),
+                                          child.state.record, records, dag_frames_, 0,
+                                          std::min<std::size_t>(1600, depth_limit_));
+                pos.undo_move(child.move);
+            }
             if (result == DagTraceStatus::Found)
                 ++dag_trace_found_;
             else if (result == DagTraceStatus::InvalidFrame)
