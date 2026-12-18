@@ -640,12 +640,13 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
     }
     do_ids(m, us, captured, moving, taken);
     update_king_mobility(m, us, moving, taken);
+    // OSLと同じく、先後の玉について共通の変化升を一度だけ組み立てる。
+    Bitboard changed = changed_effects[BLACK] | changed_effects[WHITE];
+    changed |= to;
+    if (!m.is_drop()) changed |= m.from_sq();
     for (Color c : {BLACK, WHITE}) {
         const Square king = Square(piece_square[30 + int(c)]);
         if (king >= SQ_NB) { king8_info[c] = 0; continue; }
-        Bitboard changed = changed_effects[BLACK] | changed_effects[WHITE];
-        changed |= to;
-        if (!m.is_drop()) changed |= m.from_sq();
         if ((changed & (Attacks::kingEffect(king) | king)) || pin_or_open[c] != previous_pins[c])
             king8_info[c] = make_king8_info(c);
     }
