@@ -41,6 +41,35 @@ class SelectedMateTest(unittest.TestCase):
         verifier.push(legal_move(verifier.board, 'S*5h'))
         self.assertIsInstance(verifier.search(6), int)
 
+    def test_dfpn_is_only_an_ordering_hint(self):
+        sfen = 'l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76'
+        stats = {}
+        status, _ = verify_first_move(sfen, 'S*5h', 7, 200000, hint_node_limit=100000, hint_stats=stats)
+        self.assertEqual(status, 'verified')
+        self.assertIn('found', stats)
+        self.assertLessEqual(stats['nodes'], 100000)
+
+        class InvalidHint:
+            def get_move(self, board):
+                return -1
+
+        verifier = NoRepeatedPosition(sfen, [], 200000, any_mate=True, fast=False)
+        verifier.push(legal_move(verifier.board, 'S*5h'))
+        verifier.hint_solver = InvalidHint()
+        self.assertIsInstance(verifier.search(6), int)
+
+        class LegalButUntrustedHint:
+            def get_move(self, board):
+                moves = list(board.legal_moves)
+                return moves[-1] if moves else 0
+
+        verifier = NoRepeatedPosition(sfen, [], 200000, any_mate=True, fast=False)
+        verifier.push(legal_move(verifier.board, 'S*5h'))
+        verifier.hint_solver = LegalButUntrustedHint()
+        # The same first move is not mate within three plies; a legal hint
+        # must not turn it into a proof.
+        self.assertIsNone(verifier.search(2))
+
     def test_line_depth_and_deduplication_across_inputs(self):
         sfen = 'l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76'
         with tempfile.TemporaryDirectory() as directory:

@@ -62,6 +62,10 @@ class HistoryVerifier:
             return "not-mate"
         return UNKNOWN
 
+    def order_attacks(self, moves):
+        """Optional ordering only; callers must still validate every candidate."""
+        return moves
+
     def search(self, remaining):
         if self.nodes >= self.node_limit:
             return UNKNOWN
@@ -75,6 +79,8 @@ class HistoryVerifier:
                 return 0
         if remaining == 0:
             return None
+        if attacking:
+            moves = self.order_attacks(moves)
         best = None
         unresolved = False
         for move in moves:
