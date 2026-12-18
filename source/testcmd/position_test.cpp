@@ -3894,6 +3894,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS OSL initial order for lance discovered check",
                     discoveredSorted && USIEngine::move(discoveredChecks)
                         == " 1g2h+ 1g2f+ 3e3h+ 1g2h 1g2f 3e3h");
+        // 本家は玉前の盤上王手を先に生成し、その奥の敵駒を香で取る手を後に生成する。
+        {
+            bool captureOrder = true;
+            const std::pair<const char*, const char*> cases[] = {
+                {"3l2+L2/9/9/2n1g4/1P7/4p4/1pgP1n3/Ps2S4/3K5 w rbg2s2lRBG2N13P 63",
+                 " 7g6h 6a6g L*6h 7g7h 8h7i+ R*6h S*6h G*6h B*7h S*7h G*7h R*5i G*5i R*7i G*7i R*3i R*8i R*2i R*9i R*1i 4g5i+ R*4i"},
+                {"9/9/7l1/3S3R1/5n2L/5N+b1p/4nL3/5P1KP/6G2 w RB3G3SNL15P 37",
+                 " 3f2g 2c2d 4e3g+ 3f3g 1f1g+ 3f4f 3f1h"},
+            };
+            for (const auto& [sfen, expected] : cases) {
+                pos_init(sfen);
+                const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+                auto moves = generate_check_moves(pos).moves;
+                const bool sorted = numbers && Mate::GpsDfpn::order_osl_generated_checks(pos, *numbers, moves);
+                if (sorted) Mate::GpsDfpn::order_osl_segments(pos, moves);
+                captureOrder &= sorted && USIEngine::move(moves) == expected;
+            }
+            tester.test("GPS OSL orders distant lance capture after front checks", captureOrder);
+        }
         // muso008: 玉の隣の角を動かして香の利きを開く。成・不成の間に飛車手が入る。
         pos_init("1p3k1nn/R4Bg1p/4l4/5Ll1L/6p1R/6g2/4+p2N1/9/9 b b2g4sn14p 9");
         const auto lanceBishopNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);

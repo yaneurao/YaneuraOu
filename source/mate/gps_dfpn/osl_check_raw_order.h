@@ -207,6 +207,12 @@ inline std::optional<OslCheckRawKey> osl_check_raw_key(const Position& pos, Move
         return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0, direction > 0 ? 0 : 1,
                               move.is_promote() ? 0 : 1};
     }
+    // 玉の前が空き、その奥の敵駒を香で取る直接王手は、玉の前への
+    // 盤上駒の移動を列挙した後、歩・香打ちより前に生成する。
+    if (*phase == OslCheckPhase::Up && !move.is_drop()
+        && type_of(move.moved_after_piece()) == LANCE && pos.piece_on(move.to_sq()) != NO_PIECE
+        && std::abs(int(rank_of(pos.square<KING>(~pos.side_to_move()))) - int(rank_of(move.to_sq()))) > 1)
+        return OslCheckRawKey{int(OslCheckPhase::Up), 1, origin, 0, 0, 1};
     // 通常の盤上駒 → 香の遮り駒 → 歩・香打ちの順。
     const int ordered_subphase = *phase == OslCheckPhase::Up
       ? (osl_lance_blocker_pawn_push(pos, move) ? 1 : *subphase + int(move.is_drop())) : *subphase;
