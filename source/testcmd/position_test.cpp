@@ -15748,6 +15748,43 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && cycleExhausted.line.status == ProofLineStatus::NodeLimit
                         && cycleExhausted.nodes == cycleFallback.graph_nodes
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if !defined(__EMSCRIPTEN__)
+            struct GatedGraphRecords {
+                const RecordTable& table;
+                std::atomic<bool>& reached;
+                std::atomic<bool>& release;
+                Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+                    reached.store(true, std::memory_order_release);
+                    while (!release.load(std::memory_order_acquire)) std::this_thread::yield();
+                    return table.probe(board, black, white);
+                }
+                bool contains(const HASH_KEY& board, Hand black) const { return table.contains(board, black); }
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last) const {
+                    return table.find_proof_oracle(board, black, white, last);
+                }
+            };
+            std::atomic<bool> graphReached{false}, graphRelease{false}, graphDone{false}, liveGraphStop{false};
+            GatedGraphRecords gatedRecords{table, graphReached, graphRelease};
+            FixedProofFallbackResult liveGraphResult;
+            std::thread liveGraphWorker([&] {
+                liveGraphResult = fixed_proof_with_fallback_study(
+                  *rootPos, gatedRecords, root, 20, 100000, graphArena, &liveGraphStop, retryCycleConfig);
+                graphDone.store(true, std::memory_order_release);
+            });
+            while (!graphReached.load(std::memory_order_acquire) && !graphDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            liveGraphStop.store(true, std::memory_order_relaxed);
+            graphRelease.store(true, std::memory_order_release);
+            liveGraphWorker.join();
+            tester.test("GPS graph proof stops while visiting a child",
+                        graphReached.load(std::memory_order_acquire)
+                        && liveGraphResult.graph_attempted && !liveGraphResult.fallback_attempted
+                        && liveGraphResult.graph_status == FixedDagStatus::Stopped
+                        && liveGraphResult.line.status == ProofLineStatus::Stopped
+                        && liveGraphResult.nodes == 2 && liveGraphResult.graph_nodes == 2
+                        && liveGraphResult.line.moves.empty()
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+#endif // !defined(__EMSCRIPTEN__)
 #endif
         }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
