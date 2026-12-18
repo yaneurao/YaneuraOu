@@ -2290,6 +2290,8 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
 #if defined(GPS_PACKED_EFFECT_STUDY)
     const std::uint64_t gps_previous_changed[COLOR_NB] = {
       gps_effect_board.effected_changed[BLACK], gps_effect_board.effected_changed[WHITE]};
+    const std::uint64_t gps_previous_mask[COLOR_NB] = {
+      gps_effect_board.effected_mask[BLACK], gps_effect_board.effected_mask[WHITE]};
     std::uint64_t gps_previous_pin[COLOR_NB];
     std::uint64_t gps_previous_king8[COLOR_NB];
     std::uint8_t gps_previous_mobility[COLOR_NB][8];
@@ -2344,6 +2346,8 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     st->gps_moving_id = gps_moving; st->gps_captured_id = gps_taken;
     st->gps_previous_effected_changed[BLACK] = gps_previous_changed[BLACK];
     st->gps_previous_effected_changed[WHITE] = gps_previous_changed[WHITE];
+    st->gps_previous_effected_mask[BLACK] = gps_previous_mask[BLACK];
+    st->gps_previous_effected_mask[WHITE] = gps_previous_mask[WHITE];
     std::memcpy(st->gps_previous_pin_or_open, gps_previous_pin, sizeof(gps_previous_pin));
     std::memcpy(st->gps_previous_king8_info, gps_previous_king8, sizeof(gps_previous_king8));
     std::memcpy(st->gps_previous_king_mobility, gps_previous_mobility, sizeof(gps_previous_mobility));
@@ -2923,7 +2927,8 @@ template <Color Us>
 void Position::undo_move_impl(Move m) {
 #if defined(GPS_PACKED_EFFECT_STUDY)
     if (gps_effect_valid()) {
-        gps_effect_board.rewind(m, Us, st->capturedPiece, st->gps_moving_id, st->gps_captured_id);
+        gps_effect_board.rewind(m, Us, st->capturedPiece, st->gps_moving_id, st->gps_captured_id,
+                                st->gps_previous_effected_mask);
         gps_effect_board.effected_changed[BLACK] = st->gps_previous_effected_changed[BLACK];
         gps_effect_board.effected_changed[WHITE] = st->gps_previous_effected_changed[WHITE];
         std::memcpy(gps_effect_board.pin_or_open, st->gps_previous_pin_or_open, sizeof(st->gps_previous_pin_or_open));

@@ -27,12 +27,14 @@ struct GpsPackedEffect {
     void update_king_ray(Color defender, int direction);
     void update_king_mobility(Move move, Color us, std::uint8_t moving, std::uint8_t taken);
     std::uint64_t make_king8_info(Color defender) const;
-    template<bool Track, bool Add> void apply_effect(Square target, Color attack, std::uint64_t change);
+    // 取り消し時は利きを更新するが、利かれた駒集合は着手前の値をまとめて復元する。
+    template<bool Track, bool Add, bool UpdateMask = true> void apply_effect(Square target, Color attack, std::uint64_t change);
     void refresh_occupied_masks(std::uint8_t moving, std::uint8_t taken, Square moving_square, Square taken_square);
-    template<bool Track, bool Add> void piece_effect(Piece pc, Square from, unsigned id);
-    template<bool Track, bool Add> void block_at(Square square, std::uint8_t blocker = 255);
+    template<bool Track, bool Add, bool UpdateMask = true> void piece_effect(Piece pc, Square from, unsigned id);
+    template<bool Track, bool Add, bool UpdateMask = true> void block_at(Square square, std::uint8_t blocker = 255);
     void         forward(Move move, Color us, std::uint8_t& moving, std::uint8_t& taken);
-    void     rewind(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
+    void     rewind(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken,
+                    const std::uint64_t previous_effected_mask[COLOR_NB]);
     void     do_ids(Move move, Color us, Piece captured, std::uint8_t& moving, std::uint8_t& taken);
     void     undo_ids(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
     unsigned count(Color c, Square sq) const {

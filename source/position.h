@@ -139,6 +139,7 @@ struct StateInfo {
 #if defined(GPS_PACKED_EFFECT_STUDY)
     std::uint8_t gps_moving_id, gps_captured_id;
     std::uint64_t gps_previous_effected_changed[COLOR_NB];
+    std::uint64_t gps_previous_effected_mask[COLOR_NB];
     std::uint64_t gps_previous_pin_or_open[COLOR_NB];
     std::uint64_t gps_previous_king8_info[COLOR_NB];
     std::uint8_t gps_previous_king_mobility[COLOR_NB][8];

@@ -129,14 +129,14 @@ void gps_long_add(std::uint64_t* board, Bitboard bb, unsigned id) {
         board[bb.pop_lsb()] |= bit;
 }
 }
-template<bool Track, bool Add> void GpsPackedEffect::apply_effect(Square target, Color attack, std::uint64_t change) {
+template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::apply_effect(Square target, Color attack, std::uint64_t change) {
     if constexpr (Add) effect[target] += change; else effect[target] -= change;
-    const auto receiving = shadow_id[target];
+    const auto receiving = (Track || UpdateMask) ? shadow_id[target] : 255;
     if constexpr (Track) {
         changed_effects[attack] |= target;
         if (receiving < 40) effected_changed[attack] |= std::uint64_t(1) << receiving;
     }
-    if (receiving < 40) {
+    if (UpdateMask && receiving < 40) {
         const auto bit = std::uint64_t(1) << receiving;
         if (count(attack, target)) effected_mask[attack] |= bit;
         else effected_mask[attack] &= ~bit;
@@ -155,7 +155,7 @@ void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t t
         }
     }
 }
-template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Square from, unsigned id) {
+template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effect(Piece pc, Square from, unsigned id) {
     const std::uint64_t common = (std::uint64_t(1) << id) + gps_count_unit(color_of(pc));
     if constexpr (Track) {
         changed_pieces |= common;
@@ -168,7 +168,7 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
 #if defined(GPS_PACKED_EFFECT_VERIFY)
         short_effect |= to;
 #endif
-        apply_effect<Track, Add>(to, color_of(pc), common);
+        apply_effect<Track, Add, UpdateMask>(to, color_of(pc), common);
     };
     if (type_of(pc) == KNIGHT) {
         const bool black = color_of(pc) == BLACK;
@@ -230,7 +230,7 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
             while (gps_step(at, d, next))
             {
                 at = next;
-                apply_effect<Track, true>(at, color_of(pc), change);
+                apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                 last = at;
                 if (shadow[at] != NO_PIECE)
                     break;
@@ -261,7 +261,7 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
                     if (!gps_step(at, d, next))
                         std::abort();
                     at = next;
-                    apply_effect<Track, false>(at, color_of(pc), change);
+                    apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
                 } while (at != last);
             }
             mobility[id - 32][d / 2] = SQ_NB;
@@ -287,7 +287,7 @@ template<bool Track, bool Add> void GpsPackedEffect::piece_effect(Piece pc, Squa
     default: break;
     }
 }
-template<bool Track, bool Add> void GpsPackedEffect::block_at(Square sq, std::uint8_t blocker) {
+template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(Square sq, std::uint8_t blocker) {
     if constexpr (Track) changed_pieces |= effect[sq];
     auto sliders = (effect[sq] >> 40) & 0xff;
     while (sliders)
@@ -308,7 +308,7 @@ template<bool Track, bool Add> void GpsPackedEffect::block_at(Square sq, std::ui
             while (gps_step(at, d, next))
             {
                 at = next;
-                apply_effect<Track, true>(at, color_of(pc), change);
+                apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                 last = at;
                 if (shadow[at] != NO_PIECE)
                     break;
@@ -342,7 +342,7 @@ template<bool Track, bool Add> void GpsPackedEffect::block_at(Square sq, std::ui
                 if (!gps_step(at, d, next))
                     std::abort();
                 at = next;
-                apply_effect<Track, false>(at, color_of(pc), change);
+                apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
             }
             mobility[id - 32][d / 2] = std::uint8_t(sq);
         }
@@ -621,7 +621,8 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
 #endif
 }
 void GpsPackedEffect::rewind(
-  Move m, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken) {
+  Move m, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken,
+  const std::uint64_t previous_effected_mask[COLOR_NB]) {
     changed_valid = false;
     changed_pieces = ~std::uint64_t(0);
     gps_last_move       = m;
@@ -634,13 +635,13 @@ void GpsPackedEffect::rewind(
         shadow[to]    = NO_PIECE;
         shadow_id[to] = 255;
         std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
-        piece_effect<false, false>(after, to, moving);
-        block_at<false, true>(to);
+        piece_effect<false, false, false>(after, to, moving);
+        block_at<false, true, false>(to);
     }
     else
     {
         const Square from = m.from_sq();
-        piece_effect<false, false>(after, to, moving);
+        piece_effect<false, false, false>(after, to, moving);
         if (captured != NO_PIECE)
         {
             std::memcpy(effected_num[taken], effected_num[moving], sizeof(effected_num[taken]));
@@ -653,20 +654,20 @@ void GpsPackedEffect::rewind(
             shadow[to]    = captured;
             shadow_id[to] = taken;
         }
-        block_at<false, false>(from, moving);
+        block_at<false, false, false>(from, moving);
         if (captured == NO_PIECE)
         {
             shadow[to]    = NO_PIECE;
             shadow_id[to] = 255;
-            block_at<false, true>(to);
+            block_at<false, true, false>(to);
         }
         if (captured != NO_PIECE)
-            piece_effect<false, true>(captured, to, taken);
-        piece_effect<false, true>(before, from, moving);
+            piece_effect<false, true, false>(captured, to, taken);
+        piece_effect<false, true, false>(before, from, moving);
     }
     undo_ids(m, us, captured, moving, taken);
-    refresh_occupied_masks(moving, taken, m.is_drop() ? SQ_NB : m.from_sq(),
-                           captured == NO_PIECE ? SQ_NB : to);
+    // OSLも取り消し中は各升で集合を更新せず、着手前の集合を復元する。
+    std::memcpy(effected_mask, previous_effected_mask, sizeof(effected_mask));
 }
 void GpsPackedEffect::do_ids(
   Move m, Color us, Piece captured, std::uint8_t& moving, std::uint8_t& taken) {

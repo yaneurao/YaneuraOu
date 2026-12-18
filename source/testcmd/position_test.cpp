@@ -2721,15 +2721,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
           {"3i1g+", UINT64_C(12762953042652099681)},
         };
         bool effectSnapshotsMatch = true;
+        bool effectUndoMasksMatch = true;
         for (const auto& c : effectSnapshots) {
-            if (pos.set(matsuri_sfen)) { effectSnapshotsMatch = false; continue; }
+            if (pos.set(matsuri_sfen)) { effectSnapshotsMatch = effectUndoMasksMatch = false; continue; }
             const Move move = USIEngine::to_move(pos, c.move);
-            if (!move.is_ok() || !pos.legal(move)) { effectSnapshotsMatch = false; continue; }
+            if (!move.is_ok() || !pos.legal(move)) { effectSnapshotsMatch = effectUndoMasksMatch = false; continue; }
+            const auto& before = pos.gps_effect_debug();
+            const std::uint64_t masks[COLOR_NB] = {before.effected_mask[BLACK], before.effected_mask[WHITE]};
             pos.do_move(move);
             effectSnapshotsMatch &= pos.gps_effect_debug().changed_valid && effectSnapshot() == c.expected;
             pos.undo_move(move);
+            const auto& restored = pos.gps_effect_debug();
+            effectUndoMasksMatch &= restored.effected_mask[BLACK] == masks[BLACK]
+                                 && restored.effected_mask[WHITE] == masks[WHITE];
         }
         tester.test("effect tables and change records agree with OSL after special moves", effectSnapshotsMatch);
+        tester.test("GPS undo restores effected masks after drop, capture and promotion", effectUndoMasksMatch);
         // 不在の先手玉の mobility は OSL では未定義なので SQ_NB に揃えて
         // ハッシュ化した。それ以外は本家の単玉局面での着手後の値。
         bool singleKingEffectsMatch = !pos.set(singleKingRoot);
