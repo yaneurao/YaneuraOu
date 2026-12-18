@@ -140,11 +140,12 @@ class ConcurrentHistoryRecordTable {
             // 並列時は区画ロック中、単独時はワーカー専有のため、検索結果を保存にも使う。
             auto* entry = records.find(context);
             const bool found = entry != nullptr;
-            Record existing;
-            if (found) records.restore_found(context, *entry, existing);
-            if (found && existing.proof_disproof.is_final()) return true;
+            if (found && entry->record.proof_disproof.is_final()) return true;
             Record merged = record;
             if (found && !record.proof_disproof.is_final()) {
+                // 未確定記録の統合が必要なときだけ、拡張マスクを含めて復元する。
+                Record existing;
+                records.restore_found(context, *entry, existing);
                 // Preserve completed-child information across concurrent workers.
                 merged.min_pdp = std::min(merged.min_pdp, existing.min_pdp);
                 merged.pieces_candidate = max_pieces(merged.pieces_candidate, existing.pieces_candidate);
