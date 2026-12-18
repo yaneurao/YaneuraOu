@@ -3668,6 +3668,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             empty.set_extended_words(zeroWords);
             tester.test("GPS child mask range checks include extension boundaries",
                         boundaries && !empty.has_bits_at_or_above(0));
+            Mate::GpsDfpn::ChildMask merged;
+            auto extra = zeroWords;
+            extra[0] = 1;
+            merged.merge_bits(std::uint64_t(1) << 63, &extra);
+            auto copy = merged;
+            merged.merge_from(merged);
+            const bool beforeReset = merged.test(63) && merged.test(64) && merged.count() == 2;
+            merged.reset();
+            Mate::GpsDfpn::ChildMask moved(std::move(copy));
+            tester.test("GPS compact child mask preserves boundary and ownership",
+                        sizeof(Mate::GpsDfpn::ChildMask) == sizeof(std::uint64_t)
+                        && beforeReset && merged.count() == 0 && copy.count() == 0
+                        && moved.test(63) && moved.test(64) && moved.count() == 2);
+
         }
         emptyOrderRecord.solved.set_extended_words(zeroWords);
         emptyOrderRecord.dag_moves.set_extended_words(zeroWords);
