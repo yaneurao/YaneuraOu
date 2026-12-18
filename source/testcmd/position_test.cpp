@@ -44,6 +44,7 @@
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
 #include "../mate/gps_dfpn/osl_check_drops_study.h"
 #include "../mate/gps_dfpn/osl_front_checks_study.h"
+#include "../mate/gps_dfpn/osl_complete_checks_study.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
@@ -3461,6 +3462,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             frontChecksOk &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_front_board_checks(pos)
                 && !Mate::GpsDfpn::osl_knight_board_checks(pos, true);
             tester.test("GPS direct board checks in front of king", frontChecksOk);
+            pos_init("4k4/9/9/9/2N3N2/9/9/9/4K4 b 2G2SBRP 1");
+            const auto completeChecks = Mate::GpsDfpn::osl_complete_checks_study(pos);
+            auto expectedChecks = generate_check_moves(pos);
+            const auto completeNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+            const bool completeOrdered = completeNumbers
+                && Mate::GpsDfpn::order_osl_generated_checks(pos, *completeNumbers, expectedChecks.moves);
+            if (completeOrdered) Mate::GpsDfpn::order_osl_segments(pos, expectedChecks.moves);
+            bool completeOk = completeChecks && completeOrdered && completeChecks->moves == expectedChecks.moves
+                && completeChecks->has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
+            pos_init("4k4/9/9/9/4R4/9/9/9/4K4 b - 1");
+            completeOk &= !Mate::GpsDfpn::osl_complete_checks_study(pos);
+            tester.test("GPS restricted direct complete checks", completeOk);
         }
 #endif
         {

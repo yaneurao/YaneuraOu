@@ -18,7 +18,7 @@ struct OslFrontBoardChecks {
 };
 
 // 玉の周囲の指定方向への盤上駒の直接王手。本家の駒番号順に生成する。
-// 開き王手、対象升の自駒、前方での香の特殊生成は未対応として返す。
+// 開き王手と前方での香の特殊生成は未対応として返す。
 // これ以外の王手段階との合成と探索への接続はまだ行っていない。
 inline std::optional<OslFrontBoardChecks> osl_adjacent_board_checks(const Position& pos, OslCheckPhase phase) {
     const Color us = pos.side_to_move();
@@ -45,9 +45,10 @@ inline std::optional<OslFrontBoardChecks> osl_adjacent_board_checks(const Positi
         return OslFrontBoardChecks{};
     const Square to = Square(file * 9 + rank);
     const Piece target = pos.piece_on(to);
-    if ((target != NO_PIECE && color_of(target) == us)
-        || (phase == OslCheckPhase::Up && osl_has_lance_effect(pos, us, to)))
+    if (phase == OslCheckPhase::Up && osl_has_lance_effect(pos, us, to))
         return std::nullopt;
+    if (target != NO_PIECE && color_of(target) == us)
+        return OslFrontBoardChecks{};
 
     OslFrontBoardChecks result;
     u64 candidates = pos.gps_effect_pieces(us, to);
@@ -90,7 +91,7 @@ inline std::optional<OslFrontBoardChecks> osl_knight_board_checks(const Position
     const Square to = Square(file * 9 + rank);
     const Piece target = pos.piece_on(to);
     if (target != NO_PIECE && color_of(target) == us)
-        return std::nullopt;
+        return OslFrontBoardChecks{};
 
     OslFrontBoardChecks result;
     u64 candidates = pos.gps_effect_pieces(us, to);
