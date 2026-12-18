@@ -15629,6 +15629,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && fullCycle.status == ProofLineStatus::Cycle
                         && unknownResult.status == EngineResultStatus::Unknown
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+            ProofTreeConfig retryCycleConfig;
+            retryCycleConfig.proof_oracle_fallback = true;
+            retryCycleConfig.strict_twofold = true;
+            const auto alternateCycle = tree.run(*rootPos, table, root, 20, 100000, nullptr, retryCycleConfig);
+            const auto alternateNodes = tree.nodes_searched();
+            const auto alternateLimited = tree.run(*rootPos, table, root, 20, 1, nullptr, retryCycleConfig);
+            const auto almostLimit = alternateNodes ? alternateNodes - 1 : 0;
+            const auto alternateAlmost = tree.run(*rootPos, table, root, 20, almostLimit,
+                                                  nullptr, retryCycleConfig);
+            const auto almostNodes = tree.nodes_searched();
+            bool alternateLegal = alternateCycle.status == ProofLineStatus::Complete
+                               && !alternateCycle.moves.empty() && alternateCycle.moves != simpleCycle.moves;
+            auto alternatePos = std::make_unique<Position>();
+            alternatePos->copy_from(*rootPos);
+            for (Move candidate : alternateCycle.moves) {
+                if (!alternatePos->pseudo_legal(candidate, true) || !alternatePos->legal(candidate)) {
+                    alternateLegal = false;
+                    break;
+                }
+                if (alternatePos->side_to_move() == BLACK && !alternatePos->gives_check(candidate))
+                    alternateLegal = false;
+                alternatePos->do_move(candidate);
+            }
+            alternateLegal &= bool(alternatePos->checkers()) && MoveList<LEGAL_ALL>(*alternatePos).size() == 0;
+            tester.test("GPS proof tree retries legal checks after a cycle",
+                        cycleStored && alternateLegal && alternateNodes > 1
+                        && alternateLimited.status == ProofLineStatus::NodeLimit
+                        && alternateAlmost.status == ProofLineStatus::NodeLimit && almostNodes == almostLimit
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
         }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
         const Move sentinelOrigin(u32(SQ_55) + (u32(SQ_NB) << 7) + (u32(B_ROOK) << 16));

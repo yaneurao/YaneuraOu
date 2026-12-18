@@ -260,6 +260,7 @@ class BasicProofTreeTraversal {
         const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto line = walk(pos, child, ply + 1, move);
         pos.undo_move(move);
+        const bool first_was_cycle = line.status == ProofLineStatus::Cycle;
         // 記録の王手が合法でも、その先の証明が不足している場合がある。
         // 別の候補は同じ残りノード数と深さで、全応手を改めて確認する。
         if (config_.proof_oracle_fallback && !oracle_tried && line.status != ProofLineStatus::Complete
@@ -276,6 +277,16 @@ class BasicProofTreeTraversal {
                 line = walk(pos, alternate, ply + 1, move);
                 pos.undo_move(move);
             }
+        }
+        // A stored move can cycle even when a different move mates immediately.
+        // Check one-ply mates without recursively exploring arbitrary alternatives.
+        if (config_.proof_oracle_fallback && (first_was_cycle || line.status == ProofLineStatus::Cycle)
+            && line.status != ProofLineStatus::Complete && line.status != ProofLineStatus::NodeLimit
+            && line.status != ProofLineStatus::Stopped)
+        {
+            const auto [status, mate] = mate_in_one(pos);
+            if (status != ProofLineStatus::Complete) return {status, {}};
+            if (mate.is_ok()) return {ProofLineStatus::Complete, {mate}};
         }
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
