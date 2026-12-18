@@ -9803,6 +9803,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 reasonWorkers[0].status = reasonWorkers[1].status = ExperimentalStatus::TableLimit;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search table limit reached";
+                reasonWorkers[0].status = ExperimentalStatus::NodeLimit;
+                reasonWorkers[1].status = ExperimentalStatus::Stopped;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                          == "GPS parallel worker node limit reached (budget split between workers)";
+                reasonWorkers.resize(1);
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
+                          == "GPS parallel search node limit reached";
                 tester.test("GPS parallel incomplete reason distinguishes worker limits", reasonOk);
                 adapter.set_parallel_executor(4, adapterExecutor);
                 adapter.alloc(8);

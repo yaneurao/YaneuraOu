@@ -258,7 +258,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             }
         }
         switch (causes) {
-        case 1: return "GPS parallel search node limit reached";
+        case 1: return workers.size() > 1
+                       ? "GPS parallel worker node limit reached (budget split between workers)"
+                       : "GPS parallel search node limit reached";
         case 2: return "GPS parallel search depth limit reached";
         case 4: return "GPS parallel search table limit reached";
         case 8: return "GPS parallel search encountered an unsupported case";
