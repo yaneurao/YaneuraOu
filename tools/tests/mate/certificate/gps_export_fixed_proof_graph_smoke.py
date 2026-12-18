@@ -38,6 +38,16 @@ def main():
             raise SystemExit('alternate export failed: ' + run.stderr)
         subprocess.run([sys.executable, str(verifier), str(root), str(alternate_graph)],
                        capture_output=True, text=True, check=True)
+        parallel_graph = directory / 'parallel.tsv'
+        run = subprocess.run([str(exporter), str(root), str(parallel_graph), '64',
+                              '--alternates', '--threads', '4'], capture_output=True, text=True)
+        if run.returncode:
+            raise SystemExit('parallel export failed: ' + run.stderr)
+        checked = subprocess.run([sys.executable, str(verifier), str(root), str(parallel_graph)],
+                                 capture_output=True, text=True, check=True)
+        depth = json.loads(checked.stdout)['root_depth']
+        if depth < 1 or depth % 2 != 1:
+            raise SystemExit('unexpected parallel proof depth')
         original = graph.read_bytes()
         refused = subprocess.run([str(exporter), str(root), str(graph), '64'],
                                  capture_output=True, text=True)
@@ -66,10 +76,20 @@ def main():
                                         '--alternates', '--graph-nodes', '1'],
                                        capture_output=True, text=True)
         if (limited_graph.returncode != 1 or 'fallback=1' not in limited_graph.stderr
+                or 'graph_status=node-limit' not in limited_graph.stderr
                 or capped.exists() or Path(str(capped) + '.partial').exists()):
             raise SystemExit('graph sublimit did not invoke fallback safely')
+        capped_parallel = directory / 'capped-parallel.tsv'
+        limited_graph = subprocess.run([str(exporter), str(root), str(capped_parallel), '64',
+                                        '--alternates', '--graph-nodes', '1', '--threads', '4'],
+                                       capture_output=True, text=True)
+        if (limited_graph.returncode != 1 or 'fallback=1' not in limited_graph.stderr
+                or 'graph_status=node-limit' not in limited_graph.stderr
+                or capped_parallel.exists() or Path(str(capped_parallel) + '.partial').exists()):
+            raise SystemExit('parallel graph sublimit did not invoke fallback safely')
         for args in (('--graph-nodes', '0'), ('--graph-nodes',),
-                     ('--graph-nodes', '1', '--graph-nodes', '2')):
+                     ('--graph-nodes', '1', '--graph-nodes', '2'),
+                     ('--threads', '0'), ('--threads', '33'), ('--threads',)):
             invalid = directory / 'invalid.tsv'
             result = subprocess.run([str(exporter), str(root), str(invalid), '64', *args],
                                     capture_output=True, text=True)

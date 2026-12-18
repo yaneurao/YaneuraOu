@@ -206,6 +206,7 @@ struct ExperimentalResult {
     std::uint64_t proof_tree_nodes = 0; // 既定ではnodesに含まない。設定時は内数。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t fixed_proof_graph_nodes = 0;
+    FixedDagStatus fixed_proof_graph_status = FixedDagStatus::MissingProof; // attemptedがfalseなら未実行。
     bool fixed_proof_graph_attempted = false, fixed_proof_graph_fallback = false;
 #endif
     std::uint64_t proof_tree_cache_hits = 0;
@@ -522,6 +523,7 @@ class BasicExperimentalSolver {
                     output.line = std::move(proof.line);
                     output.proof_tree_nodes = proof.nodes;
                     output.fixed_proof_graph_nodes = proof.graph_nodes;
+                    output.fixed_proof_graph_status = proof.graph_status;
                     output.fixed_proof_graph_attempted = proof.graph_attempted;
                     output.fixed_proof_graph_fallback = proof.fallback_attempted;
                     output.proof_tree_cache_hits = proof.cache_hits;

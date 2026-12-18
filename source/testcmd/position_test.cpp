@@ -16439,6 +16439,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto graphProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
                                                      {}, {}, graphProofLimits, graphProofConfig, &boundedProgress);
         const auto graphProofProgress = boundedProgress.load();
+        graphProofConfig.fixed_proof_graph_node_limit = 1;
+        const auto graphCapped = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
+                                                      {}, {}, graphProofLimits, graphProofConfig);
+        graphProofConfig.fixed_proof_graph_node_limit = 0;
         graphProofConfig.fixed_proof_alternate_checks = true;
         const auto alternateProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
                                                          {}, {}, graphProofLimits, graphProofConfig);
@@ -16451,6 +16455,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     graphProof.status == ExperimentalStatus::Complete
                     && graphProof.line.status == ProofLineStatus::Complete
                     && graphProof.fixed_proof_graph_attempted && !graphProof.fixed_proof_graph_fallback
+                    && graphProof.fixed_proof_graph_status == FixedDagStatus::Complete
+                    && graphCapped.fixed_proof_graph_attempted && graphCapped.fixed_proof_graph_fallback
+                    && graphCapped.fixed_proof_graph_status == FixedDagStatus::NodeLimit
+                    && graphCapped.fixed_proof_graph_nodes == 1
+                    && graphCapped.line.status == ProofLineStatus::Complete
                     && graphProof.fixed_proof_graph_nodes == graphProof.proof_tree_nodes
                     && graphProof.nodes == experimentalMate.nodes + graphProof.proof_tree_nodes
                     && graphProofProgress == graphProof.nodes

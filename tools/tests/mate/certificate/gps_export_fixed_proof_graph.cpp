@@ -2,9 +2,10 @@
 // Build with GPS_DFPN_RESEARCH_OPTIONS and GPS_DFPN_GRAPH_EXPORT_STUDY.
 #include "../../../../source/attacks.h"
 #include "../../../../source/bitboard.h"
-#include "../../../../source/mate/gps_dfpn/experimental_solver.h"
+#include "../../../../source/mate/gps_dfpn/parallel_position_search.h"
 #include "../../../../source/position.h"
 
+#include <atomic>
 #include <charconv>
 #include <cstdint>
 #include <filesystem>
@@ -13,6 +14,9 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 #if !defined(GPS_DFPN_RESEARCH_OPTIONS) || !defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
 #error This diagnostic requires GPS_DFPN_RESEARCH_OPTIONS and GPS_DFPN_GRAPH_EXPORT_STUDY
@@ -29,9 +33,24 @@ static void write_node(void* context, const Position& pos, const FixedDagEntry& 
     out << '\t' << entry.depth << '\n';
 }
 
+static const char* graph_status_name(FixedDagStatus status) {
+    switch (status) {
+    case FixedDagStatus::Complete: return "complete";
+    case FixedDagStatus::MissingProof: return "missing-proof";
+    case FixedDagStatus::Cycle: return "cycle";
+    case FixedDagStatus::PlyLimit: return "ply-limit";
+    case FixedDagStatus::NodeLimit: return "node-limit";
+    case FixedDagStatus::TableLimit: return "table-limit";
+    case FixedDagStatus::Stopped: return "stopped";
+    case FixedDagStatus::InvalidMove: return "invalid-move";
+    case FixedDagStatus::HistoryUnsupported: return "history-unsupported";
+    }
+    return "unknown";
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "usage: gps_export_fixed_proof_graph ROOT_SFEN_FILE OUTPUT_TSV MEMORY_MIB [NODE_LIMIT] [--alternates] [--graph-nodes N]\n";
+        std::cerr << "usage: gps_export_fixed_proof_graph ROOT_SFEN_FILE OUTPUT_TSV MEMORY_MIB [NODE_LIMIT] [--alternates] [--graph-nodes N] [--threads N]\n";
         return 2;
     }
     std::uint64_t mib = 0;
@@ -42,8 +61,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::uint64_t node_limit = std::numeric_limits<std::uint64_t>::max();
-    std::uint64_t graph_nodes = 0;
-    bool alternates = false, have_node_limit = false, have_graph_limit = false;
+    std::uint64_t graph_nodes = 0, threads = 1;
+    bool alternates = false, have_node_limit = false, have_graph_limit = false, have_threads = false;
     const auto parse_positive = [](const std::string& arg, std::uint64_t& value) {
         const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), value);
         return parsed.ec == std::errc{} && parsed.ptr == arg.data() + arg.size() && value;
@@ -55,6 +74,12 @@ int main(int argc, char** argv) {
             have_graph_limit = true;
             if (!parse_positive(argv[++i], graph_nodes)) {
                 std::cerr << "--graph-nodes requires a positive integer\n";
+                return 2;
+            }
+        } else if (arg == "--threads" && !have_threads && i + 1 < argc) {
+            have_threads = true;
+            if (!parse_positive(argv[++i], threads) || threads > 32) {
+                std::cerr << "--threads requires an integer between 1 and 32\n";
                 return 2;
             }
         } else if (!have_node_limit && parse_positive(arg, node_limit)) have_node_limit = true;
@@ -112,9 +137,26 @@ int main(int argc, char** argv) {
     config.fixed_proof_alternate_checks = alternates;
     config.fixed_proof_graph_node_limit = graph_nodes;
     config.fixed_proof_sink = {write_node, &stream};
-    ExperimentalSolver solver;
-    const auto result = solver.search(*pos, node_limit, MAX_PLY - 1,
-                                      0, nullptr, {}, {}, limits, config);
+    ExperimentalResult result;
+    std::uint64_t total_nodes = 0;
+    if (threads == 1) {
+        ExperimentalSolver solver;
+        result = solver.search(*pos, node_limit, MAX_PLY - 1, 0, nullptr, {}, {}, limits, config);
+        total_nodes = result.nodes;
+    } else {
+        // 診断用executor。実エンジンの待機スレッドプールの速度比較には使わない。
+        const PositionParallelExecutor executor = [](std::size_t count, const PositionParallelTask& task) {
+            std::vector<std::thread> workers;
+            for (std::size_t i = 1; i < count; ++i) workers.emplace_back([&, i] { task(i); });
+            task(0);
+            for (auto& worker : workers) worker.join();
+        };
+        std::atomic<bool> stop{false};
+        auto group = run_position_parallel_with_arena_budget(
+          *pos, bytes, threads, executor, have_node_limit ? node_limit : 0, MAX_PLY - 1, 0, &stop, config);
+        total_nodes = group.total_nodes;
+        if (group.winner) result = std::move(group.workers[*group.winner]);
+    }
     stream.close();
     if (!stream || result.status != ExperimentalStatus::Complete || !result.fixed_proof_graph_attempted
         || result.fixed_proof_graph_fallback || result.line.status != ProofLineStatus::Complete) {
@@ -122,6 +164,8 @@ int main(int argc, char** argv) {
         std::cerr << "no complete graph exported: search_status=" << int(result.status)
                   << " line_status=" << int(result.line.status)
                   << " graph=" << result.fixed_proof_graph_attempted
+                  << " graph_status=" << (result.fixed_proof_graph_attempted
+                                              ? graph_status_name(result.fixed_proof_graph_status) : "not-attempted")
                   << " fallback=" << result.fixed_proof_graph_fallback << '\n';
         return 1;
     }
@@ -134,7 +178,8 @@ int main(int argc, char** argv) {
     }
     std::filesystem::remove(partial, ec);
     if (ec) std::cerr << "warning: cannot remove partial output: " << ec.message() << '\n';
-    std::cout << "complete nodes " << result.nodes << " graph_nodes " << result.fixed_proof_graph_nodes
+    std::cout << "complete nodes " << total_nodes << " graph_nodes " << result.fixed_proof_graph_nodes
+              << " graph_status " << graph_status_name(result.fixed_proof_graph_status)
               << " line_plies " << result.line.moves.size() << '\n';
     return 0;
 }
