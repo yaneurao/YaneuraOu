@@ -24,18 +24,20 @@ def main():
     parser.add_argument("sfens")
     parser.add_argument("reference")
     parser.add_argument("actual")
+    parser.add_argument("--knight", action="store_true", help="compare the two knight stages")
     args = parser.parse_args()
+    directions = ((1, -2), (-1, -2)) if args.knight else DIRECTIONS
     compared = unsupported = errors = 0
     with open(args.sfens, encoding="utf-8") as positions:
         for i, (sfen, ref, actual) in enumerate(zip_longest(
-                positions, rows(args.reference, 4), rows(args.actual, 17))):
+                positions, rows(args.reference, 4), rows(args.actual, 1 + 2 * len(directions)))):
             if sfen is None or ref is None or actual is None:
                 raise ValueError("different numbers of rows")
             if ref[0] != str(i) or actual[0] != str(i) or ref[1] not in ("0", "1"):
                 raise ValueError(f"invalid row at line {i + 1}")
             board = shogi.Board(sfen.strip())
             king = board.king_squares[1 - board.turn]
-            for phase, (df, dr) in enumerate(DIRECTIONS):
+            for phase, (df, dr) in enumerate(directions):
                 supported, moves = actual[1 + phase * 2:3 + phase * 2]
                 if supported not in ("0", "1"):
                     raise ValueError(f"{i}: invalid support flag")
