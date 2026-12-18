@@ -189,7 +189,15 @@ void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t t
     }
 }
 template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effect(Piece pc, Square from, unsigned id) {
-    const std::uint64_t common = (std::uint64_t(1) << id) + gps_count_unit(color_of(pc));
+    if (color_of(pc) == BLACK)
+        piece_effect_by_color<Track, Add, UpdateMask, BLACK>(pc, from, id);
+    else
+        piece_effect_by_color<Track, Add, UpdateMask, WHITE>(pc, from, id);
+}
+// OSLのdoEffectと同様、駒の色をコンパイル時に確定する。
+template<bool Track, bool Add, bool UpdateMask, Color Attacker>
+void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) {
+    const std::uint64_t common = (std::uint64_t(1) << id) + gps_count_unit(Attacker);
     if constexpr (Track) {
         changed_pieces |= common;
         if (gps_long_directions(pc)) changed_pieces |= std::uint64_t(1) << (id + 8);
@@ -201,10 +209,10 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
 #if defined(GPS_PACKED_EFFECT_VERIFY)
         short_effect |= to;
 #endif
-        apply_effect<Track, Add, UpdateMask>(to, color_of(pc), common);
+        apply_effect<Track, Add, UpdateMask>(to, Attacker, common);
     };
     if (type_of(pc) == KNIGHT) {
-        const bool black = color_of(pc) == BLACK;
+        constexpr bool black = Attacker == BLACK;
         Square middle, to;
         if (gps_step(from, black ? 1 : 6, middle)) {
             if (gps_step(middle, black ? 0 : 5, to)) apply_short(to);
@@ -227,7 +235,7 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
             if constexpr (mask & 0x40) update(6);
             if constexpr (mask & 0x80) update(7);
         };
-        const bool black = color_of(pc) == BLACK;
+        constexpr bool black = Attacker == BLACK;
         switch (type_of(pc)) {
         case PAWN:
             if (black) update_directions(std::integral_constant<unsigned, 0x02>{});
@@ -266,10 +274,10 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
                 last = at;
                 if (shadow[at] != NO_PIECE)
                 {
-                    apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
+                    apply_effect<Track, true, UpdateMask>(at, Attacker, change);
                     break;
                 }
-                apply_empty_effect<Track, true>(at, color_of(pc), change);
+                apply_empty_effect<Track, true>(at, Attacker, change);
             }
             mobility[id - 32][d / 2] = std::uint8_t(last);
             if (last != SQ_NB && shadow[last] != NO_PIECE)
@@ -298,9 +306,9 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
                         std::abort();
                     at = next;
                     if (at == last && shadow[at] != NO_PIECE)
-                        apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
+                        apply_effect<Track, false, UpdateMask>(at, Attacker, change);
                     else
-                        apply_empty_effect<Track, false>(at, color_of(pc), change);
+                        apply_empty_effect<Track, false>(at, Attacker, change);
                 } while (at != last);
             }
             mobility[id - 32][d / 2] = SQ_NB;
@@ -308,7 +316,7 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
     };
     switch (type_of(pc)) {
     case LANCE:
-        if (color_of(pc) == BLACK) update_long(std::integral_constant<int, 1>{});
+        if (Attacker == BLACK) update_long(std::integral_constant<int, 1>{});
         else                       update_long(std::integral_constant<int, 6>{});
         break;
     case BISHOP: case HORSE:
