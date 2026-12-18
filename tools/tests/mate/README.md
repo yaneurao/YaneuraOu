@@ -12,7 +12,7 @@
 
 複数局面では `--verify-no-mate-graphs FILE` にラベル付きJSON Linesの証明を指定する。局面数・ラベル・各証明の根が入力と一致する必要がある。`data/gps_cycle_no_mate_123.sfen` と `data/gps_cycle_no_mate_123.jsonl` は、研究用局面表ソルバーの循環処理を検討するための123局面と不詰証明である。各証明はcshogiの合法手生成で検証するため、合法手生成そのものの独立比較ではない。
 
-`--verify-known-mate-depth N` を指定すると、各入力局面がN手以内に詰むことを、同一局面の反復を許さないcshogi全幅探索で実行前に証明する。証明上限は `--verify-known-mate-nodes` で指定し、証明できない場合はエンジン実行前に中止する。エンジンが不詰と返した場合は矛盾として失敗する。`data/gps_position_known_mate_300.sfen` は3・5・7手詰め各100局面で、N=7で検証できる。エンジンが返した1本の合法手順は、その初手に対する全応手の詰み証明とは別である。
+`--verify-known-mate-depth N` を指定すると、各入力局面がN手以内に詰むことを、同一局面の反復を許さないcshogi全幅探索で実行前に証明する。証明上限は `--verify-known-mate-nodes` で指定し、証明できない場合はエンジン実行前に中止する。エンジンが不詰と返した場合は矛盾として失敗する。`data/gps_position_known_mate_300.sfen` は3・5・7手詰め各100局面で、N=7で検証できる。`data/gps_position_known_mate7_200.sfen` は別標本の７手詰め200局面で、同じ条件で検証できる。エンジンが返した1本の合法手順は、その初手に対する全応手の詰み証明とは別である。
 
 `gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
