@@ -15606,6 +15606,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             tester.test("GPS strict proof rejects repeated position with a different recorded move",
                         strictCycle.status == ProofLineStatus::Cycle);
+            struct CountingProofRecords {
+                const RecordTable& table;
+                mutable std::uint64_t probes = 0;
+                Record probe(const HASH_KEY& board, Hand black, Hand white) const {
+                    ++probes;
+                    return table.probe(board, black, white);
+                }
+                bool contains(const HASH_KEY& board, Hand black) const {
+                    return table.contains(board, black);
+                }
+                Record find_proof_oracle(const HASH_KEY& board, Hand black, Hand white, Move last) const {
+                    return table.find_proof_oracle(board, black, white, last);
+                }
+            } counted{table};
+            BasicProofTreeTraversal<CountingProofRecords> countedTree;
+            const auto strictMate = countedTree.run(*rootPos, counted, storedRoot, 20, 1000,
+                                                    nullptr, strictCycleConfig);
+            const auto strictMateNodes = countedTree.nodes_searched();
+            const auto strictProbes = counted.probes;
+            counted.probes = 0;
+            const auto legacyMate = countedTree.run(*rootPos, counted, storedRoot, 20, 1000);
+            tester.test("GPS strict proof skips unused defense record",
+                        strictMate.status == ProofLineStatus::Complete && strictMate.moves.size() == 1
+                        && strictMate.moves == legacyMate.moves && strictMateNodes == countedTree.nodes_searched()
+                        && strictProbes == 0 && counted.probes == 1
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
             const auto shallow = tree.run(*rootPos, table, root, 3, 1000);
             const auto retried = tree.run(*rootPos, table, root, 3, 1000, nullptr, {false, false, true});
             const auto retryAttempts = tree.oracle_attempts();

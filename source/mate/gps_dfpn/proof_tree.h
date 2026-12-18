@@ -257,7 +257,10 @@ class BasicProofTreeTraversal {
             return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
         }
         pos.do_move(move);
-        const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+        // ２回目の同一局面で反復とする場合、受方局面ではレコードを使わない。
+        // 従来の反復判定は記録手も比較するため、その場合は照会が必要。
+        const Record child = config_.strict_twofold ? Record{}
+          : records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
         auto line = walk(pos, child, ply + 1, move);
         pos.undo_move(move);
         const bool first_was_cycle = line.status == ProofLineStatus::Cycle;
@@ -273,7 +276,8 @@ class BasicProofTreeTraversal {
             {
                 move = candidate;
                 pos.do_move(move);
-                const Record alternate = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const Record alternate = config_.strict_twofold ? Record{}
+                  : records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
                 line = walk(pos, alternate, ply + 1, move);
                 pos.undo_move(move);
             }
