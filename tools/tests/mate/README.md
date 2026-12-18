@@ -1,5 +1,7 @@
 # 詰み探索のテスト
 
+`python3 tools/tests/mate/certificate/test_gps_fixed_proof_dag.py` は、攻方の証明手を局面ごとに固定し受方の全応手を含む抽象グラフで、完了済み局面を再利用する深さ優先探索と、再利用しない全分岐探索の結果・最長深さを照合する。３・４頂点の全グラフを対象とするモデル検査であり、エンジンの指し手生成、変化する置換表やオラクル、実局面の証明の正しさを検証するものではない。
+
 `gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。最後に、従来の手順復元上限を超える `muso016` を１スレッド・Hash 4096 MiB・探索ノード無制限で解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は研究用並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
