@@ -76,6 +76,18 @@ struct PathRecord {
         return !child_final
             && (visiting || twins.contains(path));
     }
+
+    // 本家と同じく探索中なら先に循環と判定する。手順記録が空の場合も
+    // 子の手順を生成する必要はない。確定済みの子は呼び出し側で除く。
+    bool is_loop_after_move(const PathEncoding& parent, Move move) const {
+        if (visiting)
+            return true;
+        if (twins.empty())
+            return false;
+        PathEncoding child = parent;
+        child.push(move);
+        return twins.contains(child);
+    }
 };
 
 // 探索中だけ訪問済みとし、途中で関数から戻っても元に戻す。

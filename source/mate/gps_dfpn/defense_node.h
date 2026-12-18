@@ -239,9 +239,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     }
     else if (child.path && !postpone_loop)
     {
-        PathEncoding child_path = path;
-        child_path.push(move);
-        if (child.path->is_loop(child_path, false))
+        if (child.path->is_loop_after_move(path, move))
         {
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (defer_terminal && !history)

@@ -138,9 +138,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         {
             if (!value.is_final())
             {
-                PathEncoding child_path = path;
-                child_path.push(child.move);
-                if (child.state.path->is_loop(child_path, false))
+                if (child.state.path->is_loop_after_move(path, child.move))
                 {
                     out.status = DefenseIterationStatus::Loop;
                     return out;

@@ -6862,6 +6862,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const PathEncoding first(BLACK);
             auto second = first;
             second.push(checkingDrop);
+            PathRecord loopRecord;
+            const bool emptyLoop = !loopRecord.is_loop_after_move(first, checkingDrop);
+            const bool unrelatedAdded = loopRecord.twins.push_front(first);
+            const bool unrelatedLoop = !loopRecord.is_loop_after_move(first, checkingDrop);
+            const bool matchingAdded = loopRecord.twins.push_front(second);
+            const bool matchingLoop = loopRecord.is_loop_after_move(first, checkingDrop);
+            loopRecord.twins.clear();
+            loopRecord.visiting = true;
+            const bool visitingLoop = loopRecord.is_loop_after_move(first, checkingDrop);
+            tester.test("GPS child path loop check handles visiting and twin paths",
+                        emptyLoop && unrelatedAdded && unrelatedLoop && matchingAdded && matchingLoop && visitingLoop);
             const auto exerciseTwins = [&](BoundedArena* arena) {
                 TwinList source;
                 if (!source.empty() || !source.push_front(first, arena) || !source.push_front(second, arena)

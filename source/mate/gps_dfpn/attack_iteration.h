@@ -120,9 +120,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         ProofDisproof value = child.state.record.proof_disproof;
         if (child.state.path && !value.is_final())
         {
-            PathEncoding child_path = path;
-            child_path.push(child.move);
-            if (child.state.path->is_loop(child_path, false))
+            if (child.state.path->is_loop_after_move(path, child.move))
                 value = ProofDisproof::loop_detection();
         }
         if (child.state.path && !value.is_final())
