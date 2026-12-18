@@ -6896,6 +6896,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         {
+            // 署名の下位32bitが同一でも、盤面キー全体が違えば別記録。
+            BoundedArena recordArena(65536);
+            PathTable paths(BLACK, nullptr, &recordArena);
+            const HASH_KEY firstKey = HASH_KEY(u64(0x1234));
+            const HASH_KEY secondKey = HASH_KEY(u64(0x100001234ULL));
+            LoopToDominance loop;
+            auto* first = paths.try_allocate(firstKey, HAND_ZERO, 3, loop);
+            auto* second = paths.try_allocate(secondKey, HAND_ZERO, 7, loop);
+            bool retained = false;
+            if (first && second && first != second)
+            {
+                VisitLock visit(*first);
+                retained = paths.collect() == 1 && paths.size() == 1
+                        && paths.probe(firstKey, HAND_ZERO) == first
+                        && paths.probe(secondKey, HAND_ZERO) == nullptr;
+            }
+            tester.test("GPS bounded path table distinguishes colliding signatures through GC",
+                        retained && paths.collect() == 1 && paths.size() == 0);
+        }
+        {
             BoundedArena recordArena(65536), twinArena(65536);
             bool resetOk = false;
             {

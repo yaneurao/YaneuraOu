@@ -146,7 +146,9 @@ class PathTable {
     BoundedArena* twin_arena_;
     BoundedArena* record_arena_;
     std::unordered_map<HASH_KEY, PathList, BoardSignatureHash> table_;
-    BoundedBoardMap<PathList> bounded_;
+    // 上限付き表も本家および上限なし表と同じ32bit署名で索引を引く。
+    // 署名が衝突しても、BoundedBoardMapは盤面キー全体を照合する。
+    BoundedBoardMap<PathList, HASH_KEY, BoardSignatureHash> bounded_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;
     std::size_t gc_threshold_ = 10;
