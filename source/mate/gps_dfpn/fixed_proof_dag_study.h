@@ -1,4 +1,4 @@
-// Experimental fixed-witness proof graph verifier; not used by the engine.
+// Experimental fixed-witness proof graph verifier; opt-in research solver only.
 #ifndef GPS_DFPN_FIXED_PROOF_DAG_STUDY_H_INCLUDED
 #define GPS_DFPN_FIXED_PROOF_DAG_STUDY_H_INCLUDED
 
