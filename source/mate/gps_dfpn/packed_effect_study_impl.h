@@ -29,6 +29,30 @@ std::pair<int, int> gps_number_range(Piece pc) {
 }
 constexpr int gps_dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
 constexpr int gps_dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+// 本家 Board_Table.getLongDirection と同様、２升の相対位置から一直線上の方向を引く。
+constexpr auto gps_aligned_direction = [] {
+    std::array<std::array<std::int8_t, 17>, 17> result{};
+    for (int x = -8; x <= 8; ++x)
+        for (int y = -8; y <= 8; ++y) {
+            result[x + 8][y + 8] = -1;
+            for (int d = 0; d < 8; ++d)
+                for (int n = 1; n <= 8; ++n)
+                    if (x == n * gps_dx[d] && y == n * gps_dy[d])
+                        result[x + 8][y + 8] = std::int8_t(d);
+        }
+    return result;
+}();
+static_assert([] {
+    constexpr int sign_direction[3][3] = {{0, 3, 5}, {1, -1, 6}, {2, 4, 7}};
+    for (int x = -8; x <= 8; ++x)
+        for (int y = -8; y <= 8; ++y) {
+            const int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+            const bool aligned = (x || y) && (x == 0 || y == 0 || ax == ay);
+            const int expected = aligned ? sign_direction[(x > 0) - (x < 0) + 1][(y > 0) - (y < 0) + 1] : -1;
+            if (gps_aligned_direction[x + 8][y + 8] != expected) return false;
+        }
+    return true;
+}(), "GPS king direction table must match aligned square directions");
 // 本家の盤外番兵付き升と固定オフセットに相当する、盤端を含む隣接升表。
 constexpr auto gps_next_square = [] {
     std::array<std::array<std::uint8_t, 8>, SQ_NB> result{};
@@ -411,8 +435,9 @@ void GpsPackedEffect::update_king_mobility(Move move, Color us, std::uint8_t mov
             if (sq >= SQ_NB || sq == king) continue;
             const int dx = int(file_of(sq)) - int(file_of(king));
             const int dy = int(rank_of(sq)) - int(rank_of(king));
-            if (dx == 0 || dy == 0 || std::abs(dx) == std::abs(dy))
-                directions |= 1u << gps_dir(king, sq);
+            const int d = gps_aligned_direction[dx + 8][dy + 8];
+            if (d >= 0)
+                directions |= 1u << d;
         }
         while (directions) {
             const int d = LSB32(directions);
