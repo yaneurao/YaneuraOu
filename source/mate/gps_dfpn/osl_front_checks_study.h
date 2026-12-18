@@ -1,4 +1,4 @@
-// Experimental first board-check stage, following OSL AddEffectWithEffect.
+// Experimental adjacent board-check stages, following OSL AddEffectWithEffect.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_OSL_FRONT_CHECKS_STUDY_H_INCLUDED
 #define GPS_DFPN_OSL_FRONT_CHECKS_STUDY_H_INCLUDED
@@ -17,21 +17,36 @@ struct OslFrontBoardChecks {
     std::size_t size = 0;
 };
 
-// 玉の直前への盤上駒の直接王手だけ。本家の駒番号順に生成する。
-// 開き王手、玉前の自駒、香の特殊生成がある場合は未対応として返す。
+// 玉の周囲の指定方向への盤上駒の直接王手。本家の駒番号順に生成する。
+// 開き王手、対象升の自駒、前方での香の特殊生成は未対応として返す。
 // これ以外の王手段階との合成と探索への接続はまだ行っていない。
-inline std::optional<OslFrontBoardChecks> osl_front_board_checks(const Position& pos) {
+inline std::optional<OslFrontBoardChecks> osl_adjacent_board_checks(const Position& pos, OslCheckPhase phase) {
     const Color us = pos.side_to_move();
     const Square king = pos.square<KING>(~us);
     if (!pos.gps_effect_valid() || pos.checkers() || king == SQ_NB
         || (pos.blockers_for_king(~us) & pos.pieces(us)))
         return std::nullopt;
-    const int rank = int(rank_of(king)) + (us == BLACK ? 1 : -1);
-    if (rank < 0 || rank >= 9)
+    int df = 0, dr = 0;
+    switch (phase) {
+    case OslCheckPhase::Up:        dr = -1; break;
+    case OslCheckPhase::UpLeft:    df =  1; dr = -1; break;
+    case OslCheckPhase::UpRight:   df = -1; dr = -1; break;
+    case OslCheckPhase::Left:      df =  1; break;
+    case OslCheckPhase::Right:     df = -1; break;
+    case OslCheckPhase::Down:      dr =  1; break;
+    case OslCheckPhase::DownLeft:  df =  1; dr =  1; break;
+    case OslCheckPhase::DownRight: df = -1; dr =  1; break;
+    default: return std::nullopt;
+    }
+    const int sign = us == BLACK ? 1 : -1;
+    const int file = int(file_of(king)) - sign * df;
+    const int rank = int(rank_of(king)) - sign * dr;
+    if (file < 0 || file >= 9 || rank < 0 || rank >= 9)
         return OslFrontBoardChecks{};
-    const Square to = Square(int(file_of(king)) * 9 + rank);
+    const Square to = Square(file * 9 + rank);
     const Piece target = pos.piece_on(to);
-    if ((target != NO_PIECE && color_of(target) == us) || osl_has_lance_effect(pos, us, to))
+    if ((target != NO_PIECE && color_of(target) == us)
+        || (phase == OslCheckPhase::Up && osl_has_lance_effect(pos, us, to)))
         return std::nullopt;
 
     OslFrontBoardChecks result;
@@ -53,6 +68,10 @@ inline std::optional<OslFrontBoardChecks> osl_front_board_checks(const Position&
             append(plain);
     }
     return result;
+}
+
+inline std::optional<OslFrontBoardChecks> osl_front_board_checks(const Position& pos) {
+    return osl_adjacent_board_checks(pos, OslCheckPhase::Up);
 }
 #endif
 

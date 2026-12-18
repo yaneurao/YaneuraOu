@@ -320,7 +320,7 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialdag" && mode != "partialdagoracle" && mode != "partialdagoraclecycle" && mode != "partialdagoracletree" && mode != "partialdagoracletreeshort" && mode != "partialdagoracletreecache" && mode != "partialdagoraclesmall" && mode != "partialdagtree" && mode != "partialdagsmall" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
-                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks"
+                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks"
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
@@ -330,6 +330,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
         std::cerr << "direct-check-drops: OSL-order check drops and pawn-drop mate flag; unsupported in check\n";
         std::cerr << "direct-front-checks: experimental board checks to the square in front of the king\n";
+        std::cerr << "direct-adjacent-checks: experimental board checks to all eight adjacent squares\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -568,7 +569,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "estimate" && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
+             && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
              && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn")
     {
         config.short_search.defense_children = true;
@@ -1720,6 +1721,27 @@ int main(int argc, char* argv[]) {
             }
             std::cout << '\n';
             ++index;
+            continue;
+        }
+        if (mode == "direct-adjacent-checks")
+        {
+            std::cout << index++;
+            constexpr OslCheckPhase phases[] = {OslCheckPhase::Up, OslCheckPhase::UpLeft, OslCheckPhase::UpRight,
+                OslCheckPhase::Left, OslCheckPhase::Right, OslCheckPhase::Down,
+                OslCheckPhase::DownLeft, OslCheckPhase::DownRight};
+            for (const auto phase : phases) {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+                const auto checks = osl_adjacent_board_checks(*pos, phase);
+                std::cout << '\t' << bool(checks) << '\t';
+                if (checks)
+                    for (std::size_t i = 0; i < checks->size; ++i)
+                        std::cout << USIEngine::move(checks->moves[i]) << ' ';
+#else
+                (void) phase;
+                std::cout << "\t0\t";
+#endif
+            }
+            std::cout << '\n';
             continue;
         }
         if (mode == "direct-front-checks")
