@@ -4153,6 +4153,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && reused.record.dag_moves.test(i) == secondDelayNode.record.dag_moves.test(i);
             tester.test("GPS defense reuses a single-table probe without changing move order or flags", same);
 
+            BoundedArena sharedArena(1024 * 1024);
+            ConcurrentPositionRecordTable sharedTable(sharedArena, false);
+            SharedPositionRecordView sharedView(sharedTable, BLACK);
+            const auto sharedStored = firstDelayNode.record_for_table();
+            const bool sharedReady = sharedStored && sharedTable.store(pos.board_key(), BLACK, *sharedStored);
+            auto sharedOriginal = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr);
+            Record sharedProbe = sharedView.probe(pos);
+            const auto sharedReused = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &sharedProbe);
+            bool sharedSame = sharedReady && sharedOriginal.status == sharedReused.status
+                           && sharedOriginal.record.proof_disproof == sharedReused.record.proof_disproof
+                           && sharedOriginal.children.size() == sharedReused.children.size();
+            for (std::size_t i = 0; sharedSame && i < sharedOriginal.children.size(); ++i)
+                sharedSame = sharedOriginal.children[i].move == sharedReused.children[i].move
+                          && sharedOriginal.children[i].skipped == sharedReused.children[i].skipped
+                          && sharedOriginal.record.solved.test(i) == sharedReused.record.solved.test(i)
+                          && sharedOriginal.record.dag_moves.test(i) == sharedReused.record.dag_moves.test(i);
+            Record concurrentProbe = sharedView.probe(pos);
+            sharedTable.set_parallel(true);
+            const auto concurrentRejected = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &concurrentProbe);
+            tester.test("GPS defense reuses shared-table probe only when used by one thread",
+                        sharedSame && concurrentRejected.status == DefenseNodeStatus::Unsupported);
+
             RecordTable finalRecords(BLACK);
             Record terminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
             terminal.proof_disproof = ProofDisproof::no_checkmate();

@@ -1765,7 +1765,13 @@ class BasicExperimentalSolver {
                 {
                     std::optional<Record> shared_record;
                     if (!preprobed_record)
+                    {
                         shared_record = records.probe(pos);
+                        // 同期なしの共有表は単独使用が前提。応手順の計算は表を変更しない。
+                        if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+                            if (!records.parallel_enabled())
+                                preprobed_record = std::move(shared_record);
+                    }
                     const Record& previous = preprobed_record ? *preprobed_record : *shared_record;
                     partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
                                    && !previous.proof_disproof.is_final();

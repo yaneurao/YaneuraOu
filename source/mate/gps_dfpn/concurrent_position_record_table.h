@@ -454,6 +454,9 @@ class SharedPositionRecordView {
     SharedPositionRecordView(ConcurrentPositionRecordTable& table, Color attacker)
         : table_(table), attacker_(attacker) {}
 
+    // 同期を無効にした表は、呼び出し側が単独使用を保証する。
+    bool parallel_enabled() const { return table_.parallel_enabled(); }
+
     // rootはこのビューの生存中、探索と取り消しを行う同一のPosition。
     // この設定を使うのは、残り手数付きの呼び出しがすべて対応した探索に限る。
     void set_depth_scope(const Position& root, int depth_limit, bool exact_hands = false) {
