@@ -39,14 +39,13 @@ class BoundedHistoryRecordTable {
             pieces_type = r.pieces_type; need_full_width = r.need_full_width;
             false_branch = r.false_branch; dag_terminal = r.dag_terminal;
         }
-        Record restore(Hand black, Hand white) const {
-            Record r(black, white);
+        void restore(Record& r, Hand black, Hand white) const {
+            r = Record(black, white);
             r.proof_disproof = proof_disproof; r.solved = solved; r.dag_moves = dag_moves;
             r.best_move = best_move; r.pieces = pieces; r.node_count = node_count;
             r.pieces_candidate = pieces_candidate; r.min_pdp = min_pdp;
             r.pieces_type = pieces_type; r.need_full_width = need_full_width;
             r.false_branch = false_branch; r.dag_terminal = dag_terminal;
-            return r;
         }
     };
     // 完全履歴、64手超のマスク、または初期値以外の補助項目がある場合だけ確保する。
@@ -258,11 +257,10 @@ class BoundedHistoryRecordTable {
         if (!valid(context)) return false;
         const Entry* entry = find(context);
         if (!entry) return false;
-        Record copy = entry->record.restore(context.history.back().black, context.history.back().white);
-        if (entry->extra) entry->extra->restore_record(copy);
-        if (entry->extra && entry->extra->solved) copy.solved.set_extended_words(*entry->extra->solved);
-        if (entry->extra && entry->extra->dag) copy.dag_moves.set_extended_words(*entry->extra->dag);
-        output = std::move(copy);
+        entry->record.restore(output, context.history.back().black, context.history.back().white);
+        if (entry->extra) entry->extra->restore_record(output);
+        if (entry->extra && entry->extra->solved) output.solved.set_extended_words(*entry->extra->solved);
+        if (entry->extra && entry->extra->dag) output.dag_moves.set_extended_words(*entry->extra->dag);
         return true;
     }
     // GPSのsmallTreeGCと同じく、確定済みと探索量の多い記録は残す。

@@ -14535,6 +14535,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         && read.proof_disproof == replacement.proof_disproof
                                         && read.solved.test(65) && read.dag_moves.test(66);
                 for (void* memory : fillers) arena.release(memory);
+                auto plain = replacement;
+                plain.solved.reset();
+                plain.dag_moves.reset();
+                plain.tried_oracle = 0;
+                plain.last_move = Move::none();
+                plain.last_to = SQ_NB;
+                plain.last_captured = PIECE_NB;
+                const bool resetRead = table.store(recordContext, plain) && table.probe(recordContext, read)
+                    && !read.solved.test(1) && !read.solved.test(65) && !read.dag_moves.test(66)
+                    && read.tried_oracle == 0 && read.last_move == Move::none() && read.last_to == SQ_NB
+                    && read.last_captured == PIECE_NB && read.working_threads == 0 && read.stands == plain.stands;
+                const auto beforeMiss = read.proof_disproof;
+                const bool untouchedOnMiss = !table.probe(contextFor(differentPastCheck), read)
+                    && read.proof_disproof == beforeMiss && read.stands == plain.stands;
+                tester.test("GPS bounded history direct restore clears old extras and preserves misses",
+                            resetRead && untouchedOnMiss);
                 auto loop = record;
                 loop.proof_disproof = ProofDisproof::loop_detection();
                 const bool rejects = !table.store(recordContext, loop) && !table.store(recordContext, busyRecord)
