@@ -4011,6 +4011,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto withDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98) : std::nullopt;
         const auto delayedCheap = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98, false) : std::nullopt;
         const auto invalidDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, Square(SQ_NB + 1)) : std::nullopt;
+        std::vector<Move> pairedCheap;
+        const auto pairedFull = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98, true, &pairedCheap) : std::nullopt;
+        tester.test("GPS paired full and partial escape order",
+                    pairedFull && withDelay && delayedCheap && *pairedFull == *withDelay && pairedCheap == *delayedCheap);
         tester.test("GPS OSL dfpn delayed escape uses last move destination",
                     noDelay && withDelay && !invalidDelay
                     && USIEngine::move(*noDelay) == " 9g8f 9g9f 9g8g 9g9h"

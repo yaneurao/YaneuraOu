@@ -932,18 +932,23 @@ class HistoryGpsSearch {
                 study_last_to = osl_recorded_delay_square(king, previous.last_to, study_ancestry_);
             }
             const Square delay = study_last_to == pos.square<KING>(pos.side_to_move()) ? SQ_NB : study_last_to;
-            const auto order_escapes = [&](bool full_width) -> std::optional<std::vector<Move>> {
+            const auto order_escapes = [&](bool full_width, std::vector<Move>* partial_order = nullptr) -> std::optional<std::vector<Move>> {
 #if defined(GPS_PACKED_EFFECT_STUDY)
                 if (use_effect_piece_numbers_) {
                     if (!pos.gps_effect_valid()) return std::nullopt;
-                    return osl_escape_dfpn_order(pos, OslEffectPieceNumbers(pos), escapes.moves, delay, full_width);
+                    return osl_escape_dfpn_order(pos, OslEffectPieceNumbers(pos), escapes.moves, delay, full_width, partial_order);
                 }
 #endif
-                return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, full_width);
+                return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, full_width, partial_order);
             };
+            const bool need_partial = escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
+                                   && !previous.proof_disproof.is_final();
+            std::vector<Move> paired_partial;
+            bool have_paired_partial = false;
             if (escapes.in_check && !escapes.moves.empty()) {
-                auto full = order_escapes(true);
+                auto full = order_escapes(true, need_partial ? &paired_partial : nullptr);
                 if (full) {
+                    have_paired_partial = need_partial;
                     full_order = std::move(*full);
                     const auto it = std::find(full_order.begin(), full_order.end(), hint);
                     if (it != full_order.end()) std::rotate(full_order.begin(), it, it + 1);
@@ -951,9 +956,9 @@ class HistoryGpsSearch {
                     order = full_order_ptr;
                 }
             }
-            if (escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
-                && !previous.proof_disproof.is_final()) {
-                auto selected = order_escapes(false);
+            if (need_partial) {
+                auto selected = have_paired_partial ? std::optional<std::vector<Move>>(std::move(paired_partial))
+                                                    : order_escapes(false);
                 // 本家は応手が１手だけ、または簡易応手が全応手と一致しても部分幅として扱う。
                 if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
                     cheap = std::move(*selected);

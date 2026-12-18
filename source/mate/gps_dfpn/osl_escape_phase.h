@@ -127,7 +127,8 @@ inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& p
 template<typename Numbers>
 inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& pos, const Numbers& numbers,
                                                                const std::vector<Move>& moves, Square last_to = SQ_NB,
-                                                               bool full_width = true) {
+                                                               bool full_width = true,
+                                                               std::vector<Move>* partial_order = nullptr) {
     if (numbers.turn() != pos.side_to_move())
         return std::nullopt;
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
@@ -181,6 +182,9 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
         return std::nullopt;
     if (!full_width)
         return cheap;
+    // 全幅と部分幅を両方使う呼び出し元に、合成前の部分応手を渡す。
+    if (partial_order)
+        *partial_order = cheap;
     if (!number_and_sort(*full))
         return std::nullopt;
     for (Move move : *full)
