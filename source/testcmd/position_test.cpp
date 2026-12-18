@@ -7480,6 +7480,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const bool firstOrdered = swapNumbers && order_osl_generated_checks(pos, *swapNumbers, firstOrder);
         auto firstSorted = firstOrder;
         order_osl_segments(pos, firstSorted);
+#if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_LAZY_PROBE_STUDY)
+        // 利き表が一時保留中のフォールバックでも整列結果は同じ。
+        auto fallbackSorted = firstOrder;
+        const bool suspendedForSort = pos.gps_begin_probe();
+        if (suspendedForSort) {
+            order_osl_segments(pos, fallbackSorted);
+            pos.gps_end_probe();
+        }
+        tester.test("GPS move order agrees with suspended effect fallback",
+                    suspendedForSort && firstSorted == fallbackSorted);
+#endif
         RecordTable swapRecords(BLACK);
         PathTable swapPaths(BLACK);
         auto firstNode = prepare_attack_node(pos, swapRecords, swapPaths, rootPath, false, &firstOrder);

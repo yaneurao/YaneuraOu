@@ -19,9 +19,18 @@ namespace YaneuraOu::Mate::GpsDfpn {
 inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
     const Color turn = pos.side_to_move();
     std::array<std::array<int, SQ_NB>, COLOR_NB> effects;
-    for (auto& values : effects)
-        values.fill(-1);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+    // 本家と同じく利き表を直接参照し、無効時だけ盤面からの計算をキャッシュする。
+    const bool direct = pos.gps_effect_valid();
+    if (!direct)
+#endif
+        for (auto& values : effects)
+            values.fill(-1);
     const auto count = [&](Color color, Square square) {
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        if (direct)
+            return int(effect_count(pos, color, square));
+#endif
         int& cached = effects[color][square];
         if (cached < 0)
             cached = effect_count(pos, color, square);
