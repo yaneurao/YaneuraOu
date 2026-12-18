@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
     parser.add_argument("actual")
+    parser.add_argument("--canonical", action="store_true", help="compare checks and direct-canonical-checks outputs")
     args = parser.parse_args()
     compared = unsupported = errors = 0
     for i, (ref, actual) in enumerate(zip_longest(rows(args.reference), rows(args.actual))):
@@ -25,6 +26,15 @@ def main():
             raise ValueError("different numbers of rows")
         if ref[0] != str(i) or actual[0] != str(i):
             raise ValueError(f"invalid row index at line {i + 1}")
+        if args.canonical:
+            if actual[1] == "0":
+                unsupported += 1
+                continue
+            compared += 1
+            if ref[2] != "1" or ref[3].split() != actual[2].split() or ref[1] != actual[3]:
+                print(f"{i}: canonical mismatch: expected {ref!r}, got {actual!r}")
+                errors += 1
+            continue
         if ref[1] == "0":
             unsupported += 1
             continue

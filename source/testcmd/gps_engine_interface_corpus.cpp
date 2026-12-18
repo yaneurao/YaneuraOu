@@ -321,7 +321,7 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialdag" && mode != "partialdagoracle" && mode != "partialdagoraclecycle" && mode != "partialdagoracletree" && mode != "partialdagoracletreeshort" && mode != "partialdagoracletreecache" && mode != "partialdagoraclesmall" && mode != "partialdagtree" && mode != "partialdagsmall" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
-                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks" && mode != "direct-knight-checks" && mode != "direct-complete-checks"
+                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks" && mode != "direct-knight-checks" && mode != "direct-complete-checks" && mode != "direct-canonical-checks"
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
@@ -334,6 +334,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "direct-adjacent-checks: experimental board checks to all eight adjacent squares\n";
         std::cerr << "direct-knight-checks: experimental board-knight checks in both directions\n";
         std::cerr << "direct-complete-checks: experimental complete check generation on restricted positions\n";
+        std::cerr << "direct-canonical-checks: experimental reconstruction of ordinary check generation order\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -572,7 +573,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "estimate" && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks" && mode != "direct-knight-checks" && mode != "direct-complete-checks" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
+             && mode != "raw-keys" && mode != "direct-check-drops" && mode != "direct-front-checks" && mode != "direct-adjacent-checks" && mode != "direct-knight-checks" && mode != "direct-complete-checks" && mode != "direct-canonical-checks" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
              && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn")
     {
         config.short_search.defense_children = true;
@@ -1726,10 +1727,11 @@ int main(int argc, char* argv[]) {
             ++index;
             continue;
         }
-        if (mode == "direct-complete-checks")
+        if (mode == "direct-complete-checks" || mode == "direct-canonical-checks")
         {
 #if defined(GPS_PACKED_EFFECT_STUDY)
-            const auto checks = osl_complete_checks_study(*pos);
+            const auto checks = mode == "direct-complete-checks"
+                              ? osl_complete_checks_study(*pos) : osl_canonical_checks_study(*pos);
             std::cout << index++ << '\t' << bool(checks) << '\t';
             if (checks)
                 for (Move move : checks->moves) std::cout << USIEngine::move(move) << ' ';
