@@ -450,8 +450,13 @@ void GpsPackedEffect::update_king_mobility(Move move, Color us, std::uint8_t mov
 // King8Info stores directions in OSL's player-relative order, whose file
 // direction is the reverse of the local gps_dx table.
 std::uint64_t GpsPackedEffect::make_king8_info(Color defender) const {
+    return defender == BLACK ? make_king8_info_for<BLACK>() : make_king8_info_for<WHITE>();
+}
+// OSLと同様、玉の色もコンパイル時に確定する。
+template<Color Defender> std::uint64_t GpsPackedEffect::make_king8_info_for() const {
     constexpr int osl_to_local[8] = {2, 1, 0, 4, 3, 7, 6, 5};
-    const Color attack = ~defender;
+    constexpr Color defender = Defender;
+    constexpr Color attack = ~Defender;
     const Square king = Square(piece_square[30 + int(defender)]);
     if (king >= SQ_NB) return 0;
     const auto defense = pieces_onboard[defender] & ~(std::uint64_t(1) << (30 + int(defender)));
