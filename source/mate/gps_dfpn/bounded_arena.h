@@ -134,6 +134,21 @@ class BoundedArena {
         publish_usage();
     }
 
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+   private:
+    friend class PathTable;
+    // 領域を専有し、残るオブジェクトの外部資源と参照がない場合に限る。
+    bool can_discard_all() const { return storage_ && !shared_mutex_; }
+    void discard_all() {
+        assert(can_discard_all());
+        free_head_ = ::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr, nullptr};
+        ::new (static_cast<void*>(free_head_ + 1)) FreeLinks{nullptr, nullptr};
+        used_ = 0;
+        publish_usage();
+    }
+   public:
+#endif
+
     // 所有者が、利用中のスレッドがないときに設定・解除する。
     void set_shared_mutex(std::mutex* mutex) { shared_mutex_ = mutex; }
     std::size_t capacity() const { return capacity_; }

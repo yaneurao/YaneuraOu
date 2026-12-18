@@ -119,6 +119,18 @@ class BoundedBoardMap {
                 if (predicate(node->value)) return true;
         return false;
     }
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+   private:
+    friend class PathTable;
+    // 専用領域の一括破棄直前のみ使用。値のデストラクタは呼ばない。
+    void abandon_for_arena_discard() {
+        buckets_ = nullptr;
+        bucket_count_ = 0;
+        size_ = 0;
+        index_exhausted_ = false;
+    }
+   public:
+#endif
     void clear() {
         erase_if([](Value&) { return true; });
         // 一時的な容量不足で拡張できなかった場合も、表の再利用時には再試行する。

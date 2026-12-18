@@ -507,7 +507,7 @@ class BasicExperimentalSolver {
                     && !proof_config.require_shortest_root && path_arena.capacity()
                     && (!stop || !stop->load(std::memory_order_relaxed))) {
                     // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
-                    paths.clear();
+                    paths.retire_for_proof_reuse();
                     const auto make_proof = [&](auto alternate) {
                         return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
                           pos, records, result.record, depth_limit, tree_limit, path_arena, stop, proof_config,

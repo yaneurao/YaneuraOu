@@ -106,6 +106,24 @@ class PathTable {
         return removed;
     }
 
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    // 探索終了後、２領域全体がこの表に専有され、表を再使用しない場合のみ。
+    // 循環手順も専用領域にあることを確認できなければ通常の破棄を行う。
+    void retire_for_proof_reuse() {
+        if (!record_arena_ || !twin_arena_ || record_arena_ == twin_arena_
+            || !record_arena_->can_discard_all() || !twin_arena_->can_discard_all()) {
+            clear();
+            return;
+        }
+        bounded_.abandon_for_arena_discard();
+        record_arena_->discard_all();
+        twin_arena_->discard_all();
+        ++generation_;
+        size_ = twin_count_ = 0;
+        gc_threshold_ = 10;
+    }
+#endif
+
     void clear() {
         if (record_arena_)
             bounded_.clear();

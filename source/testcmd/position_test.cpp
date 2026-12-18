@@ -6859,6 +6859,44 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS path table counts insertions, revisits and collection",
                         counted && retainedOne && removedLast && table.size() == 1);
         }
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        {
+            BoundedArena recordArena(65536), twinArena(65536);
+            bool resetOk = false;
+            {
+                PathTable paths(BLACK, &twinArena, &recordArena);
+                LoopToDominance loop;
+                auto* r = paths.try_allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+                const bool added = r && paths.add_twin(*r, PathEncoding(BLACK));
+                const auto gen = paths.generation();
+                paths.retire_for_proof_reuse();
+                const bool empty = paths.size() == 0 && paths.twin_count() == 0
+                                && paths.generation() == gen + 1 && recordArena.used() == 0 && twinArena.used() == 0;
+                void* p = recordArena.allocate(1024);
+                const bool allocated = p != nullptr;
+                if (p) recordArena.release(p);
+                resetOk = added && empty && allocated && recordArena.used() == 0;
+            }
+            tester.test("GPS path arena retirement resets both exclusive arenas",
+                        resetOk && recordArena.used() == 0 && twinArena.used() == 0);
+        }
+        {
+            BoundedArena recordArena(65536);
+            bool fallbackOk = false;
+            {
+                PathTable paths(BLACK, nullptr, &recordArena);
+                LoopToDominance loop;
+                auto* r = paths.try_allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+                const bool added = r && paths.add_twin(*r, PathEncoding(BLACK));
+                paths.retire_for_proof_reuse();
+                const bool cleared = paths.size() == 0 && paths.twin_count() == 0;
+                auto* after = paths.try_allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+                fallbackOk = added && cleared && after;
+            }
+            tester.test("GPS path arena retirement falls back with heap twins",
+                        fallbackOk && recordArena.used() == 0);
+        }
+#endif
         const auto rootSfen = pos.sfen();
         const auto rootKey = pos.key();
         {
