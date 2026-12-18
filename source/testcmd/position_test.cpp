@@ -114,6 +114,14 @@ namespace YaneuraOu {
 namespace Mate::GpsDfpn {
 // 実際の再検証処理に偽の候補を与え、履歴や資源上限を検査する単体テスト用。
 struct HistoryGpsSearchTestAccess {
+    static std::pair<bool, bool> escape_buffer_state(const HistoryGpsSearch& search) {
+        bool retained = false, empty = true;
+        for (const auto& buffer : search.defense_escape_scratch_) {
+            retained |= buffer.capacity() > 0;
+            empty &= buffer.empty();
+        }
+        return {retained, empty};
+    }
 #if defined(GPS_PACKED_EFFECT_STUDY)
     static std::pair<bool, bool> number_mode_for_root(Position& pos) {
         HistoryGpsSearch search;
@@ -4670,6 +4678,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             const auto partialOne = partialSearch.run(pos, exactThreeHistory, 1, 100000, 100000, 0);
             const auto partialThree = partialSearch.run(pos, exactThreeHistory, 3, 100000, 100000, 0);
+            const auto historyEscapeBuffers = HistoryGpsSearchTestAccess::escape_buffer_state(partialSearch);
+            tester.test("GPS history escape buffers are returned after partial search",
+                        historyEscapeBuffers.first && historyEscapeBuffers.second);
             tester.test("GPS partial study respects mate depth and restores position",
                         partialOne.outcome() == HistoryGpsOutcome::NoMateWithinDepth
                         && partialThree.outcome() == HistoryGpsOutcome::MateWithinDepth && pos.sfen() == exactThreeSfen);

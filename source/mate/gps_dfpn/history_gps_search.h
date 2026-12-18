@@ -875,6 +875,22 @@ class HistoryGpsSearch {
 #endif
         auto working = context.mark_working();
         EscapeMoves escapes{};
+        auto& escape_buffer = child_slot(defense_escape_scratch_, path.depth());
+        struct EscapeBufferLease {
+            EscapeMoves& escapes;
+            std::vector<Move>& buffer;
+            bool borrowed = false;
+            ~EscapeBufferLease() {
+                if (borrowed) {
+                    escapes.moves.clear();
+                    buffer.swap(escapes.moves);
+                }
+            }
+        } escape_lease{escapes, escape_buffer};
+        const auto generate_escapes = [&] {
+            escapes = generate_escape_moves(pos, false, &escape_buffer);
+            escape_lease.borrowed = true;
+        };
         const EscapeMoves* generated = nullptr;
         std::vector<Move> ordered;
         const std::vector<Move>* order = nullptr;
@@ -884,7 +900,7 @@ class HistoryGpsSearch {
             if (cached.no_escapes)
                 escapes.in_check = true;
             else {
-                escapes = generate_escape_moves(pos);
+                generate_escapes();
                 if (escapes.in_check && escapes.moves.empty())
                     shared_hints_->store_no_escapes(pos.key(), attacker_);
             }
@@ -908,7 +924,7 @@ class HistoryGpsSearch {
             if (use_effect_piece_numbers_ && !pos.gps_effect_valid())
                 return {HistoryGpsStatus::Unknown, empty};
 #endif
-            if (!generated) { escapes = generate_escape_moves(pos); generated = &escapes; }
+            if (!generated) { generate_escapes(); generated = &escapes; }
             Record previous(pos.hand_of(BLACK), pos.hand_of(WHITE));
             const bool previous_found = context.probe(pos, remaining, incoming, captured, previous);
             if (grandparent_delay_study_) {
@@ -954,7 +970,7 @@ class HistoryGpsSearch {
         auto& child_buffer = child_slot(defense_children_, path.depth());
         auto node = prepare_defense_node(pos, records, paths, path, false, order, partial, generated,
                                          &context, remaining, incoming, captured, adjudicate_fourfold_,
-                                         false, &child_buffer);
+                                         false, &child_buffer, false, nullptr, &escape_buffer);
         ChildBufferLease<DefenseChildren> child_lease(node.children, child_buffer);
         if (grandparent_delay_study_ && node.record.last_to == SQ_NB) node.record.last_to = study_last_to;
         if (partial && node.status == DefenseNodeStatus::NeedsFullWidth) {
@@ -962,7 +978,7 @@ class HistoryGpsSearch {
             child_lease.recycle();
             node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_,
-                                        false, &child_buffer);
+                                        false, &child_buffer, false, nullptr, &escape_buffer);
         }
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck
             || node.status == DefenseNodeStatus::Loop || node.status == DefenseNodeStatus::NeedsFullWidth)
@@ -1016,7 +1032,7 @@ class HistoryGpsSearch {
                     child_lease.recycle();
                     node = prepare_defense_node(pos, records, paths, path, false, full_order_ptr, false, generated,
                                                 &context, remaining, incoming, captured, adjudicate_fourfold_,
-                                                false, &child_buffer);
+                                                false, &child_buffer, false, nullptr, &escape_buffer);
                     if (node.status == DefenseNodeStatus::Final)
                         return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete
                                                                              : HistoryGpsStatus::TableLimit, node.record};
@@ -1090,6 +1106,8 @@ class HistoryGpsSearch {
     }
     std::deque<AttackChildren> attack_children_;
     std::deque<DefenseChildren> defense_children_;
+    // 部分応手から全幅へ戻るまで親の一覧を保持する。
+    std::deque<std::vector<Move>> defense_escape_scratch_;
     OslCheckGeneratedScratch check_order_scratch_;
     std::vector<Move> check_order_input_;
     std::vector<Move> check_moves_scratch_;
