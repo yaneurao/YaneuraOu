@@ -10297,7 +10297,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const Move childResult = secondAdapter.mate_dfpn(*child);
                             const bool cachedChild = childResult == Move::null() && secondAdapter.get_nodes_searched() == 0;
                             const Move cachedParent = secondAdapter.mate_dfpn(*parent);
-                            const bool cachedRoot = cachedParent == Move::null() && secondAdapter.get_nodes_searched() == 0;
+                            const bool rootNotCached = cachedParent == Move::null() && secondAdapter.get_nodes_searched() > 0;
+                            const int rootDepth = std::min<int>(MAX_PLY - 1, Position::MAX_HIST - 4);
+                            const bool rootNotPublished = !sharedTerminals.probe_gps_root_no_mate(
+                                parent->key(), parent->side_to_move(), rootDepth);
+                            sharedTerminals.store_gps_root_no_mate(parent->key(), parent->side_to_move(), rootDepth);
+                            const Move unverifiedRoot = secondAdapter.mate_dfpn(*parent);
+                            const bool unverifiedRootIgnored = unverifiedRoot == Move::null()
+                                && secondAdapter.get_nodes_searched() > 0;
                             mateConfig.max_depth = 2;
                             secondAdapter.set_config(mateConfig);
                             secondAdapter.mate_dfpn(*parent);
@@ -10309,8 +10316,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 parent->key(), ~parent->side_to_move(), 17);
                             childShared = noChecks && parentHasChecks && parentResult == Move::null() && parentNodes > 0
                                        && storedChild && escapeHintOk && hintOrderingOk && historySafe
-                                       && childHitOk && cachedChild && cachedRoot
-                                       && depthSeparated && attackerSeparated;
+                                       && childHitOk && cachedChild && rootNotCached && rootNotPublished
+                                       && unverifiedRootIgnored && depthSeparated && attackerSeparated;
                         }
                     }
                 }

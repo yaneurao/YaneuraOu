@@ -109,10 +109,6 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             && shared_table_->probe_no_checks(root.key(), root.side_to_move()) >= 0
             && !stop.load(std::memory_order_relaxed))
             return Move::null();
-        if (from_root && shared_table_ && root.square<KING>(~root.side_to_move()) != SQ_NB
-            && shared_table_->probe_gps_root_no_mate(root.key(), root.side_to_move(), depth)
-            && !stop.load(std::memory_order_relaxed))
-            return Move::null();
         // 表はこの探索で一度だけ確保する。Node上限はワーカー群全体に分配する。
         ShortSearchConfig search_config;
         search_config.proof_tree_oracle_fallback = true;
@@ -194,8 +190,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             // 詰みと違い、ここでは根から全王手に対する独立した反証を再構築していない。
             // 内部の局面表は経路依存の記録を区別できず、一般の不詰結果の安全性は未確証。
             if (shared_table_ && !stop.load(std::memory_order_relaxed)) {
-                if (from_root)
-                    shared_table_->store_gps_root_no_mate(root.key(), root.side_to_move(), depth);
+                // 一般の不詰は経路非依存の証明が未確認なので共有しない。
                 const auto checks = generate_check_moves(root);
                 if (checks.moves.empty())
                     shared_table_->store_no_checks(root.key(), root.side_to_move(), checks.has_pawn_checkmate);
