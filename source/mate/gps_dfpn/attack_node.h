@@ -155,6 +155,9 @@ struct AttackNode {
 // generated_checksを指定する場合は同じ局面の未ソートの生成結果を渡す。
 // 生成手がMAX_MOVESを超える場合は探索せずUnsupportedを返す。
 // historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
+// reusable_checksはローカル生成時だけ借り、生成後の全てのreturnで空にして返す。
+// 生成前に確定値で返る場合は触れない。
+// ordered_movesやgenerated_checksが参照する配列と同じものは渡さない。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 // 四回目の一致は通常未確定。adjudicate_fourfold指定時のみ確実な不詰を反証する。
 // 残り0手は指定手数以内の不詰とする。
@@ -168,7 +171,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       bool adjudicate_fourfold = false,
                                       AttackChildren* reusable_children = nullptr,
                                       bool allow_duplicate_moves = false,
-                                      bool osl_raw_record_order = false) {
+                                      bool osl_raw_record_order = false,
+                                      std::vector<Move>* reusable_checks = nullptr) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.allow_duplicate_moves = allow_duplicate_moves;
@@ -207,10 +211,22 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         return node;
     }
     std::optional<CheckMoves> local_checks;
+    struct RecycleChecks {
+        std::optional<CheckMoves>& checks;
+        std::vector<Move>* buffer;
+        bool borrowed = false;
+        ~RecycleChecks() {
+            if (borrowed) {
+                checks->moves.clear();
+                buffer->swap(checks->moves);
+            }
+        }
+    } recycle{local_checks, reusable_checks};
     const CheckMoves* checks = generated_checks;
     if (!checks)
     {
-        local_checks = generate_check_moves(pos, osl_order);
+        local_checks = generate_check_moves(pos, osl_order, reusable_checks);
+        recycle.borrowed = reusable_checks != nullptr;
         checks = &*local_checks;
     }
     else if (osl_order)

@@ -6949,6 +6949,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto ordered = prepare_attack_node(pos, emptyRecords, emptyPaths, path, false, &reversed, &generated);
             const auto nativeOrder = prepare_attack_node(pos, emptyRecords, emptyPaths, path, true, nullptr, &generated);
             const auto regenerated = prepare_attack_node(pos, emptyRecords, emptyPaths, path, true);
+            std::vector<Move> checksBuffer{Move::none()};
+            const auto buffered = prepare_attack_node(pos, emptyRecords, emptyPaths, path, true, nullptr, nullptr,
+                                                       nullptr, 0, Move::none(), PIECE_NB, false, nullptr,
+                                                       false, false, &checksBuffer);
+            const auto capacity = checksBuffer.capacity();
+            const bool returned = checksBuffer.empty() && capacity >= original.size();
+            std::vector<Move> invalidOrder{Move::none()};
+            const auto invalid = prepare_attack_node(pos, emptyRecords, emptyPaths, path, false, &invalidOrder, nullptr,
+                                                      nullptr, 0, Move::none(), PIECE_NB, false, nullptr,
+                                                      false, false, &checksBuffer);
+            bool bufferSame = buffered.status == regenerated.status && buffered.children.size() == regenerated.children.size();
+            for (std::size_t i = 0; i < buffered.children.size() && bufferSame; ++i)
+                bufferSame &= buffered.children[i].move == regenerated.children[i].move;
+            tester.test("GPS attack check buffer survives generation and early return",
+                        returned && bufferSame && invalid.status == AttackNodeStatus::Unsupported
+                        && checksBuffer.empty() && checksBuffer.capacity() >= capacity);
             bool same = ordered.status == AttackNodeStatus::Ready && ordered.children.size() == reversed.size()
                      && nativeOrder.status == regenerated.status
                      && nativeOrder.children.size() == regenerated.children.size();

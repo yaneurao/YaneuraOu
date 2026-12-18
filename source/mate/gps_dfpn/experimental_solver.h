@@ -365,11 +365,10 @@ class BasicExperimentalSolver {
         const auto scratch_size = std::size_t(depth_limit) + 1;
         if (attack_scratch_.size() < scratch_size)
             attack_scratch_.resize(scratch_size);
-        if (piece_numbers_)
-        {
-            if (attack_move_scratch_.size() < scratch_size)
-                attack_move_scratch_.resize(scratch_size);
-        }
+        if (attack_check_scratch_.size() < scratch_size)
+            attack_check_scratch_.resize(scratch_size);
+        if (piece_numbers_ && attack_move_scratch_.size() < scratch_size)
+            attack_move_scratch_.resize(scratch_size);
         if (defense_scratch_.size() < scratch_size)
             defense_scratch_.resize(scratch_size);
         if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
@@ -1499,17 +1498,19 @@ class BasicExperimentalSolver {
                 }
             }
         }
+        auto* reusable_checks = std::size_t(depth) < attack_check_scratch_.size()
+                              ? &attack_check_scratch_[depth] : nullptr;
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_scratch_[depth],
 #if defined(GPS_DFPN_TRACE_COMPARE)
                                         short_search_.osl_fixed_depth_estimate,
                                         // 本家比較では、履歴により手順が変わっても表のビット位置を変換しない。
-                                        short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order
+                                        short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order,
 #else
-                                        false, false
+                                        false, false,
 #endif
-                                        );
+                                        reusable_checks);
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
         if (generated_checks && piece_numbers_)
@@ -2307,6 +2308,8 @@ class BasicExperimentalSolver {
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
     std::vector<AttackChildren> attack_scratch_;
+    // 通常の王手生成用。本家順並べ替え用の領域とは独立して確保する。
+    std::vector<std::vector<Move>> attack_check_scratch_;
     struct AttackMoveBuffers {
         std::vector<Move> checks, ordered;
         OslCheckGeneratedScratch ordering;
