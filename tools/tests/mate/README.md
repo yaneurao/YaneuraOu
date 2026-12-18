@@ -169,6 +169,8 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 
 `direct-knight-checks` は左右の桂の盤上王手を出力する。`gps_compare_adjacent_checks.py` に同じ３ファイルと `--knight` を渡して本家の部分列と比較する。桂打ちとの合成は含まない。
 
+`direct-complete-checks` は遠方駒・開き王手のない局面を対象に、これらの段階と駒打ちを合成した全王手列を出力する。出力は `gps_osl_check_moves.cpp` と同じ列形式で、`gps_compare_check_drops.py OSL_TSV YANEURAOU_TSV --subset` で列・順序・打歩詰め候補フラグを比較できる。試作側が未対応と返す局面は除外し、本家が未対応なのに試作側が対応と返す場合は失敗とする。試作は探索に未接続。
+
 `gps_osl_corpus_benchmark.cpp` は、外部の OpenShogiLib を直接呼ぶ比較用プログラムです。第1引数はスレッド数、第2引数は1行1局面のSFENファイル、第3引数は問題数です。1スレッドでは `Dfpn`、複数では本家の `DfpnParallel` を使います。本家ライブラリを `OSL_SMP` 有効でビルドしてから、同じ設定でこのプログラムをリンクしてください。計測には局面の読み込み・表の生成・詰み手順の復元と出力を含み、手順の独立検証は含みません。局面表は問題ごとに破棄し、上限を設定しない動的な表を使用します。これは `USI_Hash` のバイト上限とは異なります。探索ノード上限は各ワーカー1000万、最大深さは128です。本家 `DfpnParallel` は問題ごとに探索スレッドを生成・joinします。
 
 標準出力は問題番号とUSI形式の手順のTSVです。未解決と例外、および集計は標準エラーに出ます。対象外の局面も含むため、得られた手順は別途合法性を検査してください。

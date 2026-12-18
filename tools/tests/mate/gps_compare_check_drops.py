@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
     parser.add_argument("actual")
+    parser.add_argument("--subset", action="store_true", help="allow the actual generator to decline positions")
     args = parser.parse_args()
     compared = unsupported = errors = 0
     for i, (ref, actual) in enumerate(zip_longest(rows(args.reference), rows(args.actual))):
@@ -25,7 +26,9 @@ def main():
             raise ValueError("different numbers of rows")
         if ref[0] != str(i) or actual[0] != str(i):
             raise ValueError(f"invalid row index at line {i + 1}")
-        if ref[1] != actual[1]:
+        if args.subset and actual[1] == "0":
+            unsupported += 1
+        elif ref[1] != actual[1]:
             print(f"{i}: support mismatch: {ref[1]} != {actual[1]}")
             errors += 1
         elif ref[1] == "0":
