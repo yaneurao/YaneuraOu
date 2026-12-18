@@ -16259,6 +16259,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && automaticProof.line.status == ProofLineStatus::Complete
                     && automaticProof.nodes == experimentalMate.nodes + automaticProof.proof_tree_nodes
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        auto graphProofConfig = boundedProofConfig;
+        graphProofConfig.proof_tree_strict_twofold = true;
+        graphProofConfig.fixed_proof_graph = true;
+        TableLimits graphProofLimits;
+        graphProofLimits.path_record_bytes = 1024 * 1024;
+        graphProofLimits.path_twin_bytes = 1024 * 1024;
+        const auto graphProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
+                                                     {}, {}, graphProofLimits, graphProofConfig, &boundedProgress);
+        const auto graphProofProgress = boundedProgress.load();
+        const auto graphProofLimited = experimental.search(pos, experimentalMate.nodes + 1, 20, 10000, nullptr,
+                                                            {}, {}, graphProofLimits, graphProofConfig, &boundedProgress);
+        const auto graphWithoutArena = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
+                                                            {}, {}, {}, graphProofConfig);
+        tester.test("GPS experimental graph proof reuses path arena and shares budget",
+                    graphProof.status == ExperimentalStatus::Complete
+                    && graphProof.line.status == ProofLineStatus::Complete
+                    && graphProof.fixed_proof_graph_attempted && !graphProof.fixed_proof_graph_fallback
+                    && graphProof.fixed_proof_graph_nodes == graphProof.proof_tree_nodes
+                    && graphProof.nodes == experimentalMate.nodes + graphProof.proof_tree_nodes
+                    && graphProofProgress == graphProof.nodes
+                    && graphProofLimited.line.status == ProofLineStatus::NodeLimit
+                    && graphProofLimited.nodes == experimentalMate.nodes + 1
+                    && boundedProgress.load() == graphProofLimited.nodes
+                    && !graphWithoutArena.fixed_proof_graph_attempted
+                    && graphWithoutArena.line.status == ProofLineStatus::Complete
+                    && pos.key() == mateKey && pos.sfen() == mateSfen);
+#endif
         std::atomic<bool> resultStop{true};
         const auto interruptedEngineResult = make_engine_result(pos, experimentalMate, &resultStop);
         resultStop.store(false, std::memory_order_relaxed);

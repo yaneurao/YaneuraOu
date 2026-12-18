@@ -32,6 +32,9 @@
 #include "proof_line.h"
 #include "pv_progress.h"
 #include "proof_tree.h"
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#include "fixed_proof_fallback_study.h"
+#endif
 #include "shared_mate_table.h"
 #include "short_mate.h"
 
@@ -104,6 +107,9 @@ struct ShortSearchConfig {
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
     bool proof_tree_uses_search_budget = false; // 復元も探索全体のノード上限に含める。
     bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
+#endif
     bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
     bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
     bool osl_attack_three_ply_immediate_order = false; // 試験用。３手探索末端の１手をOSL順にする。
@@ -193,6 +199,10 @@ struct ExperimentalResult {
     std::size_t peak_position_records = 0;
     std::uint64_t root_iterations = 0;
     std::uint64_t proof_tree_nodes = 0; // 既定ではnodesに含まない。設定時は内数。
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+    std::uint64_t fixed_proof_graph_nodes = 0;
+    bool fixed_proof_graph_attempted = false, fixed_proof_graph_fallback = false;
+#endif
     std::uint64_t proof_tree_cache_hits = 0;
     std::uint64_t proof_tree_descendant_orders = 0;
     std::uint64_t proof_tree_oracle_attempts = 0, proof_tree_oracle_moves = 0;
@@ -476,28 +486,48 @@ class BasicExperimentalSolver {
         {
             if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
             {
-                BasicProofTreeTraversal<Records> traversal;
                 const auto remaining = node_limit > nodes_ ? node_limit - nodes_ : 0;
                 const auto proof_limit = proof_tree_node_limit ? proof_tree_node_limit : node_limit;
                 const auto tree_limit = short_search_.proof_tree_uses_search_budget
                                       ? std::min(proof_limit, remaining) : proof_limit;
-                output.line = traversal.run(pos, records, result.record, depth_limit, tree_limit, stop,
-                                            {short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
-                                             short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
-                                             short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
-                                             short_search_.proof_tree_eleven_ply_root,
-                                             short_search_.proof_tree_require_shortest,
-                                             short_search_.proof_tree_prefer_proof_move,
-                                             short_search_.proof_tree_strict_twofold});
-                output.proof_tree_nodes = traversal.nodes_searched();
+                const ProofTreeConfig proof_config{
+                  short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
+                  short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
+                  short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
+                  short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
+                  short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                if (short_search_.fixed_proof_graph && proof_config.strict_twofold
+                    && !proof_config.require_shortest_root && path_arena.capacity()
+                    && (!stop || !stop->load(std::memory_order_relaxed))) {
+                    // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
+                    paths.clear();
+                    auto proof = fixed_proof_with_fallback_study(pos, records, result.record, depth_limit,
+                                                                  tree_limit, path_arena, stop, proof_config);
+                    output.line = std::move(proof.line);
+                    output.proof_tree_nodes = proof.nodes;
+                    output.fixed_proof_graph_nodes = proof.graph_nodes;
+                    output.fixed_proof_graph_attempted = proof.graph_attempted;
+                    output.fixed_proof_graph_fallback = proof.fallback_attempted;
+                    output.proof_tree_cache_hits = proof.cache_hits;
+                    output.proof_tree_descendant_orders = proof.descendant_orders;
+                    output.proof_tree_oracle_attempts = proof.oracle_attempts;
+                    output.proof_tree_oracle_moves = proof.oracle_moves;
+                } else
+#endif
+                {
+                    BasicProofTreeTraversal<Records> traversal;
+                    output.line = traversal.run(pos, records, result.record, depth_limit, tree_limit, stop, proof_config);
+                    output.proof_tree_nodes = traversal.nodes_searched();
+                    output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
+                    output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
+                    output.proof_tree_oracle_attempts = traversal.oracle_attempts();
+                    output.proof_tree_oracle_moves = traversal.oracle_moves();
+                }
                 if (short_search_.proof_tree_uses_search_budget) {
                     add_nodes(output.proof_tree_nodes);
                     output.nodes = nodes_;
                 }
-                output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
-                output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
-                output.proof_tree_oracle_attempts = traversal.oracle_attempts();
-                output.proof_tree_oracle_moves = traversal.oracle_moves();
             }
             else if (short_search_.proof_tree_require_shortest)
                 output.line = {ProofLineStatus::MissingProof, {}};

@@ -16,6 +16,7 @@ struct FixedProofFallbackResult {
     std::uint64_t nodes = 0;
     std::uint64_t graph_nodes = 0;
     std::uint64_t graph_reused = 0;
+    std::uint64_t cache_hits = 0, descendant_orders = 0, oracle_attempts = 0, oracle_moves = 0;
     FixedDagStatus graph_status = FixedDagStatus::MissingProof;
     bool graph_attempted = false;
     bool fallback_attempted = false;
@@ -62,6 +63,10 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     BasicProofTreeTraversal<Records> traversal;
     result.line = traversal.run(pos, records, root, max_plies, node_limit - result.nodes, stop, config);
     result.nodes += traversal.nodes_searched();
+    result.cache_hits = traversal.short_mate_cache_hits();
+    result.descendant_orders = traversal.descendant_proof_orders();
+    result.oracle_attempts = traversal.oracle_attempts();
+    result.oracle_moves = traversal.oracle_moves();
     return result;
 }
 
