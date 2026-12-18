@@ -942,9 +942,9 @@ class HistoryGpsSearch {
                 return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, delay, full_width);
             };
             if (escapes.in_check && !escapes.moves.empty()) {
-                const auto full = order_escapes(true);
+                auto full = order_escapes(true);
                 if (full) {
-                    full_order = *full;
+                    full_order = std::move(*full);
                     const auto it = std::find(full_order.begin(), full_order.end(), hint);
                     if (it != full_order.end()) std::rotate(full_order.begin(), it, it + 1);
                     full_order_ptr = &full_order;
@@ -953,10 +953,10 @@ class HistoryGpsSearch {
             }
             if (escapes.in_check && !escapes.moves.empty() && !previous.need_full_width
                 && !previous.proof_disproof.is_final()) {
-                const auto selected = order_escapes(false);
+                auto selected = order_escapes(false);
                 // 本家は応手が１手だけ、または簡易応手が全応手と一致しても部分幅として扱う。
                 if (selected && !selected->empty() && selected->size() <= escapes.moves.size()) {
-                    cheap = *selected;
+                    cheap = std::move(*selected);
                     const auto it = std::find(cheap.begin(), cheap.end(), hint);
                     if (it != cheap.end()) std::rotate(cheap.begin(), it, it + 1);
                     order = &cheap;
