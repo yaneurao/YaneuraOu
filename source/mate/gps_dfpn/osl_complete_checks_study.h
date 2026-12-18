@@ -14,11 +14,16 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(GPS_PACKED_EFFECT_STUDY)
 // 遠方駒・開き王手のない局面に限り、本家の全王手列を直接生成する。
+// GPS_DIRECT_BISHOP_STUDY指定時は角・馬を盤上に持つ局面も試す。
 // 未対応ならnulloptを返す。探索では研究用フラグを指定した場合のみ使う。
 inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) {
     const Color us = pos.side_to_move();
     if (!pos.gps_effect_valid() || pos.checkers() || pos.square<KING>(~us) == SQ_NB
+#if defined(GPS_DIRECT_BISHOP_STUDY)
+        || (pos.pieces(us, LANCE, ROOK, DRAGON))
+#else
         || (pos.pieces(us, LANCE, BISHOP, ROOK, HORSE, DRAGON))
+#endif
         || (pos.blockers_for_king(~us) & pos.pieces(us)))
         return std::nullopt;
     const auto drops = osl_check_drops(pos);
@@ -57,6 +62,29 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
         OslCheckPhase::DownLeft, OslCheckPhase::DownRight};
     for (const auto phase : other)
         if (!append_board(phase)) return std::nullopt;
+#if defined(GPS_DIRECT_BISHOP_STUDY)
+    // 玉周辺段階に含まれない角・馬の遠方王手を追加する。
+    // 開き王手は上で対象外にしているため、移動駒自身の王手だけを調べる。
+    Bitboard bishops = pos.pieces(us, BISHOP, HORSE);
+    const bool has_bishop = bool(bishops);
+    while (bishops) {
+        const Square from = bishops.pop_lsb();
+        const Piece pc = pos.piece_on(from);
+        Bitboard destinations = Attacks::attacks_bb(pc, from, pos.pieces()) & ~pos.pieces(us);
+        while (destinations) {
+            const Square to = destinations.pop_lsb();
+            const auto append = [&](Move move) {
+                if (pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move)
+                    && osl_check_board_phase(pos, move) == OslCheckPhase::BishopLong)
+                    result.moves.push_back(move);
+            };
+            if (type_of(pc) == BISHOP && canPromote(us, from, to))
+                append(make_move_promote(from, to, pc));
+            const Move plain = make_move(from, to, pc);
+            if (!osl_ignored_unpromotion(plain, us)) append(plain);
+        }
+    }
+#endif
     for (const auto phase : {OslCheckPhase::DropGold, OslCheckPhase::DropSilver,
                              OslCheckPhase::DropBishop, OslCheckPhase::DropRook})
         append_drops(phase);
@@ -72,12 +100,20 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
             result.moves.push_back(plain);
     }
     if (result.moves.size() > MAX_MOVES) return std::nullopt;
-    order_osl_segments(pos, result.moves);
+#if defined(GPS_DIRECT_BISHOP_STUDY)
+    if (has_bishop) {
+        // 角遠方段階も含む本家順に揃える。失敗時は従来生成に戻す。
+        if (!order_osl_generated_checks(pos, OslEffectPieceNumbers(pos), result.moves))
+            return std::nullopt;
+        order_osl_segments(pos, result.moves);
+    } else
+#endif
+        order_osl_segments(pos, result.moves);
     return result;
 }
 
 // 制限付き直接生成の手集合から、通常のCHECKS_ALLの順序を復元する。
-// 対象局面には開き王手・遠方駒がないため、盤上駒は移動元順、成り・不成、
+// 対象局面には開き王手がないため、盤上駒は移動元順、成り・不成、
 // 移動先順、駒打ちは駒種・移動先順に生成される。最後に成不成の組を揃える。
 inline void canonicalize_restricted_checks(std::vector<Move>& moves) {
     std::sort(moves.begin(), moves.end(), [](Move a, Move b) {

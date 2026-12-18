@@ -1556,7 +1556,11 @@ class BasicExperimentalSolver {
                 const auto reason = !pos.gps_effect_valid() ? DirectChecksDiagnostic::InvalidEffect
                     : pos.checkers() ? DirectChecksDiagnostic::InCheck
                     : pos.square<KING>(~us) == SQ_NB ? DirectChecksDiagnostic::MissingKing
+#if defined(GPS_DIRECT_BISHOP_STUDY)
+                    : bool(pos.pieces(us, LANCE, ROOK, DRAGON)) ? DirectChecksDiagnostic::LongPiece
+#else
                     : bool(pos.pieces(us, LANCE, BISHOP, ROOK, HORSE, DRAGON)) ? DirectChecksDiagnostic::LongPiece
+#endif
                     : bool(pos.blockers_for_king(~us) & pos.pieces(us)) ? DirectChecksDiagnostic::OpenCheck
                     : DirectChecksDiagnostic::Other;
                 count_direct_checks(reason);

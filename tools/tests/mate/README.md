@@ -173,6 +173,8 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 
 `direct-canonical-checks` は、同じ試作の王手集合から置換表の子番号に使う通常生成順を復元する。局面集ツールの `checks` 出力と `gps_compare_check_moves.py CHECKS_TSV DIRECT_TSV --canonical` で比較できる。探索接続は `GPS_DIRECT_CHECKS_STUDY` を指定した研究用ビルドのみで、`GPS_DFPN_RESEARCH_OPTIONS` と `GPS_PACKED_EFFECT_STUDY` が必要。さらに `GPS_DIRECT_CHECKS_VERIFY` を指定すると、実探索中に適用した局面で通常生成と本家順の双方を照合するため、性能計測には使わない。
 
+さらに `GPS_DIRECT_BISHOP_STUDY` を付けると、攻方が盤上に角・馬を持つ場合の遠方王手を試す。飛・龍・香と開き王手は引き続き対象外。比較用の局面集ツールにも同じ定義を付ける。
+
 `gps_direct_check_coverage.cpp [hash_mib]` は同じ検証用の定義を付けた詰将棋エンジンのオブジェクトに、mainを置き換えてリンクする。標準入力は `ラベル<TAB>SFEN` の1行1局面で、1スレッド、既定ハッシュ4096 MiB、ノード・時間制限なしで順番に解く。出力は局面ごとの探索ノード、直接生成の試行・適用回数、対象外となった最初の理由、遠方駒の種類、および最初の詰み手である。遠方駒の種類別回数は重複する。`only_*_no_open` はその種類だけを持ち開き王手がない回数で、対応拡張時の対象数の上限であり、実際に対応できることを保証しない。検証と計数の負荷があるため速度測定には使わない。メモリ使用量を監視し、他の詰将棋エンジンと同時に実行しないこと。
 
 `gps_osl_corpus_benchmark.cpp` は、外部の OpenShogiLib を直接呼ぶ比較用プログラムです。第1引数はスレッド数、第2引数は1行1局面のSFENファイル、第3引数は問題数です。1スレッドでは `Dfpn`、複数では本家の `DfpnParallel` を使います。本家ライブラリを `OSL_SMP` 有効でビルドしてから、同じ設定でこのプログラムをリンクしてください。計測には局面の読み込み・表の生成・詰み手順の復元と出力を含み、手順の独立検証は含みません。局面表は問題ごとに破棄し、上限を設定しない動的な表を使用します。これは `USI_Hash` のバイト上限とは異なります。探索ノード上限は各ワーカー1000万、最大深さは128です。本家 `DfpnParallel` は問題ごとに探索スレッドを生成・joinします。

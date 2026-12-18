@@ -3477,6 +3477,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos_init("4k4/9/9/9/4R4/9/9/9/4K4 b - 1");
             completeOk &= !Mate::GpsDfpn::osl_complete_checks_study(pos);
             tester.test("GPS restricted direct complete checks", completeOk);
+#if defined(GPS_DIRECT_BISHOP_STUDY)
+            pos_init("3+R1S1n1/3+Ng1gk1/1p1s3p1/5pp1p/P2S5/1RP1P1P1P/3g5/1K1+p5/LN1b4+b w Lgsn7p 184");
+            const auto bishopChecks = Mate::GpsDfpn::osl_complete_checks_study(pos);
+            const auto bishopCanonical = Mate::GpsDfpn::osl_canonical_checks_study(pos);
+            auto bishopExpected = generate_check_moves(pos);
+            const bool bishopCanonicalOk = bishopCanonical && bishopCanonical->moves == bishopExpected.moves
+                && bishopCanonical->has_pawn_checkmate == bishopExpected.has_pawn_checkmate;
+            const bool bishopOrdered = Mate::GpsDfpn::order_osl_generated_checks(
+                pos, Mate::GpsDfpn::OslEffectPieceNumbers(pos), bishopExpected.moves);
+            if (bishopOrdered) Mate::GpsDfpn::order_osl_segments(pos, bishopExpected.moves);
+            const bool hasLong = bishopChecks && std::any_of(bishopChecks->moves.begin(), bishopChecks->moves.end(),
+                [&](Move move) { return !move.is_drop() && Mate::GpsDfpn::osl_check_board_phase(pos, move)
+                    == Mate::GpsDfpn::OslCheckPhase::BishopLong; });
+            tester.test("GPS direct bishop long checks", bishopCanonicalOk && bishopOrdered && hasLong
+                        && bishopChecks->moves == bishopExpected.moves);
+#endif
         }
 #endif
         {
