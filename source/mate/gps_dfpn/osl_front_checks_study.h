@@ -73,6 +73,38 @@ inline std::optional<OslFrontBoardChecks> osl_adjacent_board_checks(const Positi
 inline std::optional<OslFrontBoardChecks> osl_front_board_checks(const Position& pos) {
     return osl_adjacent_board_checks(pos, OslCheckPhase::Up);
 }
+
+// 桂の左右それぞれの生成段階で、盤上の桂だけを本家の駒番号順に返す。
+// 駒打ちとの合成は未実装。開き王手がある局面は未対応とする。
+inline std::optional<OslFrontBoardChecks> osl_knight_board_checks(const Position& pos, bool left) {
+    const Color us = pos.side_to_move();
+    const Square king = pos.square<KING>(~us);
+    if (!pos.gps_effect_valid() || pos.checkers() || king == SQ_NB
+        || (pos.blockers_for_king(~us) & pos.pieces(us)))
+        return std::nullopt;
+    const int sign = us == BLACK ? 1 : -1;
+    const int file = int(file_of(king)) - sign * (left ? 1 : -1);
+    const int rank = int(rank_of(king)) + sign * 2;
+    if (file < 0 || file >= 9 || rank < 0 || rank >= 9)
+        return OslFrontBoardChecks{};
+    const Square to = Square(file * 9 + rank);
+    const Piece target = pos.piece_on(to);
+    if (target != NO_PIECE && color_of(target) == us)
+        return std::nullopt;
+
+    OslFrontBoardChecks result;
+    u64 candidates = pos.gps_effect_pieces(us, to);
+    while (candidates) {
+        const auto id = unsigned(pop_lsb(candidates));
+        const Square from = pos.gps_piece_number_square(id);
+        const Piece pc = pos.piece_on(from);
+        if (type_of(pc) != KNIGHT) continue;
+        const Move move = make_move(from, to, pc);
+        if (pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move))
+            result.moves[result.size++] = move;
+    }
+    return result;
+}
 #endif
 
 } // namespace YaneuraOu::Mate::GpsDfpn

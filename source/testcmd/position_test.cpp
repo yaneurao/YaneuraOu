@@ -3450,8 +3450,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             frontChecksOk &= sideChecks && sideChecks->size == 1
                 && sideChecks->moves[0] == USIEngine::to_move(pos, "3e4e");
             frontChecksOk &= !Mate::GpsDfpn::osl_adjacent_board_checks(pos, Mate::GpsDfpn::OslCheckPhase::Knight);
+            pos_init("4k4/9/9/9/2N3N2/9/9/9/4K4 b - 1");
+            const auto leftKnight = Mate::GpsDfpn::osl_knight_board_checks(pos, true);
+            const auto rightKnight = Mate::GpsDfpn::osl_knight_board_checks(pos, false);
+            frontChecksOk &= leftKnight && leftKnight->size == 1
+                && leftKnight->moves[0] == USIEngine::to_move(pos, "3e4c")
+                && rightKnight && rightKnight->size == 1
+                && rightKnight->moves[0] == USIEngine::to_move(pos, "7e6c");
             pos_init("4k4/9/9/9/9/9/9/4r4/4K4 b - 1");
-            frontChecksOk &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_front_board_checks(pos);
+            frontChecksOk &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_front_board_checks(pos)
+                && !Mate::GpsDfpn::osl_knight_board_checks(pos, true);
             tester.test("GPS direct board checks in front of king", frontChecksOk);
         }
 #endif
