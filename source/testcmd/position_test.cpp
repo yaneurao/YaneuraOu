@@ -7879,6 +7879,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto nativeOrder = prepare_defense_node(pos, emptyRecords, emptyPaths, path, true, nullptr,
                                                           false, &generated);
             const auto regenerated = prepare_defense_node(pos, emptyRecords, emptyPaths, path, true);
+            std::vector<Move> escapesBuffer{Move::none()};
+            const auto buffered = prepare_defense_node(pos, emptyRecords, emptyPaths, path, true, nullptr, false,
+                                                        nullptr, nullptr, 0, Move::none(), PIECE_NB, false,
+                                                        false, nullptr, false, nullptr, &escapesBuffer);
+            const auto capacity = escapesBuffer.capacity();
+            const bool returned = escapesBuffer.empty() && capacity >= original.size();
+            const auto invalid = prepare_defense_node(pos, emptyRecords, emptyPaths, path, false, nullptr, true,
+                                                       nullptr, nullptr, 0, Move::none(), PIECE_NB, false,
+                                                       false, nullptr, false, nullptr, &escapesBuffer);
+            bool bufferSame = buffered.status == regenerated.status && buffered.children.size() == regenerated.children.size();
+            for (std::size_t i = 0; i < buffered.children.size() && bufferSame; ++i)
+                bufferSame &= buffered.children[i].move == regenerated.children[i].move;
+            tester.test("GPS defense escape buffer survives generation and early return",
+                        returned && bufferSame && invalid.status == DefenseNodeStatus::Unsupported
+                        && escapesBuffer.empty() && escapesBuffer.capacity() >= capacity);
             bool same = ordered.status == DefenseNodeStatus::Ready && ordered.children.size() == reversed.size()
                      && nativeOrder.status == regenerated.status
                      && nativeOrder.children.size() == regenerated.children.size();

@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_ESCAPE_MOVES_H_INCLUDED
 #define GPS_DFPN_ESCAPE_MOVES_H_INCLUDED
 
+#include <utility>
 #include <vector>
 
 #include "../../movegen.h"
@@ -18,8 +19,13 @@ struct EscapeMoves {
 
 // 初期の応手省略は使わず、OSLのneed_full_widthに相当する全合法応手を生成する。
 // 指し手の順序はOSLと異なる。王手されていない局面は詰みと判定してはならない。
-inline EscapeMoves generate_escape_moves(const Position& pos, bool osl_order = false) {
+inline EscapeMoves generate_escape_moves(const Position& pos, bool osl_order = false,
+                                          std::vector<Move>* reusable_moves = nullptr) {
     EscapeMoves result{bool(pos.checkers()), {}};
+    if (reusable_moves) {
+        result.moves = std::move(*reusable_moves);
+        result.moves.clear();
+    }
     if (!result.in_check)
         return result;
     for (Move move : MoveList<LEGAL_ALL>(pos))

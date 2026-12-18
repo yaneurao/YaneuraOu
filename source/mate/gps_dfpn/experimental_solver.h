@@ -371,6 +371,8 @@ class BasicExperimentalSolver {
             attack_move_scratch_.resize(scratch_size);
         if (defense_scratch_.size() < scratch_size)
             defense_scratch_.resize(scratch_size);
+        if (defense_escape_scratch_.size() < scratch_size)
+            defense_escape_scratch_.resize(scratch_size);
         if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
@@ -1801,6 +1803,8 @@ class BasicExperimentalSolver {
 #else
         const bool sequential_defense = false;
 #endif
+        auto* reusable_escapes = std::size_t(depth) < defense_escape_scratch_.size()
+                               ? &defense_escape_scratch_[depth] : nullptr;
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -1811,7 +1815,7 @@ class BasicExperimentalSolver {
                                          false,
 #endif
                                          &defense_scratch_[depth], sequential_defense,
-                                         preprobed_record ? &*preprobed_record : nullptr);
+                                         preprobed_record ? &*preprobed_record : nullptr, reusable_escapes);
         ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
@@ -2316,6 +2320,7 @@ class BasicExperimentalSolver {
     };
     std::vector<AttackMoveBuffers> attack_move_scratch_;
     std::vector<DefenseChildren> defense_scratch_;
+    std::vector<std::vector<Move>> defense_escape_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;
     PositionRestartSignals* restart_signals_ = nullptr;

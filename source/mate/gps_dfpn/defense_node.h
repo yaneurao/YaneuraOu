@@ -265,6 +265,8 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 // 受方の合法応手を展開する。partial時はordered_movesを全応手の部分集合とし、
 // 空または既に全幅移行済みならNeedsFullWidthを返す。表の保存と全幅への移行は呼び出し側が担う。
 // generated_escapesを指定する場合は同じ局面の未ソートの生成結果を渡す。
+// reusable_escapesはローカル生成時だけ借り、生成後の全returnで空にして返す。
+// 生成前に確定値で返る場合は触れない。ordered_movesやgenerated_escapesと同じ配列は渡さない。
 // 固定深さ探索等はまだ未接続。生成手がMAX_MOVESを超える場合はUnsupportedを返す。
 // history指定時は履歴付き表だけを使い、循環は設定に従って扱う。容量不足はUnsupported。
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
@@ -281,7 +283,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         bool adjudicate_fourfold = false, bool defer_terminal = false,
                                         DefenseChildren* reusable_children = nullptr,
                                         bool defer_children = false,
-                                        Record* preprobed_record = nullptr) {
+                                        Record* preprobed_record = nullptr,
+                                        std::vector<Move>* reusable_escapes = nullptr) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (reusable_children)
@@ -325,10 +328,22 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
         return node;
     }
     std::optional<EscapeMoves> local_escapes;
+    struct RecycleEscapes {
+        std::optional<EscapeMoves>& escapes;
+        std::vector<Move>* buffer;
+        bool borrowed = false;
+        ~RecycleEscapes() {
+            if (borrowed) {
+                escapes->moves.clear();
+                buffer->swap(escapes->moves);
+            }
+        }
+    } recycle{local_escapes, reusable_escapes};
     const EscapeMoves* escapes = generated_escapes;
     if (!escapes)
     {
-        local_escapes = generate_escape_moves(pos, osl_order);
+        local_escapes = generate_escape_moves(pos, osl_order, reusable_escapes);
+        recycle.borrowed = reusable_escapes != nullptr;
         escapes = &*local_escapes;
     }
     else if (osl_order)
