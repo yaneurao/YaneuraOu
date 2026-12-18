@@ -71,6 +71,14 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
         const Square from = bishops.pop_lsb();
         const Piece pc = pos.piece_on(from);
         Bitboard destinations = Attacks::attacks_bb(pc, from, pos.pieces()) & ~pos.pieces(us);
+#if defined(GPS_DIRECT_BISHOP_RAY_STUDY)
+        // 遠方王手の着手先は、移動元を取り除いた玉からの斜めの利き上にある。
+        // 玉に隣接する升は前段階で生成済み。移動元を除かないと、その奥への
+        // 移動が候補から漏れるため、利きを求める占有盤だけで一時的に除く。
+        const Square king = pos.square<KING>(~us);
+        destinations &= Attacks::bishopEffect(king, pos.pieces() ^ square_bb(from));
+        destinations &= ~Attacks::kingEffect(king);
+#endif
         while (destinations) {
             const Square to = destinations.pop_lsb();
             const auto append = [&](Move move) {
