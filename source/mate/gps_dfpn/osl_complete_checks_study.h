@@ -16,6 +16,9 @@
 #if defined(GPS_DIRECT_LANCE_OFFFILE_STUDY) && !defined(GPS_DIRECT_ROOK_STUDY)
 #error GPS_DIRECT_LANCE_OFFFILE_STUDY requires GPS_DIRECT_ROOK_STUDY
 #endif
+#if defined(GPS_DIRECT_LONG_FAST_VALIDATE_STUDY) && (!defined(GPS_DIRECT_ROOK_STUDY) || !defined(GPS_DIRECT_BISHOP_RAY_STUDY))
+#error GPS_DIRECT_LONG_FAST_VALIDATE_STUDY requires the rook and bishop ray studies
+#endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -90,9 +93,15 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
         while (destinations) {
             const Square to = destinations.pop_lsb();
             const auto append = [&](Move move) {
+#if defined(GPS_DIRECT_LONG_FAST_VALIDATE_STUDY)
+                // 飛・龍の移動可能升と玉からの縦横の利きの共通部分なので、
+                // 移動・成り・遠方王手は構築時に保証済み。自玉へのピンだけ調べる。
+                if (pos.legal(move)) result.moves.push_back(move);
+#else
                 if (pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move)
                     && osl_check_board_phase(pos, move) == OslCheckPhase::RookLong)
                     result.moves.push_back(move);
+#endif
             };
             if (type_of(pc) == ROOK && canPromote(us, from, to))
                 append(make_move_promote(from, to, pc));
@@ -154,9 +163,14 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
         while (destinations) {
             const Square to = destinations.pop_lsb();
             const auto append = [&](Move move) {
+#if defined(GPS_DIRECT_LONG_FAST_VALIDATE_STUDY)
+                // 角・馬についても、移動可能升と玉からの斜めの利きの共通部分。
+                if (pos.legal(move)) result.moves.push_back(move);
+#else
                 if (pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move)
                     && osl_check_board_phase(pos, move) == OslCheckPhase::BishopLong)
                     result.moves.push_back(move);
+#endif
             };
             if (type_of(pc) == BISHOP && canPromote(us, from, to))
                 append(make_move_promote(from, to, pc));
