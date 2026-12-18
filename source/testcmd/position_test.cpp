@@ -3513,6 +3513,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS direct rook long checks", rookCanonicalOk && rookOrdered && rookHasLong
                         && rookChecks->moves == rookExpected.moves);
 #endif
+#if defined(GPS_DIRECT_LANCE_OFFFILE_STUDY)
+            pos_init("4k4/9/9/9/R7L/9/9/9/K8 b - 1");
+            const auto lanceOffFile = Mate::GpsDfpn::osl_complete_checks_study(pos);
+            const auto lanceCanonical = Mate::GpsDfpn::osl_canonical_checks_study(pos);
+            auto lanceExpected = generate_check_moves(pos);
+            const bool lanceCanonicalOk = lanceCanonical && lanceCanonical->moves == lanceExpected.moves
+                && lanceCanonical->has_pawn_checkmate == lanceExpected.has_pawn_checkmate;
+            const bool lanceOrdered = Mate::GpsDfpn::order_osl_generated_checks(
+                pos, Mate::GpsDfpn::OslEffectPieceNumbers(pos), lanceExpected.moves);
+            if (lanceOrdered) Mate::GpsDfpn::order_osl_segments(pos, lanceExpected.moves);
+            tester.test("GPS direct checks with lance on another file", lanceCanonicalOk && lanceOrdered
+                        && lanceOffFile && lanceOffFile->moves == lanceExpected.moves);
+#endif
         }
 #endif
         {

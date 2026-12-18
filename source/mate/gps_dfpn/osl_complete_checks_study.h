@@ -13,18 +13,25 @@
 #if defined(GPS_DIRECT_ROOK_STUDY) && (!defined(GPS_DIRECT_BISHOP_STUDY) || !defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY))
 #error GPS_DIRECT_ROOK_STUDY requires the direct bishop and native-order studies
 #endif
+#if defined(GPS_DIRECT_LANCE_OFFFILE_STUDY) && !defined(GPS_DIRECT_ROOK_STUDY)
+#error GPS_DIRECT_LANCE_OFFFILE_STUDY requires GPS_DIRECT_ROOK_STUDY
+#endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(GPS_PACKED_EFFECT_STUDY)
 // 遠方駒・開き王手のない局面に限り、本家の全王手列を直接生成する。
 // GPS_DIRECT_BISHOP_STUDY指定時は角・馬、GPS_DIRECT_ROOK_STUDY指定時は
-// 飛・龍を盤上に持つ局面も試す。香と開き王手は未対応。
+// 飛・龍を盤上に持つ局面も試す。GPS_DIRECT_LANCE_OFFFILE_STUDY指定時は
+// 香が敵玉と別の筋にある場合も試す。敵玉の筋の香と開き王手は未対応。
 // 未対応ならnulloptを返す。探索では研究用フラグを指定した場合のみ使う。
 inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) {
     const Color us = pos.side_to_move();
     if (!pos.gps_effect_valid() || pos.checkers() || pos.square<KING>(~us) == SQ_NB
-#if defined(GPS_DIRECT_ROOK_STUDY)
+#if defined(GPS_DIRECT_LANCE_OFFFILE_STUDY)
+        // 香が敵玉の筋にない場合、香自身の遠方王手は生じない。
+        || (pos.pieces(us, LANCE) & file_bb(pos.square<KING>(~us)))
+#elif defined(GPS_DIRECT_ROOK_STUDY)
         || pos.pieces(us, LANCE)
 #elif defined(GPS_DIRECT_BISHOP_STUDY)
         || (pos.pieces(us, LANCE, ROOK, DRAGON))
