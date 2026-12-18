@@ -66,7 +66,12 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
     // 玉周辺段階に含まれない角・馬の遠方王手を追加する。
     // 開き王手は上で対象外にしているため、移動駒自身の王手だけを調べる。
     Bitboard bishops = pos.pieces(us, BISHOP, HORSE);
+#if !defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY)
     const bool has_bishop = bool(bishops);
+#endif
+#if defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY)
+    const auto bishop_begin = result.moves.size();
+#endif
     while (bishops) {
         const Square from = bishops.pop_lsb();
         const Piece pc = pos.piece_on(from);
@@ -92,6 +97,18 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
             if (!osl_ignored_unpromotion(plain, us)) append(plain);
         }
     }
+#if defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY)
+    // 本家は角の駒番号ごとに遠方王手を生成する。対象は開き王手を
+    // 含まないので、ここでは移動元の駒番号・移動先・成不成で順を決める。
+    for (std::size_t i = bishop_begin; i < result.moves.size(); ++i)
+        if (pos.gps_piece_number(result.moves[i].from_sq()) < 0) return std::nullopt;
+    std::sort(result.moves.begin() + bishop_begin, result.moves.end(), [&](Move a, Move b) {
+        const int ai = pos.gps_piece_number(a.from_sq()), bi = pos.gps_piece_number(b.from_sq());
+        if (ai != bi) return ai < bi;
+        if (a.to_sq() != b.to_sq()) return a.to_sq() < b.to_sq();
+        return a.is_promote() && !b.is_promote();
+    });
+#endif
 #endif
     for (const auto phase : {OslCheckPhase::DropGold, OslCheckPhase::DropSilver,
                              OslCheckPhase::DropBishop, OslCheckPhase::DropRook})
@@ -108,7 +125,7 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
             result.moves.push_back(plain);
     }
     if (result.moves.size() > MAX_MOVES) return std::nullopt;
-#if defined(GPS_DIRECT_BISHOP_STUDY)
+#if defined(GPS_DIRECT_BISHOP_STUDY) && !defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY)
     if (has_bishop) {
         // 角遠方段階も含む本家順に揃える。失敗時は従来生成に戻す。
         if (!order_osl_generated_checks(pos, OslEffectPieceNumbers(pos), result.moves))
