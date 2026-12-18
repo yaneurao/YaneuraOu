@@ -4,6 +4,7 @@
 #define GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstdint>
@@ -57,6 +58,17 @@ namespace YaneuraOu::Mate::GpsDfpn {
 #if defined(GPS_DIRECT_CHECKS_VERIFY)
 // 検証版専用。テストで実探索中に照合経路を通ったことを確認する。
 inline std::atomic<std::uint64_t> direct_checks_verified{0};
+enum class DirectChecksDiagnostic : std::size_t {
+    Attempts, InvalidEffect, InCheck, MissingKing, LongPiece, OpenCheck, Other, NumberMismatch,
+    HasRookDragon, HasBishopHorse, HasLance,
+    OnlyRookDragon, OnlyBishopHorse, OnlyLance,
+    OnlyRookDragonNoOpen, OnlyBishopHorseNoOpen, OnlyLanceNoOpen, Count
+};
+inline std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(DirectChecksDiagnostic::Count)>
+    direct_checks_diagnostics{};
+inline void count_direct_checks(DirectChecksDiagnostic reason) {
+    direct_checks_diagnostics[static_cast<std::size_t>(reason)].fetch_add(1, std::memory_order_relaxed);
+}
 #endif
 
 enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart, Refresh };
@@ -1527,6 +1539,9 @@ class BasicExperimentalSolver {
         // 利き表と履歴側の駒番号が一致しない場合は通常の生成に戻る。
         if (piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final())) {
+#if defined(GPS_DIRECT_CHECKS_VERIFY)
+            count_direct_checks(DirectChecksDiagnostic::Attempts);
+#endif
             auto direct = osl_complete_checks_study(pos);
             bool numbers_match = bool(direct);
             if (direct)
@@ -1535,6 +1550,39 @@ class BasicExperimentalSolver {
                         numbers_match = false;
                         break;
                     }
+#if defined(GPS_DIRECT_CHECKS_VERIFY)
+            if (!direct) {
+                const Color us = pos.side_to_move();
+                const auto reason = !pos.gps_effect_valid() ? DirectChecksDiagnostic::InvalidEffect
+                    : pos.checkers() ? DirectChecksDiagnostic::InCheck
+                    : pos.square<KING>(~us) == SQ_NB ? DirectChecksDiagnostic::MissingKing
+                    : bool(pos.pieces(us, LANCE, BISHOP, ROOK, HORSE, DRAGON)) ? DirectChecksDiagnostic::LongPiece
+                    : bool(pos.blockers_for_king(~us) & pos.pieces(us)) ? DirectChecksDiagnostic::OpenCheck
+                    : DirectChecksDiagnostic::Other;
+                count_direct_checks(reason);
+                if (reason == DirectChecksDiagnostic::LongPiece) {
+                    // 複数種を持つ局面はそれぞれに数える。
+                    const bool rook = bool(pos.pieces(us, ROOK, DRAGON));
+                    const bool bishop = bool(pos.pieces(us, BISHOP, HORSE));
+                    const bool lance = bool(pos.pieces(us, LANCE));
+                    if (rook) count_direct_checks(DirectChecksDiagnostic::HasRookDragon);
+                    if (bishop) count_direct_checks(DirectChecksDiagnostic::HasBishopHorse);
+                    if (lance) count_direct_checks(DirectChecksDiagnostic::HasLance);
+                    const bool no_open = !(pos.blockers_for_king(~us) & pos.pieces(us));
+                    if (rook && !bishop && !lance) {
+                        count_direct_checks(DirectChecksDiagnostic::OnlyRookDragon);
+                        if (no_open) count_direct_checks(DirectChecksDiagnostic::OnlyRookDragonNoOpen);
+                    } else if (bishop && !rook && !lance) {
+                        count_direct_checks(DirectChecksDiagnostic::OnlyBishopHorse);
+                        if (no_open) count_direct_checks(DirectChecksDiagnostic::OnlyBishopHorseNoOpen);
+                    } else if (lance && !rook && !bishop) {
+                        count_direct_checks(DirectChecksDiagnostic::OnlyLance);
+                        if (no_open) count_direct_checks(DirectChecksDiagnostic::OnlyLanceNoOpen);
+                    }
+                }
+            } else if (!numbers_match)
+                count_direct_checks(DirectChecksDiagnostic::NumberMismatch);
+#endif
             if (numbers_match) {
 #if defined(GPS_DIRECT_CHECKS_VERIFY)
                 // 検証版では探索中の各対応局面で、通常順と本家順を両方照合する。
