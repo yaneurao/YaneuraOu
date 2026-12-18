@@ -6,6 +6,8 @@
 
 `python3 tools/tests/mate/certificate/gps_verify_selected_mate.py RESULTS... --depth 7 --node-limit 200000 --output OUTPUT` は、`gps_position_parallel_corpus.py` のJSON Linesに記録された初手を固定し、cshogiの合法手生成を使って全応手に対する詰みを独立に調べる。探索中の同一局面の再出現は詰みとして扱わない。同じ局面・初手・検証手数は複数入力間で再検証せず、結果は各入力に対応して出力する。`--line-depth` を指定すると、各返答手順の長さを検証手数にする。上限に達した場合は `unresolved`、指定手数以内に証明できなかった場合は `not-proven-within-depth` とし、一般の不詰を意味しない。表示された一筋の長さだけでは全応手の手数上限とは限らないため、ソルバーがその上限を保証するときだけ `--assert-line-bound` で違反をエラーにできる。回帰テストは `certificate/test_gps_verify_selected_mate.py`。
 
+検証器はcshogiの１手詰め候補を先に試すが、合法な王手・反復なし・応手なしを自ら確認した場合だけ採用する。候補を見つけられなければ全合法手を調べる。`--no-fast` で候補の先行検査を無効にできる。ノード上限までに調べる順序は設定によって変わる。
+
 `gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。最後に、従来の手順復元上限を超える `muso016` を１スレッド・Hash 4096 MiB・探索ノード無制限で解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は研究用並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。

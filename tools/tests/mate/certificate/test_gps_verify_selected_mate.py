@@ -6,7 +6,8 @@ import sys
 import tempfile
 import unittest
 
-from gps_verify_selected_mate import contradicts_returned_line, verify_first_move
+from gps_shortest_five_verify import legal_move
+from gps_verify_selected_mate import NoRepeatedPosition, contradicts_returned_line, verify_first_move
 
 
 class SelectedMateTest(unittest.TestCase):
@@ -18,6 +19,10 @@ class SelectedMateTest(unittest.TestCase):
         self.assertEqual(verify_first_move(sfen, 'S*5h', 1, 200000)[0], 'not-proven-within-depth')
         self.assertEqual(verify_first_move(sfen, 'S*5h', 7, 1)[0], 'unresolved')
         self.assertEqual(verify_first_move(sfen, '9z9z', 7, 200000)[0], 'invalid-first-move')
+        for depth in (1, 3, 5, 7):
+            fast = verify_first_move(sfen, 'S*5h', depth, 200000, fast=True)
+            full = verify_first_move(sfen, 'S*5h', depth, 200000, fast=False)
+            self.assertEqual(fast[0], full[0])
 
     def test_shallow_failure_is_not_a_refutation_of_a_longer_line(self):
         self.assertFalse(contradicts_returned_line('not-proven-within-depth', 7, 7))
@@ -25,6 +30,16 @@ class SelectedMateTest(unittest.TestCase):
         self.assertFalse(contradicts_returned_line('not-proven-within-depth', 9, 7, True))
         self.assertFalse(contradicts_returned_line('unresolved', 7, 7))
         self.assertTrue(contradicts_returned_line('invalid-first-move', 9, 7))
+
+    def test_missing_fast_candidate_uses_complete_search(self):
+        class AlwaysMisses(NoRepeatedPosition):
+            def immediate_candidate(self):
+                return 0
+
+        sfen = 'l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76'
+        verifier = AlwaysMisses(sfen, [], 200000, any_mate=True)
+        verifier.push(legal_move(verifier.board, 'S*5h'))
+        self.assertIsInstance(verifier.search(6), int)
 
     def test_line_depth_and_deduplication_across_inputs(self):
         sfen = 'l6nl/3r1skg1/p+R1pPb3/5pppp/PN1n5/2p5P/1P1P1PP2/2G2+pS2/L1SK1G1NL w Bgs3p 76'
