@@ -866,13 +866,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ok = ok && table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
                  && !table.set_working(board, BLACK, HAND_ZERO, pawn, 0, true)
                  && table.collect(100) == 2 && table.size() == 1;
-            first.solved.set(1);
+            // 64手目は探索用マスクでは拡張、表上は通常形式。65手目は表も拡張する。
+            first.solved.set(1); first.solved.set(63); first.dag_moves.set(64);
             Record newer = first;
-            newer.solved.reset();
-            newer.solved.set(2);
+            newer.solved.reset(); newer.solved.set(2); newer.solved.set(64);
+            newer.dag_moves.reset(); newer.dag_moves.set(63);
             ok = ok && table.store(board, BLACK, first) && table.store(board, BLACK, newer)
                  && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
-                 && read.solved.test(1) && read.solved.test(2) && read.working_threads == 1;
+                 && read.solved.test(1) && read.solved.test(2) && read.solved.test(63) && read.solved.test(64)
+                 && read.dag_moves.test(63) && read.dag_moves.test(64) && read.working_threads == 1;
             Record finalRecord(HAND_ZERO, pawn);
             finalRecord.proof_disproof = ProofDisproof::no_checkmate();
             finalRecord.set_disproof_pieces(HAND_ZERO);
@@ -6281,6 +6283,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS compact position records retain extended flags and release storage",
                         compactRecordValid && arena.used() == 0);
+        }
+        {
+            BoundedArena arena(4096);
+            bool ok = true;
+            {
+                RecordList records;
+                Record value, read;
+                value.proof_disproof = ProofDisproof(3, 4);
+                value.solved.set(62);
+                ok &= records.store(value, &arena);
+                const auto ordinaryBytes = arena.used();
+                value.solved.set(63);
+                ok &= !value.solved.has_extended_words() && records.store(value, &arena)
+                   && arena.used() == ordinaryBytes && records.probe_exact(HAND_ZERO, HAND_ZERO, read)
+                   && read.solved.test(62) && read.solved.test(63) && !read.solved.test(64);
+                value.solved.set(64);
+                ok &= records.store(value, &arena) && arena.used() > ordinaryBytes
+                   && records.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.solved.test(63) && read.solved.test(64);
+                value.solved = std::uint64_t(1) << 63;
+                ok &= records.store(value, &arena) && arena.used() == ordinaryBytes
+                   && records.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.solved.test(63) && !read.solved.test(64);
+            }
+            tester.test("GPS compact table distinguishes 64th and 65th child storage", ok && arena.used() == 0);
         }
         {
             // リストの中間の記録だけを64手超へ拡張し、他の手駒構成とGCに影響しないことを確認する。
