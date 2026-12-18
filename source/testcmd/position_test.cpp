@@ -5860,6 +5860,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     set_attack_leaf(pos, gpsChecks, noCheck)
                     && noCheck.proof_disproof == ProofDisproof::no_checkmate()
                     && noCheck.disproof_pieces() == pos.hand_of(WHITE));
+        // 4dの桂は4cの飛車で自玉に釘付け。打歩詰め候補以外に王手はない。
+        pos_init("3nkn3/3p1p3/5r3/5N3/9/9/9/9/5K3 b P 1");
+        const auto pawnOnlyChecks = generate_check_moves(pos);
+        Record pawnOnlyLeaf(pos.hand_of(BLACK), pos.hand_of(WHITE));
+        RecordTable pawnOnlyRecords(BLACK);
+        PathTable pawnOnlyPaths(BLACK);
+        const auto pawnOnlyNode = prepare_attack_node(pos, pawnOnlyRecords, pawnOnlyPaths, PathEncoding(BLACK));
+        tester.test("GPS pawn-drop-only terminal retains foul result",
+                    pawnOnlyChecks.moves.empty() && pawnOnlyChecks.has_pawn_checkmate
+                    && set_attack_leaf(pos, pawnOnlyChecks, pawnOnlyLeaf)
+                    && pawnOnlyLeaf.proof_disproof == ProofDisproof::pawn_checkmate()
+                    && pawnOnlyNode.status == AttackNodeStatus::Final && pawnOnlyNode.no_checks
+                    && pawnOnlyNode.record.proof_disproof == ProofDisproof::pawn_checkmate());
+        pos_init("4k4/9/9/9/9/9/9/9/4K4 b g 1");
         Record notMated(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS non-check position is not a defense leaf",
                     !set_defense_leaf(pos, generate_escape_moves(pos), notMated));
