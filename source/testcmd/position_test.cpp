@@ -61,6 +61,7 @@
 #include "../mate/gps_dfpn/engine_result.h"
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "../mate/gps_dfpn/fixed_proof_dag_study.h"
+#include "../mate/gps_dfpn/fixed_proof_fallback_study.h"
 #endif
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/parallel_position_search.h"
@@ -15654,6 +15655,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && graphFull.status == FixedDagStatus::TableLimit
                         && graphCycle.status == FixedDagStatus::Cycle
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+            const auto graphFast = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 1000, graphArena, nullptr, strictCycleConfig);
+            const auto graphShortBudget = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 1, graphArena, nullptr, strictCycleConfig);
+            const auto fallbackFull = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 3, emptyGraphArena, nullptr, strictCycleConfig);
+            const auto fallbackShort = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 2, emptyGraphArena, nullptr, strictCycleConfig);
+            const auto graphNoBudget = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 0, graphArena, nullptr, strictCycleConfig);
+            const auto fallbackStopped = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 1000, graphArena, &graphStop, strictCycleConfig);
+            const auto legacyOnly = fixed_proof_with_fallback_study(
+              *rootPos, table, storedRoot, 20, 1000, graphArena);
+            tester.test("GPS graph fallback shares proof budget and preserves limits",
+                        graphFast.line.status == ProofLineStatus::Complete && graphFast.line.moves == legacyMate.moves
+                        && graphFast.graph_attempted && !graphFast.fallback_attempted && graphFast.nodes == 2
+                        && graphShortBudget.line.status == ProofLineStatus::NodeLimit && graphShortBudget.nodes == 1
+                        && fallbackFull.line.status == ProofLineStatus::Complete && fallbackFull.line.moves == legacyMate.moves
+                        && fallbackFull.graph_status == FixedDagStatus::TableLimit && fallbackFull.fallback_attempted
+                        && fallbackFull.graph_nodes == 1 && fallbackFull.nodes == 3
+                        && fallbackShort.line.status == ProofLineStatus::NodeLimit && fallbackShort.nodes == 2
+                        && graphNoBudget.line.status == ProofLineStatus::NodeLimit && graphNoBudget.nodes == 0
+                        && fallbackStopped.line.status == ProofLineStatus::Stopped && fallbackStopped.nodes == 0
+                        && !legacyOnly.graph_attempted && legacyOnly.line.moves == legacyMate.moves
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
 #endif
             const auto shallow = tree.run(*rootPos, table, root, 3, 1000);
             const auto retried = tree.run(*rootPos, table, root, 3, 1000, nullptr, {false, false, true});
@@ -15707,6 +15734,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && alternateLimited.status == ProofLineStatus::NodeLimit
                         && alternateAlmost.status == ProofLineStatus::NodeLimit && almostNodes == almostLimit
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+            const auto cycleFallback = fixed_proof_with_fallback_study(
+              *rootPos, table, root, 20, 100000, graphArena, nullptr, retryCycleConfig);
+            const auto cycleExhausted = fixed_proof_with_fallback_study(
+              *rootPos, table, root, 20, cycleFallback.graph_nodes, graphArena, nullptr, retryCycleConfig);
+            tester.test("GPS graph cycle falls back within remaining budget",
+                        cycleFallback.graph_attempted && cycleFallback.fallback_attempted
+                        && cycleFallback.graph_status == FixedDagStatus::Cycle
+                        && cycleFallback.line.status == ProofLineStatus::Complete
+                        && cycleFallback.line.moves == alternateCycle.moves
+                        && cycleFallback.nodes == cycleFallback.graph_nodes + alternateNodes
+                        && cycleExhausted.line.status == ProofLineStatus::NodeLimit
+                        && cycleExhausted.nodes == cycleFallback.graph_nodes
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+#endif
         }
         const Move sentinelDestination(u32(SQ_NB) + (u32(SQ_55) << 7) + (u32(B_ROOK) << 16));
         const Move sentinelOrigin(u32(SQ_55) + (u32(SQ_NB) << 7) + (u32(B_ROOK) << 16));
