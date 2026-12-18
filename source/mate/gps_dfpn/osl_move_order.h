@@ -16,8 +16,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // OSLの区間内比較。入力の区間分けは指し手生成順に依存するため、
 // やねうら王の生成順にそのまま適用してもOSL全体と同じ順序にはならない。
-inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
-    const Color turn = pos.side_to_move();
+// OSLのmove_compare<Turn>と同様、比較中の手番をコンパイル時に確定する。
+template<Color Turn>
+inline void order_osl_segments_for(const Position& pos, std::vector<Move>& moves) {
+    constexpr Color turn = Turn;
     std::array<std::array<int, SQ_NB>, COLOR_NB> effects;
 #if defined(GPS_PACKED_EFFECT_STUDY)
     // 本家と同じく利き表を直接参照し、無効時だけ盤面からの計算をキャッシュする。
@@ -66,6 +68,13 @@ inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
         previous = before_type(moves[i]);
     }
     sort_range(first, moves.size());
+}
+
+inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
+    if (pos.side_to_move() == BLACK)
+        order_osl_segments_for<BLACK>(pos, moves);
+    else
+        order_osl_segments_for<WHITE>(pos, moves);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
