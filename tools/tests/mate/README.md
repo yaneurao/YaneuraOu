@@ -157,6 +157,10 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 
 ### OpenShogiLib 本家の比較
 
+`gps_osl_check_drops.cpp` は外部のOpenShogiLibを直接呼び、１行１局面のSFENを標準入力から受け取って、本家の駒打ち王手を生成順で出力する。本家のcoreライブラリと同じ設定でリンクする。王手回避中または敵玉がない局面は未対応とする。標準出力はゼロ始まりの局面番号・対応可否・USI形式の駒打ち列・打歩詰め候補フラグのTSVである。
+
+やねうら王側の `GPS_ENGINE_INTERFACE_CORPUS=1` ビルドを `direct-check-drops` モードで同じSFENに実行し、それぞれの標準出力をファイルに保存する。`python3 tools/tests/mate/gps_compare_check_drops.py OSL_TSV YANEURAOU_TSV` は、対応可否、指し手列の順序とフラグを比較する。対象外は除外し、不一致または比較対象がない場合は失敗する。本家とやねうら王は順番に起動すること。
+
 `gps_osl_corpus_benchmark.cpp` は、外部の OpenShogiLib を直接呼ぶ比較用プログラムです。第1引数はスレッド数、第2引数は1行1局面のSFENファイル、第3引数は問題数です。1スレッドでは `Dfpn`、複数では本家の `DfpnParallel` を使います。本家ライブラリを `OSL_SMP` 有効でビルドしてから、同じ設定でこのプログラムをリンクしてください。計測には局面の読み込み・表の生成・詰み手順の復元と出力を含み、手順の独立検証は含みません。局面表は問題ごとに破棄し、上限を設定しない動的な表を使用します。これは `USI_Hash` のバイト上限とは異なります。探索ノード上限は各ワーカー1000万、最大深さは128です。本家 `DfpnParallel` は問題ごとに探索スレッドを生成・joinします。
 
 標準出力は問題番号とUSI形式の手順のTSVです。未解決と例外、および集計は標準エラーに出ます。対象外の局面も含むため、得られた手順は別途合法性を検査してください。

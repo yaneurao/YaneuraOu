@@ -3435,15 +3435,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             bool dropsMatch = true;
             const std::string dropSfens[] = {
-                "4k4/9/9/9/9/9/9/9/4K4 b 2G2SBR 1",
-                "4k4/9/9/9/9/9/9/9/4K4 w 2g2sbr 1",
-                "k8/9/9/9/9/9/9/9/8K b GSBR 1",
-                "k8/9/9/9/9/9/9/9/8K w gsbr 1",
-                "4k4/3p1p3/4p4/9/9/9/9/9/4K4 b GSBR 1",
+                "4k4/9/9/9/9/9/9/9/4K4 b 2G2SBRLNP 1",
+                "4k4/9/9/9/9/9/9/9/4K4 w 2g2sbrlnp 1",
+                "k8/9/9/9/9/9/9/9/8K b GSBRLNP 1",
+                "k8/9/9/9/9/9/9/9/8K w gsbrlnp 1",
+                "4k4/3p1p3/4p4/9/9/9/9/9/4K4 b GSBRLNP 1",
+                "4k4/9/3LGL3/9/9/9/9/9/4K4 b P 1",
+                "4k4/9/9/9/9/4P4/9/9/4K4 b P 1",
             };
             for (const auto& sfen : dropSfens) {
                 pos_init(sfen);
-                const auto direct = Mate::GpsDfpn::osl_major_gold_silver_check_drops(pos);
+                const auto direct = Mate::GpsDfpn::osl_check_drops(pos);
                 auto checks = generate_check_moves(pos);
                 const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
                 if (!direct || !numbers
@@ -3451,19 +3453,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     dropsMatch = false;
                     continue;
                 }
-                std::vector<Move> expected;
+                std::vector<Move> expected, actual;
                 for (Move move : checks.moves)
-                    if (move.is_drop() && (move.move_dropped_piece() == GOLD || move.move_dropped_piece() == SILVER
-                                           || move.move_dropped_piece() == BISHOP || move.move_dropped_piece() == ROOK))
+                    if (move.is_drop())
                         expected.push_back(move);
-                dropsMatch &= expected.size() == direct->size
-                    && std::equal(expected.begin(), expected.end(), direct->moves.begin());
+                actual.assign(direct->moves.begin(), direct->moves.begin() + direct->size);
+                const auto less = [](Move a, Move b) { return a.to_u32() < b.to_u32(); };
+                std::sort(expected.begin(), expected.end(), less);
+                std::sort(actual.begin(), actual.end(), less);
+                dropsMatch &= actual == expected && direct->has_pawn_checkmate == checks.has_pawn_checkmate;
             }
+            pos_init("4k4/9/9/9/9/9/9/9/4K4 w l 1");
+            const auto whiteLance = Mate::GpsDfpn::osl_check_drops(pos);
+            dropsMatch &= whiteLance && whiteLance->size >= 2
+                && whiteLance->moves[0] == make_move_drop(LANCE, SQ_58, WHITE)
+                && whiteLance->moves[1] == make_move_drop(LANCE, SQ_57, WHITE);
             pos_init("4k4/9/9/9/9/9/9/4r4/4K4 b GS 1");
-            dropsMatch &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_major_gold_silver_check_drops(pos);
+            dropsMatch &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_check_drops(pos);
             pos_init("9/9/9/9/9/9/9/9/4K4 b GS 1");
-            dropsMatch &= !Mate::GpsDfpn::osl_major_gold_silver_check_drops(pos);
-            tester.test("GPS direct gold, silver, bishop and rook check drops follow OSL order", dropsMatch);
+            dropsMatch &= !Mate::GpsDfpn::osl_check_drops(pos);
+            tester.test("GPS direct check drops and pawn-drop mate", dropsMatch);
         }
         {
             bool sameLanceEffects = true;
