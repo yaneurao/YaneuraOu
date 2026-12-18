@@ -3464,12 +3464,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS direct board checks in front of king", frontChecksOk);
             pos_init("4k4/9/9/9/2N3N2/9/9/9/4K4 b 2G2SBRP 1");
             const auto completeChecks = Mate::GpsDfpn::osl_complete_checks_study(pos);
+            const auto canonicalChecks = Mate::GpsDfpn::osl_canonical_checks_study(pos);
             auto expectedChecks = generate_check_moves(pos);
+            const bool canonicalOk = canonicalChecks && canonicalChecks->moves == expectedChecks.moves
+                && canonicalChecks->has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
             const auto completeNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
             const bool completeOrdered = completeNumbers
                 && Mate::GpsDfpn::order_osl_generated_checks(pos, *completeNumbers, expectedChecks.moves);
             if (completeOrdered) Mate::GpsDfpn::order_osl_segments(pos, expectedChecks.moves);
-            bool completeOk = completeChecks && completeOrdered && completeChecks->moves == expectedChecks.moves
+            bool completeOk = canonicalOk && completeChecks && completeOrdered && completeChecks->moves == expectedChecks.moves
                 && completeChecks->has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
             pos_init("4k4/9/9/9/4R4/9/9/9/4K4 b - 1");
             completeOk &= !Mate::GpsDfpn::osl_complete_checks_study(pos);
@@ -9772,6 +9775,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     experimentalNoMate.status == ExperimentalStatus::Complete
                     && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
+#if defined(GPS_DIRECT_CHECKS_VERIFY) && !defined(GPS_DFPN_TRACE_COMPARE)
+        {
+            auto directPos = std::make_unique<Position>();
+            const bool valid = !directPos->set("4k4/9/9/9/2N3N2/9/9/9/4K4 b - 1").has_value();
+            const auto beforeSfen = directPos->sfen();
+            const auto beforeCount = direct_checks_verified.load(std::memory_order_relaxed);
+            ShortSearchConfig directConfig;
+            directConfig.osl_move_order = true;
+            directConfig.osl_history_order = true;
+            ExperimentalSolver directSolver;
+            const auto directResult = directSolver.search(*directPos, 500, 30, 0, nullptr, {}, {}, {}, directConfig);
+            tester.test("GPS direct checks verified during nonempty search",
+                        valid && direct_checks_verified.load(std::memory_order_relaxed) > beforeCount
+                        && directResult.status != ExperimentalStatus::Unsupported && directPos->sfen() == beforeSfen);
+        }
+#endif
         ShortSearchConfig partialConfig;
         partialConfig.osl_partial_defense = true;
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b RBGSNLP 1");

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -27,6 +28,15 @@
 #include "node_visit.h"
 #include "osl_attack_estimate.h"
 #include "osl_check_raw_order.h"
+#if defined(GPS_DIRECT_CHECKS_STUDY)
+#if !defined(GPS_DFPN_RESEARCH_OPTIONS) || !defined(GPS_PACKED_EFFECT_STUDY)
+#error GPS_DIRECT_CHECKS_STUDY requires GPS_DFPN_RESEARCH_OPTIONS and GPS_PACKED_EFFECT_STUDY
+#endif
+#include "osl_complete_checks_study.h"
+#endif
+#if defined(GPS_DIRECT_CHECKS_VERIFY) && !defined(GPS_DIRECT_CHECKS_STUDY)
+#error GPS_DIRECT_CHECKS_VERIFY requires GPS_DIRECT_CHECKS_STUDY
+#endif
 #include "osl_delay_history.h"
 #include "osl_escape_phase.h"
 #include "proof_line.h"
@@ -43,6 +53,11 @@
 #endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+#if defined(GPS_DIRECT_CHECKS_VERIFY)
+// 検証版専用。テストで実探索中に照合経路を通ったことを確認する。
+inline std::atomic<std::uint64_t> direct_checks_verified{0};
+#endif
 
 enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart, Refresh };
 struct PathCollectionConfig {
@@ -1507,6 +1522,40 @@ class BasicExperimentalSolver {
                 generated_checks->has_pawn_checkmate = bool(cached.no_checks);
             }
         }
+#if defined(GPS_DIRECT_CHECKS_STUDY) && !defined(GPS_DFPN_TRACE_COMPARE)
+        // 本家順と通常順の両方を作る。表の子ビットは従来の通常順で保持する。
+        // 利き表と履歴側の駒番号が一致しない場合は通常の生成に戻る。
+        if (piece_numbers_ && !generated_checks
+            && !(preprobed_record && preprobed_record->proof_disproof.is_final())) {
+            auto direct = osl_complete_checks_study(pos);
+            bool numbers_match = bool(direct);
+            if (direct)
+                for (Move move : direct->moves)
+                    if (!move.is_drop() && piece_numbers_->number_at(move.from_sq()) != pos.gps_piece_number(move.from_sq())) {
+                        numbers_match = false;
+                        break;
+                    }
+            if (numbers_match) {
+#if defined(GPS_DIRECT_CHECKS_VERIFY)
+                // 検証版では探索中の各対応局面で、通常順と本家順を両方照合する。
+                const auto expected = generate_check_moves(pos);
+                auto expected_order = expected.moves;
+                if (!order_osl_generated_checks(pos, *piece_numbers_, expected_order)) std::abort();
+                order_osl_segments(pos, expected_order);
+                auto canonical = direct->moves;
+                canonicalize_restricted_checks(canonical);
+                if (direct->has_pawn_checkmate != expected.has_pawn_checkmate
+                    || canonical != expected.moves || direct->moves != expected_order) std::abort();
+                direct_checks_verified.fetch_add(1, std::memory_order_relaxed);
+#endif
+                history_order = std::move(attack_move_scratch_[depth].ordered);
+                history_order = direct->moves;
+                generated_checks = std::move(*direct);
+                canonicalize_restricted_checks(generated_checks->moves);
+                ordered_moves = &history_order;
+            }
+        }
+#endif
         if (piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {

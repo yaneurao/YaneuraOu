@@ -14,7 +14,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(GPS_PACKED_EFFECT_STUDY)
 // 遠方駒・開き王手のない局面に限り、本家の全王手列を直接生成する。
-// 未対応ならnulloptを返す。探索への接続や高速化の検証はまだ行っていない。
+// 未対応ならnulloptを返す。探索では研究用フラグを指定した場合のみ使う。
 inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) {
     const Color us = pos.side_to_move();
     if (!pos.gps_effect_valid() || pos.checkers() || pos.square<KING>(~us) == SQ_NB
@@ -73,6 +73,34 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
     }
     if (result.moves.size() > MAX_MOVES) return std::nullopt;
     order_osl_segments(pos, result.moves);
+    return result;
+}
+
+// 制限付き直接生成の手集合から、通常のCHECKS_ALLの順序を復元する。
+// 対象局面には開き王手・遠方駒がないため、盤上駒は移動元順、成り・不成、
+// 移動先順、駒打ちは駒種・移動先順に生成される。最後に成不成の組を揃える。
+inline void canonicalize_restricted_checks(std::vector<Move>& moves) {
+    std::sort(moves.begin(), moves.end(), [](Move a, Move b) {
+        if (a.is_drop() != b.is_drop()) return !a.is_drop();
+        if (a.is_drop()) {
+            const auto drop_order = [](PieceType pt) {
+                return pt == GOLD ? 5 : pt == BISHOP ? 6 : pt == ROOK ? 7 : int(pt);
+            };
+            if (a.move_dropped_piece() != b.move_dropped_piece())
+                return drop_order(a.move_dropped_piece()) < drop_order(b.move_dropped_piece());
+            return a.to_sq() < b.to_sq();
+        }
+        if (a.from_sq() != b.from_sq()) return a.from_sq() < b.from_sq();
+        if (a.is_promote() != b.is_promote()) return a.is_promote();
+        return a.to_sq() < b.to_sq();
+    });
+    order_promotion_pairs(moves);
+}
+
+inline std::optional<CheckMoves> osl_canonical_checks_study(const Position& pos) {
+    auto result = osl_complete_checks_study(pos);
+    if (!result) return std::nullopt;
+    canonicalize_restricted_checks(result->moves);
     return result;
 }
 #endif
