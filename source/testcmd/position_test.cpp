@@ -15707,6 +15707,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && repairedFallback.line.status == ProofLineStatus::Complete
                         && !repairedFallback.fallback_attempted && repairedFallback.line.moves == repairedCycle.moves
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(GPS_LAZY_PROBE_STUDY)
+            const bool graphEffectValid = rootPos->gps_effect_valid();
+            const bool graphOuterSuspended = rootPos->gps_begin_probe();
+            const auto graphNested = alternateGraph.run(*rootPos, table, root, 20, 1000, graphArena);
+            const bool graphStayedSuspended = !rootPos->gps_effect_valid();
+            if (graphOuterSuspended) rootPos->gps_end_probe();
+            tester.test("GPS graph preserves an outer suspended effect state",
+                        graphEffectValid && graphOuterSuspended && graphStayedSuspended
+                        && graphNested.status == FixedDagStatus::Complete && rootPos->gps_effect_valid()
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+#endif
             const auto graphFast = fixed_proof_with_fallback_study(
               *rootPos, table, storedRoot, 20, 1000, graphArena, nullptr, strictCycleConfig);
             const auto graphShortBudget = fixed_proof_with_fallback_study(

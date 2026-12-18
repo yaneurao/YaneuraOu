@@ -70,6 +70,16 @@ class FixedProofDagStudy {
         if (!root.proof_disproof.is_checkmate_success()) return result;
         if (pos.rep_window() != 0) { result.status = FixedDagStatus::HistoryUnsupported; return result; }
         if (max_plies < 0) { result.status = FixedDagStatus::PlyLimit; return result; }
+#if defined(GPS_LAZY_PROBE_STUDY)
+        // グラフ検証と手順再生は通常の盤面を使う。全着手を戻してから
+        // 利き表を再開し、呼び出し元がすでに保留中ならその状態を維持する。
+        struct SuspendEffect {
+            Position& pos;
+            bool suspended;
+            explicit SuspendEffect(Position& p) : pos(p), suspended(p.gps_begin_probe()) {}
+            ~SuspendEffect() { if (suspended) pos.gps_end_probe(); }
+        } suspend_effect(pos);
+#endif
         Map map(&arena);
         map_ = &map; records_ = &records; stop_ = stop; progress_ = progress; attack_ = pos.side_to_move();
         max_plies_ = max_plies; limit_ = node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max();
