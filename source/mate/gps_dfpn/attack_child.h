@@ -23,7 +23,8 @@ struct AttackChild {
     Record record;
     // PathTableの回収・クリアにより参照は無効になり得る。
     const PathRecord* path = nullptr;
-    std::uint32_t proof_cost = 0;
+    // 本家のproof_costは1バイト。現在の駒コストは0〜4。
+    std::uint8_t proof_cost = 0;
     bool pawn_foul = false;
     unsigned working = 0;
     // 展開時に循環値へ置換する前の値。合流元の追跡は本家と同じくこちらで判定する。

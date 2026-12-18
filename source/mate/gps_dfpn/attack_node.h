@@ -46,7 +46,7 @@ class AttackChildren {
     std::vector<Move> moves_;
     std::vector<Record> records_;
     std::vector<const PathRecord*> paths_;
-    std::vector<std::uint32_t> proof_costs_;
+    std::vector<std::uint8_t> proof_costs_;
     std::vector<Payload> payloads_;
    public:
     template<bool Const> struct StateReference {
@@ -54,7 +54,7 @@ class AttackChildren {
         using Path = const PathRecord*;
         Ref<Record> record;
         Ref<Path> path;
-        Ref<std::uint32_t> proof_cost;
+        Ref<std::uint8_t> proof_cost;
         Ref<bool> pawn_foul;
         Ref<unsigned> working;
         Ref<std::optional<ProofDisproof>> before_loop;

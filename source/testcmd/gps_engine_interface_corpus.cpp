@@ -1686,7 +1686,7 @@ int main(int argc, char* argv[]) {
             if (!liberty) return 1;
             const auto estimate = attack_frontier_estimate(*pos, move, *liberty);
             std::cout << unsigned(mask) << ' ' << *liberty << ' ' << estimate.proof() << ' '
-                      << estimate.disproof() << ' ' << attack_proof_cost(*pos, move) << '\n';
+                      << estimate.disproof() << ' ' << unsigned(attack_proof_cost(*pos, move)) << '\n';
             ++index;
             continue;
         }

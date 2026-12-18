@@ -14,7 +14,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 王手の駒が取られやすい場合に、攻方の子の証明数に加算する。
 // 手駒からの打ちは攻方の利きを1つ加える。利きは着手前の局面で数える。
-inline std::uint32_t attack_proof_cost(const Position& pos, Move move) {
+inline std::uint8_t attack_proof_cost(const Position& pos, Move move) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     if (!move.is_drop() && !pos.empty(move.to_sq()))
         return 0;
@@ -27,7 +27,7 @@ inline std::uint32_t attack_proof_cost(const Position& pos, Move move) {
     const int defender_count = effect_count(pos, ~attack, to);
     if (attacker_count > defender_count)
         return 0;
-    auto cost = std::uint32_t(costs[type_of(move.moved_after_piece())]);
+    auto cost = costs[type_of(move.moved_after_piece())];
     if (defender_count >= 2 && attacker_count == defender_count)
         cost /= 2;
     return cost;
