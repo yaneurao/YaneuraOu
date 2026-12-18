@@ -9447,6 +9447,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && partialRepeated.record.proof_disproof == partialMate.record.proof_disproof
                     && partialRepeated.record.best_move == partialMate.record.best_move
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
+        bool pregenEscapeRetained = false, pregenEscapeEmpty = true;
+        for (const auto& buffer : experimental.defense_escape_scratch_) {
+            pregenEscapeRetained |= buffer.capacity() > 0;
+            pregenEscapeEmpty &= buffer.empty();
+        }
+        tester.test("GPS partial defense recycles pre-generated escape buffers",
+                    pregenEscapeRetained && pregenEscapeEmpty);
         tester.test("GPS partial defense widens before proving mate",
                     partialMate.status == ExperimentalStatus::Complete
                     && partialMate.record.proof_disproof.is_checkmate_success()
@@ -10414,6 +10421,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 partialHintConfig.shared_hints = &hintOnly;
                                 const auto partialHintResult = partialHintSolver.search(*parent, 5000, 50, 0, nullptr,
                                                                                        {}, {}, {}, partialHintConfig);
+                                ExperimentalSolver hintBufferSolver;
+                                ShortSearchConfig hintBufferConfig;
+                                hintBufferConfig.shared_hints = &hintOnly;
+                                const auto hintBufferResult = hintBufferSolver.search(*parent, 5000, 50, 0, nullptr,
+                                                                                       {}, {}, {}, hintBufferConfig);
+                                bool hintBufferRetained = false, hintBufferEmpty = true;
+                                for (const auto& buffer : hintBufferSolver.attack_check_scratch_) {
+                                    hintBufferRetained |= buffer.capacity() > 0;
+                                    hintBufferEmpty &= buffer.empty();
+                                }
+                                tester.test("GPS shared hint recycles pre-generated check buffer",
+                                            hintBufferResult.status == ExperimentalStatus::Complete
+                                            && hintBufferRetained && hintBufferEmpty);
                                 hintOrderingOk = orderHint.is_ok() && hintsStored && promotionOk
                                               && hintedResult == Move::null() && malformedResult == Move::null()
                                               && hinted.get_nodes_searched() > 0 && malformed.get_nodes_searched() > 0

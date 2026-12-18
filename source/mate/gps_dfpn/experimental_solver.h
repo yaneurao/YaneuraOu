@@ -1456,6 +1456,9 @@ class BasicExperimentalSolver {
         }
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
+        auto* reusable_checks = std::size_t(depth) < attack_check_scratch_.size()
+                              ? &attack_check_scratch_[depth] : nullptr;
+        bool hint_checks_borrowed = false;
         const std::vector<Move>* ordered_moves = nullptr;
         Move shared_hint = Move::none();
         if (short_search_.shared_hints) {
@@ -1488,7 +1491,10 @@ class BasicExperimentalSolver {
             && !(short_search_.osl_fixed_depth_estimate && short_search_.osl_history_order)
 #endif
         ) {
-            if (!generated_checks) generated_checks = generate_check_moves(pos, false);
+            if (!generated_checks) {
+                generated_checks = generate_check_moves(pos, false, reusable_checks);
+                hint_checks_borrowed = reusable_checks != nullptr;
+            }
             const auto& legal = generated_checks->moves;
             if (std::find(legal.begin(), legal.end(), shared_hint) != legal.end()) {
                 if (!ordered_moves) {
@@ -1500,8 +1506,6 @@ class BasicExperimentalSolver {
                 }
             }
         }
-        auto* reusable_checks = std::size_t(depth) < attack_check_scratch_.size()
-                              ? &attack_check_scratch_[depth] : nullptr;
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_scratch_[depth],
@@ -1515,6 +1519,10 @@ class BasicExperimentalSolver {
                                         reusable_checks);
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
+        if (hint_checks_borrowed) {
+            generated_checks->moves.clear();
+            reusable_checks->swap(generated_checks->moves);
+        }
         if (generated_checks && piece_numbers_)
         {
             generated_checks->moves.clear();
@@ -1724,6 +1732,13 @@ class BasicExperimentalSolver {
 #endif
         std::optional<std::vector<Move>> history_order;
         std::optional<EscapeMoves> generated_escapes;
+        auto* reusable_escapes = std::size_t(depth) < defense_escape_scratch_.size()
+                               ? &defense_escape_scratch_[depth] : nullptr;
+        bool escapes_borrowed = false;
+        const auto generate_escapes = [&] {
+            generated_escapes = generate_escape_moves(pos, false, reusable_escapes);
+            escapes_borrowed = reusable_escapes != nullptr;
+        };
         std::optional<Record> preprobed_record;
         bool partial_defense = false;
         Square record_last_to = SQ_NB;
@@ -1744,7 +1759,7 @@ class BasicExperimentalSolver {
                                                           preprobed_record->last_to, move_history_);
             else
             {
-                generated_escapes = generate_escape_moves(pos);
+                generate_escapes();
                 const auto& escapes = *generated_escapes;
                 if (escapes.in_check)
                 {
@@ -1777,7 +1792,7 @@ class BasicExperimentalSolver {
         ) {
             const Move hint = short_search_.shared_hints->probe(pos.key(), ~pos.side_to_move());
             if (hint.is_ok()) {
-                if (!generated_escapes) generated_escapes = generate_escape_moves(pos);
+                if (!generated_escapes) generate_escapes();
                 const auto& legal = generated_escapes->moves;
                 if (generated_escapes->in_check && std::find(legal.begin(), legal.end(), hint) != legal.end()) {
                     if (!history_order) history_order = legal;
@@ -1803,8 +1818,6 @@ class BasicExperimentalSolver {
 #else
         const bool sequential_defense = false;
 #endif
-        auto* reusable_escapes = std::size_t(depth) < defense_escape_scratch_.size()
-                               ? &defense_escape_scratch_[depth] : nullptr;
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -1816,6 +1829,11 @@ class BasicExperimentalSolver {
 #endif
                                          &defense_scratch_[depth], sequential_defense,
                                          preprobed_record ? &*preprobed_record : nullptr, reusable_escapes);
+        // 応手と順序の変換結果はnodeが所有する。再帰前に生成用の領域を戻す。
+        if (escapes_borrowed) {
+            generated_escapes->moves.clear();
+            reusable_escapes->swap(generated_escapes->moves);
+        }
         ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_scratch_[depth]);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
