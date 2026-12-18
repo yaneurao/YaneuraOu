@@ -120,32 +120,7 @@ class PathList {
         assert((attack == BLACK || attack == WHITE) && depth >= 0);
         assert(!records_ || arena_ == record_arena);
         if (inserted) *inserted = false;
-        loop = LoopToDominance::None;
-        Node* found = nullptr;
-        for (Node* it = records_; it; it = it->next)
-        {
-            if (it->black == black)
-            {
-                assert(it->record.distance != PathRecord::MaxDistance);
-                found = it;
-                if (loop != LoopToDominance::None || it->record.visiting)
-                    break;
-            }
-            if (!it->record.visiting)
-                continue;
-            if (hand_is_equal_or_superior(it->black, black))
-            {
-                if (attack == BLACK)
-                    loop = LoopToDominance::BadAttackLoop;
-            }
-            else if (hand_is_equal_or_superior(black, it->black))
-            {
-                if (attack == WHITE)
-                    loop = LoopToDominance::BadAttackLoop;
-            }
-            if (loop != LoopToDominance::None && found)
-                break;
-        }
+        Node* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
         if (found)
         {
             found->record.distance = std::min(depth, found->record.distance);
@@ -218,6 +193,38 @@ class PathList {
     }
 
    private:
+    // GPS本家と同様、一覧走査中の攻め方をコンパイル時に確定する。
+    template<Color Attack>
+    Node* find(Hand black, LoopToDominance& loop) {
+        loop = LoopToDominance::None;
+        Node* found = nullptr;
+        for (Node* it = records_; it; it = it->next)
+        {
+            if (it->black == black)
+            {
+                assert(it->record.distance != PathRecord::MaxDistance);
+                found = it;
+                if (loop != LoopToDominance::None || it->record.visiting)
+                    break;
+            }
+            if (!it->record.visiting)
+                continue;
+            if (hand_is_equal_or_superior(it->black, black))
+            {
+                if constexpr (Attack == BLACK)
+                    loop = LoopToDominance::BadAttackLoop;
+            }
+            else if (hand_is_equal_or_superior(black, it->black))
+            {
+                if constexpr (Attack == WHITE)
+                    loop = LoopToDominance::BadAttackLoop;
+            }
+            if (loop != LoopToDominance::None && found)
+                break;
+        }
+        return found;
+    }
+
     void destroy(Node* node) {
         node->~Node();
         if (arena_)
