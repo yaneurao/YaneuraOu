@@ -6278,6 +6278,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !proofHint.proof_disproof.is_final() && !disproofHint.proof_disproof.is_final());
         }
         {
+            // 一致した未確定記録の後ろに、優越する確定記録がある順序。
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            Record exact(HAND_ZERO, HAND_ZERO), mate(pawn, HAND_ZERO);
+            exact.proof_disproof = ProofDisproof(7, 9);
+            exact.solved.set(65); exact.dag_moves.set(130);
+            mate.proof_disproof = ProofDisproof::checkmate();
+            mate.set_proof_pieces(HAND_ZERO);
+            RecordList both, only;
+            bool dominance = false;
+            const bool stored = both.store(mate) && both.store(exact) && only.store(exact);
+            const auto selected = both.probe(BLACK, HAND_ZERO, HAND_ZERO, &dominance);
+            const auto exactOnly = only.probe(BLACK, HAND_ZERO, HAND_ZERO);
+            tester.test("GPS exact record yields to dominance and retains extended masks",
+                        stored && dominance && selected.proof_disproof.is_checkmate_success()
+                        && !selected.solved.test(65) && !selected.dag_moves.test(130)
+                        && exactOnly.proof_disproof == exact.proof_disproof
+                        && exactOnly.solved.test(65) && exactOnly.dag_moves.test(130));
+        }
+        {
             // 通常の64手と稀な64手超の印を、通常表・固定領域表で独立に保存する。
             BoundedArena arena(65536);
             bool compactRecordValid = true;
