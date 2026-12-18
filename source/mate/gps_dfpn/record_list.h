@@ -167,7 +167,9 @@ class RecordList {
             Node* entry = *link;
             if (entry->record.stands[BLACK] == value.stands[BLACK])
             {
-                assert(entry->record.stands[WHITE] == value.stands[WHITE]);
+                // A board-key collision or a table used with a different total
+                // material count can leave the other hand inconsistent.
+                if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
                 if (!entry->record.extended && needs_extension(value))
                 {
                     Node* replacement = make_node(value, entry->next, arena);
@@ -207,7 +209,6 @@ class RecordList {
         for (Node** link = &records_; *link; link = &(*link)->next) {
             Node* entry = *link;
             if (entry->record.stands[BLACK] != value.stands[BLACK]) continue;
-            assert(entry->record.stands[WHITE] == value.stands[WHITE]);
             if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
             const auto& previous = entry->record;
             if (previous.proof_disproof.is_final()) {
@@ -260,7 +261,6 @@ class RecordList {
         for (Node* node = records_; node; node = node->next) {
             auto& record = node->record;
             if (record.stands[BLACK] != black) continue;
-            assert(record.stands[WHITE] == white);
             if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
             if (working) record.working_threads |= bit;
             else record.working_threads &= ~bit;
@@ -293,7 +293,8 @@ class RecordList {
             const auto& record = entry->record;
             if (record.stands[BLACK] == black)
             {
-                assert(record.stands[WHITE] == white);
+                // Do not treat a detectably different hand as an exact hit.
+                if (record.stands[WHITE] != white) return Record(black, white);
                 materialize_into(*entry, result);
                 if (result.proof_disproof.is_final())
                     break;

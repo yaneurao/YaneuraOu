@@ -832,6 +832,34 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
         }
         {
+            // Same board key and black hand, but a different white hand: a
+            // detectable inconsistency must not overwrite or reuse a proof.
+            BoundedArena arena(8 * 1024 * 1024);
+            const HASH_KEY board(2);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record original(HAND_ZERO, pawn), conflicting(HAND_ZERO, HAND_ZERO), read;
+            original.proof_disproof = ProofDisproof::no_checkmate();
+            original.set_disproof_pieces(HAND_ZERO);
+            conflicting.proof_disproof = ProofDisproof(3, 4);
+            RecordTable table(BLACK, &arena);
+            bool ok = table.store(board, original) && !table.store(board, conflicting);
+            const auto miss = table.probe(board, HAND_ZERO, HAND_ZERO);
+            ok = ok && miss.proof_disproof == ProofDisproof::unknown()
+                 && miss.stands[BLACK] == HAND_ZERO && miss.stands[WHITE] == HAND_ZERO
+                 && !table.probe_exact(board, HAND_ZERO, HAND_ZERO, read)
+                 && table.probe_exact(board, HAND_ZERO, pawn, read)
+                 && read.proof_disproof == original.proof_disproof;
+            BoundedArena sharedArena(8 * 1024 * 1024);
+            ConcurrentPositionRecordTable shared(sharedArena);
+            ok = ok && shared.store(board, BLACK, original)
+                 && !shared.store(board, BLACK, conflicting)
+                 && !shared.set_working(board, BLACK, HAND_ZERO, HAND_ZERO, 0, true)
+                 && shared.probe(board, BLACK, HAND_ZERO, HAND_ZERO).proof_disproof == ProofDisproof::unknown()
+                 && shared.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                 && read.proof_disproof == original.proof_disproof;
+            tester.test("GPS position table rejects inconsistent other hand", ok);
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena);
             const HASH_KEY board(2);
