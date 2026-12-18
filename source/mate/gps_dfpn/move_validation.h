@@ -21,7 +21,21 @@ inline bool well_formed_oracle_move(Move move) {
 
 // pseudo_legal()は正常な生成手を前提とし、相手玉を取る手も自らは除外しない。
 inline bool valid_position_move(const Position& pos, Move move) {
-    return well_formed_oracle_move(move) && type_of(pos.piece_on(move.to_sq())) != KING
+    if (!well_formed_oracle_move(move)) return false;
+    const Color us = pos.side_to_move();
+    const Rank to_rank = relative_rank(us, rank_of(move.to_sq()));
+    // pseudo_legal() assumes a generated move: reject malformed promotions and
+    // drops or non-promotions that leave an immobile piece ourselves.
+    if (move.is_promote()) {
+        if (relative_rank(us, rank_of(move.from_sq())) > RANK_3 && to_rank > RANK_3)
+            return false;
+    } else {
+        const PieceType pt = type_of(move.moved_after_piece());
+        if (((pt == PAWN || pt == LANCE) && to_rank == RANK_1)
+            || (pt == KNIGHT && to_rank <= RANK_2))
+            return false;
+    }
+    return type_of(pos.piece_on(move.to_sq())) != KING
         && pos.pseudo_legal(move, true) && pos.legal(move);
 }
 inline bool valid_stored_move(const Position& pos, Move move, Color attacker) {

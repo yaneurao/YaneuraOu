@@ -5779,6 +5779,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board table rejects malformed and king-capturing stored moves", ok);
         }
         {
+            auto target = std::make_unique<Position>();
+            bool ok = true;
+            for (Color side : {BLACK, WHITE}) {
+                const auto pawnSfen = side == BLACK ? "k8/9/9/9/5P3/9/9/9/K8 b PLN 1"
+                                                    : "k8/9/9/9/5p3/9/9/9/K8 w pln 1";
+                ok &= !target->set(pawnSfen).has_value();
+                const Square last = side == BLACK ? SQ_11 : SQ_19;
+                const Square second = side == BLACK ? SQ_12 : SQ_18;
+                const Square third = side == BLACK ? SQ_13 : SQ_17;
+                for (PieceType pt : {PAWN, LANCE, KNIGHT})
+                    ok &= !valid_position_move(*target, make_move_drop(pt, last, side));
+                const Move illegalKnightDrop = make_move_drop(KNIGHT, second, side);
+                ok &= target->pseudo_legal(illegalKnightDrop, true) && target->legal(illegalKnightDrop)
+                   && !valid_position_move(*target, illegalKnightDrop);
+                RecordTable table(side);
+                Record stored(target->hand_of(BLACK), target->hand_of(WHITE));
+                stored.proof_disproof = ProofDisproof(3, 4);
+                stored.best_move = illegalKnightDrop;
+                ok &= table.store(target->board_key(), stored)
+                   && table.probe(*target).proof_disproof == ProofDisproof::unknown();
+                ok &= valid_position_move(*target, make_move_drop(PAWN, third, side));
+                const Square to = side == BLACK ? SQ_44 : SQ_46;
+                ok &= !valid_position_move(*target, make_move_promote(SQ_45, to, side, PAWN));
+                ok &= valid_position_move(*target, make_move(SQ_45, to, make_piece(side, PAWN)));
+                const auto knightSfen = side == BLACK ? "k8/9/5N3/9/9/9/9/9/K8 b - 1"
+                                                      : "k8/9/9/9/9/9/5n3/9/K8 w - 1";
+                ok &= !target->set(knightSfen).has_value();
+                const Square from = side == BLACK ? SQ_43 : SQ_47;
+                const Square dest = side == BLACK ? SQ_31 : SQ_39;
+                ok &= !valid_position_move(*target, make_move(from, dest, make_piece(side, KNIGHT)));
+                ok &= valid_position_move(*target, make_move_promote(from, dest, side, KNIGHT));
+            }
+            tester.test("GPS stored moves reject immobile pieces and invalid promotion", ok);
+        }
+        {
             // muso004: 桂を持つ局面の不詰は、桂のない攻方局面でも成立する。
             auto source = std::make_unique<Position>();
             auto target = std::make_unique<Position>();
