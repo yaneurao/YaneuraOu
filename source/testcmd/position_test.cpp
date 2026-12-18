@@ -3474,7 +3474,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (completeOrdered) Mate::GpsDfpn::order_osl_segments(pos, expectedChecks.moves);
             bool completeOk = canonicalOk && completeChecks && completeOrdered && completeChecks->moves == expectedChecks.moves
                 && completeChecks->has_pawn_checkmate == expectedChecks.has_pawn_checkmate;
+#if defined(GPS_DIRECT_ROOK_STUDY)
+            pos_init("4k4/9/9/9/4L4/9/9/9/4K4 b - 1");
+#else
             pos_init("4k4/9/9/9/4R4/9/9/9/4K4 b - 1");
+#endif
             completeOk &= !Mate::GpsDfpn::osl_complete_checks_study(pos);
             tester.test("GPS restricted direct complete checks", completeOk);
 #if defined(GPS_DIRECT_BISHOP_STUDY)
@@ -3492,6 +3496,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     == Mate::GpsDfpn::OslCheckPhase::BishopLong; });
             tester.test("GPS direct bishop long checks", bishopCanonicalOk && bishopOrdered && hasLong
                         && bishopChecks->moves == bishopExpected.moves);
+#endif
+#if defined(GPS_DIRECT_ROOK_STUDY)
+            pos_init("4k4/9/9/9/8R/9/9/9/K8 b - 1");
+            const auto rookChecks = Mate::GpsDfpn::osl_complete_checks_study(pos);
+            const auto rookCanonical = Mate::GpsDfpn::osl_canonical_checks_study(pos);
+            auto rookExpected = generate_check_moves(pos);
+            const bool rookCanonicalOk = rookCanonical && rookCanonical->moves == rookExpected.moves
+                && rookCanonical->has_pawn_checkmate == rookExpected.has_pawn_checkmate;
+            const bool rookOrdered = Mate::GpsDfpn::order_osl_generated_checks(
+                pos, Mate::GpsDfpn::OslEffectPieceNumbers(pos), rookExpected.moves);
+            if (rookOrdered) Mate::GpsDfpn::order_osl_segments(pos, rookExpected.moves);
+            const bool rookHasLong = rookChecks && std::any_of(rookChecks->moves.begin(), rookChecks->moves.end(),
+                [&](Move move) { return !move.is_drop() && Mate::GpsDfpn::osl_check_board_phase(pos, move)
+                    == Mate::GpsDfpn::OslCheckPhase::RookLong; });
+            tester.test("GPS direct rook long checks", rookCanonicalOk && rookOrdered && rookHasLong
+                        && rookChecks->moves == rookExpected.moves);
 #endif
         }
 #endif

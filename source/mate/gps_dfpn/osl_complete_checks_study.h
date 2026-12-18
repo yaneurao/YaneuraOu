@@ -10,16 +10,23 @@
 #include "osl_check_drops_study.h"
 #include "osl_front_checks_study.h"
 
+#if defined(GPS_DIRECT_ROOK_STUDY) && (!defined(GPS_DIRECT_BISHOP_STUDY) || !defined(GPS_DIRECT_BISHOP_NATIVE_ORDER_STUDY))
+#error GPS_DIRECT_ROOK_STUDY requires the direct bishop and native-order studies
+#endif
+
 namespace YaneuraOu::Mate::GpsDfpn {
 
 #if defined(GPS_PACKED_EFFECT_STUDY)
 // 遠方駒・開き王手のない局面に限り、本家の全王手列を直接生成する。
-// GPS_DIRECT_BISHOP_STUDY指定時は角・馬を盤上に持つ局面も試す。
+// GPS_DIRECT_BISHOP_STUDY指定時は角・馬、GPS_DIRECT_ROOK_STUDY指定時は
+// 飛・龍を盤上に持つ局面も試す。香と開き王手は未対応。
 // 未対応ならnulloptを返す。探索では研究用フラグを指定した場合のみ使う。
 inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) {
     const Color us = pos.side_to_move();
     if (!pos.gps_effect_valid() || pos.checkers() || pos.square<KING>(~us) == SQ_NB
-#if defined(GPS_DIRECT_BISHOP_STUDY)
+#if defined(GPS_DIRECT_ROOK_STUDY)
+        || pos.pieces(us, LANCE)
+#elif defined(GPS_DIRECT_BISHOP_STUDY)
         || (pos.pieces(us, LANCE, ROOK, DRAGON))
 #else
         || (pos.pieces(us, LANCE, BISHOP, ROOK, HORSE, DRAGON))
@@ -62,6 +69,38 @@ inline std::optional<CheckMoves> osl_complete_checks_study(const Position& pos) 
         OslCheckPhase::DownLeft, OslCheckPhase::DownRight};
     for (const auto phase : other)
         if (!append_board(phase)) return std::nullopt;
+#if defined(GPS_DIRECT_ROOK_STUDY)
+    // 本家の飛車遠方段階。玉の縦横の利きと移動可能升の共通部分を候補とする。
+    const auto rook_begin = result.moves.size();
+    Bitboard rooks = pos.pieces(us, ROOK, DRAGON);
+    while (rooks) {
+        const Square from = rooks.pop_lsb();
+        const Piece pc = pos.piece_on(from);
+        const Square king = pos.square<KING>(~us);
+        Bitboard destinations = Attacks::attacks_bb(pc, from, pos.pieces()) & ~pos.pieces(us);
+        destinations &= Attacks::rookEffect(king, pos.pieces() ^ square_bb(from));
+        destinations &= ~Attacks::kingEffect(king);
+        while (destinations) {
+            const Square to = destinations.pop_lsb();
+            const auto append = [&](Move move) {
+                if (pos.pseudo_legal(move, true) && pos.legal(move) && pos.gives_check(move)
+                    && osl_check_board_phase(pos, move) == OslCheckPhase::RookLong)
+                    result.moves.push_back(move);
+            };
+            if (type_of(pc) == ROOK && canPromote(us, from, to))
+                append(make_move_promote(from, to, pc));
+            const Move plain = make_move(from, to, pc);
+            if (!osl_ignored_unpromotion(plain, us)) append(plain);
+        }
+    }
+    // 飛・龍は移動元と玉の位置により、縦・横の候補の列挙順が変わる。
+    const OslEffectPieceNumbers numbers(pos);
+    for (std::size_t i = rook_begin; i < result.moves.size(); ++i)
+        if (!osl_check_raw_key(pos, result.moves[i], numbers)) return std::nullopt;
+    std::sort(result.moves.begin() + rook_begin, result.moves.end(), [&](Move a, Move b) {
+        return *osl_check_raw_key(pos, a, numbers) < *osl_check_raw_key(pos, b, numbers);
+    });
+#endif
 #if defined(GPS_DIRECT_BISHOP_STUDY)
     // 玉周辺段階に含まれない角・馬の遠方王手を追加する。
     // 開き王手は上で対象外にしているため、移動駒自身の王手だけを調べる。
