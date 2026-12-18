@@ -7144,6 +7144,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && node.status == AttackNodeStatus::Final && pos.key() == rootKey);
         }
         {
+            auto costPos = std::make_unique<Position>();
+            const bool ready = !costPos->set("4k4/9/4p4/9/9/9/9/9/4K4 b R 1").has_value();
+            const Move drop = make_move_drop(ROOK, SQ_52, BLACK);
+            RecordTable records(BLACK);
+            PathTable paths(BLACK);
+            bool ok = ready && costPos->pseudo_legal(drop, true) && costPos->legal(drop) && costPos->gives_check(drop)
+                   && attack_proof_cost(*costPos, drop) > 0;
+            if (ok) {
+                costPos->do_move(drop);
+                Record winning(costPos->hand_of(BLACK), costPos->hand_of(WHITE));
+                winning.proof_disproof = ProofDisproof::checkmate();
+                winning.set_proof_pieces(HAND_ZERO);
+                ok = records.store(costPos->board_key(), winning);
+                costPos->undo_move(drop);
+                const auto normal = probe_attack_child(*costPos, drop, records, paths);
+                const auto early = probe_attack_child(*costPos, drop, records, paths, nullptr, true);
+                ok = ok && normal && early && normal->proof_cost == attack_proof_cost(*costPos, drop)
+                   && normal->proof_cost > 0 && early->proof_cost == 0
+                   && early->record.proof_disproof.is_checkmate_success();
+            }
+            tester.test("GPS immediate mate skips unused attack proof cost", ok);
+        }
+        {
             auto pawnPos = std::make_unique<Position>();
             const bool set = !pawnPos->set("4k4/9/9/9/9/9/9/9/4K4 b P 1").has_value();
             const Move pawnDrop = make_move_drop(PAWN, SQ_52, BLACK);
@@ -7162,7 +7185,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 pawnPos->undo_move(pawnDrop);
                 const auto result = probe_attack_child(*pawnPos, pawnDrop, records, paths, nullptr, true);
                 ok = ok && result && result->pawn_foul
-                   && result->record.proof_disproof == ProofDisproof::pawn_checkmate() && result->path == &path;
+                   && result->record.proof_disproof == ProofDisproof::pawn_checkmate() && result->path == &path
+                   && result->proof_cost == attack_proof_cost(*pawnPos, pawnDrop);
             }
             tester.test("GPS pawn-drop foul keeps path when mate lookup is skipped", ok);
         }

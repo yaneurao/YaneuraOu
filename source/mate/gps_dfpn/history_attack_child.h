@@ -26,14 +26,13 @@ inline HistoryAttackChild probe_history_attack_child(Position& pos, Move move, i
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     if (pos.square<KING>(~pos.side_to_move()) == SQ_NB) return result;
-    const auto cost = attack_proof_cost(pos, move);
     auto probe = context.probe_child<true>(pos, move, remaining, pos.piece_on(move.to_sq()));
     result.status = probe.status;
     result.fourfold = probe.fourfold;
     result.found = probe.found;
     if (probe.status == HistoryStatus::Ready)
     {
-        AttackChild child{std::move(probe.record), nullptr, cost, false, probe.working};
+        AttackChild child{std::move(probe.record), nullptr, attack_proof_cost(pos, move), false, probe.working};
         if (initialize_attack_child(pos, move, child, liberty_mask_cache)) result.child = std::move(child);
     }
     return result;
