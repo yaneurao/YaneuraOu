@@ -699,6 +699,8 @@ class BasicExperimentalSolver {
             if (stopped())
                 return ExperimentalStatus::Stopped;
             ++dag_trace_attempts_;
+            // 手数制限付き表と合流追跡の併用はsearch()入口で拒否している。
+            // そのため追跡中の表照会は現在のPositionに依存しない。
             // 本家と同じく、盤面を進めず子のキーから合流元を調べる。
             // 子キーが構成できない場合は、従来どおり実着手して調べる。
             const auto key = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
@@ -740,16 +742,30 @@ class BasicExperimentalSolver {
             return ExperimentalStatus::Complete;
         if (stopped())
             return ExperimentalStatus::Stopped;
-        pos.do_move(child.move);
+        // 本家比較で子の記録全体を保存するときは実局面が必要。
+        bool needs_position = false;
+#if defined(GPS_DFPN_TRACE_COMPARE)
+        needs_position = short_search_.osl_fixed_depth_estimate;
+#endif
+        const Piece captured = pos.piece_on(child.move.to_sq());
+        std::optional<PredecessorKey> key;
+        if (!needs_position)
+            key = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
+                                pos.side_to_move(), child.move, captured);
+        if (!key)
+            pos.do_move(child.move);
         ++dag_final_attempts_;
-        const auto result = trace_dag_source(pos.board_key(), child.state.record.stands, pos.side_to_move(),
+        const auto& board = key ? key->board : pos.board_key();
+        const Hand black = key ? key->stands[BLACK] : pos.hand_of(BLACK);
+        const Color turn = key ? key->turn : pos.side_to_move();
+        const auto result = trace_dag_source(board, child.state.record.stands, turn,
                                              child.state.record, records, dag_frames_, 0,
                                              std::min<std::size_t>(1600, depth_limit_));
         if (result == DagTraceStatus::Found)
             ++dag_final_found_;
         if (result != DagTraceStatus::InvalidFrame)
         {
-            child.state.record.set_last_move(child.move, pos.captured_piece());
+            child.state.record.set_last_move(child.move, captured);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (short_search_.osl_fixed_depth_estimate)
             {
@@ -763,10 +779,10 @@ class BasicExperimentalSolver {
             }
             else
 #endif
-                records.update_predecessor(pos.board_key(), pos.hand_of(BLACK), child.move,
-                                           pos.captured_piece(), child.state.record.dag_terminal);
+                records.update_predecessor(board, black, child.move, captured, child.state.record.dag_terminal);
         }
-        pos.undo_move(child.move);
+        if (!key)
+            pos.undo_move(child.move);
         return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
                                                        : ExperimentalStatus::Complete;
     }
