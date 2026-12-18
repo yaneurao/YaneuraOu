@@ -163,6 +163,8 @@ python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 
 `gps_osl_check_moves.cpp` は、本家の `Dfpn::generateCheck` を呼び、区間整列後の全王手を出力する。OpenShogiLibのstd・coreのライブラリと同じ設定でリンクし、同様にSFENを標準入力へ渡す。`gps_compare_check_moves.py OSL_TSV YANEURAOU_TSV` は、本家の出力とやねうら王の `generated-segment` 出力について、対応局面の王手列と局面復元を照合する。この比較では打歩詰め候補フラグは照合しない。王手回避中と敵玉なしは本家側を対象外とする。
 
+`gps_osl_check_drops.cpp` に `--all` を渡すと、区間整列前の盤上駒を含む王手列を出力する。研究用利き表を有効にした局面集ツールの `direct-front-checks` は、玉の直前へ盤上駒を動かす王手の試験的な直接生成結果を出す。`gps_compare_front_checks.py SFENS OSL_TSV YANEURAOU_TSV` は、試験側が対応する局面について本家の該当部分列と比較する。`python-shogi` が必要。開き王手など、試験側の対象外は除外する。
+
 `gps_osl_corpus_benchmark.cpp` は、外部の OpenShogiLib を直接呼ぶ比較用プログラムです。第1引数はスレッド数、第2引数は1行1局面のSFENファイル、第3引数は問題数です。1スレッドでは `Dfpn`、複数では本家の `DfpnParallel` を使います。本家ライブラリを `OSL_SMP` 有効でビルドしてから、同じ設定でこのプログラムをリンクしてください。計測には局面の読み込み・表の生成・詰み手順の復元と出力を含み、手順の独立検証は含みません。局面表は問題ごとに破棄し、上限を設定しない動的な表を使用します。これは `USI_Hash` のバイト上限とは異なります。探索ノード上限は各ワーカー1000万、最大深さは128です。本家 `DfpnParallel` は問題ごとに探索スレッドを生成・joinします。
 
 標準出力は問題番号とUSI形式の手順のTSVです。未解決と例外、および集計は標準エラーに出ます。対象外の局面も含むため、得られた手順は別途合法性を検査してください。

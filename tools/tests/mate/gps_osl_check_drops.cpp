@@ -8,8 +8,14 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <string_view>
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 2 || (argc == 2 && std::string_view(argv[1]) != "--all")) {
+        std::cerr << "usage: gps_osl_check_drops [--all]\n";
+        return 2;
+    }
+    const bool all = argc == 2;
     osl::OslConfig::setUp();
     std::string line;
     std::size_t index = 0;
@@ -27,7 +33,7 @@ int main() {
                 turn, state, state.kingSquare(osl::alt(turn)), moves, pawn_mate);
             std::cout << index++ << "\t1\t";
             for (const auto move : moves)
-                if (move.isDrop())
+                if (all || move.isDrop())
                     std::cout << osl::usi::show(move) << ' ';
             std::cout << '\t' << pawn_mate << '\n';
         } catch (const std::exception& e) {
