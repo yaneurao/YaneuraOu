@@ -119,6 +119,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 復元も探索予算に含める。上限なしの場合はワーカーに渡る上限も無制限。
         search_config.proof_tree_uses_search_budget = true;
         search_config.proof_tree_strict_twofold = true;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // 研究用ソルバーでは固定証明グラフを先に試し、未完成なら従来復元へ戻す。
+        search_config.fixed_proof_graph = true;
+#endif
         // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
         // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
         if (max_game_ply_ > 0) {

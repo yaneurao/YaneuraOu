@@ -140,6 +140,19 @@ try:
     moves = output[-1].split()[1:]
     if not moves or moves[0] in ('none', 'nomate', 'timeout') or verify_line(hard, moves) != 'verified line':
         raise AssertionError(('unlimited proof traversal', output[-5:]))
+    # A fixed proof graph can finish within this shared node budget where
+    # the former full-tree reconstruction exhausted it. One worker makes
+    # the search order deterministic; the returned line is still checked.
+    bounded = '3s5/2k1p4/2B2p3/+R1P3lp1/1B+P+p5/3SP2Sg/3g1P2p/2S1N3N/5R1G1 b 1g2n3l9p 1'
+    send('position sfen ' + bounded)
+    send('go mate infinite nodes 200000')
+    output = until('checkmate ', None)
+    moves = output[-1].split()[1:]
+    observed = nodes(output)
+    if (not moves or moves[0] in ('none', 'nomate', 'timeout')
+            or verify_line(bounded, moves) != 'verified line'
+            or not observed or max(observed) > 200000):
+        raise AssertionError(('bounded proof graph', output[-5:]))
     print('GPS position parallel USI smoke passed')
 finally:
     if engine.poll() is None:

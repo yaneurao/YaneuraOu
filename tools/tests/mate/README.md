@@ -21,7 +21,7 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `--hint-node-limit 2000000` を指定すると、初手の後でcshogiのdf-pnを別のノード上限で実行し、詰み候補の指し手を攻方の合法手の順序付けにだけ使う。df-pnの判定は証明として採用せず、引き続き同一局面の再出現を避けながら全応手を独立に検証する。候補が不正または見つからない場合は通常順で検証する。出力の `hint.nodes` はdf-pn側、`nodes` は全応手を検証した側のノード数であり、上限も別々である。df-pnの表は検証器の外部領域を使う。
 
-`gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。最後に、従来の手順復元上限を超える `muso016` を１スレッド・Hash 4096 MiB・探索ノード無制限で解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
+`gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。最後に、従来の手順復元上限を超える `muso016` と、20万ノード上限の `muso099` を１スレッド・Hash 4096 MiBで解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は研究用並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
 
