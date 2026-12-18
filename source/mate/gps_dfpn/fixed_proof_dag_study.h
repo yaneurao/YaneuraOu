@@ -1,0 +1,160 @@
+// Experimental fixed-witness proof graph verifier; not used by the engine.
+#ifndef GPS_DFPN_FIXED_PROOF_DAG_STUDY_H_INCLUDED
+#define GPS_DFPN_FIXED_PROOF_DAG_STUDY_H_INCLUDED
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <vector>
+
+#include "bounded_board_map.h"
+#include "proof_line.h"
+
+namespace YaneuraOu::Mate::GpsDfpn {
+
+enum class FixedDagStatus { Complete, MissingProof, Cycle, PlyLimit, NodeLimit, TableLimit, Stopped, InvalidMove, HistoryUnsupported };
+struct FixedDagResult {
+    FixedDagStatus status = FixedDagStatus::MissingProof;
+    std::vector<Move> moves;
+    std::uint64_t nodes = 0;
+    std::uint64_t reused = 0;
+};
+
+struct FixedDagKey {
+    HASH_KEY board;
+    Hand black, white;
+    bool operator==(const FixedDagKey& b) const { return board == b.board && black == b.black && white == b.white; }
+};
+struct FixedDagHash {
+    std::size_t operator()(const FixedDagKey& k) const {
+        std::size_t h = std::hash<HASH_KEY>{}(k.board);
+        h ^= std::size_t(k.black) * std::size_t(0x9e3779b1U);
+        h ^= std::size_t(k.white) * std::size_t(0x85ebca77U);
+        return h;
+    }
+};
+struct FixedDagEntry {
+    enum class State : std::uint8_t { New, Active, Done } state = State::New;
+    Move move = Move::none();
+    int depth = 0;
+};
+
+// 研究用: 表の王手を局面ごとに固定し、受方の全合法応手を検証する。
+// 全応手が詰むことを局面表の値から推定しない。途中で失敗すれば未完成。
+// オラクルや短手数の代替探索は行わない。メモリは呼び出し元のarenaから確保。
+// 同一インスタンスの同時呼び出しには対応しない。
+template<typename Records>
+class FixedProofDagStudy {
+    using Map = BoundedBoardMap<FixedDagEntry, FixedDagKey, FixedDagHash>;
+  public:
+    FixedDagResult run(Position& pos, const Records& records, const Record& root, int max_plies,
+                       std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr) {
+        FixedDagResult result;
+        if (!root.proof_disproof.is_checkmate_success()) return result;
+        if (pos.rep_window() != 0) { result.status = FixedDagStatus::HistoryUnsupported; return result; }
+        if (max_plies < 0) { result.status = FixedDagStatus::PlyLimit; return result; }
+        Map map(&arena);
+        map_ = &map; records_ = &records; stop_ = stop; attack_ = pos.side_to_move();
+        max_plies_ = max_plies; limit_ = node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max();
+        nodes_ = reused_ = 0;
+        result.status = walk(pos, root, 0);
+        if (result.status == FixedDagStatus::Complete) {
+            // 再生時も停止を受け、着手済みの手は必ず元に戻す。
+            while (true) {
+                if (stop_ && stop_->load(std::memory_order_relaxed)) {
+                    result.status = FixedDagStatus::Stopped;
+                    break;
+                }
+                const auto* entry = map_->find(key(pos));
+                if (!entry || entry->state != FixedDagEntry::State::Done) {
+                    result.status = FixedDagStatus::MissingProof;
+                    break;
+                }
+                if (!entry->depth) break;
+                const Move move = entry->move;
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) {
+                    result.status = FixedDagStatus::InvalidMove;
+                    break;
+                }
+                pos.do_move(move);
+                result.moves.push_back(move);
+            }
+            for (auto i = result.moves.rbegin(); i != result.moves.rend(); ++i) pos.undo_move(*i);
+            if (result.status != FixedDagStatus::Complete) result.moves.clear();
+        }
+        result.nodes = nodes_; result.reused = reused_;
+        map_ = nullptr;
+        return result;
+    }
+  private:
+    static FixedDagKey key(const Position& pos) { return {pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)}; }
+    FixedDagStatus walk(Position& pos, const Record& record, int ply) {
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return FixedDagStatus::Stopped;
+        if (nodes_ >= limit_) return FixedDagStatus::NodeLimit;
+        ++nodes_;
+        if (pos.square<KING>(~attack_) == SQ_NB) return FixedDagStatus::InvalidMove;
+        const bool attacking = pos.side_to_move() == attack_;
+        if (!attacking && !pos.checkers()) return FixedDagStatus::InvalidMove;
+        const auto k = key(pos);
+        if (auto* found = map_->find(k)) {
+            if (found->state == FixedDagEntry::State::Active) return FixedDagStatus::Cycle;
+            if (found->state == FixedDagEntry::State::Done) {
+                // 攻方の手を局面ごとに固定し、全応手の完了後にのみDoneとする。
+                // 表は途中で追い出さないので、Doneの子孫が現在のActive祖先なら、
+                // その祖先は先にDoneになっており、現在Activeにはなり得ない。
+                if (found->depth > max_plies_ - ply || std::size_t(found->depth) > pos.remaining_state_capacity())
+                    return FixedDagStatus::PlyLimit;
+                ++reused_;
+                return FixedDagStatus::Complete;
+            }
+        }
+        FixedDagEntry* entry = map_->get_or_create(k);
+        if (!entry) return FixedDagStatus::TableLimit;
+        entry->state = FixedDagEntry::State::Active;
+        if (!attacking) {
+            const MoveList<LEGAL_ALL> escapes(pos);
+            if (escapes.size() == 0) {
+                entry->depth = 0; entry->state = FixedDagEntry::State::Done;
+                return FixedDagStatus::Complete;
+            }
+            if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
+            int longest = -1;
+            Move best = Move::none();
+            for (Move move : escapes) {
+                pos.do_move(move);
+                const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                const auto status = walk(pos, child, ply + 1);
+                const auto* child_entry = map_->find(key(pos));
+                const int depth = child_entry ? child_entry->depth : -1;
+                pos.undo_move(move);
+                if (status != FixedDagStatus::Complete) return status;
+                if (depth > longest) { longest = depth; best = move; }
+            }
+            entry->depth = longest + 1; entry->move = best; entry->state = FixedDagEntry::State::Done;
+            return FixedDagStatus::Complete;
+        }
+        if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
+        const Move move = record.best_move;
+        if (!record.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(move)
+            || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
+            || !pos.legal(move) || !pos.gives_check(move)) return FixedDagStatus::MissingProof;
+        pos.do_move(move);
+        const auto status = walk(pos, Record{}, ply + 1);
+        const auto* child_entry = map_->find(key(pos));
+        const int depth = child_entry ? child_entry->depth : -1;
+        pos.undo_move(move);
+        if (status != FixedDagStatus::Complete) return status;
+        entry->depth = depth + 1; entry->move = move; entry->state = FixedDagEntry::State::Done;
+        return FixedDagStatus::Complete;
+    }
+    const Records* records_ = nullptr;
+    Map* map_ = nullptr;
+    const std::atomic<bool>* stop_ = nullptr;
+    Color attack_ = BLACK;
+    int max_plies_ = 0;
+    std::uint64_t limit_ = 0, nodes_ = 0, reused_ = 0;
+};
+}
+#endif

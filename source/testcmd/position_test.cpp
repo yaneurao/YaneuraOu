@@ -59,6 +59,9 @@
 #include "../mate/gps_dfpn/oracle_adjust.h"
 #include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#include "../mate/gps_dfpn/fixed_proof_dag_study.h"
+#endif
 #include "../mate/gps_dfpn/engine_search.h"
 #include "../mate/gps_dfpn/parallel_position_search.h"
 #include "../mate/gps_dfpn/parallel_engine_solver.h"
@@ -15632,6 +15635,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && strictMate.moves == legacyMate.moves && strictMateNodes == countedTree.nodes_searched()
                         && strictProbes == 0 && counted.probes == 1
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+            FixedProofDagStudy<RecordTable> graph;
+            BoundedArena graphArena(1024 * 1024);
+            const auto graphMate = graph.run(*rootPos, table, storedRoot, 20, 1000, graphArena);
+            const auto graphLimited = graph.run(*rootPos, table, storedRoot, 20, 1, graphArena);
+            const auto graphPly = graph.run(*rootPos, table, storedRoot, 0, 1000, graphArena);
+            std::atomic<bool> graphStop{true};
+            const auto graphStopped = graph.run(*rootPos, table, storedRoot, 20, 1000, graphArena, &graphStop);
+            BoundedArena emptyGraphArena(0);
+            const auto graphFull = graph.run(*rootPos, table, storedRoot, 20, 1000, emptyGraphArena);
+            const auto graphCycle = graph.run(*rootPos, table, root, 20, 1000, graphArena);
+            tester.test("GPS fixed proof DAG study validates and respects limits",
+                        graphMate.status == FixedDagStatus::Complete && graphMate.moves == legacyMate.moves
+                        && graphLimited.status == FixedDagStatus::NodeLimit
+                        && graphPly.status == FixedDagStatus::PlyLimit
+                        && graphStopped.status == FixedDagStatus::Stopped
+                        && graphFull.status == FixedDagStatus::TableLimit
+                        && graphCycle.status == FixedDagStatus::Cycle
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+#endif
             const auto shallow = tree.run(*rootPos, table, root, 3, 1000);
             const auto retried = tree.run(*rootPos, table, root, 3, 1000, nullptr, {false, false, true});
             const auto retryAttempts = tree.oracle_attempts();
