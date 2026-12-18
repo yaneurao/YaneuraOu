@@ -1933,9 +1933,7 @@ class BasicExperimentalSolver {
                     {
                         if (child.state.path && !child.state.record.proof_disproof.is_final())
                         {
-                            PathEncoding child_path = path;
-                            child_path.push(child.move);
-                            if (child.state.path->is_loop(child_path, false))
+                            if (child.state.path->is_loop_after_move(path, child.move))
                             {
                                 node.record.proof_disproof = ProofDisproof::unknown();
                                 return loop_result(visit, paths, path, node.record);
@@ -2070,9 +2068,7 @@ class BasicExperimentalSolver {
                 {
                     if (sequential_defense && child.state.path && !child.state.record.proof_disproof.is_final())
                     {
-                        PathEncoding child_path = path;
-                        child_path.push(child.move);
-                        if (child.state.path->is_loop(child_path, false))
+                        if (child.state.path->is_loop_after_move(path, child.move))
                         {
                             node.record.proof_disproof = ProofDisproof::unknown();
                             return loop_result(visit, paths, path, node.record);
