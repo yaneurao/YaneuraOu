@@ -157,6 +157,7 @@ struct AttackNode {
 // historyを指定する研究経路では局面・子を履歴付き表だけで照合し、既存の経路表を使わない。
 // reusable_checksはローカル生成時だけ借り、生成後の全てのreturnで空にして返す。
 // 生成前に確定値で返る場合は触れない。
+// preprobed_recordは照会後に表が変わらない単独使用時に限り、同じ局面の照会結果を渡す。
 // ordered_movesやgenerated_checksが参照する配列と同じものは渡さない。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 // 四回目の一致は通常未確定。adjudicate_fourfold指定時のみ確実な不詰を反証する。
@@ -172,7 +173,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       AttackChildren* reusable_children = nullptr,
                                       bool allow_duplicate_moves = false,
                                       bool osl_raw_record_order = false,
-                                      std::vector<Move>* reusable_checks = nullptr) {
+                                      std::vector<Move>* reusable_checks = nullptr,
+                                      Record* preprobed_record = nullptr) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.allow_duplicate_moves = allow_duplicate_moves;
@@ -183,6 +185,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     }
     if (history)
     {
+        assert(!preprobed_record);
         if (remaining < 0 || !history->matches_position(pos))
         {
             node.status = AttackNodeStatus::Unsupported;
@@ -192,6 +195,24 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         node.history = {history, history->path_token(), remaining, incoming, captured};
         history->probe(pos, remaining, incoming, captured, node.record);
         if (node.record.dag_moves.count() || node.record.false_branch)
+        {
+            node.status = AttackNodeStatus::Unsupported;
+            return node;
+        }
+    }
+    else if (preprobed_record)
+    {
+        if constexpr (std::is_same_v<Records, RecordTable>)
+            node.record = std::move(*preprobed_record);
+        else if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+        {
+            if (records.parallel_enabled()) {
+                node.status = AttackNodeStatus::Unsupported;
+                return node;
+            }
+            node.record = std::move(*preprobed_record);
+        }
+        else
         {
             node.status = AttackNodeStatus::Unsupported;
             return node;

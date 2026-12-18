@@ -7292,6 +7292,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
               && ordinaryAttackNode.children[i].state.record.proof_disproof
                    == sharedAttackNode.children[i].state.record.proof_disproof
               && ordinaryAttackNode.children[i].state.path == sharedAttackNode.children[i].state.path;
+        Record concurrentAttackProbe = sharedChildView.probe(pos);
+        const auto rejectedAttackProbe = prepare_attack_node(pos, sharedChildView, gpsPaths, attackRootPath,
+            false, nullptr, nullptr, nullptr, 0, Move::none(), PIECE_NB, false, nullptr, false, false,
+            nullptr, &concurrentAttackProbe);
+        sharedChildRecords.set_parallel(false);
+        Record singleAttackProbe = sharedChildView.probe(pos);
+        const auto reusedAttackNode = prepare_attack_node(pos, sharedChildView, gpsPaths, attackRootPath,
+            false, nullptr, nullptr, nullptr, 0, Move::none(), PIECE_NB, false, nullptr, false, false,
+            nullptr, &singleAttackProbe);
+        sharedChildRecords.set_parallel(true);
+        bool sameReusedAttack = reusedAttackNode.status == sharedAttackNode.status
+                             && reusedAttackNode.children.size() == sharedAttackNode.children.size();
+        for (std::size_t i = 0; sameReusedAttack && i < reusedAttackNode.children.size(); ++i)
+            sameReusedAttack = reusedAttackNode.children[i].move == sharedAttackNode.children[i].move
+                            && reusedAttackNode.children[i].state.record.proof_disproof
+                                 == sharedAttackNode.children[i].state.record.proof_disproof
+                            && reusedAttackNode.children[i].state.path == sharedAttackNode.children[i].state.path;
+        tester.test("GPS attack reuses shared-table probe only when used by one thread",
+                    sameReusedAttack && rejectedAttackProbe.status == AttackNodeStatus::Unsupported);
         std::optional<std::uint8_t> unusedLiberty;
         const auto knownCachedChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, &unusedLiberty);
         tester.test("GPS child probe preserves table result and path",

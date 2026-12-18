@@ -1460,6 +1460,16 @@ class BasicExperimentalSolver {
                               ? &attack_check_scratch_[depth] : nullptr;
         bool hint_checks_borrowed = false;
         const std::vector<Move>* ordered_moves = nullptr;
+        std::optional<Record> preprobed_record;
+        if (piece_numbers_)
+        {
+            // 生成・整列中に表が変わらない単独使用時に限り、本家と同じく先に照会する。
+            if constexpr (std::is_same_v<Records, RecordTable>)
+                preprobed_record = records.probe(pos);
+            if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+                if (!records.parallel_enabled())
+                    preprobed_record = records.probe(pos);
+        }
         Move shared_hint = Move::none();
         if (short_search_.shared_hints) {
             const auto cached = short_search_.shared_hints->probe_attack(pos.key(), pos.side_to_move());
@@ -1469,7 +1479,8 @@ class BasicExperimentalSolver {
                 generated_checks->has_pawn_checkmate = bool(cached.no_checks);
             }
         }
-        if (piece_numbers_ && !generated_checks)
+        if (piece_numbers_ && !generated_checks
+            && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {
             generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -1516,7 +1527,7 @@ class BasicExperimentalSolver {
 #else
                                         false, false,
 #endif
-                                        reusable_checks);
+                                        reusable_checks, preprobed_record ? &*preprobed_record : nullptr);
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
         if (hint_checks_borrowed) {
