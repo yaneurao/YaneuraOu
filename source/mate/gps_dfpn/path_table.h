@@ -79,6 +79,8 @@ class PathTable {
     // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
     std::size_t collect() {
         std::size_t removed = 0, removed_twins = 0;
+        // OSLは空になった局面キーを保持するが、ここでは削除する。
+        // 特に制限付きarenaでは、空キーを残すと記録のための領域を回収できない。
         if (record_arena_)
             bounded_.erase_if([&](PathList& list) {
                 removed += list.collect(gc_threshold_, &removed_twins);
