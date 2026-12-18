@@ -457,10 +457,12 @@ std::uint64_t GpsPackedEffect::make_king8_info(Color defender) const {
     const auto defense = pieces_onboard[defender] & ~(std::uint64_t(1) << (30 + int(defender)));
     const auto pinned = pin_or_open[defender] & defense;
     std::uint64_t result = 0;
-    for (int dir = 0; dir < 8; ++dir) {
+    // OSLのhasEffectMaskと同様、方向ごとにコンパイル時展開する。
+    const auto add_direction = [&](auto direction) {
+        constexpr int dir = decltype(direction)::value;
         const int local = attack == BLACK ? 7 - osl_to_local[dir] : osl_to_local[dir];
         Square to;
-        if (!gps_step(king, local, to)) continue;
+        if (!gps_step(king, local, to)) return;
         const Piece occupant = shadow[to];
         const bool empty = occupant == NO_PIECE;
         const bool movable = empty || color_of(occupant) != defender;
@@ -468,7 +470,7 @@ std::uint64_t GpsPackedEffect::make_king8_info(Color defender) const {
             if (movable)
                 result += UINT64_C(0x1000000000000)
                         + ((empty ? UINT64_C(0x100010100) : UINT64_C(0x10100)) << dir);
-            continue;
+            return;
         }
         auto defenders = effect[to] & defense;
         bool enough = (defenders & ~pinned) != 0;
@@ -491,7 +493,15 @@ std::uint64_t GpsPackedEffect::make_king8_info(Color defender) const {
             result += UINT64_C(0x10000) << dir;
         else
             result += UINT64_C(0x10001000000) << dir;
-    }
+    };
+    add_direction(std::integral_constant<int, 0>{});
+    add_direction(std::integral_constant<int, 1>{});
+    add_direction(std::integral_constant<int, 2>{});
+    add_direction(std::integral_constant<int, 3>{});
+    add_direction(std::integral_constant<int, 4>{});
+    add_direction(std::integral_constant<int, 5>{});
+    add_direction(std::integral_constant<int, 6>{});
+    add_direction(std::integral_constant<int, 7>{});
     auto sliders = ((effect[king] >> 40) & 0xff) & (pieces_onboard[attack] >> 32);
     while (sliders) {
         const unsigned id = 32 + LSB64(sliders);
