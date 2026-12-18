@@ -623,9 +623,12 @@ class BasicProofTreeTraversal {
             pos.undo_move(move);
             if (line.status != ProofLineStatus::Complete)
                 return line;
-            line.moves.insert(line.moves.begin(), move);
-            if (line.moves.size() > longest.moves.size())
+            // 最長手順に採用しない枝では、先頭への挿入と配列拡張は不要。
+            if (line.moves.size() + 1 > longest.moves.size())
+            {
+                line.moves.insert(line.moves.begin(), move);
                 longest = std::move(line);
+            }
         }
         return longest;
     }
