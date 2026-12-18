@@ -14346,6 +14346,50 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
 #if !defined(__EMSCRIPTEN__)
             {
+                // 複数ワーカーが同じ履歴記録に異なる拡張マスクを繰り返し統合する。
+                BoundedArena arena(4 * 1024 * 1024);
+                ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
+                HistoryDigest digest{};
+                auto ctx = recordContext; ctx.digest = &digest;
+                Record initial = record;
+                initial.proof_disproof = ProofDisproof(3, 4);
+                initial.solved.reset(); initial.dag_moves.reset();
+                initial.min_pdp = 20; initial.node_count = 0; initial.need_full_width = 0;
+                const bool ready = shared.store(ctx, initial) && shared.activate_parallel();
+                std::atomic<unsigned> waiting{0};
+                std::atomic<bool> start{false}, ok{ready};
+                constexpr std::array<std::size_t, 4> bits{2, 63, 65, 130};
+                std::array<std::thread, 4> workers;
+                if (ready) for (unsigned id = 0; id < workers.size(); ++id) workers[id] = std::thread([&, id] {
+                    waiting.fetch_add(1, std::memory_order_release);
+                    while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                    for (unsigned repeat = 0; repeat < 500; ++repeat) {
+                        Record candidate = initial, read;
+                        candidate.solved.set(bits[id]); candidate.dag_moves.set(bits[3 - id]);
+                        candidate.node_count = id + 1; candidate.min_pdp = 10 - id;
+                        candidate.need_full_width = id % 3;
+                        if (!shared.store(ctx, candidate) || !shared.probe(ctx, read))
+                            ok.store(false, std::memory_order_relaxed);
+                    }
+                });
+                if (ready) {
+                    while (waiting.load(std::memory_order_acquire) < workers.size()) std::this_thread::yield();
+                    start.store(true, std::memory_order_release);
+                    for (auto& worker : workers) worker.join();
+                }
+                Record result;
+                bool merged = ready && shared.probe(ctx, result);
+                for (auto bit : bits) merged = merged && result.solved.test(bit) && result.dag_moves.test(bit);
+                merged = merged && result.node_count == 4 && result.min_pdp == 7 && result.need_full_width == 2;
+                result.proof_disproof = ProofDisproof::checkmate();
+                Record after;
+                const bool final = merged && shared.store(ctx, result) && shared.store(ctx, initial)
+                                && shared.probe(ctx, after) && after.proof_disproof.is_checkmate_success();
+                bool finalMasks = final;
+                for (auto bit : bits) finalMasks = finalMasks && after.solved.test(bit) && after.dag_moves.test(bit);
+                tester.test("GPS shared history concurrent extended mask updates preserve final", ok.load() && finalMasks);
+            }
+            {
                 // A worker saves an old partial snapshot after a second worker
                 // has widened the node, and again after it has been finalized.
                 BoundedArena arena(1024 * 1024);
