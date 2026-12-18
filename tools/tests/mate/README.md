@@ -2,7 +2,7 @@
 
 `python3 tools/tests/mate/certificate/test_gps_fixed_proof_dag.py` は、攻方の証明手を局面ごとに固定し受方の全応手を含む抽象グラフで、完了済み局面を再利用する深さ優先探索と、再利用しない全分岐探索の結果・最長深さを照合する。３・４頂点の全グラフを対象とするモデル検査であり、エンジンの指し手生成、変化する置換表やオラクル、実局面の証明の正しさを検証するものではない。
 
-`python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_FILE GRAPH_TSV` は、固定証明手の証明グラフをpython-shogiで独立検証する。根ファイルはSFEN１行（任意で先頭に名前とタブ）、グラフは１行につきSFEN・選択したUSI手・深さをタブ区切りとし、詰み上がりの手は `-` とする。攻方の合法な王手、受方の全合法応手、詰み上がり、全辺で深さが減ることと最長応手を検査する。通常ソルバーにはグラフの出力機能はなく、診断用データの検証に使う。全局面をメモリに保持するため、大きい入力の処理には相応の容量と時間が必要。
+`python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_FILE GRAPH_TSV` は、固定証明手の証明グラフをpython-shogiで独立検証する。根ファイルはSFEN１行（任意で先頭に名前とタブ）、グラフは１行につきSFEN・選択したUSI手・深さをタブ区切りとし、詰み上がりの手は `-` とする。攻方の合法な王手、受方の全合法応手、詰み上がり、全辺で深さが減ることと最長応手を検査する。通常ソルバーにはグラフの出力機能はなく、診断用データの検証に使う。全局面をメモリに保持するため、大きい入力の処理には相応の容量と時間が必要。 回帰テストは `python3 tools/tests/mate/certificate/test_gps_verify_fixed_proof_graph.py`。
 
 `python3 tools/tests/mate/certificate/gps_verify_selected_mate.py RESULTS... --depth 7 --node-limit 200000 --output OUTPUT` は、`gps_position_parallel_corpus.py` のJSON Linesに記録された初手を固定し、cshogiの合法手生成を使って全応手に対する詰みを独立に調べる。探索中の同一局面の再出現は詰みとして扱わない。同じ局面・初手・検証手数は複数入力間で再検証せず、結果は各入力に対応して出力する。`--line-depth` を指定すると、各返答手順の長さを検証手数にする。上限に達した場合は `unresolved`、指定手数以内に証明できなかった場合は `not-proven-within-depth` とし、一般の不詰を意味しない。表示された一筋の長さだけでは全応手の手数上限とは限らないため、ソルバーがその上限を保証するときだけ `--assert-line-bound` で違反をエラーにできる。回帰テストは `certificate/test_gps_verify_selected_mate.py`。
 
