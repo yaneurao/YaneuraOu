@@ -143,6 +143,14 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::apply_effe
         else if (!count(attack, target)) effected_mask[attack] &= ~bit;
     }
 }
+// 長い利きの空き升では利かれる駒がないため、駒集合を更新しない。
+template<bool Track, bool Add> void GpsPackedEffect::apply_empty_effect(Square target, Color attack, std::uint64_t change) {
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+    if (shadow[target] != NO_PIECE || shadow_id[target] < 40) std::abort();
+#endif
+    if constexpr (Add) effect[target] += change; else effect[target] -= change;
+    if constexpr (Track) changed_effects[attack] |= target;
+}
 void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t taken,
                                              Square moving_square, Square taken_square) {
     for (Color c : {BLACK, WHITE}) {
@@ -231,10 +239,13 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
             while (gps_step(at, d, next))
             {
                 at = next;
-                apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                 last = at;
                 if (shadow[at] != NO_PIECE)
+                {
+                    apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                     break;
+                }
+                apply_empty_effect<Track, true>(at, color_of(pc), change);
             }
             mobility[id - 32][d / 2] = std::uint8_t(last);
             if (last != SQ_NB && shadow[last] != NO_PIECE)
@@ -309,10 +320,13 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(S
             while (gps_step(at, d, next))
             {
                 at = next;
-                apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                 last = at;
                 if (shadow[at] != NO_PIECE)
+                {
+                    apply_effect<Track, true, UpdateMask>(at, color_of(pc), change);
                     break;
+                }
+                apply_empty_effect<Track, true>(at, color_of(pc), change);
             }
             mobility[id - 32][d / 2] = std::uint8_t(last);
             if (last != sq && shadow[last] != NO_PIECE)
