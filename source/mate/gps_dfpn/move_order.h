@@ -16,6 +16,16 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // OSLの区間内の並べ替えはosl_move_order.hにあり、探索での利用は試験設定のみ。
 template<typename Moves>
 inline void order_promotion_pairs_view(Moves& moves) {
+    // 成りと不成の両方がなければ、対応する組は存在しない。
+    // 駒打ちは組にならないため、この判定に含めない。
+    unsigned kinds = 0;
+    for (Move move : moves)
+        if (!move.is_drop()) {
+            kinds |= move.is_promote() ? 2u : 1u;
+            if (kinds == 3) break;
+        }
+    if (kinds != 3)
+        return;
     for (std::size_t i = 0; i < moves.size(); ++i)
     {
         if (moves[i].is_drop())

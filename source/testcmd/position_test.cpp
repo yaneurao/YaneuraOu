@@ -3697,6 +3697,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::vector<Move> canonicalMoves;
         for (int i = 0; i < 80; ++i)
             canonicalMoves.push_back(make_move(Square(i), SQ_11, BLACK, PAWN));
+        {
+            // 旧処理との比較。組がない列、成りのみ、打ちを混ぜた列、離れた成不成を含む列。
+            const auto reference = [](std::vector<Move> moves) {
+                for (std::size_t i = 0; i < moves.size(); ++i) {
+                    if (moves[i].is_drop()) continue;
+                    std::size_t pair = i + 1;
+                    for (; pair < moves.size(); ++pair)
+                        if (!moves[pair].is_drop() && moves[i].from_sq() == moves[pair].from_sq()
+                            && moves[i].to_sq() == moves[pair].to_sq()
+                            && moves[i].is_promote() != moves[pair].is_promote()) break;
+                    if (pair == moves.size()) continue;
+                    std::rotate(moves.begin() + i + 1, moves.begin() + pair, moves.begin() + pair + 1);
+                    if (!moves[i].is_promote()) std::swap(moves[i], moves[i + 1]);
+                    ++i;
+                }
+                return moves;
+            };
+            const Move normal = make_move(SQ_55, SQ_54, B_PAWN);
+            const Move promoted = make_move_promote(SQ_55, SQ_54, B_PAWN);
+            const Move drop = make_move_drop(GOLD, SQ_44, BLACK);
+            std::vector<std::vector<Move>> samples = {{}, {drop}, {normal, drop}, {promoted, drop},
+                {normal, drop, promoted}, {promoted, drop, normal}, {normal, normal, promoted, promoted}};
+            samples.push_back(canonicalMoves);
+            samples.back().push_back(promoted);
+            bool same = true;
+            for (auto moves : samples) {
+                const auto expected = reference(moves);
+                Mate::GpsDfpn::order_promotion_pairs(moves);
+                same &= moves == expected;
+            }
+            tester.test("GPS promotion pairing preserves order for all promotion categories", same);
+        }
         auto reversedMoves = canonicalMoves;
         std::reverse(reversedMoves.begin(), reversedMoves.end());
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
