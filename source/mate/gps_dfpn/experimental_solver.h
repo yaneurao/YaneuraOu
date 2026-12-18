@@ -1744,16 +1744,15 @@ class BasicExperimentalSolver {
         Square record_last_to = SQ_NB;
         if (piece_numbers_)
         {
-            // 単独表なら、この局面の照会から準備まで表が変わらない。
-            // 本家互換の比較経路では、確定済みなら応手生成前に返す。
+            // 単独使用なら、この局面の照会から準備まで表が変わらない。
             if constexpr (std::is_same_v<Records, RecordTable>)
                 if (pos.checkers())
                     preprobed_record = records.probe(pos);
-            bool skip_escapes = false;
-#if defined(GPS_DFPN_TRACE_COMPARE)
-            skip_escapes = short_search_.osl_fixed_depth_estimate && preprobed_record
-                        && preprobed_record->proof_disproof.is_final();
-#endif
+            if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+                if (!records.parallel_enabled() && pos.checkers())
+                    preprobed_record = records.probe(pos);
+            // 本家と同じく、確定値があれば応手生成前にノード準備へ渡す。
+            const bool skip_escapes = preprobed_record && preprobed_record->proof_disproof.is_final();
             if (skip_escapes)
                 record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()),
                                                           preprobed_record->last_to, move_history_);
@@ -1765,13 +1764,7 @@ class BasicExperimentalSolver {
                 {
                     std::optional<Record> shared_record;
                     if (!preprobed_record)
-                    {
                         shared_record = records.probe(pos);
-                        // 同期なしの共有表は単独使用が前提。応手順の計算は表を変更しない。
-                        if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
-                            if (!records.parallel_enabled())
-                                preprobed_record = std::move(shared_record);
-                    }
                     const Record& previous = preprobed_record ? *preprobed_record : *shared_record;
                     partial_defense = short_search_.osl_partial_defense && previous.need_full_width == 0
                                    && !previous.proof_disproof.is_final();
