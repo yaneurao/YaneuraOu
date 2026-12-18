@@ -135,7 +135,8 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
     auto full = osl_escape_generated_order(pos, moves);
     if (!full)
         return std::nullopt;
-    auto cheap = *full;
+    // 全幅が不要なら、元の応手列は以降使わない。
+    auto cheap = full_width ? *full : std::move(*full);
     retain_osl_cheap_drops(cheap);
     const Square king = pos.square<KING>(pos.side_to_move());
     if (king == SQ_NB)
