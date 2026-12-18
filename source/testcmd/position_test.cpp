@@ -15655,6 +15655,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && graphFull.status == FixedDagStatus::TableLimit
                         && graphCycle.status == FixedDagStatus::Cycle
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+            struct GraphSinkCount { int nodes = 0, terminal = 0; } sinkCount;
+            const FixedDagSink sink{[](void* context, const Position&, const FixedDagEntry& entry) {
+                auto& count = *static_cast<GraphSinkCount*>(context);
+                ++count.nodes;
+                count.terminal += entry.depth == 0;
+            }, &sinkCount};
+            const auto graphExport = graph.run(*rootPos, table, storedRoot, 20, 1000, graphArena,
+                                               nullptr, {}, sink);
+            tester.test("GPS graph export visits each completed node once",
+                        graphExport.status == FixedDagStatus::Complete && sinkCount.nodes == 2
+                        && sinkCount.terminal == 1 && rootPos->sfen() == original);
+#endif
             const auto graphFast = fixed_proof_with_fallback_study(
               *rootPos, table, storedRoot, 20, 1000, graphArena, nullptr, strictCycleConfig);
             const auto graphShortBudget = fixed_proof_with_fallback_study(

@@ -45,13 +45,25 @@ struct FixedDagEntry {
 // 全応手が詰むことを局面表の値から推定しない。途中で失敗すれば未完成。
 // オラクルや短手数の代替探索は行わない。メモリは呼び出し元のarenaから確保。
 // 同一インスタンスの同時呼び出しには対応しない。
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+// 診断用。途中の出力は部分証明であり、Completeの場合だけ証明として扱う。
+struct FixedDagSink {
+    void (*visit)(void*, const Position&, const FixedDagEntry&) = nullptr;
+    void* context = nullptr;
+};
+#endif
+
 template<typename Records>
 class FixedProofDagStudy {
     using Map = BoundedBoardMap<FixedDagEntry, FixedDagKey, FixedDagHash>;
   public:
     FixedDagResult run(Position& pos, const Records& records, const Record& root, int max_plies,
                        std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
-                       NodeProgress progress = {}) {
+                       NodeProgress progress = {}
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                       , FixedDagSink sink = {}
+#endif
+                       ) {
         FixedDagResult result;
         if (!root.proof_disproof.is_checkmate_success()) return result;
         if (pos.rep_window() != 0) { result.status = FixedDagStatus::HistoryUnsupported; return result; }
@@ -60,6 +72,9 @@ class FixedProofDagStudy {
         map_ = &map; records_ = &records; stop_ = stop; progress_ = progress; attack_ = pos.side_to_move();
         max_plies_ = max_plies; limit_ = node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max();
         nodes_ = reused_ = 0;
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+        sink_ = sink;
+#endif
         result.status = walk(pos, root, 0);
         if (result.status == FixedDagStatus::Complete) {
             // 再生時も停止を受け、着手済みの手は必ず元に戻す。
@@ -119,6 +134,9 @@ class FixedProofDagStudy {
             const MoveList<LEGAL_ALL> escapes(pos);
             if (escapes.size() == 0) {
                 entry->depth = 0; entry->state = FixedDagEntry::State::Done;
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                if (sink_.visit) sink_.visit(sink_.context, pos, *entry);
+#endif
                 return FixedDagStatus::Complete;
             }
             if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
@@ -135,6 +153,9 @@ class FixedProofDagStudy {
                 if (depth > longest) { longest = depth; best = move; }
             }
             entry->depth = longest + 1; entry->move = best; entry->state = FixedDagEntry::State::Done;
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+            if (sink_.visit) sink_.visit(sink_.context, pos, *entry);
+#endif
             return FixedDagStatus::Complete;
         }
         if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
@@ -149,8 +170,14 @@ class FixedProofDagStudy {
         pos.undo_move(move);
         if (status != FixedDagStatus::Complete) return status;
         entry->depth = depth + 1; entry->move = move; entry->state = FixedDagEntry::State::Done;
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+        if (sink_.visit) sink_.visit(sink_.context, pos, *entry);
+#endif
         return FixedDagStatus::Complete;
     }
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+    FixedDagSink sink_{};
+#endif
     const Records* records_ = nullptr;
     Map* map_ = nullptr;
     const std::atomic<bool>* stop_ = nullptr;

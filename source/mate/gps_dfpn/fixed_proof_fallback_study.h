@@ -29,7 +29,11 @@ template<typename Records>
 FixedProofFallbackResult fixed_proof_with_fallback_study(
   Position& pos, const Records& records, const Record& root, int max_plies,
   std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
-  ProofTreeConfig config = {}, NodeProgress progress = {}) {
+  ProofTreeConfig config = {}, NodeProgress progress = {}
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+  , FixedDagSink sink = {}
+#endif
+  ) {
     FixedProofFallbackResult result;
     if (!root.proof_disproof.is_checkmate_success()) return result;
     if (stop && stop->load(std::memory_order_relaxed)) {
@@ -40,7 +44,11 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     if (config.strict_twofold && !config.require_shortest_root && node_limit) {
         FixedProofDagStudy<Records> graph;
         result.graph_attempted = true;
-        auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop, progress);
+        auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop, progress
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                               , sink
+#endif
+                               );
         result.graph_status = proof.status;
         result.graph_nodes = proof.nodes;
         result.graph_reused = proof.reused;

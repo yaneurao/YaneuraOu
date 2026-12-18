@@ -109,6 +109,9 @@ struct ShortSearchConfig {
     bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+    FixedDagSink fixed_proof_sink{}; // 未完成の場合の出力は部分証明。
+#endif
 #endif
     bool osl_fixed_depth_estimate = false; // 試験用。1手探索が未確定の子をOSLの値で初期化。
     bool osl_attack_three_ply_gold = false; // 試験用。OSLの金持ち・端玉の3手探索。
@@ -505,7 +508,11 @@ class BasicExperimentalSolver {
                     auto proof = fixed_proof_with_fallback_study(pos, records, result.record, depth_limit,
                                                                   tree_limit, path_arena, stop, proof_config,
                                                                   {short_search_.proof_tree_uses_search_budget
-                                                                     ? progress_nodes_ : nullptr, nodes_});
+                                                                     ? progress_nodes_ : nullptr, nodes_}
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                                                                  , short_search_.fixed_proof_sink
+#endif
+                                                                  );
                     output.line = std::move(proof.line);
                     output.proof_tree_nodes = proof.nodes;
                     output.fixed_proof_graph_nodes = proof.graph_nodes;
