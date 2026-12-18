@@ -109,6 +109,7 @@ struct ShortSearchConfig {
     bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
+    bool fixed_proof_alternate_checks = false; // 研究用。固定手が未完成なら別の王手も検証。
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
     FixedDagSink fixed_proof_sink{}; // 未完成の場合の出力は部分証明。
 #endif
@@ -505,14 +506,17 @@ class BasicExperimentalSolver {
                     && (!stop || !stop->load(std::memory_order_relaxed))) {
                     // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
                     paths.clear();
-                    auto proof = fixed_proof_with_fallback_study(pos, records, result.record, depth_limit,
-                                                                  tree_limit, path_arena, stop, proof_config,
-                                                                  {short_search_.proof_tree_uses_search_budget
-                                                                     ? progress_nodes_ : nullptr, nodes_}
+                    const auto make_proof = [&](auto alternate) {
+                        return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
+                          pos, records, result.record, depth_limit, tree_limit, path_arena, stop, proof_config,
+                          {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_}
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
-                                                                  , short_search_.fixed_proof_sink
+                          , short_search_.fixed_proof_sink
 #endif
-                                                                  );
+                          );
+                    };
+                    auto proof = short_search_.fixed_proof_alternate_checks
+                               ? make_proof(std::true_type{}) : make_proof(std::false_type{});
                     output.line = std::move(proof.line);
                     output.proof_tree_nodes = proof.nodes;
                     output.fixed_proof_graph_nodes = proof.graph_nodes;

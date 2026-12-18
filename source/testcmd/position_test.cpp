@@ -9861,6 +9861,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && planned.total_nodes == plannedNodes && remainingArena == 0
                         && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+            auto alternateParallelConfig = partialConfig;
+            alternateParallelConfig.proof_tree_strict_twofold = true;
+            alternateParallelConfig.proof_tree_uses_search_budget = true;
+            alternateParallelConfig.fixed_proof_graph = true;
+            alternateParallelConfig.fixed_proof_alternate_checks = true;
+            const auto alternateParallel = run_position_parallel_with_arena_budget(
+              pos, hashBytes, 4, executor, 5000, 50, 0, nullptr, alternateParallelConfig);
+            const auto alternateParallelLine = alternateParallel.winner
+              ? make_engine_result(pos, alternateParallel.workers[*alternateParallel.winner]) : EngineResult{};
+            tester.test("GPS alternate graph uses shared parallel records",
+                        alternateParallel.started && alternateParallel.winner
+                        && alternateParallel.workers[*alternateParallel.winner].fixed_proof_graph_attempted
+                        && alternateParallelLine.status == EngineResultStatus::Mate
+                        && alternateParallel.total_nodes <= 5000 && pos.key() == partialKey);
+#endif
             {
                 // 実エンジンと同じ待機スレッドに仕事を投入し、複数回の探索で再利用する。
                 Generic::ThreadPool pool;
@@ -15668,6 +15684,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         graphExport.status == FixedDagStatus::Complete && sinkCount.nodes == 2
                         && sinkCount.terminal == 1 && rootPos->sfen() == original);
 #endif
+            FixedProofDagStudy<RecordTable, true> alternateGraph;
+            const auto repairedCycle = alternateGraph.run(*rootPos, table, root, 20, 1000, graphArena);
+            const auto repairedLimited = alternateGraph.run(*rootPos, table, root, 20, 1, graphArena);
+            const auto repairedAlmost = alternateGraph.run(*rootPos, table, root, 20,
+                                                             repairedCycle.nodes - 1, graphArena);
+            const auto repairedExact = alternateGraph.run(*rootPos, table, root, 20,
+                                                            repairedCycle.nodes, graphArena);
+            const auto repairedNoSpace = alternateGraph.run(*rootPos, table, root, 20, 1000, emptyGraphArena);
+            const auto repairedStopped = alternateGraph.run(*rootPos, table, root, 20, 1000, graphArena, &graphStop);
+            const auto repairedFallback = fixed_proof_with_fallback_study<RecordTable, true>(
+              *rootPos, table, root, 20, 1000, graphArena, nullptr, strictCycleConfig);
+            tester.test("GPS alternate proof graph repairs a recorded cycle within budget",
+                        graphCycle.status == FixedDagStatus::Cycle
+                        && repairedCycle.status == FixedDagStatus::Complete && repairedCycle.moves.size() == 3
+                        && repairedCycle.moves.front() == root.best_move
+                        && repairedLimited.status == FixedDagStatus::NodeLimit && repairedLimited.nodes == 1
+                        && repairedAlmost.status == FixedDagStatus::NodeLimit
+                        && repairedExact.status == FixedDagStatus::Complete && repairedExact.moves == repairedCycle.moves
+                        && repairedNoSpace.status == FixedDagStatus::TableLimit
+                        && repairedStopped.status == FixedDagStatus::Stopped
+                        && repairedFallback.line.status == ProofLineStatus::Complete
+                        && !repairedFallback.fallback_attempted && repairedFallback.line.moves == repairedCycle.moves
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
             const auto graphFast = fixed_proof_with_fallback_study(
               *rootPos, table, storedRoot, 20, 1000, graphArena, nullptr, strictCycleConfig);
             const auto graphShortBudget = fixed_proof_with_fallback_study(
@@ -15800,6 +15839,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && liveGraphResult.nodes == 2 && liveGraphResult.graph_nodes == 2
                         && observedGraphProgress == 102 && liveGraphProgress.load() == 102
                         && liveGraphResult.line.moves.empty()
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+            graphReached.store(false, std::memory_order_relaxed);
+            graphRelease.store(false, std::memory_order_relaxed);
+            graphDone.store(false, std::memory_order_relaxed);
+            liveGraphStop.store(false, std::memory_order_relaxed);
+            liveGraphProgress.store(100, std::memory_order_relaxed);
+            FixedProofFallbackResult liveAlternateResult;
+            std::thread liveAlternateWorker([&] {
+                liveAlternateResult = fixed_proof_with_fallback_study<GatedGraphRecords, true>(
+                  *rootPos, gatedRecords, root, 20, 100000, graphArena, &liveGraphStop, retryCycleConfig,
+                  {&liveGraphProgress, 100});
+                graphDone.store(true, std::memory_order_release);
+            });
+            while (!graphReached.load(std::memory_order_acquire) && !graphDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            liveGraphStop.store(true, std::memory_order_relaxed);
+            graphRelease.store(true, std::memory_order_release);
+            liveAlternateWorker.join();
+            const bool alternateReleased = graphArena.used() == 0;
+            const auto alternateAfterStop = alternateGraph.run(*rootPos, table, root, 20, 1000, graphArena);
+            tester.test("GPS alternate graph stops and releases unfinished nodes",
+                        graphReached.load(std::memory_order_acquire) && liveAlternateResult.graph_attempted
+                        && !liveAlternateResult.fallback_attempted
+                        && liveAlternateResult.line.status == ProofLineStatus::Stopped
+                        && liveAlternateResult.graph_status == FixedDagStatus::Stopped
+                        && liveAlternateResult.nodes == 2 && liveGraphProgress.load() == 102
+                        && alternateReleased && alternateAfterStop.status == FixedDagStatus::Complete
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             graphReached.store(false, std::memory_order_relaxed);
             graphRelease.store(false, std::memory_order_relaxed);
@@ -16350,6 +16416,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto graphProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
                                                      {}, {}, graphProofLimits, graphProofConfig, &boundedProgress);
         const auto graphProofProgress = boundedProgress.load();
+        graphProofConfig.fixed_proof_alternate_checks = true;
+        const auto alternateProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
+                                                         {}, {}, graphProofLimits, graphProofConfig);
+        graphProofConfig.fixed_proof_alternate_checks = false;
         const auto graphProofLimited = experimental.search(pos, experimentalMate.nodes + 1, 20, 10000, nullptr,
                                                             {}, {}, graphProofLimits, graphProofConfig, &boundedProgress);
         const auto graphWithoutArena = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
@@ -16361,6 +16431,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && graphProof.fixed_proof_graph_nodes == graphProof.proof_tree_nodes
                     && graphProof.nodes == experimentalMate.nodes + graphProof.proof_tree_nodes
                     && graphProofProgress == graphProof.nodes
+                    && alternateProof.fixed_proof_graph_attempted
+                    && alternateProof.line.status == ProofLineStatus::Complete
+                    && alternateProof.line.moves == graphProof.line.moves
                     && graphProofLimited.line.status == ProofLineStatus::NodeLimit
                     && graphProofLimited.nodes == experimentalMate.nodes + 1
                     && boundedProgress.load() == graphProofLimited.nodes

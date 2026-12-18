@@ -25,7 +25,7 @@ struct FixedProofFallbackResult {
 // 研究用。node_limitはグラフと従来復元の合計上限で、0は残り予算なし。
 // arenaは呼び出し元が用意し、従来復元に移る前にグラフ表を解放する。
 // 既存の手順復元と同じく、呼び出し前後で局面を維持する。
-template<typename Records>
+template<typename Records, bool TryAlternates = false>
 FixedProofFallbackResult fixed_proof_with_fallback_study(
   Position& pos, const Records& records, const Record& root, int max_plies,
   std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
@@ -42,7 +42,7 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     }
     // 厳密な反復判定や最短手順の要求と、固定手グラフの意味を混ぜない。
     if (config.strict_twofold && !config.require_shortest_root && node_limit) {
-        FixedProofDagStudy<Records> graph;
+        FixedProofDagStudy<Records, TryAlternates> graph;
         result.graph_attempted = true;
         auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop, progress
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)

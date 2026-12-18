@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "bounded_board_map.h"
+#include "check_moves.h"
 #include "proof_line.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -53,7 +54,8 @@ struct FixedDagSink {
 };
 #endif
 
-template<typename Records>
+// TryAlternatesは研究用。既定では記録手だけを検証する。
+template<typename Records, bool TryAlternates = false>
 class FixedProofDagStudy {
     using Map = BoundedBoardMap<FixedDagEntry, FixedDagKey, FixedDagHash>;
   public:
@@ -130,6 +132,17 @@ class FixedProofDagStudy {
         FixedDagEntry* entry = map_->get_or_create(k);
         if (!entry) return FixedDagStatus::TableLimit;
         entry->state = FixedDagEntry::State::Active;
+        // 別手を試す場合、失敗した枝の探索中ノードだけを戻す。
+        // 完成済みノードとその選択手は変更・追い出ししない。
+        struct ActiveGuard {
+            Map* map;
+            FixedDagKey key;
+            FixedDagEntry* entry;
+            ~ActiveGuard() {
+                if constexpr (TryAlternates)
+                    if (entry->state != FixedDagEntry::State::Done) map->erase(key);
+            }
+        } guard{map_, k, entry};
         if (!attacking) {
             const MoveList<LEGAL_ALL> escapes(pos);
             if (escapes.size() == 0) {
@@ -159,15 +172,38 @@ class FixedProofDagStudy {
             return FixedDagStatus::Complete;
         }
         if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
-        const Move move = record.best_move;
+        Move move = record.best_move;
         if (!record.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(move)
             || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
             || !pos.legal(move) || !pos.gives_check(move)) return FixedDagStatus::MissingProof;
-        pos.do_move(move);
-        const auto status = walk(pos, Record{}, ply + 1);
-        const auto* child_entry = map_->find(key(pos));
-        const int depth = child_entry ? child_entry->depth : -1;
-        pos.undo_move(move);
+        const auto attempt = [&](Move candidate, int& depth) {
+            pos.do_move(candidate);
+            const auto status = walk(pos, Record{}, ply + 1);
+            const auto* child_entry = map_->find(key(pos));
+            depth = child_entry ? child_entry->depth : -1;
+            pos.undo_move(candidate);
+            return status;
+        };
+        int depth = -1;
+        auto status = attempt(move, depth);
+        if constexpr (TryAlternates) {
+            if (status == FixedDagStatus::Cycle || status == FixedDagStatus::MissingProof
+                || status == FixedDagStatus::PlyLimit || status == FixedDagStatus::InvalidMove) {
+                const auto first_status = status;
+                const Move first = move;
+                for (Move candidate : generate_check_moves(pos).moves) {
+                    if (candidate == first) continue;
+                    status = attempt(candidate, depth);
+                    if (status == FixedDagStatus::Complete) {
+                        move = candidate;
+                        break;
+                    }
+                    if (status == FixedDagStatus::Stopped || status == FixedDagStatus::NodeLimit
+                        || status == FixedDagStatus::TableLimit) return status;
+                }
+                if (status != FixedDagStatus::Complete) return first_status;
+            }
+        }
         if (status != FixedDagStatus::Complete) return status;
         entry->depth = depth + 1; entry->move = move; entry->state = FixedDagEntry::State::Done;
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)

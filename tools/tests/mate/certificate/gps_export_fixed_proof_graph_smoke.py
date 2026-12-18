@@ -31,6 +31,13 @@ def main():
         summary = json.loads(checked.stdout)
         if summary['root_depth'] != 3:
             raise SystemExit('unexpected proof depth')
+        alternate_graph = directory / 'alternate.tsv'
+        run = subprocess.run([str(exporter), str(root), str(alternate_graph), '64', '--alternates'],
+                             capture_output=True, text=True)
+        if run.returncode:
+            raise SystemExit('alternate export failed: ' + run.stderr)
+        subprocess.run([sys.executable, str(verifier), str(root), str(alternate_graph)],
+                       capture_output=True, text=True, check=True)
         original = graph.read_bytes()
         refused = subprocess.run([str(exporter), str(root), str(graph), '64'],
                                  capture_output=True, text=True)
