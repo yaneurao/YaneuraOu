@@ -61,6 +61,20 @@ def main():
                                  capture_output=True, text=True)
         if limited.returncode != 1 or incomplete.exists() or Path(str(incomplete) + '.partial').exists():
             raise SystemExit('incomplete output was not discarded')
+        capped = directory / 'capped.tsv'
+        limited_graph = subprocess.run([str(exporter), str(root), str(capped), '64',
+                                        '--alternates', '--graph-nodes', '1'],
+                                       capture_output=True, text=True)
+        if (limited_graph.returncode != 1 or 'fallback=1' not in limited_graph.stderr
+                or capped.exists() or Path(str(capped) + '.partial').exists()):
+            raise SystemExit('graph sublimit did not invoke fallback safely')
+        for args in (('--graph-nodes', '0'), ('--graph-nodes',),
+                     ('--graph-nodes', '1', '--graph-nodes', '2')):
+            invalid = directory / 'invalid.tsv'
+            result = subprocess.run([str(exporter), str(root), str(invalid), '64', *args],
+                                    capture_output=True, text=True)
+            if result.returncode != 2 or invalid.exists() or Path(str(invalid) + '.partial').exists():
+                raise SystemExit('invalid graph sublimit was accepted')
         print('graph verified; existing output preserved; incomplete output discarded')
 
 

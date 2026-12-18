@@ -15715,6 +15715,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
               *rootPos, table, storedRoot, 20, 3, emptyGraphArena, nullptr, strictCycleConfig);
             const auto fallbackShort = fixed_proof_with_fallback_study(
               *rootPos, table, storedRoot, 20, 2, emptyGraphArena, nullptr, strictCycleConfig);
+            std::atomic<std::uint64_t> cappedProgress{100};
+            const auto cappedFallback = fixed_proof_with_fallback_study<RecordTable, true>(
+              *rootPos, table, storedRoot, 20, 3, graphArena, nullptr, strictCycleConfig,
+              {&cappedProgress, 100}, 1);
+            const auto cappedProgressNodes = cappedProgress.load();
+            const auto cappedAlmost = fixed_proof_with_fallback_study<RecordTable, true>(
+              *rootPos, table, storedRoot, 20, 2, graphArena, nullptr, strictCycleConfig, {}, 1);
+            const auto cappedAtTotal = fixed_proof_with_fallback_study<RecordTable, true>(
+              *rootPos, table, storedRoot, 20, 1, graphArena, nullptr, strictCycleConfig, {}, 1);
+            const auto cappedComplete = fixed_proof_with_fallback_study<RecordTable, true>(
+              *rootPos, table, storedRoot, 20, 3, graphArena, nullptr, strictCycleConfig, {}, 2);
+            tester.test("GPS graph sublimit preserves remaining proof budget",
+                        cappedFallback.graph_status == FixedDagStatus::NodeLimit
+                        && cappedFallback.graph_nodes == 1 && cappedFallback.fallback_attempted
+                        && cappedFallback.line.status == ProofLineStatus::Complete && cappedFallback.nodes == 3
+                        && cappedProgressNodes == 103
+                        && cappedAlmost.fallback_attempted && cappedAlmost.nodes == 2
+                        && cappedAlmost.line.status == ProofLineStatus::NodeLimit
+                        && !cappedAtTotal.fallback_attempted && cappedAtTotal.nodes == 1
+                        && cappedAtTotal.line.status == ProofLineStatus::NodeLimit
+                        && !cappedComplete.fallback_attempted && cappedComplete.graph_nodes == 2
+                        && cappedComplete.line.status == ProofLineStatus::Complete
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
             const auto graphNoBudget = fixed_proof_with_fallback_study(
               *rootPos, table, storedRoot, 20, 0, graphArena, nullptr, strictCycleConfig);
             const auto fallbackStopped = fixed_proof_with_fallback_study(

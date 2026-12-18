@@ -110,6 +110,7 @@ struct ShortSearchConfig {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
     bool fixed_proof_alternate_checks = false; // 研究用。固定手が未完成なら別の王手も検証。
+    std::uint64_t fixed_proof_graph_node_limit = 0; // 研究用。0は復元全体の残り予算まで。
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
     FixedDagSink fixed_proof_sink{}; // 未完成の場合の出力は部分証明。
 #endif
@@ -509,7 +510,8 @@ class BasicExperimentalSolver {
                     const auto make_proof = [&](auto alternate) {
                         return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
                           pos, records, result.record, depth_limit, tree_limit, path_arena, stop, proof_config,
-                          {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_}
+                          {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
+                          short_search_.fixed_proof_graph_node_limit
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
                           , short_search_.fixed_proof_sink
 #endif

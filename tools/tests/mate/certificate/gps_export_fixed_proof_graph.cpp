@@ -30,8 +30,8 @@ static void write_node(void* context, const Position& pos, const FixedDagEntry& 
 }
 
 int main(int argc, char** argv) {
-    if (argc < 4 || argc > 6) {
-        std::cerr << "usage: gps_export_fixed_proof_graph ROOT_SFEN_FILE OUTPUT_TSV MEMORY_MIB [NODE_LIMIT] [--alternates]\n";
+    if (argc < 4) {
+        std::cerr << "usage: gps_export_fixed_proof_graph ROOT_SFEN_FILE OUTPUT_TSV MEMORY_MIB [NODE_LIMIT] [--alternates] [--graph-nodes N]\n";
         return 2;
     }
     std::uint64_t mib = 0;
@@ -42,24 +42,26 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::uint64_t node_limit = std::numeric_limits<std::uint64_t>::max();
-    bool alternates = false;
-    if (argc >= 5) {
-        const std::string arg = argv[4];
-        if (arg == "--alternates") alternates = true;
-        else {
-            const auto limit = std::from_chars(arg.data(), arg.data() + arg.size(), node_limit);
-            if (limit.ec != std::errc{} || limit.ptr != arg.data() + arg.size() || !node_limit) {
-                std::cerr << "NODE_LIMIT must be a positive integer\n";
+    std::uint64_t graph_nodes = 0;
+    bool alternates = false, have_node_limit = false, have_graph_limit = false;
+    const auto parse_positive = [](const std::string& arg, std::uint64_t& value) {
+        const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), value);
+        return parsed.ec == std::errc{} && parsed.ptr == arg.data() + arg.size() && value;
+    };
+    for (int i = 4; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--alternates" && !alternates) alternates = true;
+        else if (arg == "--graph-nodes" && !have_graph_limit && i + 1 < argc) {
+            have_graph_limit = true;
+            if (!parse_positive(argv[++i], graph_nodes)) {
+                std::cerr << "--graph-nodes requires a positive integer\n";
                 return 2;
             }
-        }
-    }
-    if (argc == 6) {
-        if (alternates || std::string(argv[5]) != "--alternates") {
-            std::cerr << "expected --alternates after NODE_LIMIT\n";
+        } else if (!have_node_limit && parse_positive(arg, node_limit)) have_node_limit = true;
+        else {
+            std::cerr << "invalid or duplicate option: " << arg << '\n';
             return 2;
         }
-        alternates = true;
     }
     std::ifstream input(argv[1]);
     std::string sfen;
@@ -108,6 +110,7 @@ int main(int argc, char** argv) {
     config.proof_tree_uses_search_budget = true;
     config.fixed_proof_graph = true;
     config.fixed_proof_alternate_checks = alternates;
+    config.fixed_proof_graph_node_limit = graph_nodes;
     config.fixed_proof_sink = {write_node, &stream};
     ExperimentalSolver solver;
     const auto result = solver.search(*pos, node_limit, MAX_PLY - 1,

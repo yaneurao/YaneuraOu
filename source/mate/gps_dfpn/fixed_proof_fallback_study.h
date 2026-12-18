@@ -2,6 +2,7 @@
 #ifndef GPS_DFPN_FIXED_PROOF_FALLBACK_STUDY_H_INCLUDED
 #define GPS_DFPN_FIXED_PROOF_FALLBACK_STUDY_H_INCLUDED
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <utility>
@@ -23,13 +24,15 @@ struct FixedProofFallbackResult {
 };
 
 // 研究用。node_limitはグラフと従来復元の合計上限で、0は残り予算なし。
+// graph_node_limitはグラフだけの上限。0なら合計予算まで使う。
+// 個別上限に達しても合計予算が残れば、従来復元に進む。
 // arenaは呼び出し元が用意し、従来復元に移る前にグラフ表を解放する。
 // 既存の手順復元と同じく、呼び出し前後で局面を維持する。
 template<typename Records, bool TryAlternates = false>
 FixedProofFallbackResult fixed_proof_with_fallback_study(
   Position& pos, const Records& records, const Record& root, int max_plies,
   std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
-  ProofTreeConfig config = {}, NodeProgress progress = {}
+  ProofTreeConfig config = {}, NodeProgress progress = {}, std::uint64_t graph_node_limit = 0
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
   , FixedDagSink sink = {}
 #endif
@@ -44,7 +47,8 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     if (config.strict_twofold && !config.require_shortest_root && node_limit) {
         FixedProofDagStudy<Records, TryAlternates> graph;
         result.graph_attempted = true;
-        auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop, progress
+        const auto graph_limit = graph_node_limit ? std::min(graph_node_limit, node_limit) : node_limit;
+        auto proof = graph.run(pos, records, root, max_plies, graph_limit, arena, stop, progress
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
                                , sink
 #endif
@@ -61,7 +65,7 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
             result.line.status = ProofLineStatus::Stopped;
             return result;
         }
-        if (proof.status == FixedDagStatus::NodeLimit || result.nodes >= node_limit) {
+        if (result.nodes >= node_limit) {
             result.line.status = ProofLineStatus::NodeLimit;
             return result;
         }
