@@ -58,7 +58,7 @@ try:
         ('4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1', 1),
         ('8k/9/6G2/9/4B4/9/9/9/K8 b - 1', 3),
     )
-    for count in (1, 4):
+    for count in (1, 4, 16):
         send(f'setoption name Threads value {count}')
         send('isready')
         until('readyok')
