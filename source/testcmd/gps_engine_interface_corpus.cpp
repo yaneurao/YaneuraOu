@@ -24,6 +24,7 @@
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
+#include "../mate/gps_dfpn/osl_check_drops_study.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/king_liberty.h"
@@ -318,7 +319,7 @@ int main(int argc, char* argv[]) {
                      && mode != "defense3cap" && mode != "defense3captree" && mode != "defense3budget"
                      && mode != "defense3small" && mode != "oslsort" && mode != "oslescapes"
                      && mode != "oslsearch" && mode != "historysearch" && mode != "historyiterate" && mode != "partialsearch" && mode != "partialdag" && mode != "partialdagoracle" && mode != "partialdagoraclecycle" && mode != "partialdagoracletree" && mode != "partialdagoracletreeshort" && mode != "partialdagoracletreecache" && mode != "partialdagoraclesmall" && mode != "partialdagtree" && mode != "partialdagsmall" && mode != "partialiterate" && mode != "partialsmall" && mode != "partialboth" && mode != "partialtree" && mode != "partial3" && mode != "partial3tree" && mode != "numbers" && mode != "numbertrace" && mode != "drop-phases"
-                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys"
+                     && mode != "board-phases" && mode != "subphases" && mode != "generators" && mode != "raw-keys" && mode != "direct-check-drops"
                      && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
                      && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn"))
     {
@@ -326,6 +327,7 @@ int main(int argc, char* argv[]) {
                      "historybounded9full, historybounded11full, historybounded13full, historybounded15full, historybounded17full, historybounded13hint, "
                      "historybounded{3,5,7,9,11,13}gpshint, historybounded{3,5,7,9,11,13}gpsbudget, historyguided{7,9,11,13,15,17}, history{proof,guided,dfpn}15{any,short,optimal}, history{proof,guided,dfpn}17{any,short,optimal}, historydfpn{1,3,5,7,9,11,13}, historydfpn{5,7,9,11,13}refine, historydfpn{7,9,11,13}solver, historydfpn{15,17,19,21}frontier, historydfpn{17,19,21}certificate\n";
         std::cerr << "usage: gps-corpus-reference [default|estimate|quick|blocking|grandparent|both|iterate|tree|historybounded5|historybounded5exact|historybounded5adjudicate|historybounded5full|historyclassify|diagnostic|cyclegraph|cyclegraphwitness|cyclegraphbounded|cyclegraphshared|cyclegraphsharedwitness|cyclerootcheck|graphmoves|checks|escapes|tiny|small|root3|root3tree|defense3|defense3cap|defense3captree|defense3budget|defense3small|oslsort|oslescapes|oslsearch|historysearch|historyiterate|partialsearch|partialdag|partialdagoracle|partialdagoracle3|partialdagoraclecycle|partialdagoracleshared|partialdagoraclesharedwitness|partialdagoracleprofile|partialdagoraclechecked|partialdagoraclecheckedwitness|partialdagoraclecheckednodes|partialdagoraclecheckednodeswitness|partialdagoracletree|partialdagoracletreeprooforacle|partialdagoracletreeshort|partialdagoracletreefive|partialdagoracletreeseven|partialdagoracletreesevencache|partialdagoracletreeninecache|partialdagoracletreeelevencache|partialdagoracletreeelevenstrict|partialdagoracletreeelevenorder|partialdagoracletreecache|partialdagoraclesmall|partialdagtree|partialdagsmall|partialiterate|partialsmall|partialboth|partialtree|partial3|partial3tree|numbers|numbertrace|checktrace|suittrace|escapetrace|escapetrace-delay|escapetrace-cheap|drop-phases|board-phases|subphases|generators|raw-keys|raw-sort|raw-segment|generated-segment|escape-phases|escape-generated|escape-cheap|escape-dfpn] [nodes] [cyclegraph-edge-limit [early-check] | cycle-states [cycle-edges [early-check]]]; cyclegraphbounded: states edges work-bytes [early-check]; cyclegraphshared: states edges arena-bytes [early-check]; partialdagoracle3: nodes [per-move per-node]; seven/nine/eleven proof-tree modes: nodes [proof-tree-nodes]\n";
+        std::cerr << "direct-check-drops: OSL-order gold and silver check drops; unsupported in check\n";
         return 1;
     }
     std::uint64_t nodeLimit = 5000;
@@ -564,7 +566,7 @@ int main(int argc, char* argv[]) {
     else if (mode != "default" && mode != "estimate" && mode != "diagnostic" && mode != "cyclegraph" && mode != "graphmoves" && mode != "checks" && mode != "escapes"
              && mode != "oslsort" && mode != "oslescapes" && mode != "numbers" && mode != "numbertrace"
              && mode != "drop-phases" && mode != "board-phases" && mode != "subphases" && mode != "generators"
-             && mode != "raw-keys" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
+             && mode != "raw-keys" && mode != "direct-check-drops" && mode != "raw-sort" && mode != "raw-segment" && mode != "generated-segment" && mode != "checktrace" && mode != "suittrace" && mode != "escapetrace" && mode != "escapetrace-delay" && mode != "escapetrace-cheap"
              && mode != "escape-phases" && mode != "escape-generated" && mode != "escape-cheap" && mode != "escape-dfpn")
     {
         config.short_search.defense_children = true;
@@ -1716,6 +1718,16 @@ int main(int argc, char* argv[]) {
             }
             std::cout << '\n';
             ++index;
+            continue;
+        }
+        if (mode == "direct-check-drops")
+        {
+            const auto drops = osl_gold_silver_check_drops(*pos);
+            std::cout << index++ << '\t' << bool(drops) << '\t';
+            if (drops)
+                for (std::size_t i = 0; i < drops->size; ++i)
+                    std::cout << USIEngine::move(drops->moves[i]) << ' ';
+            std::cout << '\n';
             continue;
         }
         if (mode == "raw-sort" || mode == "raw-segment" || mode == "generated-segment")

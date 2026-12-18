@@ -42,6 +42,7 @@
 #include "../mate/gps_dfpn/osl_piece_numbers.h"
 #include "../mate/gps_dfpn/osl_check_phase.h"
 #include "../mate/gps_dfpn/osl_check_raw_order.h"
+#include "../mate/gps_dfpn/osl_check_drops_study.h"
 #include "../mate/gps_dfpn/osl_escape_phase.h"
 #include "../mate/gps_dfpn/osl_delay_history.h"
 #include "../mate/gps_dfpn/record_move_order.h"
@@ -3431,6 +3432,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && checks.has_pawn_checkmate == has_pawn_drop_mate_candidate(pos);
         }
         tester.test("GPS legal checking moves match exhaustive legal moves", checkMovesOk);
+        {
+            bool dropsMatch = true;
+            const std::string dropSfens[] = {
+                "4k4/9/9/9/9/9/9/9/4K4 b 2G2S 1",
+                "4k4/9/9/9/9/9/9/9/4K4 w 2g2s 1",
+                "k8/9/9/9/9/9/9/9/8K b GS 1",
+                "k8/9/9/9/9/9/9/9/8K w gs 1",
+                "4k4/3p1p3/4p4/9/9/9/9/9/4K4 b GS 1",
+            };
+            for (const auto& sfen : dropSfens) {
+                pos_init(sfen);
+                const auto direct = Mate::GpsDfpn::osl_gold_silver_check_drops(pos);
+                auto checks = generate_check_moves(pos);
+                const auto numbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
+                if (!direct || !numbers
+                    || !Mate::GpsDfpn::order_osl_generated_checks(pos, *numbers, checks.moves)) {
+                    dropsMatch = false;
+                    continue;
+                }
+                std::vector<Move> expected;
+                for (Move move : checks.moves)
+                    if (move.is_drop() && (move.move_dropped_piece() == GOLD || move.move_dropped_piece() == SILVER))
+                        expected.push_back(move);
+                dropsMatch &= expected.size() == direct->size
+                    && std::equal(expected.begin(), expected.end(), direct->moves.begin());
+            }
+            pos_init("4k4/9/9/9/9/9/9/4r4/4K4 b GS 1");
+            dropsMatch &= bool(pos.checkers()) && !Mate::GpsDfpn::osl_gold_silver_check_drops(pos);
+            pos_init("9/9/9/9/9/9/9/9/4K4 b GS 1");
+            dropsMatch &= !Mate::GpsDfpn::osl_gold_silver_check_drops(pos);
+            tester.test("GPS direct gold and silver check drops follow OSL order", dropsMatch);
+        }
         {
             bool sameLanceEffects = true;
             for (const auto& sfen : checkSfens) {
