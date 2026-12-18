@@ -180,7 +180,12 @@ class BoundedHistoryRecordTable {
     }
     bool store(const Context& context, const Record& record) {
         if (!can_store(context, record)) return false;
-        Entry* existing = find(context);
+        return store_found(context, record, find(context));
+    }
+
+   private:
+    // existingは同じ表・contextで検索済みの値。呼び出し中に表を変更しない。
+    bool store_found(const Context& context, const Record& record, Entry* existing) {
         if (!existing && size_ >= max_entries_) return false;
         // 更新に失敗しても元の記録を保持するため、新しい拡張マスクを先に確保する。
         ChildMask::Extra* solved = copy_extra(record.solved.extended_words());
@@ -252,17 +257,25 @@ class BoundedHistoryRecordTable {
         return true;
     }
 
+   public:
     // 不在や不正入力ではoutputを変更しない。拡張マスクの取得先メモリはarena外。
     bool probe(const Context& context, Record& output) const {
         if (!valid(context)) return false;
         const Entry* entry = find(context);
         if (!entry) return false;
-        entry->record.restore(output, context.history.back().black, context.history.back().white);
-        if (entry->extra) entry->extra->restore_record(output);
-        if (entry->extra && entry->extra->solved) output.solved.set_extended_words(*entry->extra->solved);
-        if (entry->extra && entry->extra->dag) output.dag_moves.set_extended_words(*entry->extra->dag);
+        restore_found(context, *entry, output);
         return true;
     }
+
+   private:
+    static void restore_found(const Context& context, const Entry& entry, Record& output) {
+        entry.record.restore(output, context.history.back().black, context.history.back().white);
+        if (entry.extra) entry.extra->restore_record(output);
+        if (entry.extra && entry.extra->solved) output.solved.set_extended_words(*entry.extra->solved);
+        if (entry.extra && entry.extra->dag) output.dag_moves.set_extended_words(*entry.extra->dag);
+    }
+
+   public:
     // GPSのsmallTreeGCと同じく、確定済みと探索量の多い記録は残す。
     // 呼び出し元は記録への参照を保持しない。各索引リストから削除する。
     std::size_t collect_small_trees(std::uint64_t threshold) {

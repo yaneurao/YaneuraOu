@@ -137,8 +137,11 @@ class ConcurrentHistoryRecordTable {
             }
             auto& records = *shard.records;
             if (!records.can_store(context, record)) return false;
+            // 並列時は区画ロック中、単独時はワーカー専有のため、検索結果を保存にも使う。
+            auto* entry = records.find(context);
+            const bool found = entry != nullptr;
             Record existing;
-            const bool found = records.probe(context, existing);
+            if (found) records.restore_found(context, *entry, existing);
             if (found && existing.proof_disproof.is_final()) return true;
             Record merged = record;
             if (found && !record.proof_disproof.is_final()) {
@@ -162,7 +165,8 @@ class ConcurrentHistoryRecordTable {
                         break;
                     }
             }
-            if ((found || reserved) && records.store(context, merged)) {
+            if ((found || reserved) && records.can_store(context, merged)
+                && records.store_found(context, merged, entry)) {
                 // 本家のrestart通知のうち、まず確定結果に対する通知を扱う。
                 // 未確定値を返す際の通知は探索継続処理と併せて別途対応する。
                 if (merged.proof_disproof.is_final()) {
