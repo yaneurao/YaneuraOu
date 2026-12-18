@@ -503,7 +503,9 @@ class BasicExperimentalSolver {
                     // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
                     paths.clear();
                     auto proof = fixed_proof_with_fallback_study(pos, records, result.record, depth_limit,
-                                                                  tree_limit, path_arena, stop, proof_config);
+                                                                  tree_limit, path_arena, stop, proof_config,
+                                                                  {short_search_.proof_tree_uses_search_budget
+                                                                     ? progress_nodes_ : nullptr, nodes_});
                     output.line = std::move(proof.line);
                     output.proof_tree_nodes = proof.nodes;
                     output.fixed_proof_graph_nodes = proof.graph_nodes;

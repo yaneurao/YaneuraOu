@@ -50,13 +50,14 @@ class FixedProofDagStudy {
     using Map = BoundedBoardMap<FixedDagEntry, FixedDagKey, FixedDagHash>;
   public:
     FixedDagResult run(Position& pos, const Records& records, const Record& root, int max_plies,
-                       std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr) {
+                       std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
+                       NodeProgress progress = {}) {
         FixedDagResult result;
         if (!root.proof_disproof.is_checkmate_success()) return result;
         if (pos.rep_window() != 0) { result.status = FixedDagStatus::HistoryUnsupported; return result; }
         if (max_plies < 0) { result.status = FixedDagStatus::PlyLimit; return result; }
         Map map(&arena);
-        map_ = &map; records_ = &records; stop_ = stop; attack_ = pos.side_to_move();
+        map_ = &map; records_ = &records; stop_ = stop; progress_ = progress; attack_ = pos.side_to_move();
         max_plies_ = max_plies; limit_ = node_limit ? node_limit : std::numeric_limits<std::uint64_t>::max();
         nodes_ = reused_ = 0;
         result.status = walk(pos, root, 0);
@@ -94,6 +95,7 @@ class FixedProofDagStudy {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return FixedDagStatus::Stopped;
         if (nodes_ >= limit_) return FixedDagStatus::NodeLimit;
         ++nodes_;
+        progress_.publish(nodes_);
         if (pos.square<KING>(~attack_) == SQ_NB) return FixedDagStatus::InvalidMove;
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking && !pos.checkers()) return FixedDagStatus::InvalidMove;
@@ -152,6 +154,7 @@ class FixedProofDagStudy {
     const Records* records_ = nullptr;
     Map* map_ = nullptr;
     const std::atomic<bool>* stop_ = nullptr;
+    NodeProgress progress_;
     Color attack_ = BLACK;
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0, reused_ = 0;

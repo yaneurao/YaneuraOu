@@ -32,7 +32,7 @@ struct ProofTreeConfig {
 // 攻方は原則として証明に記録された手を使い、受方は全合法応手のうち最長の手順を選ぶ。
 // 全応手の証明をたどれない場合はCompleteにしない。OSLのオラクル復元と
 // 3手詰めの補完は限定的で、証明済みでも復元できないことがある。
-template<typename Records>
+template<typename Records, bool PublishProgress = false>
 class BasicProofTreeTraversal {
 #if !STOCKFISH
     friend void YaneuraOu::Position::UnitTest(Test::UnitTester&, IEngine&);
@@ -40,7 +40,7 @@ class BasicProofTreeTraversal {
    public:
     ProofLine run(Position& pos, const Records& records, const Record& root,
                   int max_plies, std::uint64_t node_limit,
-                  const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}) {
+                  const std::atomic<bool>* stop = nullptr, ProofTreeConfig config = {}, NodeProgress progress = {}) {
         nodes_ = 0;
         short_mate_cache_hits_ = 0;
         three_ply_cache_hits_ = 0;
@@ -59,6 +59,7 @@ class BasicProofTreeTraversal {
             return {ProofLineStatus::HistoryUnsupported, {}};
         records_ = &records;
         stop_ = stop;
+        progress_ = progress;
         config_ = config;
         attack_ = pos.side_to_move();
         max_plies_ = max_plies;
@@ -106,6 +107,7 @@ class BasicProofTreeTraversal {
         if (nodes_ >= limit_)
             return {ProofLineStatus::NodeLimit, {}};
         ++nodes_;
+        if constexpr (PublishProgress) progress_.publish(nodes_);
         if (pos.square<KING>(~attack_) == SQ_NB)
             return {ProofLineStatus::InvalidMove, {}};
         const bool attacking = pos.side_to_move() == attack_;
@@ -596,6 +598,7 @@ class BasicProofTreeTraversal {
         if (nodes_ >= limit_)
             return ProofLineStatus::NodeLimit;
         ++nodes_;
+        if constexpr (PublishProgress) progress_.publish(nodes_);
         return ProofLineStatus::Complete;
     }
 
@@ -636,6 +639,7 @@ class BasicProofTreeTraversal {
     const Records* records_ = nullptr;
     ProofTreeConfig config_;
     const std::atomic<bool>* stop_ = nullptr;
+    NodeProgress progress_;
     Color attack_ = BLACK;
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;

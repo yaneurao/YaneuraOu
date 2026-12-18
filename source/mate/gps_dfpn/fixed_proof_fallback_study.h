@@ -29,7 +29,7 @@ template<typename Records>
 FixedProofFallbackResult fixed_proof_with_fallback_study(
   Position& pos, const Records& records, const Record& root, int max_plies,
   std::uint64_t node_limit, BoundedArena& arena, const std::atomic<bool>* stop = nullptr,
-  ProofTreeConfig config = {}) {
+  ProofTreeConfig config = {}, NodeProgress progress = {}) {
     FixedProofFallbackResult result;
     if (!root.proof_disproof.is_checkmate_success()) return result;
     if (stop && stop->load(std::memory_order_relaxed)) {
@@ -40,7 +40,7 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     if (config.strict_twofold && !config.require_shortest_root && node_limit) {
         FixedProofDagStudy<Records> graph;
         result.graph_attempted = true;
-        auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop);
+        auto proof = graph.run(pos, records, root, max_plies, node_limit, arena, stop, progress);
         result.graph_status = proof.status;
         result.graph_nodes = proof.nodes;
         result.graph_reused = proof.reused;
@@ -60,8 +60,9 @@ FixedProofFallbackResult fixed_proof_with_fallback_study(
     }
     // 容量不足・循環・証明不足などは残り予算で従来の全応手確認を行う。
     result.fallback_attempted = true;
-    BasicProofTreeTraversal<Records> traversal;
-    result.line = traversal.run(pos, records, root, max_plies, node_limit - result.nodes, stop, config);
+    BasicProofTreeTraversal<Records, true> traversal;
+    result.line = traversal.run(pos, records, root, max_plies, node_limit - result.nodes, stop, config,
+                                {progress.value, progress.base + result.nodes});
     result.nodes += traversal.nodes_searched();
     result.cache_hits = traversal.short_mate_cache_hits();
     result.descendant_orders = traversal.descendant_proof_orders();

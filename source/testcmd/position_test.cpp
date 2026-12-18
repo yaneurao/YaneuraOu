@@ -15764,15 +15764,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 }
             };
             std::atomic<bool> graphReached{false}, graphRelease{false}, graphDone{false}, liveGraphStop{false};
+            std::atomic<std::uint64_t> liveGraphProgress{100};
             GatedGraphRecords gatedRecords{table, graphReached, graphRelease};
             FixedProofFallbackResult liveGraphResult;
             std::thread liveGraphWorker([&] {
                 liveGraphResult = fixed_proof_with_fallback_study(
-                  *rootPos, gatedRecords, root, 20, 100000, graphArena, &liveGraphStop, retryCycleConfig);
+                  *rootPos, gatedRecords, root, 20, 100000, graphArena, &liveGraphStop, retryCycleConfig,
+                  {&liveGraphProgress, 100});
                 graphDone.store(true, std::memory_order_release);
             });
             while (!graphReached.load(std::memory_order_acquire) && !graphDone.load(std::memory_order_acquire))
                 std::this_thread::yield();
+            const auto observedGraphProgress = liveGraphProgress.load(std::memory_order_relaxed);
             liveGraphStop.store(true, std::memory_order_relaxed);
             graphRelease.store(true, std::memory_order_release);
             liveGraphWorker.join();
@@ -15782,7 +15785,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && liveGraphResult.graph_status == FixedDagStatus::Stopped
                         && liveGraphResult.line.status == ProofLineStatus::Stopped
                         && liveGraphResult.nodes == 2 && liveGraphResult.graph_nodes == 2
+                        && observedGraphProgress == 102 && liveGraphProgress.load() == 102
                         && liveGraphResult.line.moves.empty()
+                        && rootPos->key() == originalKey && rootPos->sfen() == original);
+            graphReached.store(false, std::memory_order_relaxed);
+            graphRelease.store(false, std::memory_order_relaxed);
+            graphDone.store(false, std::memory_order_relaxed);
+            liveGraphStop.store(false, std::memory_order_relaxed);
+            liveGraphProgress.store(100, std::memory_order_relaxed);
+            FixedProofFallbackResult liveFallbackResult;
+            std::thread liveFallbackWorker([&] {
+                liveFallbackResult = fixed_proof_with_fallback_study(
+                  *rootPos, gatedRecords, root, 20, 100000, emptyGraphArena, &liveGraphStop, retryCycleConfig,
+                  {&liveGraphProgress, 100});
+                graphDone.store(true, std::memory_order_release);
+            });
+            while (!graphReached.load(std::memory_order_acquire) && !graphDone.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            const auto observedFallbackProgress = liveGraphProgress.load(std::memory_order_relaxed);
+            liveGraphStop.store(true, std::memory_order_relaxed);
+            graphRelease.store(true, std::memory_order_release);
+            liveFallbackWorker.join();
+            tester.test("GPS graph fallback publishes live proof progress",
+                        graphReached.load(std::memory_order_acquire)
+                        && liveFallbackResult.graph_attempted && liveFallbackResult.fallback_attempted
+                        && liveFallbackResult.graph_status == FixedDagStatus::TableLimit
+                        && liveFallbackResult.line.status == ProofLineStatus::Stopped
+                        && liveFallbackResult.nodes == 3 && liveFallbackResult.graph_nodes == 1
+                        && observedFallbackProgress == 103 && liveGraphProgress.load() == 103
+                        && liveFallbackResult.line.moves.empty()
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
 #endif // !defined(__EMSCRIPTEN__)
 #endif
