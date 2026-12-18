@@ -10127,6 +10127,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ShortSearchConfig referenceConfig;
                     referenceConfig.proof_tree_oracle_fallback = true;
                     referenceConfig.proof_tree_strict_twofold = true;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+                    // 比較側も研究用adapterと同じ探索・復元設定にする。
+                    referenceConfig.fixed_proof_graph = true;
+                    referenceConfig.osl_move_order = true;
+                    referenceConfig.osl_history_order = true;
+                    referenceConfig.osl_partial_defense = true;
+                    referenceConfig.fixed_proof_alternate_checks = true;
+#endif
                     const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
                     const auto reference = run_position_parallel_with_arena_budget(
                         pos, 8 * 1024 * 1024, 1, adapterExecutor, 0, referenceDepth,

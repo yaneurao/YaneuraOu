@@ -122,6 +122,11 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         // 研究用ソルバーでは固定証明グラフを先に試し、未完成なら従来復元へ戻す。
         search_config.fixed_proof_graph = true;
+        // 本家型の候補順と部分応手を使い、記録手で証明できないときは別の王手も試す。
+        search_config.osl_move_order = true;
+        search_config.osl_history_order = true;
+        search_config.osl_partial_defense = true;
+        search_config.fixed_proof_alternate_checks = true;
 #endif
         // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
         // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
