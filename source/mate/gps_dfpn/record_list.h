@@ -280,12 +280,20 @@ class RecordList {
 
     Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         assert(attack == BLACK || attack == WHITE);
+        return attack == BLACK ? probe_for<BLACK>(black, white, dominance_hit)
+                               : probe_for<WHITE>(black, white, dominance_hit);
+    }
+
+    // 本家の List::probe<A> と同じく、走査中の攻方を固定する。
+    template<Color Attack>
+    Record probe_for(Hand black, Hand white, bool* dominance_hit) const {
+        static_assert(Attack == BLACK || Attack == WHITE);
         if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
         if (!records_)
             return result;
-        const Hand attack_stand = attack == BLACK ? black : white;
-        const Hand defense_stand = attack == BLACK ? white : black;
+        const Hand attack_stand = Attack == BLACK ? black : white;
+        const Hand defense_stand = Attack == BLACK ? white : black;
         std::uint32_t proof_hint = 1, disproof_hint = 1;
 
         for (const Node* entry = records_; entry; entry = entry->next)
@@ -318,9 +326,9 @@ class RecordList {
                     break;
                 }
             }
-            else if (hand_is_equal_or_superior(record.stands[attack], attack_stand))
+            else if (hand_is_equal_or_superior(record.stands[Attack], attack_stand))
                 proof_hint = std::max(proof_hint, record.proof_disproof.proof());
-            else if (hand_is_equal_or_superior(attack_stand, record.stands[attack]))
+            else if (hand_is_equal_or_superior(attack_stand, record.stands[Attack]))
                 disproof_hint = std::max(disproof_hint, record.proof_disproof.disproof());
         }
 
