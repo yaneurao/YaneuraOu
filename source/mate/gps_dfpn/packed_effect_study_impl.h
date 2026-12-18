@@ -273,7 +273,10 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::piece_effe
                     if (!gps_step(at, d, next))
                         std::abort();
                     at = next;
-                    apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
+                    if (at == last && shadow[at] != NO_PIECE)
+                        apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
+                    else
+                        apply_empty_effect<Track, false>(at, color_of(pc), change);
                 } while (at != last);
             }
             mobility[id - 32][d / 2] = SQ_NB;
@@ -357,7 +360,10 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(S
                 if (!gps_step(at, d, next))
                     std::abort();
                 at = next;
-                apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
+                if (at == last && shadow[at] != NO_PIECE)
+                    apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
+                else
+                    apply_empty_effect<Track, false>(at, color_of(pc), change);
             }
             mobility[id - 32][d / 2] = std::uint8_t(sq);
         }
