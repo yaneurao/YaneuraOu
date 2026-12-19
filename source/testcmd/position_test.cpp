@@ -6738,6 +6738,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         preserved && arena.used() == 0);
         }
         {
+            // 新しい記録の後で拡張領域が不足した場合、空のノードを残さない。
+            BoundedArena arena(256);
+            bool clean = false;
+            {
+                RecordList table;
+                Record value;
+                value.solved.set(64);
+                const bool rejected = !table.store(value, &arena);
+                clean = rejected && table.empty() && table.size() == 0 && arena.used() == 0;
+            }
+            tester.test("GPS new extended record rolls back on allocation failure", clean && arena.used() == 0);
+        }
+        {
             // 通常形式へ戻す領域が一時的に不足しても、印の除去は失敗しない。
             BoundedArena arena(4096);
             bool updated = false;

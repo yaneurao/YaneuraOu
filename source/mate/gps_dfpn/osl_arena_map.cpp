@@ -76,6 +76,107 @@ PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDo
     return &records_.front().second;
 }
 
+bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena* arena) {
+    const auto* solved = value.solved.extended_words();
+    const auto* dag = value.dag_moves.extended_words();
+    if (solved || dag) {
+        ExtraMasks* masks = nullptr;
+        if (target.extended)
+            for (auto& entry : extras_)
+                if (entry.owner == &target) { masks = &entry.masks; break; }
+        if (!masks && target.extended) { assert(false && "missing extended child masks"); return false; }
+        if (!masks) {
+            detail::ScopedListArena allocation(arena);
+            try { extras_.emplace_front(); }
+            catch (const std::bad_alloc&) { return false; }
+            extras_.front().owner = &target;
+            masks = &extras_.front().masks;
+        }
+        masks->has_solved = bool(solved);
+        masks->has_dag = bool(dag);
+        if (solved) masks->solved = *solved;
+        if (dag) masks->dag = *dag;
+        target.assign(value);
+        target.extended = true;
+    } else {
+        if (target.extended) erase_extra(target);
+        target.assign(value);
+        target.extended = false;
+    }
+    return true;
+}
+
+bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
+    if (inserted) *inserted = false;
+    if (value.proof_disproof.is_loop_detection()) return false;
+    for (auto& record : records_) {
+        if (record.stands[BLACK] != value.stands[BLACK]) continue;
+        if (record.stands[WHITE] != value.stands[WHITE]) return false;
+        return assign(record, value, arena);
+    }
+    detail::ScopedListArena allocation(arena);
+    try { records_.emplace_front(); }
+    catch (const std::bad_alloc&) { return false; }
+    if (!assign(records_.front(), value, arena)) { records_.pop_front(); return false; }
+    if (inserted) *inserted = true;
+    return true;
+}
+
+bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t leaving,
+                              Record* stored, BoundedArena* arena, bool* inserted) {
+    if (inserted) *inserted = false;
+    if (value.proof_disproof.is_loop_detection()) return false;
+    try {
+        for (auto& previous : records_) {
+            if (previous.stands[BLACK] != value.stands[BLACK]) continue;
+            if (previous.stands[WHITE] != value.stands[WHITE]) return false;
+            if (previous.proof_disproof.is_final()) {
+                if (leaving) previous.working_threads &= ~leaving;
+                if (stored) materialize_into(previous, *stored);
+                return true;
+            }
+            Record merged(value);
+            merged.working_threads = previous.working_threads & ~leaving;
+            if (parallel && !value.proof_disproof.is_final()) {
+                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+                const auto* extra = extra_for(previous);
+                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
+                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
+                merged.false_branch |= previous.false_branch;
+                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+            }
+            if (!assign(previous, merged, arena)) return false;
+            if (stored) *stored = std::move(merged);
+            return true;
+        }
+        Record merged(value);
+        merged.working_threads &= ~leaving;
+        if (!store(merged, arena, inserted)) return false;
+        if (stored) *stored = std::move(merged);
+        return true;
+    } catch (const std::bad_alloc&) { return false; }
+}
+
+bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
+                             const Record* initial, BoundedArena* arena, bool* inserted) {
+    if (inserted) *inserted = false;
+    for (auto& record : records_) {
+        if (record.stands[BLACK] != black) continue;
+        if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
+        if (working) record.working_threads |= bit;
+        else record.working_threads &= ~bit;
+        return true;
+    }
+    if (!working) return false;
+    try {
+        Record record = initial ? *initial : Record(black, white);
+        if (record.working_threads & bit) return false;
+        record.working_threads |= bit;
+        return store(record, arena, inserted);
+    } catch (const std::bad_alloc&) { return false; }
+}
+
 namespace {
 
 template<typename T>

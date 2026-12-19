@@ -6,24 +6,22 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <cstdlib>
-#include <new>
-#include <utility>
+#include <forward_list>
+#include <iterator>
 #include <limits>
+#include <utility>
 
 #include "bounded_arena.h"
+#include "osl_list_allocator.h"
 #include "proof_pieces.h"
 #include "record.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 一つの盤面・手番・攻方について、異なる手駒構成の記録を保持する。
-// 元実装と同様に、記録は駒の総数が同じ探索の間だけ共有する。
-// 異なる初期局面で駒の総数が変わるときは、所有者が表をクリアする。
-// 並列利用時の同期は所有者が行う。
+// 本家DfpnTable::Listと同様、同一盤面の持駒別記録を前方リストに格納する。
+// 攻方と駒の総数は表の生存中に固定し、並列時の同期は所有者が行う。
 class RecordList {
-    // 本家の記録と同様、通常の64手分はポインターを持たない固定長の値で保存する。
-    // 探索で使うRecordは64手を超える印も扱うため、表への出し入れ時に変換する。
+    // 本家と同じく通常64手分の印を固定長で保持する。
     struct StoredRecord {
         ProofDisproof proof_disproof;
         std::uint64_t solved = 0, dag_moves = 0;
@@ -96,378 +94,177 @@ class RecordList {
         bool has_solved = false;
         bool has_dag = false;
     };
-    struct Node {
-        explicit Node(Node* following) : next(following) {}
-        StoredRecord record;
-        Node* next;
-    };
-    // 64手を超える印が必要な場合だけ、記録と拡張領域を一緒に確保する。
-    struct ExtendedNode : Node {
-        explicit ExtendedNode(Node* following) : Node(following) { record.extended = true; }
+    struct ExtraEntry {
+        const StoredRecord* owner = nullptr;
         ExtraMasks masks;
     };
+    using Records = std::forward_list<StoredRecord, detail::ListAllocator<StoredRecord>>;
+    using Extras = std::forward_list<ExtraEntry, detail::ListAllocator<ExtraEntry>>;
 
-    static bool needs_extension(const Record& value) {
-        return value.solved.extended_words() || value.dag_moves.extended_words();
+    const ExtraMasks* extra_for(const StoredRecord& record) const {
+        if (!record.extended) return nullptr;
+        for (const auto& entry : extras_) if (entry.owner == &record) return &entry.masks;
+        assert(false && "missing extended child masks");
+        return nullptr;
     }
-    static void assign(Node& node, const Record& value) {
-        const auto* solved = value.solved.extended_words();
-        const auto* dag = value.dag_moves.extended_words();
-        assert(node.record.extended || (!solved && !dag));
-        node.record.assign(value);
-        if (node.record.extended)
-        {
-            auto& masks = static_cast<ExtendedNode&>(node).masks;
-            masks.has_solved = bool(solved);
-            masks.has_dag = bool(dag);
-            if (solved) masks.solved = *solved;
-            if (dag) masks.dag = *dag;
+    void erase_extra(const StoredRecord& record) {
+        auto previous = extras_.before_begin();
+        for (auto it = extras_.begin(); it != extras_.end(); ++it) {
+            if (it->owner == &record) { extras_.erase_after(previous); return; }
+            previous = it;
+        }
+        assert(false && "missing extended child masks");
+    }
+    void materialize_into(const StoredRecord& source, Record& result) const {
+        source.materialize_into(result);
+        if (const auto* masks = extra_for(source)) {
+            if (masks->has_solved) result.solved.set_extended_words(masks->solved);
+            if (masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
         }
     }
-    static void materialize_into(const Node& node, Record& result) {
-        node.record.materialize_into(result);
-        if (node.record.extended)
-        {
-            const auto& masks = static_cast<const ExtendedNode&>(node).masks;
-            if (masks.has_solved) result.solved.set_extended_words(masks.solved);
-            if (masks.has_dag) result.dag_moves.set_extended_words(masks.dag);
-        }
-    }
-    static Node* make_node(const Record& value, Node* following, BoundedArena* arena) {
-        const bool extended = needs_extension(value);
-        const auto bytes = extended ? sizeof(ExtendedNode) : sizeof(Node);
-        void* memory = arena ? arena->allocate(bytes) : std::malloc(bytes);
-        if (!memory) return nullptr;
-        Node* node = extended ? static_cast<Node*>(::new (memory) ExtendedNode(following))
-                              : ::new (memory) Node(following);
-        assign(*node, value);
-        return node;
-    }
+    bool assign(StoredRecord& target, const Record& value, BoundedArena* arena);
+
    public:
     RecordList() = default;
-    bool has_working() const {
-        for (const Node* node = records_; node; node = node->next)
-            if (node->record.working_threads) return true;
-        return false;
-    }
-    ~RecordList() { clear(); }
+    ~RecordList() = default;
     RecordList(const RecordList&) = delete;
     RecordList& operator=(const RecordList&) = delete;
-    RecordList(RecordList&& other) noexcept : records_(std::exchange(other.records_, nullptr)), arena_(other.arena_) {}
+    RecordList(RecordList&& other) noexcept : records_(std::move(other.records_)), extras_(std::move(other.extras_)) {}
     RecordList& operator=(RecordList&&) = delete;
 
-    // 循環は手順依存なので保存しない。64手超への拡張時は確保に失敗しても元の記録を残す。
-    bool store(const Record& value, BoundedArena* arena = nullptr, bool* inserted = nullptr) {
-        if (inserted) *inserted = false;
-        if (value.proof_disproof.is_loop_detection())
-            return false;
-        assert(!records_ || arena_ == arena);
-        for (Node** link = &records_; *link; link = &(*link)->next)
-        {
-            Node* entry = *link;
-            if (entry->record.stands[BLACK] == value.stands[BLACK])
-            {
-                // A board-key collision or a table used with a different total
-                // material count can leave the other hand inconsistent.
-                if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
-                if (!entry->record.extended && needs_extension(value))
-                {
-                    Node* replacement = make_node(value, entry->next, arena);
-                    if (!replacement) return false;
-                    *link = replacement;
-                    destroy(entry);
-                }
-                else if (entry->record.extended && !needs_extension(value))
-                {
-                    // 空きがあれば通常形式に戻す。確保できなくても更新は可能。
-                    Node* replacement = make_node(value, entry->next, arena);
-                    if (replacement) {
-                        *link = replacement;
-                        destroy(entry);
-                    } else
-                        assign(*entry, value);
-                }
-                else
-                    assign(*entry, value);
-                return true;
-            }
-        }
-        Node* node = make_node(value, records_, arena);
-        if (!node) return false;
-        arena_ = arena;
-        records_ = node;
-        if (inserted) *inserted = true;
-        return true;
-    }
-
-    // Called with the owning shard locked. Merge and store in one list traversal.
+    bool store(const Record& value, BoundedArena* arena = nullptr, bool* inserted = nullptr);
     bool store_merged(const Record& value, bool parallel, std::uint32_t leaving,
-                      Record* stored, BoundedArena* arena, bool* inserted) {
-        if (inserted) *inserted = false;
-        if (value.proof_disproof.is_loop_detection()) return false;
-        assert(!records_ || arena_ == arena);
-        for (Node** link = &records_; *link; link = &(*link)->next) {
-            Node* entry = *link;
-            if (entry->record.stands[BLACK] != value.stands[BLACK]) continue;
-            if (entry->record.stands[WHITE] != value.stands[WHITE]) return false;
-            const auto& previous = entry->record;
-            if (previous.proof_disproof.is_final()) {
-                if (leaving) entry->record.working_threads &= ~leaving;
-                if (stored) materialize_into(*entry, *stored);
-                return true;
-            }
-            Record merged = value;
-            merged.working_threads = previous.working_threads & ~leaving;
-            if (parallel && !value.proof_disproof.is_final()) {
-                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
-                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-                const auto* extra = previous.extended ? &static_cast<const ExtendedNode&>(*entry).masks : nullptr;
-                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
-                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
-                merged.false_branch |= previous.false_branch;
-                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
-            }
-            if (!entry->record.extended && needs_extension(merged)) {
-                Node* replacement = make_node(merged, entry->next, arena);
-                if (!replacement) return false;
-                *link = replacement;
-                destroy(entry);
-            } else if (entry->record.extended && !needs_extension(merged)) {
-                Node* replacement = make_node(merged, entry->next, arena);
-                if (replacement) {
-                    *link = replacement;
-                    destroy(entry);
-                } else assign(*entry, merged);
-            } else assign(*entry, merged);
-            if (stored) *stored = std::move(merged);
-            return true;
-        }
-        Record merged = value;
-        merged.working_threads &= ~leaving;
-        Node* node = make_node(merged, records_, arena);
-        if (!node) return false;
-        arena_ = arena;
-        records_ = node;
-        if (inserted) *inserted = true;
-        if (stored) *stored = std::move(merged);
-        return true;
-    }
-
-    // The caller holds the shard lock. Existing records need no allocation.
+                      Record* stored, BoundedArena* arena, bool* inserted);
     bool set_working(Hand black, Hand white, std::uint32_t bit, bool working,
-                     const Record* initial, BoundedArena* arena, bool* inserted) {
-        if (inserted) *inserted = false;
-        assert(!records_ || arena_ == arena);
-        for (Node* node = records_; node; node = node->next) {
-            auto& record = node->record;
-            if (record.stands[BLACK] != black) continue;
-            if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
-            if (working) record.working_threads |= bit;
-            else record.working_threads &= ~bit;
-            return true;
-        }
-        if (!working) return false;
-        Record record = initial ? *initial : Record(black, white);
-        if (record.working_threads & bit) return false;
-        record.working_threads |= bit;
-        Node* node = make_node(record, records_, arena);
-        if (!node) return false;
-        arena_ = arena;
-        records_ = node;
-        if (inserted) *inserted = true;
-        return true;
-    }
+                     const Record* initial, BoundedArena* arena, bool* inserted);
 
+    bool has_working() const {
+        for (const auto& record : records_) if (record.working_threads) return true;
+        return false;
+    }
     Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         assert(attack == BLACK || attack == WHITE);
         return attack == BLACK ? probe_for<BLACK>(black, white, dominance_hit)
                                : probe_for<WHITE>(black, white, dominance_hit);
     }
-
-    // 本家の List::probe<A> と同じく、走査中の攻方を固定する。
     template<Color Attack>
     Record probe_for(Hand black, Hand white, bool* dominance_hit) const {
         static_assert(Attack == BLACK || Attack == WHITE);
         if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
-        if (!records_)
-            return result;
+        if (records_.empty()) return result;
         const Hand attack_stand = Attack == BLACK ? black : white;
         const Hand defense_stand = Attack == BLACK ? white : black;
         std::uint32_t proof_hint = 1, disproof_hint = 1;
-
-        for (const Node* entry = records_; entry; entry = entry->next)
-        {
-            const auto& record = entry->record;
-            if (record.stands[BLACK] == black)
-            {
-                // Do not treat a detectably different hand as an exact hit.
+        for (const auto& record : records_) {
+            if (record.stands[BLACK] == black) {
                 if (record.stands[WHITE] != white) return Record(black, white);
-                materialize_into(*entry, result);
-                if (result.proof_disproof.is_final())
-                    break;
+                materialize_into(record, result);
+                if (result.proof_disproof.is_final()) break;
                 continue;
             }
-            if (record.proof_disproof.is_checkmate_success())
-            {
-                if (hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
-                {
+            if (record.proof_disproof.is_checkmate_success()) {
+                if (hand_is_equal_or_superior(attack_stand, record.proof_pieces())) {
                     result.set_from(record);
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
-            }
-            else if (record.proof_disproof.is_checkmate_fail())
-            {
-                if (hand_is_equal_or_superior(defense_stand, record.disproof_pieces()))
-                {
+            } else if (record.proof_disproof.is_checkmate_fail()) {
+                if (hand_is_equal_or_superior(defense_stand, record.disproof_pieces())) {
                     result.set_from(record);
                     if (dominance_hit) *dominance_hit = true;
                     break;
                 }
-            }
-            else if (hand_is_equal_or_superior(record.stands[Attack], attack_stand))
+            } else if (hand_is_equal_or_superior(record.stands[Attack], attack_stand))
                 proof_hint = std::max(proof_hint, record.proof_disproof.proof());
             else if (hand_is_equal_or_superior(attack_stand, record.stands[Attack]))
                 disproof_hint = std::max(disproof_hint, record.proof_disproof.disproof());
         }
-
-        if (result.proof_disproof == ProofDisproof::unknown())
-        {
-            // OSLのINITIAL_DOMINANCEと同じ上限。
-            result.proof_disproof = ProofDisproof(std::min(proof_hint, 35u),
-                                                  std::min(disproof_hint, 110u));
-            if (result.node_count < std::numeric_limits<std::uint32_t>::max())
-                ++result.node_count;
+        if (result.proof_disproof == ProofDisproof::unknown()) {
+            result.proof_disproof = ProofDisproof(std::min(proof_hint, 35u), std::min(disproof_hint, 110u));
+            if (result.node_count < std::numeric_limits<std::uint32_t>::max()) ++result.node_count;
         }
         return result;
     }
-
-    // 持駒優越を適用せず、その手駒構成の記録だけを取得する。
     bool probe_exact(Hand black, Hand white, Record& result) const {
-        for (const Node* entry = records_; entry; entry = entry->next)
-            if (entry->record.stands[BLACK] == black && entry->record.stands[WHITE] == white) {
-                materialize_into(*entry, result);
+        for (const auto& record : records_)
+            if (record.stands[BLACK] == black && record.stands[WHITE] == white) {
+                materialize_into(record, result);
                 return true;
             }
         return false;
     }
-
-    // 同じ盤面の詰み証明から、必要な攻方の手駒を満たす候補を探す。
-    // 元実装と同じく直前手が一致する候補を優先し、無ければ最後の候補を使う。
-    // 返した候補を異なる局面で使うには、別途手順の検証が必要。
     Record find_proof_oracle(Color attack, Hand black, Hand white, Move last_move,
                              Piece last_captured = PIECE_NB) const {
         assert(attack == BLACK || attack == WHITE);
         Record result(black, white);
         const Hand attack_stand = attack == BLACK ? black : white;
-        for (const Node* entry = records_; entry; entry = entry->next)
-        {
-            const auto& record = entry->record;
+        for (const auto& record : records_) {
             if (!record.proof_disproof.is_checkmate_success()
                 || record.pieces_type != RecordBase::PiecesType::Proof
-                || !hand_is_equal_or_superior(attack_stand, record.proof_pieces()))
-                continue;
+                || !hand_is_equal_or_superior(attack_stand, record.proof_pieces())) continue;
             result.set_from(record);
-            if (record.node_count < std::numeric_limits<std::uint32_t>::max())
-                ++record.node_count;
-            // OSLのMoveには捕獲駒も含まれる。やねうら王では別途比較する。
+            if (record.node_count < std::numeric_limits<std::uint32_t>::max()) ++record.node_count;
             if (record.last_move == last_move
-                && (last_captured == PIECE_NB || record.last_captured == last_captured))
-                break;
+                && (last_captured == PIECE_NB || record.last_captured == last_captured)) break;
         }
         return result;
     }
-
-    bool empty() const { return records_ == nullptr; }
-    std::size_t size() const {
-        std::size_t count = 0;
-        for (const Node* entry = records_; entry; entry = entry->next)
-            ++count;
-        return count;
-    }
-
-    // 優越関係の判定を含めず、同じ先手の手駒の記録があるか確認する。
+    bool empty() const { return records_.empty(); }
+    std::size_t size() const { return static_cast<std::size_t>(std::distance(records_.begin(), records_.end())); }
     bool contains(Hand black) const {
-        for (const Node* entry = records_; entry; entry = entry->next)
-            if (entry->record.stands[BLACK] == black)
-                return true;
+        for (const auto& record : records_) if (record.stands[BLACK] == black) return true;
         return false;
     }
-
-    // すでに存在する未確定記録だけを更新する。別経路で進んだ探索結果は上書きしない。
     bool update_predecessor(Hand black, Move move, Piece captured, bool dag_terminal) {
-        for (Node* entry = records_; entry; entry = entry->next)
-            if (entry->record.stands[BLACK] == black)
-            {
-                if (entry->record.proof_disproof.is_final())
-                    return false;
-                entry->record.set_last_move(move, captured);
-                entry->record.dag_terminal |= dag_terminal;
+        for (auto& record : records_)
+            if (record.stands[BLACK] == black) {
+                if (record.proof_disproof.is_final()) return false;
+                record.set_last_move(move, captured);
+                record.dag_terminal |= dag_terminal;
                 return true;
             }
         return false;
     }
-
-    // OSLのestimateNodeCount: 指定手駒の件数、または同一盤面内の最大値。
     std::size_t estimate_node_count(Hand black, bool dominance_max) const {
         std::size_t exact = 0, maximum = 0;
-        for (const Node* entry = records_; entry; entry = entry->next)
-        {
-            const auto& record = entry->record;
+        for (const auto& record : records_) {
             maximum = std::max(maximum, std::size_t(record.node_count));
-            if (record.stands[BLACK] == black)
-                exact = record.node_count;
+            if (record.stands[BLACK] == black) exact = record.node_count;
         }
         return dominance_max ? maximum : exact;
     }
-
-    // 確定済み、または他スレッドが探索中の記録は残す。
     std::size_t collect(std::size_t threshold) {
         std::size_t removed = 0;
-        Node** link = &records_;
-        while (*link)
-        {
-            Node* node = *link;
-            const auto& record = node->record;
-            if (!record.proof_disproof.is_final() && record.working_threads == 0
-                && record.node_count < threshold)
-            {
-                *link = node->next;
-                destroy(node);
+        const auto removable = [threshold](const StoredRecord& record) {
+            return !record.proof_disproof.is_final() && record.working_threads == 0
+                && record.node_count < threshold;
+        };
+        // 本家と同じく先頭以外を走査した後、先頭を検査する。
+        auto current = records_.begin();
+        while (current != records_.end()) {
+            auto next = std::next(current);
+            if (next == records_.end()) break;
+            if (!removable(*next)) ++current;
+            else {
+                if (next->extended) erase_extra(*next);
+                records_.erase_after(current);
                 ++removed;
             }
-            else
-                link = &node->next;
+        }
+        if (!records_.empty() && removable(records_.front())) {
+            if (records_.front().extended) erase_extra(records_.front());
+            records_.pop_front();
+            ++removed;
         }
         return removed;
     }
 
    private:
-    void destroy(Node* node) {
-        void* memory;
-        if (node->record.extended) {
-            auto* extended = static_cast<ExtendedNode*>(node);
-            memory = extended;
-            extended->~ExtendedNode();
-        } else {
-            memory = node;
-            node->~Node();
-        }
-        if (arena_) arena_->release(memory); else std::free(memory);
-    }
-    void clear() {
-        while (records_)
-        {
-            Node* node = records_;
-            records_ = node->next;
-            destroy(node);
-        }
-    }
-    Node* records_ = nullptr;
-    BoundedArena* arena_ = nullptr;
+    Records records_;
+    // 65手目以降の印がある記録だけを保持する。通常の記録には拡張ポインターを置かない。
+    Extras extras_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
-
 #endif // GPS_DFPN_RECORD_LIST_H_INCLUDED

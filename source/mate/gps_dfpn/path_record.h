@@ -14,29 +14,10 @@
 #include <utility>
 
 #include "bounded_arena.h"
+#include "osl_list_allocator.h"
 #include "path_encoding.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
-
-namespace detail {
-void* allocate_list_node(std::size_t count, std::size_t size);
-void release_list_node(void* node) noexcept;
-
-// 確保元は各ノードに記録するため、異なるarenaのノードも同じリストで解放できる。
-template<typename T> struct ListAllocator {
-    using value_type = T;
-    using is_always_equal = std::true_type;
-    ListAllocator() noexcept = default;
-    template<typename U> ListAllocator(const ListAllocator<U>&) noexcept {}
-    T* allocate(std::size_t count) {
-        static_assert(alignof(T) <= 8, "list node alignment exceeds its allocation header");
-        return static_cast<T*>(allocate_list_node(count, sizeof(T)));
-    }
-    void deallocate(T* node, std::size_t) noexcept { release_list_node(node); }
-    template<typename U> bool operator==(const ListAllocator<U>&) const noexcept { return true; }
-    template<typename U> bool operator!=(const ListAllocator<U>&) const noexcept { return false; }
-};
-} // namespace detail
 
 // 本家のSimpleTwinListと同じ前方リスト。指定されたarenaは解放まで生存すること。
 class TwinList {
