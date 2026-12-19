@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <unordered_map>
 
 #include "../../extra/key128.h"
 #include "board_signature_hash.h"
@@ -23,13 +22,13 @@ class PathTable {
    public:
     explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr,
                        bool retain_empty_boards = true) :
-        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), bounded_(record_arena),
+        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), table_(record_arena),
         retain_empty_boards_(retain_empty_boards) {
         assert(attack == BLACK || attack == WHITE);
     }
 
     PathRecord* try_allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop) {
-        PathList* list = record_arena_ ? bounded_.get_or_create(board) : &table_[board];
+        PathList* list = table_.get_or_create(board);
         if (!list)
             return nullptr;
         bool inserted = false;
@@ -38,10 +37,7 @@ class PathTable {
         // 領域不足で空のリストを作った場合は盤面記録を残さない。
         if (!record && list->empty())
         {
-            if (record_arena_)
-                bounded_.erase(board);
-            else
-                table_.erase(board);
+            table_.erase(board);
         }
         return record;
     }
@@ -85,17 +81,10 @@ class PathTable {
         std::size_t removed = 0, removed_twins = 0;
         // 本家と同様、既定では記録を回収しても盤面キー自体は保持する。
         // 訪問履歴だけを保持する研究用表は、容量を再利用するためキーも回収する。
-        if (record_arena_)
-            bounded_.erase_if([&](PathList& list) {
-                removed += list.collect(gc_threshold_, &removed_twins);
-                return !retain_empty_boards_ && list.empty();
-            });
-        else
-            for (auto it = table_.begin(); it != table_.end();) {
-                removed += it->second.collect(gc_threshold_, &removed_twins);
-                if (!retain_empty_boards_ && it->second.empty()) it = table_.erase(it);
-                else ++it;
-            }
+        table_.erase_if([&](PathList& list) {
+            removed += list.collect(gc_threshold_, &removed_twins);
+            return !retain_empty_boards_ && list.empty();
+        });
         assert(removed <= size_);
         size_ -= removed;
         assert(removed_twins <= twin_count_);
@@ -116,7 +105,7 @@ class PathTable {
             clear();
             return;
         }
-        bounded_.abandon_for_arena_discard();
+        table_.abandon_for_arena_discard();
         record_arena_->discard_all();
         twin_arena_->discard_all();
         ++generation_;
@@ -126,10 +115,7 @@ class PathTable {
 #endif
 
     void clear() {
-        if (record_arena_)
-            bounded_.clear();
-        else
-            table_.clear();
+        table_.clear();
         ++generation_;
         size_ = 0;
         twin_count_ = 0;
@@ -138,18 +124,14 @@ class PathTable {
 
    private:
     const PathList* find(const HASH_KEY& board) const {
-        if (record_arena_)
-            return bounded_.find(board);
-        const auto it = table_.find(board);
-        return it == table_.end() ? nullptr : &it->second;
+        return table_.find(board);
     }
     Color attack_;
     BoundedArena* twin_arena_;
     BoundedArena* record_arena_;
-    std::unordered_map<HASH_KEY, PathList, BoardSignatureHash> table_;
-    // 上限付き表も本家および上限なし表と同じ32bit署名で索引を引く。
+    // 本家と同じく索引は１つ。上限の有無にかかわらず32bit署名で引く。
     // 署名が衝突しても盤面キー全体を照合する。
-    OslArenaMap<PathList> bounded_;
+    OslArenaMap<PathList> table_;
     bool retain_empty_boards_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;

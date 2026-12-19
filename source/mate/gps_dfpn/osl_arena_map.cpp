@@ -182,7 +182,7 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
 template<typename Value>
 OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
     : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
-      active_(arena != nullptr) {}
+      active_(true) {}
 
 template<typename Value>
 OslArenaMap<Value>::~OslArenaMap() { abandon_for_arena_discard(); }
@@ -196,6 +196,13 @@ Value* OslArenaMap<Value>::get_or_create(const HASH_KEY& key) {
 
 template<typename Value>
 bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return active_ && map_.erase(key); }
+
+template<typename Value>
+bool OslArenaMap<Value>::reserve(std::size_t count) {
+    if (!active_) return false;
+    try { map_.reserve(count); return true; }
+    catch (const std::bad_alloc&) { return false; }
+}
 
 template<typename Value>
 void OslArenaMap<Value>::clear() { if (active_) map_.clear(); }

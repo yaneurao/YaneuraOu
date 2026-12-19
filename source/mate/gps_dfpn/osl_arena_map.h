@@ -45,6 +45,7 @@ class OslArenaMap {
     }
     Value* get_or_create(const HASH_KEY& key);
     bool erase(const HASH_KEY& key);
+    bool reserve(std::size_t count);
     void clear();
     // 標準コンテナのデストラクタを呼んでからarenaを一括破棄する。
     void abandon_for_arena_discard();
