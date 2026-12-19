@@ -5,6 +5,9 @@
 #endif
 
 #include <algorithm>
+#if defined(GPS_MOVE_COUNT_STUDY)
+#include <atomic>
+#endif
 #include <array>
 #include <cassert>
 #include <cctype>
@@ -44,6 +47,11 @@
 using std::string;
 
 namespace YaneuraOu {
+
+#if defined(GPS_MOVE_COUNT_STUDY) && defined(YANEURAOU_MATE_ENGINE)
+// 計測専用。下見を含む通常着手を数え、探索ノード上限には使用しない。
+std::atomic<std::uint64_t> gps_move_count{0};
+#endif
 
 using namespace Attacks;
 
@@ -2293,6 +2301,10 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
                             , Eval::DirtyPiece* dirty
 #endif
                             ) {
+
+#if defined(GPS_MOVE_COUNT_STUDY) && defined(YANEURAOU_MATE_ENGINE)
+    gps_move_count.fetch_add(1, std::memory_order_relaxed);
+#endif
 
     ASSERT_LV3(m.is_ok());
 #if defined(GPS_PACKED_EFFECT_STUDY)

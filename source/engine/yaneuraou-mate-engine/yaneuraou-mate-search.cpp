@@ -27,6 +27,10 @@
 using namespace std;
 namespace YaneuraOu {
 
+#if defined(GPS_MOVE_COUNT_STUDY)
+extern std::atomic<std::uint64_t> gps_move_count;
+#endif
+
 using namespace Mate::Dfpn;
 
 namespace {
@@ -185,6 +189,10 @@ class YaneuraOuMateWorker: public Generic::Worker {
         // 前回の停止指示を解除してから探索を開始する。
         solver.dfpn_stop(false);
 
+#if defined(GPS_MOVE_COUNT_STUDY)
+        gps_move_count.store(0, std::memory_order_relaxed);
+#endif
+
         ElapsedTimer time;
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
         TimePoint completedAt = 0;
@@ -242,6 +250,10 @@ class YaneuraOuMateWorker: public Generic::Worker {
         if (threads.stop || time_up())
             solver.dfpn_stop(true);
         wait_search_job();
+
+#if defined(GPS_MOVE_COUNT_STUDY)
+        sync_cout << "info string GPS_MOVE_COUNT " << gps_move_count.load(std::memory_order_relaxed) << sync_endl;
+#endif
 
         // 最後に必ず1回PVを出力する。
         print_pv();
