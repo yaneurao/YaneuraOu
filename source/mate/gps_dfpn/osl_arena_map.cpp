@@ -9,6 +9,7 @@
 
 #include <limits>
 #include <new>
+#include <cstdlib>
 #include <unordered_map>
 #include <utility>
 
@@ -17,6 +18,43 @@
 #include "record_list.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+namespace detail {
+
+// forward_listのallocatorはノードの解放時に確保元を受け取らない。
+// 各ノードの直前に確保元を置き、同一リスト内の異なるarenaにも対応する。
+struct alignas(8) TwinAllocationHeader { BoundedArena* arena; };
+static_assert(sizeof(TwinAllocationHeader) == 8);
+thread_local BoundedArena* twin_allocation_arena = nullptr;
+
+void* allocate_twin_node(std::size_t count, std::size_t size) {
+    if (count > (std::numeric_limits<std::size_t>::max() - sizeof(TwinAllocationHeader)) / size)
+        throw std::bad_alloc();
+    const std::size_t bytes = sizeof(TwinAllocationHeader) + count * size;
+    void* memory = twin_allocation_arena ? twin_allocation_arena->allocate(bytes) : std::malloc(bytes);
+    if (!memory) throw std::bad_alloc();
+    auto* header = ::new (memory) TwinAllocationHeader{twin_allocation_arena};
+    return header + 1;
+}
+
+void release_twin_node(void* node) noexcept {
+    auto* header = static_cast<TwinAllocationHeader*>(node) - 1;
+    if (header->arena) header->arena->release(header);
+    else std::free(header);
+}
+
+} // namespace detail
+
+bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
+    static_assert(std::is_nothrow_copy_constructible_v<PathEncoding>);
+    struct RestoreArena {
+        BoundedArena* previous;
+        ~RestoreArena() { detail::twin_allocation_arena = previous; }
+    } restore{detail::twin_allocation_arena};
+    detail::twin_allocation_arena = arena;
+    try { paths_.push_front(path); return true; }
+    catch (const std::bad_alloc&) { return false; }
+}
+
 namespace {
 
 template<typename T>

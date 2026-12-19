@@ -7192,6 +7192,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             mixed.clear();
             tester.test("GPS twin list releases mixed allocation sources",
                         mixedAdded && mixedFound && mixed.empty() && twinArena.used() == 0);
+            std::atomic<bool> twinThreadsOk{true};
+            auto exerciseTwinThread = [&] {
+                BoundedArena localArena(4096);
+                for (int i = 0; i < 100; ++i) {
+                    TwinList list;
+                    if (!list.push_front(first, &localArena) || !list.push_front(second)
+                        || !list.contains(first) || !list.contains(second))
+                        twinThreadsOk.store(false);
+                }
+                if (localArena.used() != 0) twinThreadsOk.store(false);
+            };
+            std::thread twinThreads[] = {std::thread(exerciseTwinThread), std::thread(exerciseTwinThread)};
+            for (auto& worker : twinThreads) worker.join();
+            tester.test("GPS twin lists keep thread allocation sources independent", twinThreadsOk.load());
             PathTable table(BLACK, &twinArena);
             LoopToDominance loop;
             auto& record = table.allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);

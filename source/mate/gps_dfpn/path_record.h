@@ -7,7 +7,10 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
+#include <forward_list>
+#include <iterator>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 #include "bounded_arena.h"
@@ -15,53 +18,50 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 循環手順を前方リストに保存する。各手順の確保に領域を指定した場合、
-// その領域は手順を解放するまで生存しなければならない。
+namespace detail {
+void* allocate_twin_node(std::size_t count, std::size_t size);
+void release_twin_node(void* node) noexcept;
+
+// 確保元は各ノードに記録するため、異なるarenaのノードも同じリストで解放できる。
+template<typename T> struct TwinAllocator {
+    using value_type = T;
+    using is_always_equal = std::true_type;
+    TwinAllocator() noexcept = default;
+    template<typename U> TwinAllocator(const TwinAllocator<U>&) noexcept {}
+    T* allocate(std::size_t count) {
+        static_assert(alignof(T) <= 8, "twin node alignment exceeds its allocation header");
+        return static_cast<T*>(allocate_twin_node(count, sizeof(T)));
+    }
+    void deallocate(T* node, std::size_t) noexcept { release_twin_node(node); }
+    template<typename U> bool operator==(const TwinAllocator<U>&) const noexcept { return true; }
+    template<typename U> bool operator!=(const TwinAllocator<U>&) const noexcept { return false; }
+};
+} // namespace detail
+
+// 本家のSimpleTwinListと同じ前方リスト。指定されたarenaは解放まで生存すること。
 class TwinList {
-    struct Node { PathEncoding path; Node* next; BoundedArena* arena; };
    public:
     TwinList() = default;
-    ~TwinList() { clear(); }
+    ~TwinList() = default;
     TwinList(const TwinList&) = delete;
     TwinList& operator=(const TwinList&) = delete;
-    TwinList(TwinList&& other) noexcept : head_(std::exchange(other.head_, nullptr)) {}
+    TwinList(TwinList&& other) noexcept : paths_(std::move(other.paths_)) {}
     TwinList& operator=(TwinList&&) = delete;
-    bool empty() const { return head_ == nullptr; }
+    bool empty() const { return paths_.empty(); }
     // 件数は回収時にだけ必要なので、各経路記録には保持しない。
     std::size_t size() const {
-        std::size_t count = 0;
-        for (const Node* node = head_; node; node = node->next)
-            ++count;
-        return count;
+        return static_cast<std::size_t>(std::distance(paths_.begin(), paths_.end()));
     }
     bool contains(const PathEncoding& path) const {
-        for (const Node* node = head_; node; node = node->next)
-            if (node->path == path)
+        for (const auto& value : paths_)
+            if (value == path)
                 return true;
         return false;
     }
-    bool push_front(const PathEncoding& path, BoundedArena* arena = nullptr) {
-        void* memory = arena ? arena->allocate(sizeof(Node)) : std::malloc(sizeof(Node));
-        if (!memory)
-            return false;
-        head_ = ::new (memory) Node{path, head_, arena};
-        return true;
-    }
-    void clear() {
-        while (head_)
-        {
-            Node* node = head_;
-            head_ = node->next;
-            BoundedArena* arena = node->arena;
-            node->~Node();
-            if (arena)
-                arena->release(node);
-            else
-                std::free(node);
-        }
-    }
+    bool push_front(const PathEncoding& path, BoundedArena* arena = nullptr);
+    void clear() { paths_.clear(); }
    private:
-    Node* head_ = nullptr;
+    std::forward_list<PathEncoding, detail::TwinAllocator<PathEncoding>> paths_;
 };
 
 struct PathRecord {
