@@ -3,8 +3,10 @@
 #define GPS_DFPN_RECORD_MOVE_ORDER_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bitset>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -81,19 +83,35 @@ class RecordMoveSubset {
                                                 const std::vector<Move>& selected) {
         if (canonical.size() > MAX_MOVES || selected.size() > canonical.size())
             return std::nullopt;
-        for (std::size_t i = 0; i < canonical.size(); ++i)
-            if (std::find(canonical.begin(), canonical.begin() + i, canonical[i]) != canonical.begin() + i)
-                return std::nullopt;
+        // 合法応手を固定順の添字に対応させる。手の32bit全体で比較し、
+        // 衝突は線形探索する。サイズを十分に取り、重複も従来どおり拒否する。
+        constexpr std::size_t max_table_size = 2048;
+        constexpr std::uint16_t empty = 0xffff;
+        static_assert(MAX_MOVES < max_table_size / 2 && MAX_MOVES < empty);
+        std::array<std::uint16_t, max_table_size> slots;
+        std::size_t table_size = 2;
+        while (table_size < canonical.size() * 2) table_size *= 2;
+        std::fill_n(slots.begin(), table_size, empty);
+        const auto slot_for = [&](Move move) {
+            std::size_t slot = (std::uint32_t(move.to_u32() * 2654435761u) >> 16) & (table_size - 1);
+            while (slots[slot] != empty && canonical[slots[slot]] != move)
+                slot = (slot + 1) & (table_size - 1);
+            return slot;
+        };
+        for (std::size_t i = 0; i < canonical.size(); ++i) {
+            const auto slot = slot_for(canonical[i]);
+            if (slots[slot] != empty) return std::nullopt;
+            slots[slot] = std::uint16_t(i);
+        }
         RecordMoveSubset result;
         result.total_ = canonical.size();
         result.indices_.reserve(selected.size());
         std::bitset<MAX_MOVES> used;
         for (Move move : selected)
         {
-            const auto it = std::find(canonical.begin(), canonical.end(), move);
-            if (it == canonical.end())
-                return std::nullopt;
-            const auto index = std::size_t(it - canonical.begin());
+            const auto slot = slot_for(move);
+            if (slots[slot] == empty) return std::nullopt;
+            const auto index = std::size_t(slots[slot]);
             if (used[index])
                 return std::nullopt;
             used[index] = true;

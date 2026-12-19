@@ -4256,6 +4256,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS partial child flags reject duplicate moves and stray flags",
                     !Mate::GpsDfpn::RecordMoveSubset::make(canonicalMoves, duplicateSubset)
                     && subsetOrder && selectedRecord && !subsetOrder->merge(subsetSource, *selectedRecord));
+        {
+            // 下位16bitが同じ手も32bit全体で区別し、最大手数でも衝突を扱う。
+            std::vector<Move> many;
+            for (unsigned i = 0; i < MAX_MOVES; ++i)
+                many.emplace_back((i << 16) | 0x1234u);
+            std::vector<Move> selection = {many[599], many[0], many[257]};
+            auto mapping = Mate::GpsDfpn::RecordMoveSubset::make(many, selection);
+            Mate::GpsDfpn::Record record;
+            record.solved.set(599);
+            record.dag_moves.set(257);
+            const auto selected = mapping ? mapping->select(record) : std::nullopt;
+            auto duplicate = many;
+            duplicate[599] = duplicate[2];
+            selection.push_back(Move((600u << 16) | 0x1234u));
+            tester.test("GPS partial child mapping handles full move keys and capacity",
+                        selected && selected->solved.test(0) && selected->dag_moves.test(2)
+                        && !Mate::GpsDfpn::RecordMoveSubset::make(duplicate, {many[0]})
+                        && !Mate::GpsDfpn::RecordMoveSubset::make(many, selection));
+        }
         pos_init("9/9/9/9/6rG1/8l/8b/8K/6k2 w p 1");
         const auto discoveredNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         auto discoveredChecks = generate_check_moves(pos).moves;
