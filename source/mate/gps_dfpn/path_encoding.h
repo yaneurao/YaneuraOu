@@ -6,7 +6,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <memory>
 #include <random>
 
 #include "../../types.h"
@@ -54,8 +53,8 @@ class PathEncoding {
 
     // 一度だけ生成し、全インスタンスで読み取り専用に共有する。
     static const Values& values() {
-        static const auto table = [] {
-            auto result = std::make_unique<Values>();
+        static Values table;
+        static const bool initialized = [] {
             std::mt19937 rng;
             // 全256升分の乱数をOSLと同じ順序で保存する。
             for (std::size_t depth = 0; depth < DepthCount; ++depth)
@@ -64,12 +63,13 @@ class PathEncoding {
                     {
                         const std::uint64_t high = rng();
                         const std::uint32_t low = rng();
-                        (*result)[(depth * SquareCount + square) * PieceCount + piece]
+                        table[(depth * SquareCount + square) * PieceCount + piece]
                           = (high << 32) + (low & ~std::uint32_t(1));
                     }
-            return result;
+            return true;
         }();
-        return *table;
+        (void) initialized;
+        return table;
     }
 
     // OpenShogiLibの駒種番号。移動前と移動後で成りを区別する。
