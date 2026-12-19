@@ -538,7 +538,6 @@ void GpsPackedEffect::init(const Position& pos) {
     std::memset(hands, 0, sizeof(hands));
     pieces_onboard[BLACK] = pieces_onboard[WHITE] = promoted = 0;
     effected_mask[BLACK] = effected_mask[WHITE] = 0;
-    std::memset(board_id, 255, sizeof(board_id));
     std::memset(piece_square, SQ_NB, sizeof(piece_square));
     std::memset(mobility, SQ_NB, sizeof(mobility));
     std::fill(std::begin(shadow_board), std::end(shadow_board), 0xfff14000u);
@@ -570,7 +569,6 @@ void GpsPackedEffect::init(const Position& pos) {
             valid = false;
             return;
         }
-        board_id[sq]  = std::uint8_t(id);
         set_shadow(sq, pos.piece_on(sq), unsigned(id));
         pieces_onboard[color_of(pos.piece_on(sq))] |= std::uint64_t(1) << id;
         if (is_promoted(pos.piece_on(sq)))
@@ -592,7 +590,7 @@ void GpsPackedEffect::init(const Position& pos) {
     for (auto bb = pos.pieces(); bb;)
     {
         const Square sq = bb.pop_lsb();
-        piece_effect<false, true>(shadow_piece(sq), sq, board_id[sq]);
+        piece_effect<false, true>(shadow_piece(sq), sq, shadow_number(sq));
     }
     // NumEffectState::initEffect marks all currently effected pieces as changed.
     effected_changed[BLACK] = effected_mask[BLACK];
@@ -618,7 +616,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
     gps_last_undo         = false;
     const Square to       = m.to_sq();
     const Piece  captured = shadow_piece(to);
-    taken                 = board_id[to];
+    taken                 = std::uint8_t(shadow_number(to));
     if (m.is_drop())
     {
         const auto h = hands[us][m.move_dropped_piece()];
@@ -633,7 +631,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
     else
     {
         const Square from = m.from_sq();
-        moving            = board_id[from];
+        moving            = std::uint8_t(shadow_number(from));
         const Piece old   = shadow_piece(from);
         if (captured != NO_PIECE)
         {
@@ -732,22 +730,15 @@ void GpsPackedEffect::rewind(
     std::memcpy(effected_mask, previous_effected_mask, sizeof(effected_mask));
 }
 void GpsPackedEffect::do_ids(
-  Move m, Color us, Piece captured, std::uint8_t& moving, std::uint8_t& taken) {
+  Move m, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken) {
     const Square to = m.to_sq();
-    taken           = board_id[to];
     if (m.is_drop())
     {
         auto& h = hands[us][m.move_dropped_piece()];
-        if (!h || taken != 255)
+        if (!h || taken != 255 || moving >= 40 || !(h & (std::uint64_t(1) << moving)))
             std::abort();
-        moving = std::uint8_t(LSB64(h));
-        h &= h - 1;
+        h &= ~(std::uint64_t(1) << moving);
         pieces_onboard[us] |= std::uint64_t(1) << moving;
-    }
-    else
-    {
-        moving                = board_id[m.from_sq()];
-        board_id[m.from_sq()] = 255;
     }
     if (moving >= 40)
         std::abort();
@@ -760,7 +751,6 @@ void GpsPackedEffect::do_ids(
         promoted &= ~(std::uint64_t(1) << taken);
         piece_square[taken] = SQ_NB;
     }
-    board_id[to]         = moving;
     piece_square[moving] = std::uint8_t(to);
     if (is_promoted(m.moved_after_piece()))
         promoted |= std::uint64_t(1) << moving;
@@ -775,13 +765,10 @@ void GpsPackedEffect::undo_ids(
         hands[us][m.move_dropped_piece()] |= std::uint64_t(1) << moving;
         pieces_onboard[us] &= ~(std::uint64_t(1) << moving);
         promoted &= ~(std::uint64_t(1) << moving);
-        board_id[to]         = 255;
         piece_square[moving] = SQ_NB;
     }
     else
     {
-        board_id[m.from_sq()] = moving;
-        board_id[to]          = taken;
         piece_square[moving]  = std::uint8_t(m.from_sq());
         if (is_promoted(shadow_piece(m.from_sq())))
             promoted |= std::uint64_t(1) << moving;
@@ -829,13 +816,13 @@ void GpsPackedEffect::verify(const Position& pos) const {
     std::uint8_t  expected_effected[40][8];
     std::memset(expected_effected, 255, sizeof(expected_effected));
     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
-        if (shadow_piece(sq) != pos.piece_on(sq) || shadow_number(sq) != board_id[sq])
+        if (shadow_piece(sq) != pos.piece_on(sq))
             std::abort();
     for (auto bb = pos.pieces(); bb;)
     {
         const Square   from = bb.pop_lsb();
         const Piece    pc   = pos.piece_on(from);
-        const unsigned id   = board_id[from];
+        const unsigned id   = shadow_number(from);
         if (id >= 40 || piece_square[id] != from)
             std::abort();
         const auto bit = std::uint64_t(1) << id;
@@ -851,7 +838,7 @@ void GpsPackedEffect::verify(const Position& pos) const {
         while (longTargets)
         {
             const Square target    = longTargets.pop_lsb();
-            const auto   receiving = board_id[target];
+            const auto   receiving = shadow_number(target);
             if (receiving >= 40)
                 std::abort();
             expected_effected[receiving][gps_dir(from, target)] = std::uint8_t(id);
@@ -861,7 +848,7 @@ void GpsPackedEffect::verify(const Position& pos) const {
     for (auto bb = pos.pieces(); bb;) {
         const Square sq = bb.pop_lsb();
         for (Color c : {BLACK, WHITE})
-            if (pos.attackers_to(c, sq)) expected_mask[c] |= std::uint64_t(1) << board_id[sq];
+            if (pos.attackers_to(c, sq)) expected_mask[c] |= std::uint64_t(1) << shadow_number(sq);
     }
     if (expected_mask[BLACK] != effected_mask[BLACK] || expected_mask[WHITE] != effected_mask[WHITE]) {
         std::cerr << "GPS_EFFECTED_MASK_MISMATCH " << pos.sfen() << std::endl; std::abort();
@@ -903,7 +890,7 @@ void GpsPackedEffect::verify(const Position& pos) const {
                 std::abort();
             }
             if (first < SQ_NB) {
-                const unsigned blocker = board_id[first];
+                const unsigned blocker = shadow_number(first);
                 const unsigned slider = expected_effected[blocker][7 - d];
                 if (slider < 40 && (expected_onboard[~defender] & (std::uint64_t(1) << slider)))
                     expected_pins |= std::uint64_t(1) << blocker;

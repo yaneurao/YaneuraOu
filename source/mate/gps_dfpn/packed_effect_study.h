@@ -16,7 +16,7 @@ struct GpsPackedEffect {
     std::uint64_t king8_info[COLOR_NB];
     std::uint8_t king_mobility[COLOR_NB][8];
     bool changed_valid;
-    std::uint8_t  board_id[SQ_NB], piece_square[40];
+    std::uint8_t  piece_square[40];
     // OSL SimpleState::board: 256升、１升に駒種・先後・駒番号・升を格納する。
     std::uint32_t shadow_board[256];
     std::uint8_t effected_num[40][8];
@@ -65,7 +65,7 @@ struct GpsPackedEffect {
     void         forward(Move move, Color us, std::uint8_t& moving, std::uint8_t& taken);
     void     rewind(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken,
                     const std::uint64_t previous_effected_mask[COLOR_NB]);
-    void     do_ids(Move move, Color us, Piece captured, std::uint8_t& moving, std::uint8_t& taken);
+    void     do_ids(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
     void     undo_ids(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
     unsigned count(Color c, Square sq) const {
         return unsigned((effect[sq] >> (c == BLACK ? 48 : 54)) & 63);

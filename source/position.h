@@ -504,12 +504,12 @@ class Position {
     }
     u64 gps_piece_number_mask(Square sq) const {
         ASSERT_LV3(gps_effect_valid());
-        const unsigned id = gps_effect_board.board_id[sq];
+        const unsigned id = gps_effect_board.shadow_number(sq);
         return id < 40 ? u64(1) << id : 0;
     }
     int gps_piece_number(Square sq) const {
         ASSERT_LV3(gps_effect_valid() && sq < SQ_NB);
-        const unsigned id = gps_effect_board.board_id[sq];
+        const unsigned id = gps_effect_board.shadow_number(sq);
         return id < 40 ? int(id) : -1;
     }
     u64 gps_hand_piece_numbers(Color c, PieceType pt) const {
