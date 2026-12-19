@@ -47,35 +47,25 @@ class PathEncoding {
 
    private:
     static constexpr std::size_t DepthCount = 256;
-    // OSLの添字は256升だが、将棋で使うのは駒打ち元0と盤上81升だけ。
-    static constexpr std::size_t OriginalSquareCount = 256;
-    static constexpr std::size_t StoredSquareCount = 1 + SQ_NB;
+    // 本家と同じ256升の添字をそのまま保持する。
+    static constexpr std::size_t SquareCount = 256;
     static constexpr std::size_t PieceCount = 16;
-    using Values = std::array<std::uint64_t, DepthCount * StoredSquareCount * PieceCount>;
-
-    static constexpr bool stored_square(std::size_t square) {
-        return square == 0 || (square / 16 >= 1 && square / 16 <= 9
-                               && square % 16 >= 2 && square % 16 <= 10);
-    }
-    static constexpr std::size_t compact_square(std::size_t square) {
-        return square == 0 ? 0 : 1 + (square / 16 - 1) * 9 + (square % 16 - 2);
-    }
+    using Values = std::array<std::uint64_t, DepthCount * SquareCount * PieceCount>;
 
     // 一度だけ生成し、全インスタンスで読み取り専用に共有する。
     static const Values& values() {
         static const auto table = [] {
             auto result = std::make_unique<Values>();
             std::mt19937 rng;
-            // 全256升分の乱数を生成し、OSLと同じ順序の値を必要な升だけ保存する。
+            // 全256升分の乱数をOSLと同じ順序で保存する。
             for (std::size_t depth = 0; depth < DepthCount; ++depth)
-                for (std::size_t square = 0; square < OriginalSquareCount; ++square)
+                for (std::size_t square = 0; square < SquareCount; ++square)
                     for (std::size_t piece = 0; piece < PieceCount; ++piece)
                     {
                         const std::uint64_t high = rng();
                         const std::uint32_t low = rng();
-                        if (stored_square(square))
-                            (*result)[(depth * StoredSquareCount + compact_square(square)) * PieceCount + piece]
-                              = (high << 32) + (low & ~std::uint32_t(1));
+                        (*result)[(depth * SquareCount + square) * PieceCount + piece]
+                          = (high << 32) + (low & ~std::uint32_t(1));
                     }
             return result;
         }();
@@ -91,16 +81,19 @@ class PathEncoding {
     }
 
     static std::uint64_t move_key(int depth, Move move) {
-        // 圧縮添字は打ち駒の移動元が0、盤上の升が1 + Square。
-        // 元の256升形式に変換してから圧縮し直す必要はない。
+        // OSLの升は筋 * 16 + (段 + 1)、打ち駒の移動元は0。
         static_assert(SQ_11 == 0 && SQ_12 == 1 && SQ_21 == 9 && SQ_99 == 80 && SQ_NB == 81);
         assert(depth >= 0 && int(move.to_sq()) < SQ_NB);
         const PieceType after = type_of(move.moved_after_piece());
         const PieceType before = move.is_promote() ? raw_type_of(move.moved_after_piece()) : after;
-        const std::size_t from = move.is_drop() ? 0 : 1 + std::size_t(move.from_sq());
-        const std::size_t to = 1 + std::size_t(move.to_sq());
-        assert(from < StoredSquareCount && to < StoredSquareCount);
-        const auto offset = std::size_t(depth) % DepthCount * StoredSquareCount * PieceCount;
+        const auto osl_square = [](Square square) {
+            const auto index = std::size_t(square);
+            return (index / 9 + 1) * 16 + index % 9 + 2;
+        };
+        const std::size_t from = move.is_drop() ? 0 : osl_square(move.from_sq());
+        const std::size_t to = osl_square(move.to_sq());
+        assert(from < SquareCount && to < SquareCount);
+        const auto offset = std::size_t(depth) % DepthCount * SquareCount * PieceCount;
         const auto& table = values();
         return table[offset + from * PieceCount + piece_index(before)]
              + table[offset + to * PieceCount + piece_index(after)] + 1;
