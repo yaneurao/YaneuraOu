@@ -51,6 +51,7 @@ inline std::optional<std::vector<Move>> osl_escape_generated_order(const Positio
         return std::nullopt;
     using Key = std::tuple<int, int, int, int, int, int>;
     std::vector<std::pair<Key, Move>> keyed;
+    keyed.reserve(moves.size());
     for (Move move : moves)
     {
         const auto phase = osl_escape_phase(pos, move);
