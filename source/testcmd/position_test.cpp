@@ -7272,6 +7272,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             }
             tester.test("GPS path list retains active entry after allocation failure and GC", ok && arena.used() == 0);
         }
+        {
+            const auto exerciseRetainedBoard = [&](BoundedArena* arena) {
+                PathTable paths(BLACK, nullptr, arena);
+                const HASH_KEY board(0x12345678);
+                LoopToDominance loop;
+                if (paths.has_board_entry(board) || !paths.try_allocate(board, HAND_ZERO, 0, loop)) return false;
+                if (paths.collect() != 1 || paths.size() != 0 || !paths.has_board_entry(board)) return false;
+                if (!paths.try_allocate(board, HAND_ZERO, 1, loop)) return false;
+                paths.clear();
+                return paths.size() == 0 && !paths.has_board_entry(board);
+            };
+            BoundedArena arena(65536);
+            const bool heap = exerciseRetainedBoard(nullptr);
+            const bool bounded = exerciseRetainedBoard(&arena);
+            tester.test("GPS path GC retains empty board entries like OSL", heap && bounded && arena.used() == 0);
+        }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         {
             // 署名の下位32bitが同一でも、盤面キー全体が違えば別記録。

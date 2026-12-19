@@ -21,8 +21,10 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 探索スレッドごとに所有し、共有する場合の同期は呼び出し側が行う。
 class PathTable {
    public:
-    explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr) :
-        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), bounded_(record_arena) {
+    explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr,
+                       bool retain_empty_boards = true) :
+        attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena), bounded_(record_arena),
+        retain_empty_boards_(retain_empty_boards) {
         assert(attack == BLACK || attack == WHITE);
     }
 
@@ -62,6 +64,8 @@ class PathTable {
     }
 
     std::size_t size() const { return size_; }
+    // 本家の経路表はGC後に記録がなくなっても盤面キーを残す。
+    bool has_board_entry(const HASH_KEY& board) const { return find(board) != nullptr; }
     std::size_t twin_count() const { return twin_count_; }
 
     // recordはこの表の訪問中の記録。循環手順の追加をここに集約する。
@@ -79,21 +83,18 @@ class PathTable {
     // メモリ使用率に応じた追加の閾値調整は、ソルバー側で判断する。
     std::size_t collect() {
         std::size_t removed = 0, removed_twins = 0;
-        // OSLは空になった局面キーを保持するが、ここでは削除する。
-        // 特に制限付きarenaでは、空キーを残すと記録のための領域を回収できない。
+        // 本家と同様、既定では記録を回収しても盤面キー自体は保持する。
+        // 訪問履歴だけを保持する研究用表は、容量を再利用するためキーも回収する。
         if (record_arena_)
             bounded_.erase_if([&](PathList& list) {
                 removed += list.collect(gc_threshold_, &removed_twins);
-                return list.empty();
+                return !retain_empty_boards_ && list.empty();
             });
         else
-            for (auto it = table_.begin(); it != table_.end();)
-            {
+            for (auto it = table_.begin(); it != table_.end();) {
                 removed += it->second.collect(gc_threshold_, &removed_twins);
-                if (it->second.empty())
-                    it = table_.erase(it);
-                else
-                    ++it;
+                if (!retain_empty_boards_ && it->second.empty()) it = table_.erase(it);
+                else ++it;
             }
         assert(removed <= size_);
         size_ -= removed;
@@ -149,6 +150,7 @@ class PathTable {
     // 上限付き表も本家および上限なし表と同じ32bit署名で索引を引く。
     // 署名が衝突しても盤面キー全体を照合する。
     OslArenaMap<PathList> bounded_;
+    bool retain_empty_boards_;
     std::size_t size_ = 0;
     std::size_t twin_count_ = 0;
     std::size_t gc_threshold_ = 10;

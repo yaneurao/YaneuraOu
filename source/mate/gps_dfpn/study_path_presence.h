@@ -22,7 +22,7 @@ class StudyPathPresence {
    public:
     explicit StudyPathPresence(Color attacker, std::size_t bytes, bool frontier = false, bool dominance = false,
                                bool mate_hints = false) :
-        arena_(bytes), paths_(attacker, nullptr, &arena_), masks_(arena_) {
+        arena_(bytes), paths_(attacker, nullptr, &arena_, false), masks_(arena_) {
         if (frontier) frontier_.emplace(arena_);
         if (dominance) dominance_.emplace(arena_);
         if (mate_hints) mate_hints_.emplace(&arena_);
