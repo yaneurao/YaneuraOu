@@ -49,11 +49,12 @@ class AttackChildren {
     // それを超える局面だけ、別領域に残りの子を保持する。
     static constexpr std::size_t FixedCapacity = 150;
     struct Storage {
-        std::array<Move, FixedCapacity> moves{};
+        // Like OSL's fixed-capacity vectors, unused trivial slots need no initialization.
+        std::array<Move, FixedCapacity> moves;
         std::array<Record, FixedCapacity> records{};
-        std::array<const PathRecord*, FixedCapacity> paths{};
+        std::array<const PathRecord*, FixedCapacity> paths;
         std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
-        std::array<std::uint8_t, FixedCapacity> proof_costs{};
+        std::array<std::uint8_t, FixedCapacity> proof_costs;
         std::array<Payload, FixedCapacity> payloads{};
     };
     std::unique_ptr<Storage> fixed_;
@@ -128,7 +129,7 @@ class AttackChildren {
     std::size_t size() const { return size_; }
     bool empty() const { return size() == 0; }
     void reserve(std::size_t n) {
-        if (n && !fixed_) fixed_ = std::make_unique<Storage>();
+        if (n && !fixed_) fixed_.reset(new Storage);
         if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);
     }
     void resize(std::size_t n) {
@@ -154,7 +155,7 @@ class AttackChildren {
     }
     // 子の各配列へ直接移し、中間のChildによるRecordのmoveを避ける。
     void push_back(Move move, AttackChild&& state, bool skipped = false, bool history_blocked = false) {
-        if (!fixed_) fixed_ = std::make_unique<Storage>();
+        if (!fixed_) fixed_.reset(new Storage);
         if (size_ < FixedCapacity) {
             fixed_->moves[size_] = move;
             fixed_->records[size_] = std::move(state.record);

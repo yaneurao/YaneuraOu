@@ -45,9 +45,10 @@ class DefenseChildren {
     // 本家と同じ150手分の固定配列。超過した場合だけ別領域を使う。
     static constexpr std::size_t FixedCapacity = 150;
     struct Storage {
-        std::array<Move, FixedCapacity> moves{};
+        // Unused trivial slots are initialized when the child is appended.
+        std::array<Move, FixedCapacity> moves;
         std::array<Record, FixedCapacity> records{};
-        std::array<const PathRecord*, FixedCapacity> paths{};
+        std::array<const PathRecord*, FixedCapacity> paths;
         std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
         std::array<Payload, FixedCapacity> payloads{};
     };
@@ -120,7 +121,7 @@ class DefenseChildren {
     std::size_t size() const { return size_; }
     bool empty() const { return size() == 0; }
     void reserve(std::size_t n) {
-        if (n && !fixed_) fixed_ = std::make_unique<Storage>();
+        if (n && !fixed_) fixed_.reset(new Storage);
         if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);
     }
     void resize(std::size_t n) {
@@ -141,7 +142,7 @@ class DefenseChildren {
         fixed_.swap(other.fixed_); overflow_.swap(other.overflow_); std::swap(size_, other.size_);
     }
     void push_back(Child child) {
-        if (!fixed_) fixed_ = std::make_unique<Storage>();
+        if (!fixed_) fixed_.reset(new Storage);
         if (size_ < FixedCapacity) {
             fixed_->moves[size_] = child.move;
             fixed_->records[size_] = std::move(child.state.record);
