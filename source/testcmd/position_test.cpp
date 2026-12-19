@@ -9240,6 +9240,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && escapeNode.record.proof_disproof == ProofDisproof::no_checkmate()
                     && escapeNode.record.best_move == interpose
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        {
+            RecordTable mateRecords(BLACK);
+            PathTable matePaths(BLACK);
+            pos.do_move(interpose);
+            Record mateChild(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            mateChild.proof_disproof = ProofDisproof::checkmate();
+            mateChild.set_proof_pieces(HAND_ZERO);
+            const bool stored = mateRecords.store(pos.board_key(), mateChild);
+            LoopToDominance loop;
+            const auto& matePath = matePaths.allocate(pos.board_key(), pos.hand_of(BLACK), 1, loop);
+            pos.undo_move(interpose);
+            const auto normal = probe_defense_child(pos, interpose, mateRecords, matePaths);
+            const auto early = probe_defense_child(pos, interpose, mateRecords, matePaths, true);
+            const auto node = prepare_defense_node(pos, mateRecords, matePaths, rootPath);
+            bool solved = false;
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                if (node.children[i].move == interpose) solved = node.record.solved.test(i);
+            tester.test("GPS defense mate can skip resolved child path",
+                        stored && normal.path == &matePath && !early.path
+                        && early.record.proof_disproof.is_checkmate_success() && solved
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         defenseRecords.clear();
         {
             VisitLock visiting(defensePath);

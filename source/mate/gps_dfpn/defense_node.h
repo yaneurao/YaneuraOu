@@ -268,7 +268,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
         child = std::move(*probed.child);
     }
     else
-        child = probe_defense_child(pos, move, records, paths);
+        child = probe_defense_child(pos, move, records, paths, true);
     if (child.record.proof_disproof.is_checkmate_fail())
     {
         if (child.record.proof_disproof.is_loop_detection()
