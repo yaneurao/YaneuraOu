@@ -7803,6 +7803,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos.undo_move(checkingDrop);
         const auto knownChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         {
+            const auto early = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths, nullptr, true);
+            const auto node = prepare_attack_node(pos, gpsRecords, gpsPaths, PathEncoding(BLACK));
+            bool solved = false;
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                if (node.children[i].move == checkingDrop) solved = node.record.solved.test(i);
+            tester.test("GPS attack no-mate can skip resolved child path and cost",
+                        knownChild && early && knownChild->path == &savedPath && !early->path
+                        && early->proof_cost == 0 && early->record.proof_disproof.is_checkmate_fail()
+                        && solved && pos.key() == rootKey);
+        }
+        {
             RecordTable winningRecords(BLACK);
             pos.do_move(checkingDrop);
             Record winning(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -7859,12 +7870,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 auto& path = paths.allocate(pawnPos->board_key(), pawnPos->hand_of(BLACK), 1, loop);
                 ok = records.store(pawnPos->board_key(), child);
                 pawnPos->undo_move(pawnDrop);
+                const auto normal = probe_attack_child(*pawnPos, pawnDrop, records, paths);
                 const auto result = probe_attack_child(*pawnPos, pawnDrop, records, paths, nullptr, true);
-                ok = ok && result && result->pawn_foul
-                   && result->record.proof_disproof == ProofDisproof::pawn_checkmate() && result->path == &path
-                   && result->proof_cost == attack_proof_cost(*pawnPos, pawnDrop);
+                ok = ok && normal && normal->path == &path
+                   && normal->proof_cost == attack_proof_cost(*pawnPos, pawnDrop)
+                   && result && result->pawn_foul
+                   && result->record.proof_disproof == ProofDisproof::pawn_checkmate() && !result->path
+                   && result->proof_cost == 0;
             }
-            tester.test("GPS pawn-drop foul keeps path when mate lookup is skipped", ok);
+            tester.test("GPS pawn-drop foul can skip resolved child path and cost", ok);
         }
         BoundedArena sharedChildArena(8 * 1024 * 1024);
         ConcurrentPositionRecordTable sharedChildRecords(sharedChildArena, true);
