@@ -2680,6 +2680,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             packed.piece_info[0] = GpsPackedEffect::pack_piece(B_PAWN, 0, SQ_NB);
             matches &= packed.piece_info[0] == 0x000a0000 && packed.piece_square(0) == SQ_NB;
             tester.test("packed shadow pieces match OSL layout", matches);
+            bool effectIndexesMatch = true;
+            for (int square = 0; square < SQ_NB; ++square) {
+                const unsigned originalSquare = unsigned(square / 9 + 1) * 16 + unsigned(square % 9 + 2);
+                packed.effect_at(Square(square)) = std::uint64_t(square + 1);
+                effectIndexesMatch &= packed.effects[originalSquare] == std::uint64_t(square + 1);
+            }
+            tester.test("effect board uses OSL square indexes", effectIndexesMatch);
         }
         {
             GpsPackedEffect packed{};
@@ -2794,7 +2801,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         add(bool(e.changed_effects[c] & (File(f) | Rank(r))));
             for (int r = 0; r < 9; ++r)
                 for (int f = 8; f >= 0; --f)
-                    add(e.effect[File(f) | Rank(r)]);
+                    add(e.effect_at(File(f) | Rank(r)));
             constexpr int directionMap[8] = {2, 1, 0, 4, 3, 7, 6, 5};
             for (int id = 0; id < 40; ++id)
                 for (int d : directionMap)

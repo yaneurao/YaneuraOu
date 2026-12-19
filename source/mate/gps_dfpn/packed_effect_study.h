@@ -6,7 +6,9 @@
 namespace YaneuraOu {
 class Position;
 struct GpsPackedEffect {
-    std::uint64_t effect[SQ_NB];
+    // OSL NumSimpleEffectTable::effects と同じ256升の64bit利き情報。
+    // 現状は盤上のみ更新し、OSLが保持する盤外への利きは未移植。
+    alignas(16) std::uint64_t effects[256];
     // OSL SimpleStateのstand_maskとstand_count。枚数はKINGからROOKの順。
     std::uint64_t stand_mask[COLOR_NB];
     std::uint8_t stand_count[COLOR_NB][8];
@@ -19,9 +21,9 @@ struct GpsPackedEffect {
     std::uint8_t king_mobility[COLOR_NB][8];
     bool changed_valid;
     // OSL SimpleState::board: 256升、１升に駒種・先後・駒番号・升を格納する。
-    std::uint32_t shadow_board[256];
+    alignas(16) std::uint32_t shadow_board[256];
     // OSL SimpleState::pieces: 駒番号ごとに同じ形式の駒情報を保持する。
-    std::uint32_t piece_info[40];
+    alignas(16) std::uint32_t piece_info[40];
     std::uint8_t effected_num[40][8];
     // As in GPS MobilityContent, adjacent direction numbers share a slot:
     // each long-range piece has at most one applicable direction per pair.
@@ -98,6 +100,8 @@ struct GpsPackedEffect {
         ASSERT_LV3(index / 16 >= 1 && index / 16 <= 9 && index % 16 >= 2 && index % 16 <= 10);
         return Square((index / 16 - 1) * 9 + index % 16 - 2);
     }
+    std::uint64_t& effect_at(Square sq) { return effects[osl_square(sq)]; }
+    std::uint64_t effect_at(Square sq) const { return effects[osl_square(sq)]; }
     void         init(const Position& pos);
     void update_king_ray(Color defender, int direction);
     void update_king_mobility(Move move, Color us, std::uint8_t moving, std::uint8_t taken);
@@ -116,7 +120,7 @@ struct GpsPackedEffect {
     void     do_ids(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
     void     undo_ids(Move move, Color us, Piece captured, std::uint8_t moving, std::uint8_t taken);
     unsigned count(Color c, Square sq) const {
-        return unsigned((effect[sq] >> (c == BLACK ? 48 : 54)) & 63);
+        return unsigned((effect_at(sq) >> (c == BLACK ? 48 : 54)) & 63);
     }
     bool additional_attack(Square target, Color attack) const;
     void verify(const Position& pos) const;

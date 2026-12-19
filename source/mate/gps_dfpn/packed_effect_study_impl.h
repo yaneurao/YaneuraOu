@@ -154,7 +154,7 @@ void gps_long_add(std::uint64_t* board, Bitboard bb, unsigned id) {
 }
 }
 template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::apply_effect(Square target, Color attack, std::uint64_t change) {
-    if constexpr (Add) effect[target] += change; else effect[target] -= change;
+    if constexpr (Add) effect_at(target) += change; else effect_at(target) -= change;
     const auto receiving = (Track || UpdateMask) ? shadow_number(target) : 255;
     if constexpr (Track) {
         changed_effects[attack] |= target;
@@ -172,7 +172,7 @@ template<bool Track, bool Add> void GpsPackedEffect::apply_empty_effect(Square t
 #if defined(GPS_PACKED_EFFECT_VERIFY)
     if (shadow_piece(target) != NO_PIECE || shadow_number(target) < 40) std::abort();
 #endif
-    if constexpr (Add) effect[target] += change; else effect[target] -= change;
+    if constexpr (Add) effect_at(target) += change; else effect_at(target) -= change;
     if constexpr (Track) changed_effects[attack] |= target;
 }
 void GpsPackedEffect::refresh_occupied_masks(std::uint8_t moving, std::uint8_t taken,
@@ -335,8 +335,8 @@ void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) 
     }
 }
 template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(Square sq, std::uint8_t blocker) {
-    if constexpr (Track) changed_pieces |= effect[sq];
-    auto sliders = (effect[sq] >> 40) & 0xff;
+    if constexpr (Track) changed_pieces |= effect_at(sq);
+    auto sliders = (effect_at(sq) >> 40) & 0xff;
     while (sliders)
     {
         const unsigned id = 32 + LSB64(sliders);
@@ -485,7 +485,7 @@ template<Color Defender> std::uint64_t GpsPackedEffect::make_king8_info_for() co
                         + ((empty ? UINT64_C(0x100010100) : UINT64_C(0x10100)) << dir);
             return;
         }
-        auto defenders = effect[to] & defense;
+        auto defenders = effect_at(to) & defense;
         bool enough = (defenders & ~pinned) != 0;
         defenders &= pinned;
         while (!enough && defenders) {
@@ -515,7 +515,7 @@ template<Color Defender> std::uint64_t GpsPackedEffect::make_king8_info_for() co
     add_direction(std::integral_constant<int, 5>{});
     add_direction(std::integral_constant<int, 6>{});
     add_direction(std::integral_constant<int, 7>{});
-    auto sliders = ((effect[king] >> 40) & 0xff) & (pieces_onboard[attack] >> 32);
+    auto sliders = ((effect_at(king) >> 40) & 0xff) & (pieces_onboard[attack] >> 32);
     while (sliders) {
         const unsigned id = 32 + LSB64(sliders);
         sliders &= sliders - 1;
@@ -534,7 +534,7 @@ void GpsPackedEffect::init(const Position& pos) {
     pin_or_open[BLACK] = pin_or_open[WHITE] = 0;
     king8_info[BLACK] = king8_info[WHITE] = 0;
     std::memset(king_mobility, SQ_NB, sizeof(king_mobility));
-    std::memset(effect, 0, sizeof(effect));
+    std::memset(effects, 0, sizeof(effects));
     std::memset(stand_mask, 0, sizeof(stand_mask));
     std::memset(stand_count, 0, sizeof(stand_count));
     pieces_onboard[BLACK] = pieces_onboard[WHITE] = promoted = 0;
@@ -614,8 +614,8 @@ void GpsPackedEffect::init(const Position& pos) {
 void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8_t& taken) {
     const std::uint64_t previous_pins[COLOR_NB] = {pin_or_open[BLACK], pin_or_open[WHITE]};
 #if defined(GPS_PACKED_EFFECT_VERIFY)
-    std::uint64_t previous_effect[SQ_NB];
-    std::memcpy(previous_effect, effect, sizeof(effect));
+    std::uint64_t previous_effect[256];
+    std::memcpy(previous_effect, effects, sizeof(effects));
 #endif
     changed_effects[BLACK] = changed_effects[WHITE] = Bitboard(ZERO);
     changed_pieces = effected_changed[BLACK] = effected_changed[WHITE] = 0;
@@ -655,7 +655,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
         if (captured != NO_PIECE)
         {
             piece_info[taken] = pack_piece(make_piece(us, raw_type_of(captured)), taken, SQ_NB);
-            changed_pieces |= effect[to];
+            changed_pieces |= effect_at(to);
             piece_effect<true, false>(captured, to, taken);
         }
         piece_effect<true, false>(old, from, moving);
@@ -693,7 +693,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
 #if defined(GPS_PACKED_EFFECT_VERIFY)
     // The original lists a conservative superset: every actual change must be listed.
     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq) {
-        const auto difference = previous_effect[sq] ^ effect[sq];
+        const auto difference = previous_effect[osl_square(sq)] ^ effect_at(sq);
         if ((difference & ((std::uint64_t(1) << 48) - 1) & ~changed_pieces) != 0)
             std::abort();
         for (Color c : {BLACK, WHITE}) {
@@ -807,7 +807,7 @@ void GpsPackedEffect::undo_ids(
     }
 }
 bool GpsPackedEffect::additional_attack(Square target, Color attack) const {
-    auto direct = effect[target] & pieces_onboard[attack];
+    auto direct = effect_at(target) & pieces_onboard[attack];
     while (direct)
     {
         const unsigned id = LSB64(direct);
@@ -942,7 +942,7 @@ void GpsPackedEffect::verify(const Position& pos) const {
     }
     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
     {
-        if (expected[sq] != effect[sq]
+        if (expected[sq] != effect_at(sq)
             || count(BLACK, sq) != unsigned(pos.attackers_to(BLACK, sq).popcount())
             || count(WHITE, sq) != unsigned(pos.attackers_to(WHITE, sq).popcount()))
         {

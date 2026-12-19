@@ -500,7 +500,7 @@ class Position {
     // GPSの駒番号付き利き。呼び出し側は利き表が有効なことを確認する。
     u64 gps_effect_pieces(Color c, Square sq) const {
         ASSERT_LV3(gps_effect_valid());
-        return gps_effect_board.effect[sq] & gps_effect_board.pieces_onboard[c];
+        return gps_effect_board.effect_at(sq) & gps_effect_board.pieces_onboard[c];
     }
     u64 gps_piece_number_mask(Square sq) const {
         ASSERT_LV3(gps_effect_valid());
