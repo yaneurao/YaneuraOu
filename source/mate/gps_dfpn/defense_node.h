@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -47,7 +48,12 @@ class DefenseChildren {
     struct Storage {
         // Unused trivial slots are initialized when the child is appended.
         std::array<Move, FixedCapacity> moves;
-        std::array<Record, FixedCapacity> records{};
+        // OSL constructs only the live records in its fixed-capacity vector.
+        std::array<std::aligned_storage_t<sizeof(Record), alignof(Record)>, FixedCapacity> records;
+        std::size_t live_records = 0;
+        Record& record(std::size_t i) { return *std::launder(reinterpret_cast<Record*>(&records[i])); }
+        const Record& record(std::size_t i) const { return *std::launder(reinterpret_cast<const Record*>(&records[i])); }
+        ~Storage() { while (live_records) record(--live_records).~Record(); }
         std::array<const PathRecord*, FixedCapacity> paths;
         std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
         std::array<Payload, FixedCapacity> payloads{};
@@ -99,6 +105,7 @@ class DefenseChildren {
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
     DefenseChildren() = default;
+    ~DefenseChildren() { clear(); }
     DefenseChildren(const DefenseChildren& other) {
         reserve(other.size());
         for (std::size_t i = 0; i < other.size(); ++i) push_back(static_cast<Child>(other[i]));
@@ -132,7 +139,8 @@ class DefenseChildren {
             else {
                 // As in OSL, release active records without overwriting unused
                 // slots. push_back() initializes each slot before reuse.
-                fixed_->records[size_] = Record{};
+                assert(fixed_->live_records == size_ + 1);
+                fixed_->record(--fixed_->live_records).~Record();
             }
         }
         while (size_ < n) push_back({Move::none(), DefenseChild{}, false, false});
@@ -145,7 +153,9 @@ class DefenseChildren {
         if (!fixed_) fixed_.reset(new Storage);
         if (size_ < FixedCapacity) {
             fixed_->moves[size_] = child.move;
-            fixed_->records[size_] = std::move(child.state.record);
+            assert(fixed_->live_records == size_);
+            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(child.state.record));
+            ++fixed_->live_records;
             fixed_->paths[size_] = child.state.path;
             fixed_->keys[size_] = child.state.child_key;
             fixed_->payloads[size_] = {child.state.working, child.skipped, child.history_blocked};
@@ -157,7 +167,7 @@ class DefenseChildren {
         assert(i < size_);
         if (i >= FixedCapacity) { overflow_[i - FixedCapacity] = std::move(child); return; }
         fixed_->moves[i] = child.move;
-        fixed_->records[i] = std::move(child.state.record);
+        fixed_->record(i) = std::move(child.state.record);
         fixed_->paths[i] = child.state.path;
         fixed_->keys[i] = child.state.child_key;
         fixed_->payloads[i] = {child.state.working, child.skipped, child.history_blocked};
@@ -169,7 +179,7 @@ class DefenseChildren {
             return {c.move, {c.state.record, c.state.path, c.state.working, c.state.child_key}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
@@ -178,7 +188,7 @@ class DefenseChildren {
             return {c.move, {c.state.record, c.state.path, c.state.working, c.state.child_key}, c.skipped, c.history_blocked};
         }
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     Reference<false> front() { return (*this)[0]; }
     Reference<true> front() const { return (*this)[0]; }

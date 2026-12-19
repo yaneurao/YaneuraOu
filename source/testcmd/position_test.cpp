@@ -8250,7 +8250,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 AttackChild attack;
                 DefenseChild defense;
                 attack.record.node_count = defense.record.node_count = i;
-                if (i == 150) { attack.record.solved.set(64); defense.record.solved.set(64); }
+                if (i >= 149) { attack.record.solved.set(64); defense.record.solved.set(64); }
                 if (i >= 149) {
                     attack.child_key = ChildPositionKey{Move::none(), {HASH_KEY(42), {HAND_ZERO, HAND_ZERO}, WHITE}};
                     defense.child_key = attack.child_key;
@@ -8268,6 +8268,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             bool ok = attacks.size() == 151 && defenses.size() == 151
                    && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
                    && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
+                   && attacks[149].state.record.solved.test(64) && defenses[149].state.record.solved.test(64)
                    && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
                    && attackCopy[150].state.child_key && defenseCopy[150].state.child_key
                    && attackCopy[150].state.child_key->position.board == HASH_KEY(42)

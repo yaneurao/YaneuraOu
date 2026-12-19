@@ -10,6 +10,7 @@
 #include <limits>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -51,7 +52,12 @@ class AttackChildren {
     struct Storage {
         // Like OSL's fixed-capacity vectors, unused trivial slots need no initialization.
         std::array<Move, FixedCapacity> moves;
-        std::array<Record, FixedCapacity> records{};
+        // OSL constructs only the live records in its fixed-capacity vector.
+        std::array<std::aligned_storage_t<sizeof(Record), alignof(Record)>, FixedCapacity> records;
+        std::size_t live_records = 0;
+        Record& record(std::size_t i) { return *std::launder(reinterpret_cast<Record*>(&records[i])); }
+        const Record& record(std::size_t i) const { return *std::launder(reinterpret_cast<const Record*>(&records[i])); }
+        ~Storage() { while (live_records) record(--live_records).~Record(); }
         std::array<const PathRecord*, FixedCapacity> paths;
         std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
         std::array<std::uint8_t, FixedCapacity> proof_costs;
@@ -107,6 +113,7 @@ class AttackChildren {
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
     AttackChildren() = default;
+    ~AttackChildren() { clear(); }
     AttackChildren(const AttackChildren& other) {
         reserve(other.size());
         for (std::size_t i = 0; i < other.size(); ++i) push_back(static_cast<Child>(other[i]));
@@ -141,7 +148,8 @@ class AttackChildren {
                 // OSL FixedCapacityVector::clear() destroys active records but
                 // does not overwrite the unused move, path, key or cost slots.
                 // push_back() assigns every slot before it becomes visible.
-                fixed_->records[size_] = Record{};
+                assert(fixed_->live_records == size_ + 1);
+                fixed_->record(--fixed_->live_records).~Record();
             }
         }
         while (size_ < n) push_back(Move::none(), AttackChild{});
@@ -158,7 +166,9 @@ class AttackChildren {
         if (!fixed_) fixed_.reset(new Storage);
         if (size_ < FixedCapacity) {
             fixed_->moves[size_] = move;
-            fixed_->records[size_] = std::move(state.record);
+            assert(fixed_->live_records == size_);
+            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(state.record));
+            ++fixed_->live_records;
             fixed_->paths[size_] = state.path;
             fixed_->keys[size_] = state.child_key;
             fixed_->proof_costs[size_] = state.proof_cost;
@@ -175,7 +185,7 @@ class AttackChildren {
                              c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
@@ -185,7 +195,7 @@ class AttackChildren {
                              c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     iterator begin() { return {this, 0}; }
     iterator end() { return {this, size()}; }
