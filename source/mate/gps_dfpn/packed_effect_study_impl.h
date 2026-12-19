@@ -2,8 +2,11 @@
 // Adapted from OpenShogiLib NumSimpleEffectTable and NumEffectState.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt.
 namespace {
+#if defined(GPS_PACKED_EFFECT_VERIFY)
+// 利き表の検証失敗時に着手を表示するための情報。通常の探索では記録しない。
 thread_local Move   gps_last_move = Move::none();
 thread_local bool   gps_last_undo = false;
+#endif
 std::pair<int, int> gps_number_range(Piece pc) {
     switch (type_of(pc) == KING ? KING : raw_type_of(pc))
     {
@@ -647,8 +650,10 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
     changed_effects[BLACK] = changed_effects[WHITE] = Bitboard(ZERO);
     changed_pieces = effected_changed[BLACK] = effected_changed[WHITE] = 0;
     changed_valid = true;
+#if defined(GPS_PACKED_EFFECT_VERIFY)
     gps_last_move         = m;
     gps_last_undo         = false;
+#endif
     const Square to       = m.to_sq();
     const Piece  captured = shadow_piece(to);
     taken                 = std::uint8_t(shadow_number(to));
@@ -736,8 +741,10 @@ void GpsPackedEffect::rewind(
   const std::uint64_t previous_effected_mask[COLOR_NB]) {
     changed_valid = false;
     changed_pieces = ~std::uint64_t(0);
+#if defined(GPS_PACKED_EFFECT_VERIFY)
     gps_last_move       = m;
     gps_last_undo       = true;
+#endif
     const Square to     = m.to_sq();
     const Piece  after  = shadow_piece(to);
     const Piece  before = Piece(after ^ ((m.to_u16() & MOVE_PROMOTE) >> 12));
@@ -932,7 +939,9 @@ void GpsPackedEffect::verify(const Position& pos) const {
             {
                 std::cerr << "GPS_EFFECTED_NUM_MISMATCH " << id << " " << d << " "
                           << int(effected_num[id][d]) << " " << int(expected_effected[id][d])
+#if defined(GPS_PACKED_EFFECT_VERIFY)
                           << " move=" << gps_last_move << " undo=" << gps_last_undo
+#endif
                           << " receiver=" << int(piece_square(id)) << " " << pos.sfen()
                           << std::endl;
                 std::abort();
