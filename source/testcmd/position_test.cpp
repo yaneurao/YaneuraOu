@@ -7738,10 +7738,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos.do_move(checkingDrop);
         const bool storedAttackKey = firstChild && firstChild->child_key
             && firstChild->child_key->move == checkingDrop
-            && firstChild->child_key->position.board == pos.board_key()
-            && firstChild->child_key->position.stands[BLACK] == pos.hand_of(BLACK)
-            && firstChild->child_key->position.stands[WHITE] == pos.hand_of(WHITE)
-            && firstChild->child_key->position.turn == pos.side_to_move();
+            && firstChild->child_key->position().board == pos.board_key()
+            && firstChild->child_key->position().stands[BLACK] == pos.hand_of(BLACK)
+            && firstChild->child_key->position().stands[WHITE] == pos.hand_of(WHITE)
+            && firstChild->child_key->position().turn == pos.side_to_move();
         pos.undo_move(checkingDrop);
         tester.test("GPS attack child stores its position key", storedAttackKey);
         RecordTable collisionRecords(BLACK);
@@ -8396,8 +8396,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && attacks[149].state.record.solved.test(64) && defenses[149].state.record.solved.test(64)
                    && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
                    && attackCopy[150].state.child_key && defenseCopy[150].state.child_key
-                   && attackCopy[150].state.child_key->position.board == HASH_KEY(42)
-                   && defenseCopy[150].state.child_key->position.board == HASH_KEY(42)
+                   && attackCopy[150].state.child_key->position().board == HASH_KEY(42)
+                   && defenseCopy[150].state.child_key->position().board == HASH_KEY(42)
                    && attackCopy[150].skipped && defenseCopy[150].skipped;
             attackCopy.resize(149); defenseCopy.resize(149);
             attackCopy.resize(151); defenseCopy.resize(151);
@@ -8702,10 +8702,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         pos.do_move(interpose);
         const bool storedDefenseKey = unknownDefense.child_key && unknownDefense.child_key->move == interpose
-            && unknownDefense.child_key->position.board == pos.board_key()
-            && unknownDefense.child_key->position.stands[BLACK] == pos.hand_of(BLACK)
-            && unknownDefense.child_key->position.stands[WHITE] == pos.hand_of(WHITE)
-            && unknownDefense.child_key->position.turn == pos.side_to_move();
+            && unknownDefense.child_key->position().board == pos.board_key()
+            && unknownDefense.child_key->position().stands[BLACK] == pos.hand_of(BLACK)
+            && unknownDefense.child_key->position().stands[WHITE] == pos.hand_of(WHITE)
+            && unknownDefense.child_key->position().turn == pos.side_to_move();
         pos.undo_move(interpose);
         tester.test("GPS defense child stores its position key", storedDefenseKey);
         {

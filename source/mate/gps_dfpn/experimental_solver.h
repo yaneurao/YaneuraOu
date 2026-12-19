@@ -731,7 +731,7 @@ class BasicExperimentalSolver {
             // 本家と同じく、盤面を進めず子のキーから合流元を調べる。
             // 子キーが構成できない場合は、従来どおり実着手して調べる。
             const auto key = child.state.child_key && child.state.child_key->move == child.move
-                           ? std::optional<PredecessorKey>(child.state.child_key->position)
+                           ? std::optional<PredecessorKey>(child.state.child_key->position())
                            : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
                                            pos.side_to_move(), child.move, pos.piece_on(child.move.to_sq()));
             DagTraceStatus result;
@@ -780,7 +780,7 @@ class BasicExperimentalSolver {
         std::optional<PredecessorKey> key;
         if (!needs_position)
             key = child.state.child_key && child.state.child_key->move == child.move
-                ? std::optional<PredecessorKey>(child.state.child_key->position)
+                ? std::optional<PredecessorKey>(child.state.child_key->position())
                 : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
                                 pos.side_to_move(), child.move, captured);
         if (!key)

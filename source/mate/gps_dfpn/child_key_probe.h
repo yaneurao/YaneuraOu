@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_CHILD_KEY_PROBE_H_INCLUDED
 #define GPS_DFPN_CHILD_KEY_PROBE_H_INCLUDED
 
+#include <array>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -14,8 +15,13 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 本家Node::hashesに対応する子局面キー。指し手が差し替えられた場合は使わない。
 struct ChildPositionKey {
+    HASH_KEY board;
+    std::array<Hand, COLOR_NB> stands;
+    Color turn;
     Move move;
-    PredecessorKey position;
+    ChildPositionKey(Move m, const PredecessorKey& key) :
+        board(key.board), stands(key.stands), turn(key.turn), move(m) {}
+    PredecessorKey position() const { return {board, stands, turn}; }
 };
 
 struct ChildKeyProbe {
