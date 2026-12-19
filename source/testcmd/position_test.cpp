@@ -8014,6 +8014,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             splitSafe = splitSafe && copy[66].state.path == nullptr;
             tester.test("GPS split attack children preserve move and record association", splitSafe);
         }
+        {
+            AttackChildren children;
+            PathRecord pathMarker;
+            AttackChild state;
+            state.record.solved.set(66);
+            state.record.dag_moves.set(67);
+            state.path = &pathMarker;
+            state.proof_cost = 4;
+            state.pawn_foul = true;
+            state.working = 3;
+            state.before_loop = ProofDisproof(5, 7);
+            children.push_back(checkingDrop, std::move(state), true, true);
+            const auto stored = children[0];
+            tester.test("GPS direct append preserves extended child state",
+                        children.size() == 1 && stored.move == checkingDrop && stored.skipped
+                        && stored.history_blocked && stored.state.record.solved.test(66)
+                        && stored.state.record.dag_moves.test(67) && stored.state.path == &pathMarker
+                        && stored.state.proof_cost == 4 && stored.state.pawn_foul
+                        && stored.state.working == 3 && stored.state.before_loop == ProofDisproof(5, 7));
+        }
         add_hand(pawnFoulNode.record.stands[BLACK], PAWN);
         const Move pawnFoulMove = make_move_drop(PAWN, SQ_52, BLACK);
         pawnFoulNode.children.push_back({pawnFoulMove, {}, false});

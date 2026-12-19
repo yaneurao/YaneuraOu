@@ -106,12 +106,15 @@ class AttackChildren {
     void clear() { moves_.clear(); records_.clear(); paths_.clear(); proof_costs_.clear(); payloads_.clear(); }
     void swap(AttackChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); paths_.swap(other.paths_); proof_costs_.swap(other.proof_costs_); payloads_.swap(other.payloads_); }
     void push_back(Child child) {
-        moves_.push_back(child.move);
-        records_.push_back(std::move(child.state.record));
-        paths_.push_back(child.state.path);
-        proof_costs_.push_back(child.state.proof_cost);
-        payloads_.push_back({child.state.pawn_foul, child.state.working, child.state.before_loop,
-                             child.skipped, child.history_blocked});
+        push_back(child.move, std::move(child.state), child.skipped, child.history_blocked);
+    }
+    // 子の各配列へ直接移し、中間のChildによるRecordのmoveを避ける。
+    void push_back(Move move, AttackChild&& state, bool skipped = false, bool history_blocked = false) {
+        moves_.push_back(move);
+        records_.push_back(std::move(state.record));
+        paths_.push_back(state.path);
+        proof_costs_.push_back(state.proof_cost);
+        payloads_.push_back({state.pawn_foul, state.working, state.before_loop, skipped, history_blocked});
     }
     Reference<false> operator[](std::size_t i) {
         auto& p = payloads_[i];
@@ -367,7 +370,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             }
         }
         // 子の記録は以後、候補配列が所有する。
-        node.children.push_back({move, std::move(*child), false});
+        node.children.push_back(move, std::move(*child));
         if (node.status != AttackNodeStatus::Ready)
             return node;
     }
