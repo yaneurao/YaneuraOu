@@ -14,6 +14,7 @@
 
 #include "attack_iteration.h"
 #include "child_update.h"
+#include "child_buffers.h"
 #include "defense_iteration.h"
 #include "osl_attack_estimate.h"
 #include "osl_check_raw_order.h"
@@ -702,7 +703,7 @@ class HistoryGpsSearch {
                 check_order_input_.swap(osl_order);
             }
         }
-        auto& child_buffer = child_slot(attack_children_, path.depth());
+        auto& child_buffer = child_slot(child_buffers_, path.depth()).attack();
         auto node = prepare_attack_node(pos, records, paths, path, false, order, generated,
                                         &context, remaining, incoming, captured, adjudicate_fourfold_, &child_buffer);
         // ノードの指し手と順序変換表は独立しているので、再帰の前に配列を返せる。
@@ -972,7 +973,7 @@ class HistoryGpsSearch {
                 }
             }
         }
-        auto& child_buffer = child_slot(defense_children_, path.depth());
+        auto& child_buffer = child_slot(child_buffers_, path.depth()).defense();
         auto node = prepare_defense_node(pos, records, paths, path, false, order, partial, generated,
                                          &context, remaining, incoming, captured, adjudicate_fourfold_,
                                          false, &child_buffer, false, nullptr, &escape_buffer);
@@ -1109,8 +1110,7 @@ class HistoryGpsSearch {
                 blocked.set(index);
         }
     }
-    std::deque<AttackChildren> attack_children_;
-    std::deque<DefenseChildren> defense_children_;
+    std::deque<ChildBuffers> child_buffers_;
     // 部分応手から全幅へ戻るまで親の一覧を保持する。
     std::deque<std::vector<Move>> defense_escape_scratch_;
     OslCheckGeneratedScratch check_order_scratch_;

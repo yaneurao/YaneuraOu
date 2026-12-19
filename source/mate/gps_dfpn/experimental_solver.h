@@ -22,6 +22,7 @@
 #include "attack_iteration.h"
 #include "blocking_oracle.h"
 #include "child_update.h"
+#include "child_buffers.h"
 #include "concurrent_position_record_table.h"
 #include "defense_iteration.h"
 #include "dag_source.h"
@@ -390,14 +391,12 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Unsupported, initial, 0};
         // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
         const auto scratch_size = std::size_t(depth_limit) + 1;
-        if (attack_scratch_.size() < scratch_size)
-            attack_scratch_.resize(scratch_size);
+        if (child_scratch_.size() < scratch_size)
+            child_scratch_.resize(scratch_size);
         if (attack_check_scratch_.size() < scratch_size)
             attack_check_scratch_.resize(scratch_size);
         if (piece_numbers_ && attack_move_scratch_.size() < scratch_size)
             attack_move_scratch_.resize(scratch_size);
-        if (defense_scratch_.size() < scratch_size)
-            defense_scratch_.resize(scratch_size);
         if (defense_escape_scratch_.size() < scratch_size)
             defense_escape_scratch_.resize(scratch_size);
         if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
@@ -1654,9 +1653,10 @@ class BasicExperimentalSolver {
                 }
             }
         }
+        auto& attack_buffer = child_scratch_[depth].attack();
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
-                                        Move::none(), PIECE_NB, false, &attack_scratch_[depth],
+                                        Move::none(), PIECE_NB, false, &attack_buffer,
 #if defined(GPS_DFPN_TRACE_COMPARE)
                                         short_search_.osl_fixed_depth_estimate,
                                         // 本家比較では、履歴により手順が変わっても表のビット位置を変換しない。
@@ -1678,7 +1678,7 @@ class BasicExperimentalSolver {
             history_order.clear();
             attack_move_scratch_[depth].ordered.swap(history_order);
         }
-        ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_scratch_[depth]);
+        ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_buffer);
         if (stopped())
             return {ExperimentalStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
@@ -1965,6 +1965,7 @@ class BasicExperimentalSolver {
 #else
         const bool sequential_defense = false;
 #endif
+        auto& defense_buffer = child_scratch_[depth].defense();
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -1974,14 +1975,14 @@ class BasicExperimentalSolver {
 #else
                                          false,
 #endif
-                                         &defense_scratch_[depth], sequential_defense,
+                                         &defense_buffer, sequential_defense,
                                          preprobed_record ? &*preprobed_record : nullptr, reusable_escapes);
         // 応手と順序の変換結果はnodeが所有する。再帰前に生成用の領域を戻す。
         if (escapes_borrowed) {
             generated_escapes->moves.clear();
             reusable_escapes->swap(generated_escapes->moves);
         }
-        ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_scratch_[depth]);
+        ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_buffer);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
             node.record.last_to = record_last_to;
         if (partial_defense)
@@ -2472,7 +2473,7 @@ class BasicExperimentalSolver {
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
-    std::vector<AttackChildren> attack_scratch_;
+    std::vector<ChildBuffers> child_scratch_;
     // 通常の王手生成用。本家順並べ替え用の領域とは独立して確保する。
     std::vector<std::vector<Move>> attack_check_scratch_;
     struct AttackMoveBuffers {
@@ -2480,7 +2481,6 @@ class BasicExperimentalSolver {
         OslCheckGeneratedScratch ordering;
     };
     std::vector<AttackMoveBuffers> attack_move_scratch_;
-    std::vector<DefenseChildren> defense_scratch_;
     std::vector<std::vector<Move>> defense_escape_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;

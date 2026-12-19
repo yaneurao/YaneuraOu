@@ -8294,6 +8294,35 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS fixed children preserve entries across 150-move boundary", ok);
         }
         {
+            // 同じ深さでは攻受で固定領域を再利用し、使用中の領域は奪わない。
+            ChildBuffers buffers;
+            auto& attack = buffers.attack();
+            AttackChild first;
+            first.record.solved.set(64);
+            first.proof_cost = 4;
+            attack.push_back(Move::none(), std::move(first));
+            const Record* address = &attack[0].state.record;
+            attack.clear();
+            auto& defense = buffers.defense();
+            defense.push_back({Move::none(), DefenseChild{}, false, false});
+            bool ok = &defense[0].state.record == address && !defense[0].state.record.solved.test(64);
+            defense.clear();
+            auto& attackAgain = buffers.attack();
+            attackAgain.push_back(Move::none(), AttackChild{});
+            ok = ok && &attackAgain[0].state.record == address && attackAgain[0].state.proof_cost == 0;
+
+            ChildBuffers busy;
+            auto& activeAttack = busy.attack();
+            AttackChild active;
+            active.record.solved.set(64);
+            activeAttack.push_back(Move::none(), std::move(active));
+            auto& activeDefense = busy.defense();
+            activeDefense.push_back({Move::none(), DefenseChild{}, false, false});
+            ok = ok && &activeAttack[0].state.record != &activeDefense[0].state.record
+                 && activeAttack[0].state.record.solved.test(64);
+            tester.test("GPS depth buffers reuse only idle attack and defense storage", ok);
+        }
+        {
             AttackChildren children;
             PathRecord pathMarker;
             AttackChild state;
@@ -11609,8 +11638,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 9;
                     solver.limit_ = 50000;
-                    solver.attack_scratch_.resize(10);
-                    solver.defense_scratch_.resize(10);
+                    solver.child_scratch_.resize(10);
                     const auto threshold = expectMate ? ProofDisproof(1000000, 1000000) : ProofDisproof(100, 100);
                     const auto result = solver.defense(*mergePos, records, paths, path, threshold,
                                                        3, last, nullptr, 3);
@@ -11673,8 +11701,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 13;
                     solver.limit_ = 50000;
-                    solver.attack_scratch_.resize(14);
-                    solver.defense_scratch_.resize(14);
+                    solver.child_scratch_.resize(14);
                     const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(100, 100),
                                                        7, last, nullptr, 7);
                     loopResult = result.record.proof_disproof.is_loop_detection();
@@ -11737,8 +11764,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 9;
                     solver.limit_ = 50000;
-                    solver.attack_scratch_.resize(10);
-                    solver.defense_scratch_.resize(10);
+                    solver.child_scratch_.resize(10);
                     const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(1000000, 1000000),
                                                        5, last, nullptr, 5);
                     sawLoop = solver.loop_events_ != 0;
@@ -12098,8 +12124,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             reader.short_search_.shared_hints = &hints;
                             reader.limit_ = 10000;
                             reader.depth_limit_ = 5;
-                            reader.attack_scratch_.resize(6);
-                            reader.defense_scratch_.resize(6);
+                            reader.child_scratch_.resize(6);
                             const auto before = defenseHintPos->sfen();
                             const auto result = reader.defense(*defenseHintPos, records, paths, PathEncoding(WHITE),
                                 ProofDisproof(100, 100), 0, Move::none(), nullptr, 0);

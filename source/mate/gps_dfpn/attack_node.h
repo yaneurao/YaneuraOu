@@ -32,6 +32,7 @@ enum class AttackNodeStatus { Ready, Final, Unsupported };
 // 指し手・子記録・経路参照・証明コスト・その他の状態を別々に保持する。各配列の添字は常に一致する。
 // 参照は各配列の要素を指すため、追加・容量変更後は取り直す。
 class AttackChildren {
+    friend class ChildBuffers;
    public:
     struct Child {
         Move move;

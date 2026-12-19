@@ -31,6 +31,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 enum class DefenseNodeStatus { Ready, Final, Loop, NotInCheck, NeedsFullWidth, Unsupported };
 
 class DefenseChildren {
+    friend class ChildBuffers;
    public:
     struct Child {
         Move move;
