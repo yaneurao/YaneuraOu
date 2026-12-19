@@ -63,6 +63,7 @@
 #include "../mate/gps_dfpn/blocking_oracle.h"
 #include "../mate/gps_dfpn/engine_result.h"
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#include "../mate/gps_dfpn/osl_hash_key_study.h"
 #include "../mate/gps_dfpn/fixed_proof_dag_study.h"
 #include "../mate/gps_dfpn/fixed_proof_fallback_study.h"
 #endif
@@ -226,6 +227,53 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(YANEURAOU_MATE_ENGINE)
     {
         using namespace Mate::GpsDfpn;
+#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+        {
+            // OSL HashKey128の参照値。駒打ち、捕獲、成り、先後を含む。
+            struct Case { const char* sfen; const char* move; std::uint64_t root, next; };
+            const Case cases[] = {
+              {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1", "7g7f", UINT64_C(1308521495188662365), UINT64_C(14739036183111120719)},
+              {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGK1SNL b G 1", "G*5e", UINT64_C(10363590571244242539), UINT64_C(2298304107134513144)},
+              {"4k4/9/9/9/9/9/9/9/R3K4 b - 1", "9i9h", UINT64_C(6713414607244735536), UINT64_C(8173576994219836474)},
+              {"4k4/9/9/9/9/9/9/p8/R3K4 b - 1", "9i9h", UINT64_C(2660772002820917754), UINT64_C(7885346617954092090)},
+              {"3g1n1l1/2p1g1r2/5k2S/4p1N+R1/3+p5/7N1/B8/9/9 b 2GSN1b2s3l15p 1", "3d4b+", UINT64_C(11823993947658283505), UINT64_C(15118475222732650363)},
+              {"4k3n/9/9/9/9/9/9/9/4K4 w - 1", "1a2c", UINT64_C(14821923029599371815), UINT64_C(4350495723328733705)},
+              {"4k4/9/9/9/9/9/9/9/4K4 w p 1", "P*5e", UINT64_C(12669929373636194643), UINT64_C(17407934599771366465)},
+              {"4k4/9/9/9/9/9/r8/P8/4K4 w - 1", "9g9h+", UINT64_C(3106854106432169827), UINT64_C(17478924487643494306)},
+            };
+            const auto digest = [](const OslHashKeyStudy& key) {
+                std::uint64_t hash = UINT64_C(14695981039346656037);
+                for (const auto value : {key.board64, std::uint64_t(key.board32), std::uint64_t(key.black_stand)})
+                    hash = (hash ^ value) * UINT64_C(1099511628211);
+                return hash;
+            };
+            auto checkPos = std::make_unique<Position>();
+            bool matches = true;
+            for (const auto& c : cases) {
+                if (checkPos->set(c.sfen)) { matches = false; continue; }
+                const auto root = OslHashKeyStudy::from_position(*checkPos);
+                const Move selected = USIEngine::to_move(*checkPos, c.move);
+                if (!selected.is_ok() || !checkPos->pseudo_legal(selected, true) || !checkPos->legal(selected)) {
+                    matches = false; continue;
+                }
+                matches &= digest(root) == c.root;
+                const Piece captured = checkPos->piece_on(selected.to_sq());
+                const auto next = root.after(selected, captured);
+                matches &= digest(next) == c.next && next.before(selected, captured) == root;
+                const MoveList<LEGAL_ALL> moves(*checkPos);
+                for (Move move : moves) {
+                    const Piece taken = checkPos->piece_on(move.to_sq());
+                    const auto after = root.after(move, taken);
+                    checkPos->do_move(move);
+                    matches &= after == OslHashKeyStudy::from_position(*checkPos) && after.before(move, taken) == root;
+                    checkPos->undo_move(move);
+                }
+                const auto passed = root.after(Move::null(), NO_PIECE);
+                matches &= passed.board64 == (root.board64 ^ 1) && passed.before(Move::null(), NO_PIECE) == root;
+            }
+            tester.test("GPS OSL 96-bit hash and stand match reference and move updates", matches);
+        }
+#endif
         {
             // 大小の確保・解放を混ぜ、空き領域のリンクが使用中の領域を壊さないことを確認する。
             std::atomic<std::size_t> used{0}, peak{0};
