@@ -877,6 +877,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena);
+            bool indexOk = ConcurrentPositionRecordTable::shard_index(HASH_KEY(0)) == 0
+                        && ConcurrentPositionRecordTable::shard_index(HASH_KEY(0x00ffffff)) == 0
+                        && ConcurrentPositionRecordTable::shard_index(HASH_KEY(0x01000000)) == 1
+                        && ConcurrentPositionRecordTable::shard_index(HASH_KEY(0xff000000)) == 255
+                        && ConcurrentPositionRecordTable::shard_index(HASH_KEY(0x1ff000000ULL)) == 255;
+            tester.test("GPS shared position shard follows OSL signature", indexOk);
             const HASH_KEY board(2);
             const Hand pawn = PIECE_TO_HAND[PAWN];
             Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), otherAttack(HAND_ZERO, pawn);

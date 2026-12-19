@@ -93,12 +93,8 @@ class PositionRestartSignals {
 // arenaはこの表より長く生存し、この表だけが共有mutexを設定する。
 // parallelの切り替え・clear・破棄は、全ワーカーが停止した後に行う。
 class ConcurrentPositionRecordTable {
-#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(GPS_OSL_256_SHARDS_STUDY)
-    // 本家の非TBB並列表と同じ256区画を試す。通常設定は8192区画。
+    // GPS本家の非TBB並列局面表と同じ256区画。
     static constexpr std::size_t ShardCount = 256;
-#else
-    static constexpr std::size_t ShardCount = 8192;
-#endif
     struct Shard {
         mutable std::mutex mutex;
         std::optional<RecordTable> records[COLOR_NB];
@@ -107,6 +103,11 @@ class ConcurrentPositionRecordTable {
     };
 
    public:
+    // OSLの非TBB版 DfpnTable::keyToIndex に対応する。
+    static std::size_t shard_index(const HASH_KEY& board) {
+        return (BoardSignatureHash{}(board) >> 24) & (ShardCount - 1);
+    }
+
     // single_shardは表の生存中固定する。set_parallel()で同期方式を変更しても
     // 既存のレコードが別の区画に移ったように見えてはならない。
     explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false, bool single_shard = false)
@@ -428,8 +429,9 @@ class ConcurrentPositionRecordTable {
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
         if (single_shard_) return shards_[0];
-        const u64 key = static_cast<u64>(board) ^ (attacker == WHITE ? 0x9e3779b97f4a7c15ULL : 0);
-        return shards_[std::hash<u64>{}(key ^ (key >> 32)) & (ShardCount - 1)];
+        // 攻方別の記録は各区画内で分離する。区画は本家と同様、盤面署名で選ぶ。
+        (void) attacker;
+        return shards_[shard_index(board)];
     }
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
