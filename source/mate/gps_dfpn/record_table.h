@@ -13,7 +13,7 @@
 #include "../../extra/key128.h"
 #include "../../position.h"
 #include "board_signature_hash.h"
-#include "bounded_board_map.h"
+#include "osl_arena_map.h"
 #include "move_validation.h"
 #include "record_list.h"
 
@@ -253,7 +253,7 @@ class RecordTable {
     // Keep them out of each shared shard; allocate them only for the unbounded table.
     std::unique_ptr<Tables> tables_;
     // 本家・上限なし表と同じ32bit署名を索引に用い、キー全体で一致を判定する。
-    BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> bounded_;
+    OslArenaMap<RecordList> bounded_;
     std::size_t size_ = 0;
 };
 

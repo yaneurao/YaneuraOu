@@ -361,6 +361,7 @@ SOURCES  = \
 	extra/long_effect.cpp                                                      \
 	extra/sfen_packer.cpp                                                      \
 	mate/mate.cpp                                                              \
+	mate/gps_dfpn/osl_arena_map.cpp                                            \
 	mate/mate1ply_without_effect.cpp                                           \
 	mate/mate1ply_with_effect.cpp                                              \
 	mate/mate_solver.cpp                                                       \
@@ -803,6 +804,9 @@ link_cmd = $(COMPILER) -o $@ $(OBJECTS) $(CUDA_OBJECTS) $(OBJC_OBJECTS) $(LDFLAG
 compile_cpp_cmd = $(COMPILER) $(CPPFLAGS) $(INCLUDE) -o $@ -c $*.cpp
 compile_cuda_cmd = nvcc $(NVCC_CPPFLAGS) $(INCLUDE) -o $@ $*.cu
 compile_objc_cmd = $(COMPILER) $(CPPFLAGS) -fobjc-arc $(INCLUDE) -o $@ -c $*.mm
+
+# 標準コンテナのメモリ上限到達を、この翻訳単位内で捕捉してnullptrに変換する。
+$(OBJDIR)/mate/gps_dfpn/osl_arena_map.o: override CPPFLAGS += -fexceptions
 
 $(TARGET): $(OBJECTS) $(CUDA_OBJECTS) $(OBJC_OBJECTS) $$(call check_force,$$(call cmd_record,$$(link_cmd)))
 ifeq (,$(make_inspection))

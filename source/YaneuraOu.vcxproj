@@ -634,6 +634,9 @@
     <ClCompile Include="extra\sfen_packer.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="mate\mate.cpp" />
+    <ClCompile Include="mate\gps_dfpn\osl_arena_map.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
     <ClCompile Include="mate\mate1ply_without_effect.cpp" />
     <ClCompile Include="mate\mate1ply_with_effect.cpp" />
     <ClCompile Include="mate\mate_dfpn.hpp" />

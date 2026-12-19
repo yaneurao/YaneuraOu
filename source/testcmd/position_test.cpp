@@ -847,6 +847,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
         }
         {
+            // 標準unordered_mapのバケット拡張中も、上限到達は安全に失敗し、既存参照を保つ。
+            BoundedArena arena(65536);
+            bool ok = true;
+            {
+                OslArenaMap<PathList> map(&arena);
+                auto* first = map.get_or_create(HASH_KEY(1));
+                unsigned count = first ? 1 : 0;
+                while (count < 10000 && map.get_or_create(HASH_KEY(count + 1))) ++count;
+                ok = first && count > 1 && count < 10000 && map.find(HASH_KEY(1)) == first
+                  && !map.get_or_create(HASH_KEY(count + 1));
+                for (unsigned key = 1; key <= count && ok; ++key)
+                    ok = map.find(HASH_KEY(key)) != nullptr;
+                for (unsigned key = 2; key <= count; ++key) ok &= map.erase(HASH_KEY(key));
+                ok = ok && map.find(HASH_KEY(1)) == first && map.get_or_create(HASH_KEY(count + 2));
+            }
+            tester.test("GPS OSL arena map preserves entries on allocation failure", ok && arena.used() == 0);
+        }
+        {
             // Same board key and black hand, but a different white hand: a
             // detectable inconsistency must not overwrite or reuse a proof.
             BoundedArena arena(8 * 1024 * 1024);

@@ -498,6 +498,9 @@
     <ClCompile Include="mate\mate.cpp">
       <Filter>リソース ファイル\mate</Filter>
     </ClCompile>
+    <ClCompile Include="mate\gps_dfpn\osl_arena_map.cpp">
+      <Filter>リソース ファイル\mate</Filter>
+    </ClCompile>
     <ClCompile Include="mate\mate_solver.cpp">
       <Filter>リソース ファイル\mate</Filter>
     </ClCompile>
