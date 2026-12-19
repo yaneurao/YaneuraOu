@@ -515,7 +515,7 @@ class Position {
     u64 gps_hand_piece_numbers(Color c, PieceType pt) const {
         ASSERT_LV3(gps_effect_valid() && (c == BLACK || c == WHITE)
                    && pt >= PAWN && pt < PIECE_HAND_NB);
-        return gps_effect_board.hands[c][pt];
+        return gps_effect_board.hand_numbers(c, pt);
     }
     Square gps_piece_number_square(unsigned id) const {
         ASSERT_LV3(gps_effect_valid() && id < 40);

@@ -535,7 +535,8 @@ void GpsPackedEffect::init(const Position& pos) {
     king8_info[BLACK] = king8_info[WHITE] = 0;
     std::memset(king_mobility, SQ_NB, sizeof(king_mobility));
     std::memset(effect, 0, sizeof(effect));
-    std::memset(hands, 0, sizeof(hands));
+    std::memset(stand_mask, 0, sizeof(stand_mask));
+    std::memset(stand_count, 0, sizeof(stand_count));
     pieces_onboard[BLACK] = pieces_onboard[WHITE] = promoted = 0;
     effected_mask[BLACK] = effected_mask[WHITE] = 0;
     // 本家SimpleState::initと同じく、未使用の駒も後手・駒台上の駒情報で初期化する。
@@ -591,7 +592,7 @@ void GpsPackedEffect::init(const Position& pos) {
                     valid = false;
                     return;
                 }
-                hands[c][pt] |= std::uint64_t(1) << id;
+                add_stand_piece(c, pt, unsigned(id));
                 piece_info[id] = pack_piece(make_piece(c, pt), unsigned(id), SQ_NB);
             }
     for (auto bb = pos.pieces(); bb;)
@@ -626,7 +627,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
     taken                 = std::uint8_t(shadow_number(to));
     if (m.is_drop())
     {
-        const auto h = hands[us][m.move_dropped_piece()];
+        const auto h = hand_numbers(us, m.move_dropped_piece());
         if (!h || captured != NO_PIECE)
             std::abort();
         moving = std::uint8_t(LSB64(h));
@@ -646,7 +647,7 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
         if (moving >= 40 || (captured != NO_PIECE && taken >= 40)) std::abort();
         // OSL prologueCaptureは盤上・持駒の集合を利き更新より先に変更する。
         if (captured != NO_PIECE) {
-            hands[us][raw_type_of(captured)] |= std::uint64_t(1) << taken;
+            add_stand_piece(us, raw_type_of(captured), taken);
             pieces_onboard[~us] &= ~(std::uint64_t(1) << taken);
         }
         // OSL prologueSimple/prologueCaptureと同じく、駒番号側を先に更新する。
@@ -716,7 +717,7 @@ void GpsPackedEffect::rewind(
     if (m.is_drop())
     {
         // OSL epilogueDropは持駒・盤上駒の集合を利き復元より先に戻す。
-        hands[us][m.move_dropped_piece()] |= std::uint64_t(1) << moving;
+        add_stand_piece(us, m.move_dropped_piece(), moving);
         pieces_onboard[us] &= ~(std::uint64_t(1) << moving);
         set_shadow(to, NO_PIECE, 255);
         std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
@@ -728,7 +729,7 @@ void GpsPackedEffect::rewind(
         const Square from = m.from_sq();
         // OSL epilogueCaptureは捕獲駒の集合を利き復元より先に戻す。
         if (captured != NO_PIECE) {
-            hands[us][raw_type_of(captured)] &= ~(std::uint64_t(1) << taken);
+            remove_stand_piece(us, raw_type_of(captured), taken);
             pieces_onboard[~us] |= std::uint64_t(1) << taken;
         }
         // OSL epilogueSimple/epilogueCaptureは利きの復元より先に駒番号側を戻す。
@@ -765,10 +766,10 @@ void GpsPackedEffect::do_ids(
     const Square to = m.to_sq();
     if (m.is_drop())
     {
-        auto& h = hands[us][m.move_dropped_piece()];
+        const auto h = hand_numbers(us, m.move_dropped_piece());
         if (!h || taken != 255 || moving >= 40 || !(h & (std::uint64_t(1) << moving)))
             std::abort();
-        h &= ~(std::uint64_t(1) << moving);
+        remove_stand_piece(us, m.move_dropped_piece(), moving);
         pieces_onboard[us] |= std::uint64_t(1) << moving;
     }
     if (moving >= 40)
@@ -877,11 +878,14 @@ void GpsPackedEffect::verify(const Position& pos) const {
     if (expected_onboard[BLACK] != pieces_onboard[BLACK]
         || expected_onboard[WHITE] != pieces_onboard[WHITE] || expected_promoted != promoted)
         std::abort();
-    for (Color c : {BLACK, WHITE})
+    for (Color c : {BLACK, WHITE}) {
+        std::uint64_t expected_stand = 0;
+        if (stand_count[c][0] != 0) std::abort();
         for (PieceType pt : {PAWN, LANCE, KNIGHT, SILVER, GOLD, BISHOP, ROOK})
         {
-            const auto h = hands[c][pt];
-            if ((used & h) || POPCNT64(h) != hand_count(pos.hand_of(c), pt))
+            const auto h = hand_numbers(c, pt);
+            if ((used & h) || POPCNT64(h) != hand_count(pos.hand_of(c), pt)
+                || stand_count[c][stand_index(pt)] != hand_count(pos.hand_of(c), pt))
                 std::abort();
             auto remaining = h;
             while (remaining) {
@@ -891,7 +895,10 @@ void GpsPackedEffect::verify(const Position& pos) const {
                     std::abort();
             }
             used |= h;
+            expected_stand |= h;
         }
+        if (stand_mask[c] != expected_stand) std::abort();
+    }
     for (int id = 0; id < 40; ++id)
         for (int d = 0; d < 8; ++d)
             if (effected_num[id][d] != expected_effected[id][d])

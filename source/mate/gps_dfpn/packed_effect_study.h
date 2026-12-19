@@ -7,7 +7,9 @@ namespace YaneuraOu {
 class Position;
 struct GpsPackedEffect {
     std::uint64_t effect[SQ_NB];
-    std::uint64_t hands[COLOR_NB][8];
+    // OSL SimpleStateのstand_maskとstand_count。枚数はKINGからROOKの順。
+    std::uint64_t stand_mask[COLOR_NB];
+    std::uint8_t stand_count[COLOR_NB][8];
     std::uint64_t pieces_onboard[COLOR_NB], promoted;
     std::uint64_t effected_mask[COLOR_NB];
     Bitboard changed_effects[COLOR_NB];
@@ -28,6 +30,40 @@ struct GpsPackedEffect {
     static constexpr std::size_t osl_square(Square sq) {
         const auto index = std::size_t(sq);
         return (index / 9 + 1) * 16 + index % 9 + 2;
+    }
+    static constexpr unsigned stand_index(PieceType pt) {
+        constexpr std::array<unsigned, 8> indexes = {0, 2, 3, 4, 5, 6, 7, 1};
+        return indexes[pt];
+    }
+    static constexpr std::uint64_t piece_type_mask(PieceType pt) {
+        switch (pt) {
+        case PAWN:   return (std::uint64_t(1) << 18) - 1;
+        case KNIGHT: return std::uint64_t(15) << 18;
+        case SILVER: return std::uint64_t(15) << 22;
+        case GOLD:   return std::uint64_t(15) << 26;
+        case LANCE:  return std::uint64_t(15) << 32;
+        case BISHOP: return std::uint64_t(3) << 36;
+        case ROOK:   return std::uint64_t(3) << 38;
+        default:     return 0;
+        }
+    }
+    std::uint64_t hand_numbers(Color c, PieceType pt) const {
+        ASSERT_LV3((c == BLACK || c == WHITE) && pt >= PAWN && pt < KING);
+        return stand_mask[c] & piece_type_mask(pt);
+    }
+    void add_stand_piece(Color c, PieceType pt, unsigned number) {
+        ASSERT_LV3(number < 40 && (piece_type_mask(pt) & (std::uint64_t(1) << number)));
+        const auto bit = std::uint64_t(1) << number;
+        ASSERT_LV3(!(stand_mask[c] & bit));
+        stand_mask[c] ^= bit;
+        ++stand_count[c][stand_index(pt)];
+    }
+    void remove_stand_piece(Color c, PieceType pt, unsigned number) {
+        ASSERT_LV3(number < 40 && (piece_type_mask(pt) & (std::uint64_t(1) << number)));
+        const auto bit = std::uint64_t(1) << number;
+        ASSERT_LV3((stand_mask[c] & bit) && stand_count[c][stand_index(pt)]);
+        stand_mask[c] ^= bit;
+        --stand_count[c][stand_index(pt)];
     }
     Piece shadow_piece(Square sq) const {
         constexpr std::array<std::uint8_t, 16> from_osl = {

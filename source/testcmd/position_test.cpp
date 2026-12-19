@@ -2681,6 +2681,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             matches &= packed.piece_info[0] == 0x000a0000 && packed.piece_square(0) == SQ_NB;
             tester.test("packed shadow pieces match OSL layout", matches);
         }
+        {
+            GpsPackedEffect packed{};
+            struct StandCase { PieceType pt; unsigned number, index; };
+            constexpr StandCase cases[] = {{PAWN, 0, 2}, {LANCE, 32, 3}, {KNIGHT, 18, 4},
+                                           {SILVER, 22, 5}, {BISHOP, 36, 6}, {ROOK, 38, 7}, {GOLD, 26, 1}};
+            bool matches = true;
+            std::uint64_t expected = 0;
+            for (const auto& c : cases) {
+                packed.add_stand_piece(BLACK, c.pt, c.number);
+                expected |= std::uint64_t(1) << c.number;
+                matches &= packed.hand_numbers(BLACK, c.pt) == (std::uint64_t(1) << c.number)
+                        && packed.stand_count[BLACK][c.index] == 1;
+            }
+            matches &= packed.stand_mask[BLACK] == expected && packed.stand_mask[WHITE] == 0;
+            for (const auto& c : cases) {
+                packed.remove_stand_piece(BLACK, c.pt, c.number);
+                matches &= packed.hand_numbers(BLACK, c.pt) == 0 && packed.stand_count[BLACK][c.index] == 0;
+            }
+            tester.test("stand masks and counts follow OSL piece numbering", matches && packed.stand_mask[BLACK] == 0);
+        }
         const auto countsMatch = [&] {
             for (Color c : {BLACK, WHITE})
                 for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
