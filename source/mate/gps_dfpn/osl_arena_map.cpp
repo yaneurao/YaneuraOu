@@ -179,103 +179,47 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
     } catch (const std::bad_alloc&) { return false; }
 }
 
-namespace {
-
-template<typename T>
-struct ArenaAllocator {
-    using value_type = T;
-    BoundedArena* arena;
-
-    explicit ArenaAllocator(BoundedArena* a) noexcept : arena(a) {}
-    template<typename U>
-    ArenaAllocator(const ArenaAllocator<U>& other) noexcept : arena(other.arena) {}
-
-    T* allocate(std::size_t count) {
-        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
-            throw std::bad_alloc();
-        const std::size_t bytes = count * sizeof(T);
-        if (bytes && !arena->reserve_external(bytes)) throw std::bad_alloc();
-        try { return std::allocator<T>{}.allocate(count); }
-        catch (...) {
-            if (bytes) arena->release_external(bytes);
-            throw;
-        }
-    }
-    void deallocate(T* memory, std::size_t count) noexcept {
-        std::allocator<T>{}.deallocate(memory, count);
-        if (count) arena->release_external(count * sizeof(T));
-    }
-    template<typename U> bool operator==(const ArenaAllocator<U>& other) const noexcept { return arena == other.arena; }
-    template<typename U> bool operator!=(const ArenaAllocator<U>& other) const noexcept { return !(*this == other); }
-};
-
-} // namespace
-
 template<typename Value>
-struct OslArenaMap<Value>::Impl {
-    using Pair = std::pair<const HASH_KEY, Value>;
-    using Map = std::unordered_map<HASH_KEY, Value, BoardSignatureHash, std::equal_to<HASH_KEY>, ArenaAllocator<Pair>>;
-    explicit Impl(BoundedArena* arena) : map(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, ArenaAllocator<Pair>(arena)) {}
-    Map map;
-};
-
-template<typename Value>
-OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t) : arena_(arena), impl_(nullptr) {
-    if (!arena_) return;
-    void* memory = arena_->allocate(sizeof(Impl));
-    if (!memory) return;
-    try { impl_ = ::new (memory) Impl(arena_); }
-    catch (...) { arena_->release(memory); }
-}
+OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
+    : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
+      active_(arena != nullptr) {}
 
 template<typename Value>
 OslArenaMap<Value>::~OslArenaMap() { abandon_for_arena_discard(); }
 
 template<typename Value>
-Value* OslArenaMap<Value>::find(const HASH_KEY& key) {
-    if (!impl_) return nullptr;
-    const auto it = impl_->map.find(key);
-    return it == impl_->map.end() ? nullptr : &it->second;
-}
-
-template<typename Value>
-const Value* OslArenaMap<Value>::find(const HASH_KEY& key) const {
-    return const_cast<OslArenaMap*>(this)->find(key);
-}
-
-template<typename Value>
 Value* OslArenaMap<Value>::get_or_create(const HASH_KEY& key) {
-    if (!impl_) return nullptr;
-    try { return &impl_->map.try_emplace(key).first->second; }
+    if (!active_) return nullptr;
+    try { return &map_.try_emplace(key).first->second; }
     catch (const std::bad_alloc&) { return nullptr; }
 }
 
 template<typename Value>
-bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return impl_ && impl_->map.erase(key); }
+bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return active_ && map_.erase(key); }
 
 template<typename Value>
-void OslArenaMap<Value>::clear() { if (impl_) impl_->map.clear(); }
+void OslArenaMap<Value>::clear() { if (active_) map_.clear(); }
 
 template<typename Value>
 void OslArenaMap<Value>::abandon_for_arena_discard() {
-    if (!impl_) return;
-    impl_->~Impl();
-    arena_->release(impl_);
-    impl_ = nullptr;
+    if (!active_) return;
+    Map old(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena_));
+    map_.swap(old);
+    active_ = false;
 }
 
 template<typename Value>
 void OslArenaMap<Value>::erase_if_impl(void* context, Predicate predicate) {
-    if (!impl_) return;
-    for (auto it = impl_->map.begin(); it != impl_->map.end();)
-        if (predicate(context, it->second)) it = impl_->map.erase(it);
+    if (!active_) return;
+    for (auto it = map_.begin(); it != map_.end();)
+        if (predicate(context, it->second)) it = map_.erase(it);
         else ++it;
 }
 
 template<typename Value>
 bool OslArenaMap<Value>::any_of_impl(void* context, ConstPredicate predicate) const {
-    if (!impl_) return false;
-    for (const auto& entry : impl_->map)
+    if (!active_) return false;
+    for (const auto& entry : map_)
         if (predicate(context, entry.second)) return true;
     return false;
 }

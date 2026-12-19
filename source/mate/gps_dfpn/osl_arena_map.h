@@ -5,21 +5,25 @@
 
 #include <cstddef>
 #include <memory>
+#include <unordered_map>
+#include <utility>
 
 #include "../../extra/key128.h"
 #include "board_signature_hash.h"
+#include "osl_list_allocator.h"
+#include "path_record.h"
+#include "record_list.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 class BoundedArena;
-class PathList;
-class RecordList;
-
 // std::unordered_mapの確保失敗は、例外を有効にした実装ファイル内で捕捉する。
 // 呼び出し側は従来どおりnullptrで容量不足を受け取る。
 template<typename Value>
 class OslArenaMap {
-    struct Impl;
+    using Pair = std::pair<const HASH_KEY, Value>;
+    using Map = std::unordered_map<HASH_KEY, Value, BoardSignatureHash,
+                                   std::equal_to<HASH_KEY>, detail::ListAllocator<Pair>>;
     using Predicate = bool (*)(void*, Value&);
     using ConstPredicate = bool (*)(void*, const Value&);
 
@@ -29,8 +33,16 @@ class OslArenaMap {
     OslArenaMap(const OslArenaMap&) = delete;
     OslArenaMap& operator=(const OslArenaMap&) = delete;
 
-    Value* find(const HASH_KEY& key);
-    const Value* find(const HASH_KEY& key) const;
+    Value* find(const HASH_KEY& key) {
+        if (!active_) return nullptr;
+        const auto it = map_.find(key);
+        return it == map_.end() ? nullptr : &it->second;
+    }
+    const Value* find(const HASH_KEY& key) const {
+        if (!active_) return nullptr;
+        const auto it = map_.find(key);
+        return it == map_.end() ? nullptr : &it->second;
+    }
     Value* get_or_create(const HASH_KEY& key);
     bool erase(const HASH_KEY& key);
     void clear();
@@ -54,7 +66,8 @@ class OslArenaMap {
     void erase_if_impl(void* context, Predicate predicate);
     bool any_of_impl(void* context, ConstPredicate predicate) const;
     BoundedArena* arena_;
-    Impl* impl_;
+    Map map_;
+    bool active_;
 };
 
 extern template class OslArenaMap<PathList>;
