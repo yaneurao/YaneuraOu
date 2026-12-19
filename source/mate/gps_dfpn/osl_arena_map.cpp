@@ -21,39 +21,31 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 namespace detail {
 
-// forward_listのallocatorはノードの解放時に確保元を受け取らない。
-// 各ノードの直前に確保元を置き、同一リスト内の異なるarenaにも対応する。
-struct alignas(8) ListAllocationHeader { BoundedArena* arena; };
-static_assert(sizeof(ListAllocationHeader) == 8);
-thread_local BoundedArena* list_allocation_arena = nullptr;
-
-struct ScopedListArena {
-    BoundedArena* previous;
-    explicit ScopedListArena(BoundedArena* arena) : previous(list_allocation_arena) { list_allocation_arena = arena; }
-    ~ScopedListArena() { list_allocation_arena = previous; }
-};
-
-void* allocate_list_node(std::size_t count, std::size_t size) {
-    if (count > (std::numeric_limits<std::size_t>::max() - sizeof(ListAllocationHeader)) / size)
+// ノードは本家と同じstd::allocatorで確保し、要求バイト数だけHash予算に計上する。
+void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate) {
+    if (count > std::numeric_limits<std::size_t>::max() / size)
         throw std::bad_alloc();
-    const std::size_t bytes = sizeof(ListAllocationHeader) + count * size;
-    void* memory = list_allocation_arena ? list_allocation_arena->allocate(bytes) : std::malloc(bytes);
-    if (!memory) throw std::bad_alloc();
-    auto* header = ::new (memory) ListAllocationHeader{list_allocation_arena};
-    return header + 1;
+    const std::size_t bytes = count * size;
+    if (arena && bytes && !arena->reserve_external(bytes)) throw std::bad_alloc();
+    try { return allocate(count); }
+    catch (...) {
+        if (arena && bytes) arena->release_external(bytes);
+        throw;
+    }
 }
 
-void release_list_node(void* node) noexcept {
-    auto* header = static_cast<ListAllocationHeader*>(node) - 1;
-    if (header->arena) header->arena->release(header);
-    else std::free(header);
+void release_list_budget(BoundedArena* arena, std::size_t bytes) noexcept {
+    arena->release_external(bytes);
 }
 
 } // namespace detail
 
 bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
     static_assert(std::is_nothrow_copy_constructible_v<PathEncoding>);
-    detail::ScopedListArena restore(arena);
+    if (paths_.empty() && paths_.get_allocator().arena != arena)
+        paths_ = List(detail::ListAllocator<PathEncoding>(arena));
+    else if (paths_.get_allocator().arena != arena)
+        return false;
     try { paths_.push_front(path); return true; }
     catch (const std::bad_alloc&) { return false; }
 }
@@ -62,12 +54,15 @@ PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDo
                                    BoundedArena* arena, bool* inserted) {
     assert((attack == BLACK || attack == WHITE) && depth >= 0);
     if (inserted) *inserted = false;
+    if (records_.empty() && records_.get_allocator().arena != arena)
+        records_ = List(detail::ListAllocator<Entry>(arena));
+    else if (records_.get_allocator().arena != arena)
+        return nullptr;
     Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
     if (found) {
         found->second.distance = std::min(depth, found->second.distance);
         return &found->second;
     }
-    detail::ScopedListArena restore(arena);
     try {
         records_.emplace_front(std::piecewise_construct, std::forward_as_tuple(black), std::forward_as_tuple());
     } catch (const std::bad_alloc&) { return nullptr; }
@@ -86,7 +81,7 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
                 if (entry.owner == &target) { masks = &entry.masks; break; }
         if (!masks && target.extended) { assert(false && "missing extended child masks"); return false; }
         if (!masks) {
-            detail::ScopedListArena allocation(arena);
+            if (extras_.get_allocator().arena != arena) return false;
             try { extras_.emplace_front(); }
             catch (const std::bad_alloc&) { return false; }
             extras_.front().owner = &target;
@@ -109,12 +104,17 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
 bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
+    if (records_.empty() && records_.get_allocator().arena != arena) {
+        assert(extras_.empty());
+        records_ = Records(detail::ListAllocator<StoredRecord>(arena));
+        extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
+    } else if (records_.get_allocator().arena != arena)
+        return false;
     for (auto& record : records_) {
         if (record.stands[BLACK] != value.stands[BLACK]) continue;
         if (record.stands[WHITE] != value.stands[WHITE]) return false;
         return assign(record, value, arena);
     }
-    detail::ScopedListArena allocation(arena);
     try { records_.emplace_front(); }
     catch (const std::bad_alloc&) { return false; }
     if (!assign(records_.front(), value, arena)) { records_.pop_front(); return false; }
@@ -126,6 +126,7 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                               Record* stored, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
+    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
     try {
         for (auto& previous : records_) {
             if (previous.stands[BLACK] != value.stands[BLACK]) continue;
@@ -161,6 +162,7 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
 bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
                              const Record* initial, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
+    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
     for (auto& record : records_) {
         if (record.stands[BLACK] != black) continue;
         if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;

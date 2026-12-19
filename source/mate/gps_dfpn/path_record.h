@@ -21,6 +21,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 本家のSimpleTwinListと同じ前方リスト。指定されたarenaは解放まで生存すること。
 class TwinList {
+    using List = std::forward_list<PathEncoding, detail::ListAllocator<PathEncoding>>;
    public:
     TwinList() = default;
     ~TwinList() = default;
@@ -42,7 +43,7 @@ class TwinList {
     bool push_front(const PathEncoding& path, BoundedArena* arena = nullptr);
     void clear() { paths_.clear(); }
    private:
-    std::forward_list<PathEncoding, detail::ListAllocator<PathEncoding>> paths_;
+    List paths_;
 };
 
 struct PathRecord {

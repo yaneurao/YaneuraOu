@@ -2,24 +2,33 @@
 #ifndef GPS_DFPN_OSL_LIST_ALLOCATOR_H_INCLUDED
 #define GPS_DFPN_OSL_LIST_ALLOCATOR_H_INCLUDED
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 
+namespace YaneuraOu::Mate::GpsDfpn { class BoundedArena; }
 namespace YaneuraOu::Mate::GpsDfpn::detail {
-void* allocate_list_node(std::size_t count, std::size_t size);
-void release_list_node(void* node) noexcept;
+using ListAllocate = void* (*)(std::size_t);
+void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate);
+void release_list_budget(BoundedArena* arena, std::size_t bytes) noexcept;
 
 template<typename T> struct ListAllocator {
     using value_type = T;
-    using is_always_equal = std::true_type;
-    ListAllocator() noexcept = default;
-    template<typename U> ListAllocator(const ListAllocator<U>&) noexcept {}
+    using propagate_on_container_move_assignment = std::true_type;
+    using is_always_equal = std::false_type;
+    BoundedArena* arena = nullptr;
+    explicit ListAllocator(BoundedArena* a = nullptr) noexcept : arena(a) {}
+    template<typename U> ListAllocator(const ListAllocator<U>& other) noexcept : arena(other.arena) {}
     T* allocate(std::size_t count) {
-        static_assert(alignof(T) <= 8, "list node alignment exceeds its allocation header");
-        return static_cast<T*>(allocate_list_node(count, sizeof(T)));
+        return static_cast<T*>(allocate_list_node(arena, count, sizeof(T), [](std::size_t n) -> void* {
+            return std::allocator<T>{}.allocate(n);
+        }));
     }
-    void deallocate(T* node, std::size_t) noexcept { release_list_node(node); }
-    template<typename U> bool operator==(const ListAllocator<U>&) const noexcept { return true; }
-    template<typename U> bool operator!=(const ListAllocator<U>&) const noexcept { return false; }
+    void deallocate(T* node, std::size_t count) noexcept {
+        std::allocator<T>{}.deallocate(node, count);
+        if (arena && count) release_list_budget(arena, count * sizeof(T));
+    }
+    template<typename U> bool operator==(const ListAllocator<U>& other) const noexcept { return arena == other.arena; }
+    template<typename U> bool operator!=(const ListAllocator<U>& other) const noexcept { return !(*this == other); }
 };
 } // namespace YaneuraOu::Mate::GpsDfpn::detail
 #endif

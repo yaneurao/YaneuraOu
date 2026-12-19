@@ -6754,7 +6754,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             // 新しい記録の後で拡張領域が不足した場合、空のノードを残さない。
-            BoundedArena arena(256);
+            BoundedArena arena(192);
             bool clean = false;
             {
                 RecordList table;
@@ -7207,25 +7207,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
             BoundedArena smallArena(BoundedArena::minimum_capacity());
             TwinList limited;
+            const bool reserved = smallArena.reserve_external(32);
             const bool firstAdded = limited.push_front(first, &smallArena);
             const bool secondRejected = !limited.push_front(second, &smallArena);
             const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
             limited.clear();
+            smallArena.release_external(32);
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
-                        heapTwins && boundedTwins && firstAdded && secondRejected && retained
+                        heapTwins && boundedTwins && reserved && firstAdded && secondRejected && retained
                         && smallArena.used() == 0);
             TwinList mixed;
-            const bool mixedAdded = mixed.push_front(first) && mixed.push_front(second, &twinArena);
-            const bool mixedFound = mixed.size() == 2 && mixed.contains(first) && mixed.contains(second);
+            const bool mixedAdded = mixed.push_front(first) && !mixed.push_front(second, &twinArena);
+            const bool mixedFound = mixed.size() == 1 && mixed.contains(first) && !mixed.contains(second);
             mixed.clear();
-            tester.test("GPS twin list releases mixed allocation sources",
+            tester.test("GPS twin list rejects allocator changes while nonempty",
                         mixedAdded && mixedFound && mixed.empty() && twinArena.used() == 0);
             std::atomic<bool> twinThreadsOk{true};
             auto exerciseTwinThread = [&] {
                 BoundedArena localArena(4096);
                 for (int i = 0; i < 100; ++i) {
                     TwinList list;
-                    if (!list.push_front(first, &localArena) || !list.push_front(second)
+                    if (!list.push_front(first, &localArena) || !list.push_front(second, &localArena)
                         || !list.contains(first) || !list.contains(second))
                         twinThreadsOk.store(false);
                 }
