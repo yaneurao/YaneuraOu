@@ -189,14 +189,20 @@ struct ArenaAllocator {
     ArenaAllocator(const ArenaAllocator<U>& other) noexcept : arena(other.arena) {}
 
     T* allocate(std::size_t count) {
-        static_assert(alignof(T) <= BoundedArena::allocation_alignment());
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
             throw std::bad_alloc();
-        void* memory = arena->allocate(count * sizeof(T));
-        if (!memory) throw std::bad_alloc();
-        return static_cast<T*>(memory);
+        const std::size_t bytes = count * sizeof(T);
+        if (bytes && !arena->reserve_external(bytes)) throw std::bad_alloc();
+        try { return std::allocator<T>{}.allocate(count); }
+        catch (...) {
+            if (bytes) arena->release_external(bytes);
+            throw;
+        }
     }
-    void deallocate(T* memory, std::size_t) noexcept { arena->release(memory); }
+    void deallocate(T* memory, std::size_t count) noexcept {
+        std::allocator<T>{}.deallocate(memory, count);
+        if (count) arena->release_external(count * sizeof(T));
+    }
     template<typename U> bool operator==(const ArenaAllocator<U>& other) const noexcept { return arena == other.arena; }
     template<typename U> bool operator!=(const ArenaAllocator<U>& other) const noexcept { return !(*this == other); }
 };

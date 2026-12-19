@@ -82,8 +82,13 @@ class BoundedArena {
         {
             if (block->size() < bytes)
                 continue;
-            remove_free(block);
             const auto remainder = block->size() - bytes;
+            const auto consumed = sizeof(Block)
+                + (remainder >= sizeof(Block) + Alignment ? bytes : block->size());
+            // 同じ予算から標準アロケーターで確保した領域も数える。
+            if (used_ > capacity_ || consumed > capacity_ - used_)
+                continue;
+            remove_free(block);
             if (remainder >= sizeof(Block) + Alignment)
             {
                 auto* location = reinterpret_cast<unsigned char*>(block + 1) + bytes;
@@ -100,6 +105,26 @@ class BoundedArena {
             return block + 1;
         }
         return nullptr;
+    }
+
+    // 標準アロケーターのヒープ確保を同じHash予算に計上する。
+    // 戻り値がtrueの場合、確保失敗時・解放時に必ずrelease_externalを呼ぶ。
+    bool reserve_external(std::size_t bytes) {
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        if (!bytes || used_ > capacity_ || bytes > capacity_ - used_) return false;
+        used_ += bytes;
+        external_used_ += bytes;
+        publish_usage();
+        return true;
+    }
+    void release_external(std::size_t bytes) {
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        assert(bytes <= external_used_ && bytes <= used_);
+        external_used_ -= bytes;
+        used_ -= bytes;
+        publish_usage();
     }
 
     // 前後の空き領域だけを結合し、後続の探索で再利用できるようにする。
@@ -141,6 +166,7 @@ class BoundedArena {
     bool can_discard_all() const { return storage_ && !shared_mutex_; }
     void discard_all() {
         assert(can_discard_all());
+        assert(external_used_ == 0);
         free_head_ = ::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr, nullptr};
         ::new (static_cast<void*>(free_head_ + 1)) FreeLinks{nullptr, nullptr};
         used_ = 0;
@@ -193,6 +219,7 @@ class BoundedArena {
     std::mutex* shared_mutex_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
+    std::size_t external_used_ = 0;
     std::atomic<std::size_t>* usage_ = nullptr;
     std::atomic<std::size_t>* peak_ = nullptr;
 };

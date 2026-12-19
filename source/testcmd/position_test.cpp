@@ -265,6 +265,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && arena.used() == 0 && used.load(std::memory_order_relaxed) == 0
                         && peak.load(std::memory_order_relaxed) <= arena.capacity());
         }
+        {
+            std::atomic<std::size_t> used{0};
+            BoundedArena arena(4096, &used);
+            bool ok = arena.reserve_external(3000) && arena.used() == 3000
+                   && !arena.reserve_external(1097) && !arena.allocate(2048);
+            void* internal = arena.allocate(500);
+            ok = ok && internal && arena.used() <= arena.capacity() && used.load() == arena.used();
+            arena.release(internal);
+            arena.release_external(3000);
+            const auto header = BoundedArena::minimum_capacity() - BoundedArena::allocation_alignment();
+            void* whole = arena.allocate(arena.capacity() - header);
+            ok = ok && whole && arena.used() == arena.capacity();
+            arena.release(whole);
+            tester.test("GPS bounded arena accounts for standard heap allocations", ok && arena.used() == 0);
+        }
 #if !defined(__EMSCRIPTEN__)
         {
             // 共有時は各スレッドが別々の確保領域を保持したまま、他方が確保・解放する。
