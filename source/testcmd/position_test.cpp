@@ -2653,6 +2653,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(GPS_PACKED_EFFECT_STUDY)
     {
         auto section2 = tester.section("GpsPackedEffect");
+        // OSL Piece: 先後・駒種・駒番号・256升形式の升を32bitにまとめる。
+        {
+            GpsPackedEffect packed{};
+            constexpr std::array<unsigned, 15> oslTypes = {
+              0, 10, 11, 12, 13, 14, 15, 9, 8, 2, 3, 4, 5, 6, 7};
+            bool matches = true;
+            for (int square = 0; square < SQ_NB; ++square)
+                for (int color = BLACK; color < COLOR_NB; ++color)
+                    for (int type = PAWN; type < QUEEN; ++type)
+                        for (unsigned number : {0u, 17u, 39u}) {
+                            const Square sq = Square(square);
+                            const Piece pc = make_piece(Color(color), PieceType(type));
+                            const unsigned originalSquare = unsigned(square / 9 + 1) * 16 + unsigned(square % 9 + 2);
+                            const std::uint32_t expected = (color == WHITE ? 0xfff00000u : 0)
+                              | (oslTypes[type] << 16) | (number << 8) | originalSquare;
+                            packed.set_shadow(sq, pc, number);
+                            matches &= packed.shadow_board[originalSquare] == expected
+                                    && packed.shadow_piece(sq) == pc && packed.shadow_number(sq) == number;
+                        }
+            packed.set_shadow(SQ_11, NO_PIECE, 255);
+            matches &= packed.shadow_board[0x12] == 0x8000 && packed.shadow_piece(SQ_11) == NO_PIECE
+                    && packed.shadow_number(SQ_11) == 255;
+            tester.test("packed shadow pieces match OSL layout", matches);
+        }
         const auto countsMatch = [&] {
             for (Color c : {BLACK, WHITE})
                 for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)

@@ -1,6 +1,7 @@
 #pragma once
 #include "../../types.h"
 #include "../../bitboard.h"
+#include <array>
 #include <cstdint>
 namespace YaneuraOu {
 class Position;
@@ -16,13 +17,39 @@ struct GpsPackedEffect {
     std::uint8_t king_mobility[COLOR_NB][8];
     bool changed_valid;
     std::uint8_t  board_id[SQ_NB], piece_square[40];
-    Piece         shadow[SQ_NB];
-    std::uint8_t shadow_id[SQ_NB];
+    // OSL SimpleState::board: 256升、１升に駒種・先後・駒番号・升を格納する。
+    std::uint32_t shadow_board[256];
     std::uint8_t effected_num[40][8];
     // As in GPS MobilityContent, adjacent direction numbers share a slot:
     // each long-range piece has at most one applicable direction per pair.
     std::uint8_t mobility[8][4];
     bool         valid;
+    static constexpr std::size_t osl_square(Square sq) {
+        const auto index = std::size_t(sq);
+        return (index / 9 + 1) * 16 + index % 9 + 2;
+    }
+    Piece shadow_piece(Square sq) const {
+        constexpr std::array<std::uint8_t, 16> from_osl = {
+          0, 0, 9, 10, 11, 12, 13, 14, 8, 7, 1, 2, 3, 4, 5, 6};
+        const auto value = shadow_board[osl_square(sq)];
+        const auto pt = from_osl[(value >> 16) & 15];
+        return pt ? make_piece(value >> 31 ? WHITE : BLACK, PieceType(pt)) : NO_PIECE;
+    }
+    unsigned shadow_number(Square sq) const {
+        const auto value = shadow_board[osl_square(sq)];
+        const unsigned number = (value >> 8) & 255;
+        return number < 40 ? number : 255;
+    }
+    void set_shadow(Square sq, Piece pc, unsigned number) {
+        constexpr std::array<std::uint8_t, 16> to_osl = {
+          0, 10, 11, 12, 13, 14, 15, 9, 8, 2, 3, 4, 5, 6, 7, 0};
+        const auto index = osl_square(sq);
+        if (pc == NO_PIECE) { shadow_board[index] = 0x8000; return; }
+        ASSERT_LV3(number < 40 && type_of(pc) > NO_PIECE_TYPE && type_of(pc) < QUEEN);
+        const std::uint32_t owner = color_of(pc) == WHITE ? 0xfff00000u : 0;
+        shadow_board[index] = owner | (std::uint32_t(to_osl[type_of(pc)]) << 16)
+                            | (std::uint32_t(number) << 8) | std::uint32_t(index);
+    }
     void         init(const Position& pos);
     void update_king_ray(Color defender, int direction);
     void update_king_mobility(Move move, Color us, std::uint8_t moving, std::uint8_t taken);
