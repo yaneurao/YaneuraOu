@@ -18,6 +18,7 @@ struct DefenseChild {
     // PathTableの回収・クリアにより参照は無効になり得る。
     const PathRecord* path = nullptr;
     unsigned working = 0;
+    std::optional<ChildPositionKey> child_key = std::nullopt;
 };
 
 // 合法な応手を一時的に進め、子の局面・手順表を参照して元に戻す。
@@ -45,6 +46,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
 #endif
             }
             DefenseChild child{std::move(probed->record), nullptr};
+            child.child_key = ChildPositionKey{move, probed->key};
             if constexpr (!std::is_same_v<Records, RecordTable>)
                 child.working = child.record.working_thread_count();
             if (!child.record.proof_disproof.is_checkmate_fail())
@@ -53,6 +55,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
         }
     pos.do_move(move);
     DefenseChild child{records.probe(pos), nullptr};
+    child.child_key = ChildPositionKey{move, {pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)}, pos.side_to_move()}};
     if (!child.record.proof_disproof.is_checkmate_fail())
         child.path = paths.probe(pos.board_key(), pos.hand_of(BLACK));
     pos.undo_move(move);

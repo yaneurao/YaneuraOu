@@ -12,6 +12,12 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 本家Node::hashesに対応する子局面キー。指し手が差し替えられた場合は使わない。
+struct ChildPositionKey {
+    Move move;
+    PredecessorKey position;
+};
+
 struct ChildKeyProbe {
     PredecessorKey key;
     Record record;

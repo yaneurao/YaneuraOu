@@ -52,6 +52,7 @@ class AttackChildren {
         std::array<Move, FixedCapacity> moves{};
         std::array<Record, FixedCapacity> records{};
         std::array<const PathRecord*, FixedCapacity> paths{};
+        std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
         std::array<std::uint8_t, FixedCapacity> proof_costs{};
         std::array<Payload, FixedCapacity> payloads{};
     };
@@ -68,7 +69,8 @@ class AttackChildren {
         Ref<bool> pawn_foul;
         Ref<unsigned> working;
         Ref<std::optional<ProofDisproof>> before_loop;
-        operator AttackChild() const { return {record, path, proof_cost, pawn_foul, working, before_loop}; }
+        Ref<std::optional<ChildPositionKey>> child_key;
+        operator AttackChild() const { return {record, path, proof_cost, pawn_foul, working, before_loop, child_key}; }
     };
     template<bool Const> struct Reference {
         using MoveRef = std::conditional_t<Const, const Move&, Move&>;
@@ -138,6 +140,7 @@ class AttackChildren {
                 fixed_->moves[size_] = Move::none();
                 fixed_->records[size_] = Record{};
                 fixed_->paths[size_] = nullptr;
+                fixed_->keys[size_].reset();
                 fixed_->proof_costs[size_] = 0;
                 fixed_->payloads[size_] = Payload{};
             }
@@ -158,6 +161,7 @@ class AttackChildren {
             fixed_->moves[size_] = move;
             fixed_->records[size_] = std::move(state.record);
             fixed_->paths[size_] = state.path;
+            fixed_->keys[size_] = state.child_key;
             fixed_->proof_costs[size_] = state.proof_cost;
             fixed_->payloads[size_] = {state.pawn_foul, state.working, state.before_loop, skipped, history_blocked};
         } else
@@ -169,20 +173,20 @@ class AttackChildren {
         if (i >= FixedCapacity) {
             auto& c = overflow_[i - FixedCapacity];
             return {c.move, {c.state.record, c.state.path, c.state.proof_cost, c.state.pawn_foul,
-                             c.state.working, c.state.before_loop}, c.skipped, c.history_blocked};
+                             c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
             const auto& c = overflow_[i - FixedCapacity];
             return {c.move, {c.state.record, c.state.path, c.state.proof_cost, c.state.pawn_foul,
-                             c.state.working, c.state.before_loop}, c.skipped, c.history_blocked};
+                             c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     iterator begin() { return {this, 0}; }
     iterator end() { return {this, size()}; }

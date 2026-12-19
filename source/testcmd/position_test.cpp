@@ -7482,6 +7482,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         const auto keyOnlyChild = probe_child_without_move(pos, checkingDrop, gpsRecords);
+        pos.do_move(checkingDrop);
+        const bool storedAttackKey = firstChild && firstChild->child_key
+            && firstChild->child_key->move == checkingDrop
+            && firstChild->child_key->position.board == pos.board_key()
+            && firstChild->child_key->position.stands[BLACK] == pos.hand_of(BLACK)
+            && firstChild->child_key->position.stands[WHITE] == pos.hand_of(WHITE)
+            && firstChild->child_key->position.turn == pos.side_to_move();
+        pos.undo_move(checkingDrop);
+        tester.test("GPS attack child stores its position key", storedAttackKey);
         RecordTable collisionRecords(BLACK);
         pos.do_move(checkingDrop);
         Record wrongTurnRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -8113,6 +8122,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 DefenseChild defense;
                 attack.record.node_count = defense.record.node_count = i;
                 if (i == 150) { attack.record.solved.set(64); defense.record.solved.set(64); }
+                if (i == 150) {
+                    attack.child_key = ChildPositionKey{Move::none(), {HASH_KEY(42), {HAND_ZERO, HAND_ZERO}, WHITE}};
+                    defense.child_key = attack.child_key;
+                }
                 attacks.push_back(Move::none(), std::move(attack), i == 150, false);
                 defenses.push_back({Move::none(), std::move(defense), i == 150, false});
             }
@@ -8122,6 +8135,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
                    && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
                    && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
+                   && attackCopy[150].state.child_key && defenseCopy[150].state.child_key
+                   && attackCopy[150].state.child_key->position.board == HASH_KEY(42)
+                   && defenseCopy[150].state.child_key->position.board == HASH_KEY(42)
                    && attackCopy[150].skipped && defenseCopy[150].skipped;
             attackCopy.resize(149); defenseCopy.resize(149);
             attackCopy.resize(151); defenseCopy.resize(151);
@@ -8387,6 +8403,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && read.solved.test(130) && read.solved.count() == 1 && pos.sfen() == defenseSfen);
         }
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
+        pos.do_move(interpose);
+        const bool storedDefenseKey = unknownDefense.child_key && unknownDefense.child_key->move == interpose
+            && unknownDefense.child_key->position.board == pos.board_key()
+            && unknownDefense.child_key->position.stands[BLACK] == pos.hand_of(BLACK)
+            && unknownDefense.child_key->position.stands[WHITE] == pos.hand_of(WHITE)
+            && unknownDefense.child_key->position.turn == pos.side_to_move();
+        pos.undo_move(interpose);
+        tester.test("GPS defense child stores its position key", storedDefenseKey);
         {
             // 子局面の保存手が衝突で不正な場合は記録を捨て、合法な王手は維持する。
             RecordTable collisionDefense(WHITE), validDefense(WHITE);

@@ -29,6 +29,7 @@ struct AttackChild {
     unsigned working = 0;
     // 展開時に循環値へ置換する前の値。合流元の追跡は本家と同じくこちらで判定する。
     std::optional<ProofDisproof> before_loop = std::nullopt;
+    std::optional<ChildPositionKey> child_key = std::nullopt;
 };
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
@@ -86,6 +87,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
 #endif
             }
             AttackChild child{std::move(probed->record), nullptr, 0, false};
+            child.child_key = ChildPositionKey{move, probed->key};
             if constexpr (!std::is_same_v<Records, RecordTable>)
                 child.working = child.record.working_thread_count();
             if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
@@ -101,6 +103,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     AttackChild child{records.probe(pos), nullptr, 0, false};
     const auto child_board = pos.board_key();
     const Hand child_black = pos.hand_of(BLACK);
+    child.child_key = ChildPositionKey{move, {child_board, {child_black, pos.hand_of(WHITE)}, pos.side_to_move()}};
     pos.undo_move(move);
 
     // 共有局面表の担当ビットはスレッド数として指し手選択へ渡す。
