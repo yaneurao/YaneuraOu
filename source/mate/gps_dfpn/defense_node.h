@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "defense_child.h"
+#include "child_storage.h"
 #include "history_defense_child.h"
 #include "history_node_stamp.h"
 #include "history_bounded_proof.h"
@@ -38,26 +39,9 @@ class DefenseChildren {
         bool history_blocked = false;
     };
    private:
-    struct Payload {
-        unsigned working = 0;
-        bool skipped = false;
-        bool history_blocked = false;
-    };
     // 本家と同じ150手分の固定配列。超過した場合だけ別領域を使う。
-    static constexpr std::size_t FixedCapacity = 150;
-    struct Storage {
-        // Unused trivial slots are initialized when the child is appended.
-        std::array<Move, FixedCapacity> moves;
-        // OSL constructs only the live records in its fixed-capacity vector.
-        std::array<std::aligned_storage_t<sizeof(Record), alignof(Record)>, FixedCapacity> records;
-        std::size_t live_records = 0;
-        Record& record(std::size_t i) { return *std::launder(reinterpret_cast<Record*>(&records[i])); }
-        const Record& record(std::size_t i) const { return *std::launder(reinterpret_cast<const Record*>(&records[i])); }
-        ~Storage() { while (live_records) record(--live_records).~Record(); }
-        std::array<const PathRecord*, FixedCapacity> paths;
-        std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
-        std::array<Payload, FixedCapacity> payloads{};
-    };
+    static constexpr std::size_t FixedCapacity = ChildFixedCapacity;
+    using Storage = ChildStorage;
     std::unique_ptr<Storage> fixed_;
     std::vector<Child> overflow_;
     std::size_t size_ = 0;
@@ -158,7 +142,7 @@ class DefenseChildren {
             ++fixed_->live_records;
             fixed_->paths[size_] = child.state.path;
             fixed_->keys[size_] = child.state.child_key;
-            fixed_->payloads[size_] = {child.state.working, child.skipped, child.history_blocked};
+            fixed_->payloads[size_] = {false, child.state.working, std::nullopt, child.skipped, child.history_blocked};
         } else
             overflow_.push_back(std::move(child));
         ++size_;
@@ -170,7 +154,7 @@ class DefenseChildren {
         fixed_->record(i) = std::move(child.state.record);
         fixed_->paths[i] = child.state.path;
         fixed_->keys[i] = child.state.child_key;
-        fixed_->payloads[i] = {child.state.working, child.skipped, child.history_blocked};
+        fixed_->payloads[i] = {false, child.state.working, std::nullopt, child.skipped, child.history_blocked};
     }
     Reference<false> operator[](std::size_t i) {
         assert(i < size_);

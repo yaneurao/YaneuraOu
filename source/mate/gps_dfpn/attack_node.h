@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "attack_child.h"
+#include "child_storage.h"
 #include "history_attack_child.h"
 #include "history_node_stamp.h"
 #include "history_bounded_proof.h"
@@ -39,30 +40,10 @@ class AttackChildren {
         bool history_blocked = false;
     };
    private:
-    struct Payload {
-        bool pawn_foul = false;
-        unsigned working = 0;
-        std::optional<ProofDisproof> before_loop;
-        bool skipped = false;
-        bool history_blocked = false;
-    };
     // 本家のDfpnMaxUniqMovesと同じ150手分の固定配列。
     // それを超える局面だけ、別領域に残りの子を保持する。
-    static constexpr std::size_t FixedCapacity = 150;
-    struct Storage {
-        // Like OSL's fixed-capacity vectors, unused trivial slots need no initialization.
-        std::array<Move, FixedCapacity> moves;
-        // OSL constructs only the live records in its fixed-capacity vector.
-        std::array<std::aligned_storage_t<sizeof(Record), alignof(Record)>, FixedCapacity> records;
-        std::size_t live_records = 0;
-        Record& record(std::size_t i) { return *std::launder(reinterpret_cast<Record*>(&records[i])); }
-        const Record& record(std::size_t i) const { return *std::launder(reinterpret_cast<const Record*>(&records[i])); }
-        ~Storage() { while (live_records) record(--live_records).~Record(); }
-        std::array<const PathRecord*, FixedCapacity> paths;
-        std::array<std::optional<ChildPositionKey>, FixedCapacity> keys{};
-        std::array<std::uint8_t, FixedCapacity> proof_costs;
-        std::array<Payload, FixedCapacity> payloads{};
-    };
+    static constexpr std::size_t FixedCapacity = ChildFixedCapacity;
+    using Storage = ChildStorage;
     std::unique_ptr<Storage> fixed_;
     std::vector<Child> overflow_;
     std::size_t size_ = 0;
