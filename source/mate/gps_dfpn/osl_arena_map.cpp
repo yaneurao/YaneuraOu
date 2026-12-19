@@ -10,6 +10,7 @@
 #include <limits>
 #include <new>
 #include <cstdlib>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -22,22 +23,28 @@ namespace detail {
 
 // forward_listのallocatorはノードの解放時に確保元を受け取らない。
 // 各ノードの直前に確保元を置き、同一リスト内の異なるarenaにも対応する。
-struct alignas(8) TwinAllocationHeader { BoundedArena* arena; };
-static_assert(sizeof(TwinAllocationHeader) == 8);
-thread_local BoundedArena* twin_allocation_arena = nullptr;
+struct alignas(8) ListAllocationHeader { BoundedArena* arena; };
+static_assert(sizeof(ListAllocationHeader) == 8);
+thread_local BoundedArena* list_allocation_arena = nullptr;
 
-void* allocate_twin_node(std::size_t count, std::size_t size) {
-    if (count > (std::numeric_limits<std::size_t>::max() - sizeof(TwinAllocationHeader)) / size)
+struct ScopedListArena {
+    BoundedArena* previous;
+    explicit ScopedListArena(BoundedArena* arena) : previous(list_allocation_arena) { list_allocation_arena = arena; }
+    ~ScopedListArena() { list_allocation_arena = previous; }
+};
+
+void* allocate_list_node(std::size_t count, std::size_t size) {
+    if (count > (std::numeric_limits<std::size_t>::max() - sizeof(ListAllocationHeader)) / size)
         throw std::bad_alloc();
-    const std::size_t bytes = sizeof(TwinAllocationHeader) + count * size;
-    void* memory = twin_allocation_arena ? twin_allocation_arena->allocate(bytes) : std::malloc(bytes);
+    const std::size_t bytes = sizeof(ListAllocationHeader) + count * size;
+    void* memory = list_allocation_arena ? list_allocation_arena->allocate(bytes) : std::malloc(bytes);
     if (!memory) throw std::bad_alloc();
-    auto* header = ::new (memory) TwinAllocationHeader{twin_allocation_arena};
+    auto* header = ::new (memory) ListAllocationHeader{list_allocation_arena};
     return header + 1;
 }
 
-void release_twin_node(void* node) noexcept {
-    auto* header = static_cast<TwinAllocationHeader*>(node) - 1;
+void release_list_node(void* node) noexcept {
+    auto* header = static_cast<ListAllocationHeader*>(node) - 1;
     if (header->arena) header->arena->release(header);
     else std::free(header);
 }
@@ -46,13 +53,27 @@ void release_twin_node(void* node) noexcept {
 
 bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
     static_assert(std::is_nothrow_copy_constructible_v<PathEncoding>);
-    struct RestoreArena {
-        BoundedArena* previous;
-        ~RestoreArena() { detail::twin_allocation_arena = previous; }
-    } restore{detail::twin_allocation_arena};
-    detail::twin_allocation_arena = arena;
+    detail::ScopedListArena restore(arena);
     try { paths_.push_front(path); return true; }
     catch (const std::bad_alloc&) { return false; }
+}
+
+PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
+                                   BoundedArena* arena, bool* inserted) {
+    assert((attack == BLACK || attack == WHITE) && depth >= 0);
+    if (inserted) *inserted = false;
+    Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
+    if (found) {
+        found->second.distance = std::min(depth, found->second.distance);
+        return &found->second;
+    }
+    detail::ScopedListArena restore(arena);
+    try {
+        records_.emplace_front(std::piecewise_construct, std::forward_as_tuple(black), std::forward_as_tuple());
+    } catch (const std::bad_alloc&) { return nullptr; }
+    if (inserted) *inserted = true;
+    records_.front().second.distance = depth;
+    return &records_.front().second;
 }
 
 namespace {

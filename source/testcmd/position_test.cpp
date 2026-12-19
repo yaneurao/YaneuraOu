@@ -7236,6 +7236,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS path table counts insertions, revisits and collection",
                         counted && retainedOne && removedLast && table.size() == 1);
         }
+        {
+            BoundedArena arena(512);
+            bool ok = true;
+            {
+                PathList list;
+                LoopToDominance loop;
+                Hand hand = HAND_ZERO;
+                auto* first = list.try_allocate(BLACK, hand, 4, loop, &arena);
+                unsigned inserted = first ? 1 : 0;
+                while (inserted < 19) {
+                    add_hand(hand, PAWN);
+                    if (!list.try_allocate(BLACK, hand, 5, loop, &arena)) break;
+                    ++inserted;
+                }
+                ok = first && inserted > 1 && inserted < 19 && list.probe(HAND_ZERO) == first;
+                if (first) {
+                    VisitLock visiting(*first);
+                    ok = ok && list.collect(10) == inserted - 1 && list.probe(HAND_ZERO) == first
+                         && list.try_allocate(BLACK, hand, 3, loop, &arena) != nullptr;
+                }
+            }
+            tester.test("GPS path list retains active entry after allocation failure and GC", ok && arena.used() == 0);
+        }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         {
             // 署名の下位32bitが同一でも、盤面キー全体が違えば別記録。
