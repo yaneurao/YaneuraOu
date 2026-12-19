@@ -124,6 +124,7 @@ struct ShortSearchConfig {
     bool osl_move_order = false; // 試験用。各searchで固定する。
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
+    bool attack_generated_order = false; // 攻方は生成順のまま探索し、子の印にもその順序を使う。
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
     bool cache_proof_short_mate = false; // 試験用。手順復元中の短手数の確定結果を再利用する。
     bool proof_tree_oracle_fallback = false; // 試験用。手順復元で同一盤面の証明候補を使う。
@@ -1540,7 +1541,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DIRECT_CHECKS_STUDY) && !defined(GPS_DFPN_TRACE_COMPARE)
         // 本家順と通常順の両方を作る。表の子ビットは従来の通常順で保持する。
         // 利き表と履歴側の駒番号が一致しない場合は通常の生成に戻る。
-        if (piece_numbers_ && !generated_checks
+        if (!short_search_.attack_generated_order && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final())) {
 #if defined(GPS_DIRECT_CHECKS_VERIFY)
             count_direct_checks(DirectChecksDiagnostic::Attempts);
@@ -1615,7 +1616,7 @@ class BasicExperimentalSolver {
             }
         }
 #endif
-        if (piece_numbers_ && !generated_checks
+        if (!short_search_.attack_generated_order && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {
             generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);

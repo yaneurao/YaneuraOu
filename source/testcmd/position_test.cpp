@@ -10902,9 +10902,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
                     // 比較側も研究用adapterと同じ探索・復元設定にする。
                     referenceConfig.fixed_proof_graph = true;
-                    referenceConfig.osl_move_order = true;
-                    referenceConfig.osl_history_order = true;
                     referenceConfig.osl_partial_defense = true;
+                    referenceConfig.attack_generated_order = true;
                     referenceConfig.fixed_proof_alternate_checks = true;
 #endif
                     const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
