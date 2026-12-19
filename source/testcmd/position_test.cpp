@@ -876,6 +876,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ok = map.find(HASH_KEY(key)) != nullptr;
                 for (unsigned key = 2; key <= count; ++key) ok &= map.erase(HASH_KEY(key));
                 ok = ok && map.find(HASH_KEY(1)) == first && map.get_or_create(HASH_KEY(count + 2));
+                map.abandon_for_arena_discard();
+                const auto& retired = map;
+                ok = ok && !map.find(HASH_KEY(1)) && !retired.find(HASH_KEY(1))
+                  && !map.get_or_create(HASH_KEY(1)) && arena.used() == 0;
             }
             tester.test("GPS OSL arena map preserves entries on allocation failure", ok && arena.used() == 0);
         }

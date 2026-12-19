@@ -34,12 +34,11 @@ class OslArenaMap {
     OslArenaMap& operator=(const OslArenaMap&) = delete;
 
     Value* find(const HASH_KEY& key) {
-        if (!active_) return nullptr;
+        // A retired map has already been emptied by abandon_for_arena_discard().
         const auto it = map_.find(key);
         return it == map_.end() ? nullptr : &it->second;
     }
     const Value* find(const HASH_KEY& key) const {
-        if (!active_) return nullptr;
         const auto it = map_.find(key);
         return it == map_.end() ? nullptr : &it->second;
     }
