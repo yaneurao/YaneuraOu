@@ -2669,12 +2669,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const std::uint32_t expected = (color == WHITE ? 0xfff00000u : 0)
                               | (oslTypes[type] << 16) | (number << 8) | originalSquare;
                             packed.set_shadow(sq, pc, number);
+                            packed.piece_info[number] = expected;
                             matches &= packed.shadow_board[originalSquare] == expected
-                                    && packed.shadow_piece(sq) == pc && packed.shadow_number(sq) == number;
+                                    && packed.shadow_piece(sq) == pc && packed.shadow_number(sq) == number
+                                    && packed.piece_square(number) == sq;
                         }
             packed.set_shadow(SQ_11, NO_PIECE, 255);
             matches &= packed.shadow_board[0x12] == 0x8000 && packed.shadow_piece(SQ_11) == NO_PIECE
                     && packed.shadow_number(SQ_11) == 255;
+            packed.piece_info[0] = GpsPackedEffect::pack_piece(B_PAWN, 0, SQ_NB);
+            matches &= packed.piece_info[0] == 0x000a0000 && packed.piece_square(0) == SQ_NB;
             tester.test("packed shadow pieces match OSL layout", matches);
         }
         const auto countsMatch = [&] {

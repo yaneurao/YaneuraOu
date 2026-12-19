@@ -16,9 +16,10 @@ struct GpsPackedEffect {
     std::uint64_t king8_info[COLOR_NB];
     std::uint8_t king_mobility[COLOR_NB][8];
     bool changed_valid;
-    std::uint8_t  piece_square[40];
     // OSL SimpleState::board: 256升、１升に駒種・先後・駒番号・升を格納する。
     std::uint32_t shadow_board[256];
+    // OSL SimpleState::pieces: 駒番号ごとに同じ形式の駒情報を保持する。
+    std::uint32_t piece_info[40];
     std::uint8_t effected_num[40][8];
     // As in GPS MobilityContent, adjacent direction numbers share a slot:
     // each long-range piece has at most one applicable direction per pair.
@@ -40,15 +41,26 @@ struct GpsPackedEffect {
         const unsigned number = (value >> 8) & 255;
         return number < 40 ? number : 255;
     }
-    void set_shadow(Square sq, Piece pc, unsigned number) {
+    static std::uint32_t pack_piece(Piece pc, unsigned number, Square sq) {
         constexpr std::array<std::uint8_t, 16> to_osl = {
           0, 10, 11, 12, 13, 14, 15, 9, 8, 2, 3, 4, 5, 6, 7, 0};
-        const auto index = osl_square(sq);
-        if (pc == NO_PIECE) { shadow_board[index] = 0x8000; return; }
         ASSERT_LV3(number < 40 && type_of(pc) > NO_PIECE_TYPE && type_of(pc) < QUEEN);
+        ASSERT_LV3(sq == SQ_NB || sq < SQ_NB);
+        const auto index = sq == SQ_NB ? 0 : osl_square(sq);
         const std::uint32_t owner = color_of(pc) == WHITE ? 0xfff00000u : 0;
-        shadow_board[index] = owner | (std::uint32_t(to_osl[type_of(pc)]) << 16)
-                            | (std::uint32_t(number) << 8) | std::uint32_t(index);
+        return owner | (std::uint32_t(to_osl[type_of(pc)]) << 16)
+                     | (std::uint32_t(number) << 8) | std::uint32_t(index);
+    }
+    void set_shadow(Square sq, Piece pc, unsigned number) {
+        const auto index = osl_square(sq);
+        shadow_board[index] = pc == NO_PIECE ? 0x8000 : pack_piece(pc, number, sq);
+    }
+    Square piece_square(unsigned number) const {
+        ASSERT_LV3(number < 40);
+        const unsigned index = piece_info[number] & 255;
+        if (!index) return SQ_NB;
+        ASSERT_LV3(index / 16 >= 1 && index / 16 <= 9 && index % 16 >= 2 && index % 16 <= 10);
+        return Square((index / 16 - 1) * 9 + index % 16 - 2);
     }
     void         init(const Position& pos);
     void update_king_ray(Color defender, int direction);

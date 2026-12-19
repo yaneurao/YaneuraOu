@@ -519,7 +519,7 @@ class Position {
     }
     Square gps_piece_number_square(unsigned id) const {
         ASSERT_LV3(gps_effect_valid() && id < 40);
-        return Square(gps_effect_board.piece_square[id]);
+        return gps_effect_board.piece_square(id);
     }
 #endif
 	Bitboard attackers_to(Color c, Square sq) const {
