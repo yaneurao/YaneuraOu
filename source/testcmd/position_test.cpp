@@ -3144,6 +3144,53 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     }
 #endif // defined(USE_MATE_1PLY)
 
+#if defined(YANEURAOU_MATE_ENGINE) && defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+    {
+        auto section2 = tester.section("SingleKingQuickCandidate");
+        for (const char* sfen : {
+               "5g2s/2l1s1p1p/3N1pN1k/4P1G1l/5N1pR/4G1N2/+B3+R4/9/5L3 b BG2S3Pl10p 23",
+               "3l5/9/4+r3+b/2n1g4/rP1n5/L1g1p4/K1nP1n3/P1P1S1L2/S2G5 w bg2s3pL10P 23",
+               "7+Pl/3gp4/1+P1lN4/5S3/9/6P2/9/7G1/5N+Rrk b 2GSL2b2s2nl14p 59",
+               "KR+rn5/1g7/9/2p6/9/3s5/4nL1+p1/4PG3/L+p7 w 2gsl2B2S2NL14P 59"}) {
+            pos_init(sfen);
+            const auto before = pos.sfen();
+            const auto key = pos.key();
+            const Move move = Mate::GpsDfpn::single_king_quick_candidate(pos);
+            bool valid = move.is_ok() && pos.pseudo_legal(move, true) && pos.gives_check(move);
+            if (valid) {
+                pos.do_move(move, true);
+                valid = pos.checkers() && MoveList<LEGAL_ALL>(pos).size() == 0;
+                pos.undo_move(move);
+            }
+            tester.test("verifies a single-king mating candidate for either attacker",
+                        valid && pos.sfen() == before && pos.key() == key);
+        }
+        pos_init("9/9/9/9/4k4/9/9/9/9 b P 1");
+        tester.test("returns no candidate when no near mate is found",
+                    Mate::GpsDfpn::single_king_quick_candidate(pos) == Move::none());
+        pos_init("9/9/9/9/9/9/9/9/9 b P 1");
+        tester.test("rejects a position with no defending king",
+                    Mate::GpsDfpn::single_king_quick_candidate(pos) == Move::none());
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1");
+        tester.test("leaves two-king positions to the usual path",
+                    Mate::GpsDfpn::single_king_quick_candidate(pos) == Move::none());
+        pos_init("4k4/9/3LGL3/9/9/9/9/9/9 b G 1");
+        const auto before = pos.sfen();
+        Mate::GpsDfpn::ExperimentalSolver solver;
+        Mate::GpsDfpn::ShortSearchConfig config;
+        config.single_king_quick_min_depth = 0;
+        const auto limited = solver.search(pos, 1, 20, 0, nullptr, {}, {}, {}, config);
+        const auto found = solver.search(pos, 100, 20, 0, nullptr, {}, {}, {}, config);
+        tester.test("respects the node limit and proves a single-king mate",
+                    limited.status == Mate::GpsDfpn::ExperimentalStatus::NodeLimit
+                    && limited.nodes == 1
+                    && found.status == Mate::GpsDfpn::ExperimentalStatus::Complete
+                    && found.record.proof_disproof.is_checkmate_success()
+                    && found.line.status == Mate::GpsDfpn::ProofLineStatus::Complete
+                    && pos.sfen() == before);
+    }
+#endif
+
     {
         auto section2 = tester.section("USI move format");
         tester.test("ordinary move", USIEngine::to_move16("7g7f") == make_move16(SQ_77, SQ_76));

@@ -138,6 +138,7 @@ struct ShortSearchConfig {
     bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
+    int single_king_quick_min_depth = -1; // 研究用。-1は無効、非負ならその深さから試す。
     bool fixed_proof_alternate_checks = false; // 研究用。固定手が未完成なら別の王手も検証。
     std::uint64_t fixed_proof_graph_node_limit = 0; // 研究用。0は復元全体の残り予算まで。
 #if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
@@ -1411,12 +1412,22 @@ class BasicExperimentalSolver {
 #endif
 #if defined(USE_MATE_1PLY)
         // 既存の1手詰め検出は近接王手のみ。見つからないときは通常のdf-pnを続ける。
-        // 攻方の玉がない片玉では、既存の検出器の前提を満たさないため使わない。
-        if (!pos.checkers() && pos.square<KING>(pos.side_to_move()) != SQ_NB
-            && depth < depth_limit_ && nodes_ < limit_)
+        const bool quick_has_own_king = pos.square<KING>(pos.side_to_move()) != SQ_NB;
+        if (!pos.checkers() && depth < depth_limit_ && nodes_ < limit_)
         {
-            const Move mate = Mate::mate_1ply(pos);
-            if (mate.is_ok() && pos.pseudo_legal(mate, true) && pos.legal(mate) && pos.gives_check(mate))
+            Move mate = Move::none();
+            if (quick_has_own_king) {
+                const Move candidate = Mate::mate_1ply(pos);
+                if (candidate.is_ok() && pos.pseudo_legal(candidate, true)
+                    && pos.legal(candidate) && pos.gives_check(candidate))
+                    mate = candidate;
+            }
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) && !defined(LONG_EFFECT_LIBRARY)
+            else if (short_search_.single_king_quick_min_depth >= 0
+                     && depth >= short_search_.single_king_quick_min_depth)
+                mate = single_king_quick_candidate(pos);
+#endif
+            if (mate.is_ok())
             {
                 const Color attack_color = pos.side_to_move();
                 const Piece captured = pos.piece_on(mate.to_sq());

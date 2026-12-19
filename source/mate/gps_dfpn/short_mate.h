@@ -17,8 +17,35 @@
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
 #endif // defined(USE_MATE_1PLY)
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+#include "move_validation.h"
+#endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+// 通常の近接1手詰め検出を、攻方の玉がない局面の候補取得に使う。
+// 対象は利き表を使わない実装に限る。相手玉は必要で、玉のない攻方に
+// ピン駒が残っている異常状態では呼ばない。見つからない場合は不詰を意味しない。
+// 戻り値は候補にすぎず、呼出側は着手して全合法応手がないことを確認する。
+inline Move single_king_quick_candidate(const Position& pos) {
+    const Color us = pos.side_to_move();
+    if (pos.square<KING>(us) != SQ_NB || pos.square<KING>(~us) == SQ_NB
+        || pos.checkers() || pos.blockers_for_king(us))
+        return Move::none();
+    const Move move = Mate::mate_1ply(pos);
+    if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING)
+        return Move::none();
+    const Rank rank = relative_rank(us, rank_of(move.to_sq()));
+    const PieceType pt = type_of(move.moved_after_piece());
+    if (move.is_promote() ? !pos.legal_promote(move)
+                          : (((pt == PAWN || pt == LANCE) && rank == RANK_1)
+                             || (pt == KNIGHT && rank <= RANK_2)))
+        return Move::none();
+    // 玉がないので自玉への素抜きはなく、legal()は不要。
+    return pos.pseudo_legal(move, true) && pos.gives_check(move) ? move : Move::none();
+}
+#endif
 
 // 外部停止と同一根のワーカー完了通知を、既存の停止確認点で調べる。
 struct StopToken {
