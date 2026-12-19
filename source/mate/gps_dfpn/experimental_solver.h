@@ -222,7 +222,7 @@ struct ExperimentalResult {
     ExperimentalStatus status = ExperimentalStatus::Unsupported;
     Record record;
     std::uint64_t nodes = 0;
-    ProofLine line;
+    ProofLine line{};
     std::uint64_t path_collections = 0;
     std::size_t path_records_collected = 0;
     std::uint64_t record_collections = 0;
