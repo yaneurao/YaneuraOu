@@ -2761,9 +2761,55 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         tester.test("single-king King8Info after check, escape and undo agrees with OSL", singleKingMatches);
 #if defined(GPS_PACKED_EFFECT_VERIFY)
+        // 本家OSLで盤面からNumEffectStateを再構築し、全256升の利きを
+        // 初期局面・着手後・取り消し後にハッシュ化した参照値。
+        {
+            struct EdgeEffectCase {
+                const char* sfen;
+                const char* move;
+                std::uint64_t initial, moved, undone;
+            };
+            const EdgeEffectCase cases[] = {
+              {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1", "7g7f",
+               UINT64_C(15394689934492679632), UINT64_C(3898538879376743888), UINT64_C(15394689934492679632)},
+              {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1", "9g9f",
+               UINT64_C(15394689934492679632), UINT64_C(16637132718447818192), UINT64_C(7509017141655879120)},
+              {"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGK1SNL b G 1", "G*5e",
+               UINT64_C(7126471607261314512), UINT64_C(340791203659759056), UINT64_C(7126471607261314512)},
+              {"3g1n1l1/2p1g1r2/5k2S/4p1N+R1/3+p5/7N1/B8/9/9 b 2GSN1b2s3l15p 1", "3d4b+",
+               UINT64_C(13590573091776813022), UINT64_C(6841226261416040414), UINT64_C(7767812192591075294)},
+              {"4k4/9/9/9/9/9/9/9/R3K4 b - 1", "9i9h",
+               UINT64_C(5903478946672654117), UINT64_C(11600042642866157349), UINT64_C(15617187814660880165)},
+              {"4k4/9/9/9/9/9/9/9/B3K4 b - 1", "9i8h",
+               UINT64_C(2779454563175610149), UINT64_C(2096908668416800549), UINT64_C(9867301790249891621)},
+              {"4k4/9/9/9/9/9/9/p8/R3K4 b - 1", "9i9h",
+               UINT64_C(16054687215959743340), UINT64_C(14471987630460090149), UINT64_C(18419771361922194284)},
+              {"4k3n/9/9/9/9/9/9/9/4K4 w - 1", "1a2c",
+               UINT64_C(17980253496156600101), UINT64_C(5534835034158774053), UINT64_C(17980253496156600101)},
+            };
+            const auto digest = [&] {
+                std::uint64_t h = UINT64_C(14695981039346656037);
+                for (const auto value : pos.gps_effect_debug().effects)
+                    h = (h ^ value) * UINT64_C(1099511628211);
+                return h;
+            };
+            bool matches = true;
+            for (const auto& c : cases) {
+                if (pos.set(c.sfen) || !pos.gps_effect_valid()) { matches = false; continue; }
+                const Move move = USIEngine::to_move(pos, c.move);
+                if (!move.is_ok() || !pos.pseudo_legal(move, true) || !pos.legal(move)) { matches = false; continue; }
+                matches &= digest() == c.initial;
+                pos.do_move(move);
+                matches &= digest() == c.moved;
+                pos.undo_move(move);
+                matches &= digest() == c.undone;
+            }
+            tester.test("all 256 effects match OSL before, after and undo", matches);
+        }
         // 全駒種・全升で短い利きの方向と盤端処理を検証する。
         // set() 内でも更新した短い利きを attacks_bb と照合する。
         bool allSinglePieceEffectsMatch = true;
+        std::uint64_t allSinglePieceDigest = UINT64_C(14695981039346656037);
         for (const char* piece : {"P", "L", "N", "S", "G", "B", "R", "K",
                                   "+P", "+L", "+N", "+S", "+B", "+R",
                                   "p", "l", "n", "s", "g", "b", "r", "k",
@@ -2780,9 +2826,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                     sfen += " b - 1";
                     allSinglePieceEffectsMatch = !pos.set(sfen) && pos.gps_effect_valid() && countsMatch();
+                    if (allSinglePieceEffectsMatch)
+                        for (const auto value : pos.gps_effect_debug().effects)
+                            allSinglePieceDigest = (allSinglePieceDigest ^ value) * UINT64_C(1099511628211);
                 }
         }
         tester.test("matches attacks for every piece and board square", allSinglePieceEffectsMatch);
+        // 本家OSLで各局面の利きを再構築し、盤外も含む256升を順にハッシュ化した値。
+        tester.test("all single-piece effects match OSL including board edges",
+                    allSinglePieceEffectsMatch && allSinglePieceDigest == UINT64_C(15778260333938658629));
         // Hash the complete OSL reference snapshot: occupied/promoted and
         // effected masks, changes, pin/open, all 81 effects and 40x8 long
         // effect entries and king mobility. Reference directions and absent values are mapped

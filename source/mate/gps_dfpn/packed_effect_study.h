@@ -7,7 +7,6 @@ namespace YaneuraOu {
 class Position;
 struct GpsPackedEffect {
     // OSL NumSimpleEffectTable::effects と同じ256升の64bit利き情報。
-    // 現状は盤上のみ更新し、OSLが保持する盤外への利きは未移植。
     alignas(16) std::uint64_t effects[256];
     // OSL SimpleStateのstand_maskとstand_count。枚数はKINGからROOKの順。
     std::uint64_t stand_mask[COLOR_NB];
@@ -25,13 +24,23 @@ struct GpsPackedEffect {
     // OSL SimpleState::pieces: 駒番号ごとに同じ形式の駒情報を保持する。
     alignas(16) std::uint32_t piece_info[40];
     std::uint8_t effected_num[40][8];
-    // As in GPS MobilityContent, adjacent direction numbers share a slot:
-    // each long-range piece has at most one applicable direction per pair.
+    // OSL MobilityContent: 本家の方向番号を２で割った位置に終点の256升形式を保持する。
     std::uint8_t mobility[8][4];
     bool         valid;
     static constexpr std::size_t osl_square(Square sq) {
         const auto index = std::size_t(sq);
         return (index / 9 + 1) * 16 + index % 9 + 2;
+    }
+    static constexpr bool osl_on_board(unsigned index) {
+        return index / 16 >= 1 && index / 16 <= 9 && index % 16 >= 2 && index % 16 <= 10;
+    }
+    static constexpr unsigned mobility_slot(unsigned direction) {
+        constexpr std::array<unsigned, 8> slots = {1, 0, 0, 2, 1, 3, 3, 2};
+        return slots[direction];
+    }
+    static Square from_osl_square(unsigned index) {
+        ASSERT_LV3(osl_on_board(index));
+        return Square((index / 16 - 1) * 9 + index % 16 - 2);
     }
     static constexpr unsigned stand_index(PieceType pt) {
         constexpr std::array<unsigned, 8> indexes = {0, 2, 3, 4, 5, 6, 7, 1};
@@ -97,8 +106,7 @@ struct GpsPackedEffect {
         ASSERT_LV3(number < 40);
         const unsigned index = piece_info[number] & 255;
         if (!index) return SQ_NB;
-        ASSERT_LV3(index / 16 >= 1 && index / 16 <= 9 && index % 16 >= 2 && index % 16 <= 10);
-        return Square((index / 16 - 1) * 9 + index % 16 - 2);
+        return from_osl_square(index);
     }
     std::uint64_t& effect_at(Square sq) { return effects[osl_square(sq)]; }
     std::uint64_t effect_at(Square sq) const { return effects[osl_square(sq)]; }

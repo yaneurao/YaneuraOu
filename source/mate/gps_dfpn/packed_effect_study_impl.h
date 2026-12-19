@@ -211,12 +211,22 @@ void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) 
 #endif
         apply_effect<Track, Add, UpdateMask>(to, Attacker, common);
     };
+    const auto apply_edge = [&](Square origin, int dx, int dy, std::uint64_t change) {
+        const int index = int(osl_square(origin)) + 16 * dx + dy;
+        ASSERT_LV3(index >= 0 && index < 256);
+        if constexpr (Add) effects[index] += change; else effects[index] -= change;
+    };
     if (type_of(pc) == KNIGHT) {
         constexpr bool black = Attacker == BLACK;
         Square middle, to;
         if (gps_step(from, black ? 1 : 6, middle)) {
             if (gps_step(middle, black ? 0 : 5, to)) apply_short(to);
+            else apply_edge(from, -1, black ? -2 : 2, common);
             if (gps_step(middle, black ? 2 : 7, to)) apply_short(to);
+            else apply_edge(from, 1, black ? -2 : 2, common);
+        } else {
+            apply_edge(from, -1, black ? -2 : 2, common);
+            apply_edge(from, 1, black ? -2 : 2, common);
         }
     } else {
         // OSL の doEffectBy と同様、駒種に応じた方向をコンパイル時に展開する。
@@ -225,6 +235,7 @@ void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) 
             const auto update = [&](int direction) {
                 Square to;
                 if (gps_step(from, direction, to)) apply_short(to);
+                else apply_edge(from, gps_dx[direction], gps_dy[direction], common);
             };
             if constexpr (mask & 0x01) update(0);
             if constexpr (mask & 0x02) update(1);
@@ -279,8 +290,15 @@ void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) 
                 }
                 apply_empty_effect<Track, true>(at, Attacker, change);
             }
-            mobility[id - 32][d / 2] = std::uint8_t(last);
-            if (last != SQ_NB && shadow_piece(last) != NO_PIECE)
+            // OSL doEffectLong(Add)は遮る駒がなければ盤外升にも利きを加える。
+            const bool edge = last == SQ_NB || shadow_piece(last) == NO_PIECE;
+            if (edge)
+                apply_edge(last == SQ_NB ? from : last, gps_dx[d], gps_dy[d], change);
+            const int endpoint = edge ? int(osl_square(last == SQ_NB ? from : last)) + 16 * gps_dx[d] + gps_dy[d]
+                                      : int(osl_square(last));
+            ASSERT_LV3(endpoint >= 0 && endpoint < 256);
+            mobility[id - 32][mobility_slot(d)] = std::uint8_t(endpoint);
+            if (!edge)
             {
                 const auto target = shadow_number(last);
                 if (target >= 40)
@@ -290,28 +308,29 @@ void GpsPackedEffect::piece_effect_by_color(Piece pc, Square from, unsigned id) 
         }
         else
         {
-            const Square last = Square(mobility[id - 32][d / 2]);
-            if (last != SQ_NB)
+            const unsigned endpoint = mobility[id - 32][mobility_slot(d)];
+            if (!endpoint) std::abort();
+            const bool edge = !osl_on_board(endpoint);
+            const int last_index = edge ? int(endpoint) - 16 * gps_dx[d] - gps_dy[d] : int(endpoint);
+            const Square last = from_osl_square(unsigned(last_index));
+            // OSL doEffectLong(Sub,false)は盤端の利きも戻す。Sub,trueでは戻さない。
+            if constexpr (!Track)
+                if (edge) effects[endpoint] -= change;
+            if (!edge)
             {
-                if (shadow_piece(last) != NO_PIECE)
-                {
-                    const auto target = shadow_number(last);
-                    if (target >= 40)
-                        std::abort();
-                    effected_num[target][d] = 255;
-                }
-                do
-                {
-                    if (!gps_step(at, d, next))
-                        std::abort();
-                    at = next;
-                    if (at == last && shadow_piece(at) != NO_PIECE)
-                        apply_effect<Track, false, UpdateMask>(at, Attacker, change);
-                    else
-                        apply_empty_effect<Track, false>(at, Attacker, change);
-                } while (at != last);
+                const auto target = shadow_number(last);
+                if (target >= 40) std::abort();
+                effected_num[target][d] = 255;
             }
-            mobility[id - 32][d / 2] = SQ_NB;
+            while (at != last) {
+                if (!gps_step(at, d, next)) std::abort();
+                at = next;
+                if (!edge && at == last)
+                    apply_effect<Track, false, UpdateMask>(at, Attacker, change);
+                else
+                    apply_empty_effect<Track, false>(at, Attacker, change);
+            }
+            mobility[id - 32][mobility_slot(d)] = 0;
         }
     };
     switch (type_of(pc)) {
@@ -363,8 +382,12 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(S
                 }
                 apply_empty_effect<Track, true>(at, color_of(pc), change);
             }
-            mobility[id - 32][d / 2] = std::uint8_t(last);
-            if (last != sq && shadow_piece(last) != NO_PIECE)
+            const bool edge = last == sq || shadow_piece(last) == NO_PIECE;
+            const int endpoint = edge ? int(osl_square(last)) + 16 * gps_dx[d] + gps_dy[d]
+                                      : int(osl_square(last));
+            ASSERT_LV3(endpoint >= 0 && endpoint < 256);
+            mobility[id - 32][mobility_slot(d)] = std::uint8_t(endpoint);
+            if (!edge)
             {
                 const auto target = shadow_number(last);
                 if (target >= 40)
@@ -374,8 +397,12 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(S
         }
         else
         {
-            const Square last = Square(mobility[id - 32][d / 2]);
-            if (last != SQ_NB && last != sq && shadow_piece(last) != NO_PIECE)
+            const unsigned endpoint = mobility[id - 32][mobility_slot(d)];
+            if (!endpoint) std::abort();
+            const bool edge = !osl_on_board(endpoint);
+            const int last_index = edge ? int(endpoint) - 16 * gps_dx[d] - gps_dy[d] : int(endpoint);
+            const Square last = from_osl_square(unsigned(last_index));
+            if (!edge && last != sq)
             {
                 const auto target = shadow_number(last);
                 if (target >= 40)
@@ -385,19 +412,19 @@ template<bool Track, bool Add, bool UpdateMask> void GpsPackedEffect::block_at(S
             if (blocker >= 40)
                 std::abort();
             effected_num[blocker][d] = std::uint8_t(id);
-            if (last == SQ_NB)
-                std::abort();
+            // OSL doBlockAt(Sub)は、延びた先が盤外の場合も終点を更新する。
+            if (edge) effects[endpoint] -= change;
             while (at != last)
             {
                 if (!gps_step(at, d, next))
                     std::abort();
                 at = next;
-                if (at == last && shadow_piece(at) != NO_PIECE)
+                if (!edge && at == last)
                     apply_effect<Track, false, UpdateMask>(at, color_of(pc), change);
                 else
                     apply_empty_effect<Track, false>(at, color_of(pc), change);
             }
-            mobility[id - 32][d / 2] = std::uint8_t(sq);
+            mobility[id - 32][mobility_slot(d)] = std::uint8_t(osl_square(sq));
         }
     }
 }
@@ -546,7 +573,7 @@ void GpsPackedEffect::init(const Position& pos) {
                            : id < 38 ? BISHOP : ROOK;
         piece_info[id] = pack_piece(make_piece(WHITE, pt), id, SQ_NB);
     }
-    std::memset(mobility, SQ_NB, sizeof(mobility));
+    std::memset(mobility, 0, sizeof(mobility));
     std::fill(std::begin(shadow_board), std::end(shadow_board), 0xfff14000u);
     std::memset(effected_num, 255, sizeof(effected_num));
     bool used[40]{};
