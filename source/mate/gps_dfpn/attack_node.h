@@ -137,12 +137,10 @@ class AttackChildren {
             --size_;
             if (size_ >= FixedCapacity) overflow_.pop_back();
             else {
-                fixed_->moves[size_] = Move::none();
+                // OSL FixedCapacityVector::clear() destroys active records but
+                // does not overwrite the unused move, path, key or cost slots.
+                // push_back() assigns every slot before it becomes visible.
                 fixed_->records[size_] = Record{};
-                fixed_->paths[size_] = nullptr;
-                fixed_->keys[size_].reset();
-                fixed_->proof_costs[size_] = 0;
-                fixed_->payloads[size_] = Payload{};
             }
         }
         while (size_ < n) push_back(Move::none(), AttackChild{});

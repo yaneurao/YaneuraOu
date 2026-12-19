@@ -129,11 +129,9 @@ class DefenseChildren {
             --size_;
             if (size_ >= FixedCapacity) overflow_.pop_back();
             else {
-                fixed_->moves[size_] = Move::none();
+                // As in OSL, release active records without overwriting unused
+                // slots. push_back() initializes each slot before reuse.
                 fixed_->records[size_] = Record{};
-                fixed_->paths[size_] = nullptr;
-                fixed_->keys[size_].reset();
-                fixed_->payloads[size_] = Payload{};
             }
         }
         while (size_ < n) push_back({Move::none(), DefenseChild{}, false, false});

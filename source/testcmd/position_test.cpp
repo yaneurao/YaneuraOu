@@ -8241,17 +8241,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             // 本家の固定容量150手と、その直後の例外領域をまたいで検査する。
             AttackChildren attacks;
             DefenseChildren defenses;
+            PathRecord marker;
             for (unsigned i = 0; i < 151; ++i) {
                 AttackChild attack;
                 DefenseChild defense;
                 attack.record.node_count = defense.record.node_count = i;
                 if (i == 150) { attack.record.solved.set(64); defense.record.solved.set(64); }
-                if (i == 150) {
+                if (i >= 149) {
                     attack.child_key = ChildPositionKey{Move::none(), {HASH_KEY(42), {HAND_ZERO, HAND_ZERO}, WHITE}};
                     defense.child_key = attack.child_key;
+                    attack.path = defense.path = &marker;
+                    attack.proof_cost = 3;
+                    attack.pawn_foul = true;
+                    attack.working = defense.working = 2;
+                    attack.before_loop = ProofDisproof::unknown();
                 }
-                attacks.push_back(Move::none(), std::move(attack), i == 150, false);
-                defenses.push_back({Move::none(), std::move(defense), i == 150, false});
+                attacks.push_back(Move::none(), std::move(attack), i >= 149, i == 149);
+                defenses.push_back({Move::none(), std::move(defense), i >= 149, i == 149});
             }
             auto attackCopy = attacks;
             auto defenseCopy = defenses;
@@ -8265,7 +8271,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && attackCopy[150].skipped && defenseCopy[150].skipped;
             attackCopy.resize(149); defenseCopy.resize(149);
             attackCopy.resize(151); defenseCopy.resize(151);
-            ok = ok && attackCopy[150].state.record.node_count == 0 && defenseCopy[150].state.record.node_count == 0
+            ok = ok && attackCopy[149].state.record.node_count == 0 && defenseCopy[149].state.record.node_count == 0
+                 && !attackCopy[149].state.path && !defenseCopy[149].state.path
+                 && !attackCopy[149].state.child_key && !defenseCopy[149].state.child_key
+                 && !attackCopy[149].state.proof_cost && !attackCopy[149].state.pawn_foul
+                 && !attackCopy[149].state.working && !defenseCopy[149].state.working
+                 && !attackCopy[149].state.before_loop
+                 && !attackCopy[149].skipped && !defenseCopy[149].skipped
+                 && !attackCopy[149].history_blocked && !defenseCopy[149].history_blocked
+                 && attackCopy[150].state.record.node_count == 0 && defenseCopy[150].state.record.node_count == 0
                  && !attackCopy[150].skipped && !defenseCopy[150].skipped;
             AttackChildren movedAttacks(std::move(attacks));
             DefenseChildren movedDefenses(std::move(defenses));
