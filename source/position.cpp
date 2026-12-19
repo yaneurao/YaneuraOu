@@ -1,5 +1,9 @@
 ﻿#include "position.h"
 
+#if defined(YANEURAOU_MATE_ENGINE) && defined(GPS_DFPN_RESEARCH_OPTIONS)
+#include "mate/gps_dfpn/osl_hash_key_study_impl.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -599,6 +603,10 @@ void Position::set_state() const {
     // 🌈 将棋では、WHITEが後手番なので、WHITEのほうをZobrist::sideにしておく。
     if (sideToMove == WHITE)
         st->board_key ^= Zobrist::side;
+
+#if defined(GPS_OSL_HASH_STUDY)
+    gps_osl_hash_key_ = Mate::GpsDfpn::OslHashKeyStudy::from_position(*this);
+#endif
 
 	// st->materialKeyは、put_piece_for_partial_key()で更新済み。
 #if defined(GPS_PACKED_EFFECT_STUDY)
@@ -2440,6 +2448,10 @@ void Position::do_move_impl(Move m, bool givesCheck, const T* tt,
     // 捕獲される駒
     Piece captured = piece_on(to);
 
+#if defined(GPS_OSL_HASH_STUDY)
+    gps_osl_hash_key_ = gps_osl_hash_key_.after(m, captured);
+#endif
+
     // 玉を取る指し手が実現することはない。この直前の局面で玉を逃げる指し手しか合法手ではないし、
     // 玉を逃げる指し手がないのだとしたら、それは詰みの局面であるから。
 
@@ -2925,6 +2937,9 @@ HASH_KEY Position::key_after(Move m) const {
 // 指し手で盤面を1手戻す。do_move()の逆変換。
 template <Color Us>
 void Position::undo_move_impl(Move m) {
+#if defined(GPS_OSL_HASH_STUDY)
+    gps_osl_hash_key_ = gps_osl_hash_key_.before(m, st->capturedPiece);
+#endif
 #if defined(GPS_PACKED_EFFECT_STUDY)
     if (gps_effect_valid()) {
         gps_effect_board.rewind(m, Us, st->capturedPiece, st->gps_moving_id, st->gps_captured_id,
@@ -3254,6 +3269,9 @@ void Position::do_null_move(const T& tt) {
     sideToMove = ~sideToMove;
 
     st->board_key ^= Zobrist::side;
+#if defined(GPS_OSL_HASH_STUDY)
+    gps_osl_hash_key_ = gps_osl_hash_key_.after(Move::null(), NO_PIECE);
+#endif
 
 #if defined(USE_BOARD_EFFECT_PREV)
     board_effect_prev_valid = false;
@@ -3307,6 +3325,9 @@ void Position::do_null_move() {
 void Position::undo_null_move() {
 
     ASSERT_LV3(!checkers());
+#if defined(GPS_OSL_HASH_STUDY)
+    gps_osl_hash_key_ = gps_osl_hash_key_.before(Move::null(), NO_PIECE);
+#endif
 
 #if STOCKFISH
     stateIdx = (stateIdx - 1) & (MAX_HIST - 1);

@@ -5,8 +5,11 @@
 
 #include <array>
 #include <cstdint>
+#include <type_traits>
 
-#include "../../position.h"
+#include "../../types.h"
+
+namespace YaneuraOu { class Position; }
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -23,17 +26,7 @@ struct OslHashKeyStudy {
     }
     bool operator!=(const OslHashKeyStudy& other) const { return !(*this == other); }
 
-    static OslHashKeyStudy from_position(const Position& pos) {
-        OslHashKeyStudy result;
-        for (int i = 0; i < int(SQ_NB); ++i) {
-            const Piece pc = pos.piece_on(Square(i));
-            if (pc != NO_PIECE) result.change_board(Square(i), pc, true);
-        }
-        for (PieceType pt : {PAWN, LANCE, KNIGHT, SILVER, BISHOP, ROOK, GOLD})
-            result.black_stand += std::uint32_t(hand_count(pos.hand_of(BLACK), pt)) << stand_shift(pt);
-        if (pos.side_to_move() == WHITE) result.board64 |= 1;
-        return result;
-    }
+    static OslHashKeyStudy from_position(const Position& pos);
 
     // move must be legal or null; captured is the destination piece before a
     // legal move (NO_PIECE for a null move). As in OSL, make and unmake work
@@ -86,9 +79,7 @@ struct OslHashKeyStudy {
 
    private:
     struct TableEntry { std::uint64_t board64; std::uint32_t board32, stand; };
-    inline static constexpr TableEntry table[256 * 32] = {
-#include "osl_hash_values.inc"
-    };
+    static const TableEntry table[256 * 32];
 
     static unsigned osl_square(Square sq) {
         ASSERT_LV3(sq < SQ_NB);
@@ -114,6 +105,8 @@ struct OslHashKeyStudy {
 };
 
 static_assert(sizeof(OslHashKeyStudy) == 16);
+// Positionのcopy_from()は局面本体をブロックコピーする。
+static_assert(std::is_trivially_copyable_v<OslHashKeyStudy>);
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif

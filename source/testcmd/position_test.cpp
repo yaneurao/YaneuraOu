@@ -257,6 +257,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     matches = false; continue;
                 }
                 matches &= digest(root) == c.root;
+#if defined(GPS_OSL_HASH_STUDY)
+                matches &= checkPos->gps_osl_hash_key() == root;
+#endif
                 const Piece captured = checkPos->piece_on(selected.to_sq());
                 const auto next = root.after(selected, captured);
                 matches &= digest(next) == c.next && next.before(selected, captured) == root;
@@ -266,12 +269,67 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto after = root.after(move, taken);
                     checkPos->do_move(move);
                     matches &= after == OslHashKeyStudy::from_position(*checkPos) && after.before(move, taken) == root;
+#if defined(GPS_OSL_HASH_STUDY)
+                    matches &= checkPos->gps_osl_hash_key() == after;
+#endif
                     checkPos->undo_move(move);
+#if defined(GPS_OSL_HASH_STUDY)
+                    matches &= checkPos->gps_osl_hash_key() == root;
+#endif
                 }
                 const auto passed = root.after(Move::null(), NO_PIECE);
                 matches &= passed.board64 == (root.board64 ^ 1) && passed.before(Move::null(), NO_PIECE) == root;
+#if defined(GPS_OSL_HASH_STUDY)
+                if (!checkPos->checkers()) {
+                    checkPos->do_null_move();
+                    matches &= checkPos->gps_osl_hash_key() == passed
+                            && checkPos->gps_osl_hash_key() == OslHashKeyStudy::from_position(*checkPos);
+                    checkPos->undo_null_move();
+                    matches &= checkPos->gps_osl_hash_key() == root;
+                }
+                auto copied = std::make_unique<Position>();
+                copied->copy_from(*checkPos);
+                matches &= copied->gps_osl_hash_key() == root;
+#endif
             }
             tester.test("GPS OSL 96-bit hash and stand match reference and move updates", matches);
+#if defined(GPS_OSL_HASH_STUDY)
+            bool lineMatches = !checkPos->set(cases[0].sfen);
+            std::vector<Move> line;
+            std::uint32_t random = 0x31415926u;
+            for (int i = 0; i < 80 && lineMatches; ++i) {
+                const MoveList<LEGAL_ALL> moves(*checkPos);
+                if (!moves.size()) break;
+                random = random * 1664525u + 1013904223u;
+                const Move move = *(moves.begin() + (random % moves.size()));
+                line.push_back(move);
+                checkPos->do_move(move);
+                lineMatches &= checkPos->gps_osl_hash_key() == OslHashKeyStudy::from_position(*checkPos);
+            }
+            lineMatches &= line.size() >= 20;
+            if (!line.empty()) {
+                auto historyCopy = std::make_unique<Position>();
+                historyCopy->copy_from(*checkPos);
+                lineMatches &= historyCopy->gps_osl_hash_key() == checkPos->gps_osl_hash_key();
+                historyCopy->undo_move(line.back());
+                lineMatches &= historyCopy->gps_osl_hash_key() == OslHashKeyStudy::from_position(*historyCopy);
+#if defined(USE_MATE_DFPN)
+                auto mateCopy = std::make_unique<Position>();
+                const bool copied = mateCopy->copy_mate_history_from(*checkPos, Position::MAX_HIST, 0);
+                lineMatches &= copied && mateCopy->gps_osl_hash_key() == checkPos->gps_osl_hash_key();
+                if (copied) {
+                    mateCopy->undo_move(line.back());
+                    lineMatches &= mateCopy->gps_osl_hash_key() == OslHashKeyStudy::from_position(*mateCopy);
+                }
+#endif
+            }
+            while (!line.empty()) {
+                checkPos->undo_move(line.back());
+                line.pop_back();
+                lineMatches &= checkPos->gps_osl_hash_key() == OslHashKeyStudy::from_position(*checkPos);
+            }
+            tester.test("GPS OSL hash follows Position move, undo and copied state", lineMatches);
+#endif
         }
 #endif
         {

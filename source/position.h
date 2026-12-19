@@ -13,6 +13,12 @@
 #include "bitboard.h"
 #include "misc.h"
 #include "types.h"
+#if defined(GPS_OSL_HASH_STUDY) && (!defined(YANEURAOU_MATE_ENGINE) || !defined(GPS_DFPN_RESEARCH_OPTIONS) || STOCKFISH)
+#error GPS_OSL_HASH_STUDY requires the mate-engine research build
+#endif
+#if defined(GPS_OSL_HASH_STUDY)
+#include "mate/gps_dfpn/osl_hash_key_study.h"
+#endif
 #if defined(GPS_PACKED_EFFECT_VERIFY) && !defined(GPS_PACKED_EFFECT_STUDY)
 #error GPS_PACKED_EFFECT_VERIFY requires GPS_PACKED_EFFECT_STUDY
 #endif
@@ -741,6 +747,10 @@ class Position {
 #if !STOCKFISH
     // 盤上の駒と手番からなるキー。持ち駒は含まない。
     HASH_KEY board_key() const;
+#if defined(GPS_OSL_HASH_STUDY)
+    // 本家キーを並行して検証する。既存の探索・置換表には使わない。
+    const Mate::GpsDfpn::OslHashKeyStudy& gps_osl_hash_key() const { return gps_osl_hash_key_; }
+#endif
 
 	// ある指し手を指した後のhash keyを返す。
 	// 将棋だとこの計算にそこそこ時間がかかるので、通常の探索部でprefetch用に
@@ -1112,6 +1122,9 @@ private:
 #if defined(GPS_LAZY_PROBE_STUDY)
     bool gps_probe_suspended = false;
 #endif
+#endif
+#if defined(GPS_OSL_HASH_STUDY)
+    mutable Mate::GpsDfpn::OslHashKeyStudy gps_osl_hash_key_;
 #endif
 #endif
 
