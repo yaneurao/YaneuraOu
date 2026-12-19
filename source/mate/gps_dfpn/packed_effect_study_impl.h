@@ -630,6 +630,9 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
         if (!h || captured != NO_PIECE)
             std::abort();
         moving = std::uint8_t(LSB64(h));
+        if (moving >= 40) std::abort();
+        // OSL prologueDropは駒番号側を利き更新より先に移動する。
+        piece_info[moving] = pack_piece(m.moved_after_piece(), moving, to);
         std::memset(effected_num[moving], 255, sizeof(effected_num[moving]));
         block_at<true, false>(to, moving);
         piece_effect<true, true>(m.moved_after_piece(), to, moving);
@@ -640,8 +643,12 @@ void GpsPackedEffect::forward(Move m, Color us, std::uint8_t& moving, std::uint8
         const Square from = m.from_sq();
         moving            = std::uint8_t(shadow_number(from));
         const Piece old   = shadow_piece(from);
+        if (moving >= 40 || (captured != NO_PIECE && taken >= 40)) std::abort();
+        // OSL prologueSimple/prologueCaptureと同じく、駒番号側を先に更新する。
+        piece_info[moving] = pack_piece(m.moved_after_piece(), moving, to);
         if (captured != NO_PIECE)
         {
+            piece_info[taken] = pack_piece(make_piece(us, raw_type_of(captured)), taken, SQ_NB);
             changed_pieces |= effect[to];
             piece_effect<true, false>(captured, to, taken);
         }
@@ -711,6 +718,10 @@ void GpsPackedEffect::rewind(
     else
     {
         const Square from = m.from_sq();
+        // OSL epilogueSimple/epilogueCaptureは利きの復元より先に駒番号側を戻す。
+        piece_info[moving] = pack_piece(before, moving, from);
+        if (captured != NO_PIECE)
+            piece_info[taken] = pack_piece(captured, taken, to);
         piece_effect<false, false, false>(after, to, moving);
         if (captured != NO_PIECE)
         {
@@ -756,9 +767,7 @@ void GpsPackedEffect::do_ids(
         hands[us][raw_type_of(captured)] |= std::uint64_t(1) << taken;
         pieces_onboard[~us] &= ~(std::uint64_t(1) << taken);
         promoted &= ~(std::uint64_t(1) << taken);
-        piece_info[taken] = pack_piece(make_piece(us, raw_type_of(captured)), taken, SQ_NB);
     }
-    piece_info[moving] = shadow_board[osl_square(to)];
     if (is_promoted(m.moved_after_piece()))
         promoted |= std::uint64_t(1) << moving;
     else
@@ -776,7 +785,6 @@ void GpsPackedEffect::undo_ids(
     }
     else
     {
-        piece_info[moving] = shadow_board[osl_square(m.from_sq())];
         if (is_promoted(shadow_piece(m.from_sq())))
             promoted |= std::uint64_t(1) << moving;
         else
@@ -787,7 +795,6 @@ void GpsPackedEffect::undo_ids(
             pieces_onboard[~us] |= std::uint64_t(1) << taken;
             if (is_promoted(captured))
                 promoted |= std::uint64_t(1) << taken;
-            piece_info[taken] = shadow_board[osl_square(to)];
         }
     }
 }
