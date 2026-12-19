@@ -3,11 +3,13 @@
 #ifndef GPS_DFPN_DEFENSE_NODE_H_INCLUDED
 #define GPS_DFPN_DEFENSE_NODE_H_INCLUDED
 
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <limits>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -40,10 +42,17 @@ class DefenseChildren {
         bool skipped = false;
         bool history_blocked = false;
     };
-    std::vector<Move> moves_;
-    std::vector<Record> records_;
-    std::vector<const PathRecord*> paths_;
-    std::vector<Payload> payloads_;
+    // 本家と同じ150手分の固定配列。超過した場合だけ別領域を使う。
+    static constexpr std::size_t FixedCapacity = 150;
+    struct Storage {
+        std::array<Move, FixedCapacity> moves{};
+        std::array<Record, FixedCapacity> records{};
+        std::array<const PathRecord*, FixedCapacity> paths{};
+        std::array<Payload, FixedCapacity> payloads{};
+    };
+    std::unique_ptr<Storage> fixed_;
+    std::vector<Child> overflow_;
+    std::size_t size_ = 0;
    public:
     template<bool Const> struct StateReference {
         template<typename T> using Ref = std::conditional_t<Const, const T&, T&>;
@@ -87,36 +96,85 @@ class DefenseChildren {
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
     DefenseChildren() = default;
+    DefenseChildren(const DefenseChildren& other) {
+        reserve(other.size());
+        for (std::size_t i = 0; i < other.size(); ++i) push_back(static_cast<Child>(other[i]));
+    }
+    DefenseChildren& operator=(const DefenseChildren& other) {
+        if (this != &other) { DefenseChildren copy(other); swap(copy); }
+        return *this;
+    }
+    DefenseChildren(DefenseChildren&& other) noexcept : fixed_(std::move(other.fixed_)),
+        overflow_(std::move(other.overflow_)), size_(std::exchange(other.size_, 0)) { other.overflow_.clear(); }
+    DefenseChildren& operator=(DefenseChildren&& other) noexcept {
+        if (this != &other) { DefenseChildren moved(std::move(other)); swap(moved); }
+        return *this;
+    }
     DefenseChildren& operator=(std::initializer_list<Child> children) {
         clear(); reserve(children.size());
         for (const auto& child : children) push_back(child);
         return *this;
     }
-    std::size_t size() const { assert(moves_.size() == records_.size() && moves_.size() == paths_.size() && moves_.size() == payloads_.size()); return moves_.size(); }
+    std::size_t size() const { return size_; }
     bool empty() const { return size() == 0; }
-    void reserve(std::size_t n) { moves_.reserve(n); records_.reserve(n); paths_.reserve(n); payloads_.reserve(n); }
-    void resize(std::size_t n) { moves_.resize(n); records_.resize(n); paths_.resize(n); payloads_.resize(n); }
-    void clear() { moves_.clear(); records_.clear(); paths_.clear(); payloads_.clear(); }
-    void swap(DefenseChildren& other) { moves_.swap(other.moves_); records_.swap(other.records_); paths_.swap(other.paths_); payloads_.swap(other.payloads_); }
+    void reserve(std::size_t n) {
+        if (n && !fixed_) fixed_ = std::make_unique<Storage>();
+        if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);
+    }
+    void resize(std::size_t n) {
+        reserve(n);
+        while (size_ > n) {
+            --size_;
+            if (size_ >= FixedCapacity) overflow_.pop_back();
+            else {
+                fixed_->moves[size_] = Move::none();
+                fixed_->records[size_] = Record{};
+                fixed_->paths[size_] = nullptr;
+                fixed_->payloads[size_] = Payload{};
+            }
+        }
+        while (size_ < n) push_back({Move::none(), DefenseChild{}, false, false});
+    }
+    void clear() { resize(0); }
+    void swap(DefenseChildren& other) {
+        fixed_.swap(other.fixed_); overflow_.swap(other.overflow_); std::swap(size_, other.size_);
+    }
     void push_back(Child child) {
-        moves_.push_back(child.move);
-        records_.push_back(std::move(child.state.record));
-        paths_.push_back(child.state.path);
-        payloads_.push_back({child.state.working, child.skipped, child.history_blocked});
+        if (!fixed_) fixed_ = std::make_unique<Storage>();
+        if (size_ < FixedCapacity) {
+            fixed_->moves[size_] = child.move;
+            fixed_->records[size_] = std::move(child.state.record);
+            fixed_->paths[size_] = child.state.path;
+            fixed_->payloads[size_] = {child.state.working, child.skipped, child.history_blocked};
+        } else
+            overflow_.push_back(std::move(child));
+        ++size_;
     }
     void set(std::size_t i, Child child) {
-        moves_[i] = child.move;
-        records_[i] = std::move(child.state.record);
-        paths_[i] = child.state.path;
-        payloads_[i] = {child.state.working, child.skipped, child.history_blocked};
+        assert(i < size_);
+        if (i >= FixedCapacity) { overflow_[i - FixedCapacity] = std::move(child); return; }
+        fixed_->moves[i] = child.move;
+        fixed_->records[i] = std::move(child.state.record);
+        fixed_->paths[i] = child.state.path;
+        fixed_->payloads[i] = {child.state.working, child.skipped, child.history_blocked};
     }
     Reference<false> operator[](std::size_t i) {
-        auto& p = payloads_[i];
-        return {moves_[i], {records_[i], paths_[i], p.working}, p.skipped, p.history_blocked};
+        assert(i < size_);
+        if (i >= FixedCapacity) {
+            auto& c = overflow_[i - FixedCapacity];
+            return {c.move, {c.state.record, c.state.path, c.state.working}, c.skipped, c.history_blocked};
+        }
+        auto& p = fixed_->payloads[i];
+        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], p.working}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
-        const auto& p = payloads_[i];
-        return {moves_[i], {records_[i], paths_[i], p.working}, p.skipped, p.history_blocked};
+        assert(i < size_);
+        if (i >= FixedCapacity) {
+            const auto& c = overflow_[i - FixedCapacity];
+            return {c.move, {c.state.record, c.state.path, c.state.working}, c.skipped, c.history_blocked};
+        }
+        const auto& p = fixed_->payloads[i];
+        return {fixed_->moves[i], {fixed_->records[i], fixed_->paths[i], p.working}, p.skipped, p.history_blocked};
     }
     Reference<false> front() { return (*this)[0]; }
     Reference<true> front() const { return (*this)[0]; }

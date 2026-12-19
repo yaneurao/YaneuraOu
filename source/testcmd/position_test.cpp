@@ -8105,6 +8105,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS split attack children preserve move and record association", splitSafe);
         }
         {
+            // 本家の固定容量150手と、その直後の例外領域をまたいで検査する。
+            AttackChildren attacks;
+            DefenseChildren defenses;
+            for (unsigned i = 0; i < 151; ++i) {
+                AttackChild attack;
+                DefenseChild defense;
+                attack.record.node_count = defense.record.node_count = i;
+                if (i == 150) { attack.record.solved.set(64); defense.record.solved.set(64); }
+                attacks.push_back(Move::none(), std::move(attack), i == 150, false);
+                defenses.push_back({Move::none(), std::move(defense), i == 150, false});
+            }
+            auto attackCopy = attacks;
+            auto defenseCopy = defenses;
+            bool ok = attacks.size() == 151 && defenses.size() == 151
+                   && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
+                   && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
+                   && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
+                   && attackCopy[150].skipped && defenseCopy[150].skipped;
+            attackCopy.resize(149); defenseCopy.resize(149);
+            attackCopy.resize(151); defenseCopy.resize(151);
+            ok = ok && attackCopy[150].state.record.node_count == 0 && defenseCopy[150].state.record.node_count == 0
+                 && !attackCopy[150].skipped && !defenseCopy[150].skipped;
+            AttackChildren movedAttacks(std::move(attacks));
+            DefenseChildren movedDefenses(std::move(defenses));
+            ok = ok && attacks.empty() && defenses.empty() && movedAttacks.size() == 151
+                 && movedDefenses.size() == 151 && movedAttacks[150].state.record.solved.test(64)
+                 && movedDefenses[150].state.record.solved.test(64);
+            tester.test("GPS fixed children preserve entries across 150-move boundary", ok);
+        }
+        {
             AttackChildren children;
             PathRecord pathMarker;
             AttackChild state;
