@@ -3887,6 +3887,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto reversedMoves = canonicalMoves;
         std::reverse(reversedMoves.begin(), reversedMoves.end());
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
+        {
+            bool boundaries = true;
+            for (std::size_t count : {0u, 1u, 63u, 64u, 65u, 80u}) {
+                const std::vector<Move> canonical(canonicalMoves.begin(), canonicalMoves.begin() + count);
+                auto reversed = canonical;
+                std::reverse(reversed.begin(), reversed.end());
+                const auto order = Mate::GpsDfpn::RecordMoveOrder::make(canonical, reversed);
+                Mate::GpsDfpn::Record record;
+                for (std::size_t i = 0; i < count; i += 3) record.solved.set(i);
+                for (std::size_t i = 1; i < count; i += 5) record.dag_moves.set(i);
+                const bool roundTrip = order && order->to_ordered(record) && order->to_canonical(record);
+                boundaries &= roundTrip && !record.solved.has_bits_at_or_above(count)
+                           && !record.dag_moves.has_bits_at_or_above(count);
+                for (std::size_t i = 0; i < count; ++i)
+                    boundaries &= record.solved.test(i) == (i % 3 == 0)
+                               && record.dag_moves.test(i) == (i % 5 == 1);
+            }
+            tester.test("GPS move-order mapping across 64-move boundary", boundaries);
+        }
         Mate::GpsDfpn::Record emptyOrderRecord;
         Mate::GpsDfpn::ChildMask::Extra zeroWords{};
         {
