@@ -93,7 +93,12 @@ class PositionRestartSignals {
 // arenaはこの表より長く生存し、この表だけが共有mutexを設定する。
 // parallelの切り替え・clear・破棄は、全ワーカーが停止した後に行う。
 class ConcurrentPositionRecordTable {
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(GPS_OSL_256_SHARDS_STUDY)
+    // 本家の非TBB並列表と同じ256区画を試す。通常設定は8192区画。
+    static constexpr std::size_t ShardCount = 256;
+#else
     static constexpr std::size_t ShardCount = 8192;
+#endif
     struct Shard {
         mutable std::mutex mutex;
         std::optional<RecordTable> records[COLOR_NB];
