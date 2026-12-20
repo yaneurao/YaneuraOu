@@ -20,7 +20,8 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 背後の利きは、候補の結果に必要な場合だけ呼び出し側から得る。
 template<typename AdditionalEffect>
 inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
-  const Position& pos, Move move, std::uint8_t liberty_mask, AdditionalEffect additional_effect) {
+  const Position& pos, Move move, std::uint8_t liberty_mask, AdditionalEffect additional_effect,
+  EffectCountCache* effect_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
@@ -32,7 +33,7 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
     for (unsigned bit = 0; bit < 8; ++bit)
         liberty_count += (liberty_mask >> bit) & 1u;
     if (type == KNIGHT)
-        return std::uint32_t(std::max(1, liberty_count + int(effect_count(pos, ~attack, to))));
+        return std::uint32_t(std::max(1, liberty_count + int(effect_count_cached(pos, ~attack, to, effect_cache))));
 
     const int sign = attack == BLACK ? 1 : -1;
     const int dx = (int(file_of(king)) - int(file_of(to))) * sign;
@@ -63,10 +64,11 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
     const auto pattern = liberty_pattern(pattern_type, direction, !neighboring, liberty_mask);
     if (!pattern.liberty)
         return std::uint32_t(std::max(1, liberty_count - 1));
-    int result = pattern.liberty + int(!neighboring && pattern.has_effect) + int(effect_count(pos, ~attack, to));
+    int result = pattern.liberty + int(!neighboring && pattern.has_effect)
+               + int(effect_count_cached(pos, ~attack, to, effect_cache));
     if (neighboring)
     {
-        const int support = effect_count(pos, attack, to);
+        const int support = effect_count_cached(pos, attack, to, effect_cache);
         if ((move.is_drop() && support > 0)
             || (!move.is_drop() && (support >= 2 || additional_effect())))
             --result;
@@ -77,17 +79,18 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
 
 // OSLのcountLiberty。追加の遠方利きを明示する版は個別の判定やテストにも使う。
 inline std::optional<std::uint32_t> liberty_proof_estimate(
-  const Position& pos, Move move, std::uint8_t liberty_mask, bool additional_effect) {
-    return liberty_proof_estimate_impl(pos, move, liberty_mask, [additional_effect] { return additional_effect; });
+  const Position& pos, Move move, std::uint8_t liberty_mask, bool additional_effect,
+  EffectCountCache* effect_cache = nullptr) {
+    return liberty_proof_estimate_impl(pos, move, liberty_mask, [additional_effect] { return additional_effect; }, effect_cache);
 }
 
 // 王手の駒が移動の場合に限り、必要な背後の利きを局面から調べる。
 inline std::optional<std::uint32_t> liberty_proof_estimate(
-  const Position& pos, Move move, std::uint8_t liberty_mask) {
+  const Position& pos, Move move, std::uint8_t liberty_mask, EffectCountCache* effect_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     return liberty_proof_estimate_impl(pos, move, liberty_mask, [&] {
         return has_additional_attack(pos, move.to_sq(), pos.side_to_move());
-    });
+    }, effect_cache);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

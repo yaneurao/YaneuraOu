@@ -6916,6 +6916,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             bool matches = mask == c.mask && liberty && *liberty == std::uint32_t(c.liberty);
             if (liberty)
             {
+                EffectCountCache cache;
+                for (int color = BLACK; color < COLOR_NB; ++color)
+                    for (int square = SQ_ZERO; square < SQ_NB; ++square) {
+                        const auto c = Color(color);
+                        const auto s = Square(square);
+                        const auto expected = effect_count(pos, c, s);
+                        matches &= effect_count_cached(pos, c, s, &cache) == expected
+                                && effect_count_cached(pos, c, s, &cache) == expected;
+                    }
                 const auto king = pos.square<KING>(~pos.side_to_move());
                 const bool additional = !move.is_drop() && king != SQ_NB && dist(move.to_sq(), king) == 1
                                      && has_additional_attack(pos, move.to_sq(), pos.side_to_move());
@@ -6923,9 +6932,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     matches &= liberty_proof_estimate(pos, move, std::uint8_t(bits))
                             == liberty_proof_estimate(pos, move, std::uint8_t(bits), additional);
                 const auto estimate = attack_frontier_estimate(pos, move, *liberty);
+                const auto cachedLiberty = liberty_proof_estimate(pos, move, mask, &cache);
+                const auto cachedEstimate = cachedLiberty
+                  ? attack_frontier_estimate(pos, move, *cachedLiberty, &cache) : ProofDisproof::unknown();
                 matches &= estimate.proof() == std::uint32_t(c.proof)
                         && estimate.disproof() == std::uint32_t(c.disproof)
-                        && attack_proof_cost(pos, move) == std::uint32_t(c.cost);
+                        && attack_proof_cost(pos, move) == std::uint32_t(c.cost)
+                        && attack_proof_cost(pos, move, &cache) == std::uint32_t(c.cost)
+                        && cachedLiberty && *cachedLiberty == *liberty && cachedEstimate == estimate;
             }
             tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
         }

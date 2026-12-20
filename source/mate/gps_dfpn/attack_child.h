@@ -34,15 +34,16 @@ struct AttackChild {
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
 inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
-                                    std::optional<std::uint8_t>* liberty_mask_cache = nullptr) {
+                                    std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
+                                    EffectCountCache* effect_cache = nullptr) {
     if (child.record.proof_disproof == ProofDisproof::unknown())
     {
         if (liberty_mask_cache && !*liberty_mask_cache)
             *liberty_mask_cache = king_liberty_mask(pos, pos.side_to_move(), true);
         const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, pos.side_to_move(), true);
-        const auto liberty = liberty_proof_estimate(pos, move, mask);
+        const auto liberty = liberty_proof_estimate(pos, move, mask, effect_cache);
         if (!liberty) return false;
-        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty);
+        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, effect_cache);
     }
     child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
     child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
@@ -61,7 +62,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                                                       const Records& records,
                                                       const PathTable& paths,
                                                       std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
-                                                      bool skip_resolved_path = false) {
+                                                      bool skip_resolved_path = false,
+                                                      EffectCountCache* effect_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
@@ -90,9 +92,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             child.child_key = ChildPositionKey{move, probed->key};
             if constexpr (!std::is_same_v<Records, RecordTable>)
                 child.working = child.record.working_thread_count();
-            if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
+            if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache)) return std::nullopt;
             if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-                child.proof_cost = attack_proof_cost(pos, move);
+                child.proof_cost = attack_proof_cost(pos, move, effect_cache);
                 child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
             }
             return child;
@@ -109,9 +111,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     // 共有局面表の担当ビットはスレッド数として指し手選択へ渡す。
     if constexpr (!std::is_same_v<Records, RecordTable>)
         child.working = child.record.working_thread_count();
-    if (!initialize_attack_child(pos, move, child, liberty_mask_cache)) return std::nullopt;
+    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache)) return std::nullopt;
     if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-        child.proof_cost = attack_proof_cost(pos, move);
+        child.proof_cost = attack_proof_cost(pos, move, effect_cache);
         child.path = paths.probe(child_board, child_black);
     }
     return child;

@@ -345,6 +345,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     }
     node.children.reserve(moves.size());
     std::optional<std::uint8_t> liberty_mask;
+    EffectCountCache effect_cache;
     std::uint64_t frontier_sum = 0, frontier_count = 0;
     for (std::size_t i = 0; i < moves.size(); ++i)
     {
@@ -384,7 +385,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             child = std::move(probed.child);
         }
         else
-            child = probe_attack_child(pos, move, records, paths, &liberty_mask, true);
+            child = probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache);
         if (!child)
         {
             node.status = AttackNodeStatus::Unsupported;
