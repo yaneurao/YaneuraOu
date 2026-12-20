@@ -38,21 +38,18 @@ class EffectCountCache {
     unsigned count(const Position& pos, Color color, Square square) {
         auto& value = values_[color][square];
         if (value == Empty) {
-#if !defined(GPS_PACKED_EFFECT_STUDY)
-            // 王手の初期値とコストは同じ升の先後の利き数を使う。
-            // 両方が未計算なら飛角の利きを一度だけ求め、先後に分けて保存する。
-            // 玉の逃げ道判定で片方を取得済みなら、残りの側だけを調べる。
-            if (values_[~color][square] == Empty)
-            {
-                const Bitboard all = pos.attackers_to(square, pos.pieces());
-                for (Color side : {BLACK, WHITE})
-                    values_[side][square] = std::uint8_t((all & pos.pieces(side)).popcount());
-                return value;
-            }
-#endif
+#if defined(GPS_PACKED_EFFECT_STUDY)
             const auto count = effect_count(pos, color, square);
             assert(count < Empty);
             value = std::uint8_t(count);
+#else
+            // 利き表なしでは玉の逃げ道判定も先後を必ず一緒に保存する。
+            // 片側が未計算なら両方とも未計算なので、飛角の利きを一度だけ求める。
+            ASSERT_LV3(values_[~color][square] == Empty);
+            const Bitboard all = pos.attackers_to(square, pos.pieces());
+            for (Color side : {BLACK, WHITE})
+                values_[side][square] = std::uint8_t((all & pos.pieces(side)).popcount());
+#endif
         }
         return value;
     }
