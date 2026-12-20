@@ -105,8 +105,11 @@ class RecordMoveSubset {
         }
         RecordMoveSubset result;
         result.total_ = canonical.size();
-        result.indices_.reserve(selected.size());
+        result.size_ = selected.size();
+        if (result.size_ > SmallCapacity)
+            result.large_indices_.reserve(result.size_);
         std::bitset<MAX_MOVES> used;
+        std::size_t position = 0;
         for (Move move : selected)
         {
             const auto slot = slot_for(move);
@@ -115,7 +118,10 @@ class RecordMoveSubset {
             if (used[index])
                 return std::nullopt;
             used[index] = true;
-            result.indices_.push_back(index);
+            if (result.size_ <= SmallCapacity)
+                result.small_indices_[position++] = std::uint16_t(index);
+            else
+                result.large_indices_.push_back(index);
         }
         return result;
     }
@@ -125,25 +131,26 @@ class RecordMoveSubset {
         if (!valid_masks(canonical, total_))
             return std::nullopt;
         Record result = canonical.copy_without_child_masks();
-        for (std::size_t i = 0; i < indices_.size(); ++i)
+        for (std::size_t i = 0; i < size_; ++i)
         {
-            if (canonical.solved.test(indices_[i])) result.solved.set(i);
-            if (canonical.dag_moves.test(indices_[i])) result.dag_moves.set(i);
+            if (canonical.solved.test(index(i))) result.solved.set(i);
+            if (canonical.dag_moves.test(index(i))) result.dag_moves.set(i);
         }
         return result;
     }
 
     // 部分探索の印を固定順に戻し、対象外の印は保存前の固定順から復元する。
     std::optional<Record> merge(const Record& canonical, const Record& selected) const {
-        if (!valid_masks(canonical, total_) || !valid_masks(selected, indices_.size()))
+        if (!valid_masks(canonical, total_) || !valid_masks(selected, size_))
             return std::nullopt;
         Record result = selected.copy_without_child_masks();
         std::bitset<MAX_MOVES> included;
-        for (std::size_t i = 0; i < indices_.size(); ++i)
+        for (std::size_t i = 0; i < size_; ++i)
         {
-            included[indices_[i]] = true;
-            if (selected.solved.test(i)) result.solved.set(indices_[i]);
-            if (selected.dag_moves.test(i)) result.dag_moves.set(indices_[i]);
+            const auto canonical_index = index(i);
+            included[canonical_index] = true;
+            if (selected.solved.test(i)) result.solved.set(canonical_index);
+            if (selected.dag_moves.test(i)) result.dag_moves.set(canonical_index);
         }
         for (std::size_t i = 0; i < total_; ++i)
             if (!included[i])
@@ -158,8 +165,13 @@ class RecordMoveSubset {
     static bool valid_masks(const Record& record, std::size_t size) {
         return !record.solved.has_bits_at_or_above(size) && !record.dag_moves.has_bits_at_or_above(size);
     }
-    std::size_t total_ = 0;
-    std::vector<std::size_t> indices_;
+    static constexpr std::size_t SmallCapacity = 64;
+    std::size_t index(std::size_t i) const {
+        return size_ <= SmallCapacity ? small_indices_[i] : large_indices_[i];
+    }
+    std::size_t total_ = 0, size_ = 0;
+    std::array<std::uint16_t, SmallCapacity> small_indices_{};
+    std::vector<std::size_t> large_indices_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

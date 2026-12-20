@@ -4321,6 +4321,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         selected && selected->solved.test(0) && selected->dag_moves.test(2)
                         && !Mate::GpsDfpn::RecordMoveSubset::make(duplicate, {many[0]})
                         && !Mate::GpsDfpn::RecordMoveSubset::make(many, selection));
+            bool boundary = true;
+            for (std::size_t count : {std::size_t(63), std::size_t(64), std::size_t(65), std::size_t(MAX_MOVES)}) {
+                std::vector<Move> chosen(many.begin(), many.begin() + count);
+                std::reverse(chosen.begin(), chosen.end());
+                const auto map = Mate::GpsDfpn::RecordMoveSubset::make(many, chosen);
+                Mate::GpsDfpn::Record source;
+                source.solved.set(0);
+                source.dag_moves.set(count - 1);
+                if (count < MAX_MOVES) source.solved.set(MAX_MOVES - 1);
+                auto part = map ? map->select(source) : std::nullopt;
+                const auto merged = map && part ? map->merge(source, *part) : std::nullopt;
+                boundary &= part && merged && part->solved.test(count - 1) && part->dag_moves.test(0)
+                         && merged->solved.test(0) && merged->dag_moves.test(count - 1)
+                         && (count == MAX_MOVES || merged->solved.test(MAX_MOVES - 1));
+            }
+            tester.test("GPS partial child mapping covers inline and overflow boundaries", boundary);
         }
         pos_init("9/9/9/9/6rG1/8l/8b/8K/6k2 w p 1");
         const auto discoveredNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
