@@ -82,31 +82,31 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
     const Piece after = move.moved_after_piece();
     if (color_of(after) != turn || (move.is_promote() && !is_promoted(after)))
         return std::nullopt;
-    PredecessorKey result{board ^ Zobrist::side, stands, ~turn};
-    result.board ^= Zobrist::psq[after][move.to_sq()];
+    // 持駒は値渡しされた配列を直接更新し、検査が済んだ時点で戻り値を組み立てる。
+    HASH_KEY next_board = board ^ Zobrist::side ^ Zobrist::psq[after][move.to_sq()];
     if (move.is_drop())
     {
         const PieceType piece = move.move_dropped_piece();
-        if (captured != NO_PIECE || move.is_promote() || !hand_exists(result.stands[turn], piece))
+        if (captured != NO_PIECE || move.is_promote() || !hand_exists(stands[turn], piece))
             return std::nullopt;
-        sub_hand(result.stands[turn], piece);
+        sub_hand(stands[turn], piece);
     }
     else
     {
         const Piece before = move.is_promote() ? raw_of(after) : after;
-        result.board ^= Zobrist::psq[before][move.from_sq()];
+        next_board ^= Zobrist::psq[before][move.from_sq()];
         if (captured != NO_PIECE)
         {
             const PieceType raw = raw_type_of(captured);
             if (color_of(captured) == turn || type_of(captured) == KING
                 || type_of(captured) > DRAGON || raw < PAWN || raw >= PIECE_HAND_NB
-                || hand_count(result.stands[turn], raw) >= PIECE_BIT_MASK[raw])
+                || hand_count(stands[turn], raw) >= PIECE_BIT_MASK[raw])
                 return std::nullopt;
-            result.board ^= Zobrist::psq[captured][move.to_sq()];
-            add_hand(result.stands[turn], raw);
+            next_board ^= Zobrist::psq[captured][move.to_sq()];
+            add_hand(stands[turn], raw);
         }
     }
-    return result;
+    return PredecessorKey{next_board, stands, ~turn};
 }
 
 // 局面を変更せず、盤面・手駒に加えて千日手照合用の完全な局面キーを求める。
