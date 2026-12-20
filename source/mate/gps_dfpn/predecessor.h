@@ -76,23 +76,24 @@ class SyntheticOracleBoard {
 inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
                                                     std::array<Hand, COLOR_NB> stands,
                                                     Color turn, Move move, Piece captured) {
-    if ((turn != BLACK && turn != WHITE) || !well_formed_oracle_move(move)
-        || captured == PIECE_NB || !is_ok(captured))
-        return std::nullopt;
     const Piece after = move.moved_after_piece();
-    if (color_of(after) != turn || (move.is_promote() && !is_promoted(after)))
+    if (!is_ok(turn) || after == NO_PIECE || !is_ok(after) || color_of(after) != turn)
         return std::nullopt;
-    // 持駒は値渡しされた配列を直接更新し、検査が済んだ時点で戻り値を組み立てる。
-    HASH_KEY next_board = board ^ Zobrist::side ^ Zobrist::psq[after][move.to_sq()];
+    HASH_KEY next_board = board ^ Zobrist::side;
     if (move.is_drop())
     {
+        if (!well_formed_oracle_move<true>(move) || captured != NO_PIECE)
+            return std::nullopt;
         const PieceType piece = move.move_dropped_piece();
-        if (captured != NO_PIECE || move.is_promote() || !hand_exists(stands[turn], piece))
+        if (!hand_exists(stands[turn], piece))
             return std::nullopt;
         sub_hand(stands[turn], piece);
     }
     else
     {
+        if (!well_formed_oracle_move<false>(move) || !is_ok(captured)
+            || (move.is_promote() && !is_promoted(after)))
+            return std::nullopt;
         const Piece before = move.is_promote() ? raw_of(after) : after;
         next_board ^= Zobrist::psq[before][move.from_sq()];
         if (captured != NO_PIECE)
@@ -106,6 +107,8 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
             add_hand(stands[turn], raw);
         }
     }
+    // 着手先と駒の検査が両方済んでから乱数表を引く。
+    next_board ^= Zobrist::psq[after][move.to_sq()];
     return PredecessorKey{next_board, stands, ~turn};
 }
 

@@ -6,17 +6,25 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 子局面キーの計算では駒打ちと移動の分岐を検査と共用する。
+template<bool Drop>
 inline bool well_formed_oracle_move(Move move) {
-    if (!move.is_ok() || !is_ok(move.to_sq()) || move.to_sq() == SQ_NB)
+    ASSERT_LV3(move.is_drop() == Drop);
+    // 移動後の駒がある32bit指し手では Move::is_ok() は必ず真（types.h 参照）。
+    if (!is_ok(move.to_sq()) || move.to_sq() == SQ_NB)
         return false;
     const Piece after = move.moved_after_piece();
     if (after == NO_PIECE || !is_ok(after) || type_of(after) == NO_PIECE_TYPE
         || type_of(after) > DRAGON)
         return false;
-    if (move.is_drop())
+    if constexpr (Drop)
         return !move.is_promote() && move.move_dropped_piece() >= PAWN
             && move.move_dropped_piece() < PIECE_HAND_NB && type_of(after) == move.move_dropped_piece();
     return is_ok(move.from_sq()) && move.from_sq() != SQ_NB && move.from_sq() != move.to_sq();
+}
+
+inline bool well_formed_oracle_move(Move move) {
+    return move.is_drop() ? well_formed_oracle_move<true>(move) : well_formed_oracle_move<false>(move);
 }
 
 // pseudo_legal()は正常な生成手を前提とし、相手玉を取る手も自らは除外しない。
