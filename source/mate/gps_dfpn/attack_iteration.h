@@ -98,15 +98,21 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         if ((!exactHistory || defer_unpromoted) && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
         {
             const Move previous = node.children.move_at(i - 1);
-            if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
-                && child.move.to_sq() == previous.to_sq())
+            // OSL の fromTo() に相当。成りだけを除き、直前の駒打ちは区別する。
+            if (((child.move.raw() ^ previous.raw()) & ~MOVE_PROMOTE) == 0)
             {
                 if ((!previous.is_promote() || child.move.is_promote())
                     && !(node.allow_duplicate_moves && previous == child.move))
                     return out;
                 if (!exactHistory || study_visited) {
-                    out.dag_moves.set(i);
-                    out.dag_moves.set(i - 1);
+                    // 本家同様、隣接する成り・不成の印をまとめて立てる。
+                    // 64手目と65手目にまたがる組からは拡張領域も使う。
+                    if (i < 64)
+                        out.dag_moves.merge_bits(std::uint64_t(3) << (i - 1), nullptr);
+                    else {
+                        out.dag_moves.set(i);
+                        out.dag_moves.set(i - 1);
+                    }
                 }
                 // 履歴付き探索では成りの結果を不成に流用せず、未解決で選択可能な
                 // 成り手が残る間だけ後回しにする。成り手が解決・循環したら調べる。

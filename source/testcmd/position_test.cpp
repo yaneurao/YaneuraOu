@@ -6333,6 +6333,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && promotionIndex < 63
                     && promotionIteration.dag_moves.test(promotionIndex)
                     && promotionIteration.dag_moves.test(promotionIndex + 1));
+        // 成り・不成が通常領域の末尾、64手目、ワード境界の前後にある場合。
+        bool pairBoundary = promotionIndex + 1 < promotionNode.children.size();
+        for (std::size_t second : {62u, 63u, 64u, 65u, 128u})
+        {
+            if (!pairBoundary) break;
+            AttackNode choices;
+            choices.children.resize(second - 1);
+            for (std::size_t i = 0; i + 1 < second; ++i)
+                choices.record.solved.set(i);
+            choices.children.push_back(promotionNode.children[promotionIndex]);
+            choices.children.push_back(promotionNode.children[promotionIndex + 1]);
+            choices.record.dag_moves.set(0);
+            const auto result = select_attack_iteration(pos, choices, promotionPath,
+                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            pairBoundary &= result.status == AttackIterationStatus::Descend
+                         && result.dag_moves.count() == 3 && result.dag_moves.test(0)
+                         && result.dag_moves.test(second - 1) && result.dag_moves.test(second);
+        }
+        tester.test("GPS promotion pair preserves DAG bits across word boundaries", pairBoundary);
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
             HistorySearchContext context(1, 2);

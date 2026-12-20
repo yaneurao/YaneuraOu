@@ -117,8 +117,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         if (!exactHistory && i && selection.minimum() < ProofDisproof::DISPROOF_LIMIT && !child.move.is_drop())
         {
             const Move previous = node.children.move_at(i - 1);
-            if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
-                && child.move.to_sq() == previous.to_sq())
+            // OSL の fromTo() に相当。成りだけを除き、直前の駒打ちは区別する。
+            if (((child.move.raw() ^ previous.raw()) & ~MOVE_PROMOTE) == 0)
             {
                 if (!previous.is_promote() || child.move.is_promote())
                     return out;
