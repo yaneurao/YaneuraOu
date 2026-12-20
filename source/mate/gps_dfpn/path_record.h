@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "../../extra/bitop.h"
 #include "bounded_arena.h"
 #include "osl_list_allocator.h"
 #include "path_encoding.h"
@@ -40,6 +41,11 @@ class TwinList {
                 return true;
         return false;
     }
+    bool contains_after_move(const PathEncoding& parent, Move move) const {
+        PathEncoding child = parent;
+        child.push(move);
+        return contains(child);
+    }
     bool push_front(const PathEncoding& path, BoundedArena* arena = nullptr);
     void clear() { paths_.clear(); }
    private:
@@ -61,14 +67,9 @@ struct PathRecord {
 
     // 本家と同じく探索中なら先に循環と判定する。手順記録が空の場合も
     // 子の手順を生成する必要はない。確定済みの子は呼び出し側で除く。
-    bool is_loop_after_move(const PathEncoding& parent, Move move) const {
-        if (visiting)
-            return true;
-        if (twins.empty())
-            return false;
-        PathEncoding child = parent;
-        child.push(move);
-        return twins.contains(child);
+    // 大半はこの２条件だけで決まるので、経路の生成・照合だけを別関数にする。
+    FORCE_INLINE bool is_loop_after_move(const PathEncoding& parent, Move move) const {
+        return visiting || (!twins.empty() && twins.contains_after_move(parent, move));
     }
 };
 
