@@ -1,0 +1,16 @@
+diff --git a/core/osl/numEffectState.cc b/core/osl/numEffectState.cc
+index 51ad0eb..02b123b 100644
+--- a/core/osl/numEffectState.cc
++++ b/core/osl/numEffectState.cc
+@@ -208,0 +209 @@ void osl::NumEffectState::makeMove(Move move)
++  gps_move_count.fetch_add(1, std::memory_order_relaxed);
+diff --git a/core/osl/numEffectState.h b/core/osl/numEffectState.h
+index 82a4415..3327d50 100644
+--- a/core/osl/numEffectState.h
++++ b/core/osl/numEffectState.h
+@@ -5,0 +6 @@
++#include <atomic>
+@@ -11,0 +13 @@ namespace osl
++  extern std::atomic<unsigned long long> gps_move_count;
+@@ -694,0 +697 @@ namespace osl
++	gps_move_count.fetch_add(1, std::memory_order_relaxed);
