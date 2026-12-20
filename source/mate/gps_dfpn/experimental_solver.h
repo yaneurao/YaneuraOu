@@ -1931,13 +1931,15 @@ class BasicExperimentalSolver {
                     record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,
                                                                move_history_);
                     const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
-                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense);
+                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense,
+                                                          nullptr, &defense_order_scratch_);
                     if (!history_order || (partial_defense && history_order->empty()))
                     {
                         if (partial_defense && history_order && history_order->empty())
                             ++partial_defense_empty_;
                         partial_defense = false;
-                        history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to);
+                        history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, true,
+                                                              nullptr, &defense_order_scratch_);
                     }
                 }
             }
@@ -2494,6 +2496,8 @@ class BasicExperimentalSolver {
     };
     std::vector<AttackMoveBuffers> attack_move_scratch_;
     std::vector<std::vector<Move>> defense_escape_scratch_;
+    // 並べ替えは再帰呼び出し前に完了するため、探索器ごとに１領域を使い回す。
+    OslEscapeOrderScratch defense_order_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;
     PositionRestartSignals* restart_signals_ = nullptr;

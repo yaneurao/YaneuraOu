@@ -20,6 +20,12 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 enum class OslEscapePhase { Capture = 0, King = 1, BlockMove = 2, BlockDrop = 3 };
 
+// 応手の並べ替え中だけ使う一時領域。局面や探索結果は保持しない。
+struct OslEscapeOrderScratch {
+    using Key = std::tuple<int, int, int, int, int, int>;
+    std::vector<std::pair<Key, Move>> keyed;
+};
+
 // 合法な応手を、王手駒の捕獲・玉の移動・合駒に分類する。
 // 合駒の距離は玉に近い升から1。生成順や合駒の省略は決めない。
 inline std::optional<std::pair<OslEscapePhase, int>> osl_escape_phase(const Position& pos, Move move) {
@@ -46,11 +52,14 @@ inline std::optional<std::pair<OslEscapePhase, int>> osl_escape_phase(const Posi
 // cshogi版の全幅応手生成器の初期順。後から追加する不成手は結果に含まない。
 // 入力は合法応手で、入力自体は変更しない。並べ替え不能ならnulloptを返す。
 inline std::optional<std::vector<Move>> osl_escape_generated_order(const Position& pos,
-                                                                    const std::vector<Move>& moves) {
+                                                                    const std::vector<Move>& moves,
+                                                                    OslEscapeOrderScratch* scratch = nullptr) {
     if (!pos.checkers())
         return std::nullopt;
-    using Key = std::tuple<int, int, int, int, int, int>;
-    std::vector<std::pair<Key, Move>> keyed;
+    using Key = OslEscapeOrderScratch::Key;
+    std::vector<std::pair<Key, Move>> local;
+    auto& keyed = scratch ? scratch->keyed : local;
+    keyed.clear();
     keyed.reserve(moves.size());
     for (Move move : moves)
     {
@@ -129,12 +138,13 @@ template<typename Numbers>
 inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& pos, const Numbers& numbers,
                                                                const std::vector<Move>& moves, Square last_to = SQ_NB,
                                                                bool full_width = true,
-                                                               std::vector<Move>* partial_order = nullptr) {
+                                                               std::vector<Move>* partial_order = nullptr,
+                                                               OslEscapeOrderScratch* scratch = nullptr) {
     if (numbers.turn() != pos.side_to_move())
         return std::nullopt;
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
-    auto full = osl_escape_generated_order(pos, moves);
+    auto full = osl_escape_generated_order(pos, moves, scratch);
     if (!full)
         return std::nullopt;
     // 全幅が不要なら、元の応手列は以降使わない。

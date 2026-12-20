@@ -4543,6 +4543,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     dfpnEscapes && USIEngine::move(*dfpnEscapes)
                         == " 9g9f 6i7i 6i5h 8h7h L*7h L*8g 8h8g R*7h R*8g"
                     && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        Mate::GpsDfpn::OslEscapeOrderScratch escapeScratch;
+        const auto scratchGenerated = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput, &escapeScratch);
+        auto invalidEscapeInput = escapeInput;
+        invalidEscapeInput.push_back(Move::none());
+        const auto scratchInvalid = Mate::GpsDfpn::osl_escape_generated_order(pos, invalidEscapeInput, &escapeScratch);
+        const auto scratchFull = escapeNumbers
+          ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, escapeInput, SQ_NB, true, nullptr, &escapeScratch)
+          : std::nullopt;
+        const auto scratchGeneratedAgain = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput, &escapeScratch);
+        tester.test("GPS escape scratch survives invalid input and preserves ordering",
+                    scratchGenerated && escapeGenerated && *scratchGenerated == *escapeGenerated
+                    && !scratchInvalid && scratchFull && dfpnEscapes && *scratchFull == *dfpnEscapes
+                    && scratchGeneratedAgain && *scratchGeneratedAgain == *escapeGenerated
+                    && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
         pos_init("l1gs1s2B/r2k1g3/p2ppp2n/1pL4p1/6p1p/nPP1PPPPP/P1+nPS4/2GK2G1L/L1SR3N1 b Bp 51");
         const auto unpromotedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
         const auto initialEscapes = Mate::GpsDfpn::osl_escape_generated_order(pos, unpromotedEscapes);
