@@ -6352,6 +6352,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && result.dag_moves.test(second - 1) && result.dag_moves.test(second);
         }
         tester.test("GPS promotion pair preserves DAG bits across word boundaries", pairBoundary);
+        // 既に合流扱いの子と今回初めて印を付ける不成の反証数は最大値で集約。
+        // 先に読み終えた成り手だけは、次の巡回から集約に加わる。
+        bool pairSum = promotionIndex + 1 < promotionNode.children.size();
+        for (std::size_t second : {2u, 63u, 64u, 65u})
+        {
+            if (!pairSum) break;
+            AttackNode choices;
+            PathRecord visited;
+            choices.children.resize(second - 1);
+            choices.children[0].move = make_move_drop(GOLD, SQ_55, BLACK);
+            for (std::size_t i = 1; i + 1 < second; ++i)
+                choices.record.solved.set(i);
+            choices.children.push_back(promotionNode.children[promotionIndex]);
+            choices.children.push_back(promotionNode.children[promotionIndex + 1]);
+            for (auto i : {std::size_t(0), second - 1, second}) {
+                auto child = choices.children[i];
+                child.state.path = &visited;
+                child.state.record.proof_disproof = ProofDisproof(9, i == 0 ? 7 : 4);
+                child.state.proof_cost = 0;
+            }
+            choices.record.dag_moves.set(0);
+            const auto first = select_attack_iteration(pos, choices, promotionPath,
+                                                        ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            choices.record.dag_moves = first.dag_moves;
+            const auto next = select_attack_iteration(pos, choices, promotionPath,
+                                                       ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            pairSum &= first.status == AttackIterationStatus::Descend && first.disproof_sum == 11
+                    && next.status == AttackIterationStatus::Descend && next.disproof_sum == 7;
+        }
+        tester.test("GPS promotion DAG changes disproof grouping within a pass", pairSum);
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
             HistorySearchContext context(1, 2);

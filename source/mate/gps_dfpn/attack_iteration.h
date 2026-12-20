@@ -147,7 +147,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         std::uint32_t disproof = value.disproof();
         if ((child.state.path || (study_visited && study_visited->test(i))) && !value.is_final())
         {
-            if (out.dag_moves.test(i))
+            // solved と違って同じ巡回中に成り・不成の印が増える。
+            // 本家と同じく、この子までの更新を反映した値で判定する。
+            if (i < 64 ? (out.dag_moves.low_bits() & (std::uint64_t(1) << i)) != 0
+                       : out.dag_moves.test(i))
             {
                 dag_max = std::max<std::uint64_t>(dag_max, disproof);
                 disproof = 0;
