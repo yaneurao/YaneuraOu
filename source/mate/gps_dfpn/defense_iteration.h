@@ -74,6 +74,9 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
 // 受方の1巡を集計する。再帰探索・表への保存と距離の更新は呼び出し側が担う。
 // false_branchの結果は呼び出し側がnode.recordに反映する。
 // blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
+// 攻方と同じく、局面表を使う探索では履歴用の除外手を扱わず、
+// 本家の Dfpn::defense と同じ１組の候補だけを集計する。
+template<bool PositionOnly = false>
 inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNode& node,
                                                   const PathEncoding& path, int parent_distance,
                                                   ProofDisproof threshold, std::uint32_t disproof_average,
@@ -90,7 +93,10 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         return out;
     // 同じ盤面への合流でも履歴が違い得るため、履歴付き試験では合流補正を使わない。
     // 特に部分幅の全候補が解決済みであっても、全幅の応手が合流する証拠にはならない。
-    const bool exactHistory = node.history.context != nullptr;
+    if constexpr (PositionOnly)
+        if (node.history.context || blocked)
+            return out;
+    const bool exactHistory = !PositionOnly && node.history.context != nullptr;
     if (blocked && !exactHistory) return out;
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))

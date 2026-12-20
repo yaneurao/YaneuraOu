@@ -9396,6 +9396,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense iteration distinguishes child 64",
                     largeDefense.status == DefenseIterationStatus::Descend
                     && largeDefense.selected && *largeDefense.selected == 64);
+        const auto sameDefenseSelection = [&](const DefenseNode& candidate, bool working) {
+            const auto normal = select_defense_iteration(pos, candidate, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, working);
+            const auto plain = select_defense_iteration<true>(pos, candidate, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, working);
+            return plain.status == normal.status && plain.selected == normal.selected
+                && plain.minimum == normal.minimum && plain.second == normal.second
+                && plain.proof_sum == normal.proof_sum && plain.child_threshold == normal.child_threshold
+                && plain.false_branch == normal.false_branch && plain.max_child_distance == normal.max_child_distance;
+        };
+        tester.test("GPS position-only defense handles extended solved bits", sameDefenseSelection(manyDefense, false));
         DefenseNode groupedDefense;
         DefenseChild blockA, blockB;
         blockA.record.proof_disproof = ProofDisproof(7, 3);
@@ -9411,6 +9422,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && groupedDefenseIteration.minimum == 3 && groupedDefenseIteration.second == 4
                     && groupedDefenseIteration.proof_sum == 7);
         {
+            auto busy = groupedDefense;
+            busy.children[0].state.working = 2;
+            tester.test("GPS position-only defense preserves block grouping and working costs",
+                        sameDefenseSelection(busy, false) && sameDefenseSelection(busy, true));
             PathTable distancePaths(WHITE);
             NodeVisit visit(distancePaths, pos.board_key(), pos.hand_of(BLACK), 4);
             PathRecord lower, higher;
@@ -9478,6 +9493,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             node.history = {&context, context.path_token(), 5, Move::none(), PIECE_NB};
             const auto result = select_defense_iteration(pos, node, rootPath, 0,
                                                          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS position-only defense rejects a history node",
+                        select_defense_iteration<true>(pos, node, rootPath, 0, ProofDisproof(1000, 1000),
+                          1, 0, 10000, false).status == DefenseIterationStatus::Unsupported);
             auto pair = node;
             pair.children.push_back(pair.children.front());
             pair.children[0].state.record.proof_disproof = ProofDisproof(1, 1);

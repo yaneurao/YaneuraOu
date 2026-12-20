@@ -2350,7 +2350,7 @@ class BasicExperimentalSolver {
                     node.record = std::move(restart->record);
                 }
             }
-            const auto it = select_defense_iteration(pos, node, path, visit.path_record().distance,
+            const auto it = select_defense_iteration<true>(pos, node, path, visit.path_record().distance,
                                                      threshold, average, nodes_, limit_, first, nullptr, bool(working));
             first = false;
             node.record.false_branch = it.false_branch;
