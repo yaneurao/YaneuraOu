@@ -253,12 +253,9 @@ class BasicOracleProofVerifier {
         std::optional<NodeVisit> table_visit;
         if (config_.visit_paths)
         {
-            if (config_.max_path_records && config_.visit_paths->size() >= config_.max_path_records
-                && !config_.visit_paths->probe(board, black))
-                return {OracleVerifyStatus::Incomplete, empty};
             // 既存記録により親の距離が短縮されている場合も、その値から進める。
             const int distance = visited_.empty() ? config_.initial_distance : visited_.back().distance + 1;
-            table_visit.emplace(*config_.visit_paths, board, black, distance);
+            table_visit.emplace(*config_.visit_paths, board, black, distance, config_.max_path_records);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (table_visit->status() == NodeVisitStatus::DominanceLoop
                 && config_.osl_native_path_visits && osl_path_)

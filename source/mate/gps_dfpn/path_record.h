@@ -105,6 +105,15 @@ class PathList {
     PathList(PathList&& other) noexcept : records_(std::move(other.records_)) {}
     PathList& operator=(PathList&&) = delete;
 
+    // 件数上限でも既存記録は再訪できる。持駒の優越による循環と距離更新は
+    // 通常の割り当てと同じ１回の走査で処理する。
+    PathRecord* revisit(Color attack, Hand black, int depth, LoopToDominance& loop) {
+        Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
+        if (!found) return nullptr;
+        found->second.distance = std::min(depth, found->second.distance);
+        return &found->second;
+    }
+
     PathRecord* try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
                              BoundedArena* record_arena = nullptr, bool* inserted = nullptr);
 

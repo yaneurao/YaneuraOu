@@ -7702,6 +7702,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         counted && retainedOne && removedLast && table.size() == 1);
         }
         {
+            PathTable paths(BLACK);
+            const auto board = pos.board_key();
+            const auto other = board ^ HASH_KEY(2);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            LoopToDominance loop;
+            auto& original = paths.allocate(board, HAND_ZERO, 5, loop);
+            NodeVisit ancestor(paths, board, pawn, 1, 2);
+            NodeVisit revisit(paths, board, HAND_ZERO, 3, 2);
+            NodeVisit repeat(paths, board, pawn, 2, 2);
+            Hand two = pawn;
+            add_hand(two, PAWN);
+            NodeVisit newHand(paths, board, two, 6, 2);
+            NodeVisit newBoard(paths, other, pawn, 6, 2);
+            tester.test("GPS full path table preserves distance and dominance without inserting",
+                        ancestor.status() == NodeVisitStatus::Ready
+                        && revisit.status() == NodeVisitStatus::DominanceLoop
+                        && &revisit.path_record() == &original && original.distance == 3
+                        && repeat.status() == NodeVisitStatus::AlreadyVisiting
+                        && newHand.status() == NodeVisitStatus::AllocationFailed
+                        && newBoard.status() == NodeVisitStatus::AllocationFailed
+                        && paths.size() == 2 && !paths.probe(board, two) && !paths.has_board_entry(other));
+        }
+        {
             BoundedArena arena(512);
             bool ok = true;
             {
