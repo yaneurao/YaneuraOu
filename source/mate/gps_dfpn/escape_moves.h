@@ -32,7 +32,7 @@ inline EscapeMoves generate_escape_moves(const Position& pos, bool osl_order = f
         result.moves.push_back(move);
     order_promotion_pairs(result.moves);
     if (osl_order)
-        order_osl_segments(pos, result.moves);
+        order_osl_segments<true>(pos, result.moves);
     return result;
 }
 

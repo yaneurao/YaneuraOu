@@ -3977,6 +3977,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS OSL segment sorting matches reference", USIEngine::move(moves) == c.expected
                         && pos.key() == key && pos.sfen() == before);
         }
+        // 玉の逃げと合駒が同一区間に入る局面で、通常の利き枚数比較と照合する。
+        for (const char* sfen : {"4k4/9/9/9/4R4/9/9/9/4K4 w g 1",
+                                 "4k4/9/9/9/4r4/9/9/9/4K4 b G 1"})
+        {
+            pos_init(sfen);
+            auto moves = Mate::GpsDfpn::generate_escape_moves(pos).moves;
+            std::stable_partition(moves.begin(), moves.end(), [](Move m) { return !m.is_drop(); });
+            auto fast = moves;
+            Mate::GpsDfpn::order_osl_segments(pos, moves);
+            Mate::GpsDfpn::order_osl_segments<true>(pos, fast);
+            tester.test("GPS legal king escapes retain ordering with interpositions",
+                        moves.size() == 7 && fast == moves);
+        }
         using Mate::GpsDfpn::OslCheckPhase;
         using Mate::GpsDfpn::osl_check_board_phase;
         pos_init("4k4/9/9/9/9/4R4/9/9/4K4 b - 1");

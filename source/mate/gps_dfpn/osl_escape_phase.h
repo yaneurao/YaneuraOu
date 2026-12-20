@@ -251,7 +251,7 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                 begin = end;
             }
         }
-        order_osl_segments(pos, list);
+        order_osl_segments<true>(pos, list);
         return true;
     };
     if (!number_and_sort(cheap))

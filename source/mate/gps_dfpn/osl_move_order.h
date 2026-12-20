@@ -18,7 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // OSLの区間内比較。入力の区間分けは指し手生成順に依存するため、
 // やねうら王の生成順にそのまま適用してもOSL全体と同じ順序にはならない。
 // OSLのmove_compare<Turn>と同様、比較中の手番をコンパイル時に確定する。
-template<Color Turn>
+template<Color Turn, bool LegalEscapes = false>
 inline void order_osl_segments_for(const Position& pos, std::vector<Move>& moves) {
     constexpr Color turn = Turn;
     std::array<std::array<int, SQ_NB>, COLOR_NB> effects;
@@ -51,7 +51,12 @@ inline void order_osl_segments_for(const Position& pos, std::vector<Move>& moves
         const int origin = move.is_drop() ? osl_piece[before_type(move)]
                                          : (int(file_of(move.from_sq())) + 1) * 16
                                              + int(rank_of(move.from_sq())) + 2;
-        return std::make_tuple(count(turn, to) + int(move.is_drop()) > count(~turn, to),
+        // 合法な玉の逃げ先には、移動前も自玉の利きがあり、相手の利きはない。
+        // 玉をどけて相手の遠方駒の利きが伸びる手は合法手生成で既に除かれる。
+        // 合駒と同じ区間でも比較キーの第１要素だけが確定し、残りの比較は必要。
+        const bool favorable = (LegalEscapes && type_of(move.moved_after_piece()) == KING)
+                            || count(turn, to) + int(move.is_drop()) > count(~turn, to);
+        return std::make_tuple(favorable,
                                (rank * 16 + x) * 256 + origin, move.is_promote());
     };
 #if defined(GPS_SEGMENT_KEY_CACHE_STUDY)
@@ -96,11 +101,12 @@ inline void order_osl_segments_for(const Position& pos, std::vector<Move>& moves
     sort_range(first, moves.size());
 }
 
+template<bool LegalEscapes = false>
 inline void order_osl_segments(const Position& pos, std::vector<Move>& moves) {
     if (pos.side_to_move() == BLACK)
-        order_osl_segments_for<BLACK>(pos, moves);
+        order_osl_segments_for<BLACK, LegalEscapes>(pos, moves);
     else
-        order_osl_segments_for<WHITE>(pos, moves);
+        order_osl_segments_for<WHITE, LegalEscapes>(pos, moves);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
