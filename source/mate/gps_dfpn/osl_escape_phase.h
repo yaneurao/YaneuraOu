@@ -188,9 +188,12 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                     return false;
                 ++end;
             }
-            std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
-                return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
-            });
+            // １手なら順序は変わらない。stable_sortは実装によっては
+            // この場合も一時領域を確保する。
+            if (end - begin > 1)
+                std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
+                    return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
+                });
             begin = end;
         }
         order_osl_segments(pos, list);
