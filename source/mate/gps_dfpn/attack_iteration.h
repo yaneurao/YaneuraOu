@@ -85,8 +85,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
         return out;
-    ChildSelection selection(node.record.min_pdp);
-    ChildSelection available(node.record.min_pdp);
+    ChildSelection selection(node.record.min_pdp, node.children.size());
+    ChildSelection available(node.record.min_pdp, node.children.size());
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
     // この巡回中は solved が変わらないので、先頭64手は本家と同じビット判定にする。

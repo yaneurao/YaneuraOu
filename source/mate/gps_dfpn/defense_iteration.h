@@ -101,8 +101,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
         return out;
-    ChildSelection selection(node.record.min_pdp);
-    ChildSelection available(node.record.min_pdp);
+    ChildSelection selection(node.record.min_pdp, node.children.size());
+    ChildSelection available(node.record.min_pdp, node.children.size());
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
