@@ -8067,7 +8067,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
         }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
-        const auto keyOnlyChild = probe_child_without_move(pos, checkingDrop, gpsRecords);
+        const auto keyOnlyChild = child_key_without_move(pos, checkingDrop);
         pos.do_move(checkingDrop);
         const bool storedAttackKey = firstChild && firstChild->child_key
             && firstChild->child_key->move == checkingDrop
@@ -8084,11 +8084,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         wrongTurnRecord.proof_disproof = ProofDisproof::no_checkmate();
         const bool collisionStored = collisionRecords.store(pos.board_key(), wrongTurnRecord);
         pos.undo_move(checkingDrop);
-        const auto collisionProbe = probe_child_without_move(pos, checkingDrop, collisionRecords);
+        bool dominanceHit;
+        const auto collisionProbe = keyOnlyChild
+          ? probe_child_record(pos, *keyOnlyChild, collisionRecords, dominanceHit) : Record{};
         const auto collisionChild = probe_attack_child(pos, checkingDrop, collisionRecords, gpsPaths);
         tester.test("GPS child key lookup retains collision move validation",
-                    keyOnlyChild && firstChild && collisionStored && collisionProbe
-                    && collisionProbe->record.best_move == checkingDrop && collisionChild
+                    keyOnlyChild && firstChild && collisionStored
+                    && collisionProbe.best_move == checkingDrop && collisionChild
                     && collisionChild->record.proof_disproof == firstChild->record.proof_disproof
                     && pos.key() == rootKey && pos.sfen() == rootSfen);
         {
@@ -8102,10 +8104,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool stored = table.store(pos.board_key(), BLACK, invalid);
             const auto direct = view.probe(pos);
             pos.undo_move(checkingDrop);
-            const auto keyed = probe_child_without_move(pos, checkingDrop, view);
+            const auto key = child_key_without_move(pos, checkingDrop);
+            const auto keyed = key ? probe_child_record(pos, *key, view, dominanceHit) : Record{};
             const auto child = probe_attack_child(pos, checkingDrop, view, gpsPaths);
             tester.test("GPS shared child key rejects special stored move",
-                        stored && keyed && keyed->record.best_move == Move::null()
+                        stored && key && keyed.best_move == Move::null()
                         && direct.best_move == Move::none() && child && firstChild
                         && child->record.proof_disproof == firstChild->record.proof_disproof
                         && child->record.best_move == Move::none()

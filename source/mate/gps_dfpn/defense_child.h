@@ -31,28 +31,29 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
     assert(pos.checkers() && move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move));
     if constexpr (supports_child_key_probe<Records>)
-        if (auto probed = probe_child_without_move(pos, move, records))
+        if (auto key = child_key_without_move(pos, move))
         {
-            if (probed->record.best_move != Move::none())
+            bool dominance_hit;
+            DefenseChild child{probe_child_record(pos, *key, records, dominance_hit)};
+            if (child.record.best_move != Move::none())
             {
 #if defined(GPS_LAZY_PROBE_STUDY)
                 // 一時着手した子局面で保存手の合法性を検証し、親へ戻す。
                 const bool suspended = pos.gps_begin_probe();
 #endif
                 pos.do_move(move);
-                records.validate_probe(pos, probed->record, probed->dominance_hit);
+                records.validate_probe(pos, child.record, dominance_hit);
                 pos.undo_move(move);
 #if defined(GPS_LAZY_PROBE_STUDY)
                 if (suspended) pos.gps_end_probe();
 #endif
             }
-            DefenseChild child{std::move(probed->record), nullptr};
-            child.child_key = ChildPositionKey{move, probed->key};
+            child.child_key.emplace(move, *key);
             if constexpr (!std::is_same_v<Records, RecordTable>)
                 child.working = child.record.working_thread_count();
             if (!child.record.proof_disproof.is_checkmate_fail()
                 && (!skip_mate_path || !child.record.proof_disproof.is_checkmate_success()))
-                child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
+                child.path = paths.probe(key->board, key->stands[BLACK]);
             return child;
         }
     pos.do_move(move);

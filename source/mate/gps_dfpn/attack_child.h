@@ -87,9 +87,13 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         return result;
 
     if constexpr (supports_child_key_probe<Records>)
-        if (auto probed = probe_child_without_move(pos, move, records, &paths))
+        if (auto key = child_key_without_move(pos, move))
         {
-            if (probed->record.best_move != Move::none())
+            // 局面表の照会中に経路表のバケット先頭を先読みする。
+            paths.prefetch_bucket_head(key->board);
+            bool dominance_hit;
+            auto& child = result.emplace(AttackChild{probe_child_record(pos, *key, records, dominance_hit)});
+            if (child.record.best_move != Move::none())
             {
                 ASSERT_LV5(pos.gives_check(move));
 #if defined(GPS_LAZY_PROBE_STUDY)
@@ -98,14 +102,13 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                 const bool suspended = pos.gps_begin_probe();
 #endif
                 pos.do_move(move, true);
-                records.validate_probe(pos, probed->record, probed->dominance_hit);
+                records.validate_probe(pos, child.record, dominance_hit);
                 pos.undo_move(move);
 #if defined(GPS_LAZY_PROBE_STUDY)
                 if (suspended) pos.gps_end_probe();
 #endif
             }
-            auto& child = result.emplace(AttackChild{std::move(probed->record), nullptr, 0, false});
-            child.child_key.emplace(move, probed->key);
+            child.child_key.emplace(move, *key);
         }
 
     if (!result)
