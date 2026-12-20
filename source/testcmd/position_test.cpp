@@ -3176,6 +3176,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     Mate::GpsDfpn::single_king_quick_candidate(pos) == Move::none());
         pos_init("4k4/9/3LGL3/9/9/9/9/9/9 b G 1");
         const auto before = pos.sfen();
+        {
+            using namespace Mate::GpsDfpn;
+            RecordTable empty(BLACK);
+            BoundedArena arena(1024 * 1024);
+            Record root(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.best_move = USIEngine::to_move(pos, "6c6a+");
+            FixedProofDagStudy<RecordTable> fixed;
+            FixedProofDagStudy<RecordTable, true> alternate;
+            const auto missing = fixed.run(pos, empty, root, 3, 4, arena);
+            const auto limited = alternate.run(pos, empty, root, 3, 3, arena);
+            const auto repaired = alternate.run(pos, empty, root, 3, 4, arena);
+            tester.test("recovers a missing mate after the only reply within the graph budget",
+                        missing.status == FixedDagStatus::MissingProof
+                        && limited.status == FixedDagStatus::NodeLimit && limited.nodes == 3
+                        && repaired.status == FixedDagStatus::Complete && repaired.nodes == 4
+                        && repaired.moves.size() == 3 && repaired.moves.front() == root.best_move
+                        && pos.sfen() == before);
+        }
         Mate::GpsDfpn::ExperimentalSolver solver;
         Mate::GpsDfpn::ShortSearchConfig config;
         config.single_king_quick_min_depth = 0;

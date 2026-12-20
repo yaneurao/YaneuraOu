@@ -185,7 +185,17 @@ class FixedProofDagStudy {
         Move move = record.best_move;
         if (!record.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(move)
             || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
-            || !pos.legal(move) || !pos.gives_check(move)) return FixedDagStatus::MissingProof;
+            || !pos.legal(move) || !pos.gives_check(move)) {
+#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+            // 固定深さ探索では、応手後の１手詰めが表に残らないことがある。
+            // 片玉なら候補を取り直し、記録手と同じく下の attempt で全応手を検証する。
+            if constexpr (TryAlternates) {
+                move = single_king_quick_candidate(pos);
+                if (!move.is_ok() || !pos.legal(move)) return FixedDagStatus::MissingProof;
+            } else
+#endif
+                return FixedDagStatus::MissingProof;
+        }
         const auto attempt = [&](Move candidate, int& depth) {
             pos.do_move(candidate);
             const auto status = walk(pos, Record{}, ply + 1);
