@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "../../extra/key128.h"
+#include "../../misc.h"
 #include "board_signature_hash.h"
 #include "osl_list_allocator.h"
 #include "path_record.h"
@@ -41,6 +42,17 @@ class OslArenaMap {
     const Value* find(const HASH_KEY& key) const {
         const auto it = map_.find(key);
         return it == map_.end() ? nullptr : &it->second;
+    }
+    // 標準のバケットAPIだけを使う。先読みは値の照合には使わない。
+    void prefetch_bucket_head(const HASH_KEY& key) const {
+#if !defined(NO_PREFETCH)
+        if (map_.empty()) return;
+        const auto bucket = map_.bucket(key);
+        const auto it = map_.begin(bucket);
+        if (it != map_.end(bucket)) prefetch(std::addressof(*it));
+#else
+        (void) key;
+#endif
     }
     Value* get_or_create(const HASH_KEY& key);
     bool erase(const HASH_KEY& key);

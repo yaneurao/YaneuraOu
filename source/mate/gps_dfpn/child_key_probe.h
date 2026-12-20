@@ -10,6 +10,7 @@
 
 #include "predecessor.h"
 #include "concurrent_position_record_table.h"
+#include "path_table.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -38,12 +39,16 @@ inline constexpr bool supports_child_key_probe = std::is_same_v<Records, RecordT
                                               || std::is_same_v<Records, SharedPositionRecordView>;
 template<typename Records>
 inline std::optional<ChildKeyProbe> probe_child_without_move(const Position& pos, Move move,
-                                                              const Records& records) {
+                                                              const Records& records,
+                                                              const PathTable* prefetch_paths = nullptr) {
     static_assert(supports_child_key_probe<Records>);
     const auto key = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
                                    pos.side_to_move(), move, pos.piece_on(move.to_sq()));
     if (!key)
         return std::nullopt;
+    // 局面表の照会に先立ち、後で調べる経路表のバケット先頭を先読みする。
+    // 確定した子では不要になることもあるが、49問の単独探索では短縮した。
+    if (prefetch_paths) prefetch_paths->prefetch_bucket_head(key->board);
     bool dominance_hit = false;
     auto record = [&] {
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>)

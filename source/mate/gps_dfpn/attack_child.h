@@ -71,7 +71,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         return std::nullopt;
 
     if constexpr (supports_child_key_probe<Records>)
-        if (auto probed = probe_child_without_move(pos, move, records))
+        if (auto probed = probe_child_without_move(pos, move, records, &paths))
         {
             if (probed->record.best_move != Move::none())
             {

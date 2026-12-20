@@ -52,6 +52,7 @@ class PathTable {
         const auto* list = find(board);
         return list ? list->probe(black) : nullptr;
     }
+    void prefetch_bucket_head(const HASH_KEY& board) const { table_.prefetch_bucket_head(board); }
 
     Color attack() const { return attack_; }
     bool may_repeat(const HASH_KEY& board, Hand black) const {
