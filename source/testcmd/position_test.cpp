@@ -6884,6 +6884,32 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {"4k4/9/9/9/4r4/9/6b2/9/4K4 b G 1", 31, 7},
             {"4k4/9/9/9/9/4B4/9/9/4K4 b P 1", 31, 7},
         };
+        // 背後の１方向だけを見る実装と、直接利く駒を除いて全利きを引き直す式を照合。
+        bool shadowMatches = true;
+        for (const char* sfen : {
+               "4k4/9/9/9/9/9/9/9/4K4 b - 1",
+               "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1",
+               "4k4/1+b2l2+r1/2s1g2p1/9/2+N3+n2/9/2S1G2P1/1+B2L2+R1/4K4 b - 1",
+               "k8/4L4/4G4/4N4/9/4n4/4g4/4l4/8K b - 1"})
+        {
+            pos_init(sfen);
+            for (Color side : {BLACK, WHITE})
+                for (Square target : SQ)
+                {
+                    const auto direct = pos.attackers_to(side, target);
+                    auto remaining = direct;
+                    bool expected = false;
+                    while (remaining)
+                    {
+                        const Square from = remaining.pop_lsb();
+                        if (type_of(pos.piece_on(from)) != KNIGHT
+                            && direct.andnot(pos.attackers_to(side, target, pos.pieces() ^ from)))
+                            expected = true;
+                    }
+                    shadowMatches &= has_additional_attack_from(pos, target, side, direct) == expected;
+                }
+        }
+        tester.test("GPS directional shadow matches full attack recomputation", shadowMatches);
         for (const auto& c : libertyCases)
         {
             pos_init(c.sfen);

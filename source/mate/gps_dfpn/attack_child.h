@@ -41,7 +41,16 @@ inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child
         if (liberty_mask_cache && !*liberty_mask_cache)
             *liberty_mask_cache = king_liberty_mask(pos, pos.side_to_move(), true);
         const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, pos.side_to_move(), true);
-        const auto liberty = liberty_proof_estimate(pos, move, mask, effect_cache);
+        // 合法な移動王手で、着手先に攻方の利きが１枚しかないときだけ
+        // 呼ばれる。その１枚は必ず移動元なので、直接利く駒の再取得は不要。
+        const auto liberty = liberty_proof_estimate_impl(pos, move, mask, [&] {
+            const Color attack = pos.side_to_move();
+#if defined(GPS_PACKED_EFFECT_STUDY) && !defined(GPS_PACKED_EFFECT_VERIFY)
+            if (pos.gps_effect_valid()) return pos.gps_additional_attack(move.to_sq(), attack);
+#endif
+            ASSERT_LV5(pos.attackers_to(attack, move.to_sq()) == square_bb(move.from_sq()));
+            return has_additional_attack_from(pos, move.to_sq(), attack, square_bb(move.from_sq()));
+        }, effect_cache);
         if (!liberty) return false;
         child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, effect_cache);
     }

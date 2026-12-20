@@ -16,10 +16,17 @@ inline bool has_additional_attack_from(const Position& pos, Square target, Color
     while (candidates)
     {
         const Square from = candidates.pop_lsb();
-        if (type_of(pos.piece_on(from)) == KNIGHT)
+        // 本家の longEffectNumTable と同じく、target から from を通る
+        // １方向だけを見る。成る前の桂の跳躍には背後の利きがない。
+        const auto direction = Effect8::directions_of(target, from);
+        if (!direction)
             continue;
-        const Bitboard revealed = pos.attackers_to(attack, target, pos.pieces() ^ from);
-        if (direct.andnot(revealed)) {
+        Bitboard sliders = direction & Effect8::DIRECTIONS_DIAG ? pos.pieces(BISHOP_HORSE)
+                                                               : pos.pieces(ROOK_DRAGON);
+        if (direction == (attack == BLACK ? Effect8::DIRECTIONS_D : Effect8::DIRECTIONS_U))
+            sliders |= pos.pieces(LANCE);
+        sliders &= pos.pieces(attack);
+        if (sliders && (Attacks::directEffect(from, Effect8::direct_of(target, from), pos.pieces()) & sliders)) {
 #if defined(GPS_PACKED_EFFECT_VERIFY)
             if (pos.gps_effect_valid() && !pos.gps_additional_attack(target, attack)) std::abort();
 #endif
