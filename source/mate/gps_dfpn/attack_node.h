@@ -150,15 +150,17 @@ class AttackChildren {
     // 子の各配列へ直接移し、中間のChildによるRecordのmoveを避ける。
     void push_back(Move move, AttackChild&& state, bool skipped = false, bool history_blocked = false) {
         if (!fixed_) fixed_.reset(new Storage);
-        if (size_ < FixedCapacity) {
-            fixed_->moves[size_] = move;
-            assert(fixed_->live_records == size_);
-            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(state.record));
-            ++fixed_->live_records;
-            fixed_->paths[size_] = state.path;
-            fixed_->keys[size_] = state.child_key;
-            fixed_->proof_costs[size_] = state.proof_cost;
-            fixed_->payloads[size_] = {state.pawn_foul, state.working, state.before_loop, skipped, history_blocked};
+        const auto i = size_;
+        if (i < FixedCapacity) {
+            auto& storage = *fixed_;
+            storage.moves[i] = move;
+            assert(storage.live_records == i);
+            ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
+            ++storage.live_records;
+            storage.paths[i] = state.path;
+            storage.keys[i] = state.child_key;
+            storage.proof_costs[i] = state.proof_cost;
+            storage.payloads[i] = {state.pawn_foul, state.working, state.before_loop, skipped, history_blocked};
         } else
             overflow_.push_back({move, std::move(state), skipped, history_blocked});
         ++size_;

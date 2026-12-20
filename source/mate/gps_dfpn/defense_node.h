@@ -144,14 +144,16 @@ class DefenseChildren {
     // 攻方と同様、照会した記録は中間の Child に移さず各配列へ直接渡す。
     void push_back(Move move, DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
         if (!fixed_) fixed_.reset(new Storage);
-        if (size_ < FixedCapacity) {
-            fixed_->moves[size_] = move;
-            assert(fixed_->live_records == size_);
-            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(state.record));
-            ++fixed_->live_records;
-            fixed_->paths[size_] = state.path;
-            fixed_->keys[size_] = state.child_key;
-            fixed_->payloads[size_] = {false, state.working, std::nullopt, skipped, history_blocked};
+        const auto i = size_;
+        if (i < FixedCapacity) {
+            auto& storage = *fixed_;
+            storage.moves[i] = move;
+            assert(storage.live_records == i);
+            ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
+            ++storage.live_records;
+            storage.paths[i] = state.path;
+            storage.keys[i] = state.child_key;
+            storage.payloads[i] = {false, state.working, std::nullopt, skipped, history_blocked};
         } else
             overflow_.push_back({move, std::move(state), skipped, history_blocked});
         ++size_;
