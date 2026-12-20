@@ -1788,9 +1788,9 @@ class BasicExperimentalSolver {
                                                               incoming_move, records);
                     if (selfDag != ExperimentalStatus::Complete)
                         return {selfDag, node.record};
-                    if (it.selected)
+                    if (it.next_index < node.children.size())
                     {
-                        const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
+                        const auto finalDag = trace_dag_final_child(pos, node, it.next_index, records);
                         if (finalDag != ExperimentalStatus::Complete)
                             return {finalDag, node.record};
                     }
@@ -1803,7 +1803,7 @@ class BasicExperimentalSolver {
                 return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                       : ExperimentalStatus::Complete, node.record};
             }
-            const auto index = *it.selected;
+            const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
             PathEncoding next_path = path;
@@ -2362,8 +2362,8 @@ class BasicExperimentalSolver {
             if (it.status == DefenseIterationStatus::FinalChild) {
                 // 並行ワーカーが子の不詰を確定した後に、未確定の親を再開する場合がある。
                 // 通常の子探索から戻った場合と同じ処理で、その不詰を親に伝える。
-                if (!it.selected) return {ExperimentalStatus::Unsupported, node.record};
-                const auto index = *it.selected;
+                if (it.next_index >= node.children.size()) return {ExperimentalStatus::Unsupported, node.record};
+                const auto index = it.next_index;
                 const auto& child = node.children[index];
                 if (update_defense_child(pos, node, index, child.state.record, child.state.path)
                     != ChildUpdateStatus::Final)
@@ -2400,9 +2400,9 @@ class BasicExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
-                else if (!value->is_final() && it.selected)
+                else if (!value->is_final() && it.next_index < node.children.size())
                 {
-                    const auto finalDag = trace_dag_final_child(pos, node, *it.selected, records);
+                    const auto finalDag = trace_dag_final_child(pos, node, it.next_index, records);
                     if (finalDag != ExperimentalStatus::Complete)
                         return {finalDag, node.record};
                 }
@@ -2414,7 +2414,7 @@ class BasicExperimentalSolver {
                 return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
                                                                        : ExperimentalStatus::Complete, node.record};
             }
-            const auto index = *it.selected;
+            const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
             PathEncoding next_path = path;

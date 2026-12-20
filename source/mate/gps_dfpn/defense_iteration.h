@@ -22,7 +22,7 @@ enum class DefenseIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, 
 
 struct DefenseIteration {
     DefenseIterationStatus status = DefenseIterationStatus::Unsupported;
-    std::optional<std::size_t> selected;
+    std::size_t next_index; // 本家の next_i と同じく、未選択なら子の総数。
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t proof_sum = 0;
@@ -84,6 +84,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                                                   bool first_iteration, const ChildMask* blocked = nullptr,
                                                   bool use_working = false) {
     DefenseIteration out;
+    out.next_index = node.children.size();
     out.threshold = threshold;
     out.false_branch = node.record.false_branch;
     if (node.status != DefenseNodeStatus::Ready || node.children.size() > MAX_MOVES
@@ -134,7 +135,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         const ProofDisproof value = child.state.record.proof_disproof;
         if (value.is_checkmate_fail())
         {
-            out.selected = i;
+            out.next_index = i;
             out.status = value.is_loop_detection() ? DefenseIterationStatus::Loop
                                                    : DefenseIterationStatus::FinalChild;
             return out;
@@ -184,15 +185,16 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     }
     out.minimum = selection.minimum();
     out.second = blocked ? available.second() : selection.second();
-    out.selected = blocked ? available.selected() : selection.selected();
-    if (!out.selected)
+    out.next_index = blocked ? available.next_index() : selection.next_index();
+    if (out.next_index >= node.children.size())
     {
         // OSLは、解決済みの子を除いた後に合流候補が空でも印を立てる。
         // 部分幅から全幅に移る際、この印を局面記録に引き継ぐ。
         // 履歴付き探索では経路依存のため合流補正を使わない。
-        if (!exactHistory && !selection.selected() && possible_false_branch && target_count == 0)
+        if (!exactHistory && selection.next_index() >= node.children.size() && possible_false_branch && target_count == 0)
             out.false_branch = true;
-        out.status = blocked && selection.selected() ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
+        out.status = blocked && selection.next_index() < node.children.size()
+                   ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
         return out;
     }
     if (possible_false_branch)
@@ -219,7 +221,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         out.status = DefenseIterationStatus::NodeLimit;
     else
     {
-        const auto& chosen = node.children[*out.selected].state.record;
+        const auto& chosen = node.children[out.next_index].state.record;
         out.child_threshold = defense_child_threshold(out.threshold, out.second, disproof_average,
                                                      sum, chosen.proof_disproof.proof());
         out.status = out.child_threshold ? DefenseIterationStatus::Descend

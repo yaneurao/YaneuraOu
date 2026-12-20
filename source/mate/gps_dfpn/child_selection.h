@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -39,10 +38,7 @@ class ChildSelection {
         sum_ += contribution;
     }
 
-    std::optional<std::size_t> selected() const {
-        if (selected_ == child_count_) return std::nullopt;
-        return selected_;
-    }
+    std::size_t next_index() const { return selected_; }
     std::uint32_t minimum() const { return minimum_; }
     std::uint32_t second() const { return second_; }
     std::uint64_t sum() const { return sum_; }

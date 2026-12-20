@@ -22,7 +22,7 @@ enum class AttackIterationStatus { Descend, Threshold, NodeLimit, NoCandidate, B
 
 struct AttackIteration {
     AttackIterationStatus status = AttackIterationStatus::Unsupported;
-    std::optional<std::size_t> selected;
+    std::size_t next_index; // 本家の next_i と同じく、未選択なら子の総数。
     std::uint32_t minimum = 0;
     std::uint32_t second = 0;
     std::uint64_t disproof_sum = 0;
@@ -67,6 +67,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 const ChildMask* study_dag = nullptr,
                                                 bool study_long_checks = false) {
     AttackIteration out;
+    out.next_index = node.children.size();
     out.threshold = threshold;
     out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
     if (node.status != AttackNodeStatus::Ready || node.children.size() > MAX_MOVES
@@ -176,7 +177,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     }
     out.minimum = selection.minimum();
     out.second = blocked ? available.second() : selection.second();
-    out.selected = blocked ? available.selected() : selection.selected();
+    out.next_index = blocked ? available.next_index() : selection.next_index();
     auto sum = selection.sum() + long_checks.adjustment() + dag_max;
     if (first_iteration && sum >= threshold.disproof() && sum > 100)
     {
@@ -186,9 +187,9 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     }
     sum = restrict_sum(sum, out.minimum, RootDisproofThreshold);
     out.disproof_sum = sum;
-    if (!out.selected && blocked && selection.selected())
+    if (out.next_index >= node.children.size() && blocked && selection.next_index() < node.children.size())
         out.status = AttackIterationStatus::Blocked;
-    else if (!out.selected)
+    else if (out.next_index >= node.children.size())
         out.status = AttackIterationStatus::NoCandidate;
     else if (out.minimum >= out.threshold.proof() || sum >= out.threshold.disproof())
         out.status = AttackIterationStatus::Threshold;
@@ -198,7 +199,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         out.status = AttackIterationStatus::NodeLimit;
     else
     {
-        const auto child = node.children[*out.selected];
+        const auto child = node.children[out.next_index];
         const auto& chosen = child.state;
         out.child_threshold = attack_child_threshold(out.threshold, out.second, proof_average,
                                                     chosen.proof_cost, sum,

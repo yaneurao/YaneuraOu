@@ -4937,7 +4937,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             if (ok) {
                 const auto iteration = select_defense_iteration(pos, part, delayPath, 0, ProofDisproof(100, 100),
                                                                  1, 0, 100, true);
-                ok = iteration.status == DefenseIterationStatus::Descend && iteration.selected == 0;
+                ok = iteration.status == DefenseIterationStatus::Descend && iteration.next_index == 0;
             }
             Record childResult;
             childResult.proof_disproof = ProofDisproof(3, 4);
@@ -6400,7 +6400,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             const auto plain = select_attack_iteration<true>(pos, choices, promotionPath,
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, false);
-            pairSum &= plain.status == first.status && plain.selected == first.selected
+            pairSum &= plain.status == first.status && plain.next_index == first.next_index
                     && plain.minimum == first.minimum && plain.second == first.second
                     && plain.disproof_sum == first.disproof_sum && plain.child_threshold == first.child_threshold
                     && plain.dag_moves.count() == first.dag_moves.count();
@@ -6443,11 +6443,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 choices.children[0].skipped = true;
                 const auto afterRefutation = select_attack_iteration(pos, choices, promotionPath, ProofDisproof(99, 199),
                                                                      1, 0, 10000, false, 0, nullptr, false, true);
-                deferredSafe = deferred.status == AttackIterationStatus::Descend && deferred.selected == 0
+                deferredSafe = deferred.status == AttackIterationStatus::Descend && deferred.next_index == 0
                             && deferred.unpromoted_deferred && deferred.disproof_sum == 1 && !deferred.dag_moves.count()
-                            && afterCycle.status == AttackIterationStatus::Descend && afterCycle.selected == 1
+                            && afterCycle.status == AttackIterationStatus::Descend && afterCycle.next_index == 1
                             && !afterCycle.unpromoted_deferred
-                            && afterRefutation.status == AttackIterationStatus::Descend && afterRefutation.selected == 1
+                            && afterRefutation.status == AttackIterationStatus::Descend && afterRefutation.next_index == 1
                             && !afterRefutation.unpromoted_deferred;
             }
             tester.test("GPS history defers unpromoted move only while promotion remains available", deferredSafe);
@@ -6505,7 +6505,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS history attack iteration counts both promotion choices",
                         ready == HistoryStatus::Ready && node.status == AttackNodeStatus::Ready
                         && result.status == AttackIterationStatus::Descend && countedAll
-                        && alternate.status == AttackIterationStatus::Descend && alternate.selected == 1
+                        && alternate.status == AttackIterationStatus::Descend && alternate.next_index == 1
                         && alternate.minimum == 1 && alternate.disproof_sum == 2
                         && allBlocked.status == AttackIterationStatus::Blocked
                         && result.dag_moves.count() == 0 && badDag.status == AttackIterationStatus::Unsupported
@@ -8804,8 +8804,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, true);
         tester.test("GPS attack iteration selects child and threshold",
                     attackIteration.status == AttackIterationStatus::Descend
-                    && attackIteration.selected && attackIteration.child_threshold
-                    && !attackNode.record.solved.test(*attackIteration.selected)
+                    && attackIteration.next_index < attackNode.children.size() && attackIteration.child_threshold
+                    && !attackNode.record.solved.test(attackIteration.next_index)
                     && attackIteration.minimum > 0 && attackIteration.disproof_sum > 0
                     && attackIteration.max_child_distance == 1);
         AttackNode frontierNode;
@@ -8853,7 +8853,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                          ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS attack iteration distinguishes child 64",
                     largeAttack.status == AttackIterationStatus::Descend
-                    && largeAttack.selected && *largeAttack.selected == 64 && largeAttack.dag_moves.test(64));
+                    && largeAttack.next_index == 64 && largeAttack.dag_moves.test(64));
+        manyAttack.record.solved.set(64);
+        const auto allAttackSolved = select_attack_iteration(pos, manyAttack, rootPath,
+          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS attack iteration returns child count when all children are solved",
+                    allAttackSolved.status == AttackIterationStatus::NoCandidate
+                    && allAttackSolved.next_index == manyAttack.children.size());
         AttackNode groupedNode;
         AttackChild groupedA, groupedB;
         groupedA.record.proof_disproof = ProofDisproof(3, 9);
@@ -8865,7 +8871,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                               ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS attack iteration aggregates long checks",
                     groupedIteration.status == AttackIterationStatus::Descend
-                    && groupedIteration.selected && *groupedIteration.selected == 0
+                    && groupedIteration.next_index == 0
                     && groupedIteration.minimum == 3 && groupedIteration.second == 4
                     && groupedIteration.disproof_sum == 10);
         groupedNode.record.dag_moves = 1;
@@ -9376,8 +9382,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                ProofDisproof(1000, 1000), 1, 0, 10000, true);
         tester.test("GPS defense iteration selects child and threshold",
                     defenseIteration.status == DefenseIterationStatus::Descend
-                    && defenseIteration.selected && defenseIteration.child_threshold
-                    && !defenseNode.record.solved.test(*defenseIteration.selected)
+                    && defenseIteration.next_index < defenseNode.children.size() && defenseIteration.child_threshold
+                    && !defenseNode.record.solved.test(defenseIteration.next_index)
                     && defenseIteration.max_child_distance == 1);
         const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
@@ -9395,13 +9401,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                            ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS defense iteration distinguishes child 64",
                     largeDefense.status == DefenseIterationStatus::Descend
-                    && largeDefense.selected && *largeDefense.selected == 64);
+                    && largeDefense.next_index == 64);
+        manyDefense.record.solved.set(64);
+        const auto allDefenseSolved = select_defense_iteration(pos, manyDefense, rootPath, 0,
+          ProofDisproof(1000, 1000), 1, 0, 10000, false);
+        tester.test("GPS defense iteration returns child count when all children are solved",
+                    allDefenseSolved.status == DefenseIterationStatus::NoCandidate
+                    && allDefenseSolved.next_index == manyDefense.children.size());
         const auto sameDefenseSelection = [&](const DefenseNode& candidate, bool working) {
             const auto normal = select_defense_iteration(pos, candidate, rootPath, 0,
               ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, working);
             const auto plain = select_defense_iteration<true>(pos, candidate, rootPath, 0,
               ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, working);
-            return plain.status == normal.status && plain.selected == normal.selected
+            return plain.status == normal.status && plain.next_index == normal.next_index
                 && plain.minimum == normal.minimum && plain.second == normal.second
                 && plain.proof_sum == normal.proof_sum && plain.child_threshold == normal.child_threshold
                 && plain.false_branch == normal.false_branch && plain.max_child_distance == normal.max_child_distance;
@@ -9418,7 +9430,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS defense iteration aggregates sacrifice blocks",
                     groupedDefenseIteration.status == DefenseIterationStatus::Descend
-                    && groupedDefenseIteration.selected && *groupedDefenseIteration.selected == 0
+                    && groupedDefenseIteration.next_index == 0
                     && groupedDefenseIteration.minimum == 3 && groupedDefenseIteration.second == 4
                     && groupedDefenseIteration.proof_sum == 7);
         {
@@ -9446,7 +9458,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS child distance update restores an upward defense candidate",
                         before.status == DefenseIterationStatus::NoCandidate && before.max_child_distance == 3
                         && visit.path_record().distance == 2
-                        && after.selected && *after.selected == 1
+                        && after.next_index == 1
                         && after.status == DefenseIterationStatus::Threshold);
         }
         {
@@ -9523,7 +9535,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             tester.test("GPS history defense iteration does not merge false branches",
                         ready == HistoryStatus::Ready && result.status == DefenseIterationStatus::Descend
-                        && alternate.status == DefenseIterationStatus::Descend && alternate.selected == 1
+                        && alternate.status == DefenseIterationStatus::Descend && alternate.next_index == 1
                         && alternate.minimum == 1 && alternate.proof_sum == 2
                         && allBlocked.status == DefenseIterationStatus::Blocked
                         && !result.false_branch && badBranch.status == DefenseIterationStatus::Unsupported

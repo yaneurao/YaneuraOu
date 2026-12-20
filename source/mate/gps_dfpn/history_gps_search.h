@@ -801,7 +801,7 @@ class HistoryGpsSearch {
                 return {save_attack(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
             }
-            const auto index = *it.selected;
+            const auto index = it.next_index;
             const auto move = node.children[index].move;
             const auto old = node.children[index].state.record.proof_disproof;
             const auto old_solved = node.children[index].state.record.solved.count();
@@ -1063,7 +1063,7 @@ class HistoryGpsSearch {
                 return {save_defense(pos, context, node, start_nodes) ? HistoryGpsStatus::Complete : HistoryGpsStatus::TableLimit,
                         node.record};
             }
-            const auto index = *it.selected;
+            const auto index = it.next_index;
             const auto move = node.children[index].move;
             const auto old = node.children[index].state.record.proof_disproof;
             const auto old_solved = node.children[index].state.record.solved.count();
