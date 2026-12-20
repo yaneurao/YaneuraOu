@@ -190,7 +190,10 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
             }
             // １手なら順序は変わらない。stable_sortは実装によっては
             // この場合も一時領域を確保する。
-            if (end - begin > 1)
+            if (end - begin == 2) {
+                if (numbers.number_at(list[begin + 1].from_sq()) < numbers.number_at(list[begin].from_sq()))
+                    std::swap(list[begin], list[begin + 1]);
+            } else if (end - begin > 2)
                 std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
                     return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
                 });
