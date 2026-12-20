@@ -134,7 +134,6 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     // detect_false_branch() も node.children.size() 未満だけを参照する。
     std::array<bool, MAX_MOVES> targets;
     std::fill_n(targets.begin(), node.children.size(), false);
-    std::size_t target_count = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto child = FixedOnly ? node.children.fixed_child(i) : node.children[i];
@@ -195,7 +194,6 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         else
             out.max_child_distance = parent_distance + 1;
         targets[i] = true;
-        ++target_count;
         std::uint64_t disproof = value.disproof();
         if (!value.is_final() && use_working) disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
@@ -217,7 +215,9 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         // OSLは、解決済みの子を除いた後に合流候補が空でも印を立てる。
         // 部分幅から全幅に移る際、この印を局面記録に引き継ぐ。
         // 履歴付き探索では経路依存のため合流補正を使わない。
-        if (!exactHistory && selection.next_index() >= node.children.size() && possible_false_branch && target_count == 0)
+        // 候補が空かどうかは未選択時だけ必要。初期化済みの範囲だけ調べる。
+        if (possible_false_branch && selection.next_index() >= node.children.size()
+            && std::none_of(targets.begin(), targets.begin() + node.children.size(), [](bool target) { return target; }))
             out.false_branch = true;
         out.status = blocked && selection.next_index() < node.children.size()
                    ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;

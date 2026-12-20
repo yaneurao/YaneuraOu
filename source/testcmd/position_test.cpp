@@ -9428,7 +9428,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
           ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS defense iteration returns child count when all children are solved",
                     allDefenseSolved.status == DefenseIterationStatus::NoCandidate
-                    && allDefenseSolved.next_index == manyDefense.children.size());
+                    && allDefenseSolved.next_index == manyDefense.children.size()
+                    && allDefenseSolved.false_branch);
         const auto sameDefenseSelection = [&](const DefenseNode& candidate, bool working) {
             const auto normal = select_defense_iteration(pos, candidate, rootPath, 0,
               ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, working);
@@ -9515,6 +9516,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         kingEscape.record.node_count = 1;
         kingEscape.record.best_move = make_move(SQ_55, SQ_58, W_ROOK);
         potentialFalseBranch.children.push_back({make_move(SQ_59, SQ_49, B_KING), kingEscape, false});
+        {
+            // 最小値と同点で手を選べなくても、合流候補が空とは限らない。
+            auto tied = potentialFalseBranch;
+            tied.record.min_pdp = kingEscape.record.proof_disproof.disproof();
+            const auto result = select_defense_iteration<true>(pos, tied, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS unselected defense still has a convergence target",
+                        result.status == DefenseIterationStatus::NoCandidate && !result.false_branch);
+        }
         {
             auto invalidBranch = potentialFalseBranch;
             invalidBranch.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
