@@ -11,10 +11,9 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-#if defined(GPS_PACKED_EFFECT_STUDY)
-// OSLのEdgeTableと同様、端を除いた升に向かう方向を玉位置ごとに持つ。
+// OSLのEdgeTableと同様、盤上または端を除いた升に向かう方向を玉位置ごとに持つ。
 // ビット順は攻方から見たUL,U,UR,L,R,DL,D,DR。
-inline constexpr auto king_interior_direction_mask = [] {
+constexpr auto make_king_direction_mask(bool exclude_edge) {
     std::array<std::array<std::uint8_t, SQ_NB>, COLOR_NB> result{};
     constexpr std::array<int, 8> dx = {1, 0, -1, 1, -1, 1, 0, -1};
     constexpr std::array<int, 8> dy = {-1, -1, -1, 0, 0, 1, 1, 1};
@@ -24,13 +23,16 @@ inline constexpr auto king_interior_direction_mask = [] {
             for (unsigned i = 0; i < dx.size(); ++i) {
                 const int file = int(file_of(Square(sq))) + sign * dx[i];
                 const int rank = int(rank_of(Square(sq))) + sign * dy[i];
-                if (file > 0 && file < 8 && rank > 0 && rank < 8)
+                const int first = exclude_edge ? 1 : 0;
+                const int last = exclude_edge ? 8 : 9;
+                if (file >= first && file < last && rank >= first && rank < last)
                     result[color][sq] |= std::uint8_t(1u << i);
             }
         }
     return result;
-}();
-#endif
+}
+inline constexpr auto king_board_direction_mask = make_king_direction_mask(false);
+inline constexpr auto king_interior_direction_mask = make_king_direction_mask(true);
 
 // 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
 // 王の移動に伴う遠方駒の利きの伸びも考慮する。
@@ -56,15 +58,15 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
 #endif
 #endif
     const Bitboard occupied = pos.pieces() ^ king;
+    const std::uint8_t directions = exclude_edge ? king_interior_direction_mask[attack][king]
+                                                  : king_board_direction_mask[attack][king];
     std::uint8_t result = 0;
     for (unsigned i = 0; i < dx.size(); ++i)
     {
+        if (!(directions & (1u << i)))
+            continue;
         const int file = int(file_of(king)) + sign * dx[i];
         const int rank = int(rank_of(king)) + sign * dy[i];
-        if (file < 0 || file >= 9 || rank < 0 || rank >= 9)
-            continue;
-        if (exclude_edge && (file == 0 || file == 8 || rank == 0 || rank == 8))
-            continue;
         const Square to = File(file) | Rank(rank);
         const Piece piece = pos.piece_on(to);
         if (piece != NO_PIECE && color_of(piece) == defense)

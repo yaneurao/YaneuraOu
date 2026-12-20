@@ -6759,9 +6759,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS liberty directions rotate with attacking color",
                     king_liberty_mask(pos, WHITE, false) == 0xf8
                     && king_liberty_mask(pos, WHITE, true) == 0xe0);
-#if defined(GPS_PACKED_EFFECT_STUDY)
         // 全81升・先後について、各方向を従来どおり座標で判定する。
         bool interiorMasksMatch = true;
+        bool boardMasksMatch = true;
         constexpr int edgeDx[] = {1, 0, -1, 1, -1, 1, 0, -1};
         constexpr int edgeDy[] = {-1, -1, -1, 0, 0, 1, 1, 1};
         for (Color attack : {BLACK, WHITE})
@@ -6771,10 +6771,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const int file = int(file_of(Square(sq))) + sign * edgeDx[direction];
                     const int rank = int(rank_of(Square(sq))) + sign * edgeDy[direction];
                     const bool interior = file > 0 && file < 8 && rank > 0 && rank < 8;
+                    const bool onBoard = file >= 0 && file < 9 && rank >= 0 && rank < 9;
                     interiorMasksMatch &= bool(king_interior_direction_mask[attack][sq] & (1u << direction)) == interior;
+                    boardMasksMatch &= bool(king_board_direction_mask[attack][sq] & (1u << direction)) == onBoard;
                 }
         tester.test("GPS edge masks match all king squares and colors", interiorMasksMatch);
-#endif
+        tester.test("GPS board masks match all king squares and colors", boardMasksMatch);
         // cshogiのGPS将棋移植版から取得した、盤端補正の前後の値。
         struct LibertyCase { const char* sfen; int raw; int edge; };
         const LibertyCase libertyCases[] = {
