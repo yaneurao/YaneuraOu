@@ -124,7 +124,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.fixed_proof_graph = true;
         // 安い応手から探索し、記録手で証明できないときは別の王手も試す。
         search_config.osl_partial_defense = true;
-        search_config.attack_generated_order = true;
+        search_config.native_move_generation = true;
 #if !defined(LONG_EFFECT_LIBRARY) && defined(USE_MATE_1PLY)
         // 片玉の近接1手詰め候補。16は難問集での実験値で、浅い部分の
         // 探索順が変わることによる悪化を抑えるための性能上の閾値。

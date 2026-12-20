@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <optional>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -136,7 +137,45 @@ inline std::optional<std::vector<Move>> osl_escape_cheap_order(const Position& p
     return result;
 }
 
-// 駒番号順、区間ソート、安い応手と全幅応手の合成を行う。
+// 生成順に関係なく、部分幅で各升に試す合駒は歩・香・桂・銀・金・角・飛の順で選ぶ。
+inline void retain_preferred_drops(std::vector<Move>& moves) {
+    constexpr int priority[] = {0, 1, 2, 3, 4, 6, 7, 5};
+    std::array<unsigned char, SQ_NB> best{};
+    for (Move move : moves)
+        if (move.is_drop()) {
+            auto& value = best[move.to_sq()];
+            const int rank = priority[move.move_dropped_piece()];
+            if (!value || rank < value) value = rank;
+        }
+    moves.erase(std::remove_if(moves.begin(), moves.end(), [&](Move move) {
+        return move.is_drop() && best[move.to_sq()] != priority[move.move_dropped_piece()];
+    }), moves.end());
+}
+
+// 実戦用。合法応手を捕獲・玉移動・合駒に分け、各群内の生成順は維持する。
+// OSLの駒番号・玉の移動方向は再現しない。後で区間内の優先順位を付ける。
+inline std::vector<Move> defense_phase_order(const Position& pos, const std::vector<Move>& moves,
+                                               std::vector<Move>* reusable_result) {
+    std::vector<Move> result;
+    if (reusable_result) result.swap(*reusable_result);
+    result.clear();
+    result.reserve(moves.size());
+    const Square king = pos.square<KING>(pos.side_to_move());
+    for (Move move : moves)
+        if (!move.is_drop() && move.from_sq() != king && pos.checkers().test(move.to_sq())
+            && !osl_ignored_unpromotion(move, pos.side_to_move()))
+            result.push_back(move);
+    for (Move move : moves)
+        if (!move.is_drop() && move.from_sq() == king)
+            result.push_back(move);
+    for (Move move : moves)
+        if (move.is_drop() || (move.from_sq() != king && !pos.checkers().test(move.to_sq())
+                               && !osl_ignored_unpromotion(move, pos.side_to_move())))
+            result.push_back(move);
+    return result;
+}
+
+// 区間ソート、安い応手と全幅応手の合成。照合時のみOSLの生成順も再現する。
 // last_toは直前手の移動先。SQ_NBは未指定。入力は完全な合法応手列。
 // full_width=falseでは初期の安い応手のみを返し、不成手の追加は行わない。
 template<typename Numbers>
@@ -146,17 +185,28 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                                                                std::vector<Move>* partial_order = nullptr,
                                                                OslEscapeOrderScratch* scratch = nullptr,
                                                                std::vector<Move>* reusable_result = nullptr) {
-    if (numbers.turn() != pos.side_to_move())
-        return std::nullopt;
+    // nullptr のときは駒番号を追跡しない。照合用の経路だけ駒番号表を受け取る。
+    constexpr bool Native = std::is_same_v<Numbers, std::nullptr_t>;
+    if constexpr (!Native) {
+        if (numbers.turn() != pos.side_to_move())
+            return std::nullopt;
+    }
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
     // 全幅では別の配列へ合成するため、返却先の借用は部分幅だけで行う。
-    auto full = osl_escape_generated_order(pos, moves, scratch, full_width ? nullptr : reusable_result);
+    std::optional<std::vector<Move>> full;
+    if constexpr (Native)
+        full = defense_phase_order(pos, moves, full_width ? nullptr : reusable_result);
+    else
+        full = osl_escape_generated_order(pos, moves, scratch, full_width ? nullptr : reusable_result);
     if (!full)
         return std::nullopt;
     // 全幅が不要なら、元の応手列は以降使わない。
     auto cheap = full_width ? *full : std::move(*full);
-    retain_osl_cheap_drops(cheap);
+    if constexpr (Native)
+        retain_preferred_drops(cheap);
+    else
+        retain_osl_cheap_drops(cheap);
     const Square king = pos.square<KING>(pos.side_to_move());
     if (king == SQ_NB)
         return std::nullopt;
@@ -172,32 +222,34 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                                        [last_to](Move move) { return move.to_sq() != last_to; }), cheap.end());
     }
     const auto number_and_sort = [&](std::vector<Move>& list) {
-        for (std::size_t begin = 0; begin < list.size();)
-        {
-            if (list[begin].is_drop() || list[begin].from_sq() == king)
+        if constexpr (!Native) {
+            for (std::size_t begin = 0; begin < list.size();)
             {
-                ++begin;
-                continue;
+                if (list[begin].is_drop() || list[begin].from_sq() == king)
+                {
+                    ++begin;
+                    continue;
+                }
+                const Square target = list[begin].to_sq();
+                std::size_t end = begin;
+                while (end < list.size() && !list[end].is_drop() && list[end].from_sq() != king
+                       && list[end].to_sq() == target)
+                {
+                    if (numbers.number_at(list[end].from_sq()) < 0)
+                        return false;
+                    ++end;
+                }
+                // １手なら順序は変わらない。stable_sortは実装によっては
+                // この場合も一時領域を確保する。
+                if (end - begin == 2) {
+                    if (numbers.number_at(list[begin + 1].from_sq()) < numbers.number_at(list[begin].from_sq()))
+                        std::swap(list[begin], list[begin + 1]);
+                } else if (end - begin > 2)
+                    std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
+                        return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
+                    });
+                begin = end;
             }
-            const Square target = list[begin].to_sq();
-            std::size_t end = begin;
-            while (end < list.size() && !list[end].is_drop() && list[end].from_sq() != king
-                   && list[end].to_sq() == target)
-            {
-                if (numbers.number_at(list[end].from_sq()) < 0)
-                    return false;
-                ++end;
-            }
-            // １手なら順序は変わらない。stable_sortは実装によっては
-            // この場合も一時領域を確保する。
-            if (end - begin == 2) {
-                if (numbers.number_at(list[begin + 1].from_sq()) < numbers.number_at(list[begin].from_sq()))
-                    std::swap(list[begin], list[begin + 1]);
-            } else if (end - begin > 2)
-                std::stable_sort(list.begin() + begin, list.begin() + end, [&](Move a, Move b) {
-                    return numbers.number_at(a.from_sq()) < numbers.number_at(b.from_sq());
-                });
-            begin = end;
         }
         order_osl_segments(pos, list);
         return true;

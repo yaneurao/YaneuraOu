@@ -124,7 +124,7 @@ struct ShortSearchConfig {
     bool osl_move_order = false; // 試験用。各searchで固定する。
     bool osl_history_order = false; // 試験用。駒番号を着手履歴に同期する。
     bool osl_partial_defense = false; // 試験用。安い応手から開始する。
-    bool attack_generated_order = false; // 攻方は生成順のまま探索し、子の印にもその順序を使う。
+    bool native_move_generation = false; // 攻方は生成順、受方は生成順を基に応手分類と区間ソートを行う。
     bool osl_dag_tracing = false; // 試験用。子の合流元をたどる。
     bool cache_proof_short_mate = false; // 試験用。手順復元中の短手数の確定結果を再利用する。
     bool proof_tree_oracle_fallback = false; // 試験用。手順復元で同一盤面の証明候補を使う。
@@ -334,7 +334,11 @@ class BasicExperimentalSolver {
         short_search_ = short_search;
         piece_numbers_.reset();
         move_history_.clear();
-        if (short_search_.osl_history_order || short_search_.osl_partial_defense)
+        // 部分幅で使う直前手の履歴と、OSL生成順の再現用の駒番号を分ける。
+        const bool need_numbers = short_search_.osl_history_order
+            || (short_search_.osl_partial_defense && (!short_search_.native_move_generation
+                || short_search_.osl_fixed_depth_estimate || short_search_.osl_attack_three_ply_gold));
+        if (need_numbers)
             piece_numbers_ = OslPieceNumbers::from_position(pos);
         short_search_nodes_ = 0;
         defense_children_cached_ = 0;
@@ -401,7 +405,7 @@ class BasicExperimentalSolver {
             attack_move_scratch_.resize(scratch_size);
         if (defense_escape_scratch_.size() < scratch_size)
             defense_escape_scratch_.resize(scratch_size);
-        if ((short_search_.osl_history_order || short_search_.osl_partial_defense) && !piece_numbers_)
+        if (need_numbers && !piece_numbers_)
             return {ExperimentalStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
@@ -1531,7 +1535,7 @@ class BasicExperimentalSolver {
         bool hint_checks_borrowed = false;
         const std::vector<Move>* ordered_moves = nullptr;
         std::optional<Record> preprobed_record;
-        if (piece_numbers_)
+        if (piece_numbers_ || short_search_.osl_partial_defense)
         {
             // 生成・整列中に表が変わらない単独使用時に限り、本家と同じく先に照会する。
             if constexpr (std::is_same_v<Records, RecordTable>)
@@ -1552,7 +1556,7 @@ class BasicExperimentalSolver {
 #if defined(GPS_DIRECT_CHECKS_STUDY) && !defined(GPS_DFPN_TRACE_COMPARE)
         // 本家順と通常順の両方を作る。表の子ビットは従来の通常順で保持する。
         // 利き表と履歴側の駒番号が一致しない場合は通常の生成に戻る。
-        if (!short_search_.attack_generated_order && piece_numbers_ && !generated_checks
+        if (!short_search_.native_move_generation && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final())) {
 #if defined(GPS_DIRECT_CHECKS_VERIFY)
             count_direct_checks(DirectChecksDiagnostic::Attempts);
@@ -1627,7 +1631,7 @@ class BasicExperimentalSolver {
             }
         }
 #endif
-        if (!short_search_.attack_generated_order && piece_numbers_ && !generated_checks
+        if (!short_search_.native_move_generation && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {
             generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
@@ -1808,7 +1812,7 @@ class BasicExperimentalSolver {
             std::optional<OslPieceNumbers::Undo> number_undo;
             if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
                 return {ExperimentalStatus::Unsupported, node.record};
-            if (piece_numbers_)
+            if (piece_numbers_ || short_search_.osl_partial_defense)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             if (pv_progress_) active_line_.push_back(move);
             // 攻方の候補は合法王手として生成済み。
@@ -1820,7 +1824,7 @@ class BasicExperimentalSolver {
             invalidate_collected_paths(node.children, path_generation, paths);
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
-            if (piece_numbers_) move_history_.pop_back();
+            if (piece_numbers_ || short_search_.osl_partial_defense) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
             if (next.status == ExperimentalStatus::Restart) continue;
             if (next.status != ExperimentalStatus::Complete)
@@ -1902,7 +1906,7 @@ class BasicExperimentalSolver {
         std::optional<Record> preprobed_record;
         bool partial_defense = false;
         Square record_last_to = SQ_NB;
-        if (piece_numbers_)
+        if (piece_numbers_ || short_search_.osl_partial_defense)
         {
             // 単独使用なら、この局面の照会から準備まで表が変わらない。
             if constexpr (std::is_same_v<Records, RecordTable>)
@@ -1931,8 +1935,14 @@ class BasicExperimentalSolver {
                     record_last_to = osl_recorded_delay_square(pos.square<KING>(pos.side_to_move()), previous.last_to,
                                                                move_history_);
                     const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
-                    history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense,
-                                                          nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
+                    const auto ordered_escapes = [&](bool full) {
+                        if (short_search_.native_move_generation)
+                            return osl_escape_dfpn_order(pos, nullptr, escapes.moves, last_to, full,
+                                                               nullptr, nullptr, &defense_order_result_scratch_);
+                        return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, full,
+                                                     nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
+                    };
+                    history_order = ordered_escapes(!partial_defense);
                     if (!history_order || (partial_defense && history_order->empty()))
                     {
                         if (partial_defense && history_order && history_order->empty())
@@ -1940,8 +1950,7 @@ class BasicExperimentalSolver {
                         if (history_order && defense_order_result_scratch_.capacity() < history_order->capacity())
                             defense_order_result_scratch_.swap(*history_order);
                         partial_defense = false;
-                        history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, true,
-                                                              nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
+                        history_order = ordered_escapes(true);
                     }
                 }
             }
@@ -2436,7 +2445,7 @@ class BasicExperimentalSolver {
                 if (pv_progress_) active_line_.pop_back();
                 return {ExperimentalStatus::Unsupported, node.record};
             }
-            if (piece_numbers_)
+            if (piece_numbers_ || short_search_.osl_partial_defense)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             pos.do_move(move);
             const PathRecord* child_path = nullptr;
@@ -2445,7 +2454,7 @@ class BasicExperimentalSolver {
             invalidate_collected_paths(node.children, path_generation, paths);
             pos.undo_move(move);
             if (number_undo) piece_numbers_->undo(*number_undo);
-            if (piece_numbers_) move_history_.pop_back();
+            if (piece_numbers_ || short_search_.osl_partial_defense) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
             if (next.status == ExperimentalStatus::Restart) continue;
             if (next.status != ExperimentalStatus::Complete)

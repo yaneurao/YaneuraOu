@@ -4559,6 +4559,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     dfpnEscapes && USIEngine::move(*dfpnEscapes)
                         == " 9g9f 6i7i 6i5h 8h7h L*7h L*8g 8h8g R*7h R*8g"
                     && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        if (escapeNumbers) {
+            auto reversed = escapeInput;
+            std::reverse(reversed.begin(), reversed.end());
+            std::vector<Move> partial;
+            const auto full = Mate::GpsDfpn::osl_escape_dfpn_order(
+              pos, nullptr, reversed, SQ_NB, true, &partial);
+            const auto cheap = Mate::GpsDfpn::osl_escape_dfpn_order(
+              pos, nullptr, reversed, SQ_NB, false);
+            tester.test("GPS native defense preserves cheap set, prefix and full replies",
+                        full && cheap && cheapEscapes && partial == *cheap && full->size() >= partial.size()
+                        && std::equal(partial.begin(), partial.end(), full->begin())
+                        && std::is_permutation(partial.begin(), partial.end(), cheapEscapes->begin(), cheapEscapes->end())
+                        && std::is_permutation(full->begin(), full->end(), escapeInput.begin(), escapeInput.end()));
+        }
         Mate::GpsDfpn::OslEscapeOrderScratch escapeScratch;
         const auto scratchGenerated = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput, &escapeScratch);
         auto invalidEscapeInput = escapeInput;
@@ -11101,7 +11115,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     // 比較側も研究用adapterと同じ探索・復元設定にする。
                     referenceConfig.fixed_proof_graph = true;
                     referenceConfig.osl_partial_defense = true;
-                    referenceConfig.attack_generated_order = true;
+                    referenceConfig.native_move_generation = true;
                     referenceConfig.fixed_proof_alternate_checks = true;
 #endif
                     const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
