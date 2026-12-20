@@ -111,6 +111,7 @@ def run_one(engine, label, sfen, executable, hash_mib, rss_kib, temp_dir):
     else:
         command = [str(executable)]
     process = GuardedProcess(command, rss_kib)
+    usi_finished = False
     result = {'label': label, 'engine': engine, 'status': 'error'}
     try:
         if engine == 'GPS':
@@ -138,6 +139,7 @@ def run_one(engine, label, sfen, executable, hash_mib, rss_kib, temp_dir):
             process.send('position sfen ' + sfen)
             process.send('go mate infinite')
             response = process.read_until('checkmate ')
+            usi_finished = True
             elapsed = (time.perf_counter_ns() - start) / 1e9
             moves = response.split()[1:]
             nodes = [int(m.group(1)) for line in process.output if (m := re.search(r'\bnodes (\d+)', line))]
@@ -146,12 +148,16 @@ def run_one(engine, label, sfen, executable, hash_mib, rss_kib, temp_dir):
             if not nodes or count is None:
                 raise RuntimeError('missing search nodes or move count')
             result.update(seconds=elapsed, nodes=nodes[-1], move_count=count)
-        result['moves'] = moves
-        result['status'] = verify_line(sfen, moves)
+        # A completed USI reply can report no line, including 'none' after stop.
+        if usi_finished and len(moves) == 1 and moves[0] in ('none', 'nomate', 'timeout', 'notimplemented'):
+            result.update(moves=[], status=moves[0])
+        else:
+            result['moves'] = moves
+            result['status'] = verify_line(sfen, moves)
     except (RuntimeError, ValueError, TypeError, IndexError, BrokenPipeError, OSError, AssertionError) as error:
         result['error'] = str(error)
     finally:
-        process.close(quit_usi=engine != 'GPS' and result['status'] == 'verified line')
+        process.close(quit_usi=usi_finished)
         result.update(peak_kib=process.peak_kib, memory_limit=process.memory_limit,
                       exit_code=process.process.returncode)
         if process.memory_limit:
