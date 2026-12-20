@@ -35,7 +35,8 @@ struct AttackChild {
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
 FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
                                     std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
-                                    EffectCountCache* effect_cache = nullptr) {
+                                    EffectCountCache* effect_cache = nullptr,
+                                    bool skip_resolved_path = false) {
     if (child.record.proof_disproof == ProofDisproof::unknown())
     {
         if (liberty_mask_cache && !*liberty_mask_cache)
@@ -52,8 +53,10 @@ FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild&
             return has_additional_attack_from(pos, move.to_sq(), attack, square_bb(move.from_sq()));
         }, effect_cache);
         if (!liberty) return false;
-        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, effect_cache);
+        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, effect_cache, &child.proof_cost);
     }
+    else if (!skip_resolved_path || !child.record.proof_disproof.is_final())
+        child.proof_cost = attack_proof_cost(pos, move, effect_cache);
     child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
     child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
     return true;
@@ -116,10 +119,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     auto& child = *result;
     if constexpr (!std::is_same_v<Records, RecordTable>)
         child.working = child.record.working_thread_count();
-    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache))
+    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache, skip_resolved_path))
         result.reset();
     else if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-        child.proof_cost = attack_proof_cost(pos, move, effect_cache);
         child.path = paths.probe(child.child_key->board, child.child_key->stands[BLACK]);
     }
     return result;

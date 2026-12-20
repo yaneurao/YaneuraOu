@@ -7118,12 +7118,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             == liberty_proof_estimate(pos, move, std::uint8_t(bits), additional);
                 const auto estimate = attack_frontier_estimate(pos, move, *liberty);
                 const auto cachedLiberty = liberty_proof_estimate(pos, move, mask, &cache);
+                std::uint8_t combinedCost = 255;
                 const auto cachedEstimate = cachedLiberty
-                  ? attack_frontier_estimate(pos, move, *cachedLiberty, &cache) : ProofDisproof::unknown();
+                  ? attack_frontier_estimate(pos, move, *cachedLiberty, &cache, &combinedCost) : ProofDisproof::unknown();
                 matches &= estimate.proof() == std::uint32_t(c.proof)
                         && estimate.disproof() == std::uint32_t(c.disproof)
                         && attack_proof_cost(pos, move) == std::uint32_t(c.cost)
                         && attack_proof_cost(pos, move, &cache) == std::uint32_t(c.cost)
+                        && combinedCost == std::uint32_t(c.cost)
                         && cachedLiberty && *cachedLiberty == *liberty && cachedEstimate == estimate;
             }
             tester.test(std::string("GPS estimate matches cshogi: ") + c.usi + " " + c.sfen, matches);
