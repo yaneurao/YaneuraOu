@@ -72,10 +72,10 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
         const Piece piece = pos.piece_on(to);
         if (piece != NO_PIECE && color_of(piece) == defense)
             continue;
-        const auto attackers = pos.attackers_to(attack, to, occupied);
-        if (effect_cache)
-            effect_cache->remember_king_neighbor(attack, king, to, attackers);
-        if (!attackers)
+        const bool attacked = effect_cache
+          ? effect_cache->king_neighbor_attacked(pos, attack, king, to, occupied)
+          : bool(pos.attackers_to(attack, to, occupied));
+        if (!attacked)
             result |= std::uint8_t(1u << i);
     }
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)

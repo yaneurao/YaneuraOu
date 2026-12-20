@@ -22,12 +22,18 @@ inline unsigned effect_count(const Position& pos, Color color, Square square) {
 class EffectCountCache {
    public:
     EffectCountCache() { for (auto& by_color : values_) by_color.fill(Empty); }
-    // 玉を除いた占有で調べた利きのうち、玉を戻しても変わらないものだけ使う。
-    void remember_king_neighbor(Color attack, Square king, Square to, Bitboard attackers) {
-        // 玉を通る長い利きが増え得る。直線上に利く駒があれば保守的に保存を見送る。
-        if (attackers && (attackers & Attacks::line_bb(king, to)))
-            return;
-        values_[attack][to] = std::uint8_t(attackers.popcount());
+    // 玉を除いた占有で逃げ道を調べる。玉を戻すと消え得るのは、移動先と
+    // 玉を結ぶ直線上の利きだけ。玉自身の利きは親局面にもあるので数に含める。
+    bool king_neighbor_attacked(const Position& pos, Color attack, Square king, Square to,
+                                const Bitboard& occupied) {
+        const Bitboard all = pos.attackers_to(to, occupied);
+        const Bitboard direct = all & pos.pieces(attack);
+        if (!(square_bb(king).andnot(all) & Attacks::line_bb(king, to)))
+        {
+            values_[attack][to] = std::uint8_t(direct.popcount());
+            values_[~attack][to] = std::uint8_t((all & pos.pieces(~attack)).popcount());
+        }
+        return bool(direct);
     }
     unsigned count(const Position& pos, Color color, Square square) {
         auto& value = values_[color][square];
