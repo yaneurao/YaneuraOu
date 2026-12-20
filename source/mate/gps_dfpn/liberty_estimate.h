@@ -7,7 +7,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 
 #include "../../position.h"
@@ -29,31 +28,25 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
         return std::nullopt;
     const Square to = move.to_sq();
     const PieceType type = type_of(move.moved_after_piece());
-    int liberty_count = 0;
-    for (unsigned bit = 0; bit < 8; ++bit)
-        liberty_count += (liberty_mask >> bit) & 1u;
+    const int liberty_count = POPCNT32(liberty_mask);
     if (type == KNIGHT)
         return std::uint32_t(std::max(1, liberty_count + int(effect_count_cached(pos, ~attack, to, effect_cache))));
 
-    const int sign = attack == BLACK ? 1 : -1;
-    const int dx = (int(file_of(king)) - int(file_of(to))) * sign;
-    const int dy = (int(rank_of(king)) - int(rank_of(to))) * sign;
-    const int distance = std::max(std::abs(dx), std::abs(dy));
-    const bool neighboring = distance == 1;
-    if (distance == 0 || (dx != 0 && dy != 0 && std::abs(dx) != std::abs(dy)))
+    // OSL の Board_Table と同様に着手先から玉への方向を表引きする。
+    // 開き王手では着手先が玉と同じ筋・段・斜線上にないこともある。
+    auto directions = Effect8::directions_of(to, king);
+    if (!directions)
         return std::uint32_t(std::max(1, liberty_count - 1));
-    constexpr std::array<int, 8> dirs_x = {1, 0, -1, 1, -1, 1, 0, -1};
-    constexpr std::array<int, 8> dirs_y = {-1, -1, -1, 0, 0, 1, 1, 1};
-    const int norm_x = (dx > 0) - (dx < 0);
-    const int norm_y = (dy > 0) - (dy < 0);
-    unsigned direction = 0;
-    while (direction < dirs_x.size()
-           && (dirs_x[direction] != norm_x || dirs_y[direction] != norm_y))
-        ++direction;
-    assert(direction < dirs_x.size());
+    const auto dir = Effect8::pop_directions(directions);
+    constexpr std::array<int, 8> steps = {SQ_RU, SQ_R, SQ_RD, SQ_U, SQ_D, SQ_LU, SQ_L, SQ_LD};
+    const int delta = int(king) - int(to);
+    const bool neighboring = delta == steps[dir];
+    // Effect8 の RU,R,RD,U,D,LU,L,LD を攻方から見た OSL の方向番号に変換。
+    constexpr std::array<unsigned, 8> osl_direction = {2, 4, 7, 1, 6, 0, 3, 5};
+    const unsigned direction = osl_direction[attack == BLACK ? dir : ~dir];
 
     PieceType pattern_type = type;
-    if (distance > 2)
+    if (!neighboring && delta != 2 * steps[dir])
     {
         const PieceType raw = raw_type_of(move.moved_after_piece());
         if (raw == ROOK || raw == BISHOP)
