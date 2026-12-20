@@ -11,6 +11,7 @@
 #include <new>
 #include <cstdlib>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -182,7 +183,12 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
 template<typename Value>
 OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
     : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
-      active_(true) {}
+      active_(true) {
+    // 局面表は照会が多い。49問を順序を変えて２回比較し、0.5で時間が短縮した。
+    // バケット増加分もHash予算に計上するため、小さいHashでは回収が早まり得る。
+    if constexpr (std::is_same_v<Value, RecordList>)
+        if (arena_) map_.max_load_factor(0.5f);
+}
 
 template<typename Value>
 OslArenaMap<Value>::~OslArenaMap() { abandon_for_arena_discard(); }
