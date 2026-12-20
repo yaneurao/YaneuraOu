@@ -116,7 +116,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
             return out;
         if (!exactHistory && i && selection.minimum() < ProofDisproof::DISPROOF_LIMIT && !child.move.is_drop())
         {
-            const Move previous = node.children[i - 1].move;
+            const Move previous = node.children.move_at(i - 1);
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
                 && child.move.to_sq() == previous.to_sq())
             {

@@ -112,6 +112,10 @@ class DefenseChildren {
     }
     std::size_t size() const { return size_; }
     bool empty() const { return size() == 0; }
+    Move move_at(std::size_t i) const {
+        assert(i < size_);
+        return i < FixedCapacity ? fixed_->moves[i] : overflow_[i - FixedCapacity].move;
+    }
     void reserve(std::size_t n) {
         if (n && !fixed_) fixed_.reset(new Storage);
         if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);

@@ -94,7 +94,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             return out;
         if ((!exactHistory || defer_unpromoted) && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
         {
-            const Move previous = node.children[i - 1].move;
+            const Move previous = node.children.move_at(i - 1);
             if (!previous.is_drop() && child.move.from_sq() == previous.from_sq()
                 && child.move.to_sq() == previous.to_sq())
             {

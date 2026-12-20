@@ -8539,12 +8539,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     attack.working = defense.working = 2;
                     attack.before_loop = ProofDisproof::unknown();
                 }
-                attacks.push_back(Move::none(), std::move(attack), i >= 149, i == 149);
-                defenses.push_back({Move::none(), std::move(defense), i >= 149, i == 149});
+                const Move move = i == 150 ? checkingDrop : Move::none();
+                attacks.push_back(move, std::move(attack), i >= 149, i == 149);
+                defenses.push_back({move, std::move(defense), i >= 149, i == 149});
             }
             auto attackCopy = attacks;
             auto defenseCopy = defenses;
             bool ok = attacks.size() == 151 && defenses.size() == 151
+                   && attacks.move_at(149) == attacks[149].move && attacks.move_at(150) == checkingDrop
+                   && defenses.move_at(149) == defenses[149].move && defenses.move_at(150) == checkingDrop
                    && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
                    && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
                    && attacks[149].state.record.solved.test(64) && defenses[149].state.record.solved.test(64)
