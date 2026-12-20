@@ -193,18 +193,22 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         }
         else
             out.max_child_distance = parent_distance + 1;
-        targets[i] = true;
         std::uint64_t disproof = value.disproof();
         if (!value.is_final() && use_working) disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
         selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (blocked && !blocked->test(i))
             available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
-        // 本家の false_branch_candidate と同じく、合流の可能性が消えた後は調べない。
-        if (possible_false_branch && !value.is_final() && (child.state.record.node_count == 0
-            || !child.state.record.best_move.is_ok() || child.move.is_drop()
-            || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))
-            possible_false_branch = false;
+        // 合流の可能性が消えた後は、この巡回で targets を参照することはない。
+        if (possible_false_branch)
+        {
+            if (!value.is_final() && (child.state.record.node_count == 0
+                || !child.state.record.best_move.is_ok() || child.move.is_drop()
+                || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))
+                possible_false_branch = false;
+            else
+                targets[i] = true;
+        }
         max_proof = std::max<std::uint64_t>(max_proof, proof);
     }
     out.minimum = selection.minimum();
