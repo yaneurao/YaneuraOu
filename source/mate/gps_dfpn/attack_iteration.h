@@ -83,12 +83,15 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     ChildSelection available(node.record.min_pdp);
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
+    // この巡回中は solved が変わらないので、先頭64手は本家と同じビット判定にする。
+    // 64手目の印が拡張領域にある場合も low_bits() で取り出せる。
+    const auto solved = node.record.solved.low_bits();
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto& child = node.children[i];
         if (exactHistory && child.state.path) return out;
         if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
-        if (node.record.solved.test(i))
+        if (i < 64 ? (solved & (std::uint64_t(1) << i)) != 0 : node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
