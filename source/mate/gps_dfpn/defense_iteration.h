@@ -14,6 +14,7 @@
 #include "grouped_contribution.h"
 #include "grouped_move.h"
 #include "move_validation.h"
+#include "predecessor.h"
 #include "threshold.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -32,7 +33,7 @@ struct DefenseIteration {
     std::optional<ProofDisproof> child_threshold;
 };
 
-// 対象の応手とその子のbest_moveを進め、全て同一局面に合流するかを調べる。
+// 対象の応手とその子のbest_moveの後、全て同一局面に合流するかを調べる。
 // 手の適用ができない場合は判定不能。いずれの場合も局面は元に戻す。
 inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode& node,
                                                 const std::array<bool, MAX_MOVES>& targets) {
@@ -55,11 +56,14 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
             pos.undo_move(response);
             return std::nullopt;
         }
-        pos.do_move(continuation);
-        const auto board = pos.board_key();
-        const Hand black = pos.hand_of(BLACK);
-        pos.undo_move(continuation);
+        // 保存手の合法性検査には応手後の局面が必要。検査後は本家の
+        // newHashWithMove と同様に、保存手を指さず合流先のキーを求める。
+        const auto goal = successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
+                                        pos.side_to_move(), continuation, pos.piece_on(continuation.to_sq()));
         pos.undo_move(response);
+        if (!goal) return std::nullopt;
+        const auto& board = goal->board;
+        const Hand black = goal->stands[BLACK];
         if (!goal_board)
         {
             goal_board = board;
