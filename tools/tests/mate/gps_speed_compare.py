@@ -45,7 +45,8 @@ class GuardedProcess:
             try:
                 rss = next((int(line.split()[1]) for line in status.read_text().splitlines()
                             if line.startswith('VmRSS:')), 0)
-            except FileNotFoundError:
+            # The process can exit before open (ENOENT) or during read (ESRCH).
+            except (FileNotFoundError, ProcessLookupError):
                 return
             self.peak_kib = max(self.peak_kib, rss)
             if rss > limit:
