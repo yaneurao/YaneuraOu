@@ -1932,14 +1932,16 @@ class BasicExperimentalSolver {
                                                                move_history_);
                     const Square last_to = record_last_to != pos.square<KING>(pos.side_to_move()) ? record_last_to : SQ_NB;
                     history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, !partial_defense,
-                                                          nullptr, &defense_order_scratch_);
+                                                          nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                     if (!history_order || (partial_defense && history_order->empty()))
                     {
                         if (partial_defense && history_order && history_order->empty())
                             ++partial_defense_empty_;
+                        if (history_order && defense_order_result_scratch_.capacity() < history_order->capacity())
+                            defense_order_result_scratch_.swap(*history_order);
                         partial_defense = false;
                         history_order = osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, true,
-                                                              nullptr, &defense_order_scratch_);
+                                                              nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                     }
                 }
             }
@@ -1995,6 +1997,10 @@ class BasicExperimentalSolver {
         if (escapes_borrowed) {
             generated_escapes->moves.clear();
             reusable_escapes->swap(generated_escapes->moves);
+        }
+        if (history_order && defense_order_result_scratch_.capacity() < history_order->capacity()) {
+            history_order->clear();
+            defense_order_result_scratch_.swap(*history_order);
         }
         ChildBufferLease<decltype(node.children)> defenseBuffer(node.children, defense_buffer);
         if (record_last_to != SQ_NB && node.record.last_to == SQ_NB)
@@ -2498,6 +2504,8 @@ class BasicExperimentalSolver {
     std::vector<std::vector<Move>> defense_escape_scratch_;
     // 並べ替えは再帰呼び出し前に完了するため、探索器ごとに１領域を使い回す。
     OslEscapeOrderScratch defense_order_scratch_;
+    // 部分応手の結果も再帰前にノードへ移されるので、容量を再利用できる。
+    std::vector<Move> defense_order_result_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
     std::optional<unsigned> worker_id_;
     PositionRestartSignals* restart_signals_ = nullptr;

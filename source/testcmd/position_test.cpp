@@ -4573,6 +4573,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !scratchInvalid && scratchFull && dfpnEscapes && *scratchFull == *dfpnEscapes
                     && scratchGeneratedAgain && *scratchGeneratedAgain == *escapeGenerated
                     && pos.key() == escapeOrderKey && pos.sfen() == escapeOrderSfen);
+        {
+            std::vector<Move> reusable;
+            reusable.reserve(128);
+            const auto* initial = reusable.data();
+            const auto expected = escapeNumbers
+              ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, escapeInput, SQ_NB, false)
+              : std::nullopt;
+            auto actual = escapeNumbers
+              ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, escapeInput, SQ_NB, false,
+                                                     nullptr, &escapeScratch, &reusable)
+              : std::nullopt;
+            const bool borrowed = actual && actual->data() == initial && expected && *actual == *expected;
+            if (actual) { actual->clear(); reusable.swap(*actual); }
+            const auto invalid = escapeNumbers
+              ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, invalidEscapeInput, SQ_NB, false,
+                                                     nullptr, &escapeScratch, &reusable)
+              : std::nullopt;
+            const auto again = escapeNumbers
+              ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *escapeNumbers, escapeInput, SQ_NB, false,
+                                                     nullptr, &escapeScratch, &reusable)
+              : std::nullopt;
+            tester.test("GPS partial escape ordering reuses output after invalid input",
+                        borrowed && !invalid && again && expected && *again == *expected
+                        && again->data() == initial && pos.key() == escapeOrderKey);
+        }
         pos_init("l1gs1s2B/r2k1g3/p2ppp2n/1pL4p1/6p1p/nPP1PPPPP/P1+nPS4/2GK2G1L/L1SR3N1 b Bp 51");
         const auto unpromotedEscapes = Mate::GpsDfpn::generate_escape_moves(pos).moves;
         const auto initialEscapes = Mate::GpsDfpn::osl_escape_generated_order(pos, unpromotedEscapes);

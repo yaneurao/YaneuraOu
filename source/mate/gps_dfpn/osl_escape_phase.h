@@ -53,7 +53,8 @@ inline std::optional<std::pair<OslEscapePhase, int>> osl_escape_phase(const Posi
 // 入力は合法応手で、入力自体は変更しない。並べ替え不能ならnulloptを返す。
 inline std::optional<std::vector<Move>> osl_escape_generated_order(const Position& pos,
                                                                     const std::vector<Move>& moves,
-                                                                    OslEscapeOrderScratch* scratch = nullptr) {
+                                                                    OslEscapeOrderScratch* scratch = nullptr,
+                                                                    std::vector<Move>* reusable_result = nullptr) {
     if (!pos.checkers())
         return std::nullopt;
     using Key = OslEscapeOrderScratch::Key;
@@ -106,6 +107,10 @@ inline std::optional<std::vector<Move>> osl_escape_generated_order(const Positio
     }
     std::sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Move> result;
+    if (reusable_result) {
+        result.swap(*reusable_result);
+        result.clear();
+    }
     result.reserve(keyed.size());
     for (const auto& item : keyed) result.push_back(item.second);
     return result;
@@ -139,12 +144,14 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                                                                const std::vector<Move>& moves, Square last_to = SQ_NB,
                                                                bool full_width = true,
                                                                std::vector<Move>* partial_order = nullptr,
-                                                               OslEscapeOrderScratch* scratch = nullptr) {
+                                                               OslEscapeOrderScratch* scratch = nullptr,
+                                                               std::vector<Move>* reusable_result = nullptr) {
     if (numbers.turn() != pos.side_to_move())
         return std::nullopt;
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
-    auto full = osl_escape_generated_order(pos, moves, scratch);
+    // 全幅では別の配列へ合成するため、返却先の借用は部分幅だけで行う。
+    auto full = osl_escape_generated_order(pos, moves, scratch, full_width ? nullptr : reusable_result);
     if (!full)
         return std::nullopt;
     // 全幅が不要なら、元の応手列は以降使わない。
