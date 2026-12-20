@@ -6916,6 +6916,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             bool matches = mask == c.mask && liberty && *liberty == std::uint32_t(c.liberty);
             if (liberty)
             {
+                const auto king = pos.square<KING>(~pos.side_to_move());
+                const bool additional = !move.is_drop() && king != SQ_NB && dist(move.to_sq(), king) == 1
+                                     && has_additional_attack(pos, move.to_sq(), pos.side_to_move());
+                for (unsigned bits = 0; bits < 256; ++bits)
+                    matches &= liberty_proof_estimate(pos, move, std::uint8_t(bits))
+                            == liberty_proof_estimate(pos, move, std::uint8_t(bits), additional);
                 const auto estimate = attack_frontier_estimate(pos, move, *liberty);
                 matches &= estimate.proof() == std::uint32_t(c.proof)
                         && estimate.disproof() == std::uint32_t(c.disproof)
