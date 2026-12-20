@@ -54,6 +54,9 @@ inline std::uint32_t attack_frontier_proof_average(const AttackNode& node) {
 // 合流の発見・シミュレーションは行わない。成・不成の順序がOSLと
 // 逆の場合はUnsupportedを返す。平均値は呼び出し側で用意する。
 // blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
+// 局面表だけを使う探索では、本家と同じく候補の集計は１組で足りる。
+// 履歴付き探索の除外手・研究用の合流判定を子ごとに調べずに済むようにする。
+template<bool PositionOnly = false>
 inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
@@ -72,7 +75,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         || path.turn() != pos.side_to_move())
         return out;
     // 通常の履歴付き探索では合流を仮定しない。明示された研究設定だけで訪問記録を使う。
-    const bool exactHistory = node.history.context != nullptr;
+    if constexpr (PositionOnly)
+        if (node.history.context || blocked || study_visited || study_dag || study_long_checks)
+            return out;
+    const bool exactHistory = !PositionOnly && node.history.context != nullptr;
     if ((study_visited == nullptr) != (study_dag == nullptr) || (study_visited && !exactHistory)
         || (study_long_checks && !study_visited)) return out;
     if (blocked && !exactHistory) return out;

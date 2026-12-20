@@ -6398,6 +6398,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             choices.record.dag_moves.set(0);
             const auto first = select_attack_iteration(pos, choices, promotionPath,
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            const auto plain = select_attack_iteration<true>(pos, choices, promotionPath,
+                                                             ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            pairSum &= plain.status == first.status && plain.selected == first.selected
+                    && plain.minimum == first.minimum && plain.second == first.second
+                    && plain.disproof_sum == first.disproof_sum && plain.child_threshold == first.child_threshold
+                    && plain.dag_moves.count() == first.dag_moves.count();
+            for (std::size_t i = 0; i < choices.children.size(); ++i)
+                pairSum &= plain.dag_moves.test(i) == first.dag_moves.test(i);
             choices.record.dag_moves = first.dag_moves;
             const auto next = select_attack_iteration(pos, choices, promotionPath,
                                                        ProofDisproof(1000, 1000), 1, 0, 10000, false);
@@ -6413,6 +6421,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                             false, nullptr, nullptr, &context, 5);
             const auto result = select_attack_iteration(pos, node, promotionPath, ProofDisproof(99, 199),
                                                         1, 0, 10000, false);
+            tester.test("GPS position-only attack selection rejects a history node",
+                        select_attack_iteration<true>(pos, node, promotionPath, ProofDisproof(99, 199),
+                                                      1, 0, 10000, false).status == AttackIterationStatus::Unsupported);
             bool deferredSafe = promotionIndex + 1 < node.children.size();
             if (deferredSafe) {
                 auto choices = node;

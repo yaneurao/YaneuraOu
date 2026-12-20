@@ -1755,7 +1755,7 @@ class BasicExperimentalSolver {
                 merge_restart_progress(restart->record, node.record);
                 node.record = std::move(restart->record);
             }
-            const auto it = select_attack_iteration(pos, node, path, threshold, average, nodes_, limit_, first,
+            const auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
                                                      visit.path_record().distance, nullptr, bool(working));
             first = false;
             node.record.dag_moves = it.dag_moves;
