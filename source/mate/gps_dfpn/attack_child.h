@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 #include "child_key_probe.h"
 #include "frontier_estimate.h"
@@ -20,6 +21,21 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 struct AttackChild {
+    AttackChild() = default;
+    AttackChild(Record r, const PathRecord* p, std::uint8_t cost, bool foul, unsigned workers = 0,
+                std::optional<ProofDisproof> prior = std::nullopt,
+                std::optional<ChildPositionKey> key = std::nullopt) :
+        record(std::move(r)), path(p), proof_cost(cost), pawn_foul(foul), working(workers),
+        before_loop(prior), child_key(key) {}
+
+    // optional の格納先で局面表を照会し、戻り値で record を直接初期化する。
+    template<typename Records>
+    AttackChild(const Position& pos, const PredecessorKey& key, const Records& records, bool& dominance_hit) :
+        record(probe_child_record(pos, key, records, dominance_hit)) {}
+
+    template<typename Records>
+    AttackChild(const Position& pos, const Records& records) : record(records.probe(pos)) {}
+
     Record record;
     // PathTableの回収・クリアにより参照は無効になり得る。
     const PathRecord* path = nullptr;
@@ -92,7 +108,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
             // 局面表の照会中に経路表のバケット先頭を先読みする。
             paths.prefetch_bucket_head(key->board);
             bool dominance_hit;
-            auto& child = result.emplace(AttackChild{probe_child_record(pos, *key, records, dominance_hit)});
+            auto& child = result.emplace(pos, *key, records, dominance_hit);
             if (child.record.best_move != Move::none())
             {
                 ASSERT_LV5(pos.gives_check(move));
@@ -115,7 +131,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     {
         ASSERT_LV5(pos.gives_check(move));
         pos.do_move(move, true);
-        auto& child = result.emplace(AttackChild{records.probe(pos), nullptr, 0, false});
+        auto& child = result.emplace(pos, records);
         child.child_key.emplace(move, PredecessorKey{pos.board_key(),
           {pos.hand_of(BLACK), pos.hand_of(WHITE)}, pos.side_to_move()});
         pos.undo_move(move);
