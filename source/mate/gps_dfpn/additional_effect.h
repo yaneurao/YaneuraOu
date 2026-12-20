@@ -11,12 +11,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 直接利いている駒を一枚取り除いたとき、その背後の味方遠方駒から
 // targetに利きが現れるかを調べる。桂馬の直接利きは元実装と同様に除く。
-inline bool has_additional_attack(const Position& pos, Square target, Color attack) {
-    assert(target < SQ_NB && (attack == BLACK || attack == WHITE));
-#if defined(GPS_PACKED_EFFECT_STUDY) && !defined(GPS_PACKED_EFFECT_VERIFY)
-    if (pos.gps_effect_valid()) return pos.gps_additional_attack(target, attack);
-#endif
-    const Bitboard direct = pos.attackers_to(attack, target);
+inline bool has_additional_attack_from(const Position& pos, Square target, Color attack, Bitboard direct) {
     Bitboard candidates = direct;
     while (candidates)
     {
@@ -35,6 +30,14 @@ inline bool has_additional_attack(const Position& pos, Square target, Color atta
     if (pos.gps_effect_valid() && pos.gps_additional_attack(target, attack)) std::abort();
 #endif
     return false;
+}
+
+inline bool has_additional_attack(const Position& pos, Square target, Color attack) {
+    assert(target < SQ_NB && (attack == BLACK || attack == WHITE));
+#if defined(GPS_PACKED_EFFECT_STUDY) && !defined(GPS_PACKED_EFFECT_VERIFY)
+    if (pos.gps_effect_valid()) return pos.gps_additional_attack(target, attack);
+#endif
+    return has_additional_attack_from(pos, target, attack, pos.attackers_to(attack, target));
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

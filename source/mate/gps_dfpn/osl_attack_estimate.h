@@ -26,7 +26,7 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
         return ProofDisproof::unknown();
 
     // ビットの方向順はliberty_patternと同じUL,U,UR,L,R,DL,D,DR。
-    const std::uint8_t liberty = king_liberty_mask(pos, attack, true);
+    std::uint8_t liberty = 0;
     constexpr std::array<int, 8> dx = {1, 0, -1, 1, -1, 1, 0, -1};
     constexpr std::array<int, 8> dy = {-1, -1, -1, 0, 0, 1, 1, 1};
     const int sign = attack == BLACK ? -1 : 1;
@@ -36,6 +36,7 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
     if (use_king8) {
         // 本家の dropCandidate() と moveCandidate2() を使う。
         const std::uint64_t king8 = pos.gps_king8_info(defense);
+        liberty = king_liberty_mask(pos, attack, true);
         drops = std::uint8_t(king8);
         const auto candidates = std::uint8_t(king8 >> 24);
         for (unsigned i = 0; i < 8; ++i)
@@ -47,8 +48,8 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
             }
     }
 #if defined(GPS_PACKED_EFFECT_VERIFY)
-    const auto cached_drops = drops, cached_moves = moves;
-    drops = moves = 0;
+    const auto cached_drops = drops, cached_moves = moves, cached_liberty = liberty;
+    drops = moves = liberty = 0;
 #else
     if (!use_king8)
 #endif
@@ -61,8 +62,20 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
             if (file < 0 || file >= 9 || rank < 0 || rank >= 9)
                 continue;
             const Square to = File(file) | Rank(rank);
+            // 応手の後で受方玉に王手はかかっていない。玉を除いたときに
+            // 玉を通過して隣の升に伸びる攻方の長い利きはないので、逃げ道と
+            // 王手候補の判定には同じ両軍の利きを使える。
+            const Bitboard all = pos.attackers_to(to, pos.pieces());
+            const Bitboard direct = all & pos.pieces(attack);
+            if (!direct) {
+                if ((king_interior_direction_mask[attack][king] & (1u << i)) && !(pos.pieces(defense) & to))
+                    liberty |= std::uint8_t(1u << i);
+                continue;
+            }
+            if (pos.pieces(attack) & to)
+                continue;
             // 玉自身と、玉へのピンでこの升に動けない駒の利きは除く。
-            Bitboard defenders = square_bb(king).andnot(pos.attackers_to(defense, to));
+            Bitboard defenders = square_bb(king).andnot(all & pos.pieces(defense));
             bool defended = false;
             while (defenders) {
                 const Square from = defenders.pop_lsb();
@@ -73,16 +86,14 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
             }
             if (defended)
                 continue;
-            const int support = pos.attackers_to(attack, to).popcount();
-            if (support && pos.empty(to))
+            if (pos.empty(to))
                 drops |= std::uint8_t(1u << i);
-            if (support && (pos.empty(to) || color_of(pos.piece_on(to)) == defense)
-                && (support >= 2 || has_additional_attack(pos, to, attack)))
+            if (direct.popcount() >= 2 || has_additional_attack_from(pos, to, attack, direct))
                 moves |= std::uint8_t(1u << i);
         }
     }
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)
-    if (use_king8 && (drops != cached_drops || moves != cached_moves))
+    if (use_king8 && (drops != cached_drops || moves != cached_moves || liberty != cached_liberty))
         std::abort();
 #endif
 
@@ -119,7 +130,7 @@ inline ProofDisproof osl_attack_estimate(const Position& pos) {
             const int rank = int(rank_of(king)) + (attack == BLACK ? 1 : -1);
             if (rank >= 0 && rank < 9) {
                 const Square to = file_of(king) | Rank(rank);
-                promoted_area = bool(pos.attackers_to(attack, to) & pos.pieces(attack, GOLD));
+                promoted_area = bool(Attacks::goldEffect(defense, to) & pos.pieces(attack, GOLD));
             }
         }
         const auto patterns = move_liberty_patterns(liberty, moves);
