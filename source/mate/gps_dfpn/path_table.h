@@ -27,13 +27,7 @@ class PathTable {
         assert(attack == BLACK || attack == WHITE);
     }
 
-    PathRecord* try_allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop,
-                             std::size_t limit = 0) {
-        // 上限時は新しい盤面キーも持駒記録も作らない。0 は無制限。
-        if (limit && size_ >= limit) {
-            auto* existing = table_.find(board);
-            return existing ? existing->revisit(attack_, black, depth, loop) : nullptr;
-        }
+    PathRecord* try_allocate(const HASH_KEY& board, Hand black, int depth, LoopToDominance& loop) {
         PathList* list = table_.get_or_create(board);
         if (!list)
             return nullptr;

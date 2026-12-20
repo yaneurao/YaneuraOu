@@ -59,8 +59,11 @@ PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDo
         records_ = List(detail::ListAllocator<Entry>(arena));
     else if (records_.get_allocator().arena != arena)
         return nullptr;
-    if (auto* found = revisit(attack, black, depth, loop))
-        return found;
+    Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
+    if (found) {
+        found->second.distance = std::min(depth, found->second.distance);
+        return &found->second;
+    }
     try {
         records_.emplace_front(std::piecewise_construct, std::forward_as_tuple(black), std::forward_as_tuple());
     } catch (const std::bad_alloc&) { return nullptr; }

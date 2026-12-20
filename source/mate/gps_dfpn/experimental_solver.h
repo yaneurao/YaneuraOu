@@ -857,17 +857,6 @@ class BasicExperimentalSolver {
         path_records_collected_ += paths.collect();
     }
 
-    bool begin_visit(std::optional<NodeVisit>& visit, PathTable& paths, const Position& pos, int distance) {
-        const auto enter = [&] {
-            return visit.emplace(paths, pos.board_key(), pos.hand_of(BLACK), distance,
-                                 table_limits_.path_records).status() != NodeVisitStatus::AllocationFailed;
-        };
-        if (enter()) return true;
-        // 件数またはメモリの上限。GC後も同じ件数制限で再試行する。
-        maybe_collect_paths(paths, true);
-        return enter();
-    }
-
     void maybe_collect_records(Records& records, bool force = false) {
         if (!record_collection_.trigger || (force && last_record_collection_check_ == nodes_)
             || (!force && (records.size() <= record_collection_.trigger
@@ -1397,9 +1386,24 @@ class BasicExperimentalSolver {
         add_nodes(1);
         maybe_collect_paths(paths);
         maybe_collect_records(records);
-        std::optional<NodeVisit> visit_holder;
-        if (!begin_visit(visit_holder, paths, pos, path_distance))
+        const auto needs_path_space = [&] {
+            return table_limits_.path_records && paths.size() >= table_limits_.path_records
+                && !paths.probe(pos.board_key(), pos.hand_of(BLACK));
+        };
+        if (needs_path_space())
+            maybe_collect_paths(paths, true);
+        if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
+        std::optional<NodeVisit> visit_holder;
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
+        if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+        {
+            visit_holder.reset();
+            maybe_collect_paths(paths, true);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
+            if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+                return {ExperimentalStatus::TableLimit, empty};
+        }
         NodeVisit& visit = *visit_holder;
         // 訪問中はGCがこの記録を保持する。復帰直後から親が受け取るまで
         // 同じPathTableでGCやclearは行われない。
@@ -1863,9 +1867,24 @@ class BasicExperimentalSolver {
         add_nodes(1);
         maybe_collect_paths(paths);
         maybe_collect_records(records);
-        std::optional<NodeVisit> visit_holder;
-        if (!begin_visit(visit_holder, paths, pos, path_distance))
+        const auto needs_path_space = [&] {
+            return table_limits_.path_records && paths.size() >= table_limits_.path_records
+                && !paths.probe(pos.board_key(), pos.hand_of(BLACK));
+        };
+        if (needs_path_space())
+            maybe_collect_paths(paths, true);
+        if (needs_path_space())
             return {ExperimentalStatus::TableLimit, empty};
+        std::optional<NodeVisit> visit_holder;
+        visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
+        if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+        {
+            visit_holder.reset();
+            maybe_collect_paths(paths, true);
+            visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
+            if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
+                return {ExperimentalStatus::TableLimit, empty};
+        }
         NodeVisit& visit = *visit_holder;
         // attack側と同じく、親は次のGCが起きる前にこの参照を受け取る。
         if (parent_path_out) *parent_path_out = &visit.path_record();

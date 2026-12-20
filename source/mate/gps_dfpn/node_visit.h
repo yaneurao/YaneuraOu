@@ -19,10 +19,9 @@ enum class NodeVisitStatus { Ready, DominanceLoop, AlreadyVisiting, AllocationFa
 // 既に同じ局面を訪問中なら二重にロックせず、呼び出し側に循環を返す。
 class NodeVisit {
    public:
-    NodeVisit(PathTable& table, const HASH_KEY& board, Hand black, int distance,
-              std::size_t limit = 0) : table_(table) {
+    NodeVisit(PathTable& table, const HASH_KEY& board, Hand black, int distance) : table_(table) {
         LoopToDominance loop;
-        record_ = table.try_allocate(board, black, distance, loop, limit);
+        record_ = table.try_allocate(board, black, distance, loop);
         if (!record_)
         {
             status_ = NodeVisitStatus::AllocationFailed;
