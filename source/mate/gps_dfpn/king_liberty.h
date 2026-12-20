@@ -7,7 +7,7 @@
 #include <cassert>
 #include <cstdint>
 
-#include "../../position.h"
+#include "effect_count.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -37,7 +37,8 @@ inline constexpr auto king_interior_direction_mask = make_king_direction_mask(tr
 // 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
 // 王の移動に伴う遠方駒の利きの伸びも考慮する。
 // exclude_edgeはOSLのEdgeTable::resetEdgeFromLibertyに対応する。
-inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool exclude_edge) {
+inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool exclude_edge,
+                                      EffectCountCache* effect_cache = nullptr) {
     assert(attack == BLACK || attack == WHITE);
     const Color defense = ~attack;
     const Square king = pos.square<KING>(defense);
@@ -71,7 +72,10 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
         const Piece piece = pos.piece_on(to);
         if (piece != NO_PIECE && color_of(piece) == defense)
             continue;
-        if (!pos.attackers_to(attack, to, occupied))
+        const auto attackers = pos.attackers_to(attack, to, occupied);
+        if (effect_cache)
+            effect_cache->remember_king_neighbor(attack, king, to, attackers);
+        if (!attackers)
             result |= std::uint8_t(1u << i);
     }
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)

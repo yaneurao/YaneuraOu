@@ -6909,7 +6909,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS edge liberty filters outer ranks",
                     edgeKing == 0x1f && interiorKing == 0x07);
         pos_init("9/9/4k4/9/4R4/9/9/9/K8 b - 1");
-        const auto xray = king_liberty_mask(pos, BLACK, false);
+        EffectCountCache rayCache;
+        const auto xray = king_liberty_mask(pos, BLACK, false, &rayCache);
+        tester.test("GPS liberty cache excludes attacks through the king",
+                    rayCache.count(pos, BLACK, SQ_52) == 0 && rayCache.count(pos, BLACK, SQ_54) == 1);
         tester.test("GPS king move exposes slider ray", !(xray & (1u << 6)));
         pos_init("4K4/9/9/9/9/9/9/9/4k4 w - 1");
         tester.test("GPS liberty directions rotate with attacking color",
