@@ -17,10 +17,10 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 背後の利きは、候補の結果に必要な場合だけ呼び出し側から得る。
-template<typename AdditionalEffect>
+template<typename AdditionalEffect, typename CountEffect>
 inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
   const Position& pos, Move move, std::uint8_t liberty_mask, AdditionalEffect additional_effect,
-  EffectCountCache* effect_cache = nullptr) {
+  CountEffect count_effect) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     const Color attack = pos.side_to_move();
     const Square king = pos.square<KING>(~attack);
@@ -30,7 +30,7 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
     const PieceType type = type_of(move.moved_after_piece());
     const int liberty_count = POPCNT32(liberty_mask);
     if (type == KNIGHT)
-        return std::uint32_t(std::max(1, liberty_count + int(effect_count_cached(pos, ~attack, to, effect_cache))));
+        return std::uint32_t(std::max(1, liberty_count + count_effect(~attack)));
 
     // OSL の Board_Table と同様に着手先から玉への方向を表引きする。
     // 開き王手では着手先が玉と同じ筋・段・斜線上にないこともある。
@@ -58,10 +58,10 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
     if (!pattern.liberty)
         return std::uint32_t(std::max(1, liberty_count - 1));
     int result = pattern.liberty + int(!neighboring && pattern.has_effect)
-               + int(effect_count_cached(pos, ~attack, to, effect_cache));
+               + count_effect(~attack);
     if (neighboring)
     {
-        const int support = effect_count_cached(pos, attack, to, effect_cache);
+        const int support = count_effect(attack);
         if ((move.is_drop() && support > 0)
             || (!move.is_drop() && (support >= 2 || additional_effect())))
             --result;
@@ -70,18 +70,28 @@ inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
     return std::uint32_t(result);
 }
 
+// 自由度だけを調べる場合は必要な側の利きだけを取得する。
+template<typename AdditionalEffect>
+inline std::optional<std::uint32_t> liberty_proof_estimate_only(
+  const Position& pos, Move move, std::uint8_t liberty_mask, AdditionalEffect additional_effect,
+  EffectCountCache* effect_cache) {
+    return liberty_proof_estimate_impl(pos, move, liberty_mask, additional_effect, [&](Color side) {
+        return int(effect_count_cached(pos, side, move.to_sq(), effect_cache));
+    });
+}
+
 // OSLのcountLiberty。追加の遠方利きを明示する版は個別の判定やテストにも使う。
 inline std::optional<std::uint32_t> liberty_proof_estimate(
   const Position& pos, Move move, std::uint8_t liberty_mask, bool additional_effect,
   EffectCountCache* effect_cache = nullptr) {
-    return liberty_proof_estimate_impl(pos, move, liberty_mask, [additional_effect] { return additional_effect; }, effect_cache);
+    return liberty_proof_estimate_only(pos, move, liberty_mask, [additional_effect] { return additional_effect; }, effect_cache);
 }
 
 // 王手の駒が移動の場合に限り、必要な背後の利きを局面から調べる。
 inline std::optional<std::uint32_t> liberty_proof_estimate(
   const Position& pos, Move move, std::uint8_t liberty_mask, EffectCountCache* effect_cache = nullptr) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
-    return liberty_proof_estimate_impl(pos, move, liberty_mask, [&] {
+    return liberty_proof_estimate_only(pos, move, liberty_mask, [&] {
         return has_additional_attack(pos, move.to_sq(), pos.side_to_move());
     }, effect_cache);
 }

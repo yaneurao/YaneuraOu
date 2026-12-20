@@ -7113,9 +7113,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto king = pos.square<KING>(~pos.side_to_move());
                 const bool additional = !move.is_drop() && king != SQ_NB && dist(move.to_sq(), king) == 1
                                      && has_additional_attack(pos, move.to_sq(), pos.side_to_move());
+                const auto support = check_support(pos, move, &cache);
                 for (unsigned bits = 0; bits < 256; ++bits)
-                    matches &= liberty_proof_estimate(pos, move, std::uint8_t(bits))
-                            == liberty_proof_estimate(pos, move, std::uint8_t(bits), additional);
+                {
+                    const auto expected = liberty_proof_estimate(pos, move, std::uint8_t(bits));
+                    matches &= expected == liberty_proof_estimate(pos, move, std::uint8_t(bits), additional)
+                            && expected == liberty_proof_estimate_impl(pos, move, std::uint8_t(bits),
+                              [additional] { return additional; },
+                              [&](Color side) { return side == pos.side_to_move() ? support.attack : support.defense; });
+                }
                 const auto estimate = attack_frontier_estimate(pos, move, *liberty);
                 const auto cachedLiberty = liberty_proof_estimate(pos, move, mask, &cache);
                 std::uint8_t combinedCost = 255;

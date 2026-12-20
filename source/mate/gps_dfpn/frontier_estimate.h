@@ -12,17 +12,25 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// 着手前の利き数。打った駒自身は含まない。
+struct CheckSupport {
+    int attack, defense;
+};
+
+inline CheckSupport check_support(const Position& pos, Move move, EffectCountCache* cache) {
+    const Color attack = pos.side_to_move();
+    return {int(effect_count_cached(pos, attack, move.to_sq(), cache)),
+            int(effect_count_cached(pos, ~attack, move.to_sq(), cache))};
+}
+
 // OSLのPureLibertyEstimatorが予測した自由度を受け取り、着手前の
 // 攻防の利きと捕獲駒による補正を加える。自由度の予測はliberty_estimate.hで行う。
 inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
-                                              std::uint32_t liberty_proof, EffectCountCache* effect_cache = nullptr,
+                                              std::uint32_t liberty_proof, CheckSupport support,
                                               std::uint8_t* proof_cost = nullptr) {
     assert(move.is_ok() && liberty_proof > 0 && liberty_proof < ProofDisproof::PROOF_LIMIT - 2);
-    const Color attack = pos.side_to_move();
     const Square to = move.to_sq();
-    // 本家の countEffect と同様、差分更新済みの利き数を使う。
-    const int attack_support = effect_count_cached(pos, attack, to, effect_cache);
-    const int defense_support = effect_count_cached(pos, ~attack, to, effect_cache);
+    const auto [attack_support, defense_support] = support;
     std::uint32_t proof = liberty_proof + (defense_support >= 2 ? 1 : 0);
     std::uint32_t disproof = 1;
     // 未探索の子では同じ着手先の利き数で証明コストも求め、再照会を省く。
@@ -43,6 +51,12 @@ inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
     else
         ++proof;
     return ProofDisproof(proof, disproof);
+}
+
+inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
+                                              std::uint32_t liberty_proof, EffectCountCache* cache = nullptr,
+                                              std::uint8_t* proof_cost = nullptr) {
+    return attack_frontier_estimate(pos, move, liberty_proof, check_support(pos, move, cache), proof_cost);
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
