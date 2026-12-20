@@ -39,6 +39,18 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
                                                 const std::array<bool, MAX_MOVES>& targets) {
     if (node.children.size() > targets.size())
         return std::nullopt;
+    // 受方玉の逃げ先が異なれば、次の攻方の合法手で受方玉の位置は変わらず、
+    // 合流はあり得ない。保存手を使わずに判定できる場合だけ実着手を省く。
+    Square king_to = SQ_NB;
+    for (std::size_t i = 0; i < node.children.size(); ++i)
+    {
+        if (!targets[i]) continue;
+        const Move response = node.children.move_at(i);
+        if (response.is_drop() || type_of(response.moved_after_piece()) != KING) continue;
+        if (king_to != SQ_NB && response.to_sq() != king_to) return false;
+        king_to = response.to_sq();
+    }
+
     std::optional<HASH_KEY> goal_board;
     Hand goal_black = HAND_ZERO;
     for (std::size_t index = 0; index < node.children.size(); ++index)

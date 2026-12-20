@@ -9569,6 +9569,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     differentDestinations.status == DefenseIterationStatus::Descend
                     && !differentDestinations.false_branch && differentDestinations.proof_sum == 4
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        {
+            auto same = potentialFalseBranch;
+            same.children[1].move = same.children[0].move;
+            std::array<bool, MAX_MOVES> targets{};
+            targets[0] = targets[1] = true;
+            const auto identical = detect_false_branch(pos, same, targets);
+            same.children[1].state.record.best_move = make_move(SQ_55, SQ_57, W_ROOK);
+            const auto separate = detect_false_branch(pos, same, targets);
+            tester.test("GPS equal king destinations still compare the continuation keys",
+                        identical && *identical && separate && !*separate
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         potentialFalseBranch.children[0].state.record.best_move = Move::none();
         std::array<bool, MAX_MOVES> invalidTargets{};
         invalidTargets[0] = true;
