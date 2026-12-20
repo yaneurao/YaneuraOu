@@ -92,13 +92,20 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
 // blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
 // 攻方と同じく、局面表を使う探索では履歴用の除外手を扱わず、
 // 本家の Dfpn::defense と同じ１組の候補だけを集計する。
-template<bool PositionOnly = false>
+template<bool PositionOnly = false, bool FixedOnly = PositionOnly>
 inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNode& node,
                                                   const PathEncoding& path, int parent_distance,
                                                   ProofDisproof threshold, std::uint32_t disproof_average,
                                                   std::uint64_t nodes, std::uint64_t node_limit,
                                                   bool first_iteration, const ChildMask* blocked = nullptr,
                                                   bool use_working = false) {
+    // 150手を超える場合は先頭から拡張領域対応の経路で走査する。
+    // 境界をまたぐ成・不成も隣接したまま判定できる。
+    if constexpr (FixedOnly)
+        if (node.children.size() > ChildFixedCapacity)
+            return select_defense_iteration<PositionOnly, false>(
+              pos, node, path, parent_distance, threshold, disproof_average, nodes, node_limit,
+              first_iteration, blocked, use_working);
     DefenseIteration out;
     out.next_index = node.children.size();
     out.threshold = threshold;
@@ -130,7 +137,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     std::size_t target_count = 0;
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
-        const auto& child = node.children[i];
+        const auto child = FixedOnly ? node.children.fixed_child(i) : node.children[i];
         if (exactHistory && child.state.path) return out;
         if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
         if (node.record.solved.test(i))
@@ -139,7 +146,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
             return out;
         if (!exactHistory && i && selection.minimum() < ProofDisproof::DISPROOF_LIMIT && !child.move.is_drop())
         {
-            const Move previous = node.children.move_at(i - 1);
+            const Move previous = FixedOnly ? node.children.fixed_child(i - 1).move : node.children.move_at(i - 1);
             // OSL の fromTo() に相当。成りだけを除き、直前の駒打ちは区別する。
             if (((child.move.raw() ^ previous.raw()) & ~MOVE_PROMOTE) == 0)
             {

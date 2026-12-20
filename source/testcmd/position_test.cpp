@@ -9440,25 +9440,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 && plain.false_branch == normal.false_branch && plain.max_child_distance == normal.max_child_distance;
         };
         tester.test("GPS position-only defense handles extended solved bits", sameDefenseSelection(manyDefense, false));
+        bool defenseBoundary = true;
+        for (std::size_t count : {65u, 150u, 151u, 152u})
         {
             DefenseNode dagDefense;
             DefenseChild candidate;
             candidate.path = &defensePath;
-            for (std::size_t i = 0; i < 65; ++i)
+            for (std::size_t i = 0; i < count; ++i)
             {
-                candidate.record.proof_disproof = ProofDisproof(i == 63 ? 7 : 5, 3);
+                candidate.record.proof_disproof = ProofDisproof(i == count - 2 ? 7 : 5, 3);
                 dagDefense.children.push_back({make_move_drop(GOLD, SQ_57, BLACK), candidate, false});
-                if (i < 62)
+                if (i < count - 3)
                     dagDefense.record.solved.set(i);
                 else
                     dagDefense.record.dag_moves.set(i);
             }
             const auto dag = select_defense_iteration<true>(pos, dagDefense, rootPath, 0,
               ProofDisproof(1000, 1000), 1, 0, 10000, false);
-            tester.test("GPS defense groups DAG moves across the 64-bit boundary",
-                        dag.status == DefenseIterationStatus::Descend && dag.proof_sum == 7
-                        && dag.next_index == 62 && sameDefenseSelection(dagDefense, false));
+            defenseBoundary &= dag.status == DefenseIterationStatus::Descend && dag.proof_sum == 7
+                        && dag.next_index == count - 3 && sameDefenseSelection(dagDefense, false);
         }
+        tester.test("GPS defense groups DAG moves across word and fixed storage boundaries", defenseBoundary);
         DefenseNode groupedDefense;
         DefenseChild blockA, blockB;
         blockA.record.proof_disproof = ProofDisproof(7, 3);

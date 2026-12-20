@@ -174,14 +174,19 @@ class DefenseChildren {
         auto& p = fixed_->payloads[i];
         return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
+    // 攻方と同じく、固定配列に収まる巡回では必要な配列だけを直接読む。
+    FORCE_INLINE Reference<true> fixed_child(std::size_t i) const {
+        assert(i < size_ && i < FixedCapacity);
+        const auto& p = fixed_->payloads[i];
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+    }
     Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
             const auto& c = overflow_[i - FixedCapacity];
             return {c.move, {c.state.record, c.state.path, c.state.working, c.state.child_key}, c.skipped, c.history_blocked};
         }
-        const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return fixed_child(i);
     }
     Reference<false> front() { return (*this)[0]; }
     Reference<true> front() const { return (*this)[0]; }
