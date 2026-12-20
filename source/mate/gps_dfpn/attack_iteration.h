@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 
 #include "attack_node.h"
@@ -145,7 +144,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             out.max_child_distance = parent_distance + 1;
 
         ProofDisproof value = child.state.record.proof_disproof;
-        std::uint64_t proof = value.proof();
+        std::uint32_t proof = value.proof();
         std::uint32_t disproof = value.disproof();
         // 本家と同じく、循環した子は距離・コスト・合流の集計から外す。
         // 確定済みの結果は手順記録に優先する。元の局面表の値は変更しない。
@@ -159,10 +158,14 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             }
             else
             {
+                // 証明数の幅で加算し、桁あふれは各加算の直後に検出する。
                 proof += child.state.proof_cost;
-                if (use_working) proof += child.state.working;
-                if (proof > std::numeric_limits<std::uint32_t>::max())
-                    return out;
+                if (proof < value.proof()) return out;
+                if (use_working)
+                {
+                    proof += child.state.working;
+                    if (proof < child.state.working) return out;
+                }
                 if (child_path)
                     out.max_child_distance = std::max(out.max_child_distance, child_path->distance);
                 if (child_path || (study_visited && study_visited->test(i)))
@@ -185,10 +188,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 }
             }
         }
-        selection.add(i, static_cast<std::uint32_t>(proof), disproof,
+        selection.add(i, proof, disproof,
                       value.disproof());
         if (blocked && !blocked->test(i))
-            available.add(i, static_cast<std::uint32_t>(proof), disproof, value.disproof());
+            available.add(i, proof, disproof, value.disproof());
     }
     out.minimum = selection.minimum();
     out.second = blocked ? available.second() : selection.second();
