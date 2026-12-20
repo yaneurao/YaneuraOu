@@ -3,7 +3,9 @@
 #ifndef GPS_DFPN_GROUPED_MOVE_H_INCLUDED
 #define GPS_DFPN_GROUPED_MOVE_H_INCLUDED
 
+#include <array>
 #include <cassert>
+#include <cstdint>
 #include <optional>
 
 #include "../../attacks.h"
@@ -13,14 +15,27 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// OSLのhasUnblockableEffectは駒の配置によらない利きの種類を見る。
-// 隣接する利きと桂馬の利きが該当し、相手玉に利かない場合はfalse。
+// OSL の Offset32 と同じく、筋×32＋段の差で盤端をまたぐ誤判定を避ける。
+// 合駒できない利きは隣接８升と桂の跳躍だけなので、中央の駒から表を作れる。
 inline bool has_unblockable_effect(Piece piece, Square from, Square king) {
     assert(piece != NO_PIECE && from < SQ_NB && king < SQ_NB);
-    if (!(Attacks::attacks_bb(piece, from) & king))
-        return false;
-    return bool(Attacks::kingEffect(from) & king)
-        || (type_of(piece) == KNIGHT && bool(Attacks::knightEffect(color_of(piece), from) & king));
+    constexpr auto offset = [](Square sq) { return int(file_of(sq)) * 32 + int(rank_of(sq)); };
+    constexpr int center = offset(SQ_99) - offset(SQ_11);
+    static const auto masks = [offset] {
+        std::array<std::uint32_t, 2 * center + 1> result{};
+        for (Color side : {BLACK, WHITE})
+            for (int type = PAWN; type <= DRAGON; ++type)
+            {
+                const Piece pc = make_piece(side, PieceType(type));
+                Bitboard targets = Attacks::attacks_bb(pc, SQ_55);
+                if (type != KNIGHT)
+                    targets &= Attacks::kingEffect(SQ_55);
+                while (targets)
+                    result[center + offset(targets.pop_lsb()) - offset(SQ_55)] |= std::uint32_t(1) << pc;
+            }
+        return result;
+    }();
+    return (masks[center + offset(king) - offset(from)] & (std::uint32_t(1) << piece)) != 0;
 }
 
 // 子が未確定で手順記録を持つ場合だけ、長い王手の集約対象になる。

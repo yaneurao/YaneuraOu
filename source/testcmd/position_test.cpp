@@ -6807,6 +6807,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && source->board_key() == target->board_key() && badTable.store(source->board_key(), badMate)
                         && !badTable.probe(*target).proof_disproof.is_final());
         }
+        bool unblockableMatches = true;
+        for (Color side : {BLACK, WHITE})
+            for (int type = PAWN; type <= DRAGON; ++type)
+                for (int from = SQ_ZERO; from < SQ_NB; ++from)
+                {
+                    const Piece pc = make_piece(side, PieceType(type));
+                    const auto attacks = Attacks::attacks_bb(pc, Square(from));
+                    for (int king = SQ_ZERO; king < SQ_NB; ++king)
+                    {
+                        const bool expected = bool(attacks & Square(king))
+                          && (type == KNIGHT || bool(Attacks::kingEffect(Square(from)) & Square(king)));
+                        unblockableMatches &= has_unblockable_effect(pc, Square(from), Square(king)) == expected;
+                    }
+                }
+        tester.test("GPS unblockable effects match all pieces and square pairs", unblockableMatches);
         const Move longRook = make_move_drop(ROOK, SQ_55, BLACK);
         const Move nearRook = make_move_drop(ROOK, SQ_52, BLACK);
         auto longGroup = long_check_group(pos, longRook, ProofDisproof::unknown(), true);
