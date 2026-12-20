@@ -56,7 +56,7 @@ inline std::uint32_t attack_frontier_proof_average(const AttackNode& node) {
 // blockedは履歴付き研究経路のみ。印の子も集計に残すが、再帰対象には選ばない。
 // 局面表だけを使う探索では、本家と同じく候補の集計は１組で足りる。
 // 履歴付き探索の除外手・研究用の合流判定を子ごとに調べずに済むようにする。
-template<bool PositionOnly = false>
+template<bool PositionOnly = false, bool FixedOnly = PositionOnly>
 inline AttackIteration select_attack_iteration(const Position& pos, const AttackNode& node,
                                                 const PathEncoding& path, ProofDisproof threshold,
                                                 std::uint32_t proof_average, std::uint64_t nodes,
@@ -66,6 +66,13 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 const ChildMask* study_visited = nullptr,
                                                 const ChildMask* study_dag = nullptr,
                                                 bool study_long_checks = false) {
+    // OSL と同じ固定配列に収まる場合、子ごとに拡張領域との参照先を切り替えない。
+    // 超過時は先頭から通常の添字で走査し、境界をまたぐ成・不成も同じ順で扱う。
+    if constexpr (FixedOnly)
+        if (node.children.size() > ChildFixedCapacity)
+            return select_attack_iteration<PositionOnly, false>(
+              pos, node, path, threshold, proof_average, nodes, node_limit, first_iteration,
+              parent_distance, blocked, use_working, defer_unpromoted, study_visited, study_dag, study_long_checks);
     AttackIteration out;
     out.next_index = node.children.size();
     out.threshold = threshold;
@@ -95,7 +102,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     const auto solved = node.record.solved.low_bits();
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
-        const auto& child = node.children[i];
+        const auto child = FixedOnly ? node.children.fixed_child(i) : node.children[i];
         if (exactHistory && child.state.path) return out;
         if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
         if (i < 64 ? (solved & (std::uint64_t(1) << i)) != 0 : node.record.solved.test(i))
@@ -104,7 +111,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
             return out;
         if ((!exactHistory || defer_unpromoted) && i && selection.minimum() < ProofDisproof::PROOF_LIMIT && !child.move.is_drop())
         {
-            const Move previous = node.children.move_at(i - 1);
+            const Move previous = FixedOnly ? node.children.fixed_child(i - 1).move : node.children.move_at(i - 1);
             // OSL の fromTo() に相当。成りだけを除き、直前の駒打ちは区別する。
             if (((child.move.raw() ^ previous.raw()) & ~MOVE_PROMOTE) == 0)
             {

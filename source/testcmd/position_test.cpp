@@ -6378,7 +6378,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         // 既に合流扱いの子と今回初めて印を付ける不成の反証数は最大値で集約。
         // 先に読み終えた成り手だけは、次の巡回から集約に加わる。
         bool pairSum = promotionIndex + 1 < promotionNode.children.size();
-        for (std::size_t second : {2u, 63u, 64u, 65u})
+        for (std::size_t second : {2u, 63u, 64u, 65u, 149u, 150u, 151u})
         {
             if (!pairSum) break;
             AttackNode choices;

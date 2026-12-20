@@ -175,6 +175,11 @@ class AttackChildren {
     }
     // 攻方の子選択では、OSL のように必要な配列だけを読む。
     // 別関数のままだと毎回、未使用の子キー等を含む全参照が実体化する。
+    FORCE_INLINE Reference<true> fixed_child(std::size_t i) const {
+        assert(i < size_ && i < FixedCapacity);
+        const auto& p = fixed_->payloads[i];
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+    }
     FORCE_INLINE Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
@@ -182,8 +187,7 @@ class AttackChildren {
             return {c.move, {c.state.record, c.state.path, c.state.proof_cost, c.state.pawn_foul,
                              c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
-        const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return fixed_child(i);
     }
     iterator begin() { return {this, 0}; }
     iterator end() { return {this, size()}; }
