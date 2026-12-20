@@ -82,7 +82,7 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
     HASH_KEY next_board = board ^ Zobrist::side;
     if (move.is_drop())
     {
-        if (!well_formed_oracle_move<true>(move) || captured != NO_PIECE)
+        if (!well_formed_oracle_move(move) || captured != NO_PIECE)
             return std::nullopt;
         const PieceType piece = move.move_dropped_piece();
         if (!hand_exists(stands[turn], piece))
@@ -91,7 +91,7 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
     }
     else
     {
-        if (!well_formed_oracle_move<false>(move) || !is_ok(captured)
+        if (!well_formed_oracle_move(move) || !is_ok(captured)
             || (move.is_promote() && !is_promoted(after)))
             return std::nullopt;
         const Piece before = move.is_promote() ? raw_of(after) : after;
