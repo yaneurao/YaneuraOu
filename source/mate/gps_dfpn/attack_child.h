@@ -33,7 +33,7 @@ struct AttackChild {
 };
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
-inline bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
+FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
                                     std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
                                     EffectCountCache* effect_cache = nullptr) {
     if (child.record.proof_disproof == ProofDisproof::unknown())
@@ -76,8 +76,10 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
+    // 戻り値の領域に子を作り、初期値の計算後に記録全体を移し直さない。
+    std::optional<AttackChild> result;
     if (pos.square<KING>(~attack) == SQ_NB)
-        return std::nullopt;
+        return result;
 
     if constexpr (supports_child_key_probe<Records>)
         if (auto probed = probe_child_without_move(pos, move, records, &paths))
@@ -97,35 +99,30 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                 if (suspended) pos.gps_end_probe();
 #endif
             }
-            AttackChild child{std::move(probed->record), nullptr, 0, false};
-            child.child_key = ChildPositionKey{move, probed->key};
-            if constexpr (!std::is_same_v<Records, RecordTable>)
-                child.working = child.record.working_thread_count();
-            if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache)) return std::nullopt;
-            if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-                child.proof_cost = attack_proof_cost(pos, move, effect_cache);
-                child.path = paths.probe(probed->key.board, probed->key.stands[BLACK]);
-            }
-            return child;
+            auto& child = result.emplace(AttackChild{std::move(probed->record), nullptr, 0, false});
+            child.child_key.emplace(move, probed->key);
         }
 
-    ASSERT_LV5(pos.gives_check(move));
-    pos.do_move(move, true);
-    AttackChild child{records.probe(pos), nullptr, 0, false};
-    const auto child_board = pos.board_key();
-    const Hand child_black = pos.hand_of(BLACK);
-    child.child_key = ChildPositionKey{move, {child_board, {child_black, pos.hand_of(WHITE)}, pos.side_to_move()}};
-    pos.undo_move(move);
+    if (!result)
+    {
+        ASSERT_LV5(pos.gives_check(move));
+        pos.do_move(move, true);
+        auto& child = result.emplace(AttackChild{records.probe(pos), nullptr, 0, false});
+        child.child_key.emplace(move, PredecessorKey{pos.board_key(),
+          {pos.hand_of(BLACK), pos.hand_of(WHITE)}, pos.side_to_move()});
+        pos.undo_move(move);
+    }
 
-    // 共有局面表の担当ビットはスレッド数として指し手選択へ渡す。
+    auto& child = *result;
     if constexpr (!std::is_same_v<Records, RecordTable>)
         child.working = child.record.working_thread_count();
-    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache)) return std::nullopt;
-    if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
+    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache))
+        result.reset();
+    else if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
         child.proof_cost = attack_proof_cost(pos, move, effect_cache);
-        child.path = paths.probe(child_board, child_black);
+        child.path = paths.probe(child.child_key->board, child.child_key->stands[BLACK]);
     }
-    return child;
+    return result;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn
