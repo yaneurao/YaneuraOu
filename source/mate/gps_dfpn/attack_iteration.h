@@ -140,40 +140,48 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 }
             }
         }
-        ProofDisproof value = child.state.record.proof_disproof;
-        if (child.state.path && !value.is_final())
-        {
-            if (child.state.path->is_loop_after_move(path, child.move))
-                value = ProofDisproof::loop_detection();
-        }
-        if (child.state.path && !value.is_final())
-            out.max_child_distance = std::max(out.max_child_distance, child.state.path->distance);
-        else if (!child.state.path)
+        const auto* child_path = child.state.path;
+        if (!child_path)
             out.max_child_distance = parent_distance + 1;
+
+        ProofDisproof value = child.state.record.proof_disproof;
         std::uint64_t proof = value.proof();
+        std::uint32_t disproof = value.disproof();
+        // 本家と同じく、循環した子は距離・コスト・合流の集計から外す。
+        // 確定済みの結果は手順記録に優先する。元の局面表の値は変更しない。
         if (!value.is_final())
         {
-            proof += child.state.proof_cost;
-            if (use_working) proof += child.state.working;
-        }
-        if (proof > std::numeric_limits<std::uint32_t>::max())
-            return out;
-        std::uint32_t disproof = value.disproof();
-        if ((child.state.path || (study_visited && study_visited->test(i))) && !value.is_final())
-        {
-            // solved と違って同じ巡回中に成り・不成の印が増える。
-            // 本家と同じく、この子までの更新を反映した値で判定する。
-            if (i < 64 ? (out.dag_moves.low_bits() & (std::uint64_t(1) << i)) != 0
-                       : out.dag_moves.test(i))
+            if (child_path && child_path->is_loop_after_move(path, child.move))
             {
-                dag_max = std::max<std::uint64_t>(dag_max, disproof);
+                value = ProofDisproof::loop_detection();
+                proof = value.proof();
                 disproof = 0;
-                if (exactHistory) ++out.study_grouped;
             }
-            else if (!exactHistory || study_long_checks) {
-                if (const auto group = long_check_group(pos, child.move, value, true)) {
-                    disproof = long_checks.add(*group, disproof);
-                    if (exactHistory) ++out.study_long_grouped;
+            else
+            {
+                proof += child.state.proof_cost;
+                if (use_working) proof += child.state.working;
+                if (proof > std::numeric_limits<std::uint32_t>::max())
+                    return out;
+                if (child_path)
+                    out.max_child_distance = std::max(out.max_child_distance, child_path->distance);
+                if (child_path || (study_visited && study_visited->test(i)))
+                {
+                    // solved と違って同じ巡回中に成り・不成の印が増える。
+                    // 本家と同じく、この子までの更新を反映した値で判定する。
+                    if (i < 64 ? (out.dag_moves.low_bits() & (std::uint64_t(1) << i)) != 0
+                               : out.dag_moves.test(i))
+                    {
+                        dag_max = std::max<std::uint64_t>(dag_max, disproof);
+                        disproof = 0;
+                        if (exactHistory) ++out.study_grouped;
+                    }
+                    else if (!exactHistory || study_long_checks) {
+                        if (const auto group = long_check_group(pos, child.move, value, true)) {
+                            disproof = long_checks.add(*group, disproof);
+                            if (exactHistory) ++out.study_long_grouped;
+                        }
+                    }
                 }
             }
         }
