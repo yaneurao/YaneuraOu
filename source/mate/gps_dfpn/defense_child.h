@@ -40,7 +40,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
                 const bool suspended = pos.gps_begin_probe();
 #endif
                 pos.do_move(move);
-                probed->record = records.validate_probe(pos, std::move(probed->record), probed->dominance_hit);
+                records.validate_probe(pos, probed->record, probed->dominance_hit);
                 pos.undo_move(move);
 #if defined(GPS_LAZY_PROBE_STUDY)
                 if (suspended) pos.gps_end_probe();

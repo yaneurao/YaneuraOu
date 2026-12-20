@@ -6579,18 +6579,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                              && table.store(source->board_key(), noMate);
             const auto reused = table.probe(*target);
             bool dominance = false;
-            auto rawReused = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
+            auto validated = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
                                          &dominance);
-            const auto validated = table.validate_probe(*target, std::move(rawReused), dominance);
+            table.validate_probe(*target, validated, dominance);
             BoundedArena arena(1024 * 1024);
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, noMate);
             const auto sharedReused = shared.probe(*target, BLACK);
             const SharedPositionRecordView sharedView(shared, BLACK);
             bool sharedDominance = false;
-            auto sharedRaw = sharedView.probe(target->board_key(), target->hand_of(BLACK),
+            auto sharedValidated = sharedView.probe(target->board_key(), target->hand_of(BLACK),
                                                target->hand_of(WHITE), &sharedDominance);
-            const auto sharedValidated = sharedView.validate_probe(*target, std::move(sharedRaw), sharedDominance);
+            sharedView.validate_probe(*target, sharedValidated, sharedDominance);
             RecordTable collision(BLACK);
             Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
             invalid.proof_disproof = ProofDisproof::no_checkmate();
@@ -6624,18 +6624,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                              && table.store(source->board_key(), mate);
             const auto reused = table.probe(*target);
             bool dominance = false;
-            auto rawReused = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
+            auto validated = table.probe(target->board_key(), target->hand_of(BLACK), target->hand_of(WHITE),
                                          &dominance);
-            const auto validated = table.validate_probe(*target, std::move(rawReused), dominance);
+            table.validate_probe(*target, validated, dominance);
             BoundedArena arena(1024 * 1024);
             ConcurrentPositionRecordTable shared(arena, true);
             const bool sharedStored = shared.store(source->board_key(), BLACK, mate);
             const auto sharedReused = shared.probe(*target, BLACK);
             const SharedPositionRecordView sharedView(shared, BLACK);
             bool sharedDominance = false;
-            auto sharedRaw = sharedView.probe(target->board_key(), target->hand_of(BLACK),
+            auto sharedValidated = sharedView.probe(target->board_key(), target->hand_of(BLACK),
                                                target->hand_of(WHITE), &sharedDominance);
-            const auto sharedValidated = sharedView.validate_probe(*target, std::move(sharedRaw), sharedDominance);
+            sharedView.validate_probe(*target, sharedValidated, sharedDominance);
             RecordTable collision(BLACK);
             Record invalid(target->hand_of(BLACK), target->hand_of(WHITE));
             invalid.proof_disproof = ProofDisproof::checkmate();

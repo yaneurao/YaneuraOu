@@ -486,7 +486,8 @@ class SharedPositionRecordView {
         bool dominance = false;
         auto record = scoped_probe(pos.board_key(), remaining(pos), pos.hand_of(BLACK),
                                    pos.hand_of(WHITE), &dominance);
-        return RecordTable::validate_probe_for(pos, std::move(record), dominance, attacker_);
+        validate_probe(pos, record, dominance);
+        return record;
     }
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         if (!depth_scoped()) return table_.probe(board, attacker_, black, white, dominance_hit);
@@ -498,8 +499,8 @@ class SharedPositionRecordView {
         const int left = remaining(parent);
         return scoped_probe(board, left > 0 ? left - 1 : -1, black, white, dominance_hit);
     }
-    Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
-        return RecordTable::validate_probe_for(pos, std::move(record), dominance_hit, attacker_);
+    void validate_probe(const Position& pos, Record& record, bool dominance_hit) const {
+        RecordTable::validate_probe_for(pos, record, dominance_hit, attacker_);
     }
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& record) const {
         return depth_scoped() ? table_.probe_exact_depth(board, current_remaining(board), attacker_, black, white, record)

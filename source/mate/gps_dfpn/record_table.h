@@ -111,15 +111,16 @@ class RecordTable {
     Record probe(const Position& pos) const {
         bool dominance_hit = false;
         auto record = probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance_hit);
-        return validate_probe(pos, std::move(record), dominance_hit);
+        validate_probe(pos, record, dominance_hit);
+        return record;
     }
 
     // 単独表でキーから取得した記録を、そのキーに対応する実局面で検証する。
-    // 値はコピー済みなので、検証中に元の表が更新されても影響しない。
-    Record validate_probe(const Position& pos, Record record, bool dominance_hit) const {
-        return validate_probe_for(pos, std::move(record), dominance_hit, attack_);
+    // 表から取得済みのローカルな記録を直接検証し、保存手が有効な通常経路での再コピーを避ける。
+    void validate_probe(const Position& pos, Record& record, bool dominance_hit) const {
+        validate_probe_for(pos, record, dominance_hit, attack_);
     }
-    static Record validate_probe_for(const Position& pos, Record record, bool dominance_hit, Color attacker) {
+    static void validate_probe_for(const Position& pos, Record& record, bool dominance_hit, Color attacker) {
         const Move move = record.best_move;
         if (move != Move::none() && !valid_stored_move(pos, move, attacker))
         {
@@ -153,11 +154,10 @@ class RecordTable {
                 && drop_otherwise_legal())
             {
                 record.best_move = Move::none();
-                return record;
+                return;
             }
-            return Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            record = Record(pos.hand_of(BLACK), pos.hand_of(WHITE));
         }
-        return record;
     }
 
     bool contains(const HASH_KEY& board, Hand black) const {
