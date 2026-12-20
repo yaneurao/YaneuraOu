@@ -158,7 +158,9 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                     possible_false_branch = false;
                     continue;
                 }
-                if (node.record.dag_moves.test(i))
+                // 本家と同じく先頭64手はビットで判定し、65手目以降は拡張領域を使う。
+                if (i < 64 ? (node.record.dag_moves.low_bits() & (std::uint64_t(1) << i)) != 0
+                           : node.record.dag_moves.test(i))
                 {
                     dag_max = std::max<std::uint64_t>(dag_max, proof);
                     proof = 0;
@@ -177,7 +179,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (blocked && !blocked->test(i))
             available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
-        if (!value.is_final() && (child.state.record.node_count == 0
+        // 本家の false_branch_candidate と同じく、合流の可能性が消えた後は調べない。
+        if (possible_false_branch && !value.is_final() && (child.state.record.node_count == 0
             || !child.state.record.best_move.is_ok() || child.move.is_drop()
             || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))
             possible_false_branch = false;
