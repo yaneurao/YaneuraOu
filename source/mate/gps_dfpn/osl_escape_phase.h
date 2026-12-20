@@ -251,7 +251,8 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                 begin = end;
             }
         }
-        order_osl_segments<true>(pos, list);
+        if (list.size() > 1)
+            order_osl_segments<true>(pos, list);
         return true;
     };
     if (!number_and_sort(cheap))
@@ -261,11 +262,22 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
     // 全幅と部分幅を両方使う呼び出し元に、合成前の部分応手を渡す。
     if (partial_order)
         *partial_order = cheap;
-    if (!number_and_sort(*full))
-        return std::nullopt;
-    for (Move move : *full)
-        if (std::find(cheap.begin(), cheap.end(), move) == cheap.end())
-            cheap.push_back(move);
+    // 部分応手は全応手から削除だけで作ったので、同数なら整列前の列は同一。
+    // その場合も、後回しにした不成手は下で追加する。
+    const auto partial_size = cheap.size();
+    if (partial_size != full->size())
+    {
+        if (!number_and_sort(*full))
+            return std::nullopt;
+        // 本家 Dfpn::generateEscape と同じく、重複確認は元の部分応手だけ。
+        // push_back で再確保され得るので、終端は毎回求め直す。
+        for (Move move : *full)
+        {
+            const auto end = cheap.begin() + partial_size;
+            if (std::find(cheap.begin(), end, move) == end)
+                cheap.push_back(move);
+        }
+    }
     const std::size_t base_size = cheap.size();
     for (std::size_t i = 0; i < base_size; ++i)
     {

@@ -4671,6 +4671,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         == " 7h7g 1a7g+ 6h7g 6h5i 6h5h"
                     && std::find(unpromotedEscapes.begin(), unpromotedEscapes.end(), USIEngine::to_move(pos, "1a7g"))
                          != unpromotedEscapes.end());
+        std::vector<Move> bishopPrefix;
+        const auto bishopFull = Mate::GpsDfpn::osl_escape_dfpn_order(
+          pos, nullptr, unpromotedEscapes, SQ_NB, true, &bishopPrefix);
+        const auto bishopPartial = Mate::GpsDfpn::osl_escape_dfpn_order(
+          pos, nullptr, unpromotedEscapes, SQ_NB, false);
+        tester.test("GPS equal escape lists keep the prefix and append deferred bishop",
+                    bishopFull && bishopPartial && bishopPrefix == *bishopPartial
+                    && bishopFull->size() == bishopPrefix.size() + 1
+                    && std::equal(bishopPrefix.begin(), bishopPrefix.end(), bishopFull->begin())
+                    && bishopFull->back() == USIEngine::to_move(pos, "1a7g"));
         const auto unpromotedNumbers = Mate::GpsDfpn::OslPieceNumbers::from_position(pos);
         const auto finalEscapes = unpromotedNumbers
                                 ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *unpromotedNumbers, unpromotedEscapes)
