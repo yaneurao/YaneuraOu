@@ -244,7 +244,9 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
         add_child({}, true);
         return true;
     }
-    DefenseChild child;
+    // 攻方と同じく、局面表の照会結果で直接初期化して記録の移し替えを省く。
+    // 履歴付きの場合は下の履歴表だけを照会する。
+    auto child = history ? DefenseChild{} : probe_defense_child(pos, move, records, paths, true);
     if (history)
     {
         auto probed = probe_history_defense_child(pos, move, remaining - 1, *history);
@@ -275,8 +277,6 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
         }
         child = std::move(*probed.child);
     }
-    else
-        child = probe_defense_child(pos, move, records, paths, true);
     if (child.record.proof_disproof.is_checkmate_fail())
     {
         if (child.record.proof_disproof.is_loop_detection()
