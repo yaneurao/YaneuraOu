@@ -173,7 +173,9 @@ class AttackChildren {
         auto& p = fixed_->payloads[i];
         return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
-    Reference<true> operator[](std::size_t i) const {
+    // 攻方の子選択では、OSL のように必要な配列だけを読む。
+    // 別関数のままだと毎回、未使用の子キー等を含む全参照が実体化する。
+    FORCE_INLINE Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
             const auto& c = overflow_[i - FixedCapacity];
