@@ -184,10 +184,10 @@ template<typename Value>
 OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
     : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
       active_(true) {
-    // 局面表・経路表は照会が多い。49問の比較で両表とも0.25が短縮した。
+    // 49問の比較では、局面表0.375は0.25とほぼ同速度でRSSが少なく、経路表は0.25が短縮した。
     // バケット増加分もHash予算に計上するため、小さいHashでは回収が早まり得る。
     if constexpr (std::is_same_v<Value, RecordList>)
-        if (arena_) map_.max_load_factor(0.25f);
+        if (arena_) map_.max_load_factor(0.375f);
     if constexpr (std::is_same_v<Value, PathList>)
         if (arena_) map_.max_load_factor(0.25f);
 }
