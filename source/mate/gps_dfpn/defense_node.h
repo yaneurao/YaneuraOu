@@ -139,27 +139,31 @@ class DefenseChildren {
         fixed_.swap(other.fixed_); overflow_.swap(other.overflow_); std::swap(size_, other.size_);
     }
     void push_back(Child child) {
+        push_back(child.move, std::move(child.state), child.skipped, child.history_blocked);
+    }
+    // 攻方と同様、照会した記録は中間の Child に移さず各配列へ直接渡す。
+    void push_back(Move move, DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
         if (!fixed_) fixed_.reset(new Storage);
         if (size_ < FixedCapacity) {
-            fixed_->moves[size_] = child.move;
+            fixed_->moves[size_] = move;
             assert(fixed_->live_records == size_);
-            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(child.state.record));
+            ::new (static_cast<void*>(&fixed_->records[size_])) Record(std::move(state.record));
             ++fixed_->live_records;
-            fixed_->paths[size_] = child.state.path;
-            fixed_->keys[size_] = child.state.child_key;
-            fixed_->payloads[size_] = {false, child.state.working, std::nullopt, child.skipped, child.history_blocked};
+            fixed_->paths[size_] = state.path;
+            fixed_->keys[size_] = state.child_key;
+            fixed_->payloads[size_] = {false, state.working, std::nullopt, skipped, history_blocked};
         } else
-            overflow_.push_back(std::move(child));
+            overflow_.push_back({move, std::move(state), skipped, history_blocked});
         ++size_;
     }
-    void set(std::size_t i, Child child) {
+    void set(std::size_t i, Move move, DefenseChild&& state, bool skipped, bool history_blocked) {
         assert(i < size_);
-        if (i >= FixedCapacity) { overflow_[i - FixedCapacity] = std::move(child); return; }
-        fixed_->moves[i] = child.move;
-        fixed_->record(i) = std::move(child.state.record);
-        fixed_->paths[i] = child.state.path;
-        fixed_->keys[i] = child.state.child_key;
-        fixed_->payloads[i] = {false, child.state.working, std::nullopt, child.skipped, child.history_blocked};
+        if (i >= FixedCapacity) { overflow_[i - FixedCapacity] = {move, std::move(state), skipped, history_blocked}; return; }
+        fixed_->moves[i] = move;
+        fixed_->record(i) = std::move(state.record);
+        fixed_->paths[i] = state.path;
+        fixed_->keys[i] = state.child_key;
+        fixed_->payloads[i] = {false, state.working, std::nullopt, skipped, history_blocked};
     }
     Reference<false> operator[](std::size_t i) {
         assert(i < size_);
@@ -229,15 +233,15 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
     assert(!postpone_loop || !history);
     assert(i <= node.children.size());
     assert(i == node.children.size() || node.children[i].move == move);
-    const auto add_child = [&](DefenseNode::Child child) {
+    const auto add_child = [&](DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
         if (i < node.children.size())
-            node.children.set(i, std::move(child));
+            node.children.set(i, move, std::move(state), skipped, history_blocked);
         else
-            node.children.push_back(std::move(child));
+            node.children.push_back(move, std::move(state), skipped, history_blocked);
     };
     if (node.record.solved.test(i))
     {
-        add_child({move, {}, true});
+        add_child({}, true);
         return true;
     }
     DefenseChild child;
@@ -258,10 +262,10 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
                                              pos.piece_on(move.to_sq()));
                     node.status = DefenseNodeStatus::Final;
                 }
-                add_child({move, DefenseChild{refutation, nullptr}});
+                add_child(DefenseChild{std::move(refutation), nullptr});
                 return false;
             }
-            add_child({move, DefenseChild{}, false, true});
+            add_child({}, false, true);
             return true;
         }
         if (probed.status != HistoryStatus::Ready || !probed.child)
@@ -281,7 +285,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
         else if (defer_terminal && !history)
         {
-            add_child({move, std::move(child), false});
+            add_child(std::move(child));
             node.deferred_refutation = i;
             return false;
         }
@@ -305,7 +309,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (defer_terminal && !history)
             {
-                add_child({move, std::move(child), false});
+                add_child(std::move(child));
                 node.deferred_loop = i;
                 return false;
             }
@@ -315,7 +319,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
         }
     }
     // 子の記録は以後、候補配列が所有する。
-    add_child({move, std::move(child), false});
+    add_child(std::move(child));
     if (node.status != DefenseNodeStatus::Ready)
         return false;
     return true;
