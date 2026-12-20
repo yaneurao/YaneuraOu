@@ -40,7 +40,8 @@ inline bool has_unblockable_effect(Piece piece, Square from, Square king) {
 
 // 子が未確定で手順記録を持つ場合だけ、長い王手の集約対象になる。
 // 成駒の遠方移動も、捕獲・成り・受方の利きがない場合に対象になり得る。
-inline std::optional<LongCheckGroup> long_check_group(const Position& pos, Move move,
+// 本家の攻方ループと同様、呼び出し側で確認済みの確定判定を共有する。
+FORCE_INLINE std::optional<LongCheckGroup> long_check_group(const Position& pos, Move move,
                                                        ProofDisproof child, bool child_has_path) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     if (!child_has_path || child.is_final())
@@ -61,7 +62,7 @@ inline std::optional<LongCheckGroup> long_check_group(const Position& pos, Move 
 }
 
 // 受方の利きがない升への合駒を集約する。循環と確定結果は先に処理する。
-inline bool is_sacrifice_block(const Position& pos, Move move, ProofDisproof child,
+FORCE_INLINE bool is_sacrifice_block(const Position& pos, Move move, ProofDisproof child,
                                bool child_has_path) {
     assert(move.is_ok());
     return child_has_path && !child.is_final() && move.is_drop()
