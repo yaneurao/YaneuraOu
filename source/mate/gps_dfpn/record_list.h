@@ -122,6 +122,8 @@ class RecordList {
             if (masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
         }
     }
+    // 同じ先手持駒がないことを呼び出し側で確認済み。
+    bool insert_new(const Record& value, BoundedArena* arena, bool* inserted);
     bool assign(StoredRecord& target, const Record& value, BoundedArena* arena);
 
    public:

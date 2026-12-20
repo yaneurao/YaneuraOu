@@ -1082,6 +1082,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
         }
         {
+            RecordList list;
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;
+            bool added = false;
+            second.solved.set(65);
+            bool ok = list.store_merged(first, false, 0, nullptr, nullptr, &added) && added
+                   && list.store_merged(second, false, 0, nullptr, nullptr, &added) && added
+                   && list.probe_exact(pawn, HAND_ZERO, read) && read.solved.test(65);
+            second.solved.reset();
+            second.dag_moves.set(70);
+            ok = ok && list.store_merged(second, false, 0, nullptr, nullptr, &added) && !added
+                 && list.probe_exact(pawn, HAND_ZERO, read) && !read.solved.test(65) && read.dag_moves.test(70)
+                 && list.probe_exact(HAND_ZERO, pawn, read) && !read.dag_moves.test(70)
+                 && !list.set_working(HAND_ZERO, HAND_ZERO, 1, true, &first, nullptr, &added)
+                 && !list.set_working(PIECE_TO_HAND[GOLD], HAND_ZERO, 1, true, &second, nullptr, &added)
+                 && list.size() == 2;
+            tester.test("GPS merged record insertion and replacement isolate extended masks by hand", ok);
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, false, true);
             const HASH_KEY boards[] = {HASH_KEY(2), HASH_KEY(0x12345678), HASH_KEY(0x9abcdef0)};

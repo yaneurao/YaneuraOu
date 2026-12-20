@@ -102,16 +102,21 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
 bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (records_.empty() && records_.get_allocator().arena != arena) {
-        assert(extras_.empty());
-        records_ = Records(detail::ListAllocator<StoredRecord>(arena));
-        extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
-    } else if (records_.get_allocator().arena != arena)
-        return false;
+    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
     for (auto& record : records_) {
         if (record.stands[BLACK] != value.stands[BLACK]) continue;
         if (record.stands[WHITE] != value.stands[WHITE]) return false;
         return assign(record, value, arena);
+    }
+    return insert_new(value, arena, inserted);
+}
+
+// 本家 List::store / setWorking と同じく、未登録なら再走査せず先頭に追加する。
+bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted) {
+    if (records_.empty() && records_.get_allocator().arena != arena) {
+        assert(extras_.empty());
+        records_ = Records(detail::ListAllocator<StoredRecord>(arena));
+        extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
     }
     try { records_.emplace_front(); }
     catch (const std::bad_alloc&) { return false; }
@@ -134,6 +139,9 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                 if (stored) materialize_into(previous, *stored);
                 return true;
             }
+            // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
+            if (!parallel && !stored && !previous.working_threads && !value.working_threads)
+                return assign(previous, value, arena);
             Record merged(value);
             merged.working_threads = previous.working_threads & ~leaving;
             if (parallel && !value.proof_disproof.is_final()) {
@@ -149,9 +157,10 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
             if (stored) *stored = std::move(merged);
             return true;
         }
+        if (!stored && !leaving) return insert_new(value, arena, inserted);
         Record merged(value);
         merged.working_threads &= ~leaving;
-        if (!store(merged, arena, inserted)) return false;
+        if (!insert_new(merged, arena, inserted)) return false;
         if (stored) *stored = std::move(merged);
         return true;
     } catch (const std::bad_alloc&) { return false; }
@@ -168,12 +177,13 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
         else record.working_threads &= ~bit;
         return true;
     }
-    if (!working) return false;
+    if (!working || (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white)))
+        return false;
     try {
         Record record = initial ? *initial : Record(black, white);
-        if (record.working_threads & bit) return false;
+        if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
         record.working_threads |= bit;
-        return store(record, arena, inserted);
+        return insert_new(record, arena, inserted);
     } catch (const std::bad_alloc&) { return false; }
 }
 
