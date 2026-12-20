@@ -361,7 +361,10 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             node.children.push_back({move, {}, true});
             continue;
         }
-        std::optional<AttackChild> child;
+        // 局面表の照会結果で直接初期化する。空の optional への代入では
+        // 子ごとに記録・経路・キーの移し替えと一時オブジェクトの破棄が残る。
+        auto child = history ? std::optional<AttackChild>{}
+                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache);
         if (history)
         {
             auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);
@@ -390,8 +393,6 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             }
             child = std::move(probed.child);
         }
-        else
-            child = probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache);
         if (!child)
         {
             node.status = AttackNodeStatus::Unsupported;
