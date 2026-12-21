@@ -461,14 +461,16 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             return node;
         }
         node.move_subset = RecordMoveSubset::make(escapes->moves, *ordered_moves);
-        node.canonical_record = node.record;
-        const auto selected = node.move_subset ? node.move_subset->select(node.record) : std::nullopt;
+        auto selected = node.move_subset ? node.move_subset->select(node.record) : std::nullopt;
         if (!selected)
         {
+            node.canonical_record = node.record;
             node.status = DefenseNodeStatus::Unsupported;
             return node;
         }
-        node.record = *selected;
+        // 固定順と部分探索用の印は独立している。拡張領域も複製せずに引き渡す。
+        node.canonical_record = std::move(node.record);
+        node.record = std::move(*selected);
     }
     else if (ordered_moves)
     {
