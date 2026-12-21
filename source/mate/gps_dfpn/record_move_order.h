@@ -130,6 +130,9 @@ class RecordMoveSubset {
     std::optional<Record> select(const Record& canonical) const {
         if (!valid_masks(canonical, total_))
             return std::nullopt;
+        // 初回の展開では移し替える印がない。全て0の拡張領域も引き継がない。
+        if (canonical.solved == 0 && canonical.dag_moves == 0)
+            return canonical.copy_without_child_masks();
         Record result = canonical.copy_without_child_masks();
         for (std::size_t i = 0; i < size_; ++i)
         {
@@ -141,17 +144,21 @@ class RecordMoveSubset {
 
     // 部分探索の印を固定順に戻し、対象外の印は保存前の固定順から復元する。
     std::optional<Record> merge(const Record& canonical, const Record& selected) const {
-        if (!valid_masks(canonical, total_) || !valid_masks(selected, size_))
+        // 対象外の印がない場合は、対象手の変換だけで復元できる。
+        // 両マスクが空なら範囲外の印もないので、固定順の検査と全手走査を省く。
+        const bool empty = canonical.solved == 0 && canonical.dag_moves == 0;
+        if ((!empty && !valid_masks(canonical, total_)) || !valid_masks(selected, size_))
             return std::nullopt;
         Record result = selected.copy_without_child_masks();
         std::bitset<MAX_MOVES> included;
         for (std::size_t i = 0; i < size_; ++i)
         {
             const auto canonical_index = index(i);
-            included[canonical_index] = true;
+            if (!empty) included[canonical_index] = true;
             if (selected.solved.test(i)) result.solved.set(canonical_index);
             if (selected.dag_moves.test(i)) result.dag_moves.set(canonical_index);
         }
+        if (empty) return result;
         for (std::size_t i = 0; i < total_; ++i)
             if (!included[i])
             {
