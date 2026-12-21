@@ -18,7 +18,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 // 背後の利きは、候補の結果に必要な場合だけ呼び出し側から得る。
 template<typename AdditionalEffect, typename CountEffect>
-inline std::optional<std::uint32_t> liberty_proof_estimate_impl(
+FORCE_INLINE std::optional<std::uint32_t> liberty_proof_estimate_impl(
   const Position& pos, Move move, std::uint8_t liberty_mask, AdditionalEffect additional_effect,
   CountEffect count_effect) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
