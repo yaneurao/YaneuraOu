@@ -76,13 +76,16 @@ class SyntheticOracleBoard {
 inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
                                                     std::array<Hand, COLOR_NB> stands,
                                                     Color turn, Move move, Piece captured) {
+    // 駒打ち・移動に共通の形式検査で、移動後の駒の有無と範囲も確認する。
+    if (!is_ok(turn) || !well_formed_oracle_move(move))
+        return std::nullopt;
     const Piece after = move.moved_after_piece();
-    if (!is_ok(turn) || after == NO_PIECE || !is_ok(after) || color_of(after) != turn)
+    if (color_of(after) != turn)
         return std::nullopt;
     HASH_KEY next_board = board ^ Zobrist::side;
     if (move.is_drop())
     {
-        if (!well_formed_oracle_move(move) || captured != NO_PIECE)
+        if (captured != NO_PIECE)
             return std::nullopt;
         const PieceType piece = move.move_dropped_piece();
         if (!hand_exists(stands[turn], piece))
@@ -91,8 +94,7 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
     }
     else
     {
-        if (!well_formed_oracle_move(move) || !is_ok(captured)
-            || (move.is_promote() && !is_promoted(after)))
+        if (!is_ok(captured) || (move.is_promote() && !is_promoted(after)))
             return std::nullopt;
         const Piece before = move.is_promote() ? raw_of(after) : after;
         next_board ^= Zobrist::psq[before][move.from_sq()];

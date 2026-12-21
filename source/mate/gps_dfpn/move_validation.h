@@ -6,8 +6,8 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 着手先と移動後の駒は駒打ちと移動で共通。子局面キーの計算では
-// 呼び出し元で駒打ちかどうかが確定しているので、その分岐を再利用する。
+// 着手先と移動後の駒は駒打ちと移動で共通。形式検査の後で
+// 呼び出し元が局面や手番に応じた検査を行う。
 inline bool well_formed_oracle_move(Move move) {
     // 移動後の駒がある32bit指し手では Move::is_ok() は必ず真（types.h 参照）。
     if (!is_ok(move.to_sq()) || move.to_sq() == SQ_NB)
