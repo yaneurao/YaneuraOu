@@ -643,13 +643,14 @@ class BasicExperimentalSolver {
         refreshed.false_branch |= local.false_branch;
         refreshed.need_full_width = std::max(refreshed.need_full_width, local.need_full_width);
     }
+    // 単独探索では通知を受け取らないため、呼び出し側で結果の生成・破棄ごと省く。
     // 更新通知を受けたら該当局面まで戻り、局面表を再照会する。
     // 通知が現在の祖先にない場合は根で捨てる。担当はスコープ終了時に解除される。
     std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
                                        const Record& current,
                                        std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working) {
         if constexpr (!std::is_same_v<Records, SharedPositionRecordView>) return std::nullopt;
-        if (!worker_id_ || !restart_signals_) return std::nullopt;
+        ASSERT_LV3(worker_id_ && restart_signals_);
         const auto signal = restart_signals_->restart_pending(*worker_id_);
         if (!signal) return std::nullopt;
         const int remaining = [&] {
@@ -1751,12 +1752,15 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
-            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                if (restart->status != ExperimentalStatus::Refresh) return *restart;
-                if (node.move_order && !node.move_order->to_ordered(restart->record))
-                    return {ExperimentalStatus::Unsupported, node.record};
-                merge_restart_progress(restart->record, node.record);
-                node.record = std::move(restart->record);
+            if (worker_id_ && restart_signals_)
+            {
+                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
+                    if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                    if (node.move_order && !node.move_order->to_ordered(restart->record))
+                        return {ExperimentalStatus::Unsupported, node.record};
+                    merge_restart_progress(restart->record, node.record);
+                    node.record = std::move(restart->record);
+                }
             }
             const auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
                                                      visit.path_record().distance, nullptr, bool(working));
@@ -2327,33 +2331,36 @@ class BasicExperimentalSolver {
         {
             if (stopped())
                 return {ExperimentalStatus::Stopped, node.record};
-            if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                if (restart->status != ExperimentalStatus::Refresh) return *restart;
-                // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
-                if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
+            if (worker_id_ && restart_signals_)
+            {
+                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
+                    if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                    // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
+                    if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
+                        if (node.move_subset) {
+                            auto selected = node.move_subset->select(restart->record);
+                            if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                            merge_restart_progress(*selected, node.record);
+                            auto combined = node.move_subset->merge(restart->record, *selected);
+                            if (!combined) return {ExperimentalStatus::Unsupported, node.record};
+                            restart->record = std::move(*combined);
+                        }
+                        working.reset();
+                        restart->record.working_threads &= ~(std::uint32_t(1) << *worker_id_);
+                        return {ExperimentalStatus::Complete, std::move(restart->record)};
+                    }
                     if (node.move_subset) {
                         auto selected = node.move_subset->select(restart->record);
                         if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                        node.canonical_record = std::move(restart->record);
                         merge_restart_progress(*selected, node.record);
-                        auto combined = node.move_subset->merge(restart->record, *selected);
-                        if (!combined) return {ExperimentalStatus::Unsupported, node.record};
-                        restart->record = std::move(*combined);
+                        node.record = std::move(*selected);
+                    } else {
+                        if (node.move_order && !node.move_order->to_ordered(restart->record))
+                            return {ExperimentalStatus::Unsupported, node.record};
+                        merge_restart_progress(restart->record, node.record);
+                        node.record = std::move(restart->record);
                     }
-                    working.reset();
-                    restart->record.working_threads &= ~(std::uint32_t(1) << *worker_id_);
-                    return {ExperimentalStatus::Complete, std::move(restart->record)};
-                }
-                if (node.move_subset) {
-                    auto selected = node.move_subset->select(restart->record);
-                    if (!selected) return {ExperimentalStatus::Unsupported, node.record};
-                    node.canonical_record = std::move(restart->record);
-                    merge_restart_progress(*selected, node.record);
-                    node.record = std::move(*selected);
-                } else {
-                    if (node.move_order && !node.move_order->to_ordered(restart->record))
-                        return {ExperimentalStatus::Unsupported, node.record};
-                    merge_restart_progress(restart->record, node.record);
-                    node.record = std::move(restart->record);
                 }
             }
             const auto it = select_defense_iteration<true>(pos, node, path, visit.path_record().distance,
