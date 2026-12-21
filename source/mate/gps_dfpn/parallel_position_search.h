@@ -1,4 +1,4 @@
-// Experimental orchestration of GPS df-pn workers on a caller-provided thread pool.
+// Orchestration of GPS df-pn workers on a caller-provided thread pool.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_PARALLEL_POSITION_SEARCH_H_INCLUDED
 #define GPS_DFPN_PARALLEL_POSITION_SEARCH_H_INCLUDED
@@ -15,7 +15,7 @@
 #include <optional>
 #include <vector>
 
-#include "experimental_solver.h"
+#include "dfpn_solver.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -67,7 +67,7 @@ class PositionParallelProgress {
 
 struct PositionParallelResult {
     bool started = false;
-    std::vector<ExperimentalResult> workers;
+    std::vector<DfpnResult> workers;
     std::vector<TableLimits> worker_table_limits;
     std::optional<std::size_t> winner;
     std::uint64_t total_nodes = 0;
@@ -134,7 +134,7 @@ inline PositionParallelResult run_position_parallel(
         return output;
     // １ワーカーの専有表では担当ビット・mutexは不要。
     if (count > 1 && !records.parallel_enabled()) return output;
-    using Worker = BasicExperimentalSolver<SharedPositionRecordView>;
+    using Worker = BasicDfpnSolver<SharedPositionRecordView>;
     std::vector<std::unique_ptr<Position>> positions(count);
     std::vector<std::unique_ptr<Worker>> solvers(count);
     output.workers.resize(count);
@@ -183,7 +183,7 @@ inline PositionParallelResult run_position_parallel(
     for (std::size_t i = 0; i < count; ++i) {
         const auto& result = output.workers[i];
         output.total_nodes += std::min(result.nodes, std::numeric_limits<std::uint64_t>::max() - output.total_nodes);
-        if (result.status == ExperimentalStatus::Complete && result.record.proof_disproof.is_final())
+        if (result.status == DfpnStatus::Complete && result.record.proof_disproof.is_final())
             output.winner = i;
     }
     return output;

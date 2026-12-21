@@ -39,7 +39,9 @@ def main():
             if line.startswith(prefix):
                 return seen
     try:
-        send('usi'); until('usiok')
+        send('usi')
+        if not any('GPSHistoryExperimental' in line for line in until('usiok')):
+            raise RuntimeError('GPSHistoryExperimental needs GPS_DFPN_RESEARCH_OPTIONS')
         send('setoption name SolverType value GPSHistoryExperimental')
         send('setoption name USI_Hash value 4096')
         send(f'setoption name Threads value {threads}')

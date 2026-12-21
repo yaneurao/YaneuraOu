@@ -119,7 +119,7 @@ class BoundedBoardMap {
                 if (predicate(node->value)) return true;
         return false;
     }
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
     friend class PathTable;
     // 専用領域の一括破棄直前のみ使用。値のデストラクタは呼ばない。

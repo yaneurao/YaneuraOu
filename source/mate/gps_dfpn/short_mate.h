@@ -17,13 +17,13 @@
 #if defined(USE_MATE_1PLY)
 #include "../mate.h"
 #endif // defined(USE_MATE_1PLY)
-#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
 #include "move_validation.h"
 #endif
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
 // 通常の近接1手詰め検出を、攻方の玉がない局面の候補取得に使う。
 // 対象は利き表を使わない実装に限る。相手玉は必要で、玉のない攻方に
 // ピン駒が残っている異常状態では呼ばない。見つからない場合は不詰を意味しない。

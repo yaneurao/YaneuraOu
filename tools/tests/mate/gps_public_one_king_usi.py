@@ -61,7 +61,7 @@ def main():
         until('usiok')
         send('setoption name USI_Hash value 8')
         send(f'setoption name Threads value {threads}')
-        send('setoption name SolverType value GPSHistoryExperimental')
+        send('setoption name SolverType value GPSdfpn')
         send('isready')
         until('readyok')
         for sfen in POSITIONS:

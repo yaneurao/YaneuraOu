@@ -1,7 +1,7 @@
-// Experimental integration of the GPS/OpenShogiLib df-pn components.
+// Integration of the GPS/OpenShogiLib df-pn components.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
-#ifndef GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
-#define GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
+#ifndef GPS_DFPN_SOLVER_H_INCLUDED
+#define GPS_DFPN_SOLVER_H_INCLUDED
 
 #include <algorithm>
 #include <array>
@@ -44,7 +44,7 @@
 #include "proof_line.h"
 #include "pv_progress.h"
 #include "proof_tree.h"
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "fixed_proof_fallback_study.h"
 #endif
 #include "shared_mate_table.h"
@@ -72,7 +72,7 @@ inline void count_direct_checks(DirectChecksDiagnostic reason) {
 }
 #endif
 
-enum class ExperimentalStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart, Refresh };
+enum class DfpnStatus { Complete, Threshold, NodeLimit, DepthLimit, Unsupported, Stopped, TableLimit, Restart, Refresh };
 struct PathCollectionConfig {
     std::size_t trigger = 0; // 0は回収しない。
     std::uint64_t interval = 64;
@@ -136,7 +136,7 @@ struct ShortSearchConfig {
     bool proof_tree_prefer_proof_move = false; // 試験用。証明手を候補の先頭に置く。
     bool proof_tree_uses_search_budget = false; // 復元も探索全体のノード上限に含める。
     bool proof_tree_strict_twofold = false; // 復元中は祖先局面への再訪を認めない。
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
     bool fixed_proof_graph = false; // 研究用。手順表のarenaを再利用してから従来復元へ戻す。
     int single_king_quick_min_depth = -1; // 研究用。-1は無効、非負ならその深さから試す。
     bool fixed_proof_alternate_checks = false; // 研究用。固定手が未完成なら別の王手も検証。
@@ -221,8 +221,8 @@ inline ShortSearchConfig staged_dag_oracle_three_ply_config() {
     return config;
 }
 
-struct ExperimentalResult {
-    ExperimentalStatus status = ExperimentalStatus::Unsupported;
+struct DfpnResult {
+    DfpnStatus status = DfpnStatus::Unsupported;
     Record record;
     std::uint64_t nodes = 0;
     ProofLine line{};
@@ -234,7 +234,7 @@ struct ExperimentalResult {
     std::size_t peak_position_records = 0;
     std::uint64_t root_iterations = 0;
     std::uint64_t proof_tree_nodes = 0; // 既定ではnodesに含まない。設定時は内数。
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t fixed_proof_graph_nodes = 0;
     FixedDagStatus fixed_proof_graph_status = FixedDagStatus::MissingProof; // attemptedがfalseなら未実行。
     bool fixed_proof_graph_attempted = false, fixed_proof_graph_fallback = false;
@@ -273,18 +273,17 @@ struct ExperimentalResult {
 #endif
 };
 
-// 検証用探索。共有表の担当記録は試験可能だが、本家の並列探索の
-// ワーカー起動・再開通知は未接続。GPSExperimentalとして選択できる。
+// GPSdfpn の探索本体。並列探索では各ワーカーが共有局面表を参照する。
 // 各searchで表を作り直し、異なる初期局面の駒総数を混ぜない。
 template<typename Records>
-class BasicExperimentalSolver {
+class BasicDfpnSolver {
 #if !STOCKFISH
     friend void YaneuraOu::Position::UnitTest(Test::UnitTester&, IEngine&);
 #endif
    public:
     // 共有表を使う試験経路では、表とarenaを探索中生存させる。
     // 探索木の協調分割や再開通知は未接続であり、通常は単一探索で使う。
-    explicit BasicExperimentalSolver(ConcurrentPositionRecordTable* shared_records = nullptr)
+    explicit BasicDfpnSolver(ConcurrentPositionRecordTable* shared_records = nullptr)
         : shared_records_(shared_records) {}
     // 共有局面表を使う試験探索で、探索中の局面に担当ビットを付ける。
     // 複数ワーカーで使う際の探索分担・再開通知は別途必要。
@@ -299,7 +298,7 @@ class BasicExperimentalSolver {
     // 同じ根を探索するワーカーだけで共有する。探索中は変更・破棄しない。
     // 異なる根で局面表を共有する場合も、同時使用するワーカー番号は表内で重複させない。
     void set_restart_signals(PositionRestartSignals* signals) { restart_signals_ = signals; }
-    ExperimentalResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
+    DfpnResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
                               PathCollectionConfig collection = {},
@@ -378,23 +377,23 @@ class BasicExperimentalSolver {
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
         // 完了通知と外部停止を同一にすると、自分の手順復元も停止してしまう。
         if (group_stop && group_stop == stop)
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
         if (stopped())
-            return {ExperimentalStatus::Stopped, initial, 0};
+            return {DfpnStatus::Stopped, initial, 0};
         if (worker_id_ && (!shared_records_ || !shared_records_->parallel_enabled()))
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
         if (depth_limit < 0 || depth_limit >= MAX_PLY || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
         if constexpr (std::is_same_v<Records, RecordTable>)
             if (short_search_.depth_scoped_records)
-                return {ExperimentalStatus::Unsupported, initial, 0};
+                return {DfpnStatus::Unsupported, initial, 0};
         // 別のPositionや祖先のキーを照会するオラクルは、残り手数をまだ渡せない。
         if (short_search_.depth_scoped_records
             && (short_search_.osl_dag_tracing || short_search_.blocking_oracle_node_limit
                 || short_search_.grandparent_oracle_node_limit))
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
         if (short_search_.depth_frontier_refutation && !short_search_.depth_scoped_records)
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
         // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
         const auto scratch_size = std::size_t(depth_limit) + 1;
         if (child_scratch_.size() < scratch_size)
@@ -406,11 +405,11 @@ class BasicExperimentalSolver {
         if (defense_escape_scratch_.size() < scratch_size)
             defense_escape_scratch_.resize(scratch_size);
         if (need_numbers && !piece_numbers_)
-            return {ExperimentalStatus::Unsupported, initial, 0};
+            return {DfpnStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
-            return {ExperimentalStatus::DepthLimit, initial, 0};
+            return {DfpnStatus::DepthLimit, initial, 0};
 #endif
         // 共有表は呼び出し元のarenaを使うため、探索ごとの局面表領域を重複確保しない。
         BoundedArena position_arena(std::is_same_v<Records, RecordTable> ? table_limits_.position_record_bytes : 0,
@@ -420,7 +419,7 @@ class BasicExperimentalSolver {
             record_storage.emplace(pos.side_to_move(), table_limits_.position_record_bytes ? &position_arena : nullptr);
         else {
             if (!shared_records_ || !shared_records_->available())
-                return {ExperimentalStatus::Unsupported, initial, 0};
+                return {DfpnStatus::Unsupported, initial, 0};
             record_storage.emplace(*shared_records_, pos.side_to_move());
             if (short_search_.depth_scoped_records)
                 record_storage->set_depth_scope(pos, depth_limit, short_search_.depth_frontier_refutation);
@@ -438,7 +437,7 @@ class BasicExperimentalSolver {
         auto result = attack(pos, records, paths, PathEncoding(pos.side_to_move()),
                              ProofDisproof(RootProofThreshold, RootDisproofThreshold), 0);
         std::uint64_t root_iterations = 1;
-        while (root_iteration.initial_nodes && result.status == ExperimentalStatus::NodeLimit
+        while (root_iteration.initial_nodes && result.status == DfpnStatus::NodeLimit
                && nodes_ < node_limit && !stopped())
         {
             paths.clear();
@@ -458,19 +457,19 @@ class BasicExperimentalSolver {
             ++root_iterations;
         }
         if (root_iteration.initial_nodes && stopped())
-            result.status = ExperimentalStatus::Stopped;
+            result.status = DfpnStatus::Stopped;
         if (invalid_shared_move_) {
-            if (result.status != ExperimentalStatus::Stopped) result.status = ExperimentalStatus::Unsupported;
+            if (result.status != DfpnStatus::Stopped) result.status = DfpnStatus::Unsupported;
             result.record.best_move = Move::none();
         }
-        auto status = result.status == ExperimentalStatus::Complete
+        auto status = result.status == DfpnStatus::Complete
                          && !result.record.proof_disproof.is_final()
-                          ? ExperimentalStatus::Threshold : result.status;
+                          ? DfpnStatus::Threshold : result.status;
         // 境界の反証を含む可能性があるため、根の不詰を無制限の不詰として返さない。
-        if (short_search_.depth_frontier_refutation && status == ExperimentalStatus::Complete
+        if (short_search_.depth_frontier_refutation && status == DfpnStatus::Complete
             && result.record.proof_disproof.is_checkmate_fail())
-            status = ExperimentalStatus::DepthLimit;
-        ExperimentalResult output{status, result.record, nodes_};
+            status = DfpnStatus::DepthLimit;
+        DfpnResult output{status, result.record, nodes_};
         output.path_collections = path_collections_;
         output.path_records_collected = path_records_collected_;
         output.record_collections = record_collections_;
@@ -511,16 +510,16 @@ class BasicExperimentalSolver {
         // 本家と同様、根で確定したら先に他ワーカーを停止してから手順を復元する。
         // group_stopは同一の根を探索するワーカーだけで共有し、呼び出し元が初期化する。
         // 手順復元には外部停止stopを渡すため、この通知で自分の復元は中断されない。
-        if (group_stop_ && status == ExperimentalStatus::Complete
+        if (group_stop_ && status == DfpnStatus::Complete
             && (result.record.proof_disproof.is_final() || result.record.proof_disproof.is_loop_detection())) {
             bool expected = false;
             if (!group_stop_->compare_exchange_strong(expected, true, std::memory_order_relaxed)) {
                 // 既に別ワーカーが確定していれば、手順復元を重複させない。
-                output.status = ExperimentalStatus::Stopped;
+                output.status = DfpnStatus::Stopped;
                 return output;
             }
         }
-        if (status == ExperimentalStatus::Complete && result.record.proof_disproof.is_checkmate_success()
+        if (status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
             && !(short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest))
         {
             if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
@@ -535,7 +534,7 @@ class BasicExperimentalSolver {
                   short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
                   short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
                   short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
                 if (short_search_.fixed_proof_graph && proof_config.strict_twofold
                     && !proof_config.require_shortest_root && path_arena.capacity()
                     && (!stop || !stop->load(std::memory_order_relaxed))) {
@@ -628,7 +627,7 @@ class BasicExperimentalSolver {
         }
     }
 
-    struct Result { ExperimentalStatus status; Record record; };
+    struct Result { DfpnStatus status; Record record; };
     static bool valid_stored_move(const Position& pos, Color attacker, const Record& record) {
         const Move best = record.best_move;
         return best == Move::none() || GpsDfpn::valid_stored_move(pos, best, attacker);
@@ -660,7 +659,7 @@ class BasicExperimentalSolver {
         }();
         const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack(), remaining};
         if (!(signal->key == here)) {
-            if (depth > 0) return Result{ExperimentalStatus::Restart, current};
+            if (depth > 0) return Result{DfpnStatus::Restart, current};
             restart_signals_->clear_restart(*worker_id_, *signal);
             return std::nullopt;
         }
@@ -668,11 +667,11 @@ class BasicExperimentalSolver {
         Record found;
         if (!records.probe_exact(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE), found)
             || !valid_stored_move(pos, paths.attack(), found)) return std::nullopt;
-        if (!found.proof_disproof.is_final()) return Result{ExperimentalStatus::Refresh, std::move(found)};
+        if (!found.proof_disproof.is_final()) return Result{DfpnStatus::Refresh, std::move(found)};
         // 読み出した直後に自分の担当を解除し、そのビットは親に伝えない。
         working.reset();
         found.working_threads &= ~(std::uint32_t(1) << *worker_id_);
-        return Result{ExperimentalStatus::Complete, std::move(found)};
+        return Result{DfpnStatus::Complete, std::move(found)};
     }
     struct GrandparentFrame {
         const DefenseNode* node = nullptr;
@@ -702,7 +701,7 @@ class BasicExperimentalSolver {
 
     // 合流元の追跡が無効なら、呼び出し側で追跡関数への引数の準備も省く。
     template<typename Node>
-    ExperimentalStatus trace_dag_children(Position& pos, Node& node, const Records& records,
+    DfpnStatus trace_dag_children(Position& pos, Node& node, const Records& records,
                                           std::optional<std::size_t> only_child = std::nullopt) {
         ASSERT_LV3(short_search_.osl_dag_tracing);
         constexpr std::uint32_t InitialDagThreshold = 256;
@@ -730,7 +729,7 @@ class BasicExperimentalSolver {
                 || std::max(value.proof(), value.disproof()) < InitialDagThreshold)
                 continue;
             if (stopped())
-                return ExperimentalStatus::Stopped;
+                return DfpnStatus::Stopped;
             ++dag_trace_attempts_;
             // 手数制限付き表と合流追跡の併用はsearch()入口で拒否している。
             // そのため追跡中の表照会は現在のPositionに依存しない。
@@ -756,14 +755,14 @@ class BasicExperimentalSolver {
             if (result == DagTraceStatus::Found)
                 ++dag_trace_found_;
             else if (result == DagTraceStatus::InvalidFrame)
-                return ExperimentalStatus::Unsupported;
+                return DfpnStatus::Unsupported;
         }
-        return ExperimentalStatus::Complete;
+        return DfpnStatus::Complete;
     }
 
     // 閾値またはノード上限で戻る前に、選択中の子の以前の経路を調べる。
     template<typename Node>
-    ExperimentalStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, Records& records) {
+    DfpnStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, Records& records) {
         ASSERT_LV3(short_search_.osl_dag_tracing);
         constexpr std::uint32_t FinalDagThreshold = 64;
         auto&& child = node.children[index];
@@ -773,9 +772,9 @@ class BasicExperimentalSolver {
             || same_dag_predecessor(child.state.record.last_move, child.state.record.last_captured,
                                     child.move, pos.piece_on(child.move.to_sq()))
             || std::max(value.proof(), value.disproof()) < FinalDagThreshold)
-            return ExperimentalStatus::Complete;
+            return DfpnStatus::Complete;
         if (stopped())
-            return ExperimentalStatus::Stopped;
+            return DfpnStatus::Stopped;
         // 本家比較で子の記録全体を保存するときは実局面が必要。
         bool needs_position = false;
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -810,7 +809,7 @@ class BasicExperimentalSolver {
                 if (!store_record(pos, records, child.state.record))
                 {
                     pos.undo_move(child.move);
-                    return ExperimentalStatus::TableLimit;
+                    return DfpnStatus::TableLimit;
                 }
             }
             else
@@ -819,28 +818,28 @@ class BasicExperimentalSolver {
         }
         if (!key)
             pos.undo_move(child.move);
-        return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
-                                                       : ExperimentalStatus::Complete;
+        return result == DagTraceStatus::InvalidFrame ? DfpnStatus::Unsupported
+                                                       : DfpnStatus::Complete;
     }
 
     // 同じ攻方局面を別の手から再訪した場合、現在の経路を一手前からたどる。
-    ExperimentalStatus trace_dag_final_self(Position& pos, Record& record, Move previous_move, Piece previous_capture,
+    DfpnStatus trace_dag_final_self(Position& pos, Record& record, Move previous_move, Piece previous_capture,
                                              Move incoming_move, const Records& records) {
         ASSERT_LV3(short_search_.osl_dag_tracing);
         if (!previous_move.is_ok()
             || same_dag_predecessor(previous_move, previous_capture, incoming_move, record.last_captured)
             || record.proof_disproof.is_final()
             || std::max(record.proof_disproof.proof(), record.proof_disproof.disproof()) < 64)
-            return ExperimentalStatus::Complete;
+            return DfpnStatus::Complete;
         if (stopped())
-            return ExperimentalStatus::Stopped;
+            return DfpnStatus::Stopped;
         ++dag_self_attempts_;
         const auto result = trace_dag_source(pos.board_key(), record.stands, pos.side_to_move(), record,
                                              records, dag_frames_, 1, std::min<std::size_t>(1600, depth_limit_));
         if (result == DagTraceStatus::Found)
             ++dag_self_found_;
-        return result == DagTraceStatus::InvalidFrame ? ExperimentalStatus::Unsupported
-                                                       : ExperimentalStatus::Complete;
+        return result == DagTraceStatus::InvalidFrame ? DfpnStatus::Unsupported
+                                                       : DfpnStatus::Complete;
     }
 
     bool stopped() const {
@@ -888,24 +887,24 @@ class BasicExperimentalSolver {
         if (visit.status() != NodeVisitStatus::AlreadyVisiting)
         {
             if (!visit.has_room_for_loop(path, table_limits_.path_twins_per_record))
-                return {ExperimentalStatus::TableLimit, record};
+                return {DfpnStatus::TableLimit, record};
             if (!visit.has_room_for_loop(path, 0, table_limits_.path_twins))
                 maybe_collect_paths(paths, true);
             if (!visit.has_room_for_loop(path, 0, table_limits_.path_twins))
-                return {ExperimentalStatus::TableLimit, record};
+                return {DfpnStatus::TableLimit, record};
             bool memory_exhausted = false;
             if (!visit.remember_loop(path, record, &memory_exhausted))
             {
                 if (!memory_exhausted)
-                    return {ExperimentalStatus::Unsupported, record};
+                    return {DfpnStatus::Unsupported, record};
                 maybe_collect_paths(paths, true);
                 if (!visit.remember_loop(path, record, &memory_exhausted))
-                    return {memory_exhausted ? ExperimentalStatus::TableLimit : ExperimentalStatus::Unsupported,
+                    return {memory_exhausted ? DfpnStatus::TableLimit : DfpnStatus::Unsupported,
                             record};
             }
         }
         record.proof_disproof = ProofDisproof::loop_detection();
-        return {ExperimentalStatus::Complete, record};
+        return {DfpnStatus::Complete, record};
     }
 
     static bool contains_path(const PathRecord& record, const PathEncoding& path) {
@@ -968,7 +967,7 @@ class BasicExperimentalSolver {
 
 #if defined(GPS_DFPN_TRACE_COMPARE)
     struct OracleStoreContext {
-        BasicExperimentalSolver* solver;
+        BasicDfpnSolver* solver;
         Records* records;
         bool failed = false;
     };
@@ -1095,11 +1094,11 @@ class BasicExperimentalSolver {
 
     // 証明済みの合駒から同じ升の未確定応手を検証する。
     // オラクルの失敗・個別上限は通常探索に戻し、証明済みの子だけを集約する。
-    ExperimentalStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
+    DfpnStatus simulate_blocking(Position& pos, DefenseNode& node, std::size_t source_index,
                                           Records& records, PathTable& paths, int depth, ProofDisproof threshold) {
         const Move source = node.children[source_index].move;
         if (!short_search_.blocking_oracle_node_limit || !source.is_drop())
-            return ExperimentalStatus::Complete;
+            return DfpnStatus::Complete;
         // この呼び出し中は親局面と証明元の合駒が固定される。
         std::unique_ptr<Position> source_cache;
         for (std::size_t i = 0; i < node.children.size(); ++i)
@@ -1109,9 +1108,9 @@ class BasicExperimentalSolver {
                 || child.state.record.proof_disproof.is_final() || child.move.to_sq() != source.to_sq())
                 continue;
             if (stopped())
-                return ExperimentalStatus::Stopped;
+                return DfpnStatus::Stopped;
             if (nodes_ >= limit_)
-                return ExperimentalStatus::NodeLimit;
+                return DfpnStatus::NodeLimit;
             const auto allowance = std::min(short_search_.blocking_oracle_node_limit, limit_ - nodes_);
             ++blocking_oracle_attempts_;
             // 本家のA3事前探索が有効なとき、証明元がない場合の１手探索は行わない。
@@ -1159,7 +1158,7 @@ class BasicExperimentalSolver {
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
                 if (!parentPath || parentPath->distance >= PathRecord::MaxDistance - 1)
-                    return ExperimentalStatus::Unsupported;
+                    return DfpnStatus::Unsupported;
                 oracle_config.visit_paths = &paths;
                 oracle_config.max_path_records = table_limits_.path_records;
                 oracle_config.initial_distance = parentPath->distance + 1;
@@ -1173,10 +1172,10 @@ class BasicExperimentalSolver {
             blocking_oracle_nodes_ += proof.nodes;
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (proofStore.failed)
-                return ExperimentalStatus::TableLimit;
+                return DfpnStatus::TableLimit;
 #endif
             if (proof.status == OracleVerifyStatus::Stopped)
-                return ExperimentalStatus::Stopped;
+                return DfpnStatus::Stopped;
             if (short_search_.osl_fixed_depth_estimate && proof.status == OracleVerifyStatus::Incomplete
                 && proof.nodes)
             {
@@ -1212,19 +1211,19 @@ class BasicExperimentalSolver {
                 const bool stored = skipStore || store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
-                    return ExperimentalStatus::TableLimit;
+                    return DfpnStatus::TableLimit;
                 if (update_defense_child(pos, node, i, proof.record, child.state.path)
                     != ChildUpdateStatus::Continue)
-                    return ExperimentalStatus::Unsupported;
+                    return DfpnStatus::Unsupported;
                 ++blocking_oracle_proven_;
             }
             if (nodes_ >= limit_)
-                return ExperimentalStatus::NodeLimit;
+                return DfpnStatus::NodeLimit;
         }
-        return ExperimentalStatus::Complete;
+        return DfpnStatus::Complete;
     }
 
-    ExperimentalStatus simulate_grandparent(Position& pos, DefenseNode& node, Move incoming_check,
+    DfpnStatus simulate_grandparent(Position& pos, DefenseNode& node, Move incoming_check,
                                              const GrandparentFrame* frame, Records& records,
                                              PathTable& paths, int depth,
                                              std::unique_ptr<Position>& grandparent,
@@ -1234,7 +1233,7 @@ class BasicExperimentalSolver {
             || !well_formed_oracle_move(incoming_check) || incoming_check.is_drop()
             || frame->previous_check.to_sq() != incoming_check.from_sq()
             || frame->defense.to_sq() != incoming_check.to_sq())
-            return ExperimentalStatus::Complete;
+            return DfpnStatus::Complete;
         const std::size_t first = only_child ? *only_child : 0;
         const std::size_t end = only_child ? first + 1 : node.children.size();
         assert(end <= node.children.size());
@@ -1257,7 +1256,7 @@ class BasicExperimentalSolver {
                         // 必要になったときだけ直前２手を戻して祖父局面を復元する。
                         grandparent.reset(new Position);
                         if (!restore_grandparent_from_history(*grandparent, pos, frame->defense, incoming_check))
-                            return ExperimentalStatus::Unsupported;
+                            return DfpnStatus::Unsupported;
                         ++grandparent_position_loads_;
                     }
                     if (!same_grandparent_capture(pos, *grandparent, child.move))
@@ -1269,9 +1268,9 @@ class BasicExperimentalSolver {
             if (!source_proven)
                 continue;
             if (stopped())
-                return ExperimentalStatus::Stopped;
+                return DfpnStatus::Stopped;
             if (nodes_ >= limit_)
-                return ExperimentalStatus::NodeLimit;
+                return DfpnStatus::NodeLimit;
             const auto allowance = std::min(short_search_.grandparent_oracle_node_limit, limit_ - nodes_);
             ++grandparent_oracle_attempts_;
             // 本家のA3事前探索が有効なとき、証明元がない場合の１手探索は行わない。
@@ -1314,7 +1313,7 @@ class BasicExperimentalSolver {
             {
                 const auto* parentPath = paths.probe(pos.board_key(), pos.hand_of(BLACK));
                 if (!parentPath || parentPath->distance >= PathRecord::MaxDistance - 1)
-                    return ExperimentalStatus::Unsupported;
+                    return DfpnStatus::Unsupported;
                 oracle_config.visit_paths = &paths;
                 oracle_config.max_path_records = table_limits_.path_records;
                 oracle_config.initial_distance = parentPath->distance + 1;
@@ -1327,10 +1326,10 @@ class BasicExperimentalSolver {
             grandparent_oracle_nodes_ += proof.nodes;
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (proofStore.failed)
-                return ExperimentalStatus::TableLimit;
+                return DfpnStatus::TableLimit;
 #endif
             if (proof.status == OracleVerifyStatus::Stopped)
-                return ExperimentalStatus::Stopped;
+                return DfpnStatus::Stopped;
 #if defined(GPS_DFPN_TRACE_COMPARE)
             // 本家は祖父局面の証明を再利用できなかった場合にも、オラクルが
             // 作成した子の手順表を後続の合駒集約で参照する。
@@ -1353,16 +1352,16 @@ class BasicExperimentalSolver {
                 const bool stored = skipStore || store_record(pos, records, proof.record);
                 pos.undo_move(child.move);
                 if (!stored)
-                    return ExperimentalStatus::TableLimit;
+                    return DfpnStatus::TableLimit;
                 if (update_defense_child(pos, node, i, proof.record, child.state.path)
                     != ChildUpdateStatus::Continue)
-                    return ExperimentalStatus::Unsupported;
+                    return DfpnStatus::Unsupported;
                 ++grandparent_oracle_proven_;
             }
             if (nodes_ >= limit_)
-                return ExperimentalStatus::NodeLimit;
+                return DfpnStatus::NodeLimit;
         }
-        return ExperimentalStatus::Complete;
+        return DfpnStatus::Complete;
     }
 
     Result attack(Position& pos, Records& records, PathTable& paths, const PathEncoding& path,
@@ -1372,16 +1371,16 @@ class BasicExperimentalSolver {
         if (parent_path_out) *parent_path_out = nullptr;
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
-            return {ExperimentalStatus::Stopped, empty};
+            return {DfpnStatus::Stopped, empty};
         if (nodes_ >= limit_)
-            return {ExperimentalStatus::NodeLimit, empty};
+            return {DfpnStatus::NodeLimit, empty};
         if (depth > depth_limit_)
-            return {ExperimentalStatus::DepthLimit, empty};
+            return {DfpnStatus::DepthLimit, empty};
         if (short_search_.depth_frontier_refutation && depth == depth_limit_) {
             add_nodes(1);
             empty.set_disproof_pieces(HAND_ZERO);
             empty.proof_disproof = ProofDisproof::no_checkmate();
-            return {ExperimentalStatus::Complete, empty};
+            return {DfpnStatus::Complete, empty};
         }
         const auto start = nodes_;
         add_nodes(1);
@@ -1394,7 +1393,7 @@ class BasicExperimentalSolver {
         if (needs_path_space())
             maybe_collect_paths(paths, true);
         if (needs_path_space())
-            return {ExperimentalStatus::TableLimit, empty};
+            return {DfpnStatus::TableLimit, empty};
         std::optional<NodeVisit> visit_holder;
         visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
         if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
@@ -1403,7 +1402,7 @@ class BasicExperimentalSolver {
             maybe_collect_paths(paths, true);
             visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
             if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
-                return {ExperimentalStatus::TableLimit, empty};
+                return {DfpnStatus::TableLimit, empty};
         }
         NodeVisit& visit = *visit_holder;
         // 訪問中はGCがこの記録を保持する。復帰直後から親が受け取るまで
@@ -1427,7 +1426,7 @@ class BasicExperimentalSolver {
                     && pos.legal(candidate) && pos.gives_check(candidate))
                     mate = candidate;
             }
-#if defined(GPS_DFPN_RESEARCH_OPTIONS) && !defined(LONG_EFFECT_LIBRARY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)) && !defined(LONG_EFFECT_LIBRARY)
             else if (short_search_.single_king_quick_min_depth >= 0
                      && depth >= short_search_.single_king_quick_min_depth)
                 mate = single_king_quick_candidate(pos);
@@ -1445,15 +1444,15 @@ class BasicExperimentalSolver {
                     const bool verified = set_defense_leaf(pos, escapes, child);
                     pos.undo_move(mate);
                     if (stopped())
-                        return {ExperimentalStatus::Stopped, parent};
+                        return {DfpnStatus::Stopped, parent};
                     if (verified && result_after_move(child.proof_disproof, mate).is_checkmate_success())
                     {
                         add_nodes(1);
                         set_checkmate_attack(parent, attack_color, child, mate, captured);
                         parent.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
                         if (!save_record(pos, records, visit, parent, start, true))
-                            return {ExperimentalStatus::TableLimit, parent};
-                        return {ExperimentalStatus::Complete, parent};
+                            return {DfpnStatus::TableLimit, parent};
+                        return {DfpnStatus::Complete, parent};
                     }
                 }
             }
@@ -1488,15 +1487,15 @@ class BasicExperimentalSolver {
                         {progress_nodes_, nodes_}, a3_paths, piece_numbers_ ? &*piece_numbers_ : nullptr, nullptr,
                         short_search_.osl_attack_three_ply_immediate_order, short_search_.osl_immediate_filter);
                     add_nodes(proof.nodes);
-                    if (proof.status == ShortMateStatus::Stopped) return {ExperimentalStatus::Stopped, previous};
-                    if (proof.status == ShortMateStatus::NodeLimit) return {ExperimentalStatus::NodeLimit, previous};
+                    if (proof.status == ShortMateStatus::Stopped) return {DfpnStatus::Stopped, previous};
+                    if (proof.status == ShortMateStatus::NodeLimit) return {DfpnStatus::NodeLimit, previous};
                     if (proof.status == ShortMateStatus::Found)
                     {
                         Record found = proof.record;
                         found.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
                         if (!save_record(pos, records, visit, found, start, true))
-                            return {ExperimentalStatus::TableLimit, found};
-                        return {ExperimentalStatus::Complete, found};
+                            return {DfpnStatus::TableLimit, found};
+                        return {DfpnStatus::Complete, found};
                     }
                 }
             }
@@ -1511,23 +1510,23 @@ class BasicExperimentalSolver {
             add_nodes(short_result.nodes);
             short_search_nodes_ += short_result.nodes;
             if (short_result.status == ShortMateStatus::Stopped)
-                return {ExperimentalStatus::Stopped, empty};
+                return {DfpnStatus::Stopped, empty};
             if (short_result.status == ShortMateStatus::NodeLimit)
-                return {ExperimentalStatus::NodeLimit, empty};
+                return {DfpnStatus::NodeLimit, empty};
             if (short_result.status == ShortMateStatus::PlyLimit)
-                return {ExperimentalStatus::DepthLimit, empty};
+                return {DfpnStatus::DepthLimit, empty};
             if (short_result.status == ShortMateStatus::Unsupported)
-                return {ExperimentalStatus::Unsupported, empty};
+                return {DfpnStatus::Unsupported, empty};
             if (short_result.status == ShortMateStatus::Found)
             {
                 Record parent = short_result.record;
                 parent.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
                 if (!save_record(pos, records, visit, parent, start, true))
-                    return {ExperimentalStatus::TableLimit, parent};
-                return {ExperimentalStatus::Complete, parent};
+                    return {DfpnStatus::TableLimit, parent};
+                return {DfpnStatus::Complete, parent};
             }
             if (nodes_ >= limit_)
-                return {ExperimentalStatus::NodeLimit, empty};
+                return {DfpnStatus::NodeLimit, empty};
         }
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
@@ -1697,13 +1696,13 @@ class BasicExperimentalSolver {
         }
         ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_buffer);
         if (stopped())
-            return {ExperimentalStatus::Stopped, node.record};
+            return {DfpnStatus::Stopped, node.record};
         if (node.status == AttackNodeStatus::Unsupported)
-            return {ExperimentalStatus::Unsupported, node.record};
+            return {DfpnStatus::Unsupported, node.record};
 #if defined(GPS_DFPN_TRACE_COMPARE)
         // 本家は持駒優越を含む表の確定値を、その局面の記録に保存せずに返す。
         if (short_search_.osl_fixed_depth_estimate && node.final_from_table)
-            return {ExperimentalStatus::Complete, node.record};
+            return {DfpnStatus::Complete, node.record};
 #endif
         const Move recordedLastMove = node.record.last_move;
         const Piece recordedLastCapture = node.record.last_captured;
@@ -1714,7 +1713,7 @@ class BasicExperimentalSolver {
         if (short_search_.osl_dag_tracing)
         {
             const auto dagStatus = trace_dag_children(pos, node, records);
-            if (dagStatus != ExperimentalStatus::Complete)
+            if (dagStatus != DfpnStatus::Complete)
                 return {dagStatus, node.record};
         }
         if (node.status == AttackNodeStatus::Final)
@@ -1730,20 +1729,20 @@ class BasicExperimentalSolver {
             }
             // OSLは王手がない攻方末端を、その場で返して局面表には保存しない。
             if (short_search_.osl_no_store_attack_leaf && node.no_checks)
-                return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::Complete, node.record};
             if (!save_attack_node(pos, records, visit, node, start, true))
-                return {ExperimentalStatus::TableLimit, node.record};
-            return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::TableLimit, node.record};
+            return {DfpnStatus::Complete, node.record};
         }
         std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
                 auto initial = node.record_for_table();
-                if (!initial) return {ExperimentalStatus::Unsupported, node.record};
+                if (!initial) return {DfpnStatus::Unsupported, node.record};
                 initial->last_move = recordedLastMove;
                 initial->last_captured = recordedLastCapture;
                 if (!begin_work(pos, records, paths, working, *initial, depth))
-                    return {ExperimentalStatus::TableLimit, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
             }
         }
         const auto average = attack_frontier_proof_average(node);
@@ -1751,13 +1750,13 @@ class BasicExperimentalSolver {
         while (true)
         {
             if (stopped())
-                return {ExperimentalStatus::Stopped, node.record};
+                return {DfpnStatus::Stopped, node.record};
             if (worker_id_ && restart_signals_)
             {
                 if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                    if (restart->status != DfpnStatus::Refresh) return *restart;
                     if (node.move_order && !node.move_order->to_ordered(restart->record))
-                        return {ExperimentalStatus::Unsupported, node.record};
+                        return {DfpnStatus::Unsupported, node.record};
                     merge_restart_progress(restart->record, node.record);
                     node.record = std::move(restart->record);
                 }
@@ -1768,22 +1767,22 @@ class BasicExperimentalSolver {
             node.record.dag_moves = it.dag_moves;
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported)
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             visit.update_distance(it.max_child_distance);
             if (it.status != AttackIterationStatus::Descend)
             {
                 const auto value = make_value(it.minimum, it.disproof_sum);
                 if (!value)
-                    return {ExperimentalStatus::Unsupported, node.record};
+                    return {DfpnStatus::Unsupported, node.record};
                 if (value->is_loop_detection())
                 {
                     // 循環は手順表に残すが、それまでの探索量と解決済みの手は
                     // 未確定の局面記録として保存する。
                     node.record.proof_disproof = ProofDisproof::unknown();
                     if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr))
-                        return {ExperimentalStatus::TableLimit, node.record};
+                        return {DfpnStatus::TableLimit, node.record};
                     if (node.record.proof_disproof.is_final())
-                        return {ExperimentalStatus::Complete, node.record};
+                        return {DfpnStatus::Complete, node.record};
                     return loop_result(visit, paths, path, node.record);
                 }
                 node.record.proof_disproof = *value;
@@ -1793,22 +1792,22 @@ class BasicExperimentalSolver {
                 {
                     const auto selfDag = trace_dag_final_self(pos, node.record, recordedLastMove, recordedLastCapture,
                                                               incoming_move, records);
-                    if (selfDag != ExperimentalStatus::Complete)
+                    if (selfDag != DfpnStatus::Complete)
                         return {selfDag, node.record};
                     if (it.next_index < node.children.size())
                     {
                         const auto finalDag = trace_dag_final_child(pos, node, it.next_index, records);
-                        if (finalDag != ExperimentalStatus::Complete)
+                        if (finalDag != DfpnStatus::Complete)
                             return {finalDag, node.record};
                     }
                 }
                 if (!save_attack_node(pos, records, visit, node, start, false, working ? &*working : nullptr,
                                       it.status == AttackIterationStatus::NodeLimit))
-                    return {ExperimentalStatus::TableLimit, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
                 if (node.record.proof_disproof.is_final())
-                    return {ExperimentalStatus::Complete, node.record};
-                return {it.status == AttackIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
-                                                                      : ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::Complete, node.record};
+                return {it.status == AttackIterationStatus::NodeLimit ? DfpnStatus::NodeLimit
+                                                                      : DfpnStatus::Complete, node.record};
             }
             const auto index = it.next_index;
             const Move move = node.children[index].move;
@@ -1818,7 +1817,7 @@ class BasicExperimentalSolver {
             const auto path_generation = paths.generation();
             std::optional<OslPieceNumbers::Undo> number_undo;
             if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             if (piece_numbers_ || short_search_.osl_partial_defense)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
             if (pv_progress_) active_line_.push_back(move);
@@ -1833,17 +1832,17 @@ class BasicExperimentalSolver {
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_ || short_search_.osl_partial_defense) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
-            if (next.status == ExperimentalStatus::Restart) continue;
-            if (next.status != ExperimentalStatus::Complete)
+            if (next.status == DfpnStatus::Restart) continue;
+            if (next.status != DfpnStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_attack_child(pos, node, index, next.record, child_path);
             if (update == ChildUpdateStatus::Unsupported)
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Final)
             {
                 if (!save_attack_node(pos, records, visit, node, start, true, working ? &*working : nullptr))
-                    return {ExperimentalStatus::TableLimit, node.record};
-                return {ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
+                return {DfpnStatus::Complete, node.record};
             }
         }
     }
@@ -1855,20 +1854,20 @@ class BasicExperimentalSolver {
         if (parent_path_out) *parent_path_out = nullptr;
         Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
         if (stopped())
-            return {ExperimentalStatus::Stopped, empty};
+            return {DfpnStatus::Stopped, empty};
         if (nodes_ >= limit_)
-            return {ExperimentalStatus::NodeLimit, empty};
+            return {DfpnStatus::NodeLimit, empty};
         if (depth > depth_limit_)
-            return {ExperimentalStatus::DepthLimit, empty};
+            return {DfpnStatus::DepthLimit, empty};
         if (short_search_.depth_frontier_refutation && depth == depth_limit_) {
             add_nodes(1);
             const auto escapes = generate_escape_moves(pos);
-            if (!escapes.in_check) return {ExperimentalStatus::Unsupported, empty};
+            if (!escapes.in_check) return {DfpnStatus::Unsupported, empty};
             if (!set_defense_leaf(pos, escapes, empty)) {
                 empty.set_disproof_pieces(HAND_ZERO);
                 empty.proof_disproof = ProofDisproof::no_checkmate();
             }
-            return {ExperimentalStatus::Complete, empty};
+            return {DfpnStatus::Complete, empty};
         }
         const auto start = nodes_;
         add_nodes(1);
@@ -1881,7 +1880,7 @@ class BasicExperimentalSolver {
         if (needs_path_space())
             maybe_collect_paths(paths, true);
         if (needs_path_space())
-            return {ExperimentalStatus::TableLimit, empty};
+            return {DfpnStatus::TableLimit, empty};
         std::optional<NodeVisit> visit_holder;
         visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
         if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
@@ -1890,7 +1889,7 @@ class BasicExperimentalSolver {
             maybe_collect_paths(paths, true);
             visit_holder.emplace(paths, pos.board_key(), pos.hand_of(BLACK), path_distance);
             if (visit_holder->status() == NodeVisitStatus::AllocationFailed)
-                return {ExperimentalStatus::TableLimit, empty};
+                return {DfpnStatus::TableLimit, empty};
         }
         NodeVisit& visit = *visit_holder;
         // attack側と同じく、親は次のGCが起きる前にこの参照を受け取る。
@@ -2024,40 +2023,40 @@ class BasicExperimentalSolver {
         if (partial_defense)
             ++partial_defense_nodes_;
         if (stopped())
-            return {ExperimentalStatus::Stopped, node.record};
+            return {DfpnStatus::Stopped, node.record};
         if (node.status == DefenseNodeStatus::Loop)
             return loop_result(visit, paths, path, node.record);
         if (node.status == DefenseNodeStatus::Unsupported || node.status == DefenseNodeStatus::NotInCheck)
-            return {ExperimentalStatus::Unsupported, node.record};
+            return {DfpnStatus::Unsupported, node.record};
         if (node.status == DefenseNodeStatus::NeedsFullWidth)
         {
             // 部分幅を選んだ直後に別ワーカーが全幅へ移した場合もある。
             // 親へ未確定値を返し、次回は全応手で準備する。
             ++partial_defense_widened_;
             if (!save_defense_node(pos, records, visit, node, start))
-                return {ExperimentalStatus::TableLimit, node.record};
-            return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::TableLimit, node.record};
+            return {DfpnStatus::Complete, node.record};
         }
 #if defined(GPS_DFPN_TRACE_COMPARE)
         // 本家は局面表から得た確定値を、優越適用先の記録として保存しない。
         if (short_search_.osl_fixed_depth_estimate && node.final_from_table)
-            return {ExperimentalStatus::Complete, node.record};
+            return {DfpnStatus::Complete, node.record};
 #endif
         node.record.set_last_move(incoming_check, incoming_check.is_ok() ? pos.captured_piece() : PIECE_NB);
         if (node.status == DefenseNodeStatus::Final)
         {
             // OSLは応手なしの末端を返すだけで、その局面を局面表には保存しない。
             if (short_search_.osl_no_store_defense_leaf && node.no_escapes)
-                return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::Complete, node.record};
             if (!save_defense_node(pos, records, visit, node, start))
-                return {ExperimentalStatus::TableLimit, node.record};
-            return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::TableLimit, node.record};
+            return {DfpnStatus::Complete, node.record};
         }
         DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_check);
         if (short_search_.osl_dag_tracing && !sequential_defense)
         {
             const auto dagStatus = trace_dag_children(pos, node, records);
-            if (dagStatus != ExperimentalStatus::Complete)
+            if (dagStatus != DfpnStatus::Complete)
                 return {dagStatus, node.record};
         }
         // OSLでは各応手の短手数探索と初期値設定の後に、未確定の子だけを検証する。
@@ -2066,7 +2065,7 @@ class BasicExperimentalSolver {
         if (!defer_grandparent)
         {
             const auto result = simulate_grandparent(pos, node, incoming_check, grandparent, records, paths, depth, grandparent_position);
-            if (result != ExperimentalStatus::Complete)
+            if (result != DfpnStatus::Complete)
                 return {result, node.record};
         }
         // OSLのCHECKMATE_D2を参考に、応手の先で短手数の詰みを調べる。
@@ -2088,10 +2087,10 @@ class BasicExperimentalSolver {
                         if (node.status == DefenseNodeStatus::Final)
                         {
                             if (!save_defense_node(pos, records, visit, node, start))
-                                return {ExperimentalStatus::TableLimit, node.record};
-                            return {ExperimentalStatus::Complete, node.record};
+                                return {DfpnStatus::TableLimit, node.record};
+                            return {DfpnStatus::Complete, node.record};
                         }
-                        return {ExperimentalStatus::Unsupported, node.record};
+                        return {DfpnStatus::Unsupported, node.record};
                     }
                 }
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -2106,7 +2105,7 @@ class BasicExperimentalSolver {
                     {
                         if (update_defense_child(pos, node, i, refreshed.record, refreshed.path)
                             != ChildUpdateStatus::Continue)
-                            return {ExperimentalStatus::Unsupported, node.record};
+                            return {DfpnStatus::Unsupported, node.record};
                         continue;
                     }
                 }
@@ -2127,16 +2126,16 @@ class BasicExperimentalSolver {
                         if (short_search_.osl_dag_tracing)
                         {
                             const auto status = trace_dag_children(pos, node, records, i);
-                            if (status != ExperimentalStatus::Complete)
+                            if (status != DfpnStatus::Complete)
                                 return {status, node.record};
                         }
                     }
                     continue;
                 }
                 if (stopped())
-                    return {ExperimentalStatus::Stopped, node.record};
+                    return {DfpnStatus::Stopped, node.record};
                 if (nodes_ >= limit_)
-                    return {ExperimentalStatus::NodeLimit, node.record};
+                    return {DfpnStatus::NodeLimit, node.record};
                 if (three_ply && short_search_.defense_three_ply_total_limit
                     && short_nodes_here >= short_search_.defense_three_ply_total_limit)
                 {
@@ -2163,7 +2162,7 @@ class BasicExperimentalSolver {
                         && short_nodes_here >= short_search_.defense_three_ply_total_limit)
                     {
                         if (nodes_ >= limit_)
-                            return {ExperimentalStatus::NodeLimit, node.record};
+                            return {DfpnStatus::NodeLimit, node.record};
                         ++defense_three_ply_total_capped_;
                         break;
                     }
@@ -2222,36 +2221,36 @@ class BasicExperimentalSolver {
                 }
                 pos.undo_move(child.move);
                 if (!stored)
-                    return {ExperimentalStatus::TableLimit, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
                 if (short_result.status == ShortMateStatus::Stopped)
-                    return {ExperimentalStatus::Stopped, node.record};
+                    return {DfpnStatus::Stopped, node.record};
                 if (short_result.status == ShortMateStatus::NodeLimit)
                 {
                     if (!three_ply || nodes_ >= limit_)
-                        return {ExperimentalStatus::NodeLimit, node.record};
+                        return {DfpnStatus::NodeLimit, node.record};
                     ++defense_three_ply_capped_;
                     continue; // 応手ごとの上限なので、通常のdf-pnを続ける。
                 }
                 if (short_result.status == ShortMateStatus::PlyLimit)
-                    return {ExperimentalStatus::DepthLimit, node.record};
+                    return {DfpnStatus::DepthLimit, node.record};
                 if (short_result.status == ShortMateStatus::Unsupported)
-                    return {ExperimentalStatus::Unsupported, node.record};
+                    return {DfpnStatus::Unsupported, node.record};
                 if (short_result.status == ShortMateStatus::Found)
                 {
                     if (update_defense_child(pos, node, i, short_result.record, child.state.path)
                         != ChildUpdateStatus::Continue)
-                        return {ExperimentalStatus::Unsupported, node.record};
+                        return {DfpnStatus::Unsupported, node.record};
                     // OSLのD2ではここで他の合駒を検証しない。全幅へ移った
                     // とき、または通常の再帰探索で子を証明したときに行う。
                     if (short_search_.cache_defense_children && !short_search_.osl_fixed_depth_estimate)
                     {
                         const auto simulation = simulate_blocking(pos, node, i, records, paths, depth, threshold);
-                        if (simulation != ExperimentalStatus::Complete)
+                        if (simulation != DfpnStatus::Complete)
                             return {simulation, node.record};
                     }
                 }
                 if (nodes_ >= limit_)
-                    return {ExperimentalStatus::NodeLimit, node.record};
+                    return {DfpnStatus::NodeLimit, node.record};
                 if (defer_grandparent)
                 {
                     if (sequential_defense && child.state.path && !child.state.record.proof_disproof.is_final())
@@ -2264,13 +2263,13 @@ class BasicExperimentalSolver {
                     }
                     const auto result = simulate_grandparent(pos, node, incoming_check, grandparent,
                                                               records, paths, depth, grandparent_position, i);
-                    if (result != ExperimentalStatus::Complete)
+                    if (result != DfpnStatus::Complete)
                         return {result, node.record};
                 }
                 if (short_search_.osl_dag_tracing && sequential_defense)
                 {
                     const auto status = trace_dag_children(pos, node, records, i);
-                    if (status != ExperimentalStatus::Complete)
+                    if (status != DfpnStatus::Complete)
                         return {status, node.record};
                 }
             }
@@ -2285,10 +2284,10 @@ class BasicExperimentalSolver {
         if (node.deferred_refutation)
         {
             if (!finalize_deferred_defense(pos, node))
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             if (!save_defense_node(pos, records, visit, node, start))
-                return {ExperimentalStatus::TableLimit, node.record};
-            return {ExperimentalStatus::Complete, node.record};
+                return {DfpnStatus::TableLimit, node.record};
+            return {DfpnStatus::Complete, node.record};
         }
 #endif
         // OSLは部分幅から全幅へ移った直後、すでに証明した合駒を使って、
@@ -2302,7 +2301,7 @@ class BasicExperimentalSolver {
                 if (!node.record.solved.test(i) || !node.children[i].move.is_drop())
                     continue;
                 const auto result = simulate_blocking(pos, node, i, records, paths, depth, threshold);
-                if (result != ExperimentalStatus::Complete)
+                if (result != DfpnStatus::Complete)
                     return {result, node.record};
             }
         }
@@ -2310,9 +2309,9 @@ class BasicExperimentalSolver {
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
                 auto initial = node.record_for_table();
-                if (!initial) return {ExperimentalStatus::Unsupported, node.record};
+                if (!initial) return {DfpnStatus::Unsupported, node.record};
                 if (!begin_work(pos, records, paths, working, *initial, depth))
-                    return {ExperimentalStatus::TableLimit, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
             }
         }
         std::uint64_t average_sum = 0, average_count = 0;
@@ -2330,34 +2329,34 @@ class BasicExperimentalSolver {
         while (true)
         {
             if (stopped())
-                return {ExperimentalStatus::Stopped, node.record};
+                return {DfpnStatus::Stopped, node.record};
             if (worker_id_ && restart_signals_)
             {
                 if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != ExperimentalStatus::Refresh) return *restart;
+                    if (restart->status != DfpnStatus::Refresh) return *restart;
                     // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
                     if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
                         if (node.move_subset) {
                             auto selected = node.move_subset->select(restart->record);
-                            if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                            if (!selected) return {DfpnStatus::Unsupported, node.record};
                             merge_restart_progress(*selected, node.record);
                             auto combined = node.move_subset->merge(restart->record, *selected);
-                            if (!combined) return {ExperimentalStatus::Unsupported, node.record};
+                            if (!combined) return {DfpnStatus::Unsupported, node.record};
                             restart->record = std::move(*combined);
                         }
                         working.reset();
                         restart->record.working_threads &= ~(std::uint32_t(1) << *worker_id_);
-                        return {ExperimentalStatus::Complete, std::move(restart->record)};
+                        return {DfpnStatus::Complete, std::move(restart->record)};
                     }
                     if (node.move_subset) {
                         auto selected = node.move_subset->select(restart->record);
-                        if (!selected) return {ExperimentalStatus::Unsupported, node.record};
+                        if (!selected) return {DfpnStatus::Unsupported, node.record};
                         node.canonical_record = std::move(restart->record);
                         merge_restart_progress(*selected, node.record);
                         node.record = std::move(*selected);
                     } else {
                         if (node.move_order && !node.move_order->to_ordered(restart->record))
-                            return {ExperimentalStatus::Unsupported, node.record};
+                            return {DfpnStatus::Unsupported, node.record};
                         merge_restart_progress(restart->record, node.record);
                         node.record = std::move(restart->record);
                     }
@@ -2371,19 +2370,19 @@ class BasicExperimentalSolver {
             if (it.status == DefenseIterationStatus::Loop)
                 return loop_result(visit, paths, path, node.record);
             if (it.status == DefenseIterationStatus::Unsupported)
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             if (it.status == DefenseIterationStatus::FinalChild) {
                 // 並行ワーカーが子の不詰を確定した後に、未確定の親を再開する場合がある。
                 // 通常の子探索から戻った場合と同じ処理で、その不詰を親に伝える。
-                if (it.next_index >= node.children.size()) return {ExperimentalStatus::Unsupported, node.record};
+                if (it.next_index >= node.children.size()) return {DfpnStatus::Unsupported, node.record};
                 const auto index = it.next_index;
                 const auto& child = node.children[index];
                 if (update_defense_child(pos, node, index, child.state.record, child.state.path)
                     != ChildUpdateStatus::Final)
-                    return {ExperimentalStatus::Unsupported, node.record};
+                    return {DfpnStatus::Unsupported, node.record};
                 if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
-                    return {ExperimentalStatus::TableLimit, node.record};
-                return {ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
+                return {DfpnStatus::Complete, node.record};
             }
             visit.update_distance(it.max_child_distance);
             if (partial_defense && it.status == DefenseIterationStatus::NoCandidate)
@@ -2393,22 +2392,22 @@ class BasicExperimentalSolver {
                 ++partial_defense_widened_;
                 node.record.proof_disproof = ProofDisproof::unknown();
                 if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
-                    return {ExperimentalStatus::TableLimit, node.record};
-                return {ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
+                return {DfpnStatus::Complete, node.record};
             }
             if (it.status != DefenseIterationStatus::Descend)
             {
                 const auto value = make_value(it.proof_sum, it.minimum);
                 if (!value)
-                    return {ExperimentalStatus::Unsupported, node.record};
+                    return {DfpnStatus::Unsupported, node.record};
                 if (partial_defense && value->is_checkmate_success())
                 {
                     node.record.need_full_width = 1;
                     ++partial_defense_widened_;
                     node.record.proof_disproof = ProofDisproof::unknown();
                     if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
-                        return {ExperimentalStatus::TableLimit, node.record};
-                    return {ExperimentalStatus::Complete, node.record};
+                        return {DfpnStatus::TableLimit, node.record};
+                    return {DfpnStatus::Complete, node.record};
                 }
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
@@ -2416,16 +2415,16 @@ class BasicExperimentalSolver {
                 else if (short_search_.osl_dag_tracing && !value->is_final() && it.next_index < node.children.size())
                 {
                     const auto finalDag = trace_dag_final_child(pos, node, it.next_index, records);
-                    if (finalDag != ExperimentalStatus::Complete)
+                    if (finalDag != DfpnStatus::Complete)
                         return {finalDag, node.record};
                 }
                 if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr,
                                        it.status == DefenseIterationStatus::NodeLimit))
-                    return {ExperimentalStatus::TableLimit, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
                 if (node.record.proof_disproof.is_final())
-                    return {ExperimentalStatus::Complete, node.record};
-                return {it.status == DefenseIterationStatus::NodeLimit ? ExperimentalStatus::NodeLimit
-                                                                       : ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::Complete, node.record};
+                return {it.status == DefenseIterationStatus::NodeLimit ? DfpnStatus::NodeLimit
+                                                                       : DfpnStatus::Complete, node.record};
             }
             const auto index = it.next_index;
             const Move move = node.children[index].move;
@@ -2456,7 +2455,7 @@ class BasicExperimentalSolver {
             if (piece_numbers_ && !(number_undo = piece_numbers_->apply(move)))
             {
                 if (pv_progress_) active_line_.pop_back();
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             }
             if (piece_numbers_ || short_search_.osl_partial_defense)
                 move_history_.push_back({move, !move.is_drop() && pos.piece_on(move.to_sq()) != NO_PIECE});
@@ -2469,12 +2468,12 @@ class BasicExperimentalSolver {
             if (number_undo) piece_numbers_->undo(*number_undo);
             if (piece_numbers_ || short_search_.osl_partial_defense) move_history_.pop_back();
             if (pv_progress_) active_line_.pop_back();
-            if (next.status == ExperimentalStatus::Restart) continue;
-            if (next.status != ExperimentalStatus::Complete)
+            if (next.status == DfpnStatus::Restart) continue;
+            if (next.status != DfpnStatus::Complete)
                 return {next.status, node.record};
             const auto update = update_defense_child(pos, node, index, next.record, child_path);
             if (update == ChildUpdateStatus::Unsupported)
-                return {ExperimentalStatus::Unsupported, node.record};
+                return {DfpnStatus::Unsupported, node.record};
             if (update == ChildUpdateStatus::Loop)
             {
                 // OSLでは子の経路表の循環を検出し、親の局面記録を保存せずに戻る。
@@ -2482,23 +2481,23 @@ class BasicExperimentalSolver {
                 if (!short_search_.osl_fixed_depth_estimate)
                 {
                     if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
-                        return {ExperimentalStatus::TableLimit, node.record};
+                        return {DfpnStatus::TableLimit, node.record};
                     ++defense_loop_saves_;
                     if (node.record.proof_disproof.is_final())
-                        return {ExperimentalStatus::Complete, node.record};
+                        return {DfpnStatus::Complete, node.record};
                 }
                 return loop_result(visit, paths, path, node.record);
             }
             if (update == ChildUpdateStatus::Final)
             {
                 if (!save_defense_node(pos, records, visit, node, start, working ? &*working : nullptr))
-                    return {ExperimentalStatus::TableLimit, node.record};
-                return {ExperimentalStatus::Complete, node.record};
+                    return {DfpnStatus::TableLimit, node.record};
+                return {DfpnStatus::Complete, node.record};
             }
             if (next.record.proof_disproof.is_checkmate_success())
             {
                 const auto simulation = simulate_blocking(pos, node, index, records, paths, depth, threshold);
-                if (simulation != ExperimentalStatus::Complete)
+                if (simulation != DfpnStatus::Complete)
                     return {simulation, node.record};
             }
         }
@@ -2578,8 +2577,8 @@ class BasicExperimentalSolver {
     int depth_limit_ = 0;
 };
 
-using ExperimentalSolver = BasicExperimentalSolver<RecordTable>;
+using DfpnSolver = BasicDfpnSolver<RecordTable>;
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 
-#endif // GPS_DFPN_EXPERIMENTAL_SOLVER_H_INCLUDED
+#endif // GPS_DFPN_SOLVER_H_INCLUDED

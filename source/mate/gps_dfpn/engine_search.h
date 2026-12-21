@@ -42,7 +42,7 @@ struct EngineSearchConfig {
 };
 
 struct EngineSearchResult {
-    ExperimentalResult search;
+    DfpnResult search;
     EngineResult result;
     bool cycle_attempted = false;
     CycleGraphResult cycle{};
@@ -60,7 +60,7 @@ struct EngineSearchResult {
 // stopと各progressは探索中に別スレッドから操作でき、呼び出し中は有効に保つ。
 // cycle_witnessは呼び出し中に操作せず、グラフが不詰を証明した場合にのみ出力する。
 template<typename Records>
-inline EngineSearchResult run_engine_search(Position& pos, BasicExperimentalSolver<Records>& solver,
+inline EngineSearchResult run_engine_search(Position& pos, BasicDfpnSolver<Records>& solver,
                                              EngineSearchConfig config = {},
                                              const std::atomic<bool>* stop = nullptr,
                                              std::atomic<std::uint64_t>* progress_nodes = nullptr,
@@ -79,19 +79,19 @@ inline EngineSearchResult run_engine_search(Position& pos, BasicExperimentalSolv
     if (progress_nodes)
         progress_nodes->store(0, std::memory_order_relaxed);
     if (stop && stop->load(std::memory_order_relaxed))
-        return {{ExperimentalStatus::Stopped, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0},
+        return {{DfpnStatus::Stopped, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0},
                 {EngineResultStatus::Stopped, {}}};
     if (config.depth_limit < 0)
-        return {{ExperimentalStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+        return {{DfpnStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
     if (config.short_search.proof_tree_require_shortest && pos.rep_window() != 0)
-        return {{ExperimentalStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+        return {{DfpnStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
 
     int max_depth = MAX_PLY - 1;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     // 試験用探索器は子の下見などのために3手分の余裕を要求する。
     const auto capacity = pos.remaining_state_capacity();
     if (capacity < 3)
-        return {{ExperimentalStatus::DepthLimit, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
+        return {{DfpnStatus::DepthLimit, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
     max_depth = std::min(max_depth, static_cast<int>(capacity - 3));
 #endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     const int depth = config.depth_limit ? std::min(config.depth_limit, max_depth) : max_depth;
@@ -104,7 +104,7 @@ inline EngineSearchResult run_engine_search(Position& pos, BasicExperimentalSolv
     EngineSearchResult output{std::move(search), std::move(result)};
     if (config.cycle_fallback.assume_legal_root && config.cycle_fallback.max_states
         && config.cycle_fallback.max_edges && output.result.status == EngineResultStatus::Unknown
-        && output.search.status == ExperimentalStatus::Complete
+        && output.search.status == DfpnStatus::Complete
         && output.search.record.proof_disproof.is_loop_detection())
     {
         // 循環判定を行わない場合も、未確定となった探索の古い経路を残さない。

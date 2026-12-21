@@ -137,10 +137,10 @@ int main(int argc, char** argv) {
     config.fixed_proof_alternate_checks = alternates;
     config.fixed_proof_graph_node_limit = graph_nodes;
     config.fixed_proof_sink = {write_node, &stream};
-    ExperimentalResult result;
+    DfpnResult result;
     std::uint64_t total_nodes = 0;
     if (threads == 1) {
-        ExperimentalSolver solver;
+        DfpnSolver solver;
         result = solver.search(*pos, node_limit, MAX_PLY - 1, 0, nullptr, {}, {}, limits, config);
         total_nodes = result.nodes;
     } else {
@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
         if (group.winner) result = std::move(group.workers[*group.winner]);
     }
     stream.close();
-    if (!stream || result.status != ExperimentalStatus::Complete || !result.fixed_proof_graph_attempted
+    if (!stream || result.status != DfpnStatus::Complete || !result.fixed_proof_graph_attempted
         || result.fixed_proof_graph_fallback || result.line.status != ProofLineStatus::Complete) {
         std::filesystem::remove(partial, ec);
         std::cerr << "no complete graph exported: search_status=" << int(result.status)

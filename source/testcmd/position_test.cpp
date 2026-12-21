@@ -107,7 +107,7 @@
 #include "../mate/gps_dfpn/attack_iteration.h"
 #include "../mate/gps_dfpn/defense_iteration.h"
 #include "../mate/gps_dfpn/child_update.h"
-#include "../mate/gps_dfpn/experimental_solver.h"
+#include "../mate/gps_dfpn/dfpn_solver.h"
 #endif
 #include "../usi.h"
 #include "unit_test.h"
@@ -1950,7 +1950,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         fallbackConfig.table_limits.path_twin_bytes = mb;
         fallbackConfig.path_collection = {3 * mb / 512, 64};
         fallbackConfig.record_collection = {4 * mb / 512, 64, 10};
-        ExperimentalSolver fallbackSolver;
+        DfpnSolver fallbackSolver;
         const auto withoutFallback = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
         fallbackConfig.cycle_fallback = {20000, 20000, false};
         const auto unconfirmedRoot = run_engine_search(*graphPos, fallbackSolver, fallbackConfig);
@@ -2064,7 +2064,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> boundaryStop{false}, boundaryDone{false};
         CycleGraphProgress boundaryProgress;
         PvProgress boundaryPv(1);
-        ExperimentalSolver boundarySolver;
+        DfpnSolver boundarySolver;
         std::optional<EngineSearchResult> boundaryResult;
         std::vector<std::string> boundaryWitness;
         std::thread boundaryWorker([&] {
@@ -3127,7 +3127,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     }
 #endif // defined(GPS_PACKED_EFFECT_STUDY)
 
-#if defined(USE_MATE_1PLY)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     {
         auto section2 = tester.section("CompleteOnePlyMate");
         pos_init("2p2+P1nl/6+RS1/p3p2p1/1+B1N1p1kp/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3G2SN4p 147");
@@ -3161,7 +3161,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const Move oneKingMate = Mate::mate_1ply_complete(pos);
         tester.test("supports a missing attacker king", oneKingMate.is_ok() && pos.sfen() == oneKingSfen);
     }
-#endif // defined(USE_MATE_1PLY)
+#endif
 
 #if defined(YANEURAOU_MATE_ENGINE) && defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
     {
@@ -3214,15 +3214,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && repaired.moves.size() == 3 && repaired.moves.front() == root.best_move
                         && pos.sfen() == before);
         }
-        Mate::GpsDfpn::ExperimentalSolver solver;
+        Mate::GpsDfpn::DfpnSolver solver;
         Mate::GpsDfpn::ShortSearchConfig config;
         config.single_king_quick_min_depth = 0;
         const auto limited = solver.search(pos, 1, 20, 0, nullptr, {}, {}, {}, config);
         const auto found = solver.search(pos, 100, 20, 0, nullptr, {}, {}, {}, config);
         tester.test("respects the node limit and proves a single-king mate",
-                    limited.status == Mate::GpsDfpn::ExperimentalStatus::NodeLimit
+                    limited.status == Mate::GpsDfpn::DfpnStatus::NodeLimit
                     && limited.nodes == 1
-                    && found.status == Mate::GpsDfpn::ExperimentalStatus::Complete
+                    && found.status == Mate::GpsDfpn::DfpnStatus::Complete
                     && found.record.proof_disproof.is_checkmate_success()
                     && found.line.status == Mate::GpsDfpn::ProofLineStatus::Complete
                     && pos.sfen() == before);
@@ -10744,12 +10744,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/9/9/9/9/9/9/4K4 b - 1");
         const auto noCheckNode = prepare_defense_node(pos, defenseRecords, defensePaths, rootPath);
         tester.test("GPS defense node distinguishes no check", noCheckNode.status == DefenseNodeStatus::NotInCheck);
-        ExperimentalSolver experimental;
+        DfpnSolver experimental;
         const auto noMateSfen = pos.sfen();
         const auto noMateKey = pos.key();
         const auto experimentalNoMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver recognizes no checking moves",
-                    experimentalNoMate.status == ExperimentalStatus::Complete
+                    experimentalNoMate.status == DfpnStatus::Complete
                     && experimentalNoMate.record.proof_disproof == ProofDisproof::no_checkmate()
                     && pos.key() == noMateKey && pos.sfen() == noMateSfen);
 #if defined(GPS_DIRECT_CHECKS_VERIFY) && !defined(GPS_DFPN_TRACE_COMPARE)
@@ -10761,11 +10761,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ShortSearchConfig directConfig;
             directConfig.osl_move_order = true;
             directConfig.osl_history_order = true;
-            ExperimentalSolver directSolver;
+            DfpnSolver directSolver;
             const auto directResult = directSolver.search(*directPos, 500, 30, 0, nullptr, {}, {}, {}, directConfig);
             tester.test("GPS direct checks verified during nonempty search",
                         valid && direct_checks_verified.load(std::memory_order_relaxed) > beforeCount
-                        && directResult.status != ExperimentalStatus::Unsupported && directPos->sfen() == beforeSfen);
+                        && directResult.status != DfpnStatus::Unsupported && directPos->sfen() == beforeSfen);
         }
 #endif
         ShortSearchConfig partialConfig;
@@ -10779,7 +10779,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
         const auto partialRepeated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
         tester.test("GPS reused child buffers preserve search after node limit",
-                    partialLimited.status == ExperimentalStatus::NodeLimit
+                    partialLimited.status == DfpnStatus::NodeLimit
                     && partialRepeated.status == partialMate.status
                     && partialRepeated.nodes == partialMate.nodes
                     && partialRepeated.record.proof_disproof == partialMate.record.proof_disproof
@@ -10793,10 +10793,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS partial defense recycles pre-generated escape buffers",
                     pregenEscapeRetained && pregenEscapeEmpty);
         tester.test("GPS partial defense widens before proving mate",
-                    partialMate.status == ExperimentalStatus::Complete
+                    partialMate.status == DfpnStatus::Complete
                     && partialMate.record.proof_disproof.is_checkmate_success()
                     && partialMate.partial_defense_nodes > 0 && partialMate.partial_defense_widened > 0
-                    && partialMateIterated.status == ExperimentalStatus::Complete
+                    && partialMateIterated.status == DfpnStatus::Complete
                     && partialMateIterated.record.proof_disproof.is_checkmate_success()
                     && partialMateIterated.root_iterations > 1 && partialMateIterated.partial_defense_widened > 0
                     && pos.key() == partialKey && pos.sfen() == partialSfen);
@@ -10814,11 +10814,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif
         BoundedArena sharedSearchArena(sharedSearchBytes);
         ConcurrentPositionRecordTable sharedSearchTable(sharedSearchArena);
-        BasicExperimentalSolver<SharedPositionRecordView> sharedSearch(&sharedSearchTable);
+        BasicDfpnSolver<SharedPositionRecordView> sharedSearch(&sharedSearchTable);
         const auto sharedPartialMate = sharedSearch.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
         const auto partialTreeResult = make_engine_result(pos, partialMateTree);
         tester.test("GPS partial defense proof tree checks all escapes",
-                    partialMateTree.status == ExperimentalStatus::Complete
+                    partialMateTree.status == DfpnStatus::Complete
                     && partialMateTree.record.proof_disproof.is_checkmate_success()
                     && partialMateTree.nodes == partialMate.nodes && partialMateTree.proof_tree_nodes > 0
                     && sharedPartialMate.status == partialMateTree.status
@@ -10833,7 +10833,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             BoundedArena workerArena(32 * 1024 * 1024);
             ConcurrentPositionRecordTable workerTable(workerArena, true);
-            BasicExperimentalSolver<SharedPositionRecordView> worker(&workerTable);
+            BasicDfpnSolver<SharedPositionRecordView> worker(&workerTable);
             const bool configured = worker.set_worker_id(0) && !worker.set_worker_id(32);
             const auto workerMate = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
             Record rootRecord;
@@ -10863,7 +10863,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto notifiedLimit = worker.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
             const auto limitSignal = signals.restart_pending(1);
             Record limitedRecord;
-            const bool limitedNotified = otherLimited && notifiedLimit.status == ExperimentalStatus::NodeLimit
+            const bool limitedNotified = otherLimited && notifiedLimit.status == DfpnStatus::NodeLimit
                 && workerTable.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                                            pos.hand_of(WHITE), limitedRecord)
                 && !limitedRecord.proof_disproof.is_final() && limitSignal && limitSignal->depth == 0
@@ -10900,7 +10900,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
             const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
             Record afterRestart;
-            const bool finalAdopted = finalStored && adopted && adopted->status == ExperimentalStatus::Complete
+            const bool finalAdopted = finalStored && adopted && adopted->status == DfpnStatus::Complete
                 && adopted->record.proof_disproof.is_checkmate_success() && !held && !signals.restart_pending(0)
                 && workerTable.probe_exact(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                                            pos.hand_of(WHITE), afterRestart) && afterRestart.working_threads == 0;
@@ -10913,7 +10913,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 && workerTable.store(pos.board_key(), pos.side_to_move(), updated);
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
             const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
-            const bool refreshedPending = updatedStored && refreshed && refreshed->status == ExperimentalStatus::Refresh
+            const bool refreshedPending = updatedStored && refreshed && refreshed->status == DfpnStatus::Refresh
                 && refreshed->record.proof_disproof == updated.proof_disproof && held->active()
                 && !signals.restart_pending(0);
             Record local = initial;
@@ -10936,7 +10936,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          pos.hand_of(WHITE), 0, &initial, 1);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
             const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 1, initial, held);
-            const bool unwindRequested = held->active() && unwind && unwind->status == ExperimentalStatus::Restart
+            const bool unwindRequested = held->active() && unwind && unwind->status == DfpnStatus::Restart
                                       && signals.restart_pending(0);
             held.reset();
             const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
@@ -10955,10 +10955,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record after;
                 const bool rootFound = workerTable.probe_exact(pos.board_key(), pos.side_to_move(),
                                            pos.hand_of(BLACK), pos.hand_of(WHITE), after);
-                limitedRelease &= first.status != ExperimentalStatus::TableLimit
+                limitedRelease &= first.status != DfpnStatus::TableLimit
                                && first.nodes <= budget && (!rootFound || after.working_threads == 0);
                 const auto resumed = worker.search(pos, budget, 50, 0, nullptr, {}, {}, {}, partialConfig);
-                limitedRelease &= resumed.status != ExperimentalStatus::TableLimit && resumed.nodes <= budget;
+                limitedRelease &= resumed.status != DfpnStatus::TableLimit && resumed.nodes <= budget;
             }
             workerTable.clear();
             const bool occupied = workerTable.set_working(pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
@@ -10979,10 +10979,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && workerMate.record.proof_disproof == partialMateTree.record.proof_disproof
                         && workerMate.line.status == partialMateTree.line.status
                         && workerMate.line.moves == partialMateTree.line.moves && released
-                        && limitedWorker.status == ExperimentalStatus::NodeLimit && emptyAfterLimit && limitedRelease
-                        && occupied && duplicateOwner.status == ExperimentalStatus::TableLimit
+                        && limitedWorker.status == DfpnStatus::NodeLimit && emptyAfterLimit && limitedRelease
+                        && occupied && duplicateOwner.status == DfpnStatus::TableLimit
                         && retainedOwner && clearedOwner
-                        && disabledWorker.status == ExperimentalStatus::Unsupported && disabledWorker.nodes == 0
+                        && disabledWorker.status == DfpnStatus::Unsupported && disabledWorker.nodes == 0
                         && pos.key() == partialKey && pos.sfen() == partialSfen);
             workerTable.clear();
             Record collision(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -10998,7 +10998,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         && collisionAfter.working_threads == 0;
             tester.test("GPS position worker rejects illegal move returned by shared store",
                         invalidMove && collisionStored && collisionReleased
-                        && collisionResult.status == ExperimentalStatus::Unsupported
+                        && collisionResult.status == DfpnStatus::Unsupported
                         && collisionResult.record.best_move == Move::none() && pos.key() == partialKey);
             Move nonchecking = Move::none();
             for (Move move : MoveList<LEGAL_ALL>(pos))
@@ -11013,7 +11013,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                           && collisionAfter.working_threads == 0;
             tester.test("GPS position worker rejects nonchecking move returned by shared store",
                         noncheckingStored && noncheckingReleased
-                        && noncheckingResult.status == ExperimentalStatus::Unsupported
+                        && noncheckingResult.status == DfpnStatus::Unsupported
                         && noncheckingResult.record.best_move == Move::none() && pos.key() == partialKey);
             workerTable.clear();
             collision.best_move = Move::null();
@@ -11023,7 +11023,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                              pos.hand_of(BLACK), pos.hand_of(WHITE), collisionAfter)
                                       && collisionAfter.working_threads == 0;
             tester.test("GPS position worker rejects special move returned by shared store",
-                        specialStored && specialReleased && specialResult.status == ExperimentalStatus::Unsupported
+                        specialStored && specialReleased && specialResult.status == DfpnStatus::Unsupported
                         && specialResult.record.best_move == Move::none() && pos.key() == partialKey);
             auto orderedConfig = partialConfig;
             orderedConfig.osl_move_order = true;
@@ -11032,7 +11032,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             workerTable.clear();
             const auto orderedWorker = worker.search(pos, 5000, 50, 10000, nullptr, {}, {}, {}, orderedConfig);
             tester.test("GPS position worker preserves OSL move order and proof",
-                        orderedLocal.status == ExperimentalStatus::Complete
+                        orderedLocal.status == DfpnStatus::Complete
                         && orderedWorker.status == orderedLocal.status && orderedWorker.nodes == orderedLocal.nodes
                         && orderedWorker.record.proof_disproof == orderedLocal.record.proof_disproof
                         && orderedWorker.line.status == orderedLocal.line.status
@@ -11048,14 +11048,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             firstPos->copy_from(pos);
             secondPos->copy_from(pos);
             PositionRestartSignals groupSignals;
-            BasicExperimentalSolver<SharedPositionRecordView> first(&workerTable), second(&workerTable);
+            BasicDfpnSolver<SharedPositionRecordView> first(&workerTable), second(&workerTable);
             const bool configured = first.set_worker_id(0) && second.set_worker_id(1);
             first.set_restart_signals(&groupSignals);
             second.set_restart_signals(&groupSignals);
-            ExperimentalResult firstResult, secondResult;
+            DfpnResult firstResult, secondResult;
             std::atomic<unsigned> ready{0};
-            const auto runWorker = [&](BasicExperimentalSolver<SharedPositionRecordView>& solver,
-                                       Position& workerPos, ExperimentalResult& result) {
+            const auto runWorker = [&](BasicDfpnSolver<SharedPositionRecordView>& solver,
+                                       Position& workerPos, DfpnResult& result) {
                 ready.fetch_add(1, std::memory_order_release);
                 while (ready.load(std::memory_order_acquire) != 2) std::this_thread::yield();
                 result = solver.search(workerPos, 5000, 50, 10000, nullptr, {}, {}, {}, partialConfig);
@@ -11066,10 +11066,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             secondThread.join();
             const auto firstLine = make_engine_result(*firstPos, firstResult);
             const auto secondLine = make_engine_result(*secondPos, secondResult);
-            const auto validResult = [](const ExperimentalResult& result, const EngineResult& line) {
-                if (result.status == ExperimentalStatus::TableLimit || result.status == ExperimentalStatus::Unsupported)
+            const auto validResult = [](const DfpnResult& result, const EngineResult& line) {
+                if (result.status == DfpnStatus::TableLimit || result.status == DfpnStatus::Unsupported)
                     return false;
-                if (result.status != ExperimentalStatus::Complete || result.record.proof_disproof.is_loop_detection())
+                if (result.status != DfpnStatus::Complete || result.record.proof_disproof.is_loop_detection())
                     return true;
                 return !result.record.proof_disproof.is_checkmate_fail()
                     && (!result.record.proof_disproof.is_checkmate_success() || line.status == EngineResultStatus::Mate);
@@ -11086,10 +11086,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             workerTable.clear();
             groupSignals.clear();
             constexpr unsigned workerCount = 4;
-            using PositionWorker = BasicExperimentalSolver<SharedPositionRecordView>;
+            using PositionWorker = BasicDfpnSolver<SharedPositionRecordView>;
             std::array<std::unique_ptr<Position>, workerCount> positions;
             std::array<std::unique_ptr<PositionWorker>, workerCount> solvers;
-            std::array<ExperimentalResult, workerCount> results;
+            std::array<DfpnResult, workerCount> results;
             std::atomic<unsigned> allReady{0};
             std::vector<std::thread> threads;
             bool fourOk = true;
@@ -11133,7 +11133,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::atomic<bool> externalStop{false}, groupStop{false};
             const auto limited = solvers[0]->search(*positions[0], 1, 50, 10000, &externalStop,
                                                     {}, {}, {}, partialConfig, nullptr, nullptr, nullptr, {}, &groupStop);
-            const bool limitDidNotStop = limited.status == ExperimentalStatus::NodeLimit && !groupStop.load();
+            const bool limitDidNotStop = limited.status == DfpnStatus::NodeLimit && !groupStop.load();
             workerTable.clear();
             groupSignals.clear();
             allReady.store(0);
@@ -11151,8 +11151,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             for (unsigned i = 0; i < workerCount; ++i) {
                 const auto line = make_engine_result(*positions[i], results[i]);
                 groupMates += line.status == EngineResultStatus::Mate;
-                groupOk &= (results[i].status == ExperimentalStatus::Complete
-                            || results[i].status == ExperimentalStatus::Stopped)
+                groupOk &= (results[i].status == DfpnStatus::Complete
+                            || results[i].status == DfpnStatus::Stopped)
                         && positions[i]->key() == partialKey;
             }
             tester.test("GPS final worker stops group without interrupting proof line", groupOk && groupMates == 1);
@@ -11190,7 +11190,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             std::atomic<bool> alreadyStopped{true};
             const auto cancelled = run_position_parallel(pos, workerTable, 4, executor, 5000, 50, 0, &alreadyStopped);
             bool cancelOk = cancelled.started && !cancelled.winner && cancelled.total_nodes == 0;
-            for (const auto& result : cancelled.workers) cancelOk &= result.status == ExperimentalStatus::Stopped;
+            for (const auto& result : cancelled.workers) cancelOk &= result.status == DfpnStatus::Stopped;
             workerTable.clear();
             const auto bounded = run_position_parallel(pos, workerTable, 4, executor, 7, 50, 0, nullptr);
             bool budgetOk = bounded.started && bounded.workers.size() == 4 && bounded.total_nodes <= 7;
@@ -11329,21 +11329,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     pool.wait_for_helpers();
                 };
                 ParallelPositionEngineSolver adapter;
-                std::vector<ExperimentalResult> reasonWorkers(2);
-                reasonWorkers[0].status = reasonWorkers[1].status = ExperimentalStatus::DepthLimit;
+                std::vector<DfpnResult> reasonWorkers(2);
+                reasonWorkers[0].status = reasonWorkers[1].status = DfpnStatus::DepthLimit;
                 bool reasonOk = std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                              == "GPS parallel search depth limit reached";
-                reasonWorkers[1].status = ExperimentalStatus::Stopped;
+                reasonWorkers[1].status = DfpnStatus::Stopped;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search depth limit reached";
-                reasonWorkers[1].status = ExperimentalStatus::NodeLimit;
+                reasonWorkers[1].status = DfpnStatus::NodeLimit;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search did not resolve the position (multiple causes)";
-                reasonWorkers[0].status = reasonWorkers[1].status = ExperimentalStatus::TableLimit;
+                reasonWorkers[0].status = reasonWorkers[1].status = DfpnStatus::TableLimit;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search table limit reached";
-                reasonWorkers[0].status = ExperimentalStatus::NodeLimit;
-                reasonWorkers[1].status = ExperimentalStatus::Stopped;
+                reasonWorkers[0].status = DfpnStatus::NodeLimit;
+                reasonWorkers[1].status = DfpnStatus::Stopped;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel worker node limit reached (budget split between workers)";
                 reasonWorkers.resize(1);
@@ -11497,7 +11497,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const bool fourfoldDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
                     && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
                 mateConfig.repetition = Mate::Dfpn::MateRepetitionPolicy::SolverDefault;
-                mateConfig.goal = Mate::Dfpn::MateGoal::OptimalLine;
+                mateConfig.goal = Mate::Dfpn::MateGoal::PreferShort;
                 adapter.set_config(mateConfig);
                 const bool goalDirectRejected = adapter.mate_dfpn(pos, 5000) == Move::none()
                     && adapter.config_error() != nullptr && adapter.get_nodes_searched() == 0;
@@ -11599,7 +11599,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     fallback.nodes_limit = 200000;
                     fallback.depth_limit = 50;
                     fallback.cycle_fallback = {10000, 100000, true, 0, 16 * 1024 * 1024, true, true};
-                    ExperimentalSolver graphSolver;
+                    DfpnSolver graphSolver;
                     const auto graphSearch = run_engine_search(*checkedNoMate, graphSolver, fallback);
                     fallback.nodes_limit = graphSearch.search.nodes + 1;
                     const auto constrained = run_engine_search(*checkedNoMate, graphSolver, fallback);
@@ -11760,13 +11760,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                 malformed.set_shared_mate_table(&badHint);
                                 const Move hintedResult = hinted.mate_dfpn(*parent);
                                 const Move malformedResult = malformed.mate_dfpn(*parent);
-                                ExperimentalSolver partialHintSolver;
+                                DfpnSolver partialHintSolver;
                                 ShortSearchConfig partialHintConfig;
                                 partialHintConfig.osl_partial_defense = true;
                                 partialHintConfig.shared_hints = &hintOnly;
                                 const auto partialHintResult = partialHintSolver.search(*parent, 5000, 50, 0, nullptr,
                                                                                        {}, {}, {}, partialHintConfig);
-                                ExperimentalSolver hintBufferSolver;
+                                DfpnSolver hintBufferSolver;
                                 ShortSearchConfig hintBufferConfig;
                                 hintBufferConfig.shared_hints = &hintOnly;
                                 const auto hintBufferResult = hintBufferSolver.search(*parent, 5000, 50, 0, nullptr,
@@ -11777,12 +11777,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                     hintBufferEmpty &= buffer.empty();
                                 }
                                 tester.test("GPS shared hint recycles pre-generated check buffer",
-                                            hintBufferResult.status == ExperimentalStatus::Complete
+                                            hintBufferResult.status == DfpnStatus::Complete
                                             && hintBufferRetained && hintBufferEmpty);
                                 hintOrderingOk = orderHint.is_ok() && hintsStored && promotionOk
                                               && hintedResult == Move::null() && malformedResult == Move::null()
                                               && hinted.get_nodes_searched() > 0 && malformed.get_nodes_searched() > 0
-                                              && partialHintResult.status == ExperimentalStatus::Complete
+                                              && partialHintResult.status == DfpnStatus::Complete
                                               && partialHintResult.record.proof_disproof.is_checkmate_fail();
                                 defense->do_move(savedEscape);
                                 escapeHintOk = sharedTerminals.probe_no_checks(defense->key(), parent->side_to_move()) >= 0;
@@ -11798,7 +11798,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             // 根自体は未登録、子だけが共有済みの状態で経路内ヒットを強制する。
                             SharedMateTable preloadedChild(1024, 16);
                             preloadedChild.store_no_checks(child->key(), child->side_to_move(), false);
-                            ExperimentalSolver cachedLeafSolver;
+                            DfpnSolver cachedLeafSolver;
                             ShortSearchConfig cachedLeafConfig;
                             cachedLeafConfig.shared_hints = &preloadedChild;
                             const auto cachedLeaf = cachedLeafSolver.search(*child, 100, 10, 0, nullptr,
@@ -11811,7 +11811,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const Move preloadedResult = preloadedSolver.mate_dfpn(*parent);
                             const bool childHitOk = preloadedResult == Move::null()
                                 && preloadedSolver.get_nodes_searched() > 0
-                                && cachedLeaf.status == ExperimentalStatus::Complete
+                                && cachedLeaf.status == DfpnStatus::Complete
                                 && cachedLeaf.record.proof_disproof.is_checkmate_fail();
                             const Move childResult = secondAdapter.mate_dfpn(*child);
                             const bool cachedChild = childResult == Move::null() && secondAdapter.get_nodes_searched() == 0;
@@ -11939,19 +11939,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 scopedConfig.skip_proof_reconstruction = true;
                 BoundedArena scopedArena(8 * 1024 * 1024);
                 ConcurrentPositionRecordTable scopedTable(scopedArena, false, true);
-                BasicExperimentalSolver<SharedPositionRecordView> scopedSolver(&scopedTable);
+                BasicDfpnSolver<SharedPositionRecordView> scopedSolver(&scopedTable);
                 const auto scopedResult = scopedSolver.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, scopedConfig);
-                ExperimentalSolver unsupportedScoped;
+                DfpnSolver unsupportedScoped;
                 const auto unsupportedResult = unsupportedScoped.search(pos, 5000, 50, 0, nullptr,
                                                                          {}, {}, {}, scopedConfig);
                 Record scopedRoot, unscopedRoot;
-                bool scopedSearchOk = scopedResult.status == ExperimentalStatus::Complete
+                bool scopedSearchOk = scopedResult.status == DfpnStatus::Complete
                     && scopedResult.record.proof_disproof.is_checkmate_success()
                     && scopedTable.probe_exact_depth(pos.board_key(), 50, pos.side_to_move(),
                                                      pos.hand_of(BLACK), pos.hand_of(WHITE), scopedRoot)
                     && !scopedTable.probe_exact(pos.board_key(), pos.side_to_move(),
                                                 pos.hand_of(BLACK), pos.hand_of(WHITE), unscopedRoot)
-                    && unsupportedResult.status == ExperimentalStatus::Unsupported;
+                    && unsupportedResult.status == DfpnStatus::Unsupported;
                 if (boundedSet) {
                     const Move tooLong = USIEngine::to_move(*boundedMate, "2b1d");
                     for (std::size_t workers : {std::size_t(1), std::size_t(4)})
@@ -11977,28 +11977,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 if (depthCaseOk) {
                     BoundedArena caseArena(8 * 1024 * 1024);
                     ConcurrentPositionRecordTable caseTable(caseArena, false, true);
-                    BasicExperimentalSolver<SharedPositionRecordView> caseSolver(&caseTable);
+                    BasicDfpnSolver<SharedPositionRecordView> caseSolver(&caseTable);
                     const auto result = caseSolver.search(*depthCase, 200000, 3, 0, nullptr,
                                                           {}, {}, {}, scopedConfig);
-                    depthCaseOk = result.status == ExperimentalStatus::DepthLimit;
+                    depthCaseOk = result.status == DfpnStatus::DepthLimit;
                     auto incompatible = scopedConfig;
                     incompatible.osl_dag_tracing = true;
                     depthCaseOk &= caseSolver.search(*depthCase, 200000, 3, 0, nullptr,
-                                                     {}, {}, {}, incompatible).status == ExperimentalStatus::Unsupported;
+                                                     {}, {}, {}, incompatible).status == DfpnStatus::Unsupported;
                 }
                 tester.test("GPS scoped depth limit remains unresolved", depthCaseOk);
                 bool frontierOk = depthCaseOk;
                 if (frontierOk) {
                     BoundedArena arena(8 * 1024 * 1024);
                     ConcurrentPositionRecordTable table(arena, false, true);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     auto config = scopedConfig;
                     config.depth_frontier_refutation = true;
                     const auto zero = solver.search(*depthCase, 200000, 0, 0, nullptr, {}, {}, {}, config);
-                    frontierOk = zero.status == ExperimentalStatus::DepthLimit;
+                    frontierOk = zero.status == DfpnStatus::DepthLimit;
                     const auto result = solver.search(*depthCase, 200000, 3, 0, nullptr, {}, {}, {}, config);
                     const Move first = result.record.best_move;
-                    frontierOk &= result.status == ExperimentalStatus::Complete
+                    frontierOk &= result.status == DfpnStatus::Complete
                                && result.record.proof_disproof.is_checkmate_success()
                                && first.is_ok() && depthCase->pseudo_legal(first, true)
                                && depthCase->legal(first) && depthCase->gives_check(first);
@@ -12015,7 +12015,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     config.skip_proof_reconstruction = false;
                     const auto withLine = solver.search(*depthCase, 200000, 3, 200000, nullptr,
                                                         {}, {}, {}, config);
-                    frontierOk &= withLine.status == ExperimentalStatus::Complete
+                    frontierOk &= withLine.status == DfpnStatus::Complete
                                && withLine.line.status == ProofLineStatus::Complete
                                && !withLine.line.moves.empty() && withLine.line.moves.size() <= 3;
                     config.skip_proof_reconstruction = true;
@@ -12032,7 +12032,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     }
                     config.depth_scoped_records = false;
                     frontierOk &= solver.search(*depthCase, 200000, 3, 0, nullptr, {}, {}, {}, config).status
-                               == ExperimentalStatus::Unsupported;
+                               == DfpnStatus::Unsupported;
                 }
                 tester.test("GPS scoped frontier continues other checks", frontierOk);
                 bool boundedNoMateOk = true;
@@ -12044,11 +12044,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     if (p->set(sfen).has_value()) { boundedNoMateOk = false; break; }
                     BoundedArena arena(8 * 1024 * 1024);
                     ConcurrentPositionRecordTable table(arena, false, true);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     auto config = scopedConfig;
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*p, 200000, 3, 0, nullptr, {}, {}, {}, config);
-                    boundedNoMateOk &= result.status == ExperimentalStatus::DepthLimit
+                    boundedNoMateOk &= result.status == DfpnStatus::DepthLimit
                                     && make_unverified_engine_move_only_result(*p, result).status == EngineResultStatus::Unknown;
                 }
                 tester.test("GPS bounded refutations stay unresolved externally", boundedNoMateOk);
@@ -12057,7 +12057,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 if (boundedPawnOk) {
                     BoundedArena arena(8 * 1024 * 1024);
                     ConcurrentPositionRecordTable table(arena, false, true);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     auto config = scopedConfig;
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*pawnPosition, 200000, 1, 0, nullptr, {}, {}, {}, config);
@@ -12074,7 +12074,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 if (boundedCycleOk) {
                     BoundedArena arena(8 * 1024 * 1024);
                     ConcurrentPositionRecordTable table(arena, false, true);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     auto config = scopedConfig;
                     config.depth_frontier_refutation = true;
                     const auto result = solver.search(*cycle, 50000, 9, 0, nullptr, {}, {}, {}, config);
@@ -12109,7 +12109,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         last = move;
                     }
                     if (boundaryOk) {
-                        BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                        BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                         solver.short_search_ = scopedConfig;
                         solver.short_search_.depth_frontier_refutation = true;
                         solver.depth_limit_ = 4;
@@ -12119,12 +12119,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                    && prior && prior->visiting;
                         const auto result = solver.defense(*boundary, records, paths, path,
                                                           ProofDisproof(100, 100), 4, last, nullptr, 0);
-                        boundaryOk &= result.status == ExperimentalStatus::Complete
+                        boundaryOk &= result.status == DfpnStatus::Complete
                                    && result.record.proof_disproof == ProofDisproof::no_checkmate();
                         solver.depth_limit_ = 5;
                         const auto loop = solver.defense(*boundary, records, paths, path,
                                                         ProofDisproof(100, 100), 4, last, nullptr, 0);
-                        boundaryOk &= loop.status == ExperimentalStatus::Complete
+                        boundaryOk &= loop.status == DfpnStatus::Complete
                                    && loop.record.proof_disproof.is_loop_detection();
                     }
                 }
@@ -12205,7 +12205,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     Record before;
                     if (cached) *cached = table.probe_exact_depth(mergePos->board_key(), records.storage_remaining(*mergePos),
                                                                  BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     solver.short_search_ = scopedConfig;
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 9;
@@ -12214,7 +12214,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto threshold = expectMate ? ProofDisproof(1000000, 1000000) : ProofDisproof(100, 100);
                     const auto result = solver.defense(*mergePos, records, paths, path, threshold,
                                                        3, last, nullptr, 3);
-                    return result.status == ExperimentalStatus::Complete
+                    return result.status == DfpnStatus::Complete
                         && result.record.proof_disproof.is_checkmate_success() == expectMate;
                 };
                 bool reused = false, empty = true;
@@ -12268,7 +12268,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto* ancestor = paths.probe(mergePos->board_key(), mergePos->hand_of(BLACK));
                     ancestorHit = ancestor && ancestor->visiting;
                     mergePos->undo_move(returning);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     solver.short_search_ = scopedConfig;
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 13;
@@ -12277,7 +12277,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     const auto result = solver.defense(*mergePos, records, paths, path, ProofDisproof(100, 100),
                                                        7, last, nullptr, 7);
                     loopResult = result.record.proof_disproof.is_loop_detection();
-                    return result.status == ExperimentalStatus::Complete
+                    return result.status == DfpnStatus::Complete
                         && !result.record.proof_disproof.is_checkmate_success();
                 };
                 const std::array<const char*, 7> cyclePathA{"N*8c", "9a8a", "8c7a+", "8a8b", "7a8a", "8b7b", "8a7a"};
@@ -12299,8 +12299,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto conflictingSearch = [&](ConcurrentPositionRecordTable& table,
                                                    const std::array<const char*, 5>& moves,
                                                    bool& hasAncestor, bool& cached, bool& sawLoop) {
-                    using Outcome = std::pair<ExperimentalStatus, ProofDisproof>;
-                    if (mergePos->set(conflictingRoot).has_value()) return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                    using Outcome = std::pair<DfpnStatus, ProofDisproof>;
+                    if (mergePos->set(conflictingRoot).has_value()) return Outcome{DfpnStatus::Unsupported, ProofDisproof::unknown()};
                     SharedPositionRecordView records(table, BLACK);
                     records.set_depth_scope(*mergePos, 9, true);
                     PathTable paths(BLACK);
@@ -12313,12 +12313,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         const Move move = USIEngine::to_move(*mergePos, token);
                         if (ancestors.back()->status() != NodeVisitStatus::Ready || !move.is_ok()
                             || !mergePos->pseudo_legal(move, true) || !mergePos->legal(move))
-                            return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                            return Outcome{DfpnStatus::Unsupported, ProofDisproof::unknown()};
                         const Color mover = mergePos->side_to_move();
                         path.push(move);
                         mergePos->do_move(move);
                         if (mover == BLACK && !mergePos->checkers())
-                            return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                            return Outcome{DfpnStatus::Unsupported, ProofDisproof::unknown()};
                         last = move;
                     }
                     Record before;
@@ -12326,12 +12326,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                BLACK, mergePos->hand_of(BLACK), mergePos->hand_of(WHITE), before);
                     const Move returning = USIEngine::to_move(*mergePos, "7b8c");
                     if (!returning.is_ok() || !mergePos->pseudo_legal(returning, true) || !mergePos->legal(returning))
-                        return Outcome{ExperimentalStatus::Unsupported, ProofDisproof::unknown()};
+                        return Outcome{DfpnStatus::Unsupported, ProofDisproof::unknown()};
                     mergePos->do_move(returning);
                     const auto* ancestor = paths.probe(mergePos->board_key(), mergePos->hand_of(BLACK));
                     hasAncestor = ancestor && ancestor->visiting;
                     mergePos->undo_move(returning);
-                    BasicExperimentalSolver<SharedPositionRecordView> solver(&table);
+                    BasicDfpnSolver<SharedPositionRecordView> solver(&table);
                     solver.short_search_ = scopedConfig;
                     solver.short_search_.depth_frontier_refutation = true;
                     solver.depth_limit_ = 9;
@@ -12349,11 +12349,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 // 現在の共有局面表は祖先を含まないため、誤ってAへ証明を返す。
                 // この危険性を追跡するテストであり、未検証結果をエンジンの返答に使わない。
                 tester.test("GPS shared proof exposes path-specific defender cycle hazard",
-                            !bAncestor && !bCached && bProof.first == ExperimentalStatus::Complete
+                            !bAncestor && !bCached && bProof.first == DfpnStatus::Complete
                             && bProof.second.is_checkmate_success() && aAncestor && aCached
-                            && aProof.first == ExperimentalStatus::Complete && aProof.second.is_checkmate_success());
+                            && aProof.first == DfpnStatus::Complete && aProof.second.is_checkmate_success());
                 tester.test("GPS proof without detected loop can depend on another path",
-                            !bSawLoop && bProof.first == ExperimentalStatus::Complete
+                            !bSawLoop && bProof.first == DfpnStatus::Complete
                             && bProof.second.is_checkmate_success() && aAncestor && aCached
                             && aProof.second.is_checkmate_success());
                 BoundedArena conflictingReverseArena(8 * 1024 * 1024);
@@ -12365,9 +12365,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const auto nextConflict = conflictingSearch(conflictingReverse, {"R*7c", "9c8b", "7c9c", "8b7b", "9c9b"},
                                                             nextAncestor, nextCached, nextLoop);
                 tester.test("GPS reverse path-specific cycle does not suppress known mate",
-                            firstAncestor && !firstCached && firstConflict.first == ExperimentalStatus::Complete
+                            firstAncestor && !firstCached && firstConflict.first == DfpnStatus::Complete
                             && !firstConflict.second.is_checkmate_success() && !nextAncestor
-                            && nextConflict.first == ExperimentalStatus::Complete && nextConflict.second.is_checkmate_success());
+                            && nextConflict.first == DfpnStatus::Complete && nextConflict.second.is_checkmate_success());
                 // 同じ反例を履歴digest付きの共有表にも入れ、別経路には詰みを返さない。
                 auto historyA = std::make_unique<Position>();
                 auto historyB = std::make_unique<Position>();
@@ -12652,7 +12652,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         DefenseNode node;
                         node.record = Record(defenseHintPos->hand_of(BLACK), defenseHintPos->hand_of(WHITE));
                         node.record.best_move = *escapes.begin();
-                        ExperimentalSolver solver;
+                        DfpnSolver solver;
                         solver.short_search_.shared_hints = &hints;
                         solver.nodes_ = 1;
                         savedDefenseHint = visit.status() == NodeVisitStatus::Ready
@@ -12684,7 +12684,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         DefenseNode saved;
                         saved.record = Record(defenseHintPos->hand_of(BLACK), defenseHintPos->hand_of(WHITE));
                         saved.record.best_move = legal.back();
-                        ExperimentalSolver writer;
+                        DfpnSolver writer;
                         writer.short_search_.shared_hints = &hints;
                         writer.nodes_ = 1;
                         searchedDefenseHint = visit.status() == NodeVisitStatus::Ready
@@ -12692,7 +12692,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         const auto searchHint = [&]() {
                             RecordTable records(BLACK);
                             PathTable paths(BLACK);
-                            ExperimentalSolver reader;
+                            DfpnSolver reader;
                             reader.short_search_.shared_hints = &hints;
                             reader.limit_ = 10000;
                             reader.depth_limit_ = 5;
@@ -12701,7 +12701,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                             const auto result = reader.defense(*defenseHintPos, records, paths, PathEncoding(WHITE),
                                 ProofDisproof(100, 100), 0, Move::none(), nullptr, 0);
                             return std::make_pair(reader.shared_defense_hint_promotions_,
-                                result.status != ExperimentalStatus::Unsupported && defenseHintPos->sfen() == before);
+                                result.status != DfpnStatus::Unsupported && defenseHintPos->sfen() == before);
                         };
                         const auto promoted = searchHint();
                         hints.store(defenseHintPos->key(), BLACK, Move(1));
@@ -12843,7 +12843,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialEmptyKey = pos.key();
         const auto partialEmpty = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
         tester.test("GPS partial defense widens empty cheap escape lists",
-                    partialEmpty.status == ExperimentalStatus::Complete
+                    partialEmpty.status == DfpnStatus::Complete
                     && partialEmpty.record.proof_disproof.is_checkmate_success()
                     && partialEmpty.partial_defense_empty > 0
                     && pos.key() == partialEmptyKey && pos.sfen() == partialEmptySfen);
@@ -12854,7 +12854,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto multiBlock = experimental.search(pos, 10000, 50, 100000, nullptr, {}, {}, {}, partialConfig);
         const auto multiBlockResult = make_engine_result(pos, multiBlock);
         tester.test("GPS partial defense proves a multi-block mate from the mate engine corpus",
-                    multiBlock.status == ExperimentalStatus::Complete
+                    multiBlock.status == DfpnStatus::Complete
                     && multiBlock.record.proof_disproof.is_checkmate_success()
                     && multiBlock.partial_defense_widened > 0 && multiBlock.partial_defense_empty > 0
                     && multiBlock.line.status == ProofLineStatus::Complete && multiBlock.line.moves.size() >= 9
@@ -12873,7 +12873,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto dagStopped = experimental.search(pos, 5000, 50, 0, &dagStop, {}, {}, {}, dagConfig);
         const auto dagRepeated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, dagConfig);
         tester.test("GPS partial defense traces a DAG while proving mate",
-                    dagSearch.status == ExperimentalStatus::Complete
+                    dagSearch.status == DfpnStatus::Complete
                     && dagSearch.record.proof_disproof.is_checkmate_success()
                     && dagSearch.dag_trace_attempts > 0 && dagSearch.dag_trace_found > 0
                     && sharedDagSearch.status == dagSearch.status && sharedDagSearch.nodes == dagSearch.nodes
@@ -12882,7 +12882,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && sharedDagSearch.line.status == dagSearch.line.status && sharedDagSearch.line.moves == dagSearch.line.moves
                     && dagSearch.line.status == ProofLineStatus::Complete
                     && dagSearchResult.status == EngineResultStatus::Mate
-                    && dagStopped.status == ExperimentalStatus::Stopped
+                    && dagStopped.status == DfpnStatus::Stopped
                     && dagRepeated.status == dagSearch.status && dagRepeated.nodes == dagSearch.nodes
                     && dagRepeated.dag_trace_found == dagSearch.dag_trace_found
                     && pos.key() == dagSearchKey && pos.sfen() == dagSearchSfen);
@@ -12901,7 +12901,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto finalDagKey = pos.key();
         const auto finalDagSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, dagConfig);
         tester.test("GPS partial defense traces a selected child before returning",
-                    finalDagSearch.status == ExperimentalStatus::Complete
+                    finalDagSearch.status == DfpnStatus::Complete
                     && finalDagSearch.record.proof_disproof.is_checkmate_success()
                     && finalDagSearch.dag_final_attempts > 0 && finalDagSearch.dag_final_found > 0
                     && finalDagSearch.dag_self_attempts > 0 && finalDagSearch.dag_self_found > 0
@@ -12914,7 +12914,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         sharedSearchTable.clear();
         const auto sharedPartialNoMate = sharedSearch.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
         tester.test("GPS partial defense preserves a non-mate with empty cheap escapes",
-                    partialNoMate.status == ExperimentalStatus::Complete
+                    partialNoMate.status == DfpnStatus::Complete
                     && partialNoMate.record.proof_disproof.is_checkmate_fail()
                     && sharedPartialNoMate.status == partialNoMate.status && sharedPartialNoMate.nodes == partialNoMate.nodes
                     && sharedPartialNoMate.record.proof_disproof == partialNoMate.record.proof_disproof
@@ -12931,7 +12931,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             goldConfig.osl_history_order = true;
             const auto goldProof = experimental.search(pos, 100000, 50, 0, nullptr, {}, {}, {}, goldConfig);
             tester.test("GPS A3 gold search proves muso004 position",
-                        goldProof.status == ExperimentalStatus::Complete
+                        goldProof.status == DfpnStatus::Complete
                         && goldProof.record.proof_disproof.is_checkmate_success()
                         && goldProof.record.best_move == make_move_drop(PAWN, SQ_84, BLACK)
                         && pos.key() == key && pos.sfen() == sfen);
@@ -13141,7 +13141,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                  loopGcLimits, partialConfig);
         const auto loopGcResult = make_engine_result(pos, loopGc);
         tester.test("GPS partial defense loop survives collection of both tables",
-                    loopGc.status == ExperimentalStatus::Complete
+                    loopGc.status == DfpnStatus::Complete
                     && loopGc.record.proof_disproof.is_loop_detection()
                     && loopGcResult.status == EngineResultStatus::Unknown
                     && loopGc.defense_loop_saves > 0 && loopGc.partial_defense_nodes > 0
@@ -13160,7 +13160,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialOracle = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialOracleConfig);
         const auto partialOracleResult = make_engine_result(pos, partialOracle);
         tester.test("GPS partial defense combines both oracle verifiers",
-                    partialOracle.status == ExperimentalStatus::Complete
+                    partialOracle.status == DfpnStatus::Complete
                     && partialOracle.record.proof_disproof.is_checkmate_success()
                     && partialOracle.partial_defense_nodes > 0 && partialOracle.partial_defense_widened > 0
                     && partialOracle.blocking_oracle_proven > 0 && partialOracle.grandparent_oracle_proven > 0
@@ -13187,7 +13187,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto key = combinedPos->key();
             auto combinedConfig = dagOracleConfig;
             combinedConfig.short_search = staged_dag_oracle_three_ply_config();
-            ExperimentalSolver combinedSolver;
+            DfpnSolver combinedSolver;
             const auto combined = run_engine_search(*combinedPos, combinedSolver, combinedConfig);
             tester.test("GPS three-ply search combines with grandparent oracle safely",
                         positionSet && combined.search.nodes <= combinedConfig.nodes_limit
@@ -16731,13 +16731,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto stopped = traversal.run(*historyPos, records, root, 11, 100000, &stopHistory, strict);
             auto searchConfig = dagOracleConfig;
             searchConfig.short_search.proof_tree_require_shortest = true;
-            ExperimentalSolver historySolver;
+            DfpnSolver historySolver;
             const auto search = run_engine_search(*historyPos, historySolver, searchConfig);
             tester.test("GPS precise proof rejects prior history without altering the position",
                         positionSet && move.is_ok() && historyPos->rep_window() > 0
                         && line.status == ProofLineStatus::HistoryUnsupported && line.moves.empty()
                         && stopped.status == ProofLineStatus::Stopped
-                        && search.search.status == ExperimentalStatus::Unsupported
+                        && search.search.status == DfpnStatus::Unsupported
                         && search.search.nodes == 0 && search.result.status == EngineResultStatus::Unknown
                         && historyPos->key() == key && historyPos->sfen() == before);
         }
@@ -16807,7 +16807,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             auto noTreeConfig = dagOracleConfig;
             noTreeConfig.proof_tree_node_limit = 0;
             noTreeConfig.short_search.proof_tree_require_shortest = true;
-            ExperimentalSolver noTreeSolver;
+            DfpnSolver noTreeSolver;
             const auto noTree = run_engine_search(*ninePos, noTreeSolver, noTreeConfig);
             const auto limited = traversal.run(*ninePos, records, root, 9, required ? required - 1 : 0, nullptr, precise);
             std::atomic<bool> stop{true};
@@ -16862,7 +16862,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             fiveConfig.proof_tree_node_limit = 100000;
             fiveConfig.short_search.shorten_proof_tree = true;
             fiveConfig.short_search.proof_tree_five_ply_root = true;
-            ExperimentalSolver fiveSolver;
+            DfpnSolver fiveSolver;
             const auto five = run_engine_search(*fivePos, fiveSolver, fiveConfig);
             tester.test("GPS proof tree finds a five-ply line against all defenses",
                         positionSet && five.result.status == EngineResultStatus::Mate
@@ -16898,7 +16898,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             config.short_search.shorten_proof_tree = true;
             config.short_search.proof_tree_five_ply_root = true;
             config.proof_tree_node_limit = 100000;
-            ExperimentalSolver solver;
+            DfpnSolver solver;
             const auto result = run_engine_search(*threePos, solver, config);
             tester.test("GPS precise tree solves a three-ply dataset position",
                         positionSet && result.result.status == EngineResultStatus::Mate
@@ -16908,7 +16908,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         const auto dagOracle = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS DAG tracing and oracle verification work together",
-                    dagOracle.search.status == ExperimentalStatus::Complete
+                    dagOracle.search.status == DfpnStatus::Complete
                     && dagOracle.result.status == EngineResultStatus::Mate
                     && dagOracle.search.dag_final_found + dagOracle.search.dag_self_found > 0
                     && dagOracle.search.grandparent_oracle_proven > 0
@@ -16951,8 +16951,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         dagOracleConfig.record_collection = {128, 64, 10};
         const auto dagOracleGc = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS DAG tracing and oracle verification survive table collection",
-                    (dagOracleGc.search.status == ExperimentalStatus::TableLimit
-                     || dagOracleGc.search.status == ExperimentalStatus::NodeLimit)
+                    (dagOracleGc.search.status == DfpnStatus::TableLimit
+                     || dagOracleGc.search.status == DfpnStatus::NodeLimit)
                     && dagOracleGc.result.status == EngineResultStatus::Unknown
                     && dagOracleGc.search.dag_final_found > 0
                     && dagOracleGc.search.grandparent_oracle_proven > 0
@@ -16976,8 +16976,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         dagOracleWorker.join();
         const auto dagOracleAfterStop = run_engine_search(pos, experimental, dagOracleConfig);
         tester.test("GPS combined search restores state after a live stop",
-                    (dagOracleInterrupted.search.status == ExperimentalStatus::Stopped
-                     || dagOracleInterrupted.search.status == ExperimentalStatus::TableLimit)
+                    (dagOracleInterrupted.search.status == DfpnStatus::Stopped
+                     || dagOracleInterrupted.search.status == DfpnStatus::TableLimit)
                     && dagOracleInterrupted.result.status != EngineResultStatus::Mate
                     && dagOracleInterrupted.search.nodes >= 100
                     && dagOracleProgress.load(std::memory_order_relaxed) == dagOracleInterrupted.search.nodes
@@ -17002,7 +17002,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialThree = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialThreeConfig);
         const auto partialThreeResult = make_engine_result(pos, partialThree);
         tester.test("GPS partial defense combines three-ply proofs and widening",
-                    partialThree.status == ExperimentalStatus::Complete
+                    partialThree.status == DfpnStatus::Complete
                     && partialThree.record.proof_disproof.is_checkmate_success()
                     && partialThree.partial_defense_nodes > 0 && partialThree.partial_defense_widened > 0
                     && partialThree.defense_three_ply_calls > 0 && partialThree.defense_three_ply_proven > 0
@@ -17026,7 +17026,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto partialThreeLoop = experimental.search(pos, 50000, 50, 0, nullptr, {}, {}, {}, partialThreeConfig);
         const auto partialThreeLoopResult = make_engine_result(pos, partialThreeLoop);
         tester.test("GPS partial defense with three-ply search handles a loop conservatively",
-                    partialThreeLoop.status == ExperimentalStatus::Complete
+                    partialThreeLoop.status == DfpnStatus::Complete
                     && partialThreeLoop.record.proof_disproof.is_loop_detection()
                     && partialThreeLoop.record.node_count > 0
                     && partialThreeLoop.defense_loop_saves > 0
@@ -17036,7 +17036,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         oslLoopConfig.osl_fixed_depth_estimate = true;
         const auto oslLoop = experimental.search(pos, 50000, 50, 0, nullptr, {}, {}, {}, oslLoopConfig);
         tester.test("GPS OSL loop does not save parent position record",
-                    oslLoop.status == ExperimentalStatus::Complete
+                    oslLoop.status == DfpnStatus::Complete
                     && oslLoop.record.proof_disproof.is_loop_detection()
                     && oslLoop.defense_loop_saves == 0
                     && make_engine_result(pos, oslLoop).status == EngineResultStatus::Unknown
@@ -17135,8 +17135,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto sharedSimple = reconstruct_proof_line(*rootPos, sharedProofView, root, 20);
             BasicProofTreeTraversal<SharedPositionRecordView> sharedTree;
             const auto sharedFull = sharedTree.run(*rootPos, sharedProofView, root, 20, 1000);
-            ExperimentalResult result;
-            result.status = ExperimentalStatus::Complete;
+            DfpnResult result;
+            result.status = DfpnStatus::Complete;
             result.record = root;
             result.line = full;
             const auto engineResult = make_engine_result(*rootPos, result);
@@ -17472,8 +17472,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             oracleTable.store(pos.board_key(), invalidProof);
             OracleProofVerifier verifier;
             const auto invalidOracle = verifier.verify(pos, oracleTable, 1000, 3);
-            ExperimentalResult invalidResult;
-            invalidResult.status = ExperimentalStatus::Complete;
+            DfpnResult invalidResult;
+            invalidResult.status = DfpnStatus::Complete;
             invalidResult.record = invalidProof;
             invalidResult.line.status = ProofLineStatus::Complete;
             invalidResult.line.moves = {invalid};
@@ -17718,8 +17718,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/4R4/9/9/9/9/9/9/4K4 b - 1");
         const auto kingCaptureSfen = pos.sfen();
         const auto kingCaptureKey = pos.key();
-        ExperimentalResult kingCaptureResult;
-        kingCaptureResult.status = ExperimentalStatus::Complete;
+        DfpnResult kingCaptureResult;
+        kingCaptureResult.status = DfpnStatus::Complete;
         kingCaptureResult.record.proof_disproof = ProofDisproof::checkmate();
         kingCaptureResult.line.status = ProofLineStatus::Complete;
         kingCaptureResult.line.moves = {make_move(SQ_52, SQ_51, B_ROOK)};
@@ -17742,7 +17742,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init(mateSfen);
         const auto experimentalMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver finds one-move mate",
-                    experimentalMate.status == ExperimentalStatus::Complete
+                    experimentalMate.status == DfpnStatus::Complete
                     && experimentalMate.record.proof_disproof.is_checkmate_success()
                     && experimentalMate.record.best_move.is_ok()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
@@ -17756,12 +17756,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS engine search adapts limits, stop and progress",
                     engineUnlimited.result.status == EngineResultStatus::Mate
                     && engineUnlimited.search.nodes == experimentalMate.nodes
-                    && engineLimited.search.status == ExperimentalStatus::NodeLimit
+                    && engineLimited.search.status == DfpnStatus::NodeLimit
                     && engineLimited.result.status == EngineResultStatus::Unknown
                     && engineLimited.search.nodes == 1 && engineLimitedProgress == 1
-                    && engineStopped.search.status == ExperimentalStatus::Stopped
+                    && engineStopped.search.status == DfpnStatus::Stopped
                     && engineStopped.result.status == EngineResultStatus::Stopped
-                    && engineInvalid.search.status == ExperimentalStatus::Unsupported
+                    && engineInvalid.search.status == DfpnStatus::Unsupported
                     && engineInvalid.result.status == EngineResultStatus::Unknown
                     && engineProgress.load(std::memory_order_relaxed) == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
@@ -17936,7 +17936,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && rejectedMoveOnly.status == EngineResultStatus::Unknown
                     && rejectedUnprovenMove.status == EngineResultStatus::Unknown
                     && stoppedMoveOnly.status == EngineResultStatus::Stopped
-                    && moveOnlySearch.status == ExperimentalStatus::Complete
+                    && moveOnlySearch.status == DfpnStatus::Complete
                     && moveOnlySearch.nodes == experimentalMate.nodes && moveOnlySearch.proof_tree_nodes == 0
                     && moveOnlySearch.line.moves.empty()
                     && make_unverified_engine_move_only_result(pos, moveOnlySearch).status == EngineResultStatus::Mate
@@ -17953,7 +17953,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto automaticProof = experimental.search(pos, experimentalMate.nodes + 100, 20, 0, nullptr,
                                                            {}, {}, {}, boundedProofConfig);
         tester.test("GPS bounded proof traversal shares the search node budget",
-                    boundedProof.status == ExperimentalStatus::Complete
+                    boundedProof.status == DfpnStatus::Complete
                     && boundedProof.line.status == ProofLineStatus::NodeLimit
                     && boundedProof.proof_tree_nodes == 1 && boundedProof.nodes == proofBudget
                     && boundedProgressNodes == boundedProof.nodes
@@ -17987,7 +17987,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto graphWithoutArena = experimental.search(pos, experimentalMate.nodes + 100, 20, 10000, nullptr,
                                                             {}, {}, {}, graphProofConfig);
         tester.test("GPS experimental graph proof reuses path arena and shares budget",
-                    graphProof.status == ExperimentalStatus::Complete
+                    graphProof.status == DfpnStatus::Complete
                     && graphProof.line.status == ProofLineStatus::Complete
                     && graphProof.fixed_proof_graph_attempted && !graphProof.fixed_proof_graph_fallback
                     && graphProof.fixed_proof_graph_status == FixedDagStatus::Complete
@@ -18025,7 +18025,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         stoppedEngineLine.line.status = ProofLineStatus::Stopped;
         const auto stoppedEngineResult = make_engine_result(pos, stoppedEngineLine);
         auto unprovenEngineLine = experimentalMate;
-        unprovenEngineLine.status = ExperimentalStatus::NodeLimit;
+        unprovenEngineLine.status = DfpnStatus::NodeLimit;
         const auto unprovenEngineResult = make_engine_result(pos, unprovenEngineLine);
         tester.test("GPS engine result validates proof line and restores position",
                     mateEngineResult.status == EngineResultStatus::Mate && !mateEngineResult.line.empty()
@@ -18040,30 +18040,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         std::atomic<bool> stopRequested{true};
         const auto stoppedSearch = experimental.search(pos, 10000, 20, 0, &stopRequested);
         tester.test("GPS experimental solver honors external stop",
-                    stoppedSearch.status == ExperimentalStatus::Stopped && stoppedSearch.nodes == 0
+                    stoppedSearch.status == DfpnStatus::Stopped && stoppedSearch.nodes == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         stopRequested.store(false);
         const auto resumedSearch = experimental.search(pos, 10000, 20, 0, &stopRequested);
         tester.test("GPS experimental solver can search after stop is cleared",
-                    resumedSearch.status == ExperimentalStatus::Complete
+                    resumedSearch.status == DfpnStatus::Complete
                     && resumedSearch.record.proof_disproof.is_checkmate_success()
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto immediateSearch = experimental.search(pos, 2, 20);
         tester.test("GPS experimental solver verifies immediate mate within two nodes",
-                    immediateSearch.status == ExperimentalStatus::Complete
+                    immediateSearch.status == DfpnStatus::Complete
                     && immediateSearch.record.proof_disproof.is_checkmate_success() && immediateSearch.nodes == 2
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto limitedSearch = experimental.search(pos, 0, 20);
         tester.test("GPS experimental solver honors node limit",
-                    limitedSearch.status == ExperimentalStatus::NodeLimit && limitedSearch.nodes == 0
+                    limitedSearch.status == DfpnStatus::NodeLimit && limitedSearch.nodes == 0
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto depthSearch = experimental.search(pos, 10000, 0);
         tester.test("GPS experimental solver honors depth limit and restores position",
-                    depthSearch.status == ExperimentalStatus::DepthLimit
+                    depthSearch.status == DfpnStatus::DepthLimit
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         const auto shallowNodeSearch = experimental.search(pos, 1, 20);
         tester.test("GPS experimental solver restores position after node stop",
-                    shallowNodeSearch.status == ExperimentalStatus::NodeLimit && shallowNodeSearch.nodes == 1
+                    shallowNodeSearch.status == DfpnStatus::NodeLimit && shallowNodeSearch.nodes == 1
                     && pos.key() == mateKey && pos.sfen() == mateSfen);
         pos_init("3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1");
         tester.test("GPS proof-line mate probe skips absent attacker king",
@@ -18077,9 +18077,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto historyIterated = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, historyOrderConfig,
                                                          nullptr, nullptr, nullptr, {8});
         tester.test("GPS history order solves and restores a multi-move mate",
-                    historyMate.status == ExperimentalStatus::Complete
+                    historyMate.status == DfpnStatus::Complete
                     && historyMate.record.proof_disproof.is_checkmate_success()
-                    && historyIterated.status == ExperimentalStatus::Complete
+                    && historyIterated.status == DfpnStatus::Complete
                     && historyIterated.record.proof_disproof.is_checkmate_success()
                     && historyIterated.root_iterations > 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
@@ -18089,7 +18089,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && afterHistoryMate.record.proof_disproof == multiMate.record.proof_disproof
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         tester.test("GPS experimental solver finds multi-move mate",
-                    multiMate.status == ExperimentalStatus::Complete
+                    multiMate.status == DfpnStatus::Complete
                     && multiMate.record.proof_disproof.is_checkmate_success()
                     && multiMate.record.best_move.is_ok()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
@@ -18103,7 +18103,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif // defined(USE_MATE_DFPN)
         const auto shallowEngine = run_engine_search(pos, experimental, {10000, 1});
         tester.test("GPS engine search treats depth limit as unknown",
-                    shallowEngine.search.status == ExperimentalStatus::DepthLimit
+                    shallowEngine.search.status == DfpnStatus::DepthLimit
                     && shallowEngine.result.status == EngineResultStatus::Unknown
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         PvProgress sampledPv(1);
@@ -18132,12 +18132,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedPaths = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {1, 0});
         tester.test("GPS solver reports path table limit and restores position",
-                    limitedPaths.status == ExperimentalStatus::TableLimit && limitedPaths.nodes > 0
+                    limitedPaths.status == DfpnStatus::TableLimit && limitedPaths.nodes > 0
                     && limitedPaths.peak_path_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedRecords = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {0, 1});
         tester.test("GPS solver reports position table limit and restores position",
-                    limitedRecords.status == ExperimentalStatus::TableLimit && limitedRecords.nodes > 0
+                    limitedRecords.status == DfpnStatus::TableLimit && limitedRecords.nodes > 0
                     && limitedRecords.peak_position_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto generousLimits = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {10000, 10000});
@@ -18150,7 +18150,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto afterTableLimit = experimental.search(pos, 10000, 20);
         tester.test("GPS solver resets table limits between searches",
-                    afterTableLimit.status == ExperimentalStatus::Complete
+                    afterTableLimit.status == DfpnStatus::Complete
                     && afterTableLimit.record.proof_disproof.is_checkmate_success()
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         bool validLine = multiMate.line.status == ProofLineStatus::Complete && !multiMate.line.moves.empty();
@@ -18174,7 +18174,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     validLine && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto longestMate = experimental.search(pos, 10000, 20, 10000);
         tester.test("GPS proof tree checks all defenses",
-                    longestMate.status == ExperimentalStatus::Complete
+                    longestMate.status == DfpnStatus::Complete
                     && longestMate.line.status == ProofLineStatus::Complete
                     && longestMate.proof_tree_nodes > 0 && longestMate.proof_tree_nodes <= 10000
                     && multiMate.proof_tree_nodes == 0
@@ -18200,7 +18200,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     longestLegal && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto limitedTree = experimental.search(pos, 10000, 20, 1);
         tester.test("GPS proof tree reports node limit separately",
-                    limitedTree.status == ExperimentalStatus::Complete
+                    limitedTree.status == DfpnStatus::Complete
                     && limitedTree.line.status == ProofLineStatus::NodeLimit
                     && limitedTree.proof_tree_nodes == 1
                     && limitedTree.line.moves.empty()
@@ -18264,12 +18264,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto exact = experimental.search(pos, shortResult.nodes + 1, 20, 0, nullptr, {}, {}, {}, {true});
             const auto limited = experimental.search(pos, shortResult.nodes, 20, 0, nullptr, {}, {}, {}, {true});
             tester.test(std::string("GPS root short search integrates proof and node limits: ") + sfen,
-                        integrated.status == ExperimentalStatus::Complete
+                        integrated.status == DfpnStatus::Complete
                         && integrated.record.proof_disproof.is_checkmate_success()
                         && integrated.short_search_nodes == shortResult.nodes
                         && integrated.line.status == ProofLineStatus::Complete
-                        && exact.status == ExperimentalStatus::Complete && exact.nodes == shortResult.nodes + 1
-                        && limited.status == ExperimentalStatus::NodeLimit
+                        && exact.status == DfpnStatus::Complete && exact.nodes == shortResult.nodes + 1
+                        && limited.status == DfpnStatus::NodeLimit
                         && pos.key() == key && pos.sfen() == original);
         }
         pos_init("9/9/9/9/4k4/9/9/9/K8 b P 1");
@@ -18282,13 +18282,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
         const auto shortNoMateRoot = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {}, {true});
         tester.test("GPS root short search falls back to df-pn when no immediate mate exists",
-                    shortNoMateRoot.status == ExperimentalStatus::Complete
+                    shortNoMateRoot.status == DfpnStatus::Complete
                     && shortNoMateRoot.record.proof_disproof.is_checkmate_fail()
                     && shortNoMateRoot.short_search_nodes > 0
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
         const auto checksNoMate = experimental.search(pos, 10000, 20);
         tester.test("GPS experimental solver rejects nonmating check",
-                    checksNoMate.status == ExperimentalStatus::Complete
+                    checksNoMate.status == DfpnStatus::Complete
                     && checksNoMate.record.proof_disproof.is_checkmate_fail()
                     && !checksNoMate.record.proof_disproof.is_loop_detection()
                     && pos.key() == checksNoMateKey && pos.sfen() == checksNoMateSfen);
@@ -18315,26 +18315,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto collectedTwins = experimental.search(pos, 5000, 50, 0, nullptr,
                                                          {8, 8}, {8, 8, 10}, {128, 128, 1});
         tester.test("GPS solver stops safely at a real loop-path limit",
-                    unlimitedTwins.status == ExperimentalStatus::Complete
-                    && limitedTwins.status == ExperimentalStatus::TableLimit
+                    unlimitedTwins.status == DfpnStatus::Complete
+                    && limitedTwins.status == DfpnStatus::TableLimit
                     && limitedTwinsResult.status == EngineResultStatus::Unknown
-                    && totalLimitedTwins.status == ExperimentalStatus::TableLimit
+                    && totalLimitedTwins.status == DfpnStatus::TableLimit
                     && totalLimitedResult.status == EngineResultStatus::Unknown
-                    && noTwinBytes.status == ExperimentalStatus::TableLimit
+                    && noTwinBytes.status == DfpnStatus::TableLimit
                     && make_engine_result(pos, noTwinBytes).status == EngineResultStatus::Unknown
                     && enoughTwinBytes.status == unlimitedTwins.status && enoughTwinBytes.nodes == unlimitedTwins.nodes
                     && enoughTwinBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
-                    && noPathBytes.status == ExperimentalStatus::TableLimit
+                    && noPathBytes.status == DfpnStatus::TableLimit
                     && make_engine_result(pos, noPathBytes).status == EngineResultStatus::Unknown
                     && enoughPathBytes.status == unlimitedTwins.status && enoughPathBytes.nodes == unlimitedTwins.nodes
                     && enoughPathBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
-                    && noPositionBytes.status == ExperimentalStatus::TableLimit
+                    && noPositionBytes.status == DfpnStatus::TableLimit
                     && make_engine_result(pos, noPositionBytes).status == EngineResultStatus::Unknown
                     && enoughPositionBytes.status == unlimitedTwins.status
                     && enoughPositionBytes.nodes == unlimitedTwins.nodes
                     && enoughPositionBytes.record.proof_disproof == unlimitedTwins.record.proof_disproof
                     && limitedTwins.nodes > 0 && limitedTwins.nodes < unlimitedTwins.nodes
-                    && collectedTwins.status == ExperimentalStatus::TableLimit
+                    && collectedTwins.status == DfpnStatus::TableLimit
                     && collectedTwins.peak_path_records <= 128 && collectedTwins.peak_position_records <= 128
                     && collectedTwins.path_records_collected > 0 && collectedTwins.records_collected > 0
                     && pos.key() == twinLimitKey && pos.sfen() == twinLimitSfen);
@@ -18347,9 +18347,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto forcedTwinCollection = experimental.search(pos, 5000, 50, 0, nullptr,
                                                                {1, 100000}, {}, {0, 0, 0, 1});
         tester.test("GPS loop limit forces collection before stopping",
-                    noTwinCollection.status == ExperimentalStatus::TableLimit
+                    noTwinCollection.status == DfpnStatus::TableLimit
                     && noTwinCollection.path_collections == 0
-                    && forcedTwinCollection.status == ExperimentalStatus::Complete
+                    && forcedTwinCollection.status == DfpnStatus::Complete
                     && forcedTwinCollection.record.proof_disproof == unrestrictedTwin.record.proof_disproof
                     && forcedTwinCollection.nodes == unrestrictedTwin.nodes
                     && forcedTwinCollection.path_collections > 0 && forcedTwinCollection.path_records_collected > 0
@@ -18387,21 +18387,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool matching = c.mate ? result.record.proof_disproof.is_checkmate_success()
                                          : result.record.proof_disproof.is_checkmate_fail();
             tester.test(std::string("GPS experimental solver matches cshogi: ") + c.sfen,
-                        result.status == ExperimentalStatus::Complete && matching
+                        result.status == DfpnStatus::Complete && matching
                         && pos.key() == key && pos.sfen() == original);
             const auto collected = experimental.search(pos, 5000, 50, 0, nullptr, {8, 1});
             collectedRecords += collected.path_records_collected;
             const bool collectedMatching = c.mate ? collected.record.proof_disproof.is_checkmate_success()
                                                    : collected.record.proof_disproof.is_checkmate_fail();
             tester.test(std::string("GPS solver with path collection matches cshogi: ") + c.sfen,
-                        collected.status == ExperimentalStatus::Complete && collectedMatching
+                        collected.status == DfpnStatus::Complete && collectedMatching
                         && pos.key() == key && pos.sfen() == original);
             const auto combined = experimental.search(pos, 20000, 50, 0, nullptr, {8, 1}, {8, 1, 10});
             collectedPositionRecords += combined.records_collected;
             const bool combinedMatching = c.mate ? combined.record.proof_disproof.is_checkmate_success()
                                                 : combined.record.proof_disproof.is_checkmate_fail();
             tester.test(std::string("GPS solver with both collections matches cshogi: ") + c.sfen,
-                        combined.status == ExperimentalStatus::Complete && combinedMatching
+                        combined.status == DfpnStatus::Complete && combinedMatching
                         && (!c.mate || combined.line.status == ProofLineStatus::Complete)
                         && pos.key() == key && pos.sfen() == original);
             if (c.mate)
@@ -18545,7 +18545,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         blockingOslEstimate.osl_fixed_depth_estimate = true;
         const auto blockingOsl = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, blockingOslEstimate);
         tester.test("GPS OSL blocking estimates preserve the proven result",
-                    blockingOsl.status == ExperimentalStatus::Complete
+                    blockingOsl.status == DfpnStatus::Complete
                     && blockingOsl.record.proof_disproof.is_checkmate_success()
                     && blockingOsl.blocking_oracle_attempts > 0
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
@@ -18573,13 +18573,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                          && MoveList<LEGAL_ALL>(pos).size() == 0;
         while (noStoreApplied) pos.undo_move(blockingNoShortStore.line.moves[--noStoreApplied]);
         tester.test("GPS blocking oracle can avoid storing direct short proofs",
-                    blockingNoShortStore.status == ExperimentalStatus::Complete
+                    blockingNoShortStore.status == DfpnStatus::Complete
                     && blockingNoShortStore.record.proof_disproof.is_checkmate_success()
                     && noStoreLineValid && blockingNoShortStore.blocking_oracle_attempts > 0
                     && blockingNoShortStore.oracle_direct_short_not_stored > 0
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         tester.test("GPS blocking oracle can record paths during search",
-                    blockingPaths.status == ExperimentalStatus::Complete
+                    blockingPaths.status == DfpnStatus::Complete
                     && blockingPaths.record.proof_disproof.is_checkmate_success()
                     && blockingPaths.blocking_oracle_attempts > 0
                     && blockingPaths.blocking_oracle_nodes > 0
@@ -18595,12 +18595,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto collectedBlocking = experimental.search(pos, 5000, 50, 0, nullptr,
                                                             {8, 8}, {8, 8, 10}, {128, 128}, blockingConfig);
         tester.test("GPS blocking oracle respects per-attempt and table limits",
-                    boundedBlocking.status == ExperimentalStatus::Complete
+                    boundedBlocking.status == DfpnStatus::Complete
                     && boundedBlocking.record.proof_disproof.is_checkmate_success()
                     && boundedBlocking.blocking_oracle_attempts > 0
                     && boundedBlocking.blocking_oracle_proven == 0
                     && boundedBlocking.blocking_oracle_nodes <= boundedBlocking.blocking_oracle_attempts
-                    && collectedBlocking.status == ExperimentalStatus::TableLimit
+                    && collectedBlocking.status == DfpnStatus::TableLimit
                     && collectedBlocking.blocking_oracle_proven > 0
                     && collectedBlocking.path_records_collected > 0 && collectedBlocking.records_collected > 0
                     && collectedBlocking.peak_path_records <= 128 && collectedBlocking.peak_position_records <= 128
@@ -18614,7 +18614,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto orderedGrandparentSearch = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                                   orderedGrandparent);
         tester.test("GPS grandparent simulation after fixed-depth estimate",
-                    orderedGrandparentSearch.status == ExperimentalStatus::Complete
+                    orderedGrandparentSearch.status == DfpnStatus::Complete
                     && orderedGrandparentSearch.record.proof_disproof.is_checkmate_success()
                     && orderedGrandparentSearch.line.status == ProofLineStatus::Complete
                     && grandparentSearch.grandparent_oracle_attempts > 0
@@ -18631,7 +18631,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto stoppedProgress = experimental.search(pos, 5000, 50, 0, &progressStop, {}, {}, {},
                                                          {}, &progress);
         tester.test("GPS search resets progress when already stopped",
-                    stoppedProgress.status == ExperimentalStatus::Stopped
+                    stoppedProgress.status == DfpnStatus::Stopped
                     && stoppedProgress.nodes == 0 && progress.load(std::memory_order_relaxed) == 0);
         ShortSearchConfig oneNodeGrandparent = grandparentConfig;
         oneNodeGrandparent.grandparent_oracle_node_limit = 1;
@@ -18641,7 +18641,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                                {8, 8}, {8, 8, 10}, {128, 128}, grandparentConfig);
         const auto grandparentSearchLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {},
                                                                    grandparentConfig);
-        bool grandparentLine = grandparentSearch.status == ExperimentalStatus::Complete
+        bool grandparentLine = grandparentSearch.status == DfpnStatus::Complete
                             && grandparentSearch.line.status == ProofLineStatus::Complete;
         const Color grandparentAttacker = pos.side_to_move();
         std::size_t grandparentApplied = 0;
@@ -18662,22 +18662,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(grandparentSearch.line.moves[--grandparentApplied]);
         tester.test("GPS search integrates bounded grandparent oracle proofs",
                     blockingBaseline.grandparent_oracle_attempts == 0
-                    && grandparentSearch.status == ExperimentalStatus::Complete
+                    && grandparentSearch.status == DfpnStatus::Complete
                     && grandparentSearch.record.proof_disproof.is_checkmate_success()
                     && grandparentSearch.grandparent_oracle_attempts > 0
                     && grandparentSearch.grandparent_oracle_proven > 0
                     && grandparentSearch.grandparent_oracle_nodes <= grandparentSearch.nodes
-                    && grandparentLine && grandparentSearchLimited.status == ExperimentalStatus::NodeLimit
-                    && boundedGrandparent.status == ExperimentalStatus::Complete
+                    && grandparentLine && grandparentSearchLimited.status == DfpnStatus::NodeLimit
+                    && boundedGrandparent.status == DfpnStatus::Complete
                     && boundedGrandparent.grandparent_oracle_attempts > 0
                     && boundedGrandparent.grandparent_oracle_proven == 0
                     && boundedGrandparent.grandparent_oracle_nodes <= boundedGrandparent.grandparent_oracle_attempts
-                    && collectedGrandparent.status == ExperimentalStatus::TableLimit
+                    && collectedGrandparent.status == DfpnStatus::TableLimit
                     && collectedGrandparent.grandparent_oracle_proven > 0
                     && collectedGrandparent.path_records_collected > 0
                     && collectedGrandparent.records_collected > 0
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
-        bool blockingSearchLine = blockingSearch.status == ExperimentalStatus::Complete
+        bool blockingSearchLine = blockingSearch.status == DfpnStatus::Complete
                                && blockingSearch.line.status == ProofLineStatus::Complete;
         const Color blockingAttacker = pos.side_to_move();
         std::size_t blockingApplied = 0;
@@ -18697,17 +18697,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         while (blockingApplied)
             pos.undo_move(blockingSearch.line.moves[--blockingApplied]);
         tester.test("GPS search integrates bounded blocking oracle proofs",
-                    blockingBaseline.status == ExperimentalStatus::Complete
+                    blockingBaseline.status == DfpnStatus::Complete
                     && blockingBaseline.record.proof_disproof.is_checkmate_success()
                     && blockingBaseline.blocking_oracle_attempts == 0
-                    && blockingSearch.status == ExperimentalStatus::Complete
+                    && blockingSearch.status == DfpnStatus::Complete
                     && blockingSearch.record.proof_disproof.is_checkmate_success()
                     && blockingSearch.blocking_oracle_attempts > 0
                     && blockingSearch.blocking_source_positions > 0
                     && blockingSearch.blocking_source_positions < blockingSearch.blocking_oracle_attempts
                     && blockingSearch.blocking_oracle_proven > 0
                     && blockingSearch.blocking_oracle_nodes <= blockingSearch.nodes
-                    && blockingSearchLine && blockingLimited.status == ExperimentalStatus::NodeLimit
+                    && blockingSearchLine && blockingLimited.status == DfpnStatus::NodeLimit
                     && pos.key() == blockingSearchKey && pos.sfen() == blockingSearchSfen);
         tester.test("GPS path collection removes records during search", collectedRecords > 0);
         tester.test("GPS position collection removes records during search", collectedPositionRecords > 0);
@@ -18721,24 +18721,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto preferShortLimited = experimental.search(pos, 5000, 50, 1, nullptr, {}, {}, {},
                                                             {false, false, false, false, false, true});
         tester.test("GPS solver can prioritize short proof-tree lines",
-                    preferShortTree.status == ExperimentalStatus::Complete
+                    preferShortTree.status == DfpnStatus::Complete
                     && preferShortTree.record.proof_disproof.is_checkmate_success()
                     && preferShortTree.line.status == ProofLineStatus::Complete
                     && preferShortTree.line.moves.size() == 3
-                    && preferShortLimited.status == ExperimentalStatus::Complete
+                    && preferShortLimited.status == DfpnStatus::Complete
                     && preferShortLimited.line.status == ProofLineStatus::NodeLimit
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         const auto defenseShort = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, {false, false, true});
         const auto defenseShortLimited = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, {false, false, true});
         const auto defenseShortShallow = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, {false, false, true});
         tester.test("GPS defense child one-ply search honors proof and limits",
-                    defenseShort.status == ExperimentalStatus::Complete
+                    defenseShort.status == DfpnStatus::Complete
                     && defenseShort.record.proof_disproof.is_checkmate_success()
                     && defenseShort.short_search_nodes > 0
                     && defenseShort.line.status == ProofLineStatus::Complete
-                    && defenseShortLimited.status == ExperimentalStatus::NodeLimit
+                    && defenseShortLimited.status == DfpnStatus::NodeLimit
                     && defenseShortShallow.short_search_nodes == 0
-                    && defenseShortShallow.status != ExperimentalStatus::Complete
+                    && defenseShortShallow.status != DfpnStatus::Complete
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         ShortSearchConfig defenseThreeConfig;
         defenseThreeConfig.defense_children = true;
@@ -18748,20 +18748,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto defenseThreeShallow = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, defenseThreeConfig);
         const auto defenseThreeLimited = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, defenseThreeConfig);
         tester.test("GPS defense child three-ply search honors proof and limits",
-                    defenseThree.status == ExperimentalStatus::Complete
+                    defenseThree.status == DfpnStatus::Complete
                     && defenseThree.record.proof_disproof.is_checkmate_success()
                     && defenseThree.defense_three_ply_calls > 0
                     && defenseThree.line.status == ProofLineStatus::Complete
                     && defenseThreeShallow.defense_three_ply_calls == 0
-                    && defenseThreeShallow.status != ExperimentalStatus::Complete
-                    && defenseThreeLimited.status == ExperimentalStatus::NodeLimit
+                    && defenseThreeShallow.status != DfpnStatus::Complete
+                    && defenseThreeLimited.status == DfpnStatus::NodeLimit
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         pos_init("7K1/9/NB2r4/L8/Bk7/r8/G1L6/9/9 b P 1");
         const auto threeChildSfen = pos.sfen();
         const auto threeChildKey = pos.key();
         const auto threeChild = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, defenseThreeConfig);
         tester.test("GPS defense child three-ply search proves a non-immediate mate",
-                    threeChild.status == ExperimentalStatus::Complete
+                    threeChild.status == DfpnStatus::Complete
                     && threeChild.record.proof_disproof.is_checkmate_success()
                     && threeChild.defense_three_ply_proven > 0
                     && threeChild.line.status == ProofLineStatus::Complete
@@ -18772,7 +18772,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         estimatedDefenseConfig.osl_fixed_depth_estimate = true;
         const auto estimatedDefense = experimental.search(pos, 100000, 50, 0, nullptr, {}, {}, {}, estimatedDefenseConfig);
         tester.test("GPS OSL fixed-depth estimate preserves mate search",
-                    estimatedDefense.status == ExperimentalStatus::Complete
+                    estimatedDefense.status == DfpnStatus::Complete
                     && estimatedDefense.record.proof_disproof.is_checkmate_success()
                     && estimatedDefense.short_search_nodes > 0 && estimatedDefense.defense_children_cached == 0
                     && estimatedDefense.line.status == ProofLineStatus::Complete
@@ -18795,10 +18795,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto noStoreLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, noStoreLeafConfig);
         const auto storedLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, {});
         tester.test("GPS OSL attack leaf can skip transposition table storage",
-                    noStoreLeaf.status == ExperimentalStatus::Complete
+                    noStoreLeaf.status == DfpnStatus::Complete
                     && noStoreLeaf.record.proof_disproof.is_checkmate_fail()
                     && noStoreLeaf.peak_position_records == 0
-                    && storedLeaf.status == ExperimentalStatus::Complete
+                    && storedLeaf.status == DfpnStatus::Complete
                     && storedLeaf.record.proof_disproof.is_checkmate_fail()
                     && storedLeaf.peak_position_records > 0);
         // muso006: 3f2fの受方末端は応手がなく、本家はその末端を表に保存しない。
@@ -18809,9 +18809,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto noStoreDefense = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, noStoreDefenseConfig);
         const auto storedDefenseLeaf = experimental.search(pos, 10000, 50, 0, nullptr, {}, {}, {}, {});
         tester.test("GPS OSL defense leaf can skip transposition table storage",
-                    noStoreDefense.status == ExperimentalStatus::Complete
+                    noStoreDefense.status == DfpnStatus::Complete
                     && noStoreDefense.record.proof_disproof.is_checkmate_success()
-                    && storedDefenseLeaf.status == ExperimentalStatus::Complete
+                    && storedDefenseLeaf.status == DfpnStatus::Complete
                     && storedDefenseLeaf.record.proof_disproof.is_checkmate_success()
                     && noStoreDefense.peak_position_records < storedDefenseLeaf.peak_position_records
                     && pos.sfen() == noStoreDefenseSfen);
@@ -19548,7 +19548,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto orderedSearch = experimental.search(pos, 5000, 50, 100000, nullptr, {}, {}, {}, oslOrderConfig);
         tester.test("GPS OSL segment order is stable during search",
                     orderedChecks == orderedChecksAgain
-                    && orderedSearch.status == ExperimentalStatus::Complete
+                    && orderedSearch.status == DfpnStatus::Complete
                     && orderedSearch.record.proof_disproof.is_checkmate_success()
                     && orderedSearch.line.status == ProofLineStatus::Complete
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
@@ -19558,11 +19558,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto cappedGlobal = experimental.search(pos, 2, 50, 0, nullptr, {}, {}, {}, cappedDefenseConfig);
         tester.test("GPS capped defense search continues and honors global limit",
                     cappedDefense.defense_three_ply_capped > 0
-                    && cappedDefense.status == ExperimentalStatus::Complete
+                    && cappedDefense.status == DfpnStatus::Complete
                     && cappedDefense.record.proof_disproof.is_checkmate_success()
                     && cappedDefense.line.status == ProofLineStatus::Complete
                     && cappedDefense.nodes <= 5000
-                    && cappedGlobal.status == ExperimentalStatus::NodeLimit && cappedGlobal.nodes <= 2
+                    && cappedGlobal.status == DfpnStatus::NodeLimit && cappedGlobal.nodes <= 2
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         auto totalDefenseConfig = defenseThreeConfig;
         totalDefenseConfig.defense_three_ply_total_limit = 1;
@@ -19571,17 +19571,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS defense total short-search limit continues search",
                     totalDefense.defense_three_ply_total_capped > 0
                     && totalDefense.defense_three_ply_calls == 0
-                    && totalDefense.status == ExperimentalStatus::Complete
+                    && totalDefense.status == DfpnStatus::Complete
                     && totalDefense.record.proof_disproof.is_checkmate_success()
                     && totalDefense.line.status == ProofLineStatus::Complete && totalDefense.nodes <= 5000
-                    && totalGlobal.status == ExperimentalStatus::NodeLimit && totalGlobal.nodes <= 2
+                    && totalGlobal.status == DfpnStatus::NodeLimit && totalGlobal.nodes <= 2
                     && pos.key() == threeChildKey && pos.sfen() == threeChildSfen);
         auto treeDefenseConfig = defenseThreeConfig;
         treeDefenseConfig.defense_three_ply_node_limit = 64;
         const auto treeDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, treeDefenseConfig);
         const auto cappedTree = experimental.search(pos, 5000, 50, 100000, nullptr, {}, {}, {}, treeDefenseConfig);
         tester.test("GPS defense three-ply proof supports all-defense traversal",
-                    cappedTree.status == ExperimentalStatus::Complete
+                    cappedTree.status == DfpnStatus::Complete
                     && cappedTree.record.proof_disproof.is_checkmate_success()
                     && cappedTree.defense_three_ply_proven > 0
                     && cappedTree.line.status == ProofLineStatus::Complete
@@ -19607,7 +19607,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto quickDefense = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {},
                                                        {false, false, true, true, true});
         tester.test("GPS quick defense-child search produces mate proof",
-                    quickDefense.status == ExperimentalStatus::Complete
+                    quickDefense.status == DfpnStatus::Complete
                     && quickDefense.record.proof_disproof.is_checkmate_success()
                     && quickDefense.short_search_nodes > 0
                     && quickDefense.line.status == ProofLineStatus::Complete
@@ -19617,11 +19617,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto limitedCache = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {0, 1},
                                                        {false, false, true, true});
         tester.test("GPS caches proven defense children and respects table limit",
-                    cachedDefense.status == ExperimentalStatus::Complete
+                    cachedDefense.status == DfpnStatus::Complete
                     && cachedDefense.record.proof_disproof.is_checkmate_success()
                     && cachedDefense.defense_children_cached > 0
                     && cachedDefense.line.status == ProofLineStatus::Complete
-                    && limitedCache.status == ExperimentalStatus::TableLimit
+                    && limitedCache.status == DfpnStatus::TableLimit
                     && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
         bool defenseShortLegal = defenseShort.line.status == ProofLineStatus::Complete;
         const Color defenseShortAttack = pos.side_to_move();
@@ -19861,7 +19861,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {
                 pos.do_move(escape);
                 const auto reply = experimental.search(pos, 1000, 2);
-                threeProofValid &= reply.status == ExperimentalStatus::Complete
+                threeProofValid &= reply.status == DfpnStatus::Complete
                                 && reply.record.proof_disproof.is_checkmate_success();
                 pos.undo_move(escape);
             }
@@ -20601,7 +20601,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             {
                 pos.do_move(escape);
                 const auto reply = experimental.search(pos, 1000, 2);
-                allEscapesMated &= reply.status == ExperimentalStatus::Complete
+                allEscapesMated &= reply.status == DfpnStatus::Complete
                                 && reply.record.proof_disproof.is_checkmate_success();
                 pos.undo_move(escape);
             }
@@ -20611,7 +20611,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     allEscapesMated && pos.key() == fallbackKey && pos.sfen() == fallbackSfen);
 
         const Color fallbackAttacker = pos.side_to_move();
-        bool fallbackValid = fallbackRoot.status == ExperimentalStatus::Complete
+        bool fallbackValid = fallbackRoot.status == DfpnStatus::Complete
                           && fallbackRoot.record.proof_disproof.is_checkmate_success()
                           && fallback.status == ProofLineStatus::Complete && fallback.moves.size() == 3;
         std::size_t fallbackApplied = 0;
@@ -20642,7 +20642,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto shallowThree = experimental.search(pos, 5000, 2, 0, nullptr, {}, {}, {}, {false, true});
         const auto integratedThreeTree = experimental.search(pos, 5000, 3, 10000, nullptr, {}, {}, {}, {false, true});
         const auto limitedThreeTree = experimental.search(pos, 5000, 3, 1, nullptr, {}, {}, {}, {false, true});
-        bool integratedThreeValid = integratedThree.status == ExperimentalStatus::Complete
+        bool integratedThreeValid = integratedThree.status == DfpnStatus::Complete
                                  && integratedThree.record.proof_disproof.is_checkmate_success()
                                  && integratedThree.short_search_nodes == rootThreeProof.nodes
                                  && integratedThree.line.status == ProofLineStatus::Complete
@@ -20666,15 +20666,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pos.undo_move(integratedThree.line.moves[--integratedApplied]);
         tester.test("GPS root three-ply search integrates proof, line and limits",
                     rootThreeProof.status == ShortMateStatus::Found && integratedThreeValid
-                    && exactThree.status == ExperimentalStatus::Complete
+                    && exactThree.status == DfpnStatus::Complete
                     && exactThree.nodes == rootThreeProof.nodes + 1
-                    && limitedThree.status == ExperimentalStatus::NodeLimit
-                    && integratedThreeTree.status == ExperimentalStatus::Complete
+                    && limitedThree.status == DfpnStatus::NodeLimit
+                    && integratedThreeTree.status == DfpnStatus::Complete
                     && integratedThreeTree.line.status == ProofLineStatus::Complete
                     && integratedThreeTree.line.moves.size() == 3
-                    && limitedThreeTree.status == ExperimentalStatus::Complete
+                    && limitedThreeTree.status == DfpnStatus::Complete
                     && limitedThreeTree.line.status == ProofLineStatus::NodeLimit
-                    && shallowThree.status != ExperimentalStatus::Complete
+                    && shallowThree.status != DfpnStatus::Complete
                     && pos.key() == exhaustiveKey && pos.sfen() == exhaustiveSfen);
         const auto exhaustiveRoot = experimental.search(pos, 5000, 50);
         Record noRecordedMove = exhaustiveRoot.record;
@@ -20683,7 +20683,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         ProofTreeTraversal exhaustiveTree;
         const auto exhaustiveLine = exhaustiveTree.run(pos, exhaustiveEmpty, noRecordedMove, 3, 5000);
         tester.test("GPS three-ply proof recovery enumerates final checking moves",
-                    exhaustiveRoot.status == ExperimentalStatus::Complete
+                    exhaustiveRoot.status == DfpnStatus::Complete
                     && exhaustiveRoot.record.proof_disproof.is_checkmate_success()
                     && exhaustiveLine.status == ProofLineStatus::Complete && exhaustiveLine.moves.size() == 3
                     && pos.key() == exhaustiveKey && pos.sfen() == exhaustiveSfen);
@@ -20696,7 +20696,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         RecordTable shortestEmpty(pos.side_to_move());
         const auto shortestLine = exhaustiveTree.run(pos, shortestEmpty, shortestMissingMove, 3, 5000);
         tester.test("GPS proof recovery prefers exhaustive one-ply mate",
-                    shortestRoot.status == ExperimentalStatus::Complete
+                    shortestRoot.status == DfpnStatus::Complete
                     && shortestRoot.record.proof_disproof.is_checkmate_success()
                     && shortestLine.status == ProofLineStatus::Complete && shortestLine.moves.size() == 1
                     && pos.key() == shortestKey && pos.sfen() == shortestSfen);
@@ -20706,7 +20706,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto recovered = experimental.search(pos, 5000, 50, 0, nullptr,
                                                     {8, 100000}, {8, 100000, 10}, {128, 128});
         tester.test("GPS solver continues after table limit triggers collection",
-                    recovered.status == ExperimentalStatus::Complete
+                    recovered.status == DfpnStatus::Complete
                     && recovered.record.proof_disproof.is_checkmate_fail()
                     && recovered.path_records_collected > 0 && recovered.records_collected > 0
                     && pos.key() == recoveredKey && pos.sfen() == recoveredSfen);
@@ -20716,7 +20716,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto full = experimental.search(pos, 5000, 50, 0, nullptr,
                                                {8, 100000}, {8, 100000, 10}, {128, 128});
         tester.test("GPS solver stops if collection cannot free sufficient space",
-                    full.status == ExperimentalStatus::TableLimit
+                    full.status == DfpnStatus::TableLimit
                     && full.path_records_collected > 0 && full.records_collected > 0
                     && pos.key() == fullKey && pos.sfen() == fullSfen);
         pos_init("4rk3/9/9/9/9/9/4R4/9/4K4 b - 1");
@@ -20725,7 +20725,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto collectionNoMate = experimental.search(pos, 100000, 50, 0, nullptr,
                                                            {32, 64}, {32, 64, 10});
         tester.test("GPS combined collection resolves deeper no-mate",
-                    collectionNoMate.status == ExperimentalStatus::Complete
+                    collectionNoMate.status == DfpnStatus::Complete
                     && collectionNoMate.record.proof_disproof.is_checkmate_fail()
                     && collectionNoMate.path_records_collected > 0 && collectionNoMate.records_collected > 0
                     && pos.key() == collectionNoMateKey && pos.sfen() == collectionNoMateSfen);
@@ -20734,7 +20734,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto deeperKey = pos.key();
         const auto deeperMate = experimental.search(pos, 100000, 50);
         tester.test("GPS experimental solver resolves deeper mate with larger limit",
-                    deeperMate.status == ExperimentalStatus::Complete
+                    deeperMate.status == DfpnStatus::Complete
                     && deeperMate.record.proof_disproof.is_checkmate_success()
                     && pos.key() == deeperKey && pos.sfen() == deeperSfen);
         // 短手数探索によって探索量が増える局面でも、上限到達は未確定とする。
@@ -20760,7 +20760,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             config.nodes_limit = 100000;
             const auto resolved = run_engine_search(pos, experimental, config);
             tester.test(std::string("GPS quick defense keeps limited result unknown: ") + c.sfen,
-                        limited.search.status == ExperimentalStatus::NodeLimit
+                        limited.search.status == DfpnStatus::NodeLimit
                         && limited.result.status == EngineResultStatus::Unknown
                         && resolved.result.status == c.result
                         && pos.key() == key && pos.sfen() == original);
@@ -20788,7 +20788,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #if !defined(__EMSCRIPTEN__)
         std::atomic<std::uint64_t> liveNodes{0};
         std::atomic<bool> liveStop{false}, liveDone{false};
-        ExperimentalResult liveResult;
+        DfpnResult liveResult;
         std::thread liveWorker([&] {
             liveResult = experimental.search(pos, 1000000, 50, 0, &liveStop, {}, {}, {}, {}, &liveNodes);
             liveDone.store(true, std::memory_order_release);
@@ -20799,8 +20799,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         liveStop.store(true, std::memory_order_relaxed);
         liveWorker.join();
         tester.test("GPS live progress can be observed and stopped from another thread",
-                    (liveResult.status == ExperimentalStatus::Stopped
-                     || liveResult.status == ExperimentalStatus::Complete)
+                    (liveResult.status == DfpnStatus::Stopped
+                     || liveResult.status == DfpnStatus::Complete)
                     && liveResult.nodes >= 100 && liveNodes.load(std::memory_order_relaxed) == liveResult.nodes
                     && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
         {
@@ -20809,10 +20809,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena arena(32 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true);
             PositionRestartSignals signals;
-            using Worker = BasicExperimentalSolver<SharedPositionRecordView>;
+            using Worker = BasicDfpnSolver<SharedPositionRecordView>;
             std::array<std::unique_ptr<Position>, count> positions;
             std::array<std::unique_ptr<Worker>, count> workers;
-            std::array<ExperimentalResult, count> results;
+            std::array<DfpnResult, count> results;
             std::array<std::atomic<std::uint64_t>, count> progress{};
             std::array<std::atomic<bool>, count> done{};
             std::atomic<unsigned> ready{0};
@@ -20839,7 +20839,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             stop.store(true, std::memory_order_relaxed);
             for (auto& thread : threads) thread.join();
             for (unsigned i = 0; i < count; ++i)
-                ok &= (results[i].status == ExperimentalStatus::Stopped || results[i].status == ExperimentalStatus::Complete)
+                ok &= (results[i].status == DfpnStatus::Stopped || results[i].status == DfpnStatus::Complete)
                    && results[i].nodes >= 100 && progress[i].load(std::memory_order_relaxed) == results[i].nodes
                    && positions[i]->key() == deepNoMateKey && positions[i]->sfen() == deepNoMateSfen;
             Record root;
@@ -20895,7 +20895,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 #endif // !defined(__EMSCRIPTEN__)
         const auto deepNoMate = experimental.search(pos, 1000000, 50);
         tester.test("GPS experimental solver resolves deeper no-mate",
-                    deepNoMate.status == ExperimentalStatus::Complete
+                    deepNoMate.status == DfpnStatus::Complete
                     && deepNoMate.record.proof_disproof.is_checkmate_fail()
                     && pos.key() == deepNoMateKey && pos.sfen() == deepNoMateSfen);
         for (const auto& inCheckMate : {"8k/4K3r/7G1/8R/9/9/9/9/9 b - 1",
@@ -20906,7 +20906,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto key = pos.key();
             const auto result = experimental.search(pos, 5000, 50);
             tester.test(std::string("GPS experimental solver finds evasion checkmate: ") + inCheckMate,
-                        result.status == ExperimentalStatus::Complete
+                        result.status == DfpnStatus::Complete
                         && result.record.proof_disproof.is_checkmate_success()
                         && result.record.best_move.is_ok() && pos.sfen() == original && pos.key() == key);
         }

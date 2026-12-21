@@ -6,16 +6,16 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
-#if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "../../attacks.h"
-#endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 #include "check_moves.h"
 #include "exact_repetition_history.h"
 #include "proof_line.h"
 #include "repetition_history.h"
+#include "short_mate.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
@@ -42,6 +42,32 @@ inline bool fourfold_definitely_not_mate(FourfoldCheck checking, Color attacker)
 // 履歴の切り詰めを検出できないため、Solverから呼ぶときは事前に履歴を再生・検証する。
 class HistoryBoundedProof {
    public:
+    // GPSdfpn の最短探索専用。根以前の履歴は呼び出し側で処理済み。
+    // 浅い反復で全初手を反証済みなら、根では最初の証明で打ち切れる。
+    ProofLine shortest(Position& pos, int depth, std::uint64_t limit,
+                       const std::atomic<bool>* stop, std::atomic<std::uint64_t>* progress) {
+        const std::vector<ExactHistoryPosition> root{ExactHistoryPosition(pos)};
+        twofold_ = true;
+        exactHistory_.set_twofold_search(true);
+        ProofLine line{ProofLineStatus::MissingProof, {}};
+        for (int plies = 1; plies <= depth; plies += 2) {
+            // 短い詰みでの初期化を避ける。通常のdf-pn表とは共有せず、同じ根の反復中だけ使う。
+            if (plies == 7) refutations_.resize(4096);
+            line = run(pos, plies, limit - base_, 0, stop, &root, false, progress,
+                       Move::none(), nullptr, true);
+            base_ += nodes_;
+            if (line.status != ProofLineStatus::MissingProof || !reached_boundary_) break;
+        }
+        nodes_ = base_;
+        base_ = 0;
+        exactHistory_.set_twofold_search(false);
+        refutations_.clear();
+        twofold_ = false;
+        return line;
+    }
+
+    bool reached_boundary() const { return reached_boundary_; }
+
     ProofLine run(Position& pos, int max_plies, std::uint64_t node_limit,
                   std::size_t history_limit, const std::atomic<bool>* stop = nullptr,
                   const std::vector<ExactHistoryPosition>* replayed_history = nullptr,
@@ -55,6 +81,7 @@ class HistoryBoundedProof {
                   , bool restrict_root_to_hint = false
                   ) {
         nodes_ = 0;
+        reached_boundary_ = false;
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         nested_interposition_seen_ = false;
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -77,7 +104,7 @@ class HistoryBoundedProof {
         stop_at_first_mate_ = stop_at_first_mate;
         if (best_proven_) best_proven_->clear();
         progress_ = progress;
-        if (progress_) progress_->store(0, std::memory_order_relaxed);
+        if (progress_) progress_->store(base_, std::memory_order_relaxed);
         adjudicated_ = 0;
         limit_ = node_limit;
         stop_ = stop;
@@ -115,11 +142,95 @@ class HistoryBoundedProof {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
 
    private:
-    ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
-        if (stop_ && stop_->load(std::memory_order_relaxed)) return {ProofLineStatus::Stopped, {}};
-        if (nodes_ >= limit_) return {ProofLineStatus::NodeLimit, {}};
+    ProofLineStatus visit() {
+        if (stop_ && stop_->load(std::memory_order_relaxed)) return ProofLineStatus::Stopped;
+        if (nodes_ >= limit_) return ProofLineStatus::NodeLimit;
         ++nodes_;
-        if (progress_) progress_->store(nodes_, std::memory_order_relaxed);
+        if (progress_) progress_->store(base_ + nodes_, std::memory_order_relaxed);
+        return ProofLineStatus::Complete;
+    }
+
+    // 玉と王手の移動元が縦・横・斜めに並ぶと、取り返す駒も動いたときに
+    // 飛び駒の利きが通る場合がある。その場合は着手前のピンだけでは判定しない。
+    bool has_known_recapture(const Position& pos, Move move) const {
+        const Color us = ~attack_;
+        const Square king = pos.square<KING>(us);
+        if (!move.is_drop()
+            && (Attacks::bishopStepEffect(king) | Attacks::rookStepEffect(king)).test(move.from_sq()))
+            return false;
+        return bool(pos.attackers_to(us, move.to_sq()) & ~pos.blockers_for_king(us) & ~pos.pieces(KING));
+    }
+
+    // 駒打ちは既存の利きを開かないので、玉をどけた盤面での逃げ道を
+    // 同じ親局面の駒打ち候補で共有できる。盤上の駒を動かす手には使わない。
+    bool has_drop_reply(const Position& pos, Move move, std::optional<Bitboard>& liberties) const {
+        const Color us = ~attack_;
+        const Square king = pos.square<KING>(us);
+        const Square to = move.to_sq();
+        const Hand hand = pos.hand_of(us);
+        // 離して打つ王手には、打つ段に制限のない持駒があれば合駒できる。
+        if ((hand_exists(hand, GOLD) || hand_exists(hand, SILVER)
+             || hand_exists(hand, BISHOP) || hand_exists(hand, ROOK))
+            && Attacks::between_exclusive_bb(king, to))
+            return true;
+
+        if (!liberties) {
+            Bitboard free(ZERO);
+            auto candidates = Attacks::kingEffect(king) & ~pos.pieces(us) & ~pos.pieces(KING);
+            while (candidates) {
+                const Square sq = candidates.pop_lsb();
+                if (!pos.effected_to(attack_, sq, king)) free |= sq;
+            }
+            liberties = free;
+        }
+        // 空盤での利きで広めに除外する。打った升自体は玉で取れる可能性がある。
+        return bool(*liberties & ~Attacks::attacks_bb(move.moved_after_piece(), to));
+    }
+
+    // 最終王手で合法な応手が残る場合だけ着手を省く。
+    // 再訪の可能性があれば通常の盤面照合へ戻し、千日手判定とノード予算を維持する。
+    bool can_skip_final_check(const Position& pos, Move move, std::optional<Bitboard>& liberties) const {
+        const bool reply = move.is_drop() ? has_drop_reply(pos, move, liberties)
+                                          : check_has_known_king_escape(pos, move);
+        if (!reply && !has_known_recapture(pos, move)) return false;
+        const auto& path = exactHistory_.positions();
+        if (path.size() < 4) return true;
+        const auto key = pos.key_after(move);
+        // 根以前の履歴はなく、同じ手番の同一局面に戻るには最低4手必要。
+        for (auto i = path.size(); i >= 4; i -= 2)
+            if (path[i - 4].key == key) return false;
+        return true;
+    }
+
+    ProofLine search(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
+        const auto status = visit();
+        if (status != ProofLineStatus::Complete) return {status, {}};
+        if (remaining > 0 && !refutations_.empty()) {
+            const auto key = static_cast<u64>(pos.key());
+            auto& entry = refutations_[(key ^ (key >> 32)) & (refutations_.size() - 1)];
+            if (entry.depth == remaining && entry.position.matches_position(pos)) {
+                reached_boundary_ |= entry.boundary;
+                return {ProofLineStatus::MissingProof, {}};
+            }
+            // 同じ残り手数で千日手に頼らず全候補を反証できた場合だけ再利用する。
+            // 別経路で新たに千日手になる枝も不詰なので反証は有効。詰みにはこの性質がない。
+            const auto before = adjudicated_;
+            const bool previous = reached_boundary_;
+            reached_boundary_ = false;
+            auto result = expand(pos, remaining, ply, follows_hint, tree_node);
+            if (result.status == ProofLineStatus::MissingProof && before == adjudicated_
+                && remaining >= entry.depth) {
+                entry.position = exactHistory_.positions().back();
+                entry.depth = remaining;
+                entry.boundary = reached_boundary_;
+            }
+            reached_boundary_ |= previous;
+            return result;
+        }
+        return expand(pos, remaining, ply, follows_hint, tree_node);
+    }
+
+    ProofLine expand(Position& pos, int remaining, std::size_t ply, bool follows_hint, const void* tree_node) {
         const bool attacking = pos.side_to_move() == attack_;
         if (!attacking && !pos.checkers()) return {ProofLineStatus::InvalidMove, {}};
 #if defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
@@ -139,23 +250,34 @@ class HistoryBoundedProof {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
         // 残り0手では指し手列は使わない。玉方だけ合法応手の有無を調べる。
         // is_mated()は不成を省くが、合法応手が存在するかどうかは変わらない。
-        if (remaining == 0)
-            return {!attacking && pos.is_mated() ? ProofLineStatus::Complete : ProofLineStatus::MissingProof, {}};
-        std::vector<Move> attack_moves;
-        std::array<Move, MAX_MOVES> defense_moves;
-        Move *first, *last;
-        if (attacking)
-        {
-            attack_moves = generate_check_moves(pos).moves;
-            first = attack_moves.empty() ? defense_moves.data() : attack_moves.data();
-            last = first + attack_moves.size();
+        if (remaining == 0) {
+            // 玉が逃げられれば、合駒などを列挙せずに反証できる。
+            // 逃げられないときは王手駒を取る手や合駒も含めて判定する。
+            if (!attacking && twofold_) {
+                const Color us = pos.side_to_move();
+                const Square king = pos.square<KING>(us);
+                auto targets = Attacks::kingEffect(king) & ~pos.pieces(us);
+                while (targets)
+                    if (pos.legal(make_move(king, targets.pop_lsb(), us, KING))) {
+                        reached_boundary_ = true;
+                        return {ProofLineStatus::MissingProof, {}};
+                    }
+            }
+            if (!attacking && pos.is_mated()) return {ProofLineStatus::Complete, {}};
+            reached_boundary_ = true;
+            return {ProofLineStatus::MissingProof, {}};
         }
-        else
-        {
-            const MoveList<LEGAL_ALL> moves(pos);
-            first = defense_moves.data();
-            last = std::copy(moves.begin(), moves.end(), first);
+        // 王手と応手で同じバッファを使う。打歩詰め候補の有無は証明に不要。
+        FixedCheckMoves moves;
+        if (attacking) {
+            for_each_legal_check(pos, [&](Move move) { moves.push_back(move); });
+            order_promotion_pairs_view(moves);
+        } else {
+            moves.count = generate<LEGAL_ALL>(pos, moves.begin()) - moves.begin();
         }
+        if (moves.overflow) return {ProofLineStatus::HistoryUnsupported, {}};
+        auto first = moves.begin();
+        auto last = moves.end();
         const bool has_line_hint = follows_hint && ply < line_hint_->size();
         const bool has_tree_hint = !has_line_hint && tree_node && tree_hint_ && tree_hint_->preferred;
         const Move hint_move = has_line_hint ? (*line_hint_)[ply]
@@ -180,6 +302,7 @@ class HistoryBoundedProof {
         ProofLine best{ProofLineStatus::MissingProof, {}};
         // 循環候補の勝敗は決めず、残る候補で結論が出せるか調べる。
         bool unresolvedCycle = false;
+        [[maybe_unused]] std::optional<Bitboard> dropLiberties;
         for (auto it = first; it != last; ++it)
         {
             const Move move = *it;
@@ -215,13 +338,29 @@ class HistoryBoundedProof {
                     continue;
                 }
             }
-            pos.do_move(move);
+#if !defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+            // 合駒を記録する研究版では末端の応手生成も必要。
+            if (twofold_ && attacking && remaining == 1 && can_skip_final_check(pos, move, dropLiberties)) {
+                const auto status = visit();
+                if (status != ProofLineStatus::Complete) return {status, {}};
+                reached_boundary_ = true;
+                continue;
+            }
+#endif // !defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
+            if (attacking) pos.do_move(move, true);
+            else pos.do_move(move);
             const auto historyStatus = exact_history_ ? exactHistory_.enter(pos) : history_.enter(pos);
             if (historyStatus != HistoryStatus::Ready)
             {
                 pos.undo_move(move);
                 if (historyStatus == HistoryStatus::Fourfold)
                 {
+                    // 2回目の同一局面への再訪は、この枝では詰みにならない。
+                    if (twofold_) {
+                        ++adjudicated_;
+                        if (!attacking) return {ProofLineStatus::MissingProof, {}};
+                        continue;
+                    }
                     if (adjudicate_ && fourfold_definitely_not_mate(exactHistory_.last_fourfold_check(), attack_))
                     {
                         ++adjudicated_;
@@ -284,6 +423,14 @@ class HistoryBoundedProof {
 #endif // defined(GPS_DFPN_SIMPLE_FUTILITY_STUDY)
     RepetitionHistory history_;
     ExactRepetitionHistory exactHistory_;
+    struct Refutation {
+        ExactHistoryPosition position{HASH_KEY{}, BLACK, false};
+        int depth = 0;
+        bool boundary = false;
+    };
+    std::vector<Refutation> refutations_;
+    bool twofold_ = false, reached_boundary_ = false;
+    std::uint64_t base_ = 0;
     bool exact_history_ = false;
     bool adjudicate_ = false;
     const std::atomic<bool>* stop_ = nullptr;

@@ -27,9 +27,9 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `--hint-node-limit 2000000` を指定すると、初手の後でcshogiのdf-pnを別のノード上限で実行し、詰み候補の指し手を攻方の合法手の順序付けにだけ使う。df-pnの判定は証明として採用せず、引き続き同一局面の再出現を避けながら全応手を独立に検証する。候補が不正または見つからない場合は通常順で検証する。出力の `hint.nodes` はdf-pn側、`nodes` は全応手を検証した側のノード数であり、上限も別々である。df-pnの表は検証器の外部領域を使う。
 
-`gps_position_parallel_usi.py MATE_ENGINE` は `GPS_DFPN_RESEARCH_OPTIONS` を有効にしたビルドで `GPSPositionParallelExperimental` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、根以前の履歴の拒否を確認する。最後に、従来の手順復元上限を超える `muso016` と、20万ノード上限の `muso099` を１スレッド・Hash 4096 MiBで解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
+`gps_position_parallel_usi.py MATE_ENGINE` は通常版と研究版の両方で `GPSdfpn` の1・4・16スレッド探索、ノード上限、停止・再開、不詰、手順を反映した現局面からの探索を確認する。`OptimalLine` では各手の最短・最長性と反復を通算したノード上限も検証する。`AnyMate` でノード上限なしの双玉では、近接王手だけでは見逃す局面を含め、短手数探索で得た初手が3手・5手以内の詰みを強制することと、2手短い上限では手順を返さないことも確認する。最後に、従来の手順復元上限を超える `muso016` と、20万ノード上限の `muso099` を１スレッド・Hash 4096 MiBで解き、返答された一筋の合法性と詰み上がりを確認する。この局面の応答待ちには時間上限を設けない。検証にはcshogiとpython-shogiが必要。
 
-`gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は研究用並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
+`gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は局面表版の並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
 
 同ツールの `--verify-no-mate-reply` は、不詰と返された両玉局面について、攻方の全合法王手それぞれに「応手後に攻方の合法王手がない」玉方の応手が存在する場合、cshogiで不詰を独立に証明する。結果と応手はJSONの `nomate_proof` に記録する。この方法で証明できない場合は `unresolved` とし、詰みを意味しない。`data/gps_position_no_mate_one_reply.sfen` は、王手が存在しこの方法で証明できる100局面。問題集の局面から手番側の持駒を除いて作成したもので、反復を伴う不詰の安全性を検証するものではない。
 
@@ -41,7 +41,7 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `--verify-known-mate-depth N` を指定すると、各入力局面がN手以内に詰むことを、同一局面の反復を許さないcshogi全幅探索で実行前に証明する。証明上限は `--verify-known-mate-nodes` で指定し、証明できない場合はエンジン実行前に中止する。エンジンが不詰と返した場合は矛盾として失敗する。`data/gps_position_known_mate_300.sfen` は3・5・7手詰め各100局面で、N=7で検証できる。`data/gps_position_known_mate7_200.sfen` は別標本の７手詰め200局面で、同じ条件で検証できる。エンジンが返した1本の合法手順は、その初手に対する全応手の詰み証明とは別である。
 
-`gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFEN・平手からの履歴付きの詰み、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
+`gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFENと手順付き入力の解答の一致、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。
 
@@ -55,7 +55,7 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `gps_public_one_king_usi.py MATE_ENGINE` は攻方の玉がない1手詰めを先手・後手それぞれ、3手詰めを先手で公開GPSソルバーに解かせる。python-shogi 1.1.1で手順の合法性と終局を検証し、3手詰めは初手に対する玉方の全合法応手も確認する。
 
-`gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定でき、`--threads` でスレッド数を指定できる。`--nodes 0` はノード数無制限を指定する（時間制限は残る）。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string`・局面のSHA-256・ソルバー・手数を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
+`gps_public_corpus.py MATE_ENGINE POSITIONS.sfen --solver GPSdfpn --output /tmp/results.tsv` は、指定した両玉局面をUSI経由で探索し、返された手順の合法性と終局を確認する。さらに履歴付きのcshogi全幅探索で初手に対する玉方の全応手を検証する。独立検証のノード上限を超えた場合は `unresolved` と記録する。探索上限や検証上限は `--depth`、`--nodes`、`--hash-mib`、`--verify-nodes` で指定でき、`--threads` でスレッド数を指定できる。`--nodes 0` はノード数無制限を指定する（時間制限は残る）。各SFEN以前の履歴は不明とし、SFENを履歴の始点とみなす。出力には局面番号・結果・探索ノード数・独立検証の結果・手順・探索中の `info string`・局面のSHA-256・ソルバー・手数を記録する。ソルバーごとにノードの数え方が異なるため、ノード数だけで速度は比較できない。
 
 `--solver TanukiMate` はtanuki詰将棋エンジンを直接起動する。このエンジンは `depth` を探索上限として扱わないため、指定手数を超える詰み手順は `mate-outside-depth` として分けて記録する。独立探索が、表示手順と指定手数の長い方以内で詰みを確認できなかった場合は `not-proven-within-depth` と記録する。より長い詰みを否定するものではない。やねうら王側との同一手数制限の比較ではない。
 
@@ -63,7 +63,7 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `gps_select_benchmark.py ARCHIVE OUTPUT_DIR --member mate7.sfen --count 10000 --seed 20261211` は、問題集ZIPの指定ファイルから再現可能な無作為標本を抽出し、元ZIP・標本のSHA-256、抽出元行番号を保存する。出力先は存在しないディレクトリを指定する。
 
-`gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSHistoryExperimental --count 10000 --expected-plies 7` は1スレッドで連続して解き、USI経由の総経過時間と各局面の結果を記録する。既定は `USI_Hash` 4096 MiB、各局面30秒、ノード上限なし。20局面のウォームアップ後に `isready` で表を初期化してから計測する。`--cpu` はLinuxでエンジンを指定CPUに固定する。表示手順の合法性と終局は計測後にcshogiで検査するが、全応手を網羅した独立証明ではない。未解決がある場合、経過時間は全問を解く時間ではない。表示手順の長さは玉方最長を保証しないため、問題の最短手数と同一とは限らない。GPSの最大深さはビルド時のMAX_PLYと局面履歴の空き容量に制限される。
+`gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSdfpn --count 10000 --expected-plies 7` は1スレッドで連続して解き、USI経由の総経過時間と各局面の結果を記録する。`--expected-plies` は問題集の手数ラベルで、探索には影響しない。手数を指定して解く場合は `--solver GPSdfpn --depth 7` のように指定する。手数制限を無視するTanukiMateでは `--depth` を指定できない。既定は `USI_Hash` 4096 MiB、各局面30秒、ノード上限・手数指定なし。20局面のウォームアップ後に `isready` で表を初期化してから計測する。`--cpu` はLinuxでエンジンを指定CPUに固定する。表示手順の合法性と終局は計測後にcshogiで検査するが、全応手を網羅した独立証明ではない。未解決がある場合、経過時間は全問を解く時間ではない。表示手順の長さは玉方最長を保証しないため、問題の最短手数と同一とは限らない。GPSの最大深さはビルド時のMAX_PLYと局面履歴の空き容量に制限される。
 
 `gps_benchmark_failures.py POSITIONS.sfen OUTPUT_DIR failures.jsonl` は上記の計測結果から未確定・異常終了などと検証に失敗した手順を抽出し、元SFEN・行番号・理由・手順をJSON Lines形式で保存する。元ファイルのSHA-256と件数を集計結果と照合し、出力先は上書きしない。
 
@@ -153,7 +153,7 @@ make -C source -j4 normal COMPILER=g++ TARGET_CPU=AVX2 \
 python3 tools/tests/mate/gps_paired_flat_views.py /tmp/gps-paired-corpus
 ```
 
-`gps_parallel_usi.py MATE_ENGINE` はGPSの1・2・4・8スレッドで詰み手順、総ノード上限、停止・再開を確認する。
+`gps_parallel_usi.py MATE_ENGINE` は研究版の履歴付きGPSの1・2・4・8スレッドで詰み手順、総ノード上限、停止・再開を確認する。
 
 ### OpenShogiLib 本家の比較
 
@@ -204,11 +204,11 @@ python3 tools/tests/mate/gps_speed_compare.py --yane YANE_ENGINE --osl OSL_DRIVE
   --cases CASES_TSV --output RESULTS_JSONL --hash-mib 4096 --rss-kib 900000
 ```
 
-入力は `ラベル<TAB>SFEN` の１行１局面。返答一筋の合法性・王手・反復なし・詰み上がりを確認するが、全応手の詰み証明ではない。やねうら王は `GPS_DFPN_RESEARCH_OPTIONS` と既存の `GPS_MOVE_COUNT_STUDY` を指定し、`GPSPositionParallelExperimental` を使う。OSLドライバーは本家 `3528a3f32230b4595ce9c383d3e19a8d3c662377` に `git apply --unidiff-zero` で `gps_osl_movecount.patch` を適用して `OSL_SMP` 付きで再ビルドし、`gps_osl_movecount_driver.cpp` を同じライブラリにリンクする。パッチは本家の２つの着手経路で既存の着手回数計数に相当するカウントを行う。ドライバーの制限・計時範囲は上記の `gps_osl_corpus_benchmark.cpp` と同じで、やねうら王の計時範囲・表上限とは異なる。
+入力は `ラベル<TAB>SFEN` の１行１局面。返答一筋の合法性・王手・反復なし・詰み上がりを確認するが、全応手の詰み証明ではない。やねうら王詰将棋版は `GPS_MOVE_COUNT_STUDY` を指定し、`GPSdfpn` を使う。OSLドライバーは本家 `3528a3f32230b4595ce9c383d3e19a8d3c662377` に `git apply --unidiff-zero` で `gps_osl_movecount.patch` を適用して `OSL_SMP` 付きで再ビルドし、`gps_osl_movecount_driver.cpp` を同じライブラリにリンクする。パッチは本家の２つの着手経路で既存の着手回数計数に相当するカウントを行う。ドライバーの制限・計時範囲は上記の `gps_osl_corpus_benchmark.cpp` と同じで、やねうら王の計時範囲・表上限とは異なる。
 
-`gps_nanoha_benchmark.py ENGINE INPUT_DIR OUTPUT_DIR --hash-mib 4096` は、なのは詰め付属のMAL局面を読み、1・4スレッドの順序を局面ごとに交互に変えて計測する。エンジンは同時に1プロセスだけ実行する。各局面の時間上限は既定60秒で、`--timeout-ms` で変更できる。`--solver` は既定の `GPSHistoryExperimental` または研究用 `GPSPositionParallelExperimental` を指定でき、候補と初期化応答の両方を確認する。両者は探索・手順検証の条件やノード数の意味が異なる。`python-shogi` が必要。出力先は未作成のディレクトリを指定し、入力局面、付属の初手、条件、各応答と経過時間を保存する。表示手順は合法性と終局のみ検査し、全応手の詰み証明ではない。付属資料が不詰とする局面も含む。
+`gps_nanoha_benchmark.py ENGINE INPUT_DIR OUTPUT_DIR --hash-mib 4096` は、なのは詰め付属のMAL局面を読み、1・4スレッドの順序を局面ごとに交互に変えて計測する。エンジンは同時に1プロセスだけ実行する。各局面の時間上限は既定60秒で、`--timeout-ms` で変更できる。`--solver` は既定の `GPSdfpn` または研究版の `GPSHistoryExperimental` を指定でき、候補と初期化応答の両方を確認する。両者は探索・手順検証の条件やノード数の意味が異なる。`python-shogi` が必要。出力先は未作成のディレクトリを指定し、入力局面、付属の初手、条件、各応答と経過時間を保存する。表示手順は合法性と終局のみ検査し、全応手の詰み証明ではない。付属資料が不詰とする局面も含む。
 
-`gps_long_depth_usi.py ENGINE [THREADS]` は履歴付き片玉局面を21手まで探索し、返された手順の合法性と詰み終端を確認する。全応手に対する独立証明ではない。
+`gps_long_depth_usi.py ENGINE [THREADS]` は研究版で履歴付き片玉局面を21手まで探索し、返された手順の合法性と詰み終端を確認する。全応手に対する独立証明ではない。
 
 `gps_nanoha_report.py OUTPUT_DIR [RETRY_DIR ...] --output results.md` は計測結果を問題ごとに作表する。同じ問題・スレッド数の結果が後のディレクトリにあれば再計測を採用し、返答手順を再検査する。
 

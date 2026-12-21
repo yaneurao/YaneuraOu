@@ -41,9 +41,21 @@ def until(prefix):
             return result
 try:
     send('usi')
-    until('usiok')
+    if not any('GPSHistoryExperimental' in line for line in until('usiok')):
+        raise RuntimeError('GPSHistoryExperimental needs GPS_DFPN_RESEARCH_OPTIONS')
     send('setoption name SolverType value GPSHistoryExperimental')
     send('setoption name USI_Hash value 8')
+    # The public GPSdfpn solver ignores pre-root history. Check that the
+    # history solver still handles this history-sensitive one-ply mate.
+    from pathlib import Path
+    history = (Path(__file__).parent / 'data' / 'gps_history_sensitive_118.moves').read_text().split()
+    send('setoption name Threads value 1')
+    send('isready')
+    until('readyok')
+    send('position startpos moves ' + ' '.join(history))
+    send('go mate 10000 depth 1')
+    if until('checkmate ')[-1] != 'checkmate G*4b':
+        raise AssertionError('history-sensitive mate differs')
     for threads in (1, 2, 4):
         send(f'setoption name Threads value {threads}')
         send('isready')

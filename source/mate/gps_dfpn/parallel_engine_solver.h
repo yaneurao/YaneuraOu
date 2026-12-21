@@ -1,4 +1,4 @@
-// Internal experimental adapter for the shared-position GPS worker group.
+// Engine adapter for the shared-position GPS worker group.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_PARALLEL_ENGINE_SOLVER_H_INCLUDED
 #define GPS_DFPN_PARALLEL_ENGINE_SOLVER_H_INCLUDED
@@ -15,16 +15,20 @@
 
 #include "../mate.h"
 #include "engine_result.h"
+#include "history_bounded_proof.h"
 #include "parallel_position_search.h"
 #include "shared_mate_table.h"
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "engine_search.h"
 #endif
+#if defined(YANEURAOU_MATE_ENGINE) && defined(USE_MATE_1PLY)
+#include "quick_root_mate.h"
+#endif
 
 #if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 研究用。executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
+// Executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
 // 探索中に設定・破棄しない。根以前の履歴の考慮には対応しない。
 class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #if !STOCKFISH
@@ -32,6 +36,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #endif
    public:
     using Dfpn::MateDfpnSolverInterface::mate_dfpn;
+    bool supports_goal(Dfpn::MateGoal goal) const override {
+        return goal == Dfpn::MateGoal::AnyMate || goal == Dfpn::MateGoal::OptimalLine;
+    }
     bool supports_history_policy(Dfpn::MateHistoryPolicy policy) const override {
         return policy == Dfpn::MateHistoryPolicy::Legacy || policy == Dfpn::MateHistoryPolicy::FromRoot;
     }
@@ -103,6 +110,32 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             }
             depth = static_cast<int>(std::min<std::int64_t>(depth, remaining));
         }
+        // 局面表の証明手には最短性の保証がない。OptimalLine では浅い
+        // 手数から全応手を検証し、各反復で停止フラグとノード予算を共有する。
+        if (config_set_ && config_.goal == Dfpn::MateGoal::OptimalLine) {
+            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            if (!pos || !pos->copy_mate_root_from(root, depth)) {
+                out_of_memory_.store(!pos, std::memory_order_relaxed);
+                reason_ = "GPS optimal line root copy failed";
+                return Move::none();
+            }
+            HistoryBoundedProof proof;
+            auto line = proof.shortest(*pos, depth, node_limit ? node_limit : std::numeric_limits<u64>::max(),
+                                       &stop, progress_.slot(0));
+            if (stop.load(std::memory_order_relaxed)) return Move::none();
+            if (line.status == ProofLineStatus::MissingProof && !proof.reached_boundary())
+                return Move::null();
+            if (line.status != ProofLineStatus::Complete || line.moves.empty()) {
+                reason_ = line.status == ProofLineStatus::NodeLimit ? "GPS optimal line node limit reached"
+                        : line.status == ProofLineStatus::MissingProof ? "GPS optimal line depth limit reached"
+                        : "GPS optimal line not verified";
+                return Move::none();
+            }
+            pv_ = std::move(line.moves);
+            if (!config_.need_pv) pv_.resize(1);
+            pv_progress_.publish(pv_);
+            return pv_.front();
+        }
         // 王手候補がないことは根以前の経路や千日手方針によらない。
         // 表の他の詰み・不詰情報はこのソルバーの証明としては使わない。
         if (shared_table_ && root.square<KING>(~root.side_to_move()) != SQ_NB
@@ -114,13 +147,36 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.proof_tree_oracle_fallback = true;
         search_config.shared_hints = shared_table_;
         const bool need_pv = !config_set_ || config_.need_pv;
+#if defined(USE_MATE_1PLY)
+        // ノード制限付き探索は従来の予算配分を維持する。片玉・共有表を
+        // 使うleaf探索も従来経路に任せる。根以前の履歴は上で確認済み。
+        if (!node_limit && !shared_table_ && need_pv && depth > 0
+            && root.square<KING>(BLACK) != SQ_NB && root.square<KING>(WHITE) != SQ_NB) {
+            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            if (pos && pos->copy_mate_root_from(root, 5)) {
+                auto line = QuickRootMate(stop).probe(*pos, depth);
+                if (!line.empty()) {
+                    DfpnResult proof;
+                    proof.status = DfpnStatus::Complete;
+                    proof.record.proof_disproof = ProofDisproof::checkmate();
+                    proof.line = {ProofLineStatus::Complete, std::move(line)};
+                    auto result = make_engine_result(*pos, proof, &stop);
+                    if (result.status == EngineResultStatus::Mate) {
+                        pv_ = std::move(result.line);
+                        pv_progress_.publish(pv_);
+                        return pv_.front();
+                    }
+                }
+            }
+            if (stop.load(std::memory_order_relaxed)) return Move::none();
+        }
+#endif
         // 局面表の詰みは、その証明元と現在の経路で循環する応手が異なり得る。
         // 手数制限がない場合も、初手を返す前に現在の根から全応手を確認する。
         // 復元も探索予算に含める。上限なしの場合はワーカーに渡る上限も無制限。
         search_config.proof_tree_uses_search_budget = true;
         search_config.proof_tree_strict_twofold = true;
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
-        // 研究用ソルバーでは固定証明グラフを先に試し、未完成なら従来復元へ戻す。
+        // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
         search_config.fixed_proof_graph = true;
         // 安い応手から探索し、記録手で証明できないときは別の王手も試す。
         search_config.osl_partial_defense = true;
@@ -131,7 +187,6 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.single_king_quick_min_depth = 16;
 #endif
         search_config.fixed_proof_alternate_checks = true;
-#endif
         // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
         // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
         if (max_game_ply_ > 0) {
@@ -149,7 +204,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         if (!group.winner) {
             for (const auto& worker : group.workers)
-                if (worker.status == ExperimentalStatus::TableLimit)
+                if (worker.status == DfpnStatus::TableLimit)
                     out_of_memory_.store(true, std::memory_order_relaxed);
             if (!stop.load(std::memory_order_relaxed))
                 reason_ = incomplete_search_reason(group.workers);
@@ -255,15 +310,15 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     CycleGraphProgress cycle_progress_{};
 #endif
     // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。
-    static const char* incomplete_search_reason(const std::vector<ExperimentalResult>& workers) {
+    static const char* incomplete_search_reason(const std::vector<DfpnResult>& workers) {
         unsigned causes = 0;
         for (const auto& worker : workers) {
             switch (worker.status) {
-            case ExperimentalStatus::NodeLimit: causes |= 1; break;
-            case ExperimentalStatus::DepthLimit: causes |= 2; break;
-            case ExperimentalStatus::TableLimit: causes |= 4; break;
-            case ExperimentalStatus::Unsupported: causes |= 8; break;
-            case ExperimentalStatus::Stopped: break;
+            case DfpnStatus::NodeLimit: causes |= 1; break;
+            case DfpnStatus::DepthLimit: causes |= 2; break;
+            case DfpnStatus::TableLimit: causes |= 4; break;
+            case DfpnStatus::Unsupported: causes |= 8; break;
+            case DfpnStatus::Stopped: break;
             default: causes |= 16; break;
             }
         }
@@ -279,7 +334,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         default: return "GPS parallel search did not resolve the position (multiple causes)";
         }
     }
-    static const char* incomplete_line_reason(const ExperimentalResult& result) {
+    static const char* incomplete_line_reason(const DfpnResult& result) {
         if (result.record.proof_disproof.is_loop_detection())
             return "GPS parallel repetition requires further analysis";
         if (result.record.proof_disproof.is_checkmate_success()) {

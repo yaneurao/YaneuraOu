@@ -127,14 +127,14 @@ def run_one(engine, label, sfen, executable, hash_mib, rss_kib, temp_dir):
         else:
             process.send('usi')
             process.read_until('usiok')
-            process.send('setoption name SolverType value GPSPositionParallelExperimental')
+            process.send('setoption name SolverType value GPSdfpn')
             process.send('setoption name Threads value 1')
             process.send(f'setoption name USI_Hash value {hash_mib}')
             process.send('setoption name PvInterval value 0')
             process.send('isready')
             process.read_until('readyok')
             if not any(x.startswith('info string USI_Hash limits GPS table arenas;') for x in process.output):
-                raise RuntimeError('research solver was not activated')
+                raise RuntimeError('GPSdfpn was not activated')
             start = time.perf_counter_ns()
             process.send('position sfen ' + sfen)
             process.send('go mate infinite')

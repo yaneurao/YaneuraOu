@@ -1,4 +1,4 @@
-"""Check returned lines from research GPS parallel solver, including one-king SFENs.
+"""Check returned lines from the GPS parallel solver, including one-king SFENs.
 
 Usage: python3 tools/tests/mate/gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS
 POSITIONS contains one SFEN per line, optionally prefixed by a label and a tab.
@@ -196,16 +196,16 @@ def main():
     try:
         send('usi')
         options = until('usiok')
-        if not any('GPSPositionParallelExperimental' in line for line in options):
-            raise RuntimeError('GPSPositionParallelExperimental requires a research build')
-        send('setoption name SolverType value GPSPositionParallelExperimental')
+        if not any('GPSdfpn' in line for line in options):
+            raise RuntimeError('GPSdfpn is unavailable in this build')
+        send('setoption name SolverType value GPSdfpn')
         send(f'setoption name Threads value {args.threads}')
         send(f'setoption name USI_Hash value {args.hash_mib}')
         send('setoption name PvInterval value 0')
         send('isready')
         ready = until('readyok')
         if not any(line.startswith('info string USI_Hash limits GPS table arenas;') for line in ready):
-            raise RuntimeError('GPSPositionParallelExperimental was not activated')
+            raise RuntimeError('GPSdfpn was not activated')
         with args.output.open('w', encoding='utf-8') as output_file:
             for repetition in range(args.repeat):
                 for position_index, (label, sfen) in enumerate(positions):

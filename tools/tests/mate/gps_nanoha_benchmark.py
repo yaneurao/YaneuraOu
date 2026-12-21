@@ -19,7 +19,7 @@ import shogi.KIF
 
 SOLVER_READY_PREFIX = {
     'GPSHistoryExperimental': 'info string USI_Hash limits GPS record table;',
-    'GPSPositionParallelExperimental': 'info string USI_Hash limits GPS table arenas;',
+    'GPSdfpn': 'info string USI_Hash limits GPS table arenas;',
 }
 
 
@@ -168,7 +168,7 @@ def main():
     parser.add_argument('output', type=Path, help='new output directory')
     parser.add_argument('--timeout-ms', type=int, default=60000)
     parser.add_argument('--hash-mib', type=int, default=4096)
-    parser.add_argument('--solver', choices=SOLVER_READY_PREFIX, default='GPSHistoryExperimental')
+    parser.add_argument('--solver', choices=SOLVER_READY_PREFIX, default='GPSdfpn')
     parser.add_argument('--threads', type=int, nargs='+', default=[1, 4], help='thread counts to test')
     parser.add_argument('--include', nargs='+', help='measure only the given case IDs')
     parser.add_argument('--first-each', type=int, help='take this many files from each collection')

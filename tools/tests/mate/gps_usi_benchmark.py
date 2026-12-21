@@ -1,6 +1,6 @@
 """Measure USI mate solving without running a verifier in the timed section.
 
-Example: python3 tools/tests/mate/gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSHistoryExperimental --count 10000 --expected-plies 7
+Example: python3 tools/tests/mate/gps_usi_benchmark.py ENGINE POSITIONS.sfen OUTPUT_DIR --solver GPSdfpn --count 10000 --expected-plies 7
 The output directory must not exist. Solution-line legality is checked after timing; it is not a proof of all responses.
 """
 import argparse
@@ -54,18 +54,22 @@ def main():
     parser.add_argument('positions', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--solver', required=True,
-                        choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental', 'TanukiMate'))
+                        choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental',
+                                 'GPSdfpn', 'TanukiMate'))
     parser.add_argument('--count', type=int, default=10000)
     parser.add_argument('--hash-mib', type=int, default=4096)
     parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--warmup', type=int, default=20)
     parser.add_argument('--timeout-ms', type=int, default=30000)
     parser.add_argument('--nodes', type=int, default=0, help='0 leaves the node count unrestricted')
+    parser.add_argument('--depth', type=int, default=0, help='send go mate depth N (0 leaves depth unrestricted)')
     parser.add_argument('--expected-plies', type=int, default=0, help='problem-file label; 0 omits length statistics')
     parser.add_argument('--cpu', type=int, help='pin the engine process to this Linux CPU')
     args = parser.parse_args()
-    if min(args.count, args.hash_mib, args.timeout_ms, args.threads) < 1 or min(args.warmup, args.nodes, args.expected_plies) < 0:
+    if min(args.count, args.hash_mib, args.timeout_ms, args.threads) < 1 or min(args.warmup, args.nodes, args.expected_plies, args.depth) < 0:
         parser.error('invalid limit')
+    if args.depth and args.solver == 'TanukiMate':
+        parser.error('TanukiMate ignores depth limits')
     if args.output.exists():
         parser.error('output directory already exists')
     if args.cpu is not None and (not hasattr(os, 'sched_setaffinity') or args.cpu not in os.sched_getaffinity(0)):
@@ -103,7 +107,8 @@ def main():
     def search(sfen):
         send('position sfen ' + sfen)
         nodes = f' nodes {args.nodes}' if args.nodes else ''
-        send(f'go mate {args.timeout_ms}' + nodes)
+        depth = f' depth {args.depth}' if args.depth else ''
+        send(f'go mate {args.timeout_ms}' + nodes + depth)
         lines = until('checkmate ', max(60, args.timeout_ms / 1000 + 30))
         moves = lines[-1].split()[1:]
         status = moves[0] if moves in (['none'], ['nomate'], ['timeout']) else 'mate'
@@ -182,7 +187,7 @@ def main():
     counts = Counter(status for status, _, _, _ in results)
     lengths = Counter(len(moves) for status, moves, _, _ in results if status == 'mate')
     invalid = [i for i, (sfen, (status, moves, _, _)) in enumerate(zip(positions, results), 1)
-               if status == 'mate' and not audit(sfen, moves)]
+               if status == 'mate' and ((args.depth and len(moves) > args.depth) or not audit(sfen, moves))]
     if invalid:
         with (args.output / 'problems.tsv').open('a', encoding='utf-8') as problems:
             for index in invalid:
@@ -191,12 +196,12 @@ def main():
                'positions': str(args.positions), 'positions_sha256': sha256(args.positions),
                'count': len(positions), 'hash_mib': args.hash_mib, 'threads': args.threads, 'cpu': args.cpu,
                'warmup': min(args.warmup, len(positions)), 'timeout_ms': args.timeout_ms, 'nodes_limit': args.nodes,
-               'expected_plies': args.expected_plies, 'elapsed_ns': elapsed_total, 'statuses': dict(counts),
+               'depth_limit': args.depth, 'expected_plies': args.expected_plies, 'elapsed_ns': elapsed_total, 'statuses': dict(counts),
                'nodes_reported': sum(max(nodes, 0) for _, _, nodes, _ in results),
                'missing_node_counts': sum(nodes < 0 for _, _, nodes, _ in results),
                'mate_line_lengths': dict(sorted(lengths.items())), 'invalid_lines': invalid,
                'platform': platform.platform(), 'machine': platform.machine(),
-               'depth_note': 'GPSHistoryExperimental is bounded by MAX_PLY and available position-history capacity'}
+               'depth_note': 'GPS solvers are bounded by MAX_PLY and available position-history capacity'}
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(f'{args.solver}: {len(results)} positions, {dict(counts)}, {elapsed_total / 1e9:.3f}s, '
           f'invalid lines {len(invalid)}', flush=True)

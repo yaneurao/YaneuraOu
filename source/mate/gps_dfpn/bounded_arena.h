@@ -159,7 +159,7 @@ class BoundedArena {
         publish_usage();
     }
 
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
     friend class PathTable;
     // 領域を専有し、残るオブジェクトの外部資源と参照がない場合に限る。

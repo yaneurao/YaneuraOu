@@ -176,14 +176,14 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 out_of_memory_.store(true, std::memory_order_relaxed);
                 return Move::none();
             }
-            BasicExperimentalSolver<SharedPositionRecordView> shared_solver(&records);
+            BasicDfpnSolver<SharedPositionRecordView> shared_solver(&records);
             result = run_engine_search(*pos, shared_solver, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
                                        mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
         } else
             result = run_engine_search(*pos, solver_, config, &external_stop, &progress_, &memory_progress_, &pv_progress_,
                                        mode_ == ExperimentalEngineMode::DagOracleCycle ? &cycle_progress_ : nullptr);
         pv_progress_.clear();
-        if (result.search.status == ExperimentalStatus::TableLimit)
+        if (result.search.status == DfpnStatus::TableLimit)
             out_of_memory_.store(true, std::memory_order_relaxed);
         if (result.result.status == EngineResultStatus::NoMate)
             return Move::null();
@@ -248,15 +248,15 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
     static const char* unknown_reason(const EngineSearchResult& result, bool require_shortest) {
         switch (result.search.status)
         {
-        case ExperimentalStatus::DepthLimit: return "GPS depth limit reached";
-        case ExperimentalStatus::NodeLimit: return "GPS node limit reached";
-        case ExperimentalStatus::TableLimit: return "GPS table limit reached";
-        case ExperimentalStatus::Threshold: return "GPS proof threshold reached";
-        case ExperimentalStatus::Unsupported: return "GPS position or search condition unsupported";
-        case ExperimentalStatus::Stopped: return nullptr;
-        case ExperimentalStatus::Restart: return "GPS restart escaped the root";
-        case ExperimentalStatus::Refresh: return "GPS refresh escaped the node";
-        case ExperimentalStatus::Complete: break;
+        case DfpnStatus::DepthLimit: return "GPS depth limit reached";
+        case DfpnStatus::NodeLimit: return "GPS node limit reached";
+        case DfpnStatus::TableLimit: return "GPS table limit reached";
+        case DfpnStatus::Threshold: return "GPS proof threshold reached";
+        case DfpnStatus::Unsupported: return "GPS position or search condition unsupported";
+        case DfpnStatus::Stopped: return nullptr;
+        case DfpnStatus::Restart: return "GPS restart escaped the root";
+        case DfpnStatus::Refresh: return "GPS refresh escaped the node";
+        case DfpnStatus::Complete: break;
         }
         if (result.search.record.proof_disproof.is_loop_detection())
         {
@@ -289,7 +289,7 @@ class ExperimentalEngineSolver : public Dfpn::MateDfpnSolverInterface {
         return "GPS result is not conclusive";
     }
 
-    ExperimentalSolver solver_;
+    DfpnSolver solver_;
     std::atomic<std::uint64_t> progress_{0};
     std::atomic<std::uint64_t> refinement_progress_{0};
     std::atomic<bool> out_of_memory_{false};

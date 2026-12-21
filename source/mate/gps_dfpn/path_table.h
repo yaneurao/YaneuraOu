@@ -97,7 +97,7 @@ class PathTable {
         return removed;
     }
 
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
     // 探索終了後、２領域全体がこの表に専有され、表を再使用しない場合のみ。
     // 循環手順も専用領域にあることを確認できなければ通常の破棄を行う。
     void retire_for_proof_reuse() {

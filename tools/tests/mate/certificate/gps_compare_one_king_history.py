@@ -14,6 +14,7 @@ from gps_verify_history_mate import HistoryVerifier, UNKNOWN
 
 class IndependentSearch(OneKingHistory):
     search = HistoryVerifier.search
+    order_attacks = HistoryVerifier.order_attacks
 
     def __init__(self, position, history):
         super().__init__(position, history, 1)

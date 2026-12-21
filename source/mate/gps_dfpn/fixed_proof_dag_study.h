@@ -186,7 +186,7 @@ class FixedProofDagStudy {
         if (!record.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(move)
             || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
             || !pos.legal(move) || !pos.gives_check(move)) {
-#if defined(GPS_DFPN_RESEARCH_OPTIONS) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
             // 固定深さ探索では、応手後の１手詰めが表に残らないことがある。
             // 片玉なら候補を取り直し、記録手と同じく下の attempt で全応手を検証する。
             if constexpr (TryAlternates) {

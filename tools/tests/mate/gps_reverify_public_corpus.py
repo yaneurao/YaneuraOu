@@ -16,7 +16,8 @@ def main():
     parser.add_argument('positions', type=Path)
     parser.add_argument('results', type=Path)
     parser.add_argument('--solver', required=True,
-                        choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental', 'TanukiMate'))
+                        choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental',
+                                 'GPSdfpn', 'TanukiMate'))
     parser.add_argument('--depth', type=int, required=True)
     parser.add_argument('--verify-nodes', type=int, default=1000000)
     parser.add_argument('--allow-legacy', action='store_true',

@@ -1,4 +1,4 @@
-"""USI smoke test for GPSPositionParallelExperimental (research builds only).
+"""USI smoke test for GPSdfpn.
 
 Usage: python3 tools/tests/mate/gps_position_parallel_usi.py /path/to/engine
 Requires cshogi for independent mate-line validation.
@@ -10,6 +10,7 @@ import sys
 import threading
 
 from gps_public_corpus import validate
+from gps_verify_selected_mate import NoRepeatedPosition
 from gps_position_parallel_corpus import verify_line
 
 engine = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -50,17 +51,91 @@ def nodes(output):
 try:
     send('usi')
     options = until('usiok')
-    if not any('GPSPositionParallelExperimental' in line for line in options):
-        raise AssertionError('research solver option is unavailable')
-    send('setoption name SolverType value GPSPositionParallelExperimental')
-    send('setoption name USI_Hash value 8')
+    if not any('GPSdfpn' in line for line in options):
+        raise AssertionError('position solver option is unavailable')
+    if 'option name MateGoal type combo default AnyMate var AnyMate var OptimalLine' not in options:
+        raise AssertionError(('MateGoal', options))
+    send('setoption name SolverType value GPSdfpn')
     send('setoption name PvInterval value 1')
     positions = (
         ('4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1', 1),
         ('8k/9/6G2/9/4B4/9/9/9/K8 b - 1', 3),
     )
+    # AnyMate can give a 13-ply answer here. Prove the minimax length at
+    # every prefix independently, including the longest defensive reply.
+    seven = 'lnsgk2+Pl/6+N2/p1pp2p1p/4p2R1/9/2P3P2/P2PPPN1P/4s1g1K/L4+r2L w 2B2SN4P2g 56'
+    send('setoption name MateGoal value OptimalLine')
+    send('setoption name Threads value 1')
+    send('setoption name USI_Hash value 8')
+    send('isready')
+    until('readyok')
+
+    def solve(sfen, limits=''):
+        send('position sfen ' + sfen)
+        send('go mate infinite' + limits)
+        return until('checkmate ')
+
+    for sfen, length in (positions[0], ('ln1gkg1nl/6+P2/2sppps1p/2p3p2/p8/P1P1P3P/2NP1PP2/3s1KSR1/L1+b2G1NL w R2Pbgp 42', 3), (seven, 7)):
+        result = solve(sfen)
+        moves = result[-1].split()[1:]
+        if len(moves) != length or NoRepeatedPosition(sfen, [], 1000000, fast=False).verify(moves) != 'exact':
+            raise AssertionError(('optimal line', result))
+    budget = nodes(result)[-1]
+    for limits in (' depth 6', f' nodes {budget - 1}'):
+        limited = solve(seven, limits)
+        if limited[-1] != 'checkmate none' or ('nodes' in limits and nodes(limited)[-1] != budget - 1):
+            raise AssertionError(('optimal limit', limited))
+    if solve(seven, f' depth 7 nodes {budget}')[-1] != result[-1]:
+        raise AssertionError('optimal search did not resume with sufficient budget')
+    # P*5b is the only check. Its obvious king escape saves the make/undo
+    # pair, but the terminal position must still consume one proof node.
+    for budget in (1, 2):
+        limited = solve('4k4/9/9/9/9/9/9/9/4K4 b P 1', f' depth 1 nodes {budget}')
+        if limited[-1] != 'checkmate none' or nodes(limited)[-1] != budget:
+            raise AssertionError(('king escape budget', limited))
+    # A distant rook drop on rank 9 can be blocked by a gold, silver,
+    # bishop or rook. White cannot drop a lance or knight on that rank.
+    for hand in ('Rg', 'Rs', 'Rb', 'Rr', 'Rnl'):
+        sfen = '9/9/9/9/9/9/4K4/9/4k4 b ' + hand + ' 1'
+        answer = solve(sfen, ' depth 1')[-1]
+        if hand == 'Rnl':
+            moves = answer.split()[1:]
+            if len(moves) != 1 or validate(sfen, moves, 1, 10000) != 'verified':
+                raise AssertionError(('illegal interposition', hand, answer))
+        elif answer != 'checkmate none':
+            raise AssertionError(('missed interposition', hand, answer))
+    # Even with no king flight, G*5c can be captured by 4d5c and 7c5c
+    # can be blocked by P*5b. Each is the only legal reply to that check.
+    for sfen in (
+        'l5+R1l/4kS3/p4pnpp/2Pppb3/6p1P/P2s5/NP2+nPPR1/2+bS2GK1/L6NL b 3GSP4p 93',
+        'l2pk2nl/6Sb1/n1+R2Gsg1/p4pppp/P2S2nb1/1PPs1P1KP/3gP1P2/1+p+r3G2/LN6L b 2P2p 95',
+    ):
+        if solve(sfen, ' depth 1')[-1] != 'checkmate none':
+            raise AssertionError(('missed non-king evasion', sfen))
+    # After 6f6e, the apparent recapture 7g6e opens the diagonal from
+    # the horse on 9i to the king on 5e. Neither blocker was pinned before.
+    diagonal = 'l2G4l/3R5/p2+Pgp1s1/3l2pkp/1p2KNsn1/3g4P/PPNP2+n2/6G2/+b1S3P1L w RS3P4p 102'
+    if solve(diagonal, ' depth 1')[-1] != 'checkmate 6f6e':
+        raise AssertionError('illegal recapture after two blockers moved')
+    # Transpositions during the 7- and 9-ply iterations. An incomplete
+    # search must never carry a refutation into a new search.
+    nine = 'l3b2n1/4g1glk/2n2s3/pr2pBpP1/P1PP4G/1P2S2L1/3SP1P1N/2G4R1/LNK6 b S7Pp 87'
+    if solve(nine, ' depth 7')[-1] != 'checkmate none':
+        raise AssertionError('depth-limited refutation was treated as final')
+    full = solve(nine)
+    moves = full[-1].split()[1:]
+    if len(moves) != 9 or NoRepeatedPosition(nine, [], 1000000, fast=False).verify(moves) != 'exact':
+        raise AssertionError(('optimal transpositions', full))
+    if solve(nine, f' nodes {nodes(full)[-1] - 1}')[-1] != 'checkmate none':
+        raise AssertionError('refutations leaked across searches')
+    if solve(nine)[-1] != full[-1]:
+        raise AssertionError('interrupted search changed the optimal line')
+    if solve('4k4/9/9/9/9/9/9/9/4K4 b - 1')[-1] != 'checkmate nomate':
+        raise AssertionError('optimal search did not detect no checks')
+    send('setoption name MateGoal value AnyMate')
     for count in (1, 4, 16):
         send(f'setoption name Threads value {count}')
+        send('setoption name USI_Hash value 8')
         send('isready')
         until('readyok')
         for sfen, depth in positions:
@@ -76,6 +151,26 @@ try:
                     raise AssertionError((count, sfen, output))
                 if not observed or max(observed) > 10000:
                     raise AssertionError((count, 'nodes', output))
+        # Without a node limit the position solver probes short mates before
+        # allocating the df-pn tables.
+        for sfen, depth in (
+            ('lnsG5/4g4/prpp1p1pp/1p4p2/4+B3k/2P1P4/P+b1PSP1LP/4K2SL/2G2G1r1 b SP3nl3p 71', 3),
+            ('ln4knl/4+N2b1/4ppsG1/p1P5p/2G3pp1/3P1P2P/P2+pP1P2/2+srSK3/L+r3G1NL w G4Pbs 78', 5),
+            # The near-check detector alone returned 5 and 7 plies here.
+            ('lnk1gbR1l/9/pSpsp+BP2/3p4p/3P2SN1/1PP2P1PP/P1K1G4/2S2+p3/L7L b R2G2N4P 91', 3),
+            ('ln1g2snl/5kg2/3ppppPb/p1p4pp/3Ns4/2P3P2/P1GPPPN1P/3SKS1R1/L+r3G2L w b2p 34', 5),
+        ):
+            send('position sfen ' + sfen)
+            send('go mate infinite')
+            output = until('checkmate ')
+            moves = output[-1].split()[1:]
+            if validate(sfen, moves, depth, 100000) != 'verified':
+                raise AssertionError((count, 'short root proof', output))
+            send('position sfen ' + sfen)
+            send(f'go mate infinite depth {depth - 2}')
+            output = until('checkmate ')
+            if output[-1] not in ('checkmate none', 'checkmate nomate'):
+                raise AssertionError((count, 'short root depth', output))
         send('position sfen ' + positions[1][0])
         send('go mate 10000 nodes 1 depth 3')
         output = until('checkmate ')
@@ -89,14 +184,26 @@ try:
         send('position startpos moves 7g7f')
         send('go mate 10000 nodes 10000')
         output = until('checkmate ')
-        if output[-1] != 'checkmate none' or not any('prior history is unsupported' in line for line in output):
+        if output[-1] != 'checkmate nomate':
             raise AssertionError((count, 'history', output))
+        # Force the regular df-pn path with a node limit. The last move
+        # changes both the side to move and the position of White's king.
+        send('position sfen 3k5/9/3LGL3/9/9/9/9/9/4K4 w G 1 moves 6a5a')
+        send('go mate 10000 nodes 10000 depth 1')
+        output = until('checkmate ')
+        if validate(positions[0][0], output[-1].split()[1:], 1, 100000) != 'verified':
+            raise AssertionError((count, 'sfen moves', output))
         send('position startpos')
         send('go mate infinite')
         send('stop')
         until('checkmate ')
-        # 進捗を受け取った後の停止と、その後の再探索も確認する。
-        send('position sfen ln3+P1+PK/1rk4+B1/3p1+L1+S1/p1p2p1+B1/3+r3s1/7s1/4p1+n+pp/+p3+n2p+p/1+p3+p+p+p+p b 2GN2L2gsp 1')
+        # 進捗通知の待ち時間中に8MiBの表を使い切ることがある。
+        # 停止・再開の検査は、最初の通知まで探索を続けられる容量で行う。
+        send('setoption name USI_Hash value 256')
+        send('isready')
+        until('readyok')
+        # 以前の局面は並列探索で最初の通知より早く終了する。図巧第1番を使用。
+        send('position sfen 1pG1B4/Gs+P6/pP7/n1ls5/3k5/nL4+r1b/1+p1p+R4/1S7/2N6 b SP2g1n2l11p 1')
         send('go mate infinite')
         progress = []
         while True:
@@ -116,8 +223,8 @@ try:
         moves = output[-1].split()[1:]
         if not moves or validate(positions[0][0], moves, 1, 100000) != 'verified':
             raise AssertionError((count, 'restart', output))
-    # 同じプロセスで公開ソルバーと往復し、プール破棄・再作成も確認する。
-    for solver in ('GPSHistoryExperimental', 'GPSPositionParallelExperimental'):
+    # 同じプロセスで旧ソルバーと往復し、プール破棄・再作成も確認する。
+    for solver in ('32bitNodeSolver', 'GPSdfpn'):
         send('setoption name SolverType value ' + solver)
         send('isready')
         until('readyok')

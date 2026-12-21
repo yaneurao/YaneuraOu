@@ -62,16 +62,16 @@ void print_piece_numbers(const OslPieceNumbers& numbers) {
         }
 }
 
-const char* status_name(ExperimentalStatus status) {
+const char* status_name(DfpnStatus status) {
     switch (status)
     {
-    case ExperimentalStatus::Complete: return "complete";
-    case ExperimentalStatus::Threshold: return "threshold";
-    case ExperimentalStatus::NodeLimit: return "node-limit";
-    case ExperimentalStatus::DepthLimit: return "depth-limit";
-    case ExperimentalStatus::Unsupported: return "unsupported";
-    case ExperimentalStatus::Stopped: return "stopped";
-    case ExperimentalStatus::TableLimit: return "table-limit";
+    case DfpnStatus::Complete: return "complete";
+    case DfpnStatus::Threshold: return "threshold";
+    case DfpnStatus::NodeLimit: return "node-limit";
+    case DfpnStatus::DepthLimit: return "depth-limit";
+    case DfpnStatus::Unsupported: return "unsupported";
+    case DfpnStatus::Stopped: return "stopped";
+    case DfpnStatus::TableLimit: return "table-limit";
     }
     return "unknown";
 }
@@ -470,7 +470,7 @@ int main(int argc, char* argv[]) {
     auto pos = std::make_unique<Position>();
     ExperimentalEngineSolver solver;
     solver.alloc(hashMiB);
-    ExperimentalSolver experiment;
+    DfpnSolver experiment;
     EngineSearchConfig config;
     config.nodes_limit = nodeLimit;
     config.depth_limit = 50;
@@ -2178,7 +2178,7 @@ int main(int argc, char* argv[]) {
                 std::cerr << '\n';
             }
             if ((mode == "tree" || mode == "root3tree" || mode == "defense3captree" || mode == "partialtree" || mode == "partialdagoracletree" || mode == "partialdagoracletreeshort" || mode == "partialdagoracletreecache" || mode == "partialdagtree" || mode == "partial3tree")
-                && outcome.search.status == ExperimentalStatus::Complete
+                && outcome.search.status == DfpnStatus::Complete
                 && outcome.search.record.proof_disproof.is_checkmate_success())
             {
                 ++treeMates;

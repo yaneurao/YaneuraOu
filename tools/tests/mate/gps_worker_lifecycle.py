@@ -12,7 +12,8 @@ import time
 
 EASY = '4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1'
 HARD = 'l4pk1l/1r7/p3N1+N2/2p5p/1N1p5/2n2PK2/P2P4P/1P7/L2s5 b R2B4G3SL4P4p 151'
-HARD_GPS = 'lnk4n1/2s1g4/2ppp2+B1/1p4Bp1/p8/1PPK4p/P2PP4/2+p4r1/LN7 w RG2SNLP2gsl4p 116'
+# 図巧第1番。旧局面はGPSdfpnでstop送信前に解ける。
+HARD_GPS = '1pG1B4/Gs+P6/pP7/n1ls5/3k5/nL4+r1b/1+p1p+R4/1S7/2N6 b SP2g1n2l11p 1'
 
 
 def main():
@@ -56,14 +57,15 @@ def main():
         send('setoption name USI_Hash value 8')
         for threads in (1, 4):
             send('setoption name Threads value ' + str(threads))
-            for solver in ('32bitNodeSolver', 'GPSHistoryExperimental',
-                           '64bitNodeSolver', 'GPSHistoryExperimental'):
+            for solver in ('32bitNodeSolver', 'GPSdfpn',
+                           '64bitNodeSolver', 'GPSdfpn'):
                 send('setoption name SolverType value ' + solver)
+                send('setoption name USI_Hash value ' + ('256' if solver == 'GPSdfpn' else '8'))
                 send('isready')
                 until('readyok')
                 for _ in range(20):
                     easy_mate()
-                hard = HARD_GPS if solver == 'GPSHistoryExperimental' else HARD
+                hard = HARD_GPS if solver == 'GPSdfpn' else HARD
                 send('position sfen ' + hard)
                 send('go mate 10000')
                 time.sleep(0.02)

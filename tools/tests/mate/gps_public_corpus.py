@@ -1,6 +1,6 @@
 """Compare bounded USI mate searches and independently check their returned moves.
 
-Example: python3 tools/tests/mate/gps_public_corpus.py ENGINE POSITIONS.sfen --solver GPSHistoryExperimental --output /tmp/gps-results.tsv
+Example: python3 tools/tests/mate/gps_public_corpus.py ENGINE POSITIONS.sfen --solver GPSdfpn --output /tmp/gps-results.tsv
 Requires cshogi. Only two-king legal SFENs are accepted; each SFEN begins the known history.
 An independent verification limit is reported as unresolved, not as a solver failure.
 TanukiMate ignores the depth setting, so its results are not a same-depth comparison.
@@ -51,8 +51,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('engine')
     parser.add_argument('positions', type=Path)
-    parser.add_argument('--solver', choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental', 'TanukiMate'),
-                        default='GPSHistoryExperimental')
+    parser.add_argument('--solver', choices=('32bitNodeSolver', '64bitNodeSolver', 'GPSHistoryExperimental',
+                                           'GPSdfpn', 'TanukiMate'),
+                        default='GPSdfpn')
     parser.add_argument('--depth', type=int, default=7)
     parser.add_argument('--nodes', type=int, default=50000, help='0 leaves the node count unrestricted')
     parser.add_argument('--hash-mib', type=int, default=64)
@@ -97,7 +98,11 @@ def main():
     try:
         results_file = args.output.open('w', encoding='utf-8')
         send('usi')
-        until('usiok')
+        advertised = until('usiok')
+        if args.solver != 'TanukiMate' and not any(
+                line.startswith('option name SolverType ') and args.solver in line.split(' var ')[1:]
+                for line in advertised):
+            raise RuntimeError(f'engine does not advertise solver {args.solver}')
         options = [f'Threads value {args.threads}', f'USI_Hash value {args.hash_mib}']
         if args.solver != 'TanukiMate':
             options.append(f'SolverType value {args.solver}')

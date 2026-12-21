@@ -35,6 +35,7 @@ using namespace Mate::Dfpn;
 
 namespace {
 // Solverの種類(エンジンオプションに使う文字列)
+const string position_parallel_name = "GPSdfpn";
 const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSExperimental", "GPSStagedExperimental",
                                     "GPSStaged3Experimental", "GPSDagExperimental", "GPSOracleExperimental",
                                     "GPSDagOracleExperimental", "GPSDagOracleTreeExperimental", "GPSDagOracleCycleExperimental",
@@ -51,15 +52,14 @@ const vector<string> solver_list = {"32bitNodeSolver", "64bitNodeSolver", "GPSEx
                                     , "HistoryDfpnPairedFlatExperimental", "HistoryDfpnPairedFlatSfenExperimental"
 #endif
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
-                                    , "GPSPositionParallelExperimental"
+                                    , position_parallel_name
 #endif
                                     , "GPSHistoryExperimental"
 };
 const vector<string> mate_goal_list = {"AnyMate", "PreferShort", "OptimalLine"};
 const string history_gps_name = "GPSHistoryExperimental";
-const string position_parallel_name = "GPSPositionParallelExperimental";
 #if !defined(GPS_DFPN_RESEARCH_OPTIONS)
-const vector<string> public_solver_list = {solver_list[0], solver_list[1], history_gps_name};
+const vector<string> public_solver_list = {solver_list[0], solver_list[1], position_parallel_name};
 #endif
 }
 
@@ -69,9 +69,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
    public:
     YaneuraOuMateWorker(Generic::ThreadPool& threads, OptionsMap& options, MateDfpnSolverInterface& solver,
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
-                        MateGoal goal, bool configurableGoal, bool configurableDfpnGoal) :
+                        MateGoal goal, bool configurableGoal, bool configurableDfpnGoal, bool gpsGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal) {
+        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {
         if (index == 0)
             searchThread = std::thread([this] { search_loop(); });
     }
@@ -105,6 +105,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     MateGoal goal;
     bool configurableGoal;
     bool configurableDfpnGoal;
+    bool gpsGoal;
     std::atomic_bool hasSearched{false};
     std::mutex searchMutex;
     std::condition_variable searchCv;
@@ -167,18 +168,21 @@ class YaneuraOuMateWorker: public Generic::Worker {
         u64 nodes_limit = limits.nodes;
 
         auto activeGoal = goal;
-        if (configurableGoal || configurableDfpnGoal) {
+        if (gpsGoal)
+            activeGoal = std::string(options["MateGoal"]) == "OptimalLine" ? MateGoal::OptimalLine : MateGoal::AnyMate;
+        else if (configurableGoal || configurableDfpnGoal) {
             const auto selected = std::string(options[configurableGoal ? "RecursiveWitnessGoal" : "HistoryDfpnGoal"]);
             activeGoal = selected == mate_goal_list[1] ? MateGoal::PreferShort
                        : selected == mate_goal_list[2] ? MateGoal::OptimalLine : MateGoal::AnyMate;
         }
         MateConfig config;
-        // 他の既存ソルバーは従来の独自の履歴判定を使う。
-        config.history = Mate::Dfpn::MateHistoryPolicy::Legacy;
+        // GPSdfpn は position の全指し手を反映した現局面を詰将棋の開始局面とする。
+        // 千日手はここから先だけ判定する。他のソルバーの履歴方針は変更しない。
+        config.history = gpsGoal ? MateHistoryPolicy::FromRoot : MateHistoryPolicy::Legacy;
         config.max_nodes = nodes_limit;
         // 従来の履歴付きUSI試験では深さ未指定時を11手としていた。
         config.max_depth = limits.depth ? int(limits.depth)
-                                      : activeGoal == MateGoal::OptimalLine && !configurableGoal
+                                      : activeGoal == MateGoal::OptimalLine && !configurableGoal && !gpsGoal
                                           ? Mate::GpsDfpn::HistoryProofSolver::DefaultProofPlies : 0;
         // このWorkerが時間切れを監視してdfpn_stop()を呼ぶ。
         // 共通APIの監視スレッドを探索ごとに重複して起動しない。
@@ -347,7 +351,7 @@ class YaneuraOuMateEngine: public Engine {
         else if (useRecursiveWitness) configure_history_solver(recursiveWitnessSolver, assumeSfenRoot);
         else if (useHistoryDfpn) configure_history_solver(historyDfpnSolver, assumeSfenRoot);
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
-        const bool rejectNull = useGpsSolver
+        const bool rejectNull = rejectGpsNullMoves
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
         // GPSの補助スレッドはソルバー内の必要な段階だけ参加する。
         // 毎局面すべてのworkerに根局面を配布する必要はない。
@@ -355,7 +359,13 @@ class YaneuraOuMateEngine: public Engine {
         for (std::size_t i = 0; i < rootsToPrepare; ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
+                if (usePositionParallel) {
+                    // 別の Position へ現在の1局面だけをコピーする。元の棋譜は保持する。
+                    const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
+                    ASSERT_LV3(copied);
+                    (void) copied;
+                }
+                else if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
                         pos, Mate::GpsDfpn::ValidatedHistoryLimit,
                         useRecursiveWitness ? Mate::GpsDfpn::RecursiveWitnessSolver::MaxPlies
                                             : std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
@@ -406,7 +416,7 @@ class YaneuraOuMateEngine: public Engine {
     bool useRecursiveWitness = false;
     bool useFrontier = false;
     bool assumeSfenRoot = false;
-    bool useGpsSolver = false;
+    bool rejectGpsNullMoves = false;
     std::mutex completionMutex;
     std::condition_variable completionCv;
     Generic::ThreadPool mateThreads;
@@ -452,8 +462,7 @@ class YaneuraOuMateEngine: public Engine {
         historySolver.set_guided(useGuided);
         historyDfpnSolver.set_frontier_test(useFrontier);
         historyDfpnSolver.set_iterative_test(useIterative);
-        useGpsSolver = usePositionParallel
-                    || std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
+        rejectGpsNullMoves = std::find(solver_list.begin() + 2, solver_list.begin() + 11, solver_type) != solver_list.begin() + 11;
         if (solver_type == solver_list[0])
             solver.ChangeSolverType(Mate::Dfpn::DfpnSolverType::Node32bit);
         else if (solver_type == solver_list[1])
@@ -481,7 +490,7 @@ class YaneuraOuMateEngine: public Engine {
 
         u64 mem = options["USI_Hash"];
         if (usePositionParallel)
-            sync_cout << "info string USI_Hash limits GPS table arenas; prior history is unsupported (experimental)" << sync_endl;
+            sync_cout << "info string USI_Hash limits GPS table arenas; repetition is checked from the current position" << sync_endl;
         else if (useHistoryGps)
             sync_cout << "info string USI_Hash limits GPS record table; SFEN roots have no earlier history" << sync_endl;
         else if (useRecursiveWitness)
@@ -539,6 +548,9 @@ class YaneuraOuMateEngine: public Engine {
 #else
         options.add("SolverType", Option(public_solver_list, public_solver_list[0]));
 #endif
+
+        // GPSdfpn 専用。旧ソルバーの探索目標は従来どおり。
+        options.add("MateGoal", Option(vector<string>{"AnyMate", "OptimalLine"}, "AnyMate"));
 
         // 試験solver専用。無駄合も含めた通常の合法手数を数える。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
@@ -599,7 +611,7 @@ class YaneuraOuMateEngine: public Engine {
                 : static_cast<MateDfpnSolverInterface&>(solver);
             const auto goal = useHistorySolver && !useRecursiveWitness && !useHistoryGps ? MateGoal::OptimalLine : MateGoal::AnyMate;
             return std::make_unique<YaneuraOuMateWorker>(mateThreads, options, selected, completionMutex, completionCv,
-                                                        i, goal, useRecursiveWitness, useHistoryDfpn);
+                                                        i, goal, useRecursiveWitness, useHistoryDfpn, usePositionParallel);
         });
     }
 };
