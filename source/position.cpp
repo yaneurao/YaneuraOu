@@ -502,6 +502,10 @@ void Position::compute_threats() const {
 #endif
 }
 
+#if defined(GPS_PACKED_EFFECT_STUDY)
+#include "mate/gps_dfpn/packed_effect_study_impl.h"
+#endif
+
 // Computes the hash keys of the position, and other
 // data that once computed is updated incrementally as moves are made.
 // The function is only used when a new position is set up
@@ -510,8 +514,6 @@ void Position::compute_threats() const {
 // 一度計算すればその後は指し手に応じてインクリメンタルに更新される
 // その他のデータを計算する。
 // この関数は新しい局面をセットアップするときだけ使われる。
-
-#include "mate/gps_dfpn/packed_effect_study_impl.h"
 
 void Position::set_state() const {
 
