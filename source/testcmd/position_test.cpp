@@ -11444,15 +11444,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                         && adapter.get_nodes_searched() > 0 && adapter.get_nodes_searched() <= 5000;
                 {
                     const auto* storage = adapter.storage_.get();
+                    const auto* firstPosition = adapter.positions_.get(0);
                     bool reused = storage && adapter.mate_dfpn(pos).is_ok()
-                               && adapter.storage_.get() == storage && adapter.hashfull() == 0;
+                               && adapter.storage_.get() == storage && adapter.hashfull() == 0
+                               && firstPosition && adapter.positions_.get(0) == firstPosition;
                     adapter.alloc_by_nodes_limit(16385);
                     reused &= !adapter.storage_;
                     adapter.set_parallel_executor(3, adapterExecutor);
                     reused &= adapter.mate_dfpn(pos).is_ok() && adapter.storage_ && !adapter.hashfull();
                     adapter.alloc(8);
                     adapter.set_parallel_executor(4, adapterExecutor);
-                    tester.test("GPS reuses only the table storage and releases it on resize", reused && !adapter.storage_);
+                    tester.test("GPS reuses position and table storage between searches", reused && !adapter.storage_);
                 }
                 {
                     // Obtain the search-only cost with the same traversal and

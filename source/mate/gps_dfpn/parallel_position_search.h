@@ -23,6 +23,25 @@ using PositionParallelTask = std::function<void(std::size_t)>;
 // executorは各番号を一度ずつ実行し、全タスクが終わってから戻る。
 using PositionParallelExecutor = std::function<void(std::size_t, const PositionParallelTask&)>;
 
+// 各ワーカーが専有する局面の領域。前回の盤面や手順には依存せず、
+// 使用前に必ず探索開始局面をコピーする。サイズ変更は全ワーカー停止中に限る。
+class WorkerPositions {
+   public:
+    Position* get(std::size_t i) {
+        ASSERT_LV3(i < positions_.size());
+        auto& pos = positions_[i];
+        if (!pos) pos.reset(new (std::nothrow) Position);
+        return pos.get();
+    }
+    Position& operator[](std::size_t i) const { return *positions_[i]; }
+    void trim(std::size_t count) {
+        for (auto i = count; i < positions_.size(); ++i) positions_[i].reset();
+    }
+
+   private:
+    std::array<std::unique_ptr<Position>, 32> positions_;
+};
+
 // ワーカーは自分のスロットだけを書き、監視側は読み取り時に合計する。
 // resetは探索開始前に呼ぶ。探索中は破棄・他グループとの共有をしない。
 class PositionParallelProgress {
@@ -107,7 +126,8 @@ inline PositionParallelResult run_position_parallel(
   PathCollectionConfig path_collection = {}, RecordCollectionConfig record_collection = {},
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
   PositionParallelProgress* progress = nullptr, bool from_root = false,
-  unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr) {
+  unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr,
+  WorkerPositions* reusable_positions = nullptr) {
     PositionParallelResult output;
     if (progress) {
         progress->reset();
@@ -137,7 +157,8 @@ inline PositionParallelResult run_position_parallel(
     // １ワーカーの専有表では担当ビット・mutexは不要。
     if (count > 1 && !records.parallel_enabled()) return output;
     using Worker = BasicDfpnSolver<SharedPositionRecordView>;
-    std::vector<std::unique_ptr<Position>> positions(count);
+    WorkerPositions local_positions;
+    auto& positions = reusable_positions ? *reusable_positions : local_positions;
     std::vector<std::unique_ptr<Worker>> solvers(count);
     output.workers.resize(count);
     output.worker_table_limits.resize(count);
@@ -154,19 +175,19 @@ inline PositionParallelResult run_position_parallel(
         limits.path_record_bytes = share(table_limits.path_record_bytes);
         limits.path_twin_bytes = share(table_limits.path_twin_bytes);
         limits.position_record_bytes = 0; // 共有局面表の領域は呼び出し元が確保済み。
-        positions[i].reset(new (std::nothrow) Position);
+        auto* pos = positions.get(i);
         solvers[i].reset(new (std::nothrow) Worker(&records));
-        if (!positions[i] || !solvers[i]
+        if (!pos || !solvers[i]
             || (records.parallel_enabled() && !solvers[i]->set_worker_id(static_cast<unsigned>(i))))
             return output;
         if (from_root) {
 #if defined(USE_MATE_DFPN)
-            if (!positions[i]->copy_mate_root_from(root, 0)) return output;
+            if (!pos->copy_mate_root_from(root, 0)) return output;
 #else
             return output;
 #endif
         } else
-            positions[i]->copy_from(root);
+            pos->copy_from(root);
         solvers[i]->set_restart_signals(&signals);
     }
     output.started = true;
@@ -184,7 +205,7 @@ inline PositionParallelResult run_position_parallel(
             const auto offset = total / count * i + std::min(i, total % count);
             return storage + (offset - offset % BoundedArena::allocation_alignment());
         };
-        output.workers[i] = solvers[i]->search(*positions[i], worker_limit, depth_limit, proof_tree_node_limit,
+        output.workers[i] = solvers[i]->search(positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
           nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
@@ -206,7 +227,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
-  unsigned char* storage = nullptr) {
+  unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr) {
     if (progress) progress->reset();
     if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
@@ -222,7 +243,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
-                                        progress, from_root, path, twin);
+                                        progress, from_root, path, twin, reusable_positions);
     result.position_allocation_failed = arena.allocation_failed();
     return result;
 }

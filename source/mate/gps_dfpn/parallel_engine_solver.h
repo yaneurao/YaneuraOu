@@ -51,6 +51,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     bool set_shared_mate_table(SharedMateTable* table) override { shared_table_ = table; return true; }
     void set_parallel_executor(std::size_t count, PositionParallelExecutor executor) {
         workers_ = std::min<std::size_t>(count, 32);
+        positions_.trim(workers_);
         executor_ = std::move(executor);
     }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
@@ -60,12 +61,14 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #endif
     void alloc(std::size_t size_mb) override {
         storage_.reset();
+        positions_.trim(0);
         constexpr std::size_t MB = 1024 * 1024;
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
                      ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
     }
     void alloc_by_nodes_limit(std::size_t nodes_limit) override {
         storage_.reset();
+        positions_.trim(0);
         constexpr std::size_t BytesPerNode = 512;
         table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
                      ? std::numeric_limits<std::size_t>::max() : nodes_limit * BytesPerNode;
@@ -115,7 +118,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 局面表の証明手には最短性の保証がない。OptimalLine では浅い
         // 手数から全応手を検証し、各反復で停止フラグとノード予算を共有する。
         if (config_set_ && config_.goal == Dfpn::MateGoal::OptimalLine) {
-            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            auto* pos = positions_.get(0);
             if (!pos || !pos->copy_mate_root_from(root, depth)) {
                 out_of_memory_.store(!pos, std::memory_order_relaxed);
                 reason_ = "GPS optimal line root copy failed";
@@ -154,7 +157,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 使うleaf探索も従来経路に任せる。根以前の履歴は上で確認済み。
         if (!node_limit && !shared_table_ && need_pv && depth > 0
             && root.square<KING>(BLACK) != SQ_NB && root.square<KING>(WHITE) != SQ_NB) {
-            auto pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            auto* pos = positions_.get(0);
             if (pos && pos->copy_mate_root_from(root, 5)) {
                 auto line = QuickRootMate(stop).probe(*pos, depth);
                 if (!line.empty()) {
@@ -209,7 +212,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth,
                                                                     std::numeric_limits<u64>::max(), &stop, search_config,
-                                                                    &progress_, from_root, storage_.get());
+                                                                    &progress_, from_root, storage_.get(), &positions_);
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -255,7 +258,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #endif
         EngineResult result;
         {
-            auto validation_pos = std::unique_ptr<Position>(new (std::nothrow) Position);
+            // executorは全ワーカーの終了を待つ。検証前に根をコピーし直す。
+            auto* validation_pos = positions_.get(0);
             if (!validation_pos) {
                 out_of_memory_.store(true, std::memory_order_relaxed);
                 reason_ = "GPS result validation could not allocate a position";
@@ -389,6 +393,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         void operator()(unsigned char* memory) const { std_aligned_free(memory); }
     };
     std::unique_ptr<unsigned char, StorageDeleter> storage_;
+    WorkerPositions positions_;
     PositionParallelExecutor executor_;
     SharedMateTable* shared_table_ = nullptr;
     std::size_t workers_ = 0, table_bytes_ = 0;
