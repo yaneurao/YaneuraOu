@@ -258,7 +258,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
-  unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr) {
+  unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr,
+  ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr) {
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!executor || count == 0 || count > 32 || !plan) {
         if (progress) progress->reset(0);
@@ -270,7 +271,9 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
                       : nullptr;
     // OSL_DFPN_SMPの非TBB版は、１ワーカーでも局面表を256区画にする。
     // 単独探索では区画ロックは不要なのでparallelだけ無効にする。
-    ConcurrentPositionRecordTable records(arena, count > 1);
+    ConcurrentPositionRecordTable records = reusable_shards
+      ? ConcurrentPositionRecordTable(arena, count > 1, *reusable_shards)
+      : ConcurrentPositionRecordTable(arena, count > 1);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,

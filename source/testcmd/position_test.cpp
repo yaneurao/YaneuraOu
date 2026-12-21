@@ -1447,6 +1447,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position merged store preserves extended masks and final result", ok);
         }
         {
+            ConcurrentPositionRecordTable::ShardStorage storage;
+            const HASH_KEY board(0x4512);
+            Record value(HAND_ZERO, HAND_ZERO), read;
+            bool ok = true;
+            for (bool parallel : {true, false, true}) {
+                BoundedArena arena(1024 * 1024);
+                {
+                    ConcurrentPositionRecordTable table(arena, parallel, storage);
+                    ok = ok && table.available() && table.size() == 0
+                         && !table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                         && !table.probe_exact_depth(board, 7, WHITE, HAND_ZERO, HAND_ZERO, read)
+                         && table.store(board, BLACK, value) && table.store_depth(board, 7, WHITE, value)
+                         && table.probe_exact(board, BLACK, HAND_ZERO, HAND_ZERO, read)
+                         && table.probe_exact_depth(board, 7, WHITE, HAND_ZERO, HAND_ZERO, read);
+                }
+                ok = ok && arena.used() == 0;
+            }
+            tester.test("GPS reused shards release both record tables before arena destruction", ok);
+        }
+        {
             PositionParallelProgress progress;
             BoundedArena shared(8192, progress.position_usage());
             ConcurrentPositionRecordTable table(shared, true);

@@ -61,6 +61,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
 #endif
     void alloc(std::size_t size_mb) override {
         storage_.reset();
+        shards_.reset();
         positions_.trim(0);
         constexpr std::size_t MB = 1024 * 1024;
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
@@ -68,6 +69,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     }
     void alloc_by_nodes_limit(std::size_t nodes_limit) override {
         storage_.reset();
+        shards_.reset();
         positions_.trim(0);
         constexpr std::size_t BytesPerNode = 512;
         table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
@@ -213,7 +215,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth,
                                                                     std::numeric_limits<u64>::max(), &stop, search_config,
-                                                                    &progress_, from_root, storage_.get(), &positions_);
+                                                                    &progress_, from_root, storage_.get(), &positions_, &shards_);
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -395,6 +397,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     };
     std::unique_ptr<unsigned char, StorageDeleter> storage_;
     WorkerPositions positions_;
+    ConcurrentPositionRecordTable::ShardStorage shards_;
     PositionParallelExecutor executor_;
     SharedMateTable* shared_table_ = nullptr;
     std::size_t workers_ = 0, table_bytes_ = 0;

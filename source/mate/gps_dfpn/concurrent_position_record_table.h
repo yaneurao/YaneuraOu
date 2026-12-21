@@ -14,6 +14,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <utility>
 
 #include "proof_pieces.h"
 #include "record_table.h"
@@ -104,6 +105,15 @@ class ConcurrentPositionRecordTable {
     };
 
    public:
+    // 問題間で再利用するのは256区画の管理領域とmutexだけ。
+    // 表より長く生存させ、探索中に別の表から使用しない。
+    class ShardStorage {
+        friend class ConcurrentPositionRecordTable;
+        std::unique_ptr<Shard[]> idle_;
+       public:
+        void reset() { idle_.reset(); }
+    };
+
     // OSLの非TBB版 DfpnTable::keyToIndex に対応する。
     static std::size_t shard_index(const HASH_KEY& board) {
         return (BoardSignatureHash{}(board) >> 24) & (ShardCount - 1);
@@ -116,9 +126,18 @@ class ConcurrentPositionRecordTable {
           single_shard_(single_shard) {
         set_parallel(parallel);
     }
+    ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel, ShardStorage& storage)
+        : arena_(arena), shards_(std::move(storage.idle_)), storage_(&storage), single_shard_(false) {
+        if (!shards_) shards_.reset(new (std::nothrow) Shard[ShardCount]);
+        set_parallel(parallel);
+    }
     ~ConcurrentPositionRecordTable() {
         // RecordTableの破棄もarenaを使うので、mutexの解除より先に行う。
-        shards_.reset();
+        if (storage_) {
+            clear();
+            storage_->idle_ = std::move(shards_);
+        } else
+            shards_.reset();
         arena_.set_shared_mutex(nullptr);
     }
     ConcurrentPositionRecordTable(const ConcurrentPositionRecordTable&) = delete;
@@ -477,6 +496,7 @@ class ConcurrentPositionRecordTable {
 
     BoundedArena& arena_;
     std::unique_ptr<Shard[]> shards_;
+    ShardStorage* storage_ = nullptr;
     const bool single_shard_;
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
