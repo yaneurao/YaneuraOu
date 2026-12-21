@@ -1,4 +1,4 @@
-// Bounded board-key index for experimental GPS df-pn tables.
+// Bounded board-key index for GPS df-pn tables.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_BOUNDED_BOARD_MAP_H_INCLUDED
 #define GPS_DFPN_BOUNDED_BOARD_MAP_H_INCLUDED
@@ -9,6 +9,7 @@
 #include <limits>
 #include <new>
 
+#include "../../extra/bitop.h"
 #include "../../extra/key128.h"
 #include "../../misc.h"
 #include "bounded_arena.h"
@@ -33,7 +34,21 @@ class BoundedBoardMap {
             return;
         const auto limit = fixed ? (arena_->capacity() / 128) | 1 : arena_->capacity() / 512;
         bucket_count_ = std::max<std::size_t>(1, std::min(initial_bucket_limit, limit));
-        buckets_ = static_cast<Node**>(arena_->allocate(bucket_count_ * sizeof(Node*)));
+        // 大きな固定表は使用中のバケットだけを初期化・走査する。空きバケットの
+        // ポインタは未初期化なので、必ずビットを確認してから参照する。
+        // ビット列も同じarenaから確保し、64bit版で表の予算の約1/1024を使う。
+        const auto words = fixed && bucket_count_ >= 4096 ? (bucket_count_ + 63) / 64 : 0;
+        const auto bytes = words * sizeof(u64);
+        auto* storage = static_cast<unsigned char*>(arena_->allocate(bytes + bucket_count_ * sizeof(Node*)));
+        if (storage) {
+            buckets_ = reinterpret_cast<Node**>(storage + bytes);
+            if (words) {
+                occupied_ = reinterpret_cast<u64*>(storage);
+                for (std::size_t i = 0; i < words; ++i)
+                    ::new (static_cast<void*>(&occupied_[i])) u64(0);
+                return;
+            }
+        }
         if (!buckets_)
         {
             bucket_count_ = 0;
@@ -45,7 +60,7 @@ class BoundedBoardMap {
     ~BoundedBoardMap() {
         clear();
         if (buckets_)
-            arena_->release(buckets_);
+            arena_->release(occupied_ ? static_cast<void*>(occupied_) : static_cast<void*>(buckets_));
     }
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
@@ -53,7 +68,7 @@ class BoundedBoardMap {
     Value* find(const Key& key) {
         if (!buckets_)
             return nullptr;
-        for (Node* node = buckets_[bucket(key)]; node; node = node->next)
+        for (Node* node = head(bucket(key)); node; node = node->next)
             if (node->key == key)
                 return &node->value;
         return nullptr;
@@ -65,7 +80,7 @@ class BoundedBoardMap {
     void prefetch_bucket_head(const Key& key) const {
 #if !defined(NO_PREFETCH)
         if (buckets_)
-            if (const auto* node = buckets_[bucket(key)]) prefetch(node);
+            if (const auto* node = head(bucket(key))) prefetch(node);
 #else
         (void) key;
 #endif
@@ -75,14 +90,16 @@ class BoundedBoardMap {
         if (!buckets_)
             return nullptr;
         const auto index = bucket(key);
-        for (Node* node = buckets_[index]; node; node = node->next)
+        auto* first = head(index);
+        for (Node* node = first; node; node = node->next)
             if (node->key == key)
                 return &node->value;
         void* memory = arena_->allocate(sizeof(Node));
         if (!memory)
             return nullptr;
-        Node* node = ::new (memory) Node(key, buckets_[index]);
-        buckets_[index] = node;
+        Node* node = ::new (memory) Node(key, first);
+        ::new (static_cast<void*>(&buckets_[index])) Node*(node);
+        if (occupied_) occupied_[index / 64] |= u64(1) << (index % 64);
         ++size_;
         if (!fixed_) maybe_expand();
         return &node->value;
@@ -91,7 +108,9 @@ class BoundedBoardMap {
     bool erase(const Key& key) {
         if (!buckets_)
             return false;
-        Node** link = &buckets_[bucket(key)];
+        const auto index = bucket(key);
+        if (!head(index)) return false;
+        Node** link = &buckets_[index];
         while (*link)
         {
             Node* node = *link;
@@ -99,6 +118,7 @@ class BoundedBoardMap {
             {
                 *link = node->next;
                 destroy(node);
+                if (occupied_ && !buckets_[index]) occupied_[index / 64] &= ~(u64(1) << (index % 64));
                 return true;
             }
             link = &node->next;
@@ -108,8 +128,7 @@ class BoundedBoardMap {
 
     template<typename Predicate>
     void erase_if(Predicate predicate) {
-        for (std::size_t i = 0; i < bucket_count_; ++i)
-        {
+        for_each_bucket([&](std::size_t i) {
             Node** link = &buckets_[i];
             while (*link)
             {
@@ -122,14 +141,17 @@ class BoundedBoardMap {
                 else
                     link = &node->next;
             }
-        }
+            if (occupied_ && !buckets_[i]) occupied_[i / 64] &= ~(u64(1) << (i % 64));
+            return false;
+        });
     }
     template<typename Predicate>
     bool any_of(Predicate predicate) const {
-        for (std::size_t i = 0; i < bucket_count_; ++i)
+        return for_each_bucket([&](std::size_t i) {
             for (const Node* node = buckets_[i]; node; node = node->next)
                 if (predicate(node->value)) return true;
-        return false;
+            return false;
+        });
     }
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
@@ -137,6 +159,7 @@ class BoundedBoardMap {
     // 専用領域の一括破棄直前のみ使用。値のデストラクタは呼ばない。
     void abandon_for_arena_discard() {
         buckets_ = nullptr;
+        occupied_ = nullptr;
         bucket_count_ = 0;
         size_ = 0;
         index_exhausted_ = false;
@@ -150,6 +173,25 @@ class BoundedBoardMap {
     }
 
    private:
+    Node* head(std::size_t i) const {
+        if (occupied_ && !(occupied_[i / 64] & (u64(1) << (i % 64)))) return nullptr;
+        return buckets_[i];
+    }
+    template<typename F>
+    bool for_each_bucket(F visit) const {
+        if (!size_) return false;
+        if (occupied_) {
+            for (std::size_t base = 0; base < bucket_count_; base += 64) {
+                auto bits = occupied_[base / 64];
+                while (bits)
+                    if (visit(base + pop_lsb(bits))) return true;
+            }
+        } else {
+            for (std::size_t i = 0; i < bucket_count_; ++i)
+                if (visit(i)) return true;
+        }
+        return false;
+    }
     std::size_t bucket(const Key& key) const { return Hash{}(key) % bucket_count_; }
     // Node自体は移動せず、探索中に保持しているValueへのポインターを維持する。
     void maybe_expand() {
@@ -183,6 +225,7 @@ class BoundedBoardMap {
     }
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;
+    u64* occupied_ = nullptr;
     std::size_t bucket_count_ = 0;
     std::size_t size_ = 0;
     const bool fixed_;

@@ -933,6 +933,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
         }
         {
+            // 64バケット境界、末尾の端数、衝突時の先頭・最後の削除を確認する。
+            BoundedArena arena(1024 * 1024);
+            bool ok = true;
+            {
+                BoundedBoardMap<unsigned, unsigned> map(&arena, 4097, true);
+                for (unsigned key : {0u, 63u, 64u, 4096u, 8193u}) {
+                    auto* value = map.get_or_create(key);
+                    if (value) *value = key;
+                    else ok = false;
+                }
+                ok &= map.erase(8193) && map.find(4096) && *map.find(4096) == 4096;
+                map.erase_if([](unsigned key) { return key != 63; });
+                ok &= map.find(63) && !map.find(0) && !map.find(64) && !map.find(4096);
+                ok &= map.erase(63) && !map.any_of([](unsigned) { return true; });
+                ok &= map.get_or_create(4096) && map.any_of([](unsigned) { return true; });
+                map.clear();
+                ok &= !map.find(4096) && map.get_or_create(64);
+            }
+            tester.test("GPS fixed board index tracks occupied buckets across GC and reuse", ok && !arena.used());
+        }
+        {
             // 全キーが同じバケットに入り、連結リスト途中の既存値を探す。
             BoundedArena arena(65536);
             BoundedBoardMap<unsigned> map(&arena, 1);
