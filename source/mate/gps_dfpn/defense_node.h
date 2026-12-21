@@ -90,7 +90,6 @@ class DefenseChildren {
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
     DefenseChildren() = default;
-    ~DefenseChildren() { clear(); }
     DefenseChildren(const DefenseChildren& other) {
         reserve(other.size());
         for (std::size_t i = 0; i < other.size(); ++i) push_back(static_cast<Child>(other[i]));
@@ -134,7 +133,12 @@ class DefenseChildren {
         }
         while (size_ < n) push_back({Move::none(), DefenseChild{}, false, false});
     }
-    void clear() { resize(0); }
+    void clear() {
+        if (!size_) return;
+        overflow_.clear();
+        fixed_->clear_records();
+        size_ = 0;
+    }
     void swap(DefenseChildren& other) {
         fixed_.swap(other.fixed_); overflow_.swap(other.overflow_); std::swap(size_, other.size_);
     }

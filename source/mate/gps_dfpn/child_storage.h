@@ -36,7 +36,15 @@ struct ChildStorage {
     std::size_t live_records = 0;
     Record& record(std::size_t i) { return *std::launder(reinterpret_cast<Record*>(&records[i])); }
     const Record& record(std::size_t i) const { return *std::launder(reinterpret_cast<const Record*>(&records[i])); }
-    ~ChildStorage() { while (live_records) record(--live_records).~Record(); }
+    // OSL の FixedCapacityVector::clear() と同じく、使用数は一度だけ
+    // リセットし、構築済みの Record だけを破棄する。
+    void clear_records() {
+        const auto count = live_records;
+        live_records = 0;
+        for (std::size_t i = 0; i < count; ++i)
+            record(i).~Record();
+    }
+    ~ChildStorage() { clear_records(); }
     std::array<const PathRecord*, ChildFixedCapacity> paths;
     std::array<std::optional<ChildPositionKey>, ChildFixedCapacity> keys{};
     std::array<std::uint8_t, ChildFixedCapacity> proof_costs;

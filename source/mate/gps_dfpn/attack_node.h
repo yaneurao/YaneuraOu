@@ -95,7 +95,6 @@ class AttackChildren {
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
     AttackChildren() = default;
-    ~AttackChildren() { clear(); }
     AttackChildren(const AttackChildren& other) {
         reserve(other.size());
         for (std::size_t i = 0; i < other.size(); ++i) push_back(static_cast<Child>(other[i]));
@@ -140,7 +139,12 @@ class AttackChildren {
         }
         while (size_ < n) push_back(Move::none(), AttackChild{});
     }
-    void clear() { resize(0); }
+    void clear() {
+        if (!size_) return;
+        overflow_.clear();
+        fixed_->clear_records();
+        size_ = 0;
+    }
     void swap(AttackChildren& other) {
         fixed_.swap(other.fixed_); overflow_.swap(other.overflow_); std::swap(size_, other.size_);
     }
