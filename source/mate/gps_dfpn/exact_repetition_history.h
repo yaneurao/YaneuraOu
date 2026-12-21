@@ -216,7 +216,7 @@ class ExactRepetitionHistory {
 
     FourfoldCheck classify_repetition(const ExactHistoryPosition& current, unsigned required) const {
         std::size_t first = positions_.size();
-        int matches = 0;
+        unsigned matches = 0;
         for (std::size_t index = positions_.size(); index > 0; --index)
             if (positions_[index - 1] == current && ++matches == required)
             {

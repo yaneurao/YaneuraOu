@@ -369,7 +369,7 @@ class BasicProofTreeTraversal {
     ProofLine mate_in_long(Position& pos, int ply, const std::vector<Move>& checks, int plies) {
         assert(plies == 7 || plies == 9 || plies == 11);
 #if defined(YANEURAOU_MATE_ENGINE)
-        if (pos.remaining_state_capacity() < plies)
+        if (pos.remaining_state_capacity() < static_cast<usize>(plies))
             return {ProofLineStatus::PlyLimit, {}};
 #endif // defined(YANEURAOU_MATE_ENGINE)
         for (Move check : checks)
