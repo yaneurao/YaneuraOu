@@ -83,6 +83,29 @@ class BoundedArena {
     void* allocate(std::size_t bytes) {
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        auto* result = allocate_locked(bytes);
+        if (result) publish_usage();
+        return result;
+    }
+
+    // 局面表の区画ロックの下で呼ぶ。各ブロックは通常どおり個別に解放できる。
+    // 共有領域に十分な空きがある間だけ先取りし、残り少なければ1件だけ確保する。
+    template<std::size_t Bytes, std::size_t N>
+    std::size_t allocate_batch(void* (&blocks)[N]) {
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        const auto count = shared_mutex_ && capacity_ - used_ > capacity_ / 8 ? N : 1;
+        std::size_t i = 0;
+        for (; i < count; ++i) {
+            blocks[i] = allocate_locked(Bytes, i == 0);
+            if (!blocks[i]) break;
+        }
+        if (i) publish_usage();
+        return i;
+    }
+
+   private:
+    void* allocate_locked(std::size_t bytes, bool required = true) {
         if (!bytes || bytes > std::numeric_limits<std::size_t>::max() - (Alignment - 1))
             return nullptr;
         bytes = (bytes + Alignment - 1) / Alignment * Alignment;
@@ -106,13 +129,13 @@ class BoundedArena {
             }
             block->size_and_flags &= ~FreeFlag;
             used_ += sizeof(Block) + block->size();
-            publish_usage();
             return block + 1;
         }
-        allocation_failed_ = true;
+        if (required) allocation_failed_ = true;
         return nullptr;
     }
 
+   public:
     // 有効なサイズの要求に応じられなかった履歴。GC後の再試行で成功しても残す。
     // 共有時は全ワーカーの終了後にのみ読む。
     bool allocation_failed() const { return allocation_failed_; }

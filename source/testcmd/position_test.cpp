@@ -933,6 +933,47 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index rehash preserves records and pointers", ok);
         }
         {
+            std::mutex mutex;
+            std::atomic<std::size_t> used{0};
+            BoundedArena arena(1024 * 1024, &used);
+            arena.set_shared_mutex(&mutex);
+            bool ok = true;
+            {
+                BoundedBoardMap<RecordList, HASH_KEY, BoardSignatureHash> map(&arena, 4097, true);
+                const auto buckets = arena.used();
+                auto* first = map.get_or_create(HASH_KEY(1));
+                const auto batch = arena.used();
+                ok &= first && batch > buckets && used.load() == batch;
+                ok &= map.get_or_create(HASH_KEY(2)) && arena.used() == batch;
+                map.erase_if([](const RecordList&) { return false; });
+                ok &= arena.used() < batch && arena.used() > buckets && map.find(HASH_KEY(1)) == first;
+                map.clear();
+                ok &= arena.used() == buckets && used.load() == buckets;
+                ok &= map.get_or_create(HASH_KEY(3)) != nullptr;
+            }
+            tester.test("GPS shared board index returns unused blocks on GC, clear and destruction",
+                        ok && !arena.used() && !used.load());
+        }
+        {
+            std::mutex mutex;
+            constexpr auto block = BoundedArena::minimum_capacity();
+            BoundedArena arena(16 * block);
+            arena.set_shared_mutex(&mutex);
+            void* slots[8];
+            void* fill = arena.allocate(13 * block + BoundedArena::allocation_alignment());
+            const auto count = arena.allocate_batch<1>(slots);
+            bool ok = fill && count == 1 && !arena.allocation_failed();
+            for (std::size_t i = 0; i < count; ++i) arena.release(slots[i]);
+            arena.release(fill);
+            BoundedArena small(3 * block);
+            small.set_shared_mutex(&mutex);
+            const auto partial = small.allocate_batch<1>(slots);
+            ok &= partial == 3 && !small.allocation_failed() && small.used() == small.capacity();
+            for (std::size_t i = 0; i < partial; ++i) small.release(slots[i]);
+            tester.test("GPS arena limits reservations under pressure and tolerates a partial batch",
+                        ok && !small.used() && !arena.used());
+        }
+        {
             // 64バケット境界、末尾の端数、衝突時の先頭・最後の削除を確認する。
             BoundedArena arena(1024 * 1024);
             bool ok = true;

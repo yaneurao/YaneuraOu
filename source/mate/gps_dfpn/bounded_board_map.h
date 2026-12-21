@@ -106,7 +106,18 @@ class BoundedBoardMap {
         for (Node* node = first; node; node = node->next)
             if (node->key == key)
                 return &node->value;
-        void* memory = arena_->allocate(sizeof(Node));
+        void* memory = nullptr;
+        if constexpr (std::is_same_v<Value, RecordList>) {
+            // 大きな固定表のみ。区画ごとに少数の未構築ノードを保持し、
+            // 共有arenaのmutexを盤面追加のたびに取るのを避ける。
+            if (occupied_) {
+                if (!reserved_count_)
+                    reserved_count_ = arena_->allocate_batch<sizeof(Node)>(reserved_);
+                if (reserved_count_) memory = reserved_[--reserved_count_];
+            } else
+                memory = arena_->allocate(sizeof(Node));
+        } else
+            memory = arena_->allocate(sizeof(Node));
         if (!memory)
             return nullptr;
         Node* node = ::new (memory) Node(key, first);
@@ -148,6 +159,9 @@ class BoundedBoardMap {
 
     template<typename Predicate>
     void erase_if(Predicate predicate) {
+        // GCとclearでは未使用の先取り分も他の区画へ返す。
+        if constexpr (std::is_same_v<Value, RecordList>)
+            while (reserved_count_) arena_->release(reserved_[--reserved_count_]);
         for_each_bucket([&](std::size_t i) {
             Node** link = &buckets_[i];
             while (*link)
@@ -251,6 +265,8 @@ class BoundedBoardMap {
         arena_->release(node);
         --size_;
     }
+    void* reserved_[8];
+    std::size_t reserved_count_ = 0;
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;
     u64* initialized_ = nullptr;
