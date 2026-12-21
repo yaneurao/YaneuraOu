@@ -95,6 +95,8 @@ class RecordTable {
         return success;
     }
 
+    bool definitely_empty(const HASH_KEY& board) const { return bounded_.definitely_empty(board); }
+
     Record probe(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         const auto* list = find(board);
         if (dominance_hit) *dominance_hit = false;

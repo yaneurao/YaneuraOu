@@ -36,6 +36,9 @@ class OslArenaMap {
     OslArenaMap(const OslArenaMap&) = delete;
     OslArenaMap& operator=(const OslArenaMap&) = delete;
 
+    bool definitely_empty(const HASH_KEY& key) const {
+        return fixed_ && fixed_->definitely_empty(key);
+    }
     Value* find(const HASH_KEY& key) {
         if (fixed_) return fixed_->find(key);
         if (!map_) return nullptr;

@@ -979,14 +979,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             bool ok = true;
             {
                 BoundedBoardMap<unsigned, unsigned> map(&arena, 4097, true);
+                ok &= map.definitely_empty(0) && map.definitely_empty(4096);
                 for (unsigned key : {0u, 63u, 64u, 4096u, 8193u}) {
                     auto* value = map.get_or_create(key);
                     if (value) *value = key;
                     else ok = false;
                 }
-                ok &= map.erase(8193) && map.find(4096) && *map.find(4096) == 4096;
+                ok &= !map.definitely_empty(4096) && map.definitely_empty(65);
+                ok &= map.erase(8193) && !map.definitely_empty(4096) && map.find(4096) && *map.find(4096) == 4096;
                 map.erase_if([](unsigned key) { return key != 63; });
                 ok &= map.find(63) && !map.find(0) && !map.find(64) && !map.find(4096);
+                ok &= !map.definitely_empty(63) && map.definitely_empty(4096);
                 ok &= map.erase(63) && !map.any_of([](unsigned) { return true; });
                 ok &= map.get_or_create(4096) && map.any_of([](unsigned) { return true; });
                 map.clear();
@@ -1140,6 +1143,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             table.clear();
             ok = ok && table.size() == 0 && arena.used() == 0;
             tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
+        }
+        {
+            // 単独使用中に作った表も並列化後に照会でき、GC後は再登録できる。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, false, true);
+            Record value(HAND_ZERO, HAND_ZERO);
+            value.proof_disproof = ProofDisproof(3, 7);
+            value.node_count = 1;
+            const HASH_KEY key(4096);
+            const auto lookup = [&] {
+                return table.probe(key, BLACK, HAND_ZERO, HAND_ZERO).proof_disproof;
+            };
+            bool ok = table.store(key, BLACK, value);
+            table.set_parallel(true);
+            ok &= lookup() == value.proof_disproof && table.collect(10) == 1
+               && lookup() == ProofDisproof::unknown() && table.store(key, BLACK, value)
+               && lookup() == value.proof_disproof;
+            table.clear();
+            ok &= lookup() == ProofDisproof::unknown() && table.store(key, BLACK, value)
+               && lookup() == value.proof_disproof;
+            tester.test("GPS shared bucket visibility survives mode changes, GC and clear", ok);
         }
         {
             BoundedArena arena(1024 * 1024);

@@ -106,6 +106,8 @@ class ConcurrentPositionRecordTable {
     static constexpr std::size_t ShardCount = 256;
     struct Shard {
         mutable std::mutex mutex;
+        // 表の構築後に公開する。ワーカー終了までGCでも表そのものは破棄しない。
+        std::atomic<const RecordTable*> published[COLOR_NB]{nullptr, nullptr};
         std::optional<RecordTable> records[COLOR_NB];
         // 手数制限付き表は必要な区画だけ生成する。
         std::optional<DepthRecordTable> depth_records[COLOR_NB];
@@ -191,6 +193,10 @@ class ConcurrentPositionRecordTable {
         if (dominance_hit) *dominance_hit = false;
         if (!valid(attacker)) return Record(black, white);
         auto& shard = shard_for(board, attacker);
+        if (parallel_) {
+            const auto* published = shard.published[attacker].load(std::memory_order_acquire);
+            if (!published || published->definitely_empty(board)) return Record(black, white);
+        }
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
         const auto& table = shard.records[attacker];
@@ -468,6 +474,7 @@ class ConcurrentPositionRecordTable {
     void clear() {
         if (!shards_) return;
         for (std::size_t i = 0; i < shard_count(); ++i) {
+            for (auto& ptr : shards_[i].published) ptr.store(nullptr, std::memory_order_relaxed);
             for (auto& table : shards_[i].records) table.reset();
             for (auto& table : shards_[i].depth_records) table.reset();
         }
@@ -491,7 +498,10 @@ class ConcurrentPositionRecordTable {
 
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
-        if (!table) table.emplace(attacker, &arena_, bucket_limit());
+        if (!table) {
+            table.emplace(attacker, &arena_, bucket_limit());
+            shard.published[attacker].store(&*table, std::memory_order_release);
+        }
         return *table;
     }
 

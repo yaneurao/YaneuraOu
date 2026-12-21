@@ -4,6 +4,7 @@
 #define GPS_DFPN_BOUNDED_BOARD_MAP_H_INCLUDED
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -23,6 +24,13 @@ class RecordList;
 // 値が確保する追加領域は値自身が管理する。領域はこの表より長く生存すること。
 template<typename Value, typename Key = HASH_KEY, typename Hash = std::hash<Key>>
 class BoundedBoardMap {
+    using Bits = std::atomic<u64>;
+    static_assert(sizeof(Bits) == sizeof(u64) && alignof(Bits) <= BoundedArena::allocation_alignment());
+    // 書き手は区画ロックで直列化されているため、atomicな読み書きだけでよい。
+    static void mark(Bits& word, u64 mask, bool set) {
+        const auto old = word.load(std::memory_order_relaxed);
+        word.store(set ? old | mask : old & ~mask, std::memory_order_release);
+    }
     struct Node {
         Node(const Key& board, Node* following) : key(board), next(following) {}
         Key key;
@@ -53,10 +61,10 @@ class BoundedBoardMap {
         }
         buckets_ = reinterpret_cast<Node**>(storage + bytes);
         if (words) {
-            initialized_ = reinterpret_cast<u64*>(storage);
+            initialized_ = reinterpret_cast<Bits*>(storage);
             occupied_ = initialized_ + flags;
             for (std::size_t i = 0; i < flags; ++i)
-                ::new (static_cast<void*>(&initialized_[i])) u64(0);
+                ::new (static_cast<void*>(&initialized_[i])) Bits(0);
             return;
         }
         for (std::size_t i = 0; i < bucket_count_; ++i)
@@ -76,6 +84,15 @@ class BoundedBoardMap {
     }
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
+
+    // 固定表はGC中もバケット数とビット列のアドレスが不変。
+    // ロック外では空判定だけを行い、ノードの参照はロック取得後にやり直す。
+    bool definitely_empty(const Key& key) const {
+        if (!fixed_ || !occupied_) return false;
+        const auto i = bucket(key);
+        return !initialized(i / 4096)
+            || !(occupied_[i / 64].load(std::memory_order_acquire) & (u64(1) << (i % 64)));
+    }
 
     Value* find(const Key& key) {
         if (!buckets_)
@@ -126,10 +143,10 @@ class BoundedBoardMap {
             const auto group = index / 4096;
             if (!initialized(group)) {
                 for (std::size_t j = 0; j < 64; ++j)
-                    ::new (static_cast<void*>(&occupied_[group * 64 + j])) u64(0);
-                initialized_[group / 64] |= u64(1) << (group % 64);
+                    ::new (static_cast<void*>(&occupied_[group * 64 + j])) Bits(0);
+                mark(initialized_[group / 64], u64(1) << (group % 64), true);
             }
-            occupied_[index / 64] |= u64(1) << (index % 64);
+            mark(occupied_[index / 64], u64(1) << (index % 64), true);
         }
         ++size_;
         if (!fixed_) maybe_expand();
@@ -149,7 +166,7 @@ class BoundedBoardMap {
             {
                 *link = node->next;
                 destroy(node);
-                if (occupied_ && !buckets_[index]) occupied_[index / 64] &= ~(u64(1) << (index % 64));
+                if (occupied_ && !buckets_[index]) mark(occupied_[index / 64], u64(1) << (index % 64), false);
                 return true;
             }
             link = &node->next;
@@ -175,7 +192,7 @@ class BoundedBoardMap {
                 else
                     link = &node->next;
             }
-            if (occupied_ && !buckets_[i]) occupied_[i / 64] &= ~(u64(1) << (i % 64));
+            if (occupied_ && !buckets_[i]) mark(occupied_[i / 64], u64(1) << (i % 64), false);
             return false;
         });
     }
@@ -209,10 +226,10 @@ class BoundedBoardMap {
 
    private:
     bool initialized(std::size_t group) const {
-        return initialized_[group / 64] & (u64(1) << (group % 64));
+        return initialized_[group / 64].load(std::memory_order_acquire) & (u64(1) << (group % 64));
     }
     Node* head(std::size_t i) const {
-        if (occupied_ && (!initialized(i / 4096) || !(occupied_[i / 64] & (u64(1) << (i % 64)))))
+        if (occupied_ && (!initialized(i / 4096) || !(occupied_[i / 64].load(std::memory_order_relaxed) & (u64(1) << (i % 64)))))
             return nullptr;
         return buckets_[i];
     }
@@ -223,7 +240,7 @@ class BoundedBoardMap {
             for (std::size_t base = 0; base < bucket_count_; base += 4096) {
                 if (!initialized(base / 4096)) continue;
                 for (std::size_t j = 0; j < 64; ++j) {
-                    auto bits = occupied_[base / 64 + j];
+                    auto bits = occupied_[base / 64 + j].load(std::memory_order_relaxed);
                     while (bits)
                         if (visit(base + j * 64 + pop_lsb(bits))) return true;
                 }
@@ -269,8 +286,8 @@ class BoundedBoardMap {
     std::size_t reserved_count_ = 0;
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;
-    u64* initialized_ = nullptr;
-    u64* occupied_ = nullptr;
+    Bits* initialized_ = nullptr;
+    Bits* occupied_ = nullptr;
     std::size_t bucket_count_ = 0;
     std::size_t size_ = 0;
     const bool fixed_;
