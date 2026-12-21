@@ -160,7 +160,8 @@ class AttackChildren {
             storage.paths[i] = state.path;
             storage.keys[i] = state.child_key;
             storage.proof_costs[i] = state.proof_cost;
-            storage.payloads[i] = {state.pawn_foul, state.working, state.before_loop, skipped, history_blocked};
+            storage.payloads[i] = {state.pawn_foul, skipped, history_blocked, state.working};
+            storage.before_loop[i] = state.before_loop;
         } else
             overflow_.push_back({move, std::move(state), skipped, history_blocked});
         ++size_;
@@ -173,14 +174,14 @@ class AttackChildren {
                              c.state.working, c.state.before_loop, c.state.child_key}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i], fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     // 攻方の子選択では、OSL のように必要な配列だけを読む。
     // 別関数のままだと毎回、未使用の子キー等を含む全参照が実体化する。
     FORCE_INLINE Reference<true> fixed_child(std::size_t i) const {
         assert(i < size_ && i < FixedCapacity);
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, p.before_loop, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], fixed_->proof_costs[i], p.pawn_foul, p.working, fixed_->before_loop[i], fixed_->keys[i]}, p.skipped, p.history_blocked};
     }
     FORCE_INLINE Reference<true> operator[](std::size_t i) const {
         assert(i < size_);

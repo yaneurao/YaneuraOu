@@ -153,7 +153,7 @@ class DefenseChildren {
             ++storage.live_records;
             storage.paths[i] = state.path;
             storage.keys[i] = state.child_key;
-            storage.payloads[i] = {false, state.working, std::nullopt, skipped, history_blocked};
+            storage.payloads[i] = {false, skipped, history_blocked, state.working};
         } else
             overflow_.push_back({move, std::move(state), skipped, history_blocked});
         ++size_;
@@ -165,7 +165,7 @@ class DefenseChildren {
         fixed_->record(i) = std::move(state.record);
         fixed_->paths[i] = state.path;
         fixed_->keys[i] = state.child_key;
-        fixed_->payloads[i] = {false, state.working, std::nullopt, skipped, history_blocked};
+        fixed_->payloads[i] = {false, skipped, history_blocked, state.working};
     }
     Reference<false> operator[](std::size_t i) {
         assert(i < size_);

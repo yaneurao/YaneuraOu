@@ -21,10 +21,9 @@ inline constexpr std::size_t ChildFixedCapacity = 150;
 // not have these fields; attack and defense use the same storage layout here.
 struct ChildPayload {
     bool pawn_foul = false;
-    unsigned working = 0;
-    std::optional<ProofDisproof> before_loop;
     bool skipped = false;
     bool history_blocked = false;
+    unsigned working = 0;
 };
 
 struct ChildStorage {
@@ -42,6 +41,9 @@ struct ChildStorage {
     std::array<std::optional<ChildPositionKey>, ChildFixedCapacity> keys{};
     std::array<std::uint8_t, ChildFixedCapacity> proof_costs;
     std::array<ChildPayload, ChildFixedCapacity> payloads{};
+    // 攻方の合流元追跡でのみ参照する。候補選択で使う印と分け、
+    // 受方の展開では書き込まない。攻方は子を追加するたびに上書きする。
+    std::array<std::optional<ProofDisproof>, ChildFixedCapacity> before_loop{};
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn
