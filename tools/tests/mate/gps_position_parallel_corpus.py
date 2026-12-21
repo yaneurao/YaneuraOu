@@ -132,6 +132,8 @@ def main():
     parser.add_argument('--hash-mib', type=int, default=64)
     parser.add_argument('--nodes', type=int, default=0, help='total search-node limit; 0 means unlimited')
     parser.add_argument('--repeat', type=int, default=1)
+    parser.add_argument('--require-mate', action='store_true',
+                        help='fail unless every response is a verified mating line')
     parser.add_argument('--verify-no-mate-reply', action='store_true',
                         help='independently check a limited class of no-mate results with cshogi')
     graphs = parser.add_mutually_exclusive_group()
@@ -148,6 +150,8 @@ def main():
             or args.verify_known_mate_nodes < 1
             or (args.verify_known_mate_depth is not None and args.verify_known_mate_depth < 1)):
         parser.error('threads must be 1..32, hash and repeat positive, nodes nonnegative')
+    if args.require_mate and (args.verify_no_mate_graph or args.verify_no_mate_graphs or args.verify_no_mate_reply):
+        parser.error('--require-mate conflicts with non-mate verification')
     if args.positions.resolve() == args.output.resolve():
         parser.error('output must differ from input')
     positions = []
@@ -229,13 +233,16 @@ def main():
                         status = 'mate line contradicts independent non-mate graph'
                     elif known_mate_nodes is not None and status == 'nomate':
                         status = 'non-mate contradicts independent mate proof'
-                    if status not in ('verified line', 'none', 'nomate', 'timeout'):
+                    if status != 'verified line' and (args.require_mate or status not in ('none', 'nomate', 'timeout')):
                         failed = True
                     proof = None
                     if status == 'nomate' and args.verify_no_mate_reply:
                         proof_status, witnesses = verify_nomate_one_reply(sfen)
                         proof = dict(status=proof_status, witnesses=witnesses)
+                    elapsed = next((int(m[1]) for line in reversed(lines)
+                                    if (m := re.match(r'info time (\d+)\b', line))), None)
                     record = dict(label=label, sfen=sfen, repetition=repetition + 1, threads=args.threads,
+                                  hash_mib=args.hash_mib, time_ms=elapsed,
                                   status=status, nodes=observed[-1] if observed else None, moves=moves,
                                   diagnostics=[line for line in lines if line.startswith('info string')])
                     if proof is not None:

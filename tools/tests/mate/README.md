@@ -31,6 +31,16 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `gps_position_parallel_corpus.py ENGINE POSITIONS --output RESULTS` は局面表版の並列ソルバーでSFENを順に解き、返答された1本の手順の合法性・王手・反復・終局をpython-shogiで確認する。片玉SFENも受け付ける。入力は1行1局面で、必要なら `名前<TAB>SFEN` とする。`--threads`、`--hash-mib`、`--nodes`、`--repeat` で条件を指定する。結果はJSON Linesで保存し、未確定や不詰はそのまま記録する。返答手順の検査であり、全応手についての独立証明ではない。エンジンは1プロセスだけ起動し、局面を順次処理する。
 
+`--require-mate` を付けると、未確定・不詰を含め、検証に通る詰み手順が返らなかった場合は終了コード1を返す。JSON Lines の `hash_mib` は指定した USI_Hash、`time_ms` は最後の USI info time（未出力なら null）を表す。
+
+長手数の手動テストには[ミクロコスモスの棋譜](https://github.com/akicho8/bioshogi/blob/master/workbench/microcosmos.kif)の初期局面を使う。Linux で次のように実行する。置換表の 8 GiB に加えてスレッドごとの作業領域が必要なので、他の詰将棋エンジンと同時に走らせない。既定の AnyMate では作意の 1525 手と異なる手順も認める。
+
+```sh
+(ulimit -s 65536 && python3 tools/tests/mate/gps_position_parallel_corpus.py ./ENGINE \
+  tools/tests/mate/data/gps_microcosmos.sfen --threads 32 --hash-mib 8192 \
+  --require-mate --output /tmp/gps-microcosmos.jsonl)
+```
+
 同ツールの `--verify-no-mate-reply` は、不詰と返された両玉局面について、攻方の全合法王手それぞれに「応手後に攻方の合法王手がない」玉方の応手が存在する場合、cshogiで不詰を独立に証明する。結果と応手はJSONの `nomate_proof` に記録する。この方法で証明できない場合は `unresolved` とし、詰みを意味しない。`data/gps_position_no_mate_one_reply.sfen` は、王手が存在しこの方法で証明できる100局面。問題集の局面から手番側の持駒を除いて作成したもので、反復を伴う不詰の安全性を検証するものではない。
 
 `certificate/gps_cycle_certificate.py 'SFEN' --max-states 20000 --write-certificate FILE` は、cshogiの合法手で局面グラフを作り、未展開の手と玉方の逆王手を攻方有利としても詰まない場合に限って不詰の証明を保存する。反復後も着手を許すため、循環を含む不詰の検証に使える。上限に達して `unknown` となる場合は不詰を意味しない。`certificate/gps_cycle_verify_certificate.py FILE --require-structural` は保存された局面集合を再検査する。両者とも合法手生成にはcshogiを使い、片玉は対象外。`data/gps_cycle_no_mate.json` は循環を含む両玉の不詰証明で、関連する単体テストは `certificate/test_gps_cycle_certificate.py` にある。
