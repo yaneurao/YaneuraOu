@@ -161,6 +161,11 @@ class BoundedArena {
    public:
 #endif
 
+    // 全ワーカー終了後、局面表専用の領域をそのまま破棄する場合にだけ指定する。
+    // 以後は表の参照・追加・領域の再利用を行わず、表に続いてarenaを破棄する。
+    void retire_position_storage() { retiring_positions_ = true; }
+    bool retiring_positions() const { return retiring_positions_; }
+
     // 所有者が、利用中のスレッドがないときに設定・解除する。
     void set_shared_mutex(std::mutex* mutex) { shared_mutex_ = mutex; }
     std::size_t capacity() const { return capacity_; }
@@ -219,6 +224,7 @@ class BoundedArena {
     std::size_t used_ = 0;
     bool allocation_failed_ = false;
     const bool owns_storage_;
+    bool retiring_positions_ = false;
     std::atomic<std::size_t>* usage_ = nullptr;
     std::atomic<std::size_t>* peak_ = nullptr;
 };

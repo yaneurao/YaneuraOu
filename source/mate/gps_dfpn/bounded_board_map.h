@@ -8,6 +8,7 @@
 #include <functional>
 #include <limits>
 #include <new>
+#include <type_traits>
 
 #include "../../extra/bitop.h"
 #include "../../extra/key128.h"
@@ -15,6 +16,8 @@
 #include "bounded_arena.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
+
+class RecordList;
 
 // キー、バケットとリスト本体を指定領域に置く単一スレッド用の表。
 // 値が確保する追加領域は値自身が管理する。領域はこの表より長く生存すること。
@@ -60,6 +63,13 @@ class BoundedBoardMap {
             ::new (static_cast<void*>(&buckets_[i])) Node*(nullptr);
     }
     ~BoundedBoardMap() {
+#if defined(__GLIBCXX__) && !defined(_GLIBCXX_DEBUG)
+        // 固定局面表の持駒リストと拡張マスクも同じ専用arena内にある。
+        // 通常版libstdc++のforward_listには別途解放する外部資源がない。
+        // 通常のclear、GC、別用途の値型では従来どおり全要素を破棄する。
+        if constexpr (std::is_same_v<Value, RecordList>)
+            if (fixed_ && arena_ && arena_->retiring_positions()) return;
+#endif
         clear();
         if (buckets_)
             arena_->release(initialized_ ? static_cast<void*>(initialized_) : static_cast<void*>(buckets_));

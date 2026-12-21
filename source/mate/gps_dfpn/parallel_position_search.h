@@ -280,6 +280,9 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
                                         progress, from_root, path, twin, reusable_positions);
     result.position_allocation_failed = arena.allocation_failed();
+    // 全ワーカーが戻り、この局面表と専用arenaはここで寿命を終える。
+    // 再利用する区画からは各表を外し、記録本体はarenaごと解放する。
+    arena.retire_position_storage();
     return result;
 }
 
