@@ -22,21 +22,16 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 namespace detail {
 
-// ノードは本家と同じstd::allocatorで確保し、要求バイト数だけHash予算に計上する。
+// 上限付き探索ではリストのノードも予約領域から確保する。満杯ならGCを呼ぶ側に戻す。
 void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate) {
-    if (count > std::numeric_limits<std::size_t>::max() / size)
-        throw std::bad_alloc();
-    const std::size_t bytes = count * size;
-    if (arena && bytes && !arena->reserve_external(bytes)) throw std::bad_alloc();
-    try { return allocate(count); }
-    catch (...) {
-        if (arena && bytes) arena->release_external(bytes);
-        throw;
-    }
+    if (!arena) return allocate(count);
+    if (count <= std::numeric_limits<std::size_t>::max() / size)
+        if (void* ptr = arena->allocate(count * size)) return ptr;
+    throw std::bad_alloc();
 }
 
-void release_list_budget(BoundedArena* arena, std::size_t bytes) noexcept {
-    arena->release_external(bytes);
+void release_list_node(BoundedArena* arena, void* node) noexcept {
+    arena->release(node);
 }
 
 } // namespace detail
@@ -191,15 +186,10 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
 }
 
 template<typename Value>
-OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
-    : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
-      active_(true) {
-    // 49問の比較では、局面表0.375は0.25とほぼ同速度でRSSが少なく、経路表は0.25が短縮した。
-    // バケット増加分もHash予算に計上するため、小さいHashでは回収が早まり得る。
-    if constexpr (std::is_same_v<Value, RecordList>)
-        if (arena_) map_.max_load_factor(0.375f);
-    if constexpr (std::is_same_v<Value, PathList>)
-        if (arena_) map_.max_load_factor(0.25f);
+OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t bucket_limit)
+    : active_(true) {
+    if (arena) fixed_.emplace(arena, bucket_limit, true);
+    else map_.emplace();
 }
 
 template<typename Value>
@@ -208,43 +198,49 @@ OslArenaMap<Value>::~OslArenaMap() { abandon_for_arena_discard(); }
 template<typename Value>
 Value* OslArenaMap<Value>::get_or_create(const HASH_KEY& key) {
     if (!active_) return nullptr;
-    try { return &map_.try_emplace(key).first->second; }
+    if (fixed_) return fixed_->get_or_create(key);
+    try { return &map_->try_emplace(key).first->second; }
     catch (const std::bad_alloc&) { return nullptr; }
 }
 
 template<typename Value>
-bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return active_ && map_.erase(key); }
+bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return active_ && (fixed_ ? fixed_->erase(key) : map_->erase(key)); }
 
 template<typename Value>
 bool OslArenaMap<Value>::reserve(std::size_t count) {
-    if (!active_) return false;
-    try { map_.reserve(count); return true; }
+    if (!active_ || fixed_) return false;
+    try { map_->reserve(count); return true; }
     catch (const std::bad_alloc&) { return false; }
 }
 
 template<typename Value>
-void OslArenaMap<Value>::clear() { if (active_) map_.clear(); }
+void OslArenaMap<Value>::clear() { if (fixed_) fixed_->clear(); else if (map_) map_->clear(); }
 
 template<typename Value>
 void OslArenaMap<Value>::abandon_for_arena_discard() {
     if (!active_) return;
-    Map old(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena_));
-    map_.swap(old);
+    fixed_.reset();
+    map_.reset();
     active_ = false;
 }
 
 template<typename Value>
 void OslArenaMap<Value>::erase_if_impl(void* context, Predicate predicate) {
     if (!active_) return;
-    for (auto it = map_.begin(); it != map_.end();)
-        if (predicate(context, it->second)) it = map_.erase(it);
+    if (fixed_) {
+        fixed_->erase_if([&](Value& value) { return predicate(context, value); });
+        return;
+    }
+    for (auto it = map_->begin(); it != map_->end();)
+        if (predicate(context, it->second)) it = map_->erase(it);
         else ++it;
 }
 
 template<typename Value>
 bool OslArenaMap<Value>::any_of_impl(void* context, ConstPredicate predicate) const {
     if (!active_) return false;
-    for (const auto& entry : map_)
+    if (fixed_) return fixed_->any_of([&](const Value& value) { return predicate(context, value); });
+    for (const auto& entry : *map_)
         if (predicate(context, entry.second)) return true;
     return false;
 }

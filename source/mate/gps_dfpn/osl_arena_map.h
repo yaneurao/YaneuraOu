@@ -5,12 +5,14 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
 #include "../../extra/key128.h"
 #include "../../misc.h"
 #include "board_signature_hash.h"
+#include "bounded_board_map.h"
 #include "osl_list_allocator.h"
 #include "path_record.h"
 #include "record_list.h"
@@ -18,7 +20,7 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 class BoundedArena;
-// std::unordered_mapの確保失敗は、例外を有効にした実装ファイル内で捕捉する。
+// 容量指定時は固定バケットとノードを同じ領域に置く。無制限の互換表だけがunordered_mapを使う。
 // 呼び出し側は従来どおりnullptrで容量不足を受け取る。
 template<typename Value>
 class OslArenaMap {
@@ -29,27 +31,28 @@ class OslArenaMap {
     using ConstPredicate = bool (*)(void*, const Value&);
 
    public:
-    explicit OslArenaMap(BoundedArena* arena, std::size_t initial_bucket_limit = 4096);
+    explicit OslArenaMap(BoundedArena* arena, std::size_t bucket_limit = SIZE_MAX);
     ~OslArenaMap();
     OslArenaMap(const OslArenaMap&) = delete;
     OslArenaMap& operator=(const OslArenaMap&) = delete;
 
     Value* find(const HASH_KEY& key) {
-        // A retired map has already been emptied by abandon_for_arena_discard().
-        const auto it = map_.find(key);
-        return it == map_.end() ? nullptr : &it->second;
+        if (fixed_) return fixed_->find(key);
+        if (!map_) return nullptr;
+        const auto it = map_->find(key);
+        return it == map_->end() ? nullptr : &it->second;
     }
     const Value* find(const HASH_KEY& key) const {
-        const auto it = map_.find(key);
-        return it == map_.end() ? nullptr : &it->second;
+        return const_cast<OslArenaMap*>(this)->find(key);
     }
     // 標準のバケットAPIだけを使う。先読みは値の照合には使わない。
     void prefetch_bucket_head(const HASH_KEY& key) const {
 #if !defined(NO_PREFETCH)
-        if (map_.empty()) return;
-        const auto bucket = map_.bucket(key);
-        const auto it = map_.begin(bucket);
-        if (it != map_.end(bucket)) prefetch(std::addressof(*it));
+        if (fixed_) return fixed_->prefetch_bucket_head(key);
+        if (!map_ || map_->empty()) return;
+        const auto bucket = map_->bucket(key);
+        const auto it = map_->begin(bucket);
+        if (it != map_->end(bucket)) prefetch(std::addressof(*it));
 #else
         (void) key;
 #endif
@@ -77,8 +80,8 @@ class OslArenaMap {
    private:
     void erase_if_impl(void* context, Predicate predicate);
     bool any_of_impl(void* context, ConstPredicate predicate) const;
-    BoundedArena* arena_;
-    Map map_;
+    std::optional<BoundedBoardMap<Value, HASH_KEY, BoardSignatureHash>> fixed_;
+    std::optional<Map> map_;
     bool active_;
 };
 

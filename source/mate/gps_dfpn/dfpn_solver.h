@@ -864,7 +864,10 @@ class BasicDfpnSolver {
             return;
         last_record_collection_check_ = nodes_;
         ++record_collections_;
-        records_collected_ += records.collect(record_collection_.node_threshold);
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
+            records_collected_ += records.collect_if_due(record_collection_.node_threshold, record_collection_.trigger, force);
+        else
+            records_collected_ += records.collect(record_collection_.node_threshold);
     }
 
     void note_position_records(const Records& records) {

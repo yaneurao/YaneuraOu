@@ -26,7 +26,7 @@ class RecordTable {
     using Tables = std::array<Table, 256>;
 
    public:
-    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = 4096)
+    explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = SIZE_MAX)
         : attack_(attack), record_arena_(record_arena),
           tables_(record_arena ? nullptr : std::make_unique<Tables>()), bounded_(record_arena, initial_bucket_limit) {
         assert(attack == BLACK || attack == WHITE);

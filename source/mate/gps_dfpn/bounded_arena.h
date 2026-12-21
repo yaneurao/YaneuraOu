@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 #define GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <cstddef>
@@ -58,8 +59,8 @@ class BoundedArena {
         if (!storage_)
             return;
         capacity_ = bytes;
-        free_head_ = ::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr, nullptr};
-        ::new (static_cast<void*>(free_head_ + 1)) FreeLinks{nullptr, nullptr};
+        free_.fill(nullptr);
+        add_free(::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr, nullptr});
     }
     ~BoundedArena() {
         std_aligned_free(storage_);
@@ -78,16 +79,14 @@ class BoundedArena {
         if (!bytes || bytes > std::numeric_limits<std::size_t>::max() - (Alignment - 1))
             return nullptr;
         bytes = (bytes + Alignment - 1) / Alignment * Alignment;
-        for (Block* block = free_head_; block; block = links(block).free_next)
+        Block* block = nullptr;
+        for (auto i = bin(bytes); i < free_.size() && !block; ++i) {
+            block = free_[i];
+            while (block && block->size() < bytes) block = links(block).free_next;
+        }
+        if (block)
         {
-            if (block->size() < bytes)
-                continue;
             const auto remainder = block->size() - bytes;
-            const auto consumed = sizeof(Block)
-                + (remainder >= sizeof(Block) + Alignment ? bytes : block->size());
-            // 同じ予算から標準アロケーターで確保した領域も数える。
-            if (used_ > capacity_ || consumed > capacity_ - used_)
-                continue;
             remove_free(block);
             if (remainder >= sizeof(Block) + Alignment)
             {
@@ -105,26 +104,6 @@ class BoundedArena {
             return block + 1;
         }
         return nullptr;
-    }
-
-    // 標準アロケーターのヒープ確保を同じHash予算に計上する。
-    // 戻り値がtrueの場合、確保失敗時・解放時に必ずrelease_externalを呼ぶ。
-    bool reserve_external(std::size_t bytes) {
-        std::unique_lock<std::mutex> guard;
-        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
-        if (!bytes || used_ > capacity_ || bytes > capacity_ - used_) return false;
-        used_ += bytes;
-        external_used_ += bytes;
-        publish_usage();
-        return true;
-    }
-    void release_external(std::size_t bytes) {
-        std::unique_lock<std::mutex> guard;
-        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
-        assert(bytes <= external_used_ && bytes <= used_);
-        external_used_ -= bytes;
-        used_ -= bytes;
-        publish_usage();
     }
 
     // 前後の空き領域だけを結合し、後続の探索で再利用できるようにする。
@@ -166,9 +145,8 @@ class BoundedArena {
     bool can_discard_all() const { return storage_ && !shared_mutex_; }
     void discard_all() {
         assert(can_discard_all());
-        assert(external_used_ == 0);
-        free_head_ = ::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr, nullptr};
-        ::new (static_cast<void*>(free_head_ + 1)) FreeLinks{nullptr, nullptr};
+        free_.fill(nullptr);
+        add_free(::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr, nullptr});
         used_ = 0;
         publish_usage();
     }
@@ -198,10 +176,11 @@ class BoundedArena {
     static FreeLinks& links(Block* block) { return *reinterpret_cast<FreeLinks*>(block + 1); }
     void add_free(Block* block) {
         assert(block->is_free() && block->size() >= sizeof(FreeLinks));
-        ::new (static_cast<void*>(block + 1)) FreeLinks{nullptr, free_head_};
-        if (free_head_)
-            links(free_head_).free_prev = block;
-        free_head_ = block;
+        auto& head = free_[bin(block->size())];
+        ::new (static_cast<void*>(block + 1)) FreeLinks{nullptr, head};
+        if (head)
+            links(head).free_prev = block;
+        head = block;
     }
     void remove_free(Block* block) {
         assert(block->is_free());
@@ -210,16 +189,21 @@ class BoundedArena {
         if (previous)
             links(previous).free_next = next;
         else
-            free_head_ = next;
+            free_[bin(block->size())] = next;
         if (next)
             links(next).free_prev = previous;
     }
     void* storage_ = nullptr;
-    Block* free_head_ = nullptr;
+    // 通常の表ノードはサイズ別に再利用する。大きな連続領域だけを同じリストで扱う。
+    static constexpr std::size_t LargeBin = 8;
+    static std::size_t bin(std::size_t bytes) {
+        const auto index = bytes / Alignment - 1;
+        return index < LargeBin ? index : LargeBin;
+    }
+    std::array<Block*, LargeBin + 1> free_{};
     std::mutex* shared_mutex_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
-    std::size_t external_used_ = 0;
     std::atomic<std::size_t>* usage_ = nullptr;
     std::atomic<std::size_t>* peak_ = nullptr;
 };

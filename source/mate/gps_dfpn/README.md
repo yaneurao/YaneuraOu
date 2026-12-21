@@ -4,6 +4,10 @@
 
 やねうら王詰将棋版（`YANEURAOU_MATE_ENGINE`）の `SolverType` は `GPSdfpn` が既定です。従来のソルバーを使うには、`setoption name SolverType value 32bitNodeSolver` または `setoption name SolverType value 64bitNodeSolver` を送ってから `isready` を送ります。`USI_Hash` は表の領域の上限です。履歴や探索中の一時領域は含みません。
 
+通常の `GPSdfpn` 並列探索では、`USI_Hash` のうち半分を共有局面表、3/8を経路表、1/8を循環手順に割り当てます。後二者はワーカー数で等分します。例えば8,192MiB・32スレッドでは共有4,096MiB、ワーカーごとに96MiBと32MiBです。各領域の容量は独立しており、他の領域に空きがあっても確保に失敗することがあります。
+
+共有局面表と経路表は、予約領域内に固定長のバケット配列を置きます。持駒別の記録と循環手順のリストも各領域内に収め、解放した領域をサイズ別に再利用します。経路表のGCでは訪問中の記録を残し、記録がなくなった盤面キーも回収します。無制限の比較用経路表は本家と同じく空キーを保持します。スレッドのスタックや局面、探索用の一時領域は別途必要です。
+
 `GPSdfpn` は `position startpos moves ...` と `position sfen ... moves ...` のどちらでも、指し手をすべて反映した現在局面を探索の起点にします。`AnyMate`・`OptimalLine` ともに、千日手は現在局面から先の手順だけで判定します。履歴付きの旧GPSソルバー `GPSHistoryExperimental` は `GPS_DFPN_RESEARCH_OPTIONS` を指定した研究版で選択できます。
 
 `GPSdfpn` の探索目標は `MateGoal` で指定します。他のソルバーには影響しません。

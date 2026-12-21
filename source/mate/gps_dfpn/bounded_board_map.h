@@ -10,6 +10,7 @@
 #include <new>
 
 #include "../../extra/key128.h"
+#include "../../misc.h"
 #include "bounded_arena.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -26,10 +27,12 @@ class BoundedBoardMap {
     };
     static_assert(alignof(Node) <= BoundedArena::allocation_alignment());
    public:
-    explicit BoundedBoardMap(BoundedArena* arena, std::size_t initial_bucket_limit = 4096) : arena_(arena) {
+    explicit BoundedBoardMap(BoundedArena* arena, std::size_t initial_bucket_limit = 4096, bool fixed = false) :
+        arena_(arena), fixed_(fixed) {
         if (!arena_)
             return;
-        bucket_count_ = std::max<std::size_t>(1, std::min(initial_bucket_limit, arena_->capacity() / 512));
+        const auto limit = fixed ? (arena_->capacity() / 128) | 1 : arena_->capacity() / 512;
+        bucket_count_ = std::max<std::size_t>(1, std::min(initial_bucket_limit, limit));
         buckets_ = static_cast<Node**>(arena_->allocate(bucket_count_ * sizeof(Node*)));
         if (!buckets_)
         {
@@ -59,6 +62,15 @@ class BoundedBoardMap {
         return const_cast<BoundedBoardMap*>(this)->find(key);
     }
 
+    void prefetch_bucket_head(const Key& key) const {
+#if !defined(NO_PREFETCH)
+        if (buckets_)
+            if (const auto* node = buckets_[bucket(key)]) prefetch(node);
+#else
+        (void) key;
+#endif
+    }
+
     Value* get_or_create(const Key& key) {
         if (!buckets_)
             return nullptr;
@@ -72,7 +84,7 @@ class BoundedBoardMap {
         Node* node = ::new (memory) Node(key, buckets_[index]);
         buckets_[index] = node;
         ++size_;
-        maybe_expand();
+        if (!fixed_) maybe_expand();
         return &node->value;
     }
 
@@ -173,6 +185,7 @@ class BoundedBoardMap {
     Node** buckets_ = nullptr;
     std::size_t bucket_count_ = 0;
     std::size_t size_ = 0;
+    const bool fixed_;
     bool index_exhausted_ = false;
 };
 

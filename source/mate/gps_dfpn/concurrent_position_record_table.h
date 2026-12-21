@@ -99,7 +99,7 @@ class ConcurrentPositionRecordTable {
         mutable std::mutex mutex;
         std::optional<RecordTable> records[COLOR_NB];
         // 手数制限付き表は必要な区画だけ生成する。
-        std::unique_ptr<DepthRecordTable> depth_records[COLOR_NB];
+        std::optional<DepthRecordTable> depth_records[COLOR_NB];
     };
 
    public:
@@ -267,7 +267,8 @@ class ConcurrentPositionRecordTable {
         auto& shard = shard_for(board, attacker);
         std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
         if (parallel_) lock.lock();
-        auto* table = working ? get_depth_table(shard, attacker) : shard.depth_records[attacker].get();
+        if (!working && !shard.depth_records[attacker]) return false;
+        auto* table = get_depth_table(shard, attacker);
         if (!table) return false;
         bool inserted = false;
         if (!table->set_working(board, remaining, black, white, std::uint32_t(1) << worker,
@@ -400,6 +401,23 @@ class ConcurrentPositionRecordTable {
         bool active_;
     };
 
+    // ワーカーごとに同じ全区画を走査しない。確定済み記録だけで閾値を
+    // 超えても、次の通常GCまでは新しい記録が一定数増えるのを待つ。
+    // 確保失敗時は進行中のGCを待ち、その結果を使って再試行する。
+    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force) {
+        if (!force && size() < next_gc_.load(std::memory_order_relaxed)) return 0;
+        std::unique_lock<std::mutex> lock(gc_mutex_, std::try_to_lock);
+        if (!lock) {
+            if (force) lock.lock();
+            return 0;
+        }
+        if (!force && (size() <= trigger || size() < next_gc_.load(std::memory_order_relaxed)))
+            return 0;
+        const auto removed = collect(threshold);
+        next_gc_.store(size() + std::max<std::size_t>(1, trigger / 8), std::memory_order_relaxed);
+        return removed;
+    }
+
     std::size_t collect(std::size_t threshold) {
         if (!available()) return 0;
         std::size_t removed = 0;
@@ -421,6 +439,7 @@ class ConcurrentPositionRecordTable {
             for (auto& table : shards_[i].depth_records) table.reset();
         }
         size_.store(0, std::memory_order_relaxed);
+        next_gc_.store(0, std::memory_order_relaxed);
     }
 
    private:
@@ -432,16 +451,20 @@ class ConcurrentPositionRecordTable {
         (void) attacker;
         return shards_[shard_index(board)];
     }
+    // 固定バケットは区画ごとに予算を等分し、64bit環境で合計約1/16に抑える。
+    // 盤面キーの下位bitは手番。奇数個にして片手番でも全バケットを使う。
+    std::size_t bucket_limit() const { return (arena_.capacity() / shard_count() / 128) | 1; }
+
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
-        if (!table) table.emplace(attacker, &arena_, single_shard_ ? 4096 : 1);
+        if (!table) table.emplace(attacker, &arena_, bucket_limit());
         return *table;
     }
 
     DepthRecordTable* get_depth_table(Shard& shard, Color attacker) {
         auto& table = shard.depth_records[attacker];
-        if (!table) table.reset(new (std::nothrow) DepthRecordTable(attacker, arena_, single_shard_ ? 4096 : 1));
-        return table.get();
+        if (!table) table.emplace(attacker, arena_, bucket_limit());
+        return &*table;
     }
 
     BoundedArena& arena_;
@@ -449,6 +472,8 @@ class ConcurrentPositionRecordTable {
     const bool single_shard_;
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
+    std::mutex gc_mutex_;
+    std::atomic<std::size_t> next_gc_{0};
     // Record insertions update this across shards. Keep those updates off the
     // cache line used by the shared arena lock.
     alignas(64) std::atomic<std::size_t> size_{0};
@@ -538,6 +563,9 @@ class SharedPositionRecordView {
     // GCは共有表全体に対して行う。探索中の記録と確定済みの記録は回収しない。
     std::size_t size() const { return table_.size(); }
     std::size_t collect(std::size_t threshold) { return table_.collect(threshold); }
+    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force) {
+        return table_.collect_if_due(threshold, trigger, force);
+    }
 
    private:
     Record scoped_probe(const HASH_KEY& board, int remaining, Hand black, Hand white, bool* dominance_hit) const {

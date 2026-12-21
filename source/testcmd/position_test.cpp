@@ -374,17 +374,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             std::atomic<std::size_t> used{0};
             BoundedArena arena(4096, &used);
-            bool ok = arena.reserve_external(3000) && arena.used() == 3000
-                   && !arena.reserve_external(1097) && !arena.allocate(2048);
-            void* internal = arena.allocate(500);
-            ok = ok && internal && arena.used() <= arena.capacity() && used.load() == arena.used();
-            arena.release(internal);
-            arena.release_external(3000);
-            const auto header = BoundedArena::minimum_capacity() - BoundedArena::allocation_alignment();
-            void* whole = arena.allocate(arena.capacity() - header);
-            ok = ok && whole && arena.used() == arena.capacity();
-            arena.release(whole);
-            tester.test("GPS bounded arena accounts for standard heap allocations", ok && arena.used() == 0);
+            Mate::GpsDfpn::detail::ListAllocator<u64> alloc(&arena);
+            auto* block = alloc.allocate(32);
+            const auto bytes = arena.used();
+            alloc.deallocate(block, 32);
+            auto* reused = alloc.allocate(32);
+            bool ok = reused == block && arena.used() == bytes && bytes >= 32 * sizeof(u64)
+                   && used.load() == bytes;
+            alloc.deallocate(reused, 32);
+            tester.test("GPS list allocator reuses reserved storage", ok && arena.used() == 0);
         }
 #if !defined(__EMSCRIPTEN__)
         {
@@ -968,7 +966,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
         }
         {
-            // 標準unordered_mapのバケット拡張中も、上限到達は安全に失敗し、既存参照を保つ。
+            // 固定バケットの表でも、上限到達は安全に失敗し、既存参照を保つ。
             BoundedArena arena(65536);
             bool ok = true;
             {
@@ -1080,6 +1078,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             table.clear();
             ok = ok && table.size() == 0 && arena.used() == 0;
             tester.test("GPS shared position table isolates hands and attackers and protects records", ok);
+        }
+        {
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            Record keep(HAND_ZERO, HAND_ZERO), drop(HAND_ZERO, HAND_ZERO);
+            keep.node_count = 20;
+            drop.node_count = 1;
+            bool ok = true;
+            for (unsigned i = 1; i <= 16; ++i)
+                ok &= table.store(HASH_KEY(i), BLACK, keep);
+            ok &= table.store(HASH_KEY(17), BLACK, drop) && table.collect_if_due(10, 16, false) == 1;
+            ok &= table.store(HASH_KEY(18), BLACK, drop) && table.collect_if_due(10, 16, false) == 0;
+            ok &= table.collect_if_due(10, 16, true) == 1 && table.size() == 16;
+            table.clear();
+            for (unsigned i = 1; i <= 17; ++i)
+                ok &= table.store(HASH_KEY(i), BLACK, drop);
+            tester.test("GPS shared GC waits for growth, retries on pressure and resets on clear",
+                        ok && table.collect_if_due(10, 16, false) == 17);
         }
         {
             RecordList list;
@@ -7776,14 +7792,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
             BoundedArena smallArena(BoundedArena::minimum_capacity());
             TwinList limited;
-            const bool reserved = smallArena.reserve_external(32);
             const bool firstAdded = limited.push_front(first, &smallArena);
             const bool secondRejected = !limited.push_front(second, &smallArena);
             const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
             limited.clear();
-            smallArena.release_external(32);
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
-                        heapTwins && boundedTwins && reserved && firstAdded && secondRejected && retained
+                        heapTwins && boundedTwins && firstAdded && secondRejected && retained
                         && smallArena.used() == 0);
             TwinList mixed;
             const bool mixedAdded = mixed.push_front(first) && !mixed.push_front(second, &twinArena);
@@ -7864,7 +7878,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 const HASH_KEY board(0x12345678);
                 LoopToDominance loop;
                 if (paths.has_board_entry(board) || !paths.try_allocate(board, HAND_ZERO, 0, loop)) return false;
-                if (paths.collect() != 1 || paths.size() != 0 || !paths.has_board_entry(board)) return false;
+                if (paths.collect() != 1 || paths.size() != 0 || paths.has_board_entry(board) != (arena == nullptr)) return false;
                 if (!paths.try_allocate(board, HAND_ZERO, 1, loop)) return false;
                 paths.clear();
                 return paths.size() == 0 && !paths.has_board_entry(board);
@@ -7872,7 +7886,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena arena(65536);
             const bool heap = exerciseRetainedBoard(nullptr);
             const bool bounded = exerciseRetainedBoard(&arena);
-            tester.test("GPS path GC retains empty board entries like OSL", heap && bounded && arena.used() == 0);
+            tester.test("GPS path GC keeps empty board keys only in unbounded tables", heap && bounded && arena.used() == 0);
+        }
+        {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            auto* first = paths.try_allocate(HASH_KEY(1), HAND_ZERO, 0, loop);
+            bool ok = first != nullptr;
+            if (first) {
+                VisitLock visit(*first);
+                const auto used = arena.used();
+                for (unsigned i = 0; ok && i < 100; ++i) {
+                    for (unsigned j = 0; j < 128; ++j)
+                        ok &= paths.try_allocate(HASH_KEY(2 + i * 128 + j), HAND_ZERO, 1, loop) != nullptr;
+                    ok &= paths.collect() == 128 && paths.size() == 1 && arena.used() == used
+                       && paths.probe(HASH_KEY(1), HAND_ZERO) == first;
+                }
+            }
+            tester.test("GPS fixed path table recycles keys without moving active entries", ok);
         }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         {
