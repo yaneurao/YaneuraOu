@@ -357,19 +357,25 @@ class YaneuraOuMateEngine: public Engine {
         else if (useHistorySolver) configure_history_solver(historySolver, assumeSfenRoot);
         const bool rejectNull = rejectGpsNullMoves
             && std::find(moves_from_game_root.begin(), moves_from_game_root.end(), Move::null()) != moves_from_game_root.end();
-        // GPSの補助スレッドはソルバー内の必要な段階だけ参加する。
-        // 毎局面すべてのworkerに根局面を配布する必要はない。
-        const auto rootsToPrepare = (useHistoryGps || usePositionParallel) ? std::size_t(1) : mateThreads.num_threads();
+        if (usePositionParallel) {
+            // 冒頭で全ワーカーの停止を確認済み。GPSdfpnは補助スレッドに
+            // ソルバー内で局面を渡し、このWorkerのpre_start_searching()は空。
+            // 根の準備と空の処理のために起床・完了待ちを繰り返さない。
+            auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(0));
+            const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
+            ASSERT_LV3(copied);
+            (void) copied;
+            worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
+            worker.limits = limits;
+            mateThreads.stop = false;
+            mateThreads.run_on_thread(0, [&worker] { worker.start_searching(); });
+            return;
+        }
+        const auto rootsToPrepare = useHistoryGps ? std::size_t(1) : mateThreads.num_threads();
         for (std::size_t i = 0; i < rootsToPrepare; ++i)
             mateThreads.run_on_thread(i, [&, i] {
                 auto& worker = static_cast<YaneuraOuMateWorker&>(mateThreads.worker(i));
-                if (usePositionParallel) {
-                    // 別の Position へ現在の1局面だけをコピーする。元の棋譜は保持する。
-                    const bool copied = worker.rootPos.copy_mate_root_from(pos, 0);
-                    ASSERT_LV3(copied);
-                    (void) copied;
-                }
-                else if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
+                if (!useHistorySolver || !worker.rootPos.copy_mate_history_from(
                         pos, Mate::GpsDfpn::ValidatedHistoryLimit,
                         useRecursiveWitness ? Mate::GpsDfpn::RecursiveWitnessSolver::MaxPlies
                                             : std::max(Mate::GpsDfpn::HistoryProofSolver::MaxProofPlies,
@@ -379,7 +385,7 @@ class YaneuraOuMateEngine: public Engine {
                 worker.limits = limits;
             });
         mateThreads.wait_for_search_finished();
-        mateThreads.start_thinking(!useHistoryGps && !usePositionParallel);
+        mateThreads.start_thinking(!useHistoryGps);
     }
 
     void stop() override {
