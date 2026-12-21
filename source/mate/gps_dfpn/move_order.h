@@ -30,12 +30,11 @@ inline void order_promotion_pairs_view(Moves& moves) {
     {
         if (moves[i].is_drop())
             continue;
+        // 下位16ビットは移動元・移動先・駒打ち・成り。成りだけを反転して探す。
+        const auto target = moves[i].raw() ^ MOVE_PROMOTE;
         std::size_t pair = i + 1;
-        for (; pair < moves.size(); ++pair)
-            if (!moves[pair].is_drop() && moves[i].from_sq() == moves[pair].from_sq()
-                && moves[i].to_sq() == moves[pair].to_sq()
-                && moves[i].is_promote() != moves[pair].is_promote())
-                break;
+        while (pair < moves.size() && moves[pair].raw() != target)
+            ++pair;
         if (pair == moves.size())
             continue;
         // 間の手の順序を変えず、対応する手を直後に移す。
