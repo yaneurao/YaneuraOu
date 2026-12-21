@@ -150,13 +150,12 @@ class ConcurrentPositionRecordTable {
     }
 
     Record probe(const Position& pos, Color attacker) const {
-        Record empty(pos.hand_of(BLACK), pos.hand_of(WHITE));
-        if (!valid(attacker)) return empty;
-        auto& shard = shard_for(pos.board_key(), attacker);
-        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
-        if (parallel_) lock.lock();
-        const auto& table = shard.records[attacker];
-        return table ? table->probe(pos) : empty;
+        // 子局面と同じく、区画のロック中に記録と持駒優越の有無を取得する。
+        // 保存手の合法性検査は手元の局面と取得済みの記録だけで行える。
+        bool dominance_hit;
+        auto record = probe(pos.board_key(), attacker, pos.hand_of(BLACK), pos.hand_of(WHITE), &dominance_hit);
+        RecordTable::validate_probe_for(pos, record, dominance_hit, attacker);
+        return record;
     }
 
     // 合流元の追跡など、実局面がない内部処理用。返された手を着手に使う場合は
