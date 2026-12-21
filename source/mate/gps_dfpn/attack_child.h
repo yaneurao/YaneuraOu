@@ -68,7 +68,11 @@ FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild&
             if (pos.gps_effect_valid()) return pos.gps_additional_attack(move.to_sq(), attack);
 #endif
             ASSERT_LV5(pos.attackers_to(attack, move.to_sq()) == square_bb(move.from_sq()));
+#if defined(GPS_PACKED_EFFECT_VERIFY)
             return has_additional_attack_from(pos, move.to_sq(), attack, square_bb(move.from_sq()));
+#else
+            return has_slider_behind(pos, move.to_sq(), attack, move.from_sq());
+#endif
         }, [&](Color side) { return side == pos.side_to_move() ? support.attack : support.defense; });
         if (!liberty) return false;
         child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, support, &child.proof_cost);
