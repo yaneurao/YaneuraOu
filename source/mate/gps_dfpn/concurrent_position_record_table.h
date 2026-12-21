@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -413,7 +414,13 @@ class ConcurrentPositionRecordTable {
         }
         if (!force && (size() <= trigger || size() < next_gc_.load(std::memory_order_relaxed)))
             return 0;
-        const auto removed = collect(threshold);
+        // 強制GCを繰り返すと固定閾値では回収量がゼロに近づく。
+        // 登録に失敗した場合だけ未確定記録の回収範囲を段階的に広げる。
+        // 判定はRecordListに任せ、確定済み・探索中の記録は常に保護する。
+        const auto cutoff = force ? std::max(threshold, pressure_threshold_) : threshold;
+        const auto removed = collect(cutoff);
+        if (force && threshold && removed < std::max<std::size_t>(1, trigger / 8))
+            pressure_threshold_ = cutoff + std::min(cutoff, std::numeric_limits<std::size_t>::max() - cutoff);
         next_gc_.store(size() + std::max<std::size_t>(1, trigger / 8), std::memory_order_relaxed);
         return removed;
     }
@@ -440,6 +447,7 @@ class ConcurrentPositionRecordTable {
         }
         size_.store(0, std::memory_order_relaxed);
         next_gc_.store(0, std::memory_order_relaxed);
+        pressure_threshold_ = 0;
     }
 
    private:
@@ -473,6 +481,7 @@ class ConcurrentPositionRecordTable {
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
     std::mutex gc_mutex_;
+    std::size_t pressure_threshold_ = 0;
     std::atomic<std::size_t> next_gc_{0};
     // Record insertions update this across shards. Keep those updates off the
     // cache line used by the shared arena lock.

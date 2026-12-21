@@ -1091,6 +1091,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             ok &= table.store(HASH_KEY(17), BLACK, drop) && table.collect_if_due(10, 16, false) == 1;
             ok &= table.store(HASH_KEY(18), BLACK, drop) && table.collect_if_due(10, 16, false) == 0;
             ok &= table.collect_if_due(10, 16, true) == 1 && table.size() == 16;
+            Record proven(HAND_ZERO, HAND_ZERO);
+            proven.proof_disproof = ProofDisproof::no_checkmate();
+            proven.set_disproof_pieces(HAND_ZERO);
+            ok &= table.store(HASH_KEY(19), BLACK, proven)
+               && table.set_working(HASH_KEY(1), BLACK, HAND_ZERO, HAND_ZERO, 0, true)
+               && table.collect_if_due(10, 16, true) == 0
+               && table.collect_if_due(10, 16, true) == 15
+               && table.contains(HASH_KEY(19), BLACK, HAND_ZERO)
+               && table.contains(HASH_KEY(1), BLACK, HAND_ZERO)
+               && table.set_working(HASH_KEY(1), BLACK, HAND_ZERO, HAND_ZERO, 0, false);
+            table.clear();
+            ok &= table.store(HASH_KEY(1), BLACK, keep) && table.collect_if_due(10, 16, true) == 0;
             table.clear();
             for (unsigned i = 1; i <= 17; ++i)
                 ok &= table.store(HASH_KEY(i), BLACK, drop);
