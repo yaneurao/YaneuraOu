@@ -38,20 +38,22 @@ class BoundedBoardMap {
         // ポインタは未初期化なので、必ずビットを確認してから参照する。
         // ビット列も同じarenaから確保し、64bit版で表の予算の約1/1024を使う。
         const auto words = fixed && bucket_count_ >= 4096 ? (bucket_count_ + 63) / 64 : 0;
-        const auto bytes = words * sizeof(u64);
+        // 使用ビット列自体も64ワード単位で初回書き込み時に初期化する。
+        // 末尾も1区画分確保し、未使用の末尾ビットは常に0に保つ。
+        const auto groups = (words + 63) / 64;
+        const auto flags = (groups + 63) / 64;
+        const auto bytes = (flags + groups * 64) * sizeof(u64);
         auto* storage = static_cast<unsigned char*>(arena_->allocate(bytes + bucket_count_ * sizeof(Node*)));
-        if (storage) {
-            buckets_ = reinterpret_cast<Node**>(storage + bytes);
-            if (words) {
-                occupied_ = reinterpret_cast<u64*>(storage);
-                for (std::size_t i = 0; i < words; ++i)
-                    ::new (static_cast<void*>(&occupied_[i])) u64(0);
-                return;
-            }
-        }
-        if (!buckets_)
-        {
+        if (!storage) {
             bucket_count_ = 0;
+            return;
+        }
+        buckets_ = reinterpret_cast<Node**>(storage + bytes);
+        if (words) {
+            initialized_ = reinterpret_cast<u64*>(storage);
+            occupied_ = initialized_ + flags;
+            for (std::size_t i = 0; i < flags; ++i)
+                ::new (static_cast<void*>(&initialized_[i])) u64(0);
             return;
         }
         for (std::size_t i = 0; i < bucket_count_; ++i)
@@ -60,7 +62,7 @@ class BoundedBoardMap {
     ~BoundedBoardMap() {
         clear();
         if (buckets_)
-            arena_->release(occupied_ ? static_cast<void*>(occupied_) : static_cast<void*>(buckets_));
+            arena_->release(initialized_ ? static_cast<void*>(initialized_) : static_cast<void*>(buckets_));
     }
     BoundedBoardMap(const BoundedBoardMap&) = delete;
     BoundedBoardMap& operator=(const BoundedBoardMap&) = delete;
@@ -99,7 +101,15 @@ class BoundedBoardMap {
             return nullptr;
         Node* node = ::new (memory) Node(key, first);
         ::new (static_cast<void*>(&buckets_[index])) Node*(node);
-        if (occupied_) occupied_[index / 64] |= u64(1) << (index % 64);
+        if (occupied_ && !first) {
+            const auto group = index / 4096;
+            if (!initialized(group)) {
+                for (std::size_t j = 0; j < 64; ++j)
+                    ::new (static_cast<void*>(&occupied_[group * 64 + j])) u64(0);
+                initialized_[group / 64] |= u64(1) << (group % 64);
+            }
+            occupied_[index / 64] |= u64(1) << (index % 64);
+        }
         ++size_;
         if (!fixed_) maybe_expand();
         return &node->value;
@@ -159,6 +169,7 @@ class BoundedBoardMap {
     // 専用領域の一括破棄直前のみ使用。値のデストラクタは呼ばない。
     void abandon_for_arena_discard() {
         buckets_ = nullptr;
+        initialized_ = nullptr;
         occupied_ = nullptr;
         bucket_count_ = 0;
         size_ = 0;
@@ -173,18 +184,25 @@ class BoundedBoardMap {
     }
 
    private:
+    bool initialized(std::size_t group) const {
+        return initialized_[group / 64] & (u64(1) << (group % 64));
+    }
     Node* head(std::size_t i) const {
-        if (occupied_ && !(occupied_[i / 64] & (u64(1) << (i % 64)))) return nullptr;
+        if (occupied_ && (!initialized(i / 4096) || !(occupied_[i / 64] & (u64(1) << (i % 64)))))
+            return nullptr;
         return buckets_[i];
     }
     template<typename F>
     bool for_each_bucket(F visit) const {
         if (!size_) return false;
         if (occupied_) {
-            for (std::size_t base = 0; base < bucket_count_; base += 64) {
-                auto bits = occupied_[base / 64];
-                while (bits)
-                    if (visit(base + pop_lsb(bits))) return true;
+            for (std::size_t base = 0; base < bucket_count_; base += 4096) {
+                if (!initialized(base / 4096)) continue;
+                for (std::size_t j = 0; j < 64; ++j) {
+                    auto bits = occupied_[base / 64 + j];
+                    while (bits)
+                        if (visit(base + j * 64 + pop_lsb(bits))) return true;
+                }
             }
         } else {
             for (std::size_t i = 0; i < bucket_count_; ++i)
@@ -225,6 +243,7 @@ class BoundedBoardMap {
     }
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;
+    u64* initialized_ = nullptr;
     u64* occupied_ = nullptr;
     std::size_t bucket_count_ = 0;
     std::size_t size_ = 0;
