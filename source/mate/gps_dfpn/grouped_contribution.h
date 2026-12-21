@@ -26,15 +26,13 @@ class LongCheckContributions {
 
     // 選択処理が返す各子の合計に加える補正。
     std::uint64_t adjustment() const {
-        std::uint64_t total = 0;
-        for (const auto maximum : maxima_)
-            if (maximum)
-                total += maximum - 1;
-        return total;
+        return std::uint64_t(maxima_[0]) + maxima_[1] + maxima_[2] - maxima_.size();
     }
 
    private:
-    std::array<std::uint32_t, 3> maxima_{};
+    // 反証数は必ず1以上。空の組も最大値を1としておけば、各組から
+    // LongDropCount (1) を一律に引いても空の組の寄与は0になる。
+    std::array<std::uint32_t, 3> maxima_{1, 1, 1};
 };
 
 // 利きのない升への合駒について、証明数を最大値1回分として加える。
