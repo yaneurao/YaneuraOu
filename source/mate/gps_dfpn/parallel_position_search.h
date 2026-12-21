@@ -47,20 +47,28 @@ class WorkerPositions {
 class PositionParallelProgress {
    public:
     PositionParallelProgress() { reset(); }
-    void reset() {
+    void reset(std::size_t count = 32) {
         position_bytes_.store(0, std::memory_order_relaxed);
-        for (auto& slot : nodes_) {
+        reset_workers(count);
+    }
+    void reset_workers(std::size_t count) {
+        count = std::min(count, nodes_.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& slot = nodes_[i];
             slot.value.store(0, std::memory_order_relaxed);
             slot.memory.reset();
         }
+        // 途中PVの読み手が、増員時に前の探索の値を拾わないよう初期化後に公開する。
+        active_.store(count, std::memory_order_release);
     }
     std::atomic<std::uint64_t>* slot(std::size_t worker) { return &nodes_[worker].value; }
     TableMemoryProgress* worker_memory(std::size_t worker) { return &nodes_[worker].memory; }
     std::atomic<std::size_t>* position_usage() { return &position_bytes_; }
     std::uint64_t nodes() const {
         std::uint64_t total = 0;
-        for (const auto& slot : nodes_)
-            total += std::min(slot.value.load(std::memory_order_relaxed),
+        const auto count = active_.load(std::memory_order_acquire);
+        for (std::size_t i = 0; i < count; ++i)
+            total += std::min(nodes_[i].value.load(std::memory_order_relaxed),
                               std::numeric_limits<std::uint64_t>::max() - total);
         return total;
     }
@@ -71,7 +79,9 @@ class PositionParallelProgress {
         const auto add = [&](std::size_t value) {
             total += std::min(value, std::numeric_limits<std::size_t>::max() - total);
         };
-        for (const auto& slot : nodes_) {
+        const auto count = active_.load(std::memory_order_acquire);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& slot = nodes_[i];
             add(slot.memory.path.load(std::memory_order_relaxed));
             add(slot.memory.twin.load(std::memory_order_relaxed));
         }
@@ -81,7 +91,7 @@ class PositionParallelProgress {
     // 別ワーカーの頻繁な更新で同じキャッシュ行を取り合わない。
     struct alignas(64) Slot { std::atomic<std::uint64_t> value; TableMemoryProgress memory; };
     std::array<Slot, 32> nodes_;
-    std::atomic<std::size_t> position_bytes_;
+    std::atomic<std::size_t> position_bytes_, active_;
 };
 
 struct PositionParallelResult {
@@ -129,8 +139,9 @@ inline PositionParallelResult run_position_parallel(
   unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr,
   WorkerPositions* reusable_positions = nullptr) {
     PositionParallelResult output;
+    // 上限でワーカー数を絞る。失敗時にも前回の進捗を残さない。
     if (progress) {
-        progress->reset();
+        progress->reset(0);
         records.refresh_arena_usage(progress->position_usage());
     }
     if (!records.available() || !executor || count == 0 || count > 32)
@@ -156,6 +167,7 @@ inline PositionParallelResult run_position_parallel(
         return output;
     // １ワーカーの専有表では担当ビット・mutexは不要。
     if (count > 1 && !records.parallel_enabled()) return output;
+    if (progress) progress->reset_workers(count);
     using Worker = BasicDfpnSolver<SharedPositionRecordView>;
     WorkerPositions local_positions;
     auto& positions = reusable_positions ? *reusable_positions : local_positions;
@@ -228,10 +240,11 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr) {
-    if (progress) progress->reset();
-    if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
-    if (!plan) return {};
+    if (!executor || count == 0 || count > 32 || !plan) {
+        if (progress) progress->reset(0);
+        return {};
+    }
     BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr, nullptr, storage);
     auto* path = storage ? storage + arena.capacity() : nullptr;
     auto* twin = path ? path + (plan->path_record_bytes - plan->path_record_bytes % BoundedArena::allocation_alignment())

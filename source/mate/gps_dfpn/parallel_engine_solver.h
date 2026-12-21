@@ -76,7 +76,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     void set_hash_table(MateHashTable*) override {}
     void set_max_game_ply(int max_game_ply) override { max_game_ply_ = max_game_ply; }
     Move mate_dfpn(const Position& root, u64 node_limit) override {
-        progress_.reset();
+        // 根の短手数探索とOptimalLineは単独。並列探索に進むときだけ残りを初期化する。
+        progress_.reset(1);
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
         cycle_progress_.reset();
 #endif

@@ -1467,6 +1467,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         observed && progress.arena_bytes() == positionUsed);
         }
         {
+            PositionParallelProgress progress;
+            progress.slot(31)->store(10);
+            progress.worker_memory(31)->path.store(128);
+            progress.reset(1);
+            progress.slot(0)->store(7);
+            progress.worker_memory(0)->twin.store(64);
+            const bool single = progress.nodes() == 7 && progress.arena_bytes() == 64;
+            progress.reset(32);
+            const bool cleared = progress.nodes() == 0 && progress.arena_bytes() == 0;
+            progress.slot(31)->store(3);
+            progress.worker_memory(31)->path.store(256);
+            tester.test("GPS progress excludes inactive workers and resets reactivated slots",
+                        single && cleared && progress.nodes() == 3 && progress.arena_bytes() == 256);
+        }
+        {
             PositionRestartSignals signals;
             using RestartKey = PositionRestartSignals::RestartKey;
             const RestartKey first{HASH_KEY(11), HAND_ZERO, BLACK};
