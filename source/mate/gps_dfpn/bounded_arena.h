@@ -1,4 +1,4 @@
-// Bounded storage for future GPS df-pn tables.
+// Bounded storage for GPS df-pn tables.
 // Copyright (C) 2003-2014 Team GPS. See OSL-LICENSE.txt in this directory.
 #ifndef GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 #define GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
@@ -14,6 +14,7 @@
 #include <new>
 #include <mutex>
 
+#include "../../extra/key128.h"
 #include "../../memory.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -49,15 +50,19 @@ class BoundedArena {
     static constexpr std::size_t minimum_capacity() { return sizeof(Block) + Alignment; }
     static constexpr std::size_t allocation_alignment() { return Alignment; }
 
+    // storageを渡す場合は所有者が寿命を管理する。各探索で管理情報を作り直し、
+    // 前回の記録や空きリストは引き継がない。領域は他のarenaと重ねない。
     // usageとpeakは別々のatomicを渡す。同一ならusageのみ更新する。
     explicit BoundedArena(std::size_t bytes, std::atomic<std::size_t>* usage = nullptr,
-                          std::atomic<std::size_t>* peak = nullptr) : usage_(usage), peak_(peak == usage ? nullptr : peak) {
+                          std::atomic<std::size_t>* peak = nullptr, void* storage = nullptr) :
+        owns_storage_(!storage), usage_(usage), peak_(peak == usage ? nullptr : peak) {
+        assert(reinterpret_cast<std::uintptr_t>(storage) % Alignment == 0);
         if (peak_) peak_->store(0, std::memory_order_relaxed);
         publish_usage();
         bytes -= bytes % Alignment;
         if (bytes < sizeof(Block) + Alignment)
             return;
-        storage_ = std_aligned_alloc(Alignment, bytes);
+        storage_ = storage ? storage : std_aligned_alloc(Alignment, bytes);
         if (!storage_)
             return;
         capacity_ = bytes;
@@ -65,7 +70,7 @@ class BoundedArena {
         add_free(::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr});
     }
     ~BoundedArena() {
-        std_aligned_free(storage_);
+        if (owns_storage_) std_aligned_free(storage_);
         used_ = 0;
         publish_usage();
     }
@@ -213,6 +218,7 @@ class BoundedArena {
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
     bool allocation_failed_ = false;
+    const bool owns_storage_;
     std::atomic<std::size_t>* usage_ = nullptr;
     std::atomic<std::size_t>* peak_ = nullptr;
 };

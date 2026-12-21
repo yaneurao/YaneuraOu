@@ -311,7 +311,8 @@ class BasicDfpnSolver {
                               TableMemoryProgress* memory_progress = nullptr,
                               PvProgress* pv_progress = nullptr,
                               RootIterationConfig root_iteration = {},
-                              std::atomic<bool>* group_stop = nullptr) {
+                              std::atomic<bool>* group_stop = nullptr,
+                              void* path_storage = nullptr, void* twin_storage = nullptr) {
 #if defined(GPS_DFPN_TRACE_COMPARE)
         trace_hash_ = 14695981039346656037ULL;
         trace_calls_ = 0;
@@ -427,8 +428,10 @@ class BasicDfpnSolver {
                 record_storage->set_depth_scope(pos, depth_limit, short_search_.depth_frontier_refutation);
         }
         auto& records = *record_storage;
-        BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr);
-        BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr);
+        BoundedArena twin_arena(table_limits_.path_twin_bytes, memory_progress ? &memory_progress->twin : nullptr,
+                                nullptr, twin_storage);
+        BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr,
+                                nullptr, path_storage);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
                         table_limits_.path_record_bytes ? &path_arena : nullptr);
         // 表は反復間で保持し、手順依存の循環記録は毎回クリアする。

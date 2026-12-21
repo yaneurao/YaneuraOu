@@ -106,7 +106,8 @@ inline PositionParallelResult run_position_parallel(
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   PathCollectionConfig path_collection = {}, RecordCollectionConfig record_collection = {},
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
-  PositionParallelProgress* progress = nullptr, bool from_root = false) {
+  PositionParallelProgress* progress = nullptr, bool from_root = false,
+  unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr) {
     PositionParallelResult output;
     if (progress) {
         progress->reset();
@@ -176,10 +177,18 @@ inline PositionParallelResult run_position_parallel(
         auto worker_collection = path_collection;
         if (worker_collection.trigger)
             worker_collection.trigger = std::max<std::size_t>(1, worker_collection.trigger / count);
+        // 各ワーカーの先頭を整列単位に切り下げる。各arenaも容量を同じ単位に
+        // 切り下げるため、端数があっても隣のワーカーの範囲には入らない。
+        const auto slice = [count, i](unsigned char* storage, std::size_t total) -> void* {
+            if (!storage) return nullptr;
+            const auto offset = total / count * i + std::min(i, total % count);
+            return storage + (offset - offset % BoundedArena::allocation_alignment());
+        };
         output.workers[i] = solvers[i]->search(*positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
-          nullptr, {}, &group_stop);
+          nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
+          slice(twin_storage, table_limits.path_twin_bytes));
     });
     for (std::size_t i = 0; i < count; ++i) {
         const auto& result = output.workers[i];
@@ -190,18 +199,22 @@ inline PositionParallelResult run_position_parallel(
     return output;
 }
 
-// 単一の表arena予算から共有局面表と各ワーカーの手順表を確保する試験用入口。
+// storageを指定するときは、整列済みのtotal_arena_bytes分の領域を全ワーカー終了まで専有する。
 // 固定管理領域・Position・探索作業領域などはarena外であり、この枠には含まれない。
 inline PositionParallelResult run_position_parallel_with_arena_budget(
   const Position& root, std::size_t total_arena_bytes, std::size_t count,
   const PositionParallelExecutor& executor, std::uint64_t node_limit, int depth_limit,
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
-  ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false) {
+  ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
+  unsigned char* storage = nullptr) {
     if (progress) progress->reset();
     if (!executor || count == 0 || count > 32) return {};
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!plan) return {};
-    BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr);
+    BoundedArena arena(plan->position_record_bytes, progress ? progress->position_usage() : nullptr, nullptr, storage);
+    auto* path = storage ? storage + arena.capacity() : nullptr;
+    auto* twin = path ? path + (plan->path_record_bytes - plan->path_record_bytes % BoundedArena::allocation_alignment())
+                      : nullptr;
     // OSL_DFPN_SMPの非TBB版は、１ワーカーでも局面表を256区画にする。
     // 単独探索では区画ロックは不要なのでparallelだけ無効にする。
     ConcurrentPositionRecordTable records(arena, count > 1);
@@ -209,7 +222,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
-                                        progress, from_root);
+                                        progress, from_root, path, twin);
     result.position_allocation_failed = arena.allocation_failed();
     return result;
 }

@@ -439,6 +439,7 @@ class YaneuraOuMateEngine: public Engine {
         useHistoryGps = solver_type == history_gps_name;
         usePositionParallel = solver_type == position_parallel_name;
         if (!useHistoryGps) historyGpsSolver.release();
+        if (!usePositionParallel) positionParallelSolver.alloc(0);
         assumeSfenRoot = solver_type == solver_list[12] || solver_type == solver_list[14]
                       || solver_type == solver_list[16] || solver_type == solver_list[18] || solver_type == solver_list[20]
                       || solver_type == solver_list[22];
