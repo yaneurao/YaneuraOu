@@ -111,11 +111,59 @@ class YaneuraOuMateWorker: public Generic::Worker {
     bool searchShutdown = false;
     std::thread searchThread;
 
-    // 探索完了の監視と停止通知はWorker側で行い、探索用スレッドは次の局面でも再利用する。
+    // searchMutexで保護。pvPeriod == 0 は途中PVの予約なし。
+    ElapsedTimer pvTimer{0};
+    TimePoint pvPeriod = 0;
+    TimePoint nextPv = 0;
+
+    void print_pv(const ElapsedTimer& time) {
+        auto elapsed        = std::max(TimePoint(1), time.elapsed());
+        u64  nodes_searched = solver.get_nodes_searched();
+
+        // nps算出
+        u64 nps = nodes_searched * 1000 / elapsed;
+
+        sync_cout << "info time " << elapsed << " nodes " << nodes_searched << " nps " << nps
+                  << " hashfull " << solver.hashfull() << " pv"
+                  << USIEngine::move(solver.get_current_pv()) << sync_endl;
+    }
+
+    void ensure_search_thread() {
+        if (!searchThread.joinable())
+            searchThread = std::thread([this] { search_loop(); });
+    }
+
+    void start_periodic_pv(const ElapsedTimer& time, TimePoint interval) {
+        ensure_search_thread();
+        std::lock_guard<std::mutex> lock(searchMutex);
+        pvTimer = time;
+        pvPeriod = interval;
+        const auto deadline = now() + interval;
+        // 以前の予約で先に起床するなら、その時に新しい予定を確認すればよい。
+        if (!nextPv || deadline < nextPv)
+            searchCv.notify_one();
+        nextPv = deadline;
+    }
+
+    // 時間制限付き等では探索ジョブを実行し、GPSdfpnの無制限探索では
+    // 途中PVだけを担当する。短い探索のたびに起床・完了待ちを繰り返さない。
     void search_loop() {
         std::unique_lock<std::mutex> lock(searchMutex);
         for (;;) {
-            searchCv.wait(lock, [this] { return searchShutdown || searchBusy; });
+            while (!searchShutdown && !searchBusy) {
+                if (!pvPeriod) {
+                    nextPv = 0;
+                    searchCv.wait(lock);
+                    continue;
+                }
+                auto remaining = nextPv - now();
+                if (remaining > 0)
+                    searchCv.wait_for(lock, std::chrono::milliseconds(remaining));
+                else {
+                    print_pv(pvTimer);
+                    nextPv = now() + pvPeriod;
+                }
+            }
             if (searchShutdown) return;
             auto job = std::move(searchJob);
             lock.unlock();
@@ -127,9 +175,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
     }
 
     void start_search_job(std::function<void()> job) {
-        // 時間監視または途中PVが必要になった最初の探索でだけ生成する。
-        if (!searchThread.joinable())
-            searchThread = std::thread([this] { search_loop(); });
+        ensure_search_thread();
         {
             std::lock_guard<std::mutex> lock(searchMutex);
             searchJob = std::move(job);
@@ -205,25 +251,21 @@ class YaneuraOuMateWorker: public Generic::Worker {
         TimePoint lastPvOutput = 0;                      // 前回のPV出力時刻
         TimePoint pvInterval   = options["PvInterval"];  // PV出力間隔
 
-        // 読み筋の出力するヘルパ
-        auto print_pv = [&]() {
-            auto elapsed        = std::max(TimePoint(1), time.elapsed());
-            u64  nodes_searched = solver.get_nodes_searched();
-
-            // nps算出
-            u64 nps = nodes_searched * 1000 / elapsed;
-
-            sync_cout << "info time " << elapsed << " nodes " << nodes_searched << " nps " << nps
-                      << " hashfull " << solver.hashfull() << " pv"
-                      << USIEngine::move(solver.get_current_pv()) << sync_endl;
-        };
-
-
-        // USIの無制限指定はINT32_MAX。監視が不要ならメインワーカーが
-        // 直接探索し、外部からのstopはエンジンがソルバーにも通知する。
-        const bool direct = gpsGoal && !pvInterval && (!limits.mate || limits.mate == INT32_MAX);
+        // USIの無制限指定はINT32_MAX。GPSdfpnは外部stopが直接届くため、
+        // 時間制限がなければ途中PVの有無にかかわらずメインワーカーで探索できる。
+        const bool direct = gpsGoal && (!limits.mate || limits.mate == INT32_MAX);
         if (direct)
+        {
+            if (pvInterval)
+                start_periodic_pv(time, pvInterval);
             move = solver.mate_dfpn(rootPos);
+            if (pvInterval)
+            {
+                // 出力中なら完了を待ち、次の局面に古いPVを出さない。
+                std::lock_guard<std::mutex> lock(searchMutex);
+                pvPeriod = 0;
+            }
+        }
         else
         {
             // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
@@ -254,7 +296,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
                 auto elapsed = time.elapsed();
                 if (pvInterval && elapsed > lastPvOutput + pvInterval)
                 {
-                    print_pv();
+                    print_pv(time);
                     lastPvOutput = time.elapsed();
                 }
             }
@@ -269,7 +311,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
 #endif
 
         // 最後に必ず1回PVを出力する。
-        print_pv();
+        print_pv(time);
 
         if (limits.mate && completedAt >= limits.mate)
         {

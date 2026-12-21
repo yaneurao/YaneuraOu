@@ -83,6 +83,26 @@ def main():
                     if lines[-1] != 'checkmate timeout':
                         raise AssertionError(f'expected timeout with PV disabled: {lines}')
                     easy_mate()
+                    # Replacing a long pending interval must wake the PV thread.
+                    send('setoption name PvInterval value 100000')
+                    easy_mate('go mate infinite')
+                    send('setoption name PvInterval value 10')
+                    send('position sfen ' + HARD_GPS)
+                    send('go mate infinite')
+                    for _ in range(2):
+                        lines = until('info time ')
+                        if any(line.startswith('checkmate ') for line in lines):
+                            raise AssertionError(f'expected periodic PV during search: {lines}')
+                    send('stop')
+                    lines = until('checkmate ')
+                    if lines[-1] != 'checkmate none':
+                        raise AssertionError(f'expected stop after periodic PV: {lines}')
+                    # No periodic output may escape into the idle interval.
+                    time.sleep(0.04)
+                    send('isready')
+                    lines = until('readyok')
+                    if any(line.startswith('info time ') for line in lines):
+                        raise AssertionError(f'PV after search completion: {lines}')
                     send('setoption name PvInterval value 1000')
                 for _ in range(20):
                     easy_mate()
