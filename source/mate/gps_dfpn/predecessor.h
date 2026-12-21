@@ -101,9 +101,10 @@ inline std::optional<PredecessorKey> successor_key(const HASH_KEY& board,
         if (captured != NO_PIECE)
         {
             const PieceType raw = raw_type_of(captured);
+            // 持駒の格納欄が満杯かどうかだけを調べる。枚数へのシフトは不要。
             if (color_of(captured) == turn || type_of(captured) == KING
                 || type_of(captured) > DRAGON || raw < PAWN || raw >= PIECE_HAND_NB
-                || hand_count(stands[turn], raw) >= PIECE_BIT_MASK[raw])
+                || hand_exists(stands[turn], raw) == PIECE_BIT_MASK2[raw])
                 return std::nullopt;
             next_board ^= Zobrist::psq[captured][move.to_sq()];
             add_hand(stands[turn], raw);
