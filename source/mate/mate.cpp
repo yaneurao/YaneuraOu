@@ -26,13 +26,12 @@ void init_mate_1ply();
 // Mate関連で使うテーブルの初期化
 void init() { init_mate_1ply(); }
 
+#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
 // 網羅版は検出対象を限定しない。指し手生成が打歩詰めを除外し、
 // 自玉への王手も合法手生成またはlegal()で確認する。
 Move mate_1ply_complete(Position& pos) {
     assert(pos.square<KING>(~pos.side_to_move()) != SQ_NB);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
     assert(pos.remaining_state_capacity() > 0);
-#endif
     const auto is_mate = [&](Move move) {
         pos.do_move(move, true);
         const bool result = MoveList<LEGAL_ALL>(pos).size() == 0;
@@ -58,6 +57,7 @@ Move mate_1ply_complete(Position& pos) {
     }
     return Move::none();
 }
+#endif
 
 // ---------------------
 // weak_mate_3ply()

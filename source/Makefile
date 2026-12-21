@@ -361,7 +361,6 @@ SOURCES  = \
 	extra/long_effect.cpp                                                      \
 	extra/sfen_packer.cpp                                                      \
 	mate/mate.cpp                                                              \
-	mate/gps_dfpn/osl_arena_map.cpp                                            \
 	mate/mate1ply_without_effect.cpp                                           \
 	mate/mate1ply_with_effect.cpp                                              \
 	mate/mate_solver.cpp                                                       \
@@ -698,6 +697,11 @@ endif
 # YANEURAOU_EDITION , CPUターゲット名 などのシンボルをコンパイル時に定義してやる。
 CPPFLAGS += -D$(YANEURAOU_EDITION) -DTARGET_CPU=\"$(TARGET_CPU)\"
 NVCC_CPPFLAGS += -D$(YANEURAOU_EDITION) -DTARGET_CPU=\"$(TARGET_CPU)\"
+
+# config.h で USE_MATE_DFPN が有効になる詰将棋版・ふかうら王（兼用版を含む）と明示指定時のみ。
+ifneq (,$(filter -DYANEURAOU_MATE_ENGINE -DYANEURAOU_ENGINE_DEEP -DUSE_MATE_DFPN -DUSE_MATE_DFPN=%,$(CPPFLAGS)))
+	SOURCES += mate/gps_dfpn/osl_arena_map.cpp
+endif
 
 ifeq ($(DUAL_ENGINE_SMOKE),1)
 ifneq ($(DUAL_ENGINE),1)
