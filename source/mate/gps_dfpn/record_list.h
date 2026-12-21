@@ -160,7 +160,10 @@ class RecordList {
         std::uint32_t proof_hint = 1, disproof_hint = 1;
         for (const auto& record : records_) {
             if (record.stands[BLACK] == black) {
-                if (record.stands[WHITE] != white) return Record(black, white);
+                // 同じ先手持駒の記録は１件だけ。優越による確定時は直ちに
+                // 走査を終えるため、ここでは result はまだ初期値のまま。
+                // 不一致時も同じ変数を返し、戻り値への直接構築を可能にする。
+                if (record.stands[WHITE] != white) return result;
                 materialize_into(record, result);
                 if (result.proof_disproof.is_final()) break;
                 continue;
