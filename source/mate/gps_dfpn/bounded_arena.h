@@ -104,8 +104,13 @@ class BoundedArena {
             publish_usage();
             return block + 1;
         }
+        allocation_failed_ = true;
         return nullptr;
     }
+
+    // 有効なサイズの要求に応じられなかった履歴。GC後の再試行で成功しても残す。
+    // 共有時は全ワーカーの終了後にのみ読む。
+    bool allocation_failed() const { return allocation_failed_; }
 
     // 前後の空き領域だけを結合し、後続の探索で再利用できるようにする。
     void release(void* ptr) {
@@ -207,6 +212,7 @@ class BoundedArena {
     std::mutex* shared_mutex_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t used_ = 0;
+    bool allocation_failed_ = false;
     std::atomic<std::size_t>* usage_ = nullptr;
     std::atomic<std::size_t>* peak_ = nullptr;
 };

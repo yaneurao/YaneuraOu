@@ -7802,11 +7802,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena twinArena(4096);
             const bool heapTwins = exerciseTwins(nullptr);
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
-            BoundedArena smallArena(256);
+            BoundedArena smallArena(224); // 32bit環境でも1チャンクだけ収まる。
             TwinList limited;
             bool retained = true;
             for (int i = 0; i < 14; ++i) retained &= limited.push_front(first, &smallArena);
-            retained &= !limited.push_front(second, &smallArena) && limited.size() == 14
+            retained &= !smallArena.allocation_failed() && !limited.push_front(second, &smallArena)
+                     && smallArena.allocation_failed() && limited.size() == 14
                      && limited.contains(PathEncoding(BLACK, 2)) && !limited.contains(second);
             limited.clear();
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
@@ -11390,6 +11391,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 reasonWorkers[0].status = reasonWorkers[1].status = DfpnStatus::TableLimit;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))
                           == "GPS parallel search table limit reached";
+                reasonWorkers[0].path_allocation_failed = true;
+                reasonWorkers[1].twin_allocation_failed = true;
+                reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers, true))
+                          == "GPS table limit reached; allocation failures observed in position, path, twin";
                 reasonWorkers[0].status = DfpnStatus::NodeLimit;
                 reasonWorkers[1].status = DfpnStatus::Stopped;
                 reasonOk &= std::string(ParallelPositionEngineSolver::incomplete_search_reason(reasonWorkers))

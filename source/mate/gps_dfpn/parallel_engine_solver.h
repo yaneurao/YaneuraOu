@@ -207,7 +207,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                 if (worker.status == DfpnStatus::TableLimit)
                     out_of_memory_.store(true, std::memory_order_relaxed);
             if (!stop.load(std::memory_order_relaxed))
-                reason_ = incomplete_search_reason(group.workers);
+                reason_ = incomplete_search_reason(group.workers, group.position_allocation_failed);
             return Move::none();
         }
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
@@ -310,7 +310,8 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     CycleGraphProgress cycle_progress_{};
 #endif
     // 複数ワーカーで異なる理由が混ざった場合、単一の原因と断定しない。
-    static const char* incomplete_search_reason(const std::vector<DfpnResult>& workers) {
+    static const char* incomplete_search_reason(const std::vector<DfpnResult>& workers,
+                                                bool position_allocation_failed = false) {
         unsigned causes = 0;
         for (const auto& worker : workers) {
             switch (worker.status) {
@@ -327,7 +328,25 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
                        ? "GPS parallel worker node limit reached (budget split between workers)"
                        : "GPS parallel search node limit reached";
         case 2: return "GPS parallel search depth limit reached";
-        case 4: return "GPS parallel search table limit reached";
+        case 4: {
+            // GCで回復した確保失敗も含むので、最終的な停止原因とは断定しない。
+            unsigned failed = position_allocation_failed ? 1 : 0;
+            for (const auto& worker : workers) {
+                if (worker.path_allocation_failed) failed |= 2;
+                if (worker.twin_allocation_failed) failed |= 4;
+            }
+            static constexpr const char* reasons[] = {
+                "GPS parallel search table limit reached",
+                "GPS table limit reached; allocation failures observed in position",
+                "GPS table limit reached; allocation failures observed in path",
+                "GPS table limit reached; allocation failures observed in position, path",
+                "GPS table limit reached; allocation failures observed in twin",
+                "GPS table limit reached; allocation failures observed in position, twin",
+                "GPS table limit reached; allocation failures observed in path, twin",
+                "GPS table limit reached; allocation failures observed in position, path, twin",
+            };
+            return reasons[failed];
+        }
         case 8: return "GPS parallel search encountered an unsupported case";
         case 0:
         case 16: return "GPS parallel search did not resolve the position";

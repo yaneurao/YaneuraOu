@@ -269,7 +269,11 @@ class YaneuraOuMateWorker: public Generic::Worker {
         else if (move.load() == Move::none())
         {
             if (solver.is_out_of_memory())
+            {
                 sync_cout << "info string Out Of Memory." << sync_endl;
+                if (const char* reason = solver.incomplete_reason())
+                    sync_cout << "info string " << reason << sync_endl;
+            }
             else if (const char* reason = solver.config_error())
                 sync_cout << "info string " << reason << sync_endl;
             else if (const char* reason = solver.incomplete_reason())

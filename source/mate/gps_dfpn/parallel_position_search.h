@@ -71,6 +71,7 @@ struct PositionParallelResult {
     std::vector<TableLimits> worker_table_limits;
     std::optional<std::size_t> winner;
     std::uint64_t total_nodes = 0;
+    bool position_allocation_failed = false;
 };
 
 // 既存の試験ソルバーと同じ4:3:1の配分。端数は循環手順表に割り当てる。
@@ -206,9 +207,11 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     ConcurrentPositionRecordTable records(arena, count > 1);
     const PathCollectionConfig paths{std::max<std::size_t>(1, plan->path_record_bytes / 512), 64};
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
-    return run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
-                                 external_stop, paths, positions, *plan, short_search, total_arena_bytes, progress,
-                                 from_root);
+    auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
+                                        external_stop, paths, positions, *plan, short_search, total_arena_bytes,
+                                        progress, from_root);
+    result.position_allocation_failed = arena.allocation_failed();
+    return result;
 }
 
 } // namespace YaneuraOu::Mate::GpsDfpn

@@ -271,6 +271,8 @@ struct DfpnResult {
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     std::uint64_t traced_defense_hint_promotions = 0;
 #endif
+    bool path_allocation_failed = false;
+    bool twin_allocation_failed = false;
 };
 
 // GPSdfpn の探索本体。並列探索では各ワーカーが共有局面表を参照する。
@@ -470,6 +472,8 @@ class BasicDfpnSolver {
             && result.record.proof_disproof.is_checkmate_fail())
             status = DfpnStatus::DepthLimit;
         DfpnResult output{status, result.record, nodes_};
+        output.path_allocation_failed = path_arena.allocation_failed();
+        output.twin_allocation_failed = twin_arena.allocation_failed();
         output.path_collections = path_collections_;
         output.path_records_collected = path_records_collected_;
         output.record_collections = record_collections_;
