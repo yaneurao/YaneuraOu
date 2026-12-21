@@ -146,22 +146,30 @@ class DefenseChildren {
         push_back(child.move, std::move(child.state), child.skipped, child.history_blocked);
     }
     // 攻方と同様、照会した記録は中間の Child に移さず各配列へ直接渡す。
-    void push_back(Move move, DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
-        if (!fixed_) fixed_.reset(new Storage);
+    // 通常の展開は reserve 済み。初回確保と151手目以降の処理だけを分離する。
+    FORCE_INLINE void push_back(Move move, DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
+        if (!fixed_) reserve(1);
         const auto i = size_;
-        if (i < FixedCapacity) {
-            auto& storage = *fixed_;
-            storage.moves[i] = move;
-            assert(storage.live_records == i);
-            ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
-            ++storage.live_records;
-            storage.paths[i] = state.path;
-            storage.keys[i] = state.child_key;
-            storage.payloads[i] = {false, skipped, history_blocked, state.working};
-        } else
-            overflow_.push_back({move, std::move(state), skipped, history_blocked});
+        if (i >= FixedCapacity) {
+            append_overflow(move, std::move(state), skipped, history_blocked);
+            return;
+        }
+        auto& storage = *fixed_;
+        storage.moves[i] = move;
+        assert(storage.live_records == i);
+        ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
+        ++storage.live_records;
+        storage.paths[i] = state.path;
+        storage.keys[i] = state.child_key;
+        storage.payloads[i] = {false, skipped, history_blocked, state.working};
         ++size_;
     }
+   private:
+    void append_overflow(Move move, DefenseChild&& state, bool skipped, bool history_blocked) {
+        overflow_.push_back({move, std::move(state), skipped, history_blocked});
+        ++size_;
+    }
+   public:
     void set(std::size_t i, Move move, DefenseChild&& state, bool skipped, bool history_blocked) {
         assert(i < size_);
         if (i >= FixedCapacity) { overflow_[i - FixedCapacity] = {move, std::move(state), skipped, history_blocked}; return; }
