@@ -54,12 +54,16 @@ class PositionRestartSignals {
             if (!slot.pending || depth < slot.pending->depth) {
                 ++slot.sequence;
                 slot.pending = RestartSignal{key, depth, slot.sequence, i};
+                slot.has_pending.store(true, std::memory_order_release);
             }
         }
     }
     std::optional<RestartSignal> restart_pending(unsigned worker) const {
         if (worker >= restart_slots_.size()) return std::nullopt;
         auto& slot = restart_slots_[worker];
+        // 通知がない通常時はロックを取らない。通知本体は必ずロック内で
+        // 読み直す。フラグ確認後に解除・差し替えが起きても古い値を返さない。
+        if (!slot.has_pending.load(std::memory_order_acquire)) return std::nullopt;
         std::lock_guard<std::mutex> lock(slot.mutex);
         return slot.pending;
     }
@@ -70,17 +74,20 @@ class PositionRestartSignals {
         std::lock_guard<std::mutex> lock(slot.mutex);
         if (observed.worker != worker || !slot.pending || slot.pending->sequence != observed.sequence) return false;
         slot.pending.reset();
+        slot.has_pending.store(false, std::memory_order_release);
         return true;
     }
     void clear() {
         for (auto& slot : restart_slots_) {
             std::lock_guard<std::mutex> lock(slot.mutex);
             slot.pending.reset();
+            slot.has_pending.store(false, std::memory_order_release);
         }
     }
    private:
     struct RestartSlot {
         mutable std::mutex mutex;
+        std::atomic<bool> has_pending{false};
         std::optional<RestartSignal> pending;
         std::uint64_t sequence = 0;
     };
