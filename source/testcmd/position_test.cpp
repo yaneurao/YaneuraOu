@@ -7790,15 +7790,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             BoundedArena twinArena(4096);
             const bool heapTwins = exerciseTwins(nullptr);
             const bool boundedTwins = exerciseTwins(&twinArena) && twinArena.used() == 0;
-            BoundedArena smallArena(BoundedArena::minimum_capacity());
+            BoundedArena smallArena(256);
             TwinList limited;
-            const bool firstAdded = limited.push_front(first, &smallArena);
-            const bool secondRejected = !limited.push_front(second, &smallArena);
-            const bool retained = limited.size() == 1 && limited.contains(first) && !limited.contains(second);
+            bool retained = true;
+            for (int i = 0; i < 14; ++i) retained &= limited.push_front(first, &smallArena);
+            retained &= !limited.push_front(second, &smallArena) && limited.size() == 14
+                     && limited.contains(PathEncoding(BLACK, 2)) && !limited.contains(second);
             limited.clear();
             tester.test("GPS twin lists preserve entries, ownership and allocation failure",
-                        heapTwins && boundedTwins && firstAdded && secondRejected && retained
-                        && smallArena.used() == 0);
+                        heapTwins && boundedTwins && retained && smallArena.used() == 0);
+            for (int i = 0; i < 30; ++i) retained &= limited.push_front(i ? second : first, &twinArena);
+            retained &= limited.size() == 30 && limited.contains(first) && limited.contains(second);
+            limited.clear();
+            tester.test("GPS twin lookup crosses chunk boundaries", retained && twinArena.used() == 0);
             TwinList mixed;
             const bool mixedAdded = mixed.push_front(first) && !mixed.push_front(second, &twinArena);
             const bool mixedFound = mixed.size() == 1 && mixed.contains(first) && !mixed.contains(second);

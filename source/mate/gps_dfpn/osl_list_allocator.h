@@ -5,7 +5,7 @@
 #include <memory>
 #include <type_traits>
 
-namespace YaneuraOu::Mate::GpsDfpn { class BoundedArena; }
+#include "bounded_arena.h"
 namespace YaneuraOu::Mate::GpsDfpn::detail {
 using ListAllocate = void* (*)(std::size_t);
 void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate);
@@ -19,7 +19,7 @@ template<typename T> struct ListAllocator {
     explicit ListAllocator(BoundedArena* a = nullptr) noexcept : arena(a) {}
     template<typename U> ListAllocator(const ListAllocator<U>& other) noexcept : arena(other.arena) {}
     T* allocate(std::size_t count) {
-        static_assert(alignof(T) <= 32);
+        static_assert(alignof(T) <= BoundedArena::allocation_alignment());
         return static_cast<T*>(allocate_list_node(arena, count, sizeof(T), [](std::size_t n) -> void* {
             return std::allocator<T>{}.allocate(n);
         }));

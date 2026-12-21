@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 #define GPS_DFPN_BOUNDED_ARENA_H_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cassert>
@@ -17,18 +18,19 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 単一スレッド用。確保した領域と管理情報は指定バイト数に収まる。
+// 共有時は所有者がmutexを設定する。確保した領域と管理情報は指定バイト数に収まる。
 // プロセス全体のメモリ上限ではない。確保失敗はnullptrで返す。
-// 返すポインタは少なくとも32バイトに整列し、releaseにはこの領域の有効なポインタだけを渡す。
+// 返すポインタはallocation_alignment() バイトに整列し、releaseにはこの領域の有効なポインタだけを渡す。
 // 個々のオブジェクトの構築・破棄は呼び出し側が行う。
 class BoundedArena {
-    static constexpr std::size_t Alignment = alignof(std::max_align_t) > 32 ? alignof(std::max_align_t) : 32;
+    // 256bit局面キーの32バイト整列も維持する。通常の64bit版は16バイト。
+    static constexpr std::size_t Alignment = std::max({alignof(std::max_align_t), alignof(HASH_KEY), 2 * sizeof(void*)});
     static constexpr std::size_t FreeFlag = 1;
     struct alignas(Alignment) Block {
         // サイズはAlignmentの倍数なので、最下位bitを空き状態に使う。
         std::size_t size_and_flags;
         Block* prev;
-        Block* next;
+        // 後続ブロックの位置はサイズから復元できるため、格納しない。
         std::size_t size() const { return size_and_flags & ~FreeFlag; }
         bool is_free() const { return bool(size_and_flags & FreeFlag); }
         void set_size(std::size_t bytes) { size_and_flags = bytes | (size_and_flags & FreeFlag); }
@@ -38,7 +40,7 @@ class BoundedArena {
         Block* free_prev;
         Block* free_next;
     };
-    static_assert(sizeof(Block) % Alignment == 0);
+    static_assert(sizeof(Block) == Alignment);
     static_assert(sizeof(FreeLinks) <= Alignment);
 
    public:
@@ -60,7 +62,7 @@ class BoundedArena {
             return;
         capacity_ = bytes;
         free_.fill(nullptr);
-        add_free(::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr, nullptr});
+        add_free(::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr});
     }
     ~BoundedArena() {
         std_aligned_free(storage_);
@@ -91,10 +93,9 @@ class BoundedArena {
             if (remainder >= sizeof(Block) + Alignment)
             {
                 auto* location = reinterpret_cast<unsigned char*>(block + 1) + bytes;
-                auto* split = ::new (location) Block{(remainder - sizeof(Block)) | FreeFlag, block, block->next};
-                if (split->next)
-                    split->next->prev = split;
-                block->next = split;
+                auto* split = ::new (location) Block{(remainder - sizeof(Block)) | FreeFlag, block};
+                if (auto* following = next_block(split))
+                    following->prev = split;
                 block->set_size(bytes);
                 add_free(split);
             }
@@ -115,23 +116,20 @@ class BoundedArena {
         assert(!block->is_free() && used_ >= sizeof(Block) + block->size());
         used_ -= sizeof(Block) + block->size();
         block->size_and_flags |= FreeFlag;
-        if (block->next && block->next->is_free())
+        if (auto* next = next_block(block); next && next->is_free())
         {
-            Block* next = block->next;
             remove_free(next);
             block->set_size(block->size() + sizeof(Block) + next->size());
-            block->next = next->next;
-            if (block->next)
-                block->next->prev = block;
+            if (auto* following = next_block(block))
+                following->prev = block;
         }
         if (block->prev && block->prev->is_free())
         {
             Block* prev = block->prev;
             remove_free(prev);
             prev->set_size(prev->size() + sizeof(Block) + block->size());
-            prev->next = block->next;
-            if (prev->next)
-                prev->next->prev = prev;
+            if (auto* following = next_block(prev))
+                following->prev = prev;
             block = prev;
         }
         add_free(block);
@@ -146,7 +144,7 @@ class BoundedArena {
     void discard_all() {
         assert(can_discard_all());
         free_.fill(nullptr);
-        add_free(::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr, nullptr});
+        add_free(::new (storage_) Block{(capacity_ - sizeof(Block)) | FreeFlag, nullptr});
         used_ = 0;
         publish_usage();
     }
@@ -166,6 +164,11 @@ class BoundedArena {
     bool observes_peak(const std::atomic<std::size_t>* observer) const { return observer && peak_ == observer; }
 
    private:
+    Block* next_block(Block* block) const {
+        auto* next = reinterpret_cast<unsigned char*>(block + 1) + block->size();
+        if (next == static_cast<unsigned char*>(storage_) + capacity_) return nullptr;
+        return std::launder(reinterpret_cast<Block*>(next));
+    }
     void publish_usage() const {
         if (usage_)
             usage_->store(used_, std::memory_order_relaxed);

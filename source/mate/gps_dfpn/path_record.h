@@ -4,6 +4,7 @@
 #define GPS_DFPN_PATH_RECORD_H_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
@@ -20,9 +21,15 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 本家のSimpleTwinListと同じ前方リスト。指定されたarenaは解放まで生存すること。
+// PathEncoding の等値判定は64bitの value() だけを使う。深さは手順を延ばす側が保持する。
+// １局面に多数の循環手順が集まる長編でも、リンクと領域管理情報を毎回確保しない。
 class TwinList {
-    using List = std::forward_list<PathEncoding, detail::ListAllocator<PathEncoding>>;
+    struct Chunk {
+        std::size_t count = 0;
+        std::array<std::uint64_t, 14> values;
+        Chunk() noexcept {}
+    };
+    using List = std::forward_list<Chunk, detail::ListAllocator<Chunk>>;
    public:
     TwinList() = default;
     ~TwinList() = default;
@@ -31,14 +38,15 @@ class TwinList {
     TwinList(TwinList&& other) noexcept : paths_(std::move(other.paths_)) {}
     TwinList& operator=(TwinList&&) = delete;
     bool empty() const { return paths_.empty(); }
-    // 件数は回収時にだけ必要なので、各経路記録には保持しない。
     std::size_t size() const {
-        return static_cast<std::size_t>(std::distance(paths_.begin(), paths_.end()));
+        std::size_t count = 0;
+        for (const auto& chunk : paths_) count += chunk.count;
+        return count;
     }
     bool contains(const PathEncoding& path) const {
-        for (const auto& value : paths_)
-            if (value == path)
-                return true;
+        for (const auto& chunk : paths_)
+            for (auto i = chunk.count; i > 0; --i)
+                if (chunk.values[i - 1] == path.value()) return true;
         return false;
     }
     bool contains_after_move(const PathEncoding& parent, Move move) const {

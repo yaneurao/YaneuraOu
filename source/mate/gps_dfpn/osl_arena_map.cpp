@@ -37,13 +37,17 @@ void release_list_node(BoundedArena* arena, void* node) noexcept {
 } // namespace detail
 
 bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
-    static_assert(std::is_nothrow_copy_constructible_v<PathEncoding>);
     if (paths_.empty() && paths_.get_allocator().arena != arena)
-        paths_ = List(detail::ListAllocator<PathEncoding>(arena));
+        paths_ = List(detail::ListAllocator<Chunk>(arena));
     else if (paths_.get_allocator().arena != arena)
         return false;
-    try { paths_.push_front(path); return true; }
-    catch (const std::bad_alloc&) { return false; }
+    if (paths_.empty() || paths_.front().count == paths_.front().values.size()) {
+        try { paths_.emplace_front(); }
+        catch (const std::bad_alloc&) { return false; }
+    }
+    auto& chunk = paths_.front();
+    chunk.values[chunk.count++] = path.value();
+    return true;
 }
 
 PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
