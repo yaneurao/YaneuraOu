@@ -33,7 +33,12 @@ inline void for_each_legal_check(const Position& pos, Append&& append) {
     }
 }
 
+// 攻方ノードの準備では、合法王手がないときだけ打歩詰めと通常の不詰を区別する。
+// それ以外の呼び出し元には、他の王手があっても従来どおり候補の有無を返す。
+enum class PawnMateCheck { Always, LeafOnly };
+
 // 攻方の合法な王手を生成する。自玉に王手がある場合も回避王手を含む。
+template<PawnMateCheck pawn_mate = PawnMateCheck::Always>
 inline CheckMoves generate_check_moves(const Position& pos, bool osl_order = false,
                                        std::vector<Move>* reusable_moves = nullptr) {
     CheckMoves result;
@@ -43,8 +48,9 @@ inline CheckMoves generate_check_moves(const Position& pos, bool osl_order = fal
         result.moves.clear();
     }
     if (pos.square<KING>(~pos.side_to_move()) == SQ_NB) return result;
-    if (!pos.checkers()) result.has_pawn_checkmate = has_pawn_drop_mate_candidate(pos);
     for_each_legal_check(pos, [&](Move move) { result.moves.push_back(move); });
+    if (pawn_mate == PawnMateCheck::Always || result.moves.empty())
+        result.has_pawn_checkmate = has_pawn_drop_mate_candidate(pos);
     order_promotion_pairs(result.moves);
     if (osl_order) order_osl_segments(pos, result.moves);
     return result;

@@ -329,7 +329,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
     const CheckMoves* checks = generated_checks;
     if (!checks)
     {
-        local_checks = generate_check_moves(pos, osl_order, reusable_checks);
+        local_checks = generate_check_moves<PawnMateCheck::LeafOnly>(pos, osl_order, reusable_checks);
         recycle.borrowed = reusable_checks != nullptr;
         checks = &*local_checks;
     }
