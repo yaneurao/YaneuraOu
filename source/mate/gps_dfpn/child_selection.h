@@ -23,9 +23,9 @@ class ChildSelection {
     void add(std::size_t index, std::uint32_t primary, std::uint32_t contribution,
              std::uint32_t original_contribution) {
         assert(index < child_count_);
-        const bool better_tie = primary == minimum_ && contribution
-                             && contribution < selected_original_contribution_;
-        if (primary < minimum_ || better_tie)
+        // OSL と同じく最小値を先に比較し、同点のときだけ寄与を比べる。
+        if (primary < minimum_
+            || (primary == minimum_ && contribution && contribution < selected_original_contribution_))
         {
             second_ = minimum_;
             minimum_ = primary;
