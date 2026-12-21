@@ -76,11 +76,15 @@ FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild&
         }, [&](Color side) { return side == pos.side_to_move() ? support.attack : support.defense; });
         if (!liberty) return false;
         child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, support, &child.proof_cost);
+        // 初期値は証明数・反証数ともに正なので、NoEscape にはならない。
+        child.pawn_foul = false;
+        return true;
     }
-    else if (!skip_resolved_path || !child.record.proof_disproof.is_final())
+    if (!skip_resolved_path || !child.record.proof_disproof.is_final())
         child.proof_cost = attack_proof_cost(pos, move, effect_cache);
     child.pawn_foul = child.record.proof_disproof.is_pawn_drop_foul(move);
-    child.record.proof_disproof = result_after_move(child.record.proof_disproof, move);
+    if (child.pawn_foul)
+        child.record.proof_disproof = ProofDisproof::pawn_checkmate();
     return true;
 }
 
