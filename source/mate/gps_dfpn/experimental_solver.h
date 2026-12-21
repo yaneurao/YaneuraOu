@@ -699,11 +699,11 @@ class BasicExperimentalSolver {
         std::vector<DagTraceFrame>* frames_;
     };
 
+    // 合流元の追跡が無効なら、呼び出し側で追跡関数への引数の準備も省く。
     template<typename Node>
     ExperimentalStatus trace_dag_children(Position& pos, Node& node, const Records& records,
                                           std::optional<std::size_t> only_child = std::nullopt) {
-        if (!short_search_.osl_dag_tracing)
-            return ExperimentalStatus::Complete;
+        ASSERT_LV3(short_search_.osl_dag_tracing);
         constexpr std::uint32_t InitialDagThreshold = 256;
         const std::size_t first = only_child ? *only_child : 0;
         const std::size_t end = only_child ? first + 1 : node.children.size();
@@ -763,8 +763,7 @@ class BasicExperimentalSolver {
     // 閾値またはノード上限で戻る前に、選択中の子の以前の経路を調べる。
     template<typename Node>
     ExperimentalStatus trace_dag_final_child(Position& pos, Node& node, std::size_t index, Records& records) {
-        if (!short_search_.osl_dag_tracing)
-            return ExperimentalStatus::Complete;
+        ASSERT_LV3(short_search_.osl_dag_tracing);
         constexpr std::uint32_t FinalDagThreshold = 64;
         auto&& child = node.children[index];
         const auto value = child.state.record.proof_disproof;
@@ -826,7 +825,8 @@ class BasicExperimentalSolver {
     // 同じ攻方局面を別の手から再訪した場合、現在の経路を一手前からたどる。
     ExperimentalStatus trace_dag_final_self(Position& pos, Record& record, Move previous_move, Piece previous_capture,
                                              Move incoming_move, const Records& records) {
-        if (!short_search_.osl_dag_tracing || !previous_move.is_ok()
+        ASSERT_LV3(short_search_.osl_dag_tracing);
+        if (!previous_move.is_ok()
             || same_dag_predecessor(previous_move, previous_capture, incoming_move, record.last_captured)
             || record.proof_disproof.is_final()
             || std::max(record.proof_disproof.proof(), record.proof_disproof.disproof()) < 64)
@@ -1710,9 +1710,12 @@ class BasicExperimentalSolver {
         // 本家は子を列挙する途中で合流を追跡する。後続の子で詰みが確定した
         // 場合も、そこまでに照会した子の追跡を済ませてから戻る。
         DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_move);
-        const auto dagStatus = trace_dag_children(pos, node, records);
-        if (dagStatus != ExperimentalStatus::Complete)
-            return {dagStatus, node.record};
+        if (short_search_.osl_dag_tracing)
+        {
+            const auto dagStatus = trace_dag_children(pos, node, records);
+            if (dagStatus != ExperimentalStatus::Complete)
+                return {dagStatus, node.record};
+        }
         if (node.status == AttackNodeStatus::Final)
         {
             if (node.no_checks && short_search_.shared_hints) {
@@ -1782,7 +1785,7 @@ class BasicExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_fail())
                     set_no_checkmate_attack(node.record, pos.side_to_move());
-                else if (!value->is_final())
+                else if (short_search_.osl_dag_tracing && !value->is_final())
                 {
                     const auto selfDag = trace_dag_final_self(pos, node.record, recordedLastMove, recordedLastCapture,
                                                               incoming_move, records);
@@ -2047,7 +2050,7 @@ class BasicExperimentalSolver {
             return {ExperimentalStatus::Complete, node.record};
         }
         DagFrameVisit dagFrame(dag_frames_, short_search_.osl_dag_tracing, pos, node, incoming_check);
-        if (!sequential_defense)
+        if (short_search_.osl_dag_tracing && !sequential_defense)
         {
             const auto dagStatus = trace_dag_children(pos, node, records);
             if (dagStatus != ExperimentalStatus::Complete)
@@ -2117,9 +2120,12 @@ class BasicExperimentalSolver {
                                 return loop_result(visit, paths, path, node.record);
                             }
                         }
-                        const auto status = trace_dag_children(pos, node, records, i);
-                        if (status != ExperimentalStatus::Complete)
-                            return {status, node.record};
+                        if (short_search_.osl_dag_tracing)
+                        {
+                            const auto status = trace_dag_children(pos, node, records, i);
+                            if (status != ExperimentalStatus::Complete)
+                                return {status, node.record};
+                        }
                     }
                     continue;
                 }
@@ -2257,7 +2263,7 @@ class BasicExperimentalSolver {
                     if (result != ExperimentalStatus::Complete)
                         return {result, node.record};
                 }
-                if (sequential_defense)
+                if (short_search_.osl_dag_tracing && sequential_defense)
                 {
                     const auto status = trace_dag_children(pos, node, records, i);
                     if (status != ExperimentalStatus::Complete)
@@ -2400,7 +2406,7 @@ class BasicExperimentalSolver {
                 node.record.proof_disproof = *value;
                 if (value->is_checkmate_success())
                     set_checkmate_defense(node.record, ~pos.side_to_move(), unblockable_check(pos));
-                else if (!value->is_final() && it.next_index < node.children.size())
+                else if (short_search_.osl_dag_tracing && !value->is_final() && it.next_index < node.children.size())
                 {
                     const auto finalDag = trace_dag_final_child(pos, node, it.next_index, records);
                     if (finalDag != ExperimentalStatus::Complete)
