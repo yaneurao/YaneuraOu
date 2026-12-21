@@ -71,10 +71,7 @@ class YaneuraOuMateWorker: public Generic::Worker {
                         std::mutex& completionMutex, std::condition_variable& completionCv, std::size_t index,
                         MateGoal goal, bool configurableGoal, bool configurableDfpnGoal, bool gpsGoal) :
         threads(threads), options(options), solver(solver), completionMutex(completionMutex), completionCv(completionCv),
-        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {
-        if (index == 0)
-            searchThread = std::thread([this] { search_loop(); });
-    }
+        index(index), goal(goal), configurableGoal(configurableGoal), configurableDfpnGoal(configurableDfpnGoal), gpsGoal(gpsGoal) {}
 
     ~YaneuraOuMateWorker() override {
         if (searchThread.joinable()) {
@@ -130,6 +127,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
     }
 
     void start_search_job(std::function<void()> job) {
+        // 時間監視または途中PVが必要になった最初の探索でだけ生成する。
+        if (!searchThread.joinable())
+            searchThread = std::thread([this] { search_loop(); });
         {
             std::lock_guard<std::mutex> lock(searchMutex);
             searchJob = std::move(job);
@@ -190,8 +190,9 @@ class YaneuraOuMateWorker: public Generic::Worker {
         config.goal = activeGoal;
         solver.set_config(config);
 
-        // 前回の停止指示を解除してから探索を開始する。
-        solver.dfpn_stop(false);
+        // GPSdfpnの停止解除はgo()でジョブを投入する前に済ませる。
+        // ここで解除すると、投入直後に届いたstopを取り消してしまう。
+        if (!gpsGoal) solver.dfpn_stop(false);
 
 #if defined(GPS_MOVE_COUNT_STUDY)
         gps_move_count.store(0, std::memory_order_relaxed);
@@ -200,17 +201,6 @@ class YaneuraOuMateWorker: public Generic::Worker {
         ElapsedTimer time;
         time.reset();                                    // 探索開始からの経過時間を記録しておく。
         TimePoint completedAt = 0;
-
-        // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
-        start_search_job([&]() {
-            auto result = solver.mate_dfpn(rootPos);
-            {
-                std::lock_guard<std::mutex> lock(completionMutex);
-                completedAt = time.elapsed();
-                move = result;
-            }
-            completionCv.notify_one();
-        });
 
         TimePoint lastPvOutput = 0;                      // 前回のPV出力時刻
         TimePoint pvInterval   = options["PvInterval"];  // PV出力間隔
@@ -229,31 +219,50 @@ class YaneuraOuMateWorker: public Generic::Worker {
         };
 
 
-        // 時間切れ判定するヘルパ
-        // 将棋ではgo mateのあとmateに使う秒数が入ってきている。
-        auto time_up = [&]() { return limits.mate && time.elapsed() >= limits.mate; };
-
-        // 探索の終了を待つ
-        while (!threads.stop && !time_up() && move.load() == Move::resign())
+        // USIの無制限指定はINT32_MAX。監視が不要ならメインワーカーが
+        // 直接探索し、外部からのstopはエンジンがソルバーにも通知する。
+        const bool direct = gpsGoal && !pvInterval && (!limits.mate || limits.mate == INT32_MAX);
+        if (direct)
+            move = solver.mate_dfpn(rootPos);
+        else
         {
+            // 探索完了を監視側へ通知する。完了時刻は探索ジョブ終了後に参照する。
+            start_search_job([&]() {
+                auto result = solver.mate_dfpn(rootPos);
+                {
+                    std::lock_guard<std::mutex> lock(completionMutex);
+                    completedAt = time.elapsed();
+                    move = result;
+                }
+                completionCv.notify_one();
+            });
+
+            // 時間切れ判定するヘルパ
+            // 将棋ではgo mateのあとmateに使う秒数が入ってきている。
+            auto time_up = [&]() { return limits.mate && time.elapsed() >= limits.mate; };
+
+            // 探索の終了を待つ
+            while (!threads.stop && !time_up() && move.load() == Move::resign())
             {
-                std::unique_lock<std::mutex> lock(completionMutex);
-                const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
-                completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
-                                      [&] { return threads.stop || move.load() != Move::resign(); });
+                {
+                    std::unique_lock<std::mutex> lock(completionMutex);
+                    const auto remaining = limits.mate ? std::max(TimePoint(0), limits.mate - time.elapsed()) : 100;
+                    completionCv.wait_for(lock, std::chrono::milliseconds(std::min(TimePoint(100), remaining)),
+                                          [&] { return threads.stop || move.load() != Move::resign(); });
+                }
+
+                auto elapsed = time.elapsed();
+                if (pvInterval && elapsed > lastPvOutput + pvInterval)
+                {
+                    print_pv();
+                    lastPvOutput = time.elapsed();
+                }
             }
 
-            auto elapsed = time.elapsed();
-            if (pvInterval && elapsed > lastPvOutput + pvInterval)
-            {
-                print_pv();
-                lastPvOutput = time.elapsed();
-            }
+            if (threads.stop || time_up())
+                solver.dfpn_stop(true);
+            wait_search_job();
         }
-
-        if (threads.stop || time_up())
-            solver.dfpn_stop(true);
-        wait_search_job();
 
 #if defined(GPS_MOVE_COUNT_STUDY)
         sync_cout << "info string GPS_MOVE_COUNT " << gps_move_count.load(std::memory_order_relaxed) << sync_endl;
@@ -367,6 +376,7 @@ class YaneuraOuMateEngine: public Engine {
             (void) copied;
             worker.rejectNullHistory.store(rejectNull, std::memory_order_relaxed);
             worker.limits = limits;
+            positionParallelSolver.dfpn_stop(false);
             mateThreads.stop = false;
             mateThreads.run_on_thread(0, [&worker] { worker.start_searching(); });
             return;
@@ -392,6 +402,7 @@ class YaneuraOuMateEngine: public Engine {
         {
             std::lock_guard<std::mutex> lock(completionMutex);
             mateThreads.stop = true;
+            if (usePositionParallel) positionParallelSolver.dfpn_stop(true);
         }
         completionCv.notify_all();
     }
