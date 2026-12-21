@@ -133,6 +133,21 @@ try:
     if solve('4k4/9/9/9/9/9/9/9/4K4 b - 1')[-1] != 'checkmate nomate':
         raise AssertionError('optimal search did not detect no checks')
     send('setoption name MateGoal value AnyMate')
+    # Reuse the same worker after an interrupted df-pn search and a change
+    # of attacker. Only the buffer capacity may survive between problems.
+    initial = solve(nine)
+    budget = nodes(initial)[-1]
+    if budget < 2 or initial[-1] in ('checkmate none', 'checkmate nomate', 'checkmate timeout'):
+        raise AssertionError(('expected a nontrivial df-pn search', initial))
+    limited = solve(nine, f' nodes {budget - 1}')
+    if limited[-1] != 'checkmate none':
+        raise AssertionError(('expected interrupted df-pn search', limited))
+    other = solve(seven)
+    if not nodes(other)[-1] or other[-1] in ('checkmate none', 'checkmate nomate', 'checkmate timeout'):
+        raise AssertionError(('opposite attacker', other))
+    repeated = solve(nine)
+    if repeated[-1] != initial[-1] or nodes(repeated)[-1] != budget:
+        raise AssertionError(('worker reuse changed df-pn search', initial, repeated))
     for count in (1, 4, 16):
         send(f'setoption name Threads value {count}')
         send('setoption name USI_Hash value 8')

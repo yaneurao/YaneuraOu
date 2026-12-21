@@ -301,6 +301,10 @@ class BasicDfpnSolver {
     // 同じ根を探索するワーカーだけで共有する。探索中は変更・破棄しない。
     // 異なる根で局面表を共有する場合も、同時使用するワーカー番号は表内で重複させない。
     void set_restart_signals(PositionRestartSignals* signals) { restart_signals_ = signals; }
+    // 探索の前後だけ呼ぶ。ChildBufferLease が全Recordを破棄してから
+    // 空の子配列だけを交換し、探索ごとの表や停止フラグは持ち越さない。
+    void swap_child_buffers(std::deque<ChildBuffers>& buffers) { child_scratch_.swap(buffers); }
+
     DfpnResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,
                               const std::atomic<bool>* stop = nullptr,
@@ -2504,7 +2508,7 @@ class BasicDfpnSolver {
     }
 
     // 本家の深さ別Node領域と同様、再帰から戻った子配列を次の局面で再利用する。
-    // 局面や探索結果は残さず、容量だけをsolverの寿命中保持する。
+    // 局面や探索結果は残さず、容量だけを保持する。
     template<typename Children>
     struct ChildBufferLease {
         Children& children;

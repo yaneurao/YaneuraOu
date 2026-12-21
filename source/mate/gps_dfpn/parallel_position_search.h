@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -23,7 +24,7 @@ using PositionParallelTask = std::function<void(std::size_t)>;
 // executorは各番号を一度ずつ実行し、全タスクが終わってから戻る。
 using PositionParallelExecutor = std::function<void(std::size_t, const PositionParallelTask&)>;
 
-// 各ワーカーが専有する局面の領域。前回の盤面や手順には依存せず、
+// 各ワーカーが専有する局面と子配列の領域。前回の盤面や手順には依存せず、
 // 使用前に必ず探索開始局面をコピーする。サイズ変更は全ワーカー停止中に限る。
 class WorkerPositions {
    public:
@@ -34,12 +35,28 @@ class WorkerPositions {
         return pos.get();
     }
     Position& operator[](std::size_t i) const { return *positions_[i]; }
+    using Worker = BasicDfpnSolver<SharedPositionRecordView>;
+    void lend_children(std::size_t i, Worker& worker) {
+        if (children_[i]) worker.swap_child_buffers(*children_[i]);
+    }
+    void reclaim_children(std::size_t i, Worker& worker) {
+        auto& buffers = children_[i];
+        if (!buffers) buffers.emplace();
+        worker.swap_child_buffers(*buffers);
+        // 長手数の問題で深くなった分は解放する。固定配列は通常1段約21KiB。
+        constexpr std::size_t retainedPlies = 16;
+        if (buffers->size() > retainedPlies) buffers->resize(retainedPlies);
+    }
     void trim(std::size_t count) {
-        for (auto i = count; i < positions_.size(); ++i) positions_[i].reset();
+        for (auto i = count; i < positions_.size(); ++i) {
+            positions_[i].reset();
+            children_[i].reset();
+        }
     }
 
    private:
     std::array<std::unique_ptr<Position>, 32> positions_;
+    std::array<std::optional<std::deque<ChildBuffers>>, 32> children_;
 };
 
 // ワーカーは自分のスロットだけを書き、監視側は読み取り時に合計する。
@@ -217,11 +234,13 @@ inline PositionParallelResult run_position_parallel(
             const auto offset = total / count * i + std::min(i, total % count);
             return storage + (offset - offset % BoundedArena::allocation_alignment());
         };
+        if (reusable_positions) positions.lend_children(i, *solvers[i]);
         output.workers[i] = solvers[i]->search(positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
           nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
           slice(twin_storage, table_limits.path_twin_bytes));
+        if (reusable_positions) positions.reclaim_children(i, *solvers[i]);
     });
     for (std::size_t i = 0; i < count; ++i) {
         const auto& result = output.workers[i];
