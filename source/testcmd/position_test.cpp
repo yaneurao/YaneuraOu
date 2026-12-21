@@ -10848,6 +10848,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                               nullptr, nullptr, nullptr, {32});
         const auto partialLimited = experimental.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
         const auto partialRepeated = experimental.search(pos, 5000, 50, 0, nullptr, {}, {}, {}, partialConfig);
+        {
+            DfpnSolver shallow;
+            const auto limited = shallow.search(pos, 1, 50, 0, nullptr, {}, {}, {}, partialConfig);
+            tester.test("GPS shallow search allocates only reached depth slots",
+                        limited.status == DfpnStatus::NodeLimit && shallow.child_scratch_.size() <= 2
+                        && shallow.attack_check_scratch_.size() <= 2 && shallow.defense_escape_scratch_.size() <= 2
+                        && shallow.attack_move_scratch_.size() <= 2);
+        }
         tester.test("GPS reused child buffers preserve search after node limit",
                     partialLimited.status == DfpnStatus::NodeLimit
                     && partialRepeated.status == partialMate.status

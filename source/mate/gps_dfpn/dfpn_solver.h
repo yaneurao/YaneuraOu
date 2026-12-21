@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <deque>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -397,16 +398,6 @@ class BasicDfpnSolver {
             return {DfpnStatus::Unsupported, initial, 0};
         if (short_search_.depth_frontier_refutation && !short_search_.depth_scoped_records)
             return {DfpnStatus::Unsupported, initial, 0};
-        // 再帰中に外側のvectorを伸ばすと親の参照が無効になるので先に確保する。
-        const auto scratch_size = std::size_t(depth_limit) + 1;
-        if (child_scratch_.size() < scratch_size)
-            child_scratch_.resize(scratch_size);
-        if (attack_check_scratch_.size() < scratch_size)
-            attack_check_scratch_.resize(scratch_size);
-        if (piece_numbers_ && attack_move_scratch_.size() < scratch_size)
-            attack_move_scratch_.resize(scratch_size);
-        if (defense_escape_scratch_.size() < scratch_size)
-            defense_escape_scratch_.resize(scratch_size);
         if (need_numbers && !piece_numbers_)
             return {DfpnStatus::Unsupported, initial, 0};
 #if defined(YANEURAOU_MATE_ENGINE)
@@ -1540,8 +1531,8 @@ class BasicDfpnSolver {
         }
         std::vector<Move> history_order;
         std::optional<CheckMoves> generated_checks;
-        auto* reusable_checks = std::size_t(depth) < attack_check_scratch_.size()
-                              ? &attack_check_scratch_[depth] : nullptr;
+        auto* reusable_checks = &depth_slot(attack_check_scratch_, depth);
+        auto* move_buffers = piece_numbers_ ? &depth_slot(attack_move_scratch_, depth) : nullptr;
         bool hint_checks_borrowed = false;
         const std::vector<Move>* ordered_moves = nullptr;
         std::optional<Record> preprobed_record;
@@ -1633,7 +1624,7 @@ class BasicDfpnSolver {
                     || canonical != expected.moves || direct->moves != expected_order) std::abort();
                 direct_checks_verified.fetch_add(1, std::memory_order_relaxed);
 #endif
-                history_order = std::move(attack_move_scratch_[depth].ordered);
+                history_order = std::move(move_buffers->ordered);
                 history_order = direct->moves;
                 generated_checks = std::move(*direct);
                 canonicalize_restricted_checks(generated_checks->moves);
@@ -1644,15 +1635,15 @@ class BasicDfpnSolver {
         if (!short_search_.native_move_generation && piece_numbers_ && !generated_checks
             && !(preprobed_record && preprobed_record->proof_disproof.is_final()))
         {
-            generated_checks = generate_check_moves(pos, false, &attack_move_scratch_[depth].checks);
+            generated_checks = generate_check_moves(pos, false, &move_buffers->checks);
 #if defined(GPS_DFPN_TRACE_COMPARE)
             if (short_search_.osl_fixed_depth_estimate)
                 append_osl_duplicate_open_knight_checks(pos, generated_checks->moves);
 #endif
-            history_order = std::move(attack_move_scratch_[depth].ordered);
+            history_order = std::move(move_buffers->ordered);
             history_order = generated_checks->moves;
             if (order_osl_generated_checks(pos, *piece_numbers_, history_order,
-                                           &attack_move_scratch_[depth].ordering))
+                                           &move_buffers->ordering))
             {
                 order_osl_segments(pos, history_order);
                 ordered_moves = &history_order;
@@ -1666,7 +1657,7 @@ class BasicDfpnSolver {
         ) {
             if (!generated_checks) {
                 generated_checks = generate_check_moves(pos, false, reusable_checks);
-                hint_checks_borrowed = reusable_checks != nullptr;
+                hint_checks_borrowed = true;
             }
             const auto& legal = generated_checks->moves;
             if (std::find(legal.begin(), legal.end(), shared_hint) != legal.end()) {
@@ -1679,7 +1670,7 @@ class BasicDfpnSolver {
                 }
             }
         }
-        auto& attack_buffer = child_scratch_[depth].attack();
+        auto& attack_buffer = depth_slot(child_scratch_, depth).attack();
         auto node = prepare_attack_node(pos, records, paths, path, short_search_.osl_move_order, ordered_moves,
                                         generated_checks ? &*generated_checks : nullptr, nullptr, 0,
                                         Move::none(), PIECE_NB, false, &attack_buffer,
@@ -1700,9 +1691,9 @@ class BasicDfpnSolver {
         if (generated_checks && piece_numbers_)
         {
             generated_checks->moves.clear();
-            attack_move_scratch_[depth].checks.swap(generated_checks->moves);
+            move_buffers->checks.swap(generated_checks->moves);
             history_order.clear();
-            attack_move_scratch_[depth].ordered.swap(history_order);
+            move_buffers->ordered.swap(history_order);
         }
         ChildBufferLease<decltype(node.children)> attackBuffer(node.children, attack_buffer);
         if (stopped())
@@ -1912,12 +1903,11 @@ class BasicDfpnSolver {
 #endif
         std::optional<std::vector<Move>> history_order;
         std::optional<EscapeMoves> generated_escapes;
-        auto* reusable_escapes = std::size_t(depth) < defense_escape_scratch_.size()
-                               ? &defense_escape_scratch_[depth] : nullptr;
+        auto* reusable_escapes = &depth_slot(defense_escape_scratch_, depth);
         bool escapes_borrowed = false;
         const auto generate_escapes = [&] {
             generated_escapes = generate_escape_moves(pos, false, reusable_escapes);
-            escapes_borrowed = reusable_escapes != nullptr;
+            escapes_borrowed = true;
         };
         std::optional<Record> preprobed_record;
         bool partial_defense = false;
@@ -2006,7 +1996,7 @@ class BasicDfpnSolver {
 #else
         const bool sequential_defense = false;
 #endif
-        auto& defense_buffer = child_scratch_[depth].defense();
+        auto& defense_buffer = depth_slot(child_scratch_, depth).defense();
         auto node = prepare_defense_node(pos, records, paths, path, short_search_.osl_move_order,
                                          history_order ? &*history_order : nullptr, partial_defense,
                                          generated_escapes ? &*generated_escapes : nullptr,
@@ -2524,15 +2514,24 @@ class BasicDfpnSolver {
         ChildBufferLease(const ChildBufferLease&) = delete;
         ChildBufferLease& operator=(const ChildBufferLease&) = delete;
     };
-    std::vector<ChildBuffers> child_scratch_;
+    // 手数無制限の探索でも、到達した深さまでしか作業領域を用意しない。
+    // dequeなら末尾を拡張しても、再帰中の親が保持する参照は有効。
+    template<typename T>
+    static T& depth_slot(std::deque<T>& slots, int depth) {
+        ASSERT_LV3(depth >= 0);
+        const auto i = std::size_t(depth);
+        if (slots.size() <= i) slots.resize(i + 1);
+        return slots[i];
+    }
+    std::deque<ChildBuffers> child_scratch_;
     // 通常の王手生成用。本家順並べ替え用の領域とは独立して確保する。
-    std::vector<std::vector<Move>> attack_check_scratch_;
+    std::deque<std::vector<Move>> attack_check_scratch_;
     struct AttackMoveBuffers {
         std::vector<Move> checks, ordered;
         OslCheckGeneratedScratch ordering;
     };
-    std::vector<AttackMoveBuffers> attack_move_scratch_;
-    std::vector<std::vector<Move>> defense_escape_scratch_;
+    std::deque<AttackMoveBuffers> attack_move_scratch_;
+    std::deque<std::vector<Move>> defense_escape_scratch_;
     // 並べ替えは再帰呼び出し前に完了するため、探索器ごとに１領域を使い回す。
     OslEscapeOrderScratch defense_order_scratch_;
     // 部分応手の結果も再帰前にノードへ移されるので、容量を再利用できる。
