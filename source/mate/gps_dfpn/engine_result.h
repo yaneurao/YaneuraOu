@@ -70,13 +70,13 @@ inline EngineResult make_engine_result(Position& pos, const DfpnResult& search,
             valid = false;
             break;
         }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0)
         {
             valid = false;
             break;
         }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         if (!well_formed_oracle_move(move) || type_of(pos.piece_on(move.to_sq())) == KING
             || !pos.pseudo_legal(move, true) || !pos.legal(move)
             || (pos.side_to_move() == attack && !pos.gives_check(move)))

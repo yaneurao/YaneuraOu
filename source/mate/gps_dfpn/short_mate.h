@@ -117,13 +117,13 @@ inline ShortMateResult find_one_ply_mate_quick(Position& pos, std::uint64_t node
 #if defined(USE_MATE_1PLY)
     if (pos.checkers() || pos.square<KING>(attack) == SQ_NB)
         return result;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (pos.remaining_state_capacity() == 0)
     {
         result.status = ShortMateStatus::PlyLimit;
         return result;
     }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     if (!node_limit)
     {
         result.status = ShortMateStatus::NodeLimit;
@@ -461,13 +461,13 @@ inline ShortMateResult find_one_ply_mate(Position& pos, std::uint64_t node_limit
         result.status = ShortMateStatus::Unsupported;
         return result;
     }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (pos.remaining_state_capacity() == 0)
     {
         result.status = ShortMateStatus::PlyLimit;
         return result;
     }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     auto checks = generate_check_moves(pos);
     if (osl_numbers) {
         // 並べ替えの途中で再帰探索は行わない。スレッドごとに作業領域を
@@ -637,13 +637,13 @@ inline ShortMateResult find_three_ply_mate(Position& pos, std::uint64_t node_lim
 #endif
     if (result.status != ShortMateStatus::NotFound)
         return result;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (pos.remaining_state_capacity() < 3)
     {
         result.status = ShortMateStatus::PlyLimit;
         return result;
     }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     const Color attack = pos.side_to_move();
     assert(!ancestor_paths || ancestor_paths->attack() == attack);
     assert(!local_paths || local_paths->attack() == attack);

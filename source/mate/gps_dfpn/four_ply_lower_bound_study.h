@@ -32,9 +32,9 @@ class FourPlyLowerBoundStudy {
         const auto status = path_.start(root, history, ~root.side_to_move(), history_limit, 3);
         if (status != HistoryStatus::Ready) return FourPlyLowerStatus::Unknown;
         if (!consume()) return FourPlyLowerStatus::Limit;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (root.remaining_state_capacity() < 3) return FourPlyLowerStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         const MoveList<LEGAL_ALL> defenses(root);
         for (const Move escape : defenses) {
             if (root_witness.is_ok() && escape != root_witness) continue;

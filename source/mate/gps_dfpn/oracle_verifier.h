@@ -377,7 +377,7 @@ class BasicOracleProofVerifier {
     bool can_move(const Position& pos, int depth) const {
         if (depth >= depth_limit_)
             return false;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0
             || (oracle_pos_ && oracle_pos_->remaining_state_capacity() == 0
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -385,7 +385,7 @@ class BasicOracleProofVerifier {
 #endif
                 ))
             return false;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         return true;
     }
 

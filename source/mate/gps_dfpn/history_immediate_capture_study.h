@@ -34,9 +34,9 @@ class HistoryImmediateCaptureStudy {
             return ImmediateCaptureStatus::HistoryUnsupported;
         const MoveList<LEGAL_ALL> defenses(pos);
         if (defenses.size() == 0) return ImmediateCaptureStatus::AlreadyMated;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() < 2) return ImmediateCaptureStatus::HistoryUnsupported;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (const Move defense : defenses) {
             if (stop && stop->load(std::memory_order_relaxed)) return ImmediateCaptureStatus::Stopped;
             if (!defense.is_drop()) return ImmediateCaptureStatus::NotProven;

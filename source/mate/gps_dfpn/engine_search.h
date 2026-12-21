@@ -87,13 +87,13 @@ inline EngineSearchResult run_engine_search(Position& pos, BasicDfpnSolver<Recor
         return {{DfpnStatus::Unsupported, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
 
     int max_depth = MAX_PLY - 1;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     // 試験用探索器は子の下見などのために3手分の余裕を要求する。
     const auto capacity = pos.remaining_state_capacity();
     if (capacity < 3)
         return {{DfpnStatus::DepthLimit, Record(pos.hand_of(BLACK), pos.hand_of(WHITE)), 0}, {}};
     max_depth = std::min(max_depth, static_cast<int>(capacity - 3));
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     const int depth = config.depth_limit ? std::min(config.depth_limit, max_depth) : max_depth;
     const auto nodes = config.nodes_limit ? config.nodes_limit : std::numeric_limits<std::uint64_t>::max();
     auto search = solver.search(pos, nodes, depth, config.proof_tree_node_limit, stop,

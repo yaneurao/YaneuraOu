@@ -5,8 +5,9 @@ const path = require('path');
 const modulePath = path.resolve(process.argv[2]);
 const createEngine = require(modulePath);
 const problems = [
-  ['3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1', 'checkmate 9f5b 4a5b S*4b'],
-  ['7nl/7k1/6p2/6S1p/9/9/9/9/9 b GS2r2b3g2s3n3l16p 1', 'checkmate S*2c 2b1c 2c1b+ 1c1b G*2c'],
+  // The two silver captures lead to symmetric mates.
+  ['3sks3/9/4+P4/9/9/+B8/9/9/9 b S2rb4gs4n4l17p 1', ['checkmate 9f5b 4a5b S*4b', 'checkmate 9f5b 6a5b S*6b']],
+  ['7nl/7k1/6p2/6S1p/9/9/9/9/9 b GS2r2b3g2s3n3l16p 1', ['checkmate S*2c 2b1c 2c1b+ 1c1b G*2c']],
 ];
 
 (async () => {
@@ -33,7 +34,7 @@ const problems = [
       phase = 2;
       search(0);
     } else if (line.startsWith('checkmate ') && phase === 2) {
-      if (line !== problems[0][1]) throw new Error('unexpected mate result: ' + line);
+      if (!problems[0][1].includes(line)) throw new Error('unexpected mate result: ' + line);
       phase = 3;
       engine.postMessage('setoption name Threads value 2');
       engine.postMessage('isready');
@@ -41,7 +42,7 @@ const problems = [
       phase = 4;
       search(1);
     } else if (line.startsWith('checkmate ') && phase === 4) {
-      if (line !== problems[1][1]) throw new Error('unexpected mate result: ' + line);
+      if (!problems[1][1].includes(line)) throw new Error('unexpected mate result: ' + line);
       phase = 5;
       search(0);
       engine.postMessage('stop');
@@ -49,7 +50,7 @@ const problems = [
       phase = 6;
       search(0);
     } else if (line.startsWith('checkmate ') && phase === 6) {
-      if (line !== problems[0][1] || ticks < 1)
+      if (!problems[0][1].includes(line) || ticks < 1)
         throw new Error('unexpected result or blocked event loop: ' + line);
       clearTimeout(timeout);
       clearInterval(ticker);

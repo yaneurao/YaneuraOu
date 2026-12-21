@@ -146,17 +146,6 @@ services:
         COMPILER: clang++
         ENGINE_NAME: YaneuraOu-Material
 
-  tanuki-mate:
-    <<: *yaneuraou-common
-    image: tanuki-mate:local
-    build:
-      <<: *yaneuraou-build
-      args:
-        YANEURAOU_EDITION: TANUKI_MATE_ENGINE
-        TARGET_CPU: AVX2
-        COMPILER: clang++
-        ENGINE_NAME: TanukiMate
-
   yaneuraou-mate:
     <<: *yaneuraou-common
     image: yaneuraou-mate:local

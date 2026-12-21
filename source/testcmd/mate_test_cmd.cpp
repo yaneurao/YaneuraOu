@@ -364,10 +364,9 @@ namespace {
 	//      "test matebench2" command
 	// ----------------------------------
 
-	// tanuki-詰将棋ルーチンのbench
-	// そのうち削除するかも。
+	// やねうら王詰将棋エンジンのbench
 
-#if defined (TANUKI_MATE_ENGINE) || defined(YANEURAOU_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
 	// 詰将棋エンジンテスト用局面集
 	static const char* TestMateEngineSfen[] = {
 		// http://www.ne.jp/asahi/tetsu/toybox/shogi/kifu.htm
@@ -402,8 +401,8 @@ namespace {
 	// MATE ENGINEのテスト。(ENGINEに対して局面図を送信する)
 	void mate_bench2(IEngine& engine, [[maybe_unused]] std::istringstream& is)
 	{
-#if !defined (TANUKI_MATE_ENGINE) && !defined(YANEURAOU_MATE_ENGINE)
-		cout << "Error! : define TANUKI_MATE_ENGINE or YANEURAOU_MATE_ENGINE" << endl;
+#if !defined(YANEURAOU_MATE_ENGINE)
+		cout << "Error! : define YANEURAOU_MATE_ENGINE" << endl;
 #else
 		auto& options = engine.get_options();
 		auto* genericThreads = engine.get_generic_threads();
@@ -492,7 +491,7 @@ namespace {
 
 		cout << sync_endl;
 
-#endif // !defined (TANUKI_MATE_ENGINE) && !defined(YANEURAOU_MATE_ENGINE)
+#endif // !defined(YANEURAOU_MATE_ENGINE)
 	}
 
 } // namespace

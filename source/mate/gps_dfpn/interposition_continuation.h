@@ -56,9 +56,9 @@ class InterpositionContinuation {
         // Two actual plies must remain in the retained history as well as the state ring.
         if (history.size() > history_limit || history_limit - history.size() < 1)
             return InterpositionContinuationStatus::Unknown;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (actual.remaining_state_capacity() < 2) return InterpositionContinuationStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         if (nodes_ >= node_limit) return InterpositionContinuationStatus::Limit;
         ++nodes_;
         actual.do_move(defense);

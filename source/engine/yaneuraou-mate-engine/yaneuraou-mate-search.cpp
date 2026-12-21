@@ -544,9 +544,9 @@ class YaneuraOuMateEngine: public Engine {
         options.add("PvInterval", Option(1000, 0, 100000));
 
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
-        options.add("SolverType", Option(solver_list, solver_list[0]));
+        options.add("SolverType", Option(solver_list, position_parallel_name));
 #else
-        options.add("SolverType", Option(public_solver_list, public_solver_list[0]));
+        options.add("SolverType", Option(public_solver_list, position_parallel_name));
 #endif
 
         // GPSdfpn 専用。旧ソルバーの探索目標は従来どおり。

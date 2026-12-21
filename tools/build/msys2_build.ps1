@@ -123,12 +123,6 @@ $TGCOMPILERS = @('clang++';'g++';);
     TARGET = @('normal';'tournament';);
   };
   @{
-    BUILDDIR = 'tanuki_MATE';
-    EDITION = 'TANUKI_MATE_ENGINE';
-    BUILDNAME = 'tanuki_MATE';
-    TARGET = @('normal';'tournament';);
-  };
-  @{
     BUILDDIR = 'USER';
     EDITION = 'USER_ENGINE';
     BUILDNAME = 'user';

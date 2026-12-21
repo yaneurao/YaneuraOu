@@ -24,7 +24,6 @@ jobs:
           # - YANEURAOU_ENGINE_KPP_KKPT
           # - YANEURAOU_ENGINE_MATERIAL
           # - YANEURAOU_MATE_ENGINE
-          # - TANUKI_MATE_ENGINE
           # - USER_ENGINE
 
     steps:

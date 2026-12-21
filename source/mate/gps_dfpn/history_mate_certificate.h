@@ -152,9 +152,9 @@ class HistoryMateCertificateVerifier {
         if (remaining == 0) return HistoryMateCertificateStatus::PlyLimit;
         if ((attacking && child_count != 1) || (!attacking && child_count != legal.size()))
             return HistoryMateCertificateStatus::Invalid;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (!pos.remaining_state_capacity()) return HistoryMateCertificateStatus::HistoryUnsupported;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (std::size_t ordinal = 0; ordinal < child_count; ++ordinal)
         {
             const auto child_index = certificate.child(index, ordinal);

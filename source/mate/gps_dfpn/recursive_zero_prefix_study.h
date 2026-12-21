@@ -191,9 +191,9 @@ class RecursiveZeroPrefixStudy {
             if (sample) sample->end = ZeroPrefixSampleEnd::OrdinaryMate;
             return ZeroPrefixStatus::MateWithinBound;
         }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (!pos.remaining_state_capacity()) return ZeroPrefixStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         bool unresolved = false;
         bool examined = false;
         bool sampled = false;

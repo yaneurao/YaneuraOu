@@ -501,7 +501,7 @@ namespace Mate::Dfpn32
 			// カウンターのリセットをしておかないと新しいメモリが使えない。
 			node_manager.reset_counter();
 			out_of_memory = false;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             stateCapacityExhausted = false;
 #endif
 
@@ -525,7 +525,7 @@ namespace Mate::Dfpn32
 				return pick_the_best<true, true, false>(node);
 			}
 
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             // 履歴容量による打ち切りを、不詰の証明として返さない。
             if (stateCapacityExhausted)
                 return Move::none();
@@ -1016,7 +1016,7 @@ namespace Mate::Dfpn32
 		void ExpandNode(Position& pos, NodeType* node)
 		{
 			ASSERT_LV3(node != nullptr && node->child_num == NodeType::CHILDNUM_NOT_INIT);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             // 履歴末尾2枠は補助的な詰み判定に残す。深さ制限による結論はTTへ保存しない。
             if (pos.remaining_state_capacity() <= 2)
             {
@@ -1283,7 +1283,7 @@ namespace Mate::Dfpn32
 
 		// new_node()などに失敗した
 		std::atomic<bool> out_of_memory;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         std::atomic<bool> stateCapacityExhausted;
 #endif
 

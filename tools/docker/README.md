@@ -63,7 +63,6 @@ cp /path/to/model.onnx eval/model.onnx
 | `yaneuraou-kppt` | `YANEURAOU_ENGINE_KPPT` |
 | `yaneuraou-kpp-kkpt` | `YANEURAOU_ENGINE_KPP_KKPT` |
 | `yaneuraou-material` | `YANEURAOU_ENGINE_MATERIAL` |
-| `tanuki-mate` | `TANUKI_MATE_ENGINE` |
 | `yaneuraou-mate` | `YANEURAOU_MATE_ENGINE` |
 | `user-engine` | `USER_ENGINE` |
 

@@ -38,7 +38,8 @@ CI では SFNN 2304 progress8 の通常探索もビルドし、ダミー評価�
 
 ふかうら王は汎用スレッドプールを使用します。Wasmでのスレッド動作はテスト専用のダミー推論で確認しますが、実際のWasm向け推論バックエンドは用意していません。汎用プールを使用するエンジンからそのプールを取得するには `IEngine::get_generic_threads()` を使います。通常探索のプールは `get_threads()` で取得し、そのプールを持たないエンジンでは `nullptr` です。
 
-やねうら王詰将棋エンジンはネイティブと Wasm の両方で汎用プールを使用します。
+やねうら王詰将棋エンジン（`YANEURAOU_MATE_ENGINE`）はネイティブ版・Wasm 版ともに汎用プールを使用します。既定の探索は `GPSdfpn` の `AnyMate` です。[ソルバーと最短手順の設定](../../source/mate/gps_dfpn/README.md)を参照してください。
+
 詰将棋エンジン２個の独立性は、`YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE` に `MATE_ENGINE_INSTANCE_SMOKE=1` と専用の `OBJDIR`・`TARGET` を指定してビルドし、生成した実行ファイルを起動して確認できます。
 
 ユーザーエンジンはネイティブと Wasm の両方で汎用プールを使います。Wasm では USI コマンドを専用スレッドで直列に処理し、プールの待機中もブラウザのイベント処理を継続します。`tools/tests/wasm/wasm_generic_user_smoke.js` は Wasm の実行ファイルを引数に受け、スレッド数の変更と探索を確認します。
@@ -47,7 +48,7 @@ CI では SFNN 2304 progress8 の通常探索もビルドし、ダミー評価�
 
 NNUE/SFNNを持つエンジンでは `get_network()` が評価関数へのポインタを返します。NNUE/SFNNを所有しないエンジンでは `nullptr` です。
 
-tanuki-詰将棋エンジンもネイティブと Wasm の両方で汎用プールを使用します。詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/tests/wasm/wasm_generic_mate_smoke.js` は両エンジンの探索、スレッド数変更、停止と再探索を確認します。
+詰将棋エンジンの Wasm 版ではユーザーエンジンと同様に USI コマンドを専用スレッドで処理します。`tools/tests/wasm/wasm_generic_mate_smoke.js` は詰将棋エンジンの探索、スレッド数変更、停止と再探索を確認します。
 
 `source/Makefile`はコンパイル・リンクのコマンドを出力ファイルの隣の`.cmd`ファイルへ記録します。コンパイラー・CPU・フラグを変えると、必要なオブジェクトを再コンパイルします。リンク設定だけの変更では再リンクし、同じ設定での再実行では既存の成果物を再利用します。`make clean`で記録も削除できます。
 
@@ -173,7 +174,7 @@ node tools/build/wasm_build.js halfkp.noeval
 node tools/build/wasm_docker_build.js halfkp.noeval
 ```
 
-パッケージ名は`halfkp`、`k-p`、`halfkp.noeval`、`halfkpe9.noeval`、`halfkpvm.noeval`、`k-p.noeval`、`material`、`material9`、`yaneuraou-mate`、`tanuki-mate`です。生成本体では引数なしで全構成、引数ありで指定名に一致した構成を生成します。
+パッケージ名は`halfkp`、`k-p`、`halfkp.noeval`、`halfkpe9.noeval`、`halfkpvm.noeval`、`k-p.noeval`、`material`、`material9`、`yaneuraou-mate`です。生成本体では引数なしで全構成、引数ありで指定名に一致した構成を生成します。
 
 `halfkp`と`k-p`は評価関数のC++データをダウンロードし、`source/nnue/embedded_nnue.cpp`へ展開します。ダウンロード先は`.dl/`です。`noeval`は評価関数を埋め込まない構成です。
 

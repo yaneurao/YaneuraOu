@@ -644,7 +644,7 @@ void Position::reset_state() {
 }
 
 StateInfo* Position::push_state() {
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     // 探索側で上限を制限する。入力手順などから超過した場合も配列外へ書かない。
     if (stateIdx + 1 >= MAX_HIST)
     {
@@ -655,7 +655,7 @@ StateInfo* Position::push_state() {
 #else
     ++stateIdx;
 #endif
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     return &stateInfos[stateIdx];
 #else
     return &stateInfos[stateIdx & (MAX_HIST - 1)];
@@ -665,7 +665,7 @@ StateInfo* Position::push_state() {
 void Position::pop_state() {
     assert(stateIdx > 0);
     --stateIdx;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     st = &stateInfos[stateIdx];
 #else
     st = &stateInfos[stateIdx & (MAX_HIST - 1)];
@@ -673,7 +673,7 @@ void Position::pop_state() {
 }
 
 StateInfo* Position::previous_state(usize distance) const {
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     assert(distance <= stateIdx);
     return const_cast<StateInfo*>(&stateInfos[stateIdx - distance]);
 #else
@@ -686,7 +686,7 @@ StateInfo* Position::previous_state(usize distance) const {
 bool Position::mate_history_key(int distance, HASH_KEY& result) const {
     if (distance < 0 || distance > rep_window() || usize(distance) >= MAX_HIST)
         return false;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (usize(distance) > stateIdx) return false;
 #endif
     result = previous_state(static_cast<usize>(distance))->key();
@@ -695,7 +695,7 @@ bool Position::mate_history_key(int distance, HASH_KEY& result) const {
 bool Position::mate_history_key_and_check(int distance, HASH_KEY& result, bool& checked) const {
     if (distance < 0 || distance > rep_window() || usize(distance) >= MAX_HIST)
         return false;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (usize(distance) > stateIdx) return false;
 #endif
     const auto* state = previous_state(static_cast<usize>(distance));
@@ -761,7 +761,7 @@ bool Position::copy_mate_history_from(const Position& other, usize history_limit
     if (history > history_limit || history >= MAX_HIST
         || future_states >= MAX_HIST - history)
         return false;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (history > other.stateIdx) return false;
 #endif
     std::memcpy(static_cast<void*>(this), &other, offsetof(Position, stateIdx));
@@ -778,7 +778,7 @@ bool Position::copy_mate_history_from(const Position& other, usize history_limit
 
 void Position::reset_to_mate_root(const Position& root) {
     assert(this != &root && root.rep_window() >= 0 && usize(root.rep_window()) < MAX_HIST);
-#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if !defined(YANEURAOU_MATE_ENGINE)
     // リングを折り返すほど進んだプレイアウトは、元の履歴を上書きしている。
     // その場合だけルートの履歴をもう一度コピーする。
     const auto plies = std::int64_t(game_ply()) - std::int64_t(root.game_ply());

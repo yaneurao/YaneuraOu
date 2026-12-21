@@ -22,7 +22,6 @@
 # YANEURAOU_ENGINE_KPPT          : KPPT型評価関数
 # YANEURAOU_ENGINE_KPP_KKPT      : KPP_KKPT型評価関数
 # YANEURAOU_ENGINE_MATERIAL      : 駒得のみの評価関数(複数変種あり。MATERIAL_LEVELで選択できる)
-# TANUKI_MATE_ENGINE             : tanuki- 詰め将棋solver  (2017/05/06～)
 # YANEURAOU_MATE_ENGINE          : やねうら王 詰将棋solver (2020/12/29～)
 # USER_ENGINE                    : USER定義エンジン
 
@@ -42,7 +41,6 @@ YANEURAOU_EDITION = YANEURAOU_ENGINE_NNUE
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_KPP_KKPT
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_MATERIAL
 #YANEURAOU_EDITION = YANEURAOU_ENGINE_DEEP_TENSOR_RT_UBUNTU
-#YANEURAOU_EDITION = TANUKI_MATE_ENGINE
 #YANEURAOU_EDITION = YANEURAOU_MATE_ENGINE
 #YANEURAOU_EDITION = USER_ENGINE
 
@@ -557,13 +555,6 @@ ifneq (,$(IS_NNUE_EDITION))
 	endif
 endif
 
-
-ifeq ($(YANEURAOU_EDITION),TANUKI_MATE_ENGINE)
-	SOURCES += \
-		engine/tanuki-mate-engine/tanuki-mate-search.cpp
-endif
-
-
 ifeq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
 	SOURCES += \
 		engine/yaneuraou-mate-engine/yaneuraou-mate-search.cpp
@@ -811,6 +802,12 @@ compile_objc_cmd = $(COMPILER) $(CPPFLAGS) -fobjc-arc $(INCLUDE) -o $@ -c $*.mm
 
 # 標準コンテナのメモリ上限到達を、この翻訳単位内で捕捉してnullptrに変換する。
 $(OBJDIR)/mate/gps_dfpn/osl_arena_map.o: override CPPFLAGS += -fexceptions
+ifneq (,$(findstring x86_64-w64-mingw32,$(COMPILER_MACHINE)))
+ifneq (,$(findstring g++,$(COMPILER)))
+# MinGW x64 の例外処理には SEH が必要。リンク時の -fno-asynchronous-unwind-tables もこのファイルには適用しない。
+$(OBJDIR)/mate/gps_dfpn/osl_arena_map.o: override CPPFLAGS += -fasynchronous-unwind-tables -fno-lto
+endif
+endif
 
 $(TARGET): $(OBJECTS) $(CUDA_OBJECTS) $(OBJC_OBJECTS) $$(call check_force,$$(call cmd_record,$$(link_cmd)))
 ifeq (,$(make_inspection))

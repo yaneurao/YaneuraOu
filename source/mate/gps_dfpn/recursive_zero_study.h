@@ -74,10 +74,10 @@ class RecursiveZeroStudy {
         if (!between) return RecursiveZeroStatus::Unknown;
         for (const Move defense : defenses)
             if (!between.test(defense.to_sq())) return RecursiveZeroStatus::Unknown;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if ((!detached && actual.remaining_state_capacity() < 2) || hypothetical.remaining_state_capacity() < 2)
             return RecursiveZeroStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (const Move defense : defenses) {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return RecursiveZeroStatus::Stopped;
             const bool mapped = !detached && path_->can_follow(actual, hypothetical, defense);

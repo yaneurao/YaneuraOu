@@ -77,10 +77,10 @@ class PairedVirtualProof {
             }
             return PairedProofStatus::RefutedWithinDepth;
         }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if ((!detached && !actual.remaining_state_capacity()) || !hypothetical.remaining_state_capacity())
             return PairedProofStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         bool unresolved = false;
         for (const Move move : generated) {
             if (stop_ && stop_->load(std::memory_order_relaxed)) return PairedProofStatus::Stopped;

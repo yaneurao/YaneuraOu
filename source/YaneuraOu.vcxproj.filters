@@ -59,9 +59,6 @@
     <Filter Include="リソース ファイル\mate">
       <UniqueIdentifier>{ecd5f9f1-13cf-4dd8-b466-6b8b4ad4ad0b}</UniqueIdentifier>
     </Filter>
-    <Filter Include="リソース ファイル\engine\tanuki-mate-engine">
-      <UniqueIdentifier>{4848b7b4-f5f3-4fa3-84f5-a5dd21e63f3c}</UniqueIdentifier>
-    </Filter>
     <Filter Include="リソース ファイル\engine\yaneuraou-mate-engine">
       <UniqueIdentifier>{83e2b88b-605b-4d0d-9ade-bdfb8d89efdd}</UniqueIdentifier>
     </Filter>
@@ -509,9 +506,6 @@
     </ClCompile>
     <ClCompile Include="engine\yaneuraou-mate-engine\yaneuraou-mate-search.cpp">
       <Filter>リソース ファイル\engine\yaneuraou-mate-engine</Filter>
-    </ClCompile>
-    <ClCompile Include="engine\tanuki-mate-engine\tanuki-mate-search.cpp">
-      <Filter>リソース ファイル\engine\tanuki-mate-engine</Filter>
     </ClCompile>
     <ClCompile Include="testcmd\normal_test_cmd.cpp">
       <Filter>リソース ファイル\testcmd</Filter>

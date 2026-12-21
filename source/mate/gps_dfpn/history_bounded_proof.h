@@ -296,9 +296,9 @@ class HistoryBoundedProof {
             }
         }
         if (!attacking && first == last) return {ProofLineStatus::Complete, {}};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0) return {ProofLineStatus::PlyLimit, {}};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         ProofLine best{ProofLineStatus::MissingProof, {}};
         // 循環候補の勝敗は決めず、残る候補で結論が出せるか調べる。
         bool unresolvedCycle = false;

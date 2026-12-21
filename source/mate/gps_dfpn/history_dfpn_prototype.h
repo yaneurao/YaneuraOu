@@ -1249,9 +1249,9 @@ class HistoryDfpnPrototype {
             if (selected.status != HistorySelectionStatus::Selected) return VisitStatus::Unsupported;
             Node& child = node.children[selected.index];
             const auto previous = child.value;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             if (!pos.remaining_state_capacity()) return VisitStatus::Unsupported;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
             VisitStatus childStatus = VisitStatus::Ready;
             const auto entered = context.visit_child(pos, child.move, [&](HistoryStatus status) {
                 if (status == HistoryStatus::Fourfold)

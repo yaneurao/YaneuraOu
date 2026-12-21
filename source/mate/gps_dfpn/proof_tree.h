@@ -128,10 +128,10 @@ class BasicProofTreeTraversal {
                                const MoveList<LEGAL_ALL>* escapes) {
         if (ply >= max_plies_)
             return {ProofLineStatus::PlyLimit, {}};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0)
             return {ProofLineStatus::PlyLimit, {}};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         // 根の記録と表から取得した記録は異なり得る。
         // オラクル候補の選択は直前手にも依存する。
         const Visit visit{proof_line_visit(pos, record), config_.proof_oracle_fallback ? last_move : Move::none()};
@@ -302,10 +302,10 @@ class BasicProofTreeTraversal {
     // 根の全合法王手と全応手、その先の3手以内を確認する。
     // 見つからなくても一般の不詰とはしない。
     ProofLine mate_in_five(Position& pos, int ply, const std::vector<Move>& checks) {
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() < 5)
             return {ProofLineStatus::PlyLimit, {}};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (Move check : checks)
         {
             const auto status = take_short_node();
@@ -368,10 +368,10 @@ class BasicProofTreeTraversal {
     // 7手・9手・11手以内の全候補を調べ、受方の最長応手を返す。
     ProofLine mate_in_long(Position& pos, int ply, const std::vector<Move>& checks, int plies) {
         assert(plies == 7 || plies == 9 || plies == 11);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() < plies)
             return {ProofLineStatus::PlyLimit, {}};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (Move check : checks)
         {
             const auto status = take_short_node();
@@ -436,9 +436,9 @@ class BasicProofTreeTraversal {
     ProofLine mate_in_three(Position& pos, int ply, const std::vector<Move>& checks) {
         // 祖先が異なれば同じ局面でも3手以内の詰みが変わる。
         bool use_cache = config_.cache_short_mate && !config_.strict_twofold && max_plies_ - ply >= 3;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         use_cache = use_cache && pos.remaining_state_capacity() >= 3;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         const auto key = pos.key();
         if (use_cache)
         {
@@ -482,14 +482,14 @@ class BasicProofTreeTraversal {
                 pos.undo_move(check);
                 continue;
             }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             if (pos.remaining_state_capacity() < 2)
             {
                 insufficient_depth = true;
                 pos.undo_move(check);
                 continue;
             }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
             bool all_mated = true;
             Move selected_escape = Move::none(), selected_reply = Move::none();
             for (Move escape : escapes)

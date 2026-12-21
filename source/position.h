@@ -846,7 +846,7 @@ class Position {
     static constexpr usize MAX_HIST = POSITION_HISTORY_SIZE;
     // 最大深さまで探索してもルート以前の履歴を上書きしない。
     static_assert(MAX_REPETITION_PLY >= 0 && MAX_REPETITION_PLY < POSITION_HISTORY_SIZE - MAX_PLY);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     usize remaining_state_capacity() const { return MAX_HIST - 1 - stateIdx; }
 #endif
 #endif
@@ -1139,7 +1139,7 @@ private:
     // 添字は論理的に数え、配列アクセス時だけマスクする。有効な履歴長もこの添字から得る。
     usize stateIdx = 0;
     StateInfo* st = nullptr;
-#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if !defined(YANEURAOU_MATE_ENGINE)
     static_assert(MAX_HIST >= MAX_PLY + 17);
 #endif
     StateInfo stateInfos[MAX_HIST];

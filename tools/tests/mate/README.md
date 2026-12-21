@@ -41,7 +41,7 @@ python3 tools/tests/mate/certificate/gps_verify_fixed_proof_graph.py ROOT_SFEN_F
 
 `--verify-known-mate-depth N` を指定すると、各入力局面がN手以内に詰むことを、同一局面の反復を許さないcshogi全幅探索で実行前に証明する。証明上限は `--verify-known-mate-nodes` で指定し、証明できない場合はエンジン実行前に中止する。エンジンが不詰と返した場合は矛盾として失敗する。`data/gps_position_known_mate_300.sfen` は3・5・7手詰め各100局面で、N=7で検証できる。`data/gps_position_known_mate7_200.sfen` は別標本の７手詰め200局面で、同じ条件で検証できる。エンジンが返した1本の合法手順は、その初手に対する全応手の詰み証明とは別である。
 
-`gps_public_usi.py MATE_ENGINE` は公開する3種類の `SolverType` の表示と切り替え、SFENと手順付き入力の解答の一致、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
+`gps_public_usi.py MATE_ENGINE` は既定の `GPSdfpn` / `AnyMate` での探索、公開する3種類の `SolverType` の表示と切り替え、SFENと手順付き入力の解答の一致、停止と探索制限を検証する。cshogiと `YANEURAOU_MATE_ENGINE` ビルドが必要。
 
 `gps_history_gps_short_corpus.py` で `GPS_HISTORY_GPS_DAG_BYTES` に正のバイト数を指定すると、履歴付き研究探索の部分応手・全幅化・D2と、有界の訪問記録を有効にして独立検証する。探索中の２回反復判定は `GPS_HISTORY_GPS_TWO_FOLD` で指定する。訪問記録は研究用で、探索記録の容量とは別に確保する。公開ソルバーには接続していない。
 

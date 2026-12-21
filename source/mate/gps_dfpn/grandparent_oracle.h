@@ -63,17 +63,17 @@ inline OracleVerifyResult verify_grandparent_oracle(Position& current, const Pos
         || !grandparent.pseudo_legal(shared_escape, true) || !grandparent.legal(shared_escape)
         || !current.pseudo_legal(shared_escape, true) || !current.legal(shared_escape))
         return {OracleVerifyStatus::Incomplete, initial, 0};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (current.remaining_state_capacity() == 0)
         return {OracleVerifyStatus::DepthLimit, initial, 0};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     // copy_fromが使用する状態を初期化する。Position全履歴のゼロ埋めは不要。
     auto oracle_pos = std::unique_ptr<Position>(new Position);
     oracle_pos->copy_from(grandparent);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (oracle_pos->remaining_state_capacity() < 2)
         return {OracleVerifyStatus::DepthLimit, initial, 0};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     oracle_pos->do_move(defense);
     if (!oracle_pos->pseudo_legal(recapture, true) || !oracle_pos->legal(recapture)
         || !oracle_pos->gives_check(recapture))

@@ -96,7 +96,7 @@ namespace Mate {
 	template <bool INCHECK , bool GEN_ALL>
 	Move MateSolver::mate_odd_ply(Position& pos, const int ply)
 	{
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (usize(ply) + 2 > pos.remaining_state_capacity())
             return Move::none();
 #endif

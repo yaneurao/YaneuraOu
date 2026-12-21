@@ -406,7 +406,7 @@ class BasicDfpnSolver {
             defense_escape_scratch_.resize(scratch_size);
         if (need_numbers && !piece_numbers_)
             return {DfpnStatus::Unsupported, initial, 0};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         // 子の下見やfalse branch判定が追加で着手するため、余裕を残す。
         if (pos.remaining_state_capacity() < std::size_t(depth_limit) + 3)
             return {DfpnStatus::DepthLimit, initial, 0};

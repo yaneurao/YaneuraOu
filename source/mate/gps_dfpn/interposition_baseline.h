@@ -77,9 +77,9 @@ class InterpositionBaseline {
             // A legal non-interposition prevents mate in zero further plies.
             if (!bound) return BoundStatus::Exceeds;
             if (history.size() > history_limit) return BoundStatus::Unknown;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
             if (!actual.remaining_state_capacity()) return BoundStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
             if (nodes_ >= limit_) return BoundStatus::Limit;
             ++nodes_;
             actual.do_move(move);

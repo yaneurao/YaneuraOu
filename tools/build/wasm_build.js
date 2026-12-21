@@ -70,13 +70,6 @@ const pkgobjs = [
     extra: "EM_INITIAL_MEMORY_SIZE=92274688",
     evalfile: false,
   },
-  {
-    name: "tanuki-mate",
-    edition: "TANUKI_MATE_ENGINE",
-    exportname: "tanuki_MATE",
-    extra: "EM_INITIAL_MEMORY_SIZE=92274688",
-    evalfile: false,
-  },
 ];
 
 const args = process.argv.slice(2);

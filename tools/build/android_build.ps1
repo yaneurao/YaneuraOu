@@ -78,10 +78,6 @@ Push-Location (Join-Path $PSScriptRoot ../..);
     Dir = ".\build\android\YaneuraOu_MATE";
   };
   @{
-    EDITION = "TANUKI_MATE_ENGINE";
-    Dir = ".\build\android\tanuki_MATE";
-  };
-  @{
     EDITION = "USER_ENGINE";
     Dir = ".\build\android\USER";
   };

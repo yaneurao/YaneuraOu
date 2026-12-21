@@ -33,9 +33,9 @@ class MeaningfulLowerBoundStudy {
         const auto path_limit = static_cast<std::size_t>(excluded_plies) + 1;
         const auto status = path_.start(root, history, ~root.side_to_move(), history_limit, path_limit);
         if (status != HistoryStatus::Ready) return MeaningfulLowerStatus::Unknown;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (root.remaining_state_capacity() < path_limit) return MeaningfulLowerStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         return defender(root, excluded_plies, true);
     }
     std::uint64_t nodes_searched() const { return nodes_; }

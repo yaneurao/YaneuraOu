@@ -111,9 +111,9 @@ class HistoryRefutationCertificateVerifier {
             if (child_count != checking) return HistoryMateCertificateStatus::Invalid;
         } else if (child_count != 1)
             return HistoryMateCertificateStatus::Invalid;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (child_count != 0 && !pos.remaining_state_capacity()) return HistoryMateCertificateStatus::HistoryUnsupported;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         for (std::size_t ordinal = 0; ordinal < child_count; ++ordinal) {
             const auto child = certificate.child(index, ordinal);
             if (child >= certificate.size()) return HistoryMateCertificateStatus::Invalid;

@@ -48,10 +48,10 @@ inline Move proof_line_mate_in_one(Position& pos) {
     if (pos.checkers() || pos.square<KING>(pos.side_to_move()) == SQ_NB
         || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
         return Move::none();
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (pos.remaining_state_capacity() == 0)
         return Move::none();
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     const Move mate = Mate::mate_1ply(pos);
     if (!mate.is_ok() || !pos.pseudo_legal(mate, true) || !pos.legal(mate) || !pos.gives_check(mate))
         return Move::none();
@@ -110,13 +110,13 @@ inline ProofLine reconstruct_proof_line(Position& pos, const Records& records,
             line.status = ProofLineStatus::PlyLimit;
             break;
         }
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() == 0)
         {
             line.status = ProofLineStatus::PlyLimit;
             break;
         }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         // 受方の応手選択は表、攻方の指し手はcurrentにも依存する。
         // 根に渡された記録が表と異なることもあるため、指し手も含めて比較する。
         const auto visit = proof_line_visit(pos, current);

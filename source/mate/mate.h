@@ -32,7 +32,7 @@ namespace Mate {
 	// 王手がかかっている局面で呼び出してはならない。(この関数は、王手を回避しながらの詰みを探すわけではない)
 	Move mate_1ply(const Position& pos);
 
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
 	// 全合法王手と全合法応手を調べる網羅版。既存の高速版は変更しない。
 	// 高速版の候補を検証して利用し、候補がなければ全王手を調べる。
 	// 攻方が王手されている場合も回避王手を調べ、打歩詰めは合法手から除く。

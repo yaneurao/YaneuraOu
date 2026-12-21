@@ -29,10 +29,10 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
         || !pos.pseudo_legal(source_move, true) || !pos.legal(source_move)
         || !pos.pseudo_legal(target_move, true) || !pos.legal(target_move))
         return {OracleVerifyStatus::Incomplete, initial, 0};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     if (pos.remaining_state_capacity() == 0)
         return {OracleVerifyStatus::DepthLimit, initial, 0};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
     // キャッシュは同一親局面・同一source_moveの連続検証でのみ使う。
     // 検証器は証明元の局面を復元するため、次の応手にも使える。
     std::unique_ptr<Position> local_source;
@@ -42,13 +42,13 @@ inline OracleVerifyResult verify_blocking_oracle(Position& pos, Move source_move
         // copy_fromが使用する状態を初期化する。Position全履歴のゼロ埋めは不要。
         oracle_pos.reset(new Position);
         oracle_pos->copy_from(pos);
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (oracle_pos->remaining_state_capacity() == 0)
         {
             oracle_pos.reset();
             return {OracleVerifyStatus::DepthLimit, initial, 0};
         }
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         oracle_pos->do_move(source_move);
     }
     const auto source = records.probe(*oracle_pos);

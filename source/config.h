@@ -46,7 +46,6 @@
 //#define YANEURAOU_ENGINE_KPPT            // やねうら王 通常探索部 KPPT評価関数
 //#define YANEURAOU_ENGINE_KPP_KKPT        // やねうら王 通常探索部 KPP_KKPT評価関数
 //#define YANEURAOU_ENGINE_MATERIAL        // やねうら王 通常探索部 駒得評価関数
-//#define TANUKI_MATE_ENGINE               // tanuki- 詰め将棋solver  (2017/05/06～)
 //#define YANEURAOU_MATE_ENGINE            // やねうら王 詰将棋solver (2020/12/29～)
 //#define USER_ENGINE                      // ユーザーの思考エンジン
 
@@ -328,7 +327,7 @@
 // 最大探索深さとPositionが保持するStateInfoの数（初期局面・過去の履歴を含む）。
 // 詰将棋では2000手の探索と詰み判定用の補助着手を収める固定長領域、
 // 通常探索では246手と512枠のリングバッファを使う。
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
 constexpr int MAX_PLY_NUM = 2000;
 constexpr int POSITION_HISTORY_SIZE = 2048;
 #else
@@ -443,15 +442,6 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	#define WIN_TYPE_DOUBLE
 
 	 //#define ASSERT_LV 3
-#endif
-
-// --- tanuki-詰将棋エンジンとして実行ファイルを公開するとき用の設定集
-
-#if defined(TANUKI_MATE_ENGINE)
-	#define USE_CLASSIC_EVAL
-	#define USE_MATE_1PLY
-	//#define LONG_EFFECT_LIBRARY
-	#define ENABLE_TEST_CMD
 #endif
 
 // --- やねうら王詰将棋エンジンとして実行ファイルを公開するとき用の設定集

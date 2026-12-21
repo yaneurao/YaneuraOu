@@ -175,10 +175,10 @@ class HistoryGpsSearch {
             return {HistoryGpsStatus::Invalid, initial, nodes_};
         // 反復処理が受け取るnodes_はこのrun()内の局所値。
         iteration_limit_ = shared_nodes_ ? limit_ : limit_ - initial_nodes_;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (pos.remaining_state_capacity() < std::size_t(plies) + 1)
             return {HistoryGpsStatus::Invalid, initial, nodes_};
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         const auto attacker = pos.side_to_move();
         attacker_ = attacker;
         // 利き表は元の履歴の駒番号を持つ。探索根から振り直した番号と

@@ -35,10 +35,10 @@ class MeaningfulRootLowerStudy {
         const auto status = path.start(root, history, root.side_to_move(), history_limit,
                                        static_cast<std::size_t>(excluded_plies) + 1);
         if (status != HistoryStatus::Ready) return MeaningfulLowerStatus::Unknown;
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         if (root.remaining_state_capacity() < static_cast<std::size_t>(excluded_plies) + 1)
             return MeaningfulLowerStatus::Unknown;
-#endif // defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#endif // defined(YANEURAOU_MATE_ENGINE)
         if (!node_limit) return MeaningfulLowerStatus::Limit;
         ++nodes_;
         const MoveList<LEGAL_ALL> moves(root);

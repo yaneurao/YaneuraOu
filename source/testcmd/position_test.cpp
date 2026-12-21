@@ -2243,25 +2243,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         auto copy = std::make_unique<Position>();
         root->set_hirate();
         const char* cycle[] = {"5i6h", "5a6b", "6h5i", "6b5a"};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
         // 詰将棋エンジンの履歴は固定長。後のMAX_PLY手のテストに余裕を残す。
         constexpr int historyMoves = 12;
 #else
         // 通常探索のリングバッファは2周させて履歴の折り返しを検証する。
         constexpr int historyMoves = int(MAX_HIST) * 2 + 12;
 #endif
-#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE)
         std::string grandparentSfen;
         HASH_KEY grandparentKey{};
         Move grandparentDefense = Move::none(), grandparentRecapture = Move::none();
 #endif
         for (int i = 0; i < historyMoves; ++i)
         {
-#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE)
             if (i == historyMoves - 2) { grandparentSfen = root->sfen(); grandparentKey = root->key(); }
 #endif
             const Move move = USIEngine::to_move(*root, cycle[i % 4]);
-#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE)
             if (i == historyMoves - 2) grandparentDefense = move;
             if (i == historyMoves - 1) grandparentRecapture = move;
 #endif
@@ -2270,7 +2270,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto rootSfen = root->sfen();
         const auto rootKey = root->key();
         const auto rootRep = root->is_repetition(16);
-#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && !defined(YANEURAOU_MATE_ENGINE)
         HASH_KEY oldKey;
         bool oldChecked = true;
         const bool wrappedKey = root->mate_history_key_and_check(16, oldKey, oldChecked)
@@ -2307,7 +2307,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             for (int i = 0; i < 8; ++i) copy->do_move(USIEngine::to_move(*copy, cycle[i % 4]));
         }
         tester.test("mate root reset preserves long retained history", retainedReset);
-#if !defined(YANEURAOU_MATE_ENGINE) && !defined(TANUKI_MATE_ENGINE)
+#if !defined(YANEURAOU_MATE_ENGINE)
         auto extendedRoot = std::make_unique<Position>();
         extendedRoot->set_hirate();
         const char* kingCycles[2][4] = {
@@ -3127,7 +3127,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
     }
 #endif // defined(GPS_PACKED_EFFECT_STUDY)
 
-#if defined(YANEURAOU_MATE_ENGINE) || defined(TANUKI_MATE_ENGINE)
+#if defined(YANEURAOU_MATE_ENGINE)
     {
         auto section2 = tester.section("CompleteOnePlyMate");
         pos_init("2p2+P1nl/6+RS1/p3p2p1/1+B1N1p1kp/9/6p2/PP1+pPP1SP/L3+l2RK/3b2GNL b 3G2SN4p 147");
