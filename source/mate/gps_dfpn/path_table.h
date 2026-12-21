@@ -105,6 +105,13 @@ class PathTable {
             clear();
             return;
         }
+        // 固定表はバケット、PathListの全要素、循環手順をこの2領域にだけ持つ。
+        // libstdc++の通常版ではforward_listに外部資源がないので、リンクを
+        // たどって個別解放する必要はない。デバッグ用の管理情報などを持ちうる
+        // 他の実装では、従来どおり全要素のデストラクタを呼ぶ。
+#if defined(__GLIBCXX__) && !defined(_GLIBCXX_DEBUG)
+        if (table_.fixed_) table_.fixed_->abandon_for_arena_discard();
+#endif
         table_.abandon_for_arena_discard();
         record_arena_->discard_all();
         twin_arena_->discard_all();

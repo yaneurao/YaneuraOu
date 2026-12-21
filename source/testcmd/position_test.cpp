@@ -8015,7 +8015,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 void* p = recordArena.allocate(1024);
                 const bool allocated = p != nullptr;
                 if (p) recordArena.release(p);
-                resetOk = added && empty && allocated && recordArena.used() == 0;
+                const bool retired = !paths.probe(pos.board_key(), pos.hand_of(BLACK))
+                                  && !paths.try_allocate(pos.board_key(), pos.hand_of(BLACK), 0, loop);
+                resetOk = added && empty && allocated && retired && recordArena.used() == 0;
             }
             tester.test("GPS path arena retirement resets both exclusive arenas",
                         resetOk && recordArena.used() == 0 && twinArena.used() == 0);

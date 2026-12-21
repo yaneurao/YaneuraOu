@@ -78,6 +78,9 @@ class OslArenaMap {
     }
 
    private:
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+    friend class PathTable;
+#endif
     void erase_if_impl(void* context, Predicate predicate);
     bool any_of_impl(void* context, ConstPredicate predicate) const;
     std::optional<BoundedBoardMap<Value, HASH_KEY, BoardSignatureHash>> fixed_;
