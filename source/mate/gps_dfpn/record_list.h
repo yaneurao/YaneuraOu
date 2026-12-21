@@ -61,26 +61,6 @@ class RecordList {
             last_captured = value.last_captured;
             stands = value.stands;
         }
-        void materialize_into(Record& result) const {
-            result.stands = stands;
-            result.proof_disproof = proof_disproof;
-            result.solved = solved;
-            result.dag_moves = dag_moves;
-            result.best_move = best_move;
-            result.pieces = pieces;
-            result.node_count = node_count;
-            result.tried_oracle = tried_oracle;
-            result.last_move = last_move;
-            result.pieces_candidate = pieces_candidate;
-            result.min_pdp = min_pdp;
-            result.working_threads = working_threads;
-            result.last_to = last_to;
-            result.pieces_type = pieces_type;
-            result.need_full_width = need_full_width;
-            result.false_branch = false_branch;
-            result.dag_terminal = dag_terminal;
-            result.last_captured = last_captured;
-        }
         Hand proof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Proof); return pieces; }
         Hand disproof_pieces() const { assert(pieces_type == RecordBase::PiecesType::Disproof); return pieces; }
         void set_last_move(Move move, Piece captured) {
@@ -115,8 +95,15 @@ class RecordList {
         }
         assert(false && "missing extended child masks");
     }
-    void materialize_into(const StoredRecord& source, Record& result) const {
-        source.materialize_into(result);
+    FORCE_INLINE void materialize_into(const StoredRecord& source, Record& result) const {
+        result.stands = source.stands;
+        result.copy_without_masks(source);
+        result.solved = source.solved;
+        result.dag_moves = source.dag_moves;
+        // 通常の64手以内の照会から拡張領域の復元を分離する。
+        if (source.extended) restore_extra(source, result);
+    }
+    void restore_extra(const StoredRecord& source, Record& result) const {
         if (const auto* masks = extra_for(source)) {
             if (masks->has_solved) result.solved.set_extended_words(masks->solved);
             if (masks->has_dag) result.dag_moves.set_extended_words(masks->dag);
