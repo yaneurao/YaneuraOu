@@ -18,6 +18,11 @@ inline unsigned effect_count(const Position& pos, Color color, Square square) {
 #endif
 }
 
+// 着手前の利き数。打った駒自身は含まない。
+struct CheckSupport {
+    int attack, defense;
+};
+
 // 親局面を変更しない１ノードの準備中に限り共有する。
 class EffectCountCache {
    public:
@@ -52,6 +57,16 @@ class EffectCountCache {
 #endif
         }
         return value;
+    }
+    CheckSupport support(const Position& pos, Color attack, Square to) {
+        const int attackers = count(pos, attack, to);
+#if defined(GPS_PACKED_EFFECT_STUDY)
+        return {attackers, int(count(pos, ~attack, to))};
+#else
+        // 利き表なしでは count() が先後をまとめて保存する。受方の再判定は不要。
+        ASSERT_LV3(values_[~attack][to] != Empty);
+        return {attackers, values_[~attack][to]};
+#endif
     }
    private:
     static constexpr std::uint8_t Empty = 255;

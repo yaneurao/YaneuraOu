@@ -12,15 +12,11 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
-// 着手前の利き数。打った駒自身は含まない。
-struct CheckSupport {
-    int attack, defense;
-};
-
 inline CheckSupport check_support(const Position& pos, Move move, EffectCountCache* cache) {
     const Color attack = pos.side_to_move();
-    return {int(effect_count_cached(pos, attack, move.to_sq(), cache)),
-            int(effect_count_cached(pos, ~attack, move.to_sq(), cache))};
+    if (cache)
+        return cache->support(pos, attack, move.to_sq());
+    return {int(effect_count(pos, attack, move.to_sq())), int(effect_count(pos, ~attack, move.to_sq()))};
 }
 
 // OSLのPureLibertyEstimatorが予測した自由度を受け取り、着手前の
