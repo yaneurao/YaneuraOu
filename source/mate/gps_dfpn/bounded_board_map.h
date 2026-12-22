@@ -183,7 +183,7 @@ class BoundedBoardMap {
     void erase_if(Predicate predicate) {
         // GCとclearでは未使用の先取り分も他の区画へ返す。
         if constexpr (std::is_same_v<Value, RecordList>)
-            while (reserved_count_) arena_->release(reserved_[--reserved_count_]);
+            flush_reserved();
         for_each_bucket([&](std::size_t i) {
             Node** link = &buckets_[i];
             while (*link)
@@ -192,7 +192,15 @@ class BoundedBoardMap {
                 if (predicate(node->value))
                 {
                     *link = node->next;
-                    destroy(node);
+                    if constexpr (std::is_same_v<Value, RecordList>) {
+                        // 値の破棄はarenaのロック外で行う。空いた先取り配列を
+                        // 区画ロック中だけ返却待ちブロックの保管に使う。
+                        node->~Node();
+                        --size_;
+                        reserved_[reserved_count_++] = node;
+                        if (reserved_count_ == BoundedArena::PositionBatchSize) flush_reserved();
+                    } else
+                        destroy(node);
                 }
                 else
                     link = &node->next;
@@ -200,6 +208,8 @@ class BoundedBoardMap {
             if (occupied_ && !buckets_[i]) mark(occupied_[i / 64], u64(1) << (i % 64), false);
             return false;
         });
+        if constexpr (std::is_same_v<Value, RecordList>)
+            flush_reserved();
     }
     template<typename Predicate>
     bool any_of(Predicate predicate) const {
@@ -282,6 +292,11 @@ class BoundedBoardMap {
         arena_->release(buckets_);
         buckets_ = next;
         bucket_count_ = count;
+    }
+    void flush_reserved() {
+        if (!reserved_count_) return;
+        arena_->release_batch(reserved_, reserved_count_);
+        reserved_count_ = 0;
     }
     void destroy(Node* node) {
         node->~Node();

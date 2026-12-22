@@ -969,7 +969,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             small.set_shared_mutex(&mutex);
             const auto partial = small.allocate_batch<1>(slots);
             ok &= partial == 3 && !small.allocation_failed() && small.used() == small.capacity();
-            for (std::size_t i = 0; i < partial; ++i) small.release(slots[i]);
+            small.release_batch(slots, partial);
+            small.release_batch(nullptr, 0);
             tester.test("GPS arena limits reservations under pressure and tolerates a partial batch",
                         ok && !small.used() && !arena.used());
         }

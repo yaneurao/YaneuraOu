@@ -25,7 +25,9 @@ class RecordBatch {
     ~RecordBatch() { clear(); }
     RecordBatch* enabled() { return arena_ ? this : nullptr; }
     void clear() {
-        while (count_) arena_->release(slots_[--count_]);
+        if (!count_) return;
+        arena_->release_batch(slots_, count_);
+        count_ = 0;
     }
     void* take(BoundedArena* arena, std::size_t bytes) {
         // リスト内部のノード型とサイズは標準ライブラリごとに異なる。

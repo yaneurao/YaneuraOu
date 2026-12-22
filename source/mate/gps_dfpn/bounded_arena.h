@@ -177,6 +177,22 @@ class BoundedArena {
         if (!ptr) return;
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        release_locked(ptr);
+        publish_usage();
+    }
+
+    // GCで複数の盤面を返すとき、共有ロックと使用量の通知を一度にまとめる。
+    // 各ブロックは通常のreleaseと同じ順序で結合する。
+    void release_batch(void* const* blocks, std::size_t count) {
+        if (!count) return;
+        std::unique_lock<std::mutex> guard;
+        if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
+        for (std::size_t i = 0; i < count; ++i) release_locked(blocks[i]);
+        publish_usage();
+    }
+
+   private:
+    void release_locked(void* ptr) {
         auto* block = static_cast<Block*>(ptr) - 1;
         assert(!block->is_free() && used_ >= sizeof(Block) + block->size());
         used_ -= sizeof(Block) + block->size();
@@ -198,9 +214,9 @@ class BoundedArena {
             block = prev;
         }
         add_free(block);
-        publish_usage();
     }
 
+   public:
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
     friend class PathTable;
