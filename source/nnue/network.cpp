@@ -1226,7 +1226,7 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF) && !defined(NNUE_SFNN2_GENERIC) && (defined(USE_AVX512) || defined(USE_AVX2))
         const NetworkArchitecture::OutputType* output;
         if constexpr (NetworkArchitecture::SupportsNnz) {
-            NNZInfo<1024> nnz;
+            NNZInfo<NetworkArchitecture::NnzDimensions> nnz;
             network.featureTransformer.transform(pos, transformed_features, refresh, state, refreshTable, nnz);
             output = network.network[bucket].propagate(transformed_features, buffer, &nnz);
         } else {

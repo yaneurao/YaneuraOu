@@ -157,14 +157,14 @@ void check_forward(std::mt19937& rng, int trials) {
         alignas(64) char buffer[Sfnn2Network<Width, H1, H2, Common, Shard, Groups>::BufferSize];
         assert(*net.propagate(x.data(), buffer) == expected);
 #if defined(USE_AVX2) && !defined(USE_AVX512)
-        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+        if constexpr (decltype(net)::SupportsNnz) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
-                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 64)
+                for (int j = perspective * Width / 2; j < (perspective + 1) * Width / 2; j += 64)
                     cursor.record2(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j)),
                                    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j + 32)));
             }
@@ -176,14 +176,14 @@ void check_forward(std::mt19937& rng, int trials) {
         }
 #endif
 #if defined(USE_AVX512)
-        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+        if constexpr (decltype(net)::SupportsNnz) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
-                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 128) {
+                for (int j = perspective * Width / 2; j < (perspective + 1) * Width / 2; j += 128) {
                     const auto lo = _mm512_loadu_si512(packed.data() + j);
                     const auto hi = _mm512_loadu_si512(packed.data() + j + 64);
                     cursor.record2(lo, hi);
@@ -277,6 +277,7 @@ int main(int argc, char** argv) {
 #endif
     check_activation_boundaries();
     check_forward<1024, 16, 32>(rng, 200);
+    check_forward<1536, 16, 64>(rng, 100);
     check_forward<66, 3, 5>(rng, 200);
     check_forward<128, 7, 5>(rng, 100);
     check_forward<128, 17, 33>(rng, 100);

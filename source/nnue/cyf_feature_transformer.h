@@ -48,6 +48,13 @@ class FeatureTransformer {
     static constexpr int BufferSize = HalfDimensions;
     static constexpr u32 get_hash_value() { return 0x5f134ab8u; }
 
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+    static constexpr bool CanPackThreat = HalfDimensions == 1536;
+#else
+    static constexpr bool CanPackThreat = false;
+#endif
+    static constexpr int PackedWidth = 512;
+
     bool read_parameters(std::istream& in, [[maybe_unused]] int threatWidth = 0) {
         // The Windows release uses -fno-threadsafe-statics. Build the lookup
         // tables on the loader thread before sharing the network with workers.
@@ -66,6 +73,17 @@ class FeatureTransformer {
         if (!in || read_little_endian<u32>(in) != 23) return false;
 #endif
 #if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+        if constexpr (CanPackThreat) {
+            packedThreat = threatWidth == PackedWidth;
+            if (packedThreat) {
+                // 共有用Networkの固定長レイアウトを維持し、先頭にThreatとEKを詰める。
+                constexpr usize used = usize(ThreatRows) * PackedWidth + usize(EkRows) * HalfDimensions;
+                in.read(reinterpret_cast<char*>(extraWeights.data()), used);
+                std::fill(extraWeights.begin() + used, extraWeights.end(), 0);
+                return in && std::find(extraWeights.begin(), extraWeights.begin() + used,
+                                       std::numeric_limits<i8>::min()) == extraWeights.begin() + used;
+            }
+        }
         if (threatWidth) {
             // BulletOu の部分幅は積を取る前の各半分の先頭に対応する。
             // 読み込み時に全幅へ展開し、差分更新と再出力は従来の全幅形式を使う。
@@ -95,6 +113,20 @@ class FeatureTransformer {
     bool write_parameters(std::ostream& out) const {
         write_little_endian(out, biases, HalfDimensions);
         out.write(reinterpret_cast<const char*>(pieceWeights), sizeof(pieceWeights));
+        if constexpr (CanPackThreat) {
+            if (packedThreat) {
+                // 書き出しは従来の全幅形式。各半分の末尾をゼロで補う。
+                std::array<i8, HalfDimensions> row{};
+                const auto* src = extraWeights.data();
+                for (int i = 0; i < ThreatRows; ++i, src += PackedWidth) {
+                    std::copy_n(src, PackedWidth / 2, row.data());
+                    std::copy_n(src + PackedWidth / 2, PackedWidth / 2, row.data() + HalfDimensions / 2);
+                    out.write(reinterpret_cast<const char*>(row.data()), row.size());
+                }
+                out.write(reinterpret_cast<const char*>(src), usize(EkRows) * HalfDimensions);
+                return bool(out);
+            }
+        }
         out.write(reinterpret_cast<const char*>(extraWeights.data()), extraWeights.size());
         return bool(out);
     }
@@ -212,8 +244,9 @@ class FeatureTransformer {
 
 #if defined(NNUE_SFNN2) && (defined(USE_AVX512) || defined(USE_AVX2))
     // Record nonzero four-byte groups while their transformed values are in registers.
+    template<usize Width>
     void transform(const Position& pos, TransformedFeatureType* out, bool refresh,
-                   AccumulatorState* st, AccumulatorCaches& cache, NNZInfo<1024>& nnz) const {
+                   AccumulatorState* st, AccumulatorCaches& cache, NNZInfo<Width>& nnz) const {
         ensure_accumulator(pos, refresh, st, cache);
         int outputOffset = 0;
         for (Color view : {pos.side_to_move(), ~pos.side_to_move()}) {
@@ -373,7 +406,7 @@ class FeatureTransformer {
     struct Rows {
         const T* data[Capacity];
         unsigned count = 0;
-        void push(const T* row) {
+        void push(const T* row, [[maybe_unused]] unsigned width = HalfDimensions) {
             assert(count < Capacity);
 #if defined(USE_AVX2) || defined(USE_AVX512)
             // Stockfish omits next-tile prefetch when there are only two tiles.
@@ -382,19 +415,34 @@ class FeatureTransformer {
             // pairs after warmup; GCC 15.2, AVX512VNNI, 4sb; 2026-12-08).
             // Stockfishは2タイル時に次タイルを先読みしないが、全行先読みを
             // 外した案は上記のc8a計測で約1.25%遅く、現行方式を維持した。
-            for (unsigned offset = 0; offset < HalfDimensions * sizeof(T); offset += CacheLineSize)
+            for (unsigned offset = 0; offset < width * sizeof(T); offset += CacheLineSize)
                 _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
 #endif
             data[count++] = row;
         }
     };
     struct RowSet {
-        Rows<PieceWeight, 40> piece;
+        Rows<PieceWeight, 40 + (CanPackThreat ? 2 : 0)> piece;
         Rows<i8, 38 * 8 + 2> extra;
     };
     void record(RowSet& set, unsigned row) const {
         if (row < PieceRows) set.piece.push(pieceWeights + usize(row) * HalfDimensions);
-        else set.extra.push(extraWeights.data() + usize(row - PieceRows) * HalfDimensions);
+        else {
+            row -= PieceRows;
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+            if constexpr (CanPackThreat) {
+                if (packedThreat) {
+                    if (row < ThreatRows)
+                        set.extra.push(extraWeights.data() + usize(row) * PackedWidth, PackedWidth);
+                    else
+                        set.piece.push(extraWeights.data() + usize(ThreatRows) * PackedWidth
+                                       + usize(row - ThreatRows) * HalfDimensions);
+                    return;
+                }
+            }
+#endif
+            set.extra.push(extraWeights.data() + usize(row) * HalfDimensions);
+        }
     }
 
 #if defined(USE_AVX512)
@@ -464,14 +512,14 @@ class FeatureTransformer {
 #else
     static constexpr int Regs = 8;
 #endif
-    template<bool Add, class T, int Capacity>
-    static void apply(TileVec (&tile)[Regs], unsigned offset, const Rows<T, Capacity>& rows) {
+    template<bool Add, class T, int Capacity, int Count>
+    static void apply(TileVec (&tile)[Count], unsigned offset, const Rows<T, Capacity>& rows) {
 #if defined(USE_SSE2) && !defined(USE_AVX2) && !defined(USE_AVX512) && !defined(__wasm__)
         if constexpr (std::is_same_v<T, i8>) {
             const auto zero = _mm_setzero_si128();
             for (unsigned i = 0; i < rows.count; ++i) {
                 const T* row = rows.data[i] + offset;
-                for (unsigned r = 0; r < Regs; r += 2) {
+                for (unsigned r = 0; r < Count; r += 2) {
                     const auto* p = reinterpret_cast<const TileVec*>(row + r * Lanes);
                     const auto bytes = HalfDimensions % 64 == 0 ? _mm_load_si128(p) : _mm_loadu_si128(p);
                     const auto signs = _mm_cmpgt_epi8(zero, bytes);
@@ -486,10 +534,28 @@ class FeatureTransformer {
 #endif
         for (unsigned i = 0; i < rows.count; ++i) {
             const T* row = rows.data[i] + offset;
-            for (unsigned r = 0; r < Regs; ++r) {
+            for (unsigned r = 0; r < Count; ++r) {
                 auto w = load(row + r * Lanes);
                 tile[r] = Add ? plus(tile[r], w) : minus(tile[r], w);
             }
+        }
+    }
+
+    // FTの各半分は先頭256列だけにThreatが加わる。残る512列は駒配置とEKのみ。
+    template<int Width, bool WithThreat, int count = Regs>
+    static void accumulate_span(i16* dst, const i16* base, const RowSet& added,
+                                const RowSet& removed, unsigned start, unsigned threatStart) {
+        static_assert(Width % (count * Lanes) == 0);
+        for (unsigned j = 0; j < Width; j += count * Lanes) {
+            TileVec tile[count];
+            for (unsigned r = 0; r < count; ++r) tile[r] = load(base + start + j + r * Lanes);
+            apply<false>(tile, start + j, removed.piece);
+            apply<true>(tile, start + j, added.piece);
+            if constexpr (WithThreat) {
+                apply<false>(tile, threatStart + j, removed.extra);
+                apply<true>(tile, threatStart + j, added.extra);
+            }
+            for (unsigned r = 0; r < count; ++r) store(dst + start + j + r * Lanes, tile[r]);
         }
     }
 
@@ -511,19 +577,20 @@ class FeatureTransformer {
         }
 #endif
         const auto* base = parent ? parent : biases;
-        unsigned j = 0;
-        for (; j + Regs * Lanes <= HalfDimensions; j += Regs * Lanes) {
-            TileVec tile[Regs];
-            for (unsigned r = 0; r < Regs; ++r) {
-                tile[r] = load(base + j + r * Lanes);
+        if constexpr (CanPackThreat) {
+            if (packedThreat) {
+                for (unsigned side = 0; side < 2; ++side) {
+                    const unsigned start = side * HalfDimensions / 2;
+                    accumulate_span<PackedWidth / 2, true, std::min(Regs, PackedWidth / 2 / Lanes)>(dst, base, added, removed, start, side * PackedWidth / 2);
+                    accumulate_span<(HalfDimensions - PackedWidth) / 2, false>(
+                      dst, base, added, removed, start + PackedWidth / 2, 0);
+                }
+                return;
             }
-            apply<false>(tile, j, removed.piece);
-            apply<true>(tile, j, added.piece);
-            apply<false>(tile, j, removed.extra);
-            apply<true>(tile, j, added.extra);
-            for (unsigned r = 0; r < Regs; ++r) store(dst + j + r * Lanes, tile[r]);
         }
-        for (; j < HalfDimensions; ++j) {
+        constexpr int tiled = HalfDimensions / (Regs * Lanes) * (Regs * Lanes);
+        accumulate_span<tiled, true>(dst, base, added, removed, 0, 0);
+        for (unsigned j = tiled; j < HalfDimensions; ++j) {
             u16 value = u16(base[j]);
             for (unsigned i = 0; i < removed.piece.count; ++i) value -= removed.piece.data[i][j];
             for (unsigned i = 0; i < added.piece.count; ++i) value += added.piece.data[i][j];
@@ -861,6 +928,11 @@ class FeatureTransformer {
         st->computed_accumulation = true;
     }
 
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+    bool packedThreat = false;
+#else
+    static constexpr bool packedThreat = false;
+#endif
     alignas(CacheLineSize) i16 biases[HalfDimensions];
     alignas(CacheLineSize) PieceWeight pieceWeights[PieceRows * HalfDimensions];
     alignas(CacheLineSize) std::array<i8, (ThreatRows + EkRows) * HalfDimensions> extraWeights;

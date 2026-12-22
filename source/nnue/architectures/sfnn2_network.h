@@ -69,10 +69,11 @@ struct Sfnn2Network {
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
 #if defined(USE_AVX512) || defined(USE_AVX2)
-    static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
+    static constexpr bool SupportsNnz = (InputDims == 1024 || InputDims == 1536) && Hidden1Dims == 16 && GroupCount == 1;
 #else
     static constexpr bool SupportsNnz = false;
 #endif
+    static constexpr usize NnzDimensions = SupportsNnz ? InputDims : 1024;
     static constexpr bool SupportsPackedLater = SupportsNnz && Hidden2Dims == 32;
 
     bool read_parameters(std::istream& stream) {
@@ -194,7 +195,7 @@ struct Sfnn2Network {
 
     const OutputType* propagate(const TransformedFeatureType* input, char* buffer
 #if defined(USE_AVX512) || defined(USE_AVX2)
-                                , const NNZInfo<1024>* nnz = nullptr
+                                , const NNZInfo<NnzDimensions>* nnz = nullptr
 #endif
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
@@ -375,7 +376,7 @@ struct Sfnn2Network {
             checked_add_store_avx2(sums[group], b2.data() + group * 8, output + group * 8);
     }
 
-    void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
+    void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<NnzDimensions>* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
 #if defined(USE_AVXVNNI)
@@ -485,7 +486,7 @@ struct Sfnn2Network {
         checked_add_store(_mm512_add_epi32(b0, b1v), b2.data() + 16, output + 16);
     }
 
-    void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<1024>& nnz) const {
+    void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<NnzDimensions>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
         auto add = [&](unsigned index, __m512i& sum) {
             u32 four;
