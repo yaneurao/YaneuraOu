@@ -4463,7 +4463,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto moveOrder = Mate::GpsDfpn::RecordMoveOrder::make(canonicalMoves, reversedMoves);
         {
             bool boundaries = true;
-            for (std::size_t count : {0u, 1u, 63u, 64u, 65u, 80u}) {
+            for (std::size_t count : {0u, 1u, 8u, 9u, 63u, 64u, 65u, 80u}) {
                 const std::vector<Move> canonical(canonicalMoves.begin(), canonicalMoves.begin() + count);
                 auto reversed = canonical;
                 std::reverse(reversed.begin(), reversed.end());
@@ -4917,6 +4917,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto invalidDelay = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, Square(SQ_NB + 1)) : std::nullopt;
         std::vector<Move> pairedCheap;
         const auto pairedFull = delayNumbers ? Mate::GpsDfpn::osl_escape_dfpn_order(pos, *delayNumbers, delayInput, SQ_98, true, &pairedCheap) : std::nullopt;
+        {
+            Mate::GpsDfpn::OslEscapeOrderScratch scratch;
+            std::vector<Move> output;
+            output.reserve(delayInput.size());
+            scratch.full_moves.reserve(delayInput.size());
+            const auto* resultBuffer = output.data();
+            const auto* fullBuffer = scratch.full_moves.data();
+            const auto expected = Mate::GpsDfpn::osl_escape_dfpn_order(pos, nullptr, delayInput, SQ_98);
+            const auto actual = Mate::GpsDfpn::osl_escape_dfpn_order(
+              pos, nullptr, delayInput, SQ_98, true, nullptr, &scratch, &output);
+            tester.test("GPS full-width defense reuses both move buffers without changing order",
+                        expected && actual && *expected == *actual && actual->data() == resultBuffer
+                        && scratch.full_moves.empty() && scratch.full_moves.data() == fullBuffer);
+        }
         tester.test("GPS paired full and partial escape order",
                     pairedFull && withDelay && delayedCheap && *pairedFull == *withDelay && pairedCheap == *delayedCheap);
         tester.test("GPS OSL dfpn delayed escape uses last move destination",

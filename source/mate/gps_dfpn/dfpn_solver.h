@@ -1972,7 +1972,7 @@ class BasicDfpnSolver {
                     const auto ordered_escapes = [&](bool full) {
                         if (short_search_.native_move_generation)
                             return osl_escape_dfpn_order(pos, nullptr, escapes.moves, last_to, full,
-                                                               nullptr, nullptr, &defense_order_result_scratch_);
+                                                               nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                         return osl_escape_dfpn_order(pos, *piece_numbers_, escapes.moves, last_to, full,
                                                      nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                     };

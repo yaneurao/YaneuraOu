@@ -25,6 +25,7 @@ enum class OslEscapePhase { Capture = 0, King = 1, BlockMove = 2, BlockDrop = 3 
 struct OslEscapeOrderScratch {
     using Key = std::tuple<int, int, int, int, int, int>;
     std::vector<std::pair<Key, Move>> keyed;
+    std::vector<Move> full_moves;
 };
 
 // 合法な応手を、王手駒の捕獲・玉の移動・合駒に分類する。
@@ -193,16 +194,31 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
     }
     if (last_to != SQ_NB && (last_to < SQ_ZERO || last_to >= SQ_NB))
         return std::nullopt;
-    // 全幅では別の配列へ合成するため、返却先の借用は部分幅だけで行う。
+    // 全幅のときも、合成前の全応手と返却する探索順で別々の領域を再利用する。
+    auto* buffer = full_width ? (scratch ? &scratch->full_moves : nullptr) : reusable_result;
     std::optional<std::vector<Move>> full;
     if constexpr (Native)
-        full = defense_phase_order(pos, moves, full_width ? nullptr : reusable_result);
+        full = defense_phase_order(pos, moves, buffer);
     else
-        full = osl_escape_generated_order(pos, moves, scratch, full_width ? nullptr : reusable_result);
-    if (!full)
-        return std::nullopt;
-    // 全幅が不要なら、元の応手列は以降使わない。
-    auto cheap = full_width ? *full : std::move(*full);
+        full = osl_escape_generated_order(pos, moves, scratch, buffer);
+    if (!full) return std::nullopt;
+    struct RecycleFull {
+        std::vector<Move>* buffer;
+        std::vector<Move>& moves;
+        ~RecycleFull() {
+            if (buffer) {
+                moves.clear();
+                buffer->swap(moves);
+            }
+        }
+    } recycle{full_width ? buffer : nullptr, *full};
+    std::vector<Move> cheap;
+    if (full_width) {
+        if (reusable_result) cheap.swap(*reusable_result);
+        cheap.reserve(moves.size());
+        cheap.assign(full->begin(), full->end());
+    } else
+        cheap = std::move(*full);
     if constexpr (Native)
         retain_preferred_drops(cheap);
     else
