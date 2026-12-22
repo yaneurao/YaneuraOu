@@ -21,6 +21,8 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 | `nnue/test_sfnn2.py`、`nnue/sfnn2_forward_test.cpp` | SFNN2の形式、整数推論、SIMDとスカラーの一致 |
 | `wasm/test_wasm_build.py` | WebAssemblyのビルド補助 |
 
+`nnue/sfnnv20_partial_threat_smoke.py` は `SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1536_16_64_k4k4` の実行ファイルを引数に取り、玉の段と手番の全162通り、Threat部分幅と全幅の評価値一致、不正な幅の拒否を検証する。
+
 `nnue/sfnn2_k5k5_smoke.py` は `SFNNv20_halfkahm2_1024_16_32_k5k5_progress8` のビルド済みエンジンを引数に取り、全ての玉の段の組み合わせと両手番についてLayerStackの選択を検証する。
 
 `nnue/sfnnv20_k8k8_smoke.py` は小型の `k8k8_progress8` エンジンを使い、玉同士が接触しない全配置と両手番についてLayerStackの選択を検証する。

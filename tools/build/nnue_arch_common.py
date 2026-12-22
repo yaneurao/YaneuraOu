@@ -59,6 +59,7 @@ NNUE_FEATURES = {
 
 SFNN_BUCKET_ALIASES = {
     "KING3_BY_KING3": "K3K3",
+    "KING4_BY_KING4": "K4K4",
     "KING5_BY_KING5": "K5K5",
     "KING8_BY_KING8": "K8K8",
     "KING3Z_BY_KING3Z": "K3K3Z",
@@ -83,6 +84,7 @@ SFNN_HAND_BUCKETS = {
 
 SFNN_KING_BUCKETS = {
     "K3K3": (9, 1),
+    "K4K4": (16, 10),
     "K5K5": (25, 8),
     "K8K8": (64, 9),
     "K3K3Z": (9, 7),

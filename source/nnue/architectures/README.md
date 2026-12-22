@@ -128,7 +128,7 @@ H1 が 8n    : shortcutなし。fc_0出力は H1。
 shortcutの有無はこの`H1`規則で決まる。
 
 SFNNでは`LayerStacks`個の後段networkを`nn.bin`に持ち、局面ごとに1つを選んで使う。
-例えば`k3k3`なら9個、`k5k5`なら25個、`k8k8`なら64個、`k21k21`なら441個、`k29k29`なら841個、`hand64_k3k3`なら576個、
+例えば`k3k3`なら9個、`k4k4`なら16個、`k5k5`なら25個、`k8k8`なら64個、`k21k21`なら441個、`k29k29`なら841個、`hand64_k3k3`なら576個、
 `k3k3_progress8`なら72個、`k5k5_progress8`なら200個の後段networkを持つ。
 FeatureTransformerはLayerStackごとに増えないが、`fc_0`以降の後段パラメータは
 基本的にLayerStack数に比例して増える。
@@ -164,6 +164,7 @@ idx = idx * progress_bucket_count + progress_bucket
 | 省略 | 1 | 玉位置で分けない。 |
 | `k3k3` / `king3_by_king3` | 9 | 手番側玉と相手側玉の段を1-3、4-6、7-9段に丸める。 |
 | `k3k3z` / `king3z_by_king3z` | 9 | 各玉の自陣最奥段を0、最奥から2段目を1、それ以外を2とする。 |
+| `k4k4` / `king4_by_king4` | 16 | 各玉の段を1-3、4-7、8、9段の4区分に分ける。 |
 | `k5k5` / `king5_by_king5` | 25 | 各玉の段を1-3、4-6、7、8、9段の5区分に分ける。 |
 | `k8k8` / `king8_by_king8` | 64 | 各玉を穴熊、居玉、中住まい、残りの9段、8段、7段、4-6段、1-3段の8区分に分ける。 |
 | `k9k9` / `king9_by_king9` | 81 | 手番側玉と相手側玉の段を9通りずつ使う。 |
@@ -286,6 +287,26 @@ SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1024_16_32_progress8
 追加特徴の行数はThreatが216720、EKが1296で、ファイル上は駒配置、Threat、EKの順に格納する。
 `NEE`によってThreat重みの行数は変わらない。SFNNのCYFではFT幅は64の倍数が必要である。
 SFNNv20ではFT幅は正の偶数でよい。
+
+### SFNNv20のThreat部分幅
+
+BulletOuで次のように学習した場合、ビルドには `arch` の値だけを指定する。
+`k4k4` 単独なら後段は16個で、`progress.bin` は不要。
+
+```json
+{
+  "arch": "SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1536_16_64_k4k4",
+  "sfnn_threat_width": 512
+}
+```
+
+FT幅を L とすると、部分幅 T は L 未満の正の偶数で、`nn.bin` のarch文字列の末尾に
+`,ThreatWidth=T` が付く。全幅ではこの指定を省略する。駒配置とEKは各行 L 個のi8のまま、
+Threatのみ各行 T 個のi8を格納する。factorizerの共有重みはBulletOu側で合成済み。
+
+読み込み時にThreat行の前半と後半をそれぞれFTの0番と L/2 番から T/2 個ずつ配置する。
+上例では0〜255番と768〜1023番に配置し、他の列をゼロにする。
+メモリ上の重み、差分更新、やねうら王からの再出力は全幅を使う。
 
 ## SFNN Common+Shard fc_0
 
@@ -461,7 +482,7 @@ SFNN_halfka2_1024_7_64_hand64z_k21k21
 SFNN_halfka2_1024_7_64_hand64z_k29k29
 ```
 
-`king3_by_king3`は`k3k3`、`king5_by_king5`は`k5k5`、`king8_by_king8`は`k8k8`、`king9_by_king9`は`k9k9`、
+`king3_by_king3`は`k3k3`、`king4_by_king4`は`k4k4`、`king5_by_king5`は`k5k5`、`king8_by_king8`は`k8k8`、`king9_by_king9`は`k9k9`、
 `king21_by_king21`は`k21k21`、`king29_by_king29`は`k29k29`の別名として使える。
 同様に、`hand64_king3_by_king3`や`hand64z_king3_by_king3`なども対応する。
 
@@ -489,6 +510,12 @@ f_index = [0,0,0,3,3,3,6,6,6][f_rank];
 e_index = [0,0,0,1,1,1,2,2,2][e_rank];
 king_bucket = f_index + e_index; // 0..8
 ```
+
+### k4k4
+
+後手玉の段を反転し、各玉の自陣が9段側になるようにする。
+1〜3段、4〜7段、8段、9段を順に0〜3へ分類し、
+`手番側の区分 * 4 + 相手側の区分` で0〜15の後段を選ぶ。
 
 ### k5k5
 

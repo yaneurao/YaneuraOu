@@ -34,6 +34,9 @@ class Sfnn2Test(unittest.TestCase):
             self.assertIn('SFNNv20', result.stderr)
 
     def test_architecture_and_variants(self):
+        for suffix in ('k4k4', 'king4_by_king4'):
+            parsed = parse_arch('SFNNv20_halfkahm2_CYF_ThreatFull_NEE_CYF_EK_1536_16_64_' + suffix)
+            self.assertEqual((parsed['king_buckets'], parsed['layer_stacks']), (16, 16))
         spec = parse_arch(ARCH)
         self.assertTrue(spec['sfnn2'])
         self.assertEqual((spec['feature'], spec['transformed_dims'], spec['hidden1'],

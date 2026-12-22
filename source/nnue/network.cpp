@@ -20,6 +20,7 @@
 #include <filesystem>
 #if !STOCKFISH
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
@@ -346,8 +347,8 @@ namespace Detail {
 
 // Read evaluation function parameters
 // 評価関数パラメータを読み込む（参照版）
-template<typename T>
-Tools::Result read_parameters(std::istream& stream, T& reference) {
+template<typename T, typename... Args>
+Tools::Result read_parameters(std::istream& stream, T& reference, Args... args) {
 
     u32 header;
     read_little_endian(stream, &header, 1);
@@ -361,7 +362,7 @@ Tools::Result read_parameters(std::istream& stream, T& reference) {
     if (header != T::get_hash_value())
         sync_cout << "info string Warning : nn.bin hash mismatch." << sync_endl;
     // 層内部はStockfishと同じboolを返し、ファイル読み込み境界で従来のエラー種別へ戻す。
-    return reference.read_parameters(stream) ? Tools::ResultCode::Ok : Tools::ResultCode::FileReadError;
+    return reference.read_parameters(stream, args...) ? Tools::ResultCode::Ok : Tools::ResultCode::FileReadError;
 }
 
 // Write evaluation function parameters
@@ -387,7 +388,8 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 
 		u32 hashValue;
 		std::string architecture;
-		Tools::Result result = read_header(stream, &hashValue, &architecture);
+		int threatWidth = 0;
+		Tools::Result result = read_header(stream, &hashValue, &architecture, &threatWidth);
 		if (result.is_not_ok()) return result;
 		if (hashValue != Network::hash) {
 			sync_cout << "info string Warning: NNUE hash mismatch: expected " << Network::hash
@@ -397,7 +399,11 @@ bool write_parameters(std::ostream& stream, const T& reference) {
 				<< sync_endl;
 		}
 
-		result = Detail::read_parameters(stream, tmp->featureTransformer);
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+        result = Detail::read_parameters(stream, tmp->featureTransformer, threatWidth);
+#else
+        result = Detail::read_parameters(stream, tmp->featureTransformer);
+#endif
 		if (result.is_not_ok()) {
 			sync_cout << "info string NNUE feature params read failed: " << result.to_string() << sync_endl;
 			return result;
@@ -674,7 +680,8 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
     constexpr u32 ShogiFileVersion = Version;
 #endif
     Tools::Result read_header(std::istream& stream,
-        u32* hashValue, std::string* architecture) {
+        u32* hashValue, std::string* architecture, int* threatWidth) {
+        if (threatWidth) *threatWidth = 0;
         u32 version = 0, size = 0;
         read_little_endian(stream, &version, 1);
         read_little_endian(stream, hashValue, 1);
@@ -696,6 +703,11 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
         // 旧SFNN2名のnn.binは同じ形式なので引き続き読み込む。
         compatibleSize |= size == expected.size() - 2 || size == oldOptions.size() - 2;
 #endif
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+        // BulletOu は部分幅のときだけ末尾に ,ThreatWidth=T を付加する。
+        // 本体の名前は下で照合する。読み込む前にヘッダ長を制限する。
+        compatibleSize |= size > expected.size() && size <= expected.size() + 32;
+#endif
         if (!compatibleSize || *hashValue != Network::hash)
             return Tools::ResultCode::FileMismatch;
 #endif
@@ -703,6 +715,20 @@ bool Network::read_header(std::istream& stream, u32* hashValue, std::string* des
         stream.read(architecture->data(), size);
 #if defined(NNUE_CYF)
 #if defined(NNUE_SFNN2)
+#if defined(NNUE_CYF_THREATFULL)
+        const auto suffix = architecture->find(",ThreatWidth=");
+        if (suffix != std::string::npos) {
+            const char* begin = architecture->data() + suffix + sizeof(",ThreatWidth=") - 1;
+            const char* end = architecture->data() + architecture->size();
+            int width = 0;
+            const auto parsed = std::from_chars(begin, end, width);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || width <= 0
+                || width >= FeatureTransformer::HalfDimensions || width % 2)
+                return Tools::ResultCode::FileMismatch;
+            if (threatWidth) *threatWidth = width;
+            architecture->resize(suffix);
+        }
+#endif
         if (architecture->compare(0, 6, "SFNN2_") == 0)
             architecture->replace(0, 6, "SFNNV20_");
 #endif
@@ -817,13 +843,14 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         || (NNUE_SFNN_HAND_BUCKET_TYPE == NNUE_SFNN_HAND_BUCKET_TYPE_HAND1024 && NNUE_SFNN_HAND_BUCKETS == 1024),
         "NNUE_SFNN_HAND_BUCKET_TYPE does not match NNUE_SFNN_HAND_BUCKETS");
     static_assert(NNUE_SFNN_KING_BUCKETS == 1 || NNUE_SFNN_KING_BUCKETS == 9
-        || NNUE_SFNN_KING_BUCKETS == 25 || NNUE_SFNN_KING_BUCKETS == 64
+        || NNUE_SFNN_KING_BUCKETS == 16 || NNUE_SFNN_KING_BUCKETS == 25 || NNUE_SFNN_KING_BUCKETS == 64
         || NNUE_SFNN_KING_BUCKETS == 81 || NNUE_SFNN_KING_BUCKETS == 169
         || NNUE_SFNN_KING_BUCKETS == 441 || NNUE_SFNN_KING_BUCKETS == 841,
         "unsupported NNUE_SFNN_KING_BUCKETS");
     static_assert(
         (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_NONE && NNUE_SFNN_KING_BUCKETS == 1)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3 && NNUE_SFNN_KING_BUCKETS == 9)
+        || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K4K4 && NNUE_SFNN_KING_BUCKETS == 16)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5 && NNUE_SFNN_KING_BUCKETS == 25)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K8K8 && NNUE_SFNN_KING_BUCKETS == 64)
         || (NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K9K9 && NNUE_SFNN_KING_BUCKETS == 81)
@@ -938,6 +965,12 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
 
     static int king8_by_king8_bucket(const Position& pos) {
         return king_pair_bucket<8, king8_single_bucket>(pos);
+    }
+
+    // k4k4: 自陣が9段側になるよう正規化し、1～3、4～7、8、9段に分ける。
+    static int king4_single_bucket(Square sq) {
+        const int rank = int(sq) % 9;
+        return rank < 3 ? 0 : rank < 7 ? 1 : rank - 5;
     }
 
     // k5k5: 先手視点の段を1～3、4～6、7、8、9段の順に0～4に分ける。
@@ -1145,6 +1178,8 @@ bool Network::read_parameters(std::istream& stream, std::string& netDescription)
         idx = idx * 9 + king3_by_king3_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K3K3Z
         idx = idx * 9 + king3_zone_by_king3_zone_bucket(pos);
+#elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K4K4
+        idx = idx * 16 + king_pair_bucket<4, king4_single_bucket>(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K5K5
         idx = idx * 25 + king5_by_king5_bucket(pos);
 #elif NNUE_SFNN_KING_BUCKET_TYPE == NNUE_SFNN_KING_BUCKET_TYPE_K8K8

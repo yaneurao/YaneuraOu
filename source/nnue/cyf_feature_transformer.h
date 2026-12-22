@@ -48,7 +48,7 @@ class FeatureTransformer {
     static constexpr int BufferSize = HalfDimensions;
     static constexpr u32 get_hash_value() { return 0x5f134ab8u; }
 
-    bool read_parameters(std::istream& in) {
+    bool read_parameters(std::istream& in, [[maybe_unused]] int threatWidth = 0) {
         // The Windows release uses -fno-threadsafe-statics. Build the lookup
         // tables on the loader thread before sharing the network with workers.
         if constexpr (ThreatRows) (void)threat_table();
@@ -65,7 +65,26 @@ class FeatureTransformer {
         read_leb_128(in, pieceWeights, PieceRows * HalfDimensions);
         if (!in || read_little_endian<u32>(in) != 23) return false;
 #endif
-        in.read(reinterpret_cast<char*>(extraWeights.data()), extraWeights.size());
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL)
+        if (threatWidth) {
+            // BulletOu の部分幅は積を取る前の各半分の先頭に対応する。
+            // 読み込み時に全幅へ展開し、差分更新と再出力は従来の全幅形式を使う。
+            if (threatWidth < 0 || threatWidth >= HalfDimensions || threatWidth % 2) return false;
+            const auto half = threatWidth / 2;
+            for (int i = 0; i < ThreatRows; ++i) {
+                auto* row = extraWeights.data() + usize(i) * HalfDimensions;
+                in.read(reinterpret_cast<char*>(row), threatWidth);
+                if (!in) return false;
+                std::memmove(row + HalfDimensions / 2, row + half, half);
+                std::fill(row + half, row + HalfDimensions / 2, 0);
+                std::fill(row + HalfDimensions / 2 + half, row + HalfDimensions, 0);
+            }
+            if constexpr (EkRows)
+                in.read(reinterpret_cast<char*>(extraWeights.data() + usize(ThreatRows) * HalfDimensions),
+                        usize(EkRows) * HalfDimensions);
+        } else
+#endif
+            in.read(reinterpret_cast<char*>(extraWeights.data()), extraWeights.size());
 #if defined(NNUE_SFNN2)
         if (!in || std::find(extraWeights.begin(), extraWeights.end(), std::numeric_limits<i8>::min()) != extraWeights.end())
             return false;
