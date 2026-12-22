@@ -90,8 +90,13 @@ class BoundedBoardMap {
     bool definitely_empty(const Key& key) const {
         if (!fixed_ || !occupied_) return false;
         const auto i = bucket(key);
-        return !initialized(i / 4096)
-            || !(occupied_[i / 64].load(std::memory_order_acquire) & (u64(1) << (i % 64)));
+        if (!initialized(i / 4096)
+            || !(occupied_[i / 64].load(std::memory_order_acquire) & (u64(1) << (i % 64))))
+            return true;
+        // 区画ロックを取る間に固定配列の該当スロットを先読みする。
+        // GCで先頭ノードは変わり得るため、ここではポインタ値を読み出さない。
+        prefetch(&buckets_[i]);
+        return false;
     }
 
     Value* find(const Key& key) {
