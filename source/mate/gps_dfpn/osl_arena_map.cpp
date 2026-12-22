@@ -165,17 +165,28 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
             // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
             if (!parallel && !stored && !previous.working_threads && !value.working_threads)
                 return assign(previous, value, arena);
-            Record merged(value);
-            merged.working_threads = previous.working_threads & ~leaving;
-            if (parallel && !value.proof_disproof.is_final()) {
-                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
-                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-                const auto* extra = extra_for(previous);
-                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
-                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
-                merged.false_branch |= previous.false_branch;
-                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+            auto merge = [&](Record& merged) {
+                merged.working_threads = previous.working_threads & ~leaving;
+                if (parallel && !value.proof_disproof.is_final()) {
+                    merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+                    merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+                    const auto* extra = extra_for(previous);
+                    merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
+                    merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
+                    merged.false_branch |= previous.false_branch;
+                    merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+                }
+            };
+            // WorkingGuardは入力と戻り先に同じ記録を渡す。追加確保がない場合は
+            // 直接統合できる。第64子以降は確保失敗時の再試行に元の値を残す。
+            if (stored == &value && !previous.extended && !((previous.solved | previous.dag_moves) >> 63)
+                && !value.solved.has_extended_words() && !value.dag_moves.has_extended_words()) {
+                merge(*stored);
+                previous.assign(*stored);
+                return true;
             }
+            Record merged(value);
+            merge(merged);
             if (!assign(previous, merged, arena)) return false;
             if (stored) *stored = std::move(merged);
             return true;
