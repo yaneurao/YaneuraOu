@@ -14,6 +14,7 @@
 #include "../../extra/bitop.h"
 #include "../../extra/key128.h"
 #include "../../misc.h"
+#include "board_signature_hash.h"
 #include "bounded_arena.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
@@ -45,6 +46,10 @@ class BoundedBoardMap {
             return;
         const auto limit = fixed ? (arena_->capacity() / 128) | 1 : arena_->capacity() / 512;
         bucket_count_ = std::max<std::size_t>(1, std::min(initial_bucket_limit, limit));
+        // 32bit署名の固定表では、除数 d の逆数 ceil(2^64 / d) を一度だけ求める。
+        if constexpr (std::is_same_v<Hash, BoardSignatureHash> && sizeof(std::size_t) == 8)
+            if (fixed && bucket_count_ > 1 && bucket_count_ <= UINT32_MAX)
+                reciprocal_ = UINT64_MAX / bucket_count_ + 1;
         // 大きな固定表は使用中のバケットだけを初期化・走査する。空きバケットの
         // ポインタは未初期化なので、必ずビットを確認してから参照する。
         // ビット列も同じarenaから確保し、64bit版で表の予算の約1/1024を使う。
@@ -267,7 +272,14 @@ class BoundedBoardMap {
         }
         return false;
     }
-    std::size_t bucket(const Key& key) const { return Hash{}(key) % bucket_count_; }
+    std::size_t bucket(const Key& key) const {
+        const auto hash = Hash{}(key);
+        // hash と d がともに32bitなら、逆数との積の下位64bitに d を掛けた
+        // 上位64bitは hash % d に一致する。可変長の表は従来の除算を使う。
+        if constexpr (std::is_same_v<Hash, BoardSignatureHash> && sizeof(std::size_t) == 8)
+            if (reciprocal_) return mul_hi64(hash * reciprocal_, bucket_count_);
+        return hash % bucket_count_;
+    }
     // Node自体は移動せず、探索中に保持しているValueへのポインターを維持する。
     void maybe_expand() {
         // 小さい領域では索引の追加確保が記録やGCに使う容量を圧迫する。
@@ -310,6 +322,7 @@ class BoundedBoardMap {
     Bits* initialized_ = nullptr;
     Bits* occupied_ = nullptr;
     std::size_t bucket_count_ = 0;
+    u64 reciprocal_ = 0;
     std::size_t size_ = 0;
     const bool fixed_;
     bool index_exhausted_ = false;

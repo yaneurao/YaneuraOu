@@ -994,6 +994,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             arena.release(whole);
         }
         {
+            BoundedArena arena(1024 * 1024);
+            bool ok = true;
+            for (unsigned d : {4096u, 4097u, 8191u}) {
+                BoundedBoardMap<unsigned, HASH_KEY, BoardSignatureHash> map(&arena, d, true);
+                for (unsigned n : {0u, d - 1, d, d + 1, 0x80000000u, 0xffffffffu}) {
+                    const auto key = HASH_KEY(n);
+                    ok &= map.get_or_create(key) && !map.definitely_empty(HASH_KEY(n % d))
+                       && map.definitely_empty(HASH_KEY((n % d + 1) % d)) && map.erase(key);
+                }
+            }
+            tester.test("GPS fixed board buckets match 32-bit signature modulo", ok);
+        }
+        {
             // 64バケット境界、末尾の端数、衝突時の先頭・最後の削除を確認する。
             BoundedArena arena(1024 * 1024);
             bool ok = true;
