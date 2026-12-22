@@ -9,6 +9,8 @@
 #include <forward_list>
 #include <iterator>
 #include <limits>
+#include <optional>
+#include <type_traits>
 #include <utility>
 
 #include "bounded_arena.h"
@@ -23,6 +25,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class RecordList {
     // 本家と同じく通常64手分の印を固定長で保持する。
     struct StoredRecord {
+        StoredRecord() noexcept {}
         ProofDisproof proof_disproof;
         std::uint64_t solved = 0, dag_moves = 0;
         Move best_move = Move::none();
@@ -81,6 +84,26 @@ class RecordList {
     using Records = std::forward_list<StoredRecord, detail::ListAllocator<StoredRecord>>;
     using Extras = std::forward_list<ExtraEntry, detail::ListAllocator<ExtraEntry>>;
 
+    // 最初の持駒記録は盤面索引と同じ領域に置く。後から追加した記録を
+    // 従来どおり新しい順に調べ、最後に最初の記録を照合する。
+    template<bool Const>
+    struct Cursor {
+        using Iterator = std::conditional_t<Const, Records::const_iterator, Records::iterator>;
+        using Entry = std::conditional_t<Const, const StoredRecord, StoredRecord>;
+        Iterator current, finish;
+        Entry* last;
+        Entry& operator*() const { return current == finish ? *last : *current; }
+        Cursor& operator++() {
+            if (current == finish) last = nullptr;
+            else ++current;
+            return *this;
+        }
+        bool operator!=(std::nullptr_t) const { return last || current != finish; }
+    };
+    Cursor<true> begin() const { return {records_.begin(), records_.end(), first_ ? &*first_ : nullptr}; }
+    Cursor<false> begin() { return {records_.begin(), records_.end(), first_ ? &*first_ : nullptr}; }
+    std::nullptr_t end() const { return nullptr; }
+
     const ExtraMasks* extra_for(const StoredRecord& record) const {
         if (!record.extended) return nullptr;
         for (const auto& entry : extras_) if (entry.owner == &record) return &entry.masks;
@@ -118,7 +141,13 @@ class RecordList {
     ~RecordList() = default;
     RecordList(const RecordList&) = delete;
     RecordList& operator=(const RecordList&) = delete;
-    RecordList(RecordList&& other) noexcept : records_(std::move(other.records_)), extras_(std::move(other.extras_)) {}
+    RecordList(RecordList&& other) noexcept :
+        first_(other.first_), records_(std::move(other.records_)), extras_(std::move(other.extras_)) {
+        if (first_ && first_->extended)
+            for (auto& entry : extras_)
+                if (entry.owner == &*other.first_) entry.owner = &*first_;
+        other.first_.reset();
+    }
     RecordList& operator=(RecordList&&) = delete;
 
     bool store(const Record& value, BoundedArena* arena = nullptr, bool* inserted = nullptr);
@@ -128,7 +157,7 @@ class RecordList {
                      const Record* initial, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch = nullptr);
 
     bool has_working() const {
-        for (const auto& record : records_) if (record.working_threads) return true;
+        for (const auto& record : *this) if (record.working_threads) return true;
         return false;
     }
     Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
@@ -141,11 +170,11 @@ class RecordList {
         static_assert(Attack == BLACK || Attack == WHITE);
         if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
-        if (records_.empty()) return result;
+        if (empty()) return result;
         const Hand attack_stand = Attack == BLACK ? black : white;
         const Hand defense_stand = Attack == BLACK ? white : black;
         std::uint32_t proof_hint = 1, disproof_hint = 1;
-        for (const auto& record : records_) {
+        for (const auto& record : *this) {
             if (record.stands[BLACK] == black) {
                 // 同じ先手持駒の記録は１件だけ。優越による確定時は直ちに
                 // 走査を終えるため、ここでは result はまだ初期値のまま。
@@ -179,7 +208,7 @@ class RecordList {
         return result;
     }
     bool probe_exact(Hand black, Hand white, Record& result) const {
-        for (const auto& record : records_)
+        for (const auto& record : *this)
             if (record.stands[BLACK] == black && record.stands[WHITE] == white) {
                 materialize_into(record, result);
                 return true;
@@ -191,7 +220,7 @@ class RecordList {
         assert(attack == BLACK || attack == WHITE);
         Record result(black, white);
         const Hand attack_stand = attack == BLACK ? black : white;
-        for (const auto& record : records_) {
+        for (const auto& record : *this) {
             if (!record.proof_disproof.is_checkmate_success()
                 || record.pieces_type != RecordBase::PiecesType::Proof
                 || !hand_is_equal_or_superior(attack_stand, record.proof_pieces())) continue;
@@ -202,14 +231,14 @@ class RecordList {
         }
         return result;
     }
-    bool empty() const { return records_.empty(); }
-    std::size_t size() const { return static_cast<std::size_t>(std::distance(records_.begin(), records_.end())); }
+    bool empty() const { return !first_ && records_.empty(); }
+    std::size_t size() const { return first_.has_value() + static_cast<std::size_t>(std::distance(records_.begin(), records_.end())); }
     bool contains(Hand black) const {
-        for (const auto& record : records_) if (record.stands[BLACK] == black) return true;
+        for (const auto& record : *this) if (record.stands[BLACK] == black) return true;
         return false;
     }
     bool update_predecessor(Hand black, Move move, Piece captured, bool dag_terminal) {
-        for (auto& record : records_)
+        for (auto& record : *this)
             if (record.stands[BLACK] == black) {
                 if (record.proof_disproof.is_final()) return false;
                 record.set_last_move(move, captured);
@@ -220,7 +249,7 @@ class RecordList {
     }
     std::size_t estimate_node_count(Hand black, bool dominance_max) const {
         std::size_t exact = 0, maximum = 0;
-        for (const auto& record : records_) {
+        for (const auto& record : *this) {
             maximum = std::max(maximum, std::size_t(record.node_count));
             if (record.stands[BLACK] == black) exact = record.node_count;
         }
@@ -249,10 +278,16 @@ class RecordList {
             records_.pop_front();
             ++removed;
         }
+        if (first_ && removable(*first_)) {
+            if (first_->extended) erase_extra(*first_);
+            first_.reset();
+            ++removed;
+        }
         return removed;
     }
 
    private:
+    std::optional<StoredRecord> first_;
     Records records_;
     // 65手目以降の印がある記録だけを保持する。通常の記録には拡張ポインターを置かない。
     Extras extras_;

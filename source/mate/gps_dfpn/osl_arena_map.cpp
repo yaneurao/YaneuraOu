@@ -116,8 +116,8 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
 bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
-    for (auto& record : records_) {
+    if (!empty() && records_.get_allocator().arena != arena) return false;
+    for (auto& record : *this) {
         if (record.stands[BLACK] != value.stands[BLACK]) continue;
         if (record.stands[WHITE] != value.stands[WHITE]) return false;
         return assign(record, value, arena);
@@ -127,10 +127,17 @@ bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted)
 
 // 本家 List::store / setWorking と同じく、未登録なら再走査せず先頭に追加する。
 bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
-    if (records_.empty() && records_.get_allocator().arena != arena) {
+    if (empty() && records_.get_allocator().arena != arena) {
         assert(extras_.empty());
         records_ = Records(detail::ListAllocator<StoredRecord>(arena));
         extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
+    }
+    // GCで最初の記録だけが消えた場合、古い記録が残っている間は
+    // 先頭への追加を続け、優越判定の順序を変えない。
+    if (arena && empty()) {
+        if (!assign(first_.emplace(), value, arena)) { first_.reset(); return false; }
+        if (inserted) *inserted = true;
+        return true;
     }
     try {
         detail::BatchScope scope(batch);
@@ -146,9 +153,9 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                               Record* stored, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
+    if (!empty() && records_.get_allocator().arena != arena) return false;
     try {
-        for (auto& previous : records_) {
+        for (auto& previous : *this) {
             if (previous.stands[BLACK] != value.stands[BLACK]) continue;
             if (previous.stands[WHITE] != value.stands[WHITE]) return false;
             if (previous.proof_disproof.is_final()) {
@@ -186,8 +193,8 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
 bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
                              const Record* initial, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
-    for (auto& record : records_) {
+    if (!empty() && records_.get_allocator().arena != arena) return false;
+    for (auto& record : *this) {
         if (record.stands[BLACK] != black) continue;
         if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
         if (working) record.working_threads |= bit;
@@ -205,7 +212,7 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
         return false;
     // 拡張マスクを一時 Record に複製せず、表に直接格納してから担当ビットを立てる。
     if (!insert_new(*initial, arena, inserted, batch)) return false;
-    records_.front().working_threads |= bit;
+    (*begin()).working_threads |= bit;
     return true;
 }
 

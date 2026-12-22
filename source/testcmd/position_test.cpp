@@ -1493,13 +1493,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;
             first.node_count = second.node_count = 10;
             bool ok = table.store(board, BLACK, first);
+            const auto firstBytes = arena.used();
+            ok &= table.set_working(board, BLACK, pawn, HAND_ZERO, 0, true, &second);
             const auto reserved = arena.used();
-            ok &= table.set_working(board, BLACK, pawn, HAND_ZERO, 0, true, &second)
-               && arena.used() == reserved && table.size() == 2
+            Record third(PIECE_TO_HAND[GOLD], HAND_ZERO);
+            third.node_count = 10;
+            ok &= reserved > firstBytes && table.store(board, BLACK, third)
+               && arena.used() == reserved && table.size() == 3
                && table.collect(1) == 0 && arena.used() < reserved
                && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read) && read.working_threads == 1
                && table.set_working(board, BLACK, pawn, HAND_ZERO, 0, false)
-               && table.collect(11) == 2;
+               && table.collect(11) == 3;
             table.clear();
             ok &= !arena.used() && table.store(board, BLACK, first);
             table.clear();
@@ -7580,8 +7584,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         preserved && arena.used() == 0);
         }
         {
-            // 新しい記録の後で拡張領域が不足した場合、空のノードを残さない。
-            BoundedArena arena(192);
+            BoundedArena arena(4096);
+            bool ok = true;
+            {
+                const Hand pawn = PIECE_TO_HAND[PAWN];
+                const Hand two = Hand(2 * pawn);
+                Record first(HAND_ZERO, two), second(pawn, pawn), third(two, HAND_ZERO), read;
+                first.node_count = 1;
+                second.node_count = third.node_count = 50;
+                RecordList list;
+                ok &= list.store(first, &arena) && !arena.used();
+                first.solved.set(75);
+                ok &= list.store(first, &arena) && list.store(second, &arena);
+                RecordList moved(std::move(list));
+                ok &= list.empty() && moved.probe_exact(HAND_ZERO, two, read) && read.solved.test(75)
+                   && moved.collect(5) == 1 && !moved.contains(HAND_ZERO) && moved.contains(pawn)
+                   && moved.store(third, &arena) && moved.size() == 2 && moved.collect(51) == 2
+                   && moved.empty() && !arena.used();
+            }
+            tester.test("GPS inline hand record survives move and can be collected independently", ok);
+        }
+        {
+            // 最初の記録自体は盤面索引に収まるが、拡張領域が不足した場合は空に戻す。
+            BoundedArena arena(BoundedArena::minimum_capacity());
             bool clean = false;
             {
                 RecordList table;
