@@ -524,68 +524,20 @@ class BasicDfpnSolver {
         if (status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
             && !(short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest))
         {
-            if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
-            {
-                const auto remaining = node_limit > nodes_ ? node_limit - nodes_ : 0;
-                const auto proof_limit = proof_tree_node_limit ? proof_tree_node_limit : node_limit;
-                const auto tree_limit = short_search_.proof_tree_uses_search_budget
-                                      ? std::min(proof_limit, remaining) : proof_limit;
-                const ProofTreeConfig proof_config{
-                  short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
-                  short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
-                  short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
-                  short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
-                  short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
-#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
-                if (short_search_.fixed_proof_graph && proof_config.strict_twofold
-                    && !proof_config.require_shortest_root && path_arena.capacity()
-                    && (!stop || !stop->load(std::memory_order_relaxed))) {
-                    // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
-                    paths.retire_for_proof_reuse();
-                    const auto make_proof = [&](auto alternate) {
-                        return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
-                          pos, records, result.record, depth_limit, tree_limit, path_arena, stop, proof_config,
-                          {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
-                          short_search_.fixed_proof_graph_node_limit
-#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
-                          , short_search_.fixed_proof_sink
-#endif
-                          );
-                    };
-                    auto proof = short_search_.fixed_proof_alternate_checks
-                               ? make_proof(std::true_type{}) : make_proof(std::false_type{});
-                    output.line = std::move(proof.line);
-                    output.proof_tree_nodes = proof.nodes;
-                    output.fixed_proof_graph_nodes = proof.graph_nodes;
-                    output.fixed_proof_graph_status = proof.graph_status;
-                    output.fixed_proof_graph_attempted = proof.graph_attempted;
-                    output.fixed_proof_graph_fallback = proof.fallback_attempted;
-                    output.proof_tree_cache_hits = proof.cache_hits;
-                    output.proof_tree_descendant_orders = proof.descendant_orders;
-                    output.proof_tree_oracle_attempts = proof.oracle_attempts;
-                    output.proof_tree_oracle_moves = proof.oracle_moves;
-                } else
-#endif
-                {
-                    BasicProofTreeTraversal<Records> traversal;
-                    output.line = traversal.run(pos, records, result.record, depth_limit, tree_limit, stop, proof_config);
-                    output.proof_tree_nodes = traversal.nodes_searched();
-                    output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
-                    output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
-                    output.proof_tree_oracle_attempts = traversal.oracle_attempts();
-                    output.proof_tree_oracle_moves = traversal.oracle_moves();
-                }
-                if (short_search_.proof_tree_uses_search_budget) {
-                    add_nodes(output.proof_tree_nodes);
-                    output.nodes = nodes_;
-                }
-            }
-            else if (short_search_.proof_tree_require_shortest)
-                output.line = {ProofLineStatus::MissingProof, {}};
-            else
-                output.line = reconstruct_proof_line(pos, records, result.record, depth_limit, stop);
+            reconstruct(pos, records, output, node_limit, proof_tree_node_limit, path_arena, &paths);
         }
         return output;
+    }
+
+    // 全ワーカーの終了後、探索時の手順表を破棄した領域で勝者だけが復元する。
+    // ノード上限・進捗・停止フラグは勝者の探索時の設定を引き継ぐ。
+    void reconstruct_shared(Position& pos, DfpnResult& output, std::uint64_t proof_tree_node_limit,
+                            BoundedArena& arena) {
+        static_assert(std::is_same_v<Records, SharedPositionRecordView>);
+        SharedPositionRecordView records(*shared_records_, pos.side_to_move());
+        if (short_search_.depth_scoped_records)
+            records.set_depth_scope(pos, depth_limit_, short_search_.depth_frontier_refutation);
+        reconstruct(pos, records, output, limit_, proof_tree_node_limit, arena, nullptr);
     }
 
 #if defined(GPS_DFPN_TRACE_COMPARE)
@@ -627,6 +579,72 @@ class BasicDfpnSolver {
             pv_progress_->publish(active_line_);
             last_pv_nodes_ = nodes_;
         }
+    }
+
+    void reconstruct(Position& pos, Records& records, DfpnResult& output, std::uint64_t node_limit,
+                     std::uint64_t proof_tree_node_limit, BoundedArena& path_arena, PathTable* paths) {
+        const auto depth_limit = depth_limit_;
+        const auto* stop = stop_;
+        if (proof_tree_node_limit || short_search_.proof_tree_uses_search_budget)
+        {
+            const auto remaining = node_limit > nodes_ ? node_limit - nodes_ : 0;
+            const auto proof_limit = proof_tree_node_limit ? proof_tree_node_limit : node_limit;
+            const auto tree_limit = short_search_.proof_tree_uses_search_budget
+                                  ? std::min(proof_limit, remaining) : proof_limit;
+            const ProofTreeConfig proof_config{
+              short_search_.shorten_proof_tree, short_search_.cache_proof_short_mate,
+              short_search_.proof_tree_oracle_fallback, short_search_.proof_tree_five_ply_root,
+              short_search_.proof_tree_seven_ply_root, short_search_.proof_tree_nine_ply_root,
+              short_search_.proof_tree_eleven_ply_root, short_search_.proof_tree_require_shortest,
+              short_search_.proof_tree_prefer_proof_move, short_search_.proof_tree_strict_twofold};
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            if (short_search_.fixed_proof_graph && proof_config.strict_twofold
+                && !proof_config.require_shortest_root && path_arena.capacity()
+                && (!stop || !stop->load(std::memory_order_relaxed))) {
+                // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
+                if (paths) paths->retire_for_proof_reuse();
+                const auto make_proof = [&](auto alternate) {
+                    return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
+                      pos, records, output.record, depth_limit, tree_limit, path_arena, stop, proof_config,
+                      {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
+                      short_search_.fixed_proof_graph_node_limit
+#if defined(GPS_DFPN_GRAPH_EXPORT_STUDY)
+                      , short_search_.fixed_proof_sink
+#endif
+                      );
+                };
+                auto proof = short_search_.fixed_proof_alternate_checks
+                           ? make_proof(std::true_type{}) : make_proof(std::false_type{});
+                output.line = std::move(proof.line);
+                output.proof_tree_nodes = proof.nodes;
+                output.fixed_proof_graph_nodes = proof.graph_nodes;
+                output.fixed_proof_graph_status = proof.graph_status;
+                output.fixed_proof_graph_attempted = proof.graph_attempted;
+                output.fixed_proof_graph_fallback = proof.fallback_attempted;
+                output.proof_tree_cache_hits = proof.cache_hits;
+                output.proof_tree_descendant_orders = proof.descendant_orders;
+                output.proof_tree_oracle_attempts = proof.oracle_attempts;
+                output.proof_tree_oracle_moves = proof.oracle_moves;
+            } else
+#endif
+            {
+                BasicProofTreeTraversal<Records> traversal;
+                output.line = traversal.run(pos, records, output.record, depth_limit, tree_limit, stop, proof_config);
+                output.proof_tree_nodes = traversal.nodes_searched();
+                output.proof_tree_cache_hits = traversal.short_mate_cache_hits();
+                output.proof_tree_descendant_orders = traversal.descendant_proof_orders();
+                output.proof_tree_oracle_attempts = traversal.oracle_attempts();
+                output.proof_tree_oracle_moves = traversal.oracle_moves();
+            }
+            if (short_search_.proof_tree_uses_search_budget) {
+                add_nodes(output.proof_tree_nodes);
+                output.nodes = nodes_;
+            }
+        }
+        else if (short_search_.proof_tree_require_shortest)
+            output.line = {ProofLineStatus::MissingProof, {}};
+        else
+            output.line = reconstruct_proof_line(pos, records, output.record, depth_limit, stop);
     }
 
     struct Result { DfpnStatus status; Record record; };

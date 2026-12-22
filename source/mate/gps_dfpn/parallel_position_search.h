@@ -142,6 +142,7 @@ inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total
 // path/twinの記録数・領域は全体枠を分割する。position表はrecordsが所有する。
 // 0は当該領域の固定上限を設定しない。公開接続時は必要な領域を明示する。
 // ノード枠は固定分配であり、他ワーカーの未使用分は再利用しない。
+// contiguous_storage は path_storage から path と twin の合計バイト数を専有できる場合だけ指定する。
 // 指定した領域は探索作業領域やPosition本体などを含むプロセス全体の上限ではない。
 // total_arena_bytesが正なら共有局面表と手順・循環表のarenaの合計を制限する。
 // この場合、手順・循環表のarenaには正の上限が必要。
@@ -154,7 +155,7 @@ inline PositionParallelResult run_position_parallel(
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
   PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr,
-  WorkerPositions* reusable_positions = nullptr) {
+  WorkerPositions* reusable_positions = nullptr, bool contiguous_storage = false) {
     PositionParallelResult output;
     // 上限でワーカー数を絞る。失敗時にも前回の進捗を残さない。
     if (progress) {
@@ -219,6 +220,15 @@ inline PositionParallelResult run_position_parallel(
             pos->copy_from(root);
         solvers[i]->set_restart_signals(&signals);
     }
+    // 連続した専用領域がある場合だけ復元をjoin後に回す。32並列で各ワーカーの
+    // 手順表だけを使うと、証明グラフが溢れて同じ部分木を何度も検証し得る。
+    bool defer_proof = false;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+    defer_proof = contiguous_storage && path_storage && count > 1 && short_search.fixed_proof_graph
+               && short_search.proof_tree_strict_twofold && !short_search.proof_tree_require_shortest
+               && !short_search.skip_proof_reconstruction;
+    if (defer_proof) short_search.skip_proof_reconstruction = true;
+#endif
     output.started = true;
     executor(count, [&](std::size_t i) {
         const std::uint64_t worker_limit = node_limit
@@ -243,7 +253,12 @@ inline PositionParallelResult run_position_parallel(
         if (reusable_positions) positions.reclaim_children(i, *solvers[i]);
     });
     for (std::size_t i = 0; i < count; ++i) {
-        const auto& result = output.workers[i];
+        auto& result = output.workers[i];
+        if (defer_proof && result.status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()) {
+            BoundedArena proof_arena(table_limits.path_record_bytes + table_limits.path_twin_bytes,
+                                     progress ? &progress->worker_memory(i)->path : nullptr, nullptr, path_storage);
+            solvers[i]->reconstruct_shared(positions[i], result, proof_tree_node_limit, proof_arena);
+        }
         output.total_nodes += std::min(result.nodes, std::numeric_limits<std::uint64_t>::max() - output.total_nodes);
         if (result.status == DfpnStatus::Complete && result.record.proof_disproof.is_final())
             output.winner = i;
@@ -251,7 +266,7 @@ inline PositionParallelResult run_position_parallel(
     return output;
 }
 
-// storageを指定するときは、整列済みのtotal_arena_bytes分の領域を全ワーカー終了まで専有する。
+// storageを指定するときは、整列済みのtotal_arena_bytes分の領域を手順復元を含む関数の終了まで専有する。
 // 固定管理領域・Position・探索作業領域などはarena外であり、この枠には含まれない。
 inline PositionParallelResult run_position_parallel_with_arena_budget(
   const Position& root, std::size_t total_arena_bytes, std::size_t count,
@@ -278,7 +293,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
-                                        progress, from_root, path, twin, reusable_positions);
+                                        progress, from_root, path, twin, reusable_positions, storage != nullptr);
     result.position_allocation_failed = arena.allocation_failed();
     // 全ワーカーが戻り、この局面表と専用arenaはここで寿命を終える。
     // 再利用する区画からは各表を外し、記録本体はarenaごと解放する。

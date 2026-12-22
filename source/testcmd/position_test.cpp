@@ -11526,6 +11526,36 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && planned.total_nodes == plannedNodes && remainingArena == 0
                         && planned.total_nodes <= 5000 && plannedPath == plan->path_record_bytes
                         && plannedTwin == plan->path_twin_bytes && pos.key() == partialKey);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            {
+                auto config = partialConfig;
+                config.proof_tree_strict_twofold = config.proof_tree_uses_search_budget = true;
+                config.fixed_proof_graph = config.fixed_proof_alternate_checks = true;
+                auto* storage = static_cast<unsigned char*>(std_aligned_alloc(
+                  BoundedArena::allocation_alignment(), hashBytes - hashBytes % BoundedArena::allocation_alignment()));
+                const auto pooled = run_position_parallel_with_arena_budget(
+                  pos, hashBytes, 4, executor, 5000, 50, 0, nullptr, config, &plannedProgress, false, storage);
+                tester.test("GPS parallel graph verifies with pooled storage and reports the winner's nodes",
+                            storage && pooled.winner && pooled.workers[*pooled.winner].fixed_proof_graph_attempted
+                            && pooled.workers[*pooled.winner].proof_tree_nodes > 0
+                            && make_engine_result(pos, pooled.workers[*pooled.winner]).status == EngineResultStatus::Mate
+                            && plannedProgress.nodes() == pooled.total_nodes && pooled.total_nodes <= 5000
+                            && plannedProgress.arena_bytes() == 0 && pos.key() == partialKey);
+                std::atomic<bool> stopBeforeProof{false};
+                const PositionParallelExecutor stopAfterJoin = [&](std::size_t n, const PositionParallelTask& task) {
+                    executor(n, task);
+                    stopBeforeProof.store(true, std::memory_order_relaxed);
+                };
+                const auto interrupted = run_position_parallel_with_arena_budget(
+                  pos, hashBytes, 4, stopAfterJoin, 5000, 50, 0, &stopBeforeProof, config, &plannedProgress, false, storage);
+                tester.test("GPS pooled proof respects a stop between worker join and reconstruction",
+                            interrupted.winner && interrupted.workers[*interrupted.winner].line.status == ProofLineStatus::Stopped
+                            && interrupted.workers[*interrupted.winner].line.moves.empty()
+                            && plannedProgress.nodes() == interrupted.total_nodes
+                            && plannedProgress.arena_bytes() == 0 && pos.key() == partialKey);
+                std_aligned_free(storage);
+            }
+#endif
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
             auto alternateParallelConfig = partialConfig;
             alternateParallelConfig.proof_tree_strict_twofold = true;
