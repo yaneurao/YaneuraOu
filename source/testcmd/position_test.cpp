@@ -17520,6 +17520,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && strictMate.moves == legacyMate.moves && strictMateNodes == countedTree.nodes_searched()
                         && strictProbes == 0 && counted.probes == 1
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+            {
+                FixedProofDagStudy<RecordTable> proof;
+                BoundedArena arena(65536);
+                const auto limited = proof.run<true>(*rootPos, table, storedRoot, 20, 1, arena);
+                const bool released = arena.used() == 0;
+                const auto mate = proof.run<true>(*rootPos, table, storedRoot, 20, 1000, arena);
+                const bool reused = arena.used() == 0;
+                auto* existing = static_cast<unsigned char*>(arena.allocate(64));
+                if (existing) *existing = 42;
+                const auto occupied = arena.used();
+                const auto shared = proof.run<true>(*rootPos, table, storedRoot, 20, 1000, arena);
+                tester.test("GPS proof releases exclusive storage and preserves prior allocations",
+                            limited.status == FixedDagStatus::NodeLimit && released && reused
+                            && mate.status == FixedDagStatus::Complete && mate.moves == legacyMate.moves
+                            && shared.status == FixedDagStatus::Complete && shared.moves == legacyMate.moves
+                            && existing && *existing == 42 && arena.used() == occupied && rootPos->key() == originalKey);
+                if (existing) arena.release(existing);
+            }
+#endif
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
             FixedProofDagStudy<RecordTable> graph;
             BoundedArena graphArena(1024 * 1024);

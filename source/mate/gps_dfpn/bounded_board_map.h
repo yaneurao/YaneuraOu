@@ -212,6 +212,7 @@ class BoundedBoardMap {
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
     friend class PathTable;
+    template<typename, bool> friend class FixedProofDagStudy;
     // 専用領域の一括破棄直前のみ使用。値のデストラクタは呼ばない。
     void abandon_for_arena_discard() {
         buckets_ = nullptr;

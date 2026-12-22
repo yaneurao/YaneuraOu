@@ -204,6 +204,7 @@ class BoundedArena {
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
    private:
     friend class PathTable;
+    template<typename, bool> friend class FixedProofDagStudy;
     // 領域を専有し、残るオブジェクトの外部資源と参照がない場合に限る。
     bool can_discard_all() const { return storage_ && !shared_mutex_; }
     void discard_all() {

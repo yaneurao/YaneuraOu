@@ -518,10 +518,16 @@ class BasicDfpnSolver {
             if (!group_stop_->compare_exchange_strong(expected, true, std::memory_order_relaxed)) {
                 // 既に別ワーカーが確定していれば、手順復元を重複させない。
                 output.status = DfpnStatus::Stopped;
-                return output;
             }
         }
-        if (status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // 並列探索の手順復元は全ワーカーの終了後。各ワーカーの専用表は
+        // 勝敗にかかわらずここで参照を終えるので、区画ごと返却できる。
+        if (group_stop_ && short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest
+            && path_storage && twin_storage)
+            paths.retire_for_proof_reuse();
+#endif
+        if (output.status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()
             && !(short_search_.skip_proof_reconstruction && !short_search_.proof_tree_require_shortest))
         {
             reconstruct(pos, records, output, node_limit, proof_tree_node_limit, path_arena, &paths);
@@ -604,7 +610,7 @@ class BasicDfpnSolver {
                 // 手順表は探索終了後の復元では使わない。領域を返してグラフに再利用する。
                 if (paths) paths->retire_for_proof_reuse();
                 const auto make_proof = [&](auto alternate) {
-                    return fixed_proof_with_fallback_study<Records, decltype(alternate)::value>(
+                    return fixed_proof_with_fallback_study<Records, decltype(alternate)::value, true>(
                       pos, records, output.record, depth_limit, tree_limit, path_arena, stop, proof_config,
                       {short_search_.proof_tree_uses_search_budget ? progress_nodes_ : nullptr, nodes_},
                       short_search_.fixed_proof_graph_node_limit
