@@ -420,7 +420,15 @@ class FeatureTransformer {
             // pairs after warmup; GCC 15.2, AVX512VNNI, 4sb; 2026-12-08).
             // Stockfishは2タイル時に次タイルを先読みしないが、全行先読みを
             // 外した案は上記のc8a計測で約1.25%遅く、現行方式を維持した。
-            for (unsigned offset = 0; offset < width * sizeof(T); offset += CacheLineSize)
+#if defined(USE_AVX512)
+            // 1536-wide CYF rows need 12 prefetches instead of 24, and a
+            // compact 512-byte Threat row needs 4 instead of 8. Keep the
+            // original AVX2 stride, which was faster in the same bench.
+            constexpr unsigned stride = CanPackThreat ? 2 * CacheLineSize : CacheLineSize;
+#else
+            constexpr unsigned stride = CacheLineSize;
+#endif
+            for (unsigned offset = 0; offset < width * sizeof(T); offset += stride)
                 _mm_prefetch(reinterpret_cast<const char*>(row) + offset, _MM_HINT_T0);
 #endif
             data[count++] = row;
