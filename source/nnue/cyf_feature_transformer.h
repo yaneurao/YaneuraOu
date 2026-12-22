@@ -579,9 +579,33 @@ class FeatureTransformer {
         constexpr int width = PackedWidth / 2;
         constexpr int tail = HalfDimensions / 2 - width;
         constexpr int count = std::min(Regs, width / Lanes);
+#if defined(USE_AVX512) && defined(NNUE_SFNN2)
+        // Keep both Threat spans in registers. Each packed row is consumed
+        // in one pass, without fetching its address again for the other half.
+        static_assert(!CanPackThreat || width == count * Lanes);
+        TileVec tile[2 * count];
+        constexpr int half = HalfDimensions / 2;
+        for (unsigned r = 0; r < 2 * count; ++r)
+            tile[r] = load(base + (r / count) * half + (r % count) * Lanes);
+        auto pieces = [&](const auto& rows, bool add) {
+            for (unsigned i = 0; i < rows.count; ++i)
+                for (unsigned r = 0; r < 2 * count; ++r) {
+                    const auto w = load(rows.data[i] + (r / count) * half + (r % count) * Lanes);
+                    tile[r] = add ? plus(tile[r], w) : minus(tile[r], w);
+                }
+        };
+        pieces(removed.piece, false);
+        pieces(added.piece, true);
+        apply<false>(tile, 0, removed.extra);
+        apply<true>(tile, 0, added.extra);
+        for (unsigned r = 0; r < 2 * count; ++r)
+            store(dst + (r / count) * half + (r % count) * Lanes, tile[r]);
+#endif
         for (unsigned side = 0; side < 2; ++side) {
             const unsigned start = side * HalfDimensions / 2;
+#if !defined(USE_AVX512) || !defined(NNUE_SFNN2)
             accumulate_span<width, true, count>(dst, base, added, removed, start, side * width);
+#endif
             const unsigned offset = start + width;
 #if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
             if constexpr (RowsChanged)
