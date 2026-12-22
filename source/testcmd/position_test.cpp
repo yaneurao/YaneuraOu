@@ -6810,6 +6810,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         gpsEscape = generate_escape_moves(pos);
         tester.test("GPS no escape retains in-check status", gpsEscape.in_check && gpsEscape.moves.empty());
         using namespace Mate::GpsDfpn;
+        {
+            // Compare packed hand operations with independent per-piece counts.
+            bool ok = true;
+            for (int i = PAWN; i < PIECE_HAND_NB; ++i) {
+                const auto pt = PieceType(i);
+                for (int n = 0; n <= PIECE_BIT_MASK[pt]; ++n)
+                    for (int k = 0; k <= PIECE_BIT_MASK[pt]; ++k) {
+                        const Hand a = Hand((HAND_BIT_MASK ^ PIECE_BIT_MASK2[pt]) | (u32(n) << PIECE_BITS[pt]));
+                        const Hand b = Hand(u32(k) << PIECE_BITS[pt]);
+                        const Hand expected = Hand((HAND_BIT_MASK ^ PIECE_BIT_MASK2[pt])
+                                                 | (u32(std::max(n, k)) << PIECE_BITS[pt]));
+                        ok &= max_pieces(a, b) == expected && max_pieces(b, a) == expected;
+                        ok &= add_monopolized_pieces(b, expected, a) == b;
+                        ok &= add_monopolized_pieces(a, expected, HAND_ZERO) == expected;
+                    }
+            }
+            tester.test("GPS packed proof hand counts stay within each piece field", ok);
+        }
         Record adjacent(pos.hand_of(BLACK), pos.hand_of(WHITE));
         tester.test("GPS adjacent mate needs no monopolized proof pieces",
                     unblockable_check(pos) && set_defense_leaf(pos, gpsEscape, adjacent)

@@ -10,31 +10,31 @@
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
+// Handの各駒種の桁の直上にある借りビットを、その桁全体のマスクに広げる。
+// 歩は5bit、角と飛は2bit、残りは3bit。選択した桁の最下位bitを引く。
+inline constexpr u32 expand_hand_borrows(u32 flags) {
+    constexpr u32 pawn = PIECE_TO_HAND[PAWN];
+    constexpr u32 major = PIECE_TO_HAND[BISHOP] | PIECE_TO_HAND[ROOK];
+    constexpr u32 minor = PIECE_TO_HAND[LANCE] | PIECE_TO_HAND[KNIGHT]
+                        | PIECE_TO_HAND[SILVER] | PIECE_TO_HAND[GOLD];
+    static_assert(((pawn << 5) | (major << 2) | (minor << 3)) == HAND_BORROW_MASK);
+    return flags - (((flags >> 5) & pawn) | ((flags >> 2) & major) | ((flags >> 3) & minor));
+}
+
 // 複数の子局面を証明するとき、駒種ごとに必要な最大枚数を集める。
 inline Hand max_pieces(Hand lhs, Hand rhs) {
-    Hand result = HAND_ZERO;
-    for (int i = PAWN; i < PIECE_HAND_NB; ++i)
-    {
-        const PieceType pt = PieceType(i);
-        const int count = std::max(hand_count(lhs, pt), hand_count(rhs, pt));
-        result = Hand(result + count * PIECE_TO_HAND[pt]);
-    }
-    return result;
+    // 各桁に1を補って引き、隣の駒種への借りを防ぐ。補ったbitが残ればlhs >= rhs。
+    const u32 ge = ((u32(lhs) | HAND_BORROW_MASK) - u32(rhs)) & HAND_BORROW_MASK;
+    const u32 select = expand_hand_borrows(ge);
+    return Hand((lhs & select) | (rhs & ~select));
 }
 
 // 相手が持っていない種類の駒は、maxの枚数まで証明駒・反証駒に含める。
-// 呼び出し側が局面・王手の種類を確認して、必要な場合にのみ適用する。
 inline Hand add_monopolized_pieces(Hand pieces, Hand max, Hand opponent) {
-    for (int i = PAWN; i < PIECE_HAND_NB; ++i)
-    {
-        const PieceType pt = PieceType(i);
-        const int available = hand_count(max, pt);
-        const int required = hand_count(pieces, pt);
-        assert(required <= available);
-        if (!hand_exists(opponent, pt))
-            pieces = Hand(pieces + (available - required) * PIECE_TO_HAND[pt]);
-    }
-    return pieces;
+    assert(hand_is_equal_or_superior(max, pieces));
+    const u32 absent = (HAND_BORROW_MASK - u32(opponent)) & HAND_BORROW_MASK;
+    const u32 select = expand_hand_borrows(absent);
+    return Hand((max & select) | (pieces & ~select));
 }
 
 // 子局面の証明駒・反証駒を、この指し手の直前に必要な手駒へ戻す。
