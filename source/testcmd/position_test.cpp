@@ -1267,6 +1267,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record initial(HAND_ZERO, pawn);
                 initial.proof_disproof = ProofDisproof(7, 8);
                 initial.node_count = 5;
+                initial.solved.set(62);
+                initial.dag_moves.set(1);
+                initial.pieces_candidate = pawn;
+                initial.need_full_width = 2;
+                initial.min_pdp = 3;
+                initial.false_branch = true;
                 ConcurrentPositionRecordTable::WorkingGuard first(table, board, BLACK, HAND_ZERO, pawn, 0, &initial);
                 ConcurrentPositionRecordTable::WorkingGuard second(table, board, BLACK, HAND_ZERO, pawn, 31);
                 ConcurrentPositionRecordTable::WorkingGuard duplicate(table, board, BLACK, HAND_ZERO, pawn, 0);
@@ -1274,6 +1280,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 Record wrongHands(pawn, HAND_ZERO), loop(HAND_ZERO, pawn), value(HAND_ZERO, pawn), read;
                 loop.proof_disproof = ProofDisproof::loop_detection();
                 value.proof_disproof = ProofDisproof(3, 4);
+                value.solved.set(0);
+                value.dag_moves.set(62);
                 ok &= first.active() && second.active() && !duplicate.active() && !invalid.active() && table.has_working()
                    && !first.store_and_leave(wrongHands) && first.active()
                    && !first.store_and_leave(loop) && first.active()
@@ -1282,7 +1290,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && read.working_threads == ((std::uint32_t(1) << 31) | 1)
                    && read.proof_disproof == initial.proof_disproof && read.node_count == initial.node_count
                    && first.store_and_leave(value) && !first.active()
+                   && value.solved.test(0) && value.solved.test(62) && value.dag_moves.test(1) && value.dag_moves.test(62)
+                   && value.pieces_candidate == pawn && value.need_full_width == 2 && value.min_pdp == 3
+                   && value.false_branch && value.working_threads == (std::uint32_t(1) << 31)
                    && table.probe_exact(board, BLACK, HAND_ZERO, pawn, read)
+                   && read.solved == value.solved.low_bits() && read.dag_moves == value.dag_moves.low_bits()
+                   && read.pieces_candidate == pawn && read.need_full_width == 2 && read.min_pdp == 3 && read.false_branch
                    && read.working_threads == (std::uint32_t(1) << 31)
                    && read.proof_disproof == value.proof_disproof && table.collect(100) == 0;
             }
