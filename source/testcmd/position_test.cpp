@@ -17307,6 +17307,51 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
         }
         {
+            // 保存手をたどると4手で元に戻る。両方の攻方局面に1手詰めはない。
+            auto board = std::make_unique<Position>();
+            bool ok = !board->set("8k/9/4Bp1+R1/5l1Gl/6B1S/9/9/9/K8 b P 1").has_value();
+            const auto original = board->sfen();
+            RecordTable table(BLACK);
+            std::vector<Move> played;
+            for (const char* token : {"2c1c", "1a2a", "1c2c", "2a1a"}) {
+                const Move move = USIEngine::to_move(*board, token);
+                if (!move.is_ok() || !board->pseudo_legal(move, true) || !board->legal(move)) {
+                    ok = false;
+                    break;
+                }
+                Record record(board->hand_of(BLACK), board->hand_of(WHITE));
+                record.proof_disproof = ProofDisproof::checkmate();
+                record.set_proof_pieces(HAND_ZERO);
+                if (board->side_to_move() == BLACK) record.best_move = move;
+                ok &= table.store(board->board_key(), record);
+                board->do_move(move);
+                played.push_back(move);
+            }
+            for (auto i = played.rbegin(); i != played.rend(); ++i) board->undo_move(*i);
+            ProofTreeConfig config;
+            config.strict_twofold = true;
+            ProofTreeTraversal tree;
+            const auto root = table.probe(*board);
+            const auto cycle = tree.run(*board, table, root, 20, 100000, nullptr, config);
+            config.proof_oracle_fallback = true;
+            const auto line = tree.run(*board, table, root, 20, 100000, nullptr, config);
+            const auto budget = tree.nodes_searched();
+            const auto limited = tree.run(*board, table, root, 20, budget ? budget - 1 : 0, nullptr, config);
+            ok &= cycle.status == ProofLineStatus::Cycle && line.status == ProofLineStatus::Complete
+               && (line.moves.size() == 3 || line.moves.size() == 5)
+               && limited.status == ProofLineStatus::NodeLimit && board->sfen() == original;
+            for (Move m : line.moves) {
+                if (!board->pseudo_legal(m, true) || !board->legal(m)
+                    || (board->side_to_move() == BLACK && !board->gives_check(m))) {
+                    ok = false;
+                    break;
+                }
+                board->do_move(m);
+            }
+            tester.test("GPS proof recovery can escape a stored cycle with a three-ply mate",
+                        ok && board->checkers() && !MoveList<LEGAL_ALL>(*board).size());
+        }
+        {
             auto rootPos = std::make_unique<Position>();
             const bool positionSet = !rootPos->set("6k1G/4+R3+L/9/6K2/8B/9/9/9/9 b P 5").has_value();
             const auto original = rootPos->sfen();

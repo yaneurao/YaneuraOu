@@ -284,15 +284,21 @@ class BasicProofTreeTraversal {
                 pos.undo_move(move);
             }
         }
-        // A stored move can cycle even when a different move mates immediately.
-        // Check one-ply mates without recursively exploring arbitrary alternatives.
+        // 記録手が循環したときだけ、別の王手による短い詰みを調べる。
+        // 厳密な反復判定では祖先を除外し、3手詰めは全応手について確認する。
         if (config_.proof_oracle_fallback && (first_was_cycle || line.status == ProofLineStatus::Cycle)
             && line.status != ProofLineStatus::Complete && line.status != ProofLineStatus::NodeLimit
             && line.status != ProofLineStatus::Stopped)
         {
-            const auto [status, mate] = mate_in_one(pos);
+            const bool retry_three = config_.strict_twofold && max_plies_ - ply >= 3;
+            const auto [status, mate] = mate_in_one(pos, retry_three ? &checks : nullptr);
             if (status != ProofLineStatus::Complete) return {status, {}};
             if (mate.is_ok()) return {ProofLineStatus::Complete, {mate}};
+            if (retry_three) {
+                auto alternate = mate_in_three(pos, ply, checks);
+                if (alternate.status != ProofLineStatus::MissingProof)
+                    return alternate;
+            }
         }
         if (line.status == ProofLineStatus::Complete)
             line.moves.insert(line.moves.begin(), move);
