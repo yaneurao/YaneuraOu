@@ -162,17 +162,19 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                 if (stored) materialize_into(previous, *stored);
                 return true;
             }
-            // 戻り値がなく、子の情報を統合しない場合は表へ直接保存する。
-            // 担当ビットは共有表の値を引き継ぎ、保存に成功したときだけ担当を解除する。
-            if (!stored && (!parallel || value.proof_disproof.is_final())) {
+            // 子の情報を統合しない場合、WorkingGuardの入出力は担当ビットだけ
+            // 変わる。拡張マスクの複製を避け、保存成功後にだけ担当を解除する。
+            const bool combine = parallel && !value.proof_disproof.is_final();
+            if (!combine && (!stored || stored == &value)) {
                 const auto workers = previous.working_threads & ~leaving;
                 if (!assign(previous, value, arena)) return false;
                 previous.working_threads = workers;
+                if (stored) stored->working_threads = workers;
                 return true;
             }
             auto merge = [&](Record& merged) {
                 merged.working_threads = previous.working_threads & ~leaving;
-                if (parallel && !value.proof_disproof.is_final()) {
+                if (combine) {
                     merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
                     merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
                     const auto* extra = extra_for(previous);
