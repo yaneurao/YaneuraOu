@@ -745,6 +745,13 @@ class FeatureTransformer {
         static_assert(sizeof(Piece) == 1 && SQ_NB == 81);
         const auto* now = pos.piece_array().data();
         const auto* old = e.board.data();
+#if defined(USE_AVX512) && defined(__AVX512BW__)
+        // Two unaligned loads per board, both entirely within the 81 squares.
+        // The high bitboard word starts at square 63, i.e. byte 46 of the second load.
+        const auto low = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(now), _mm512_loadu_si512(old));
+        const auto high = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(now + 17), _mm512_loadu_si512(old + 17));
+        const Bitboard dirty(low & 0x7fffffffffffffffULL, high >> 46);
+#else
         auto different = [&](int offset) -> u32 {
             const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(now + offset));
             const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(old + offset));
@@ -754,6 +761,7 @@ class FeatureTransformer {
         // last vector load with the second to keep all reads inside the board.
         const u64 low = different(0) | (u64(different(32) & 0x7fffffff) << 32);
         const Bitboard dirty(low, different(49) >> 14);
+#endif
 #else
         Bitboard dirty = e.occupied ^ pos.pieces();
         auto common = e.occupied & pos.pieces();
