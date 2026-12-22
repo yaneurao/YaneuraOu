@@ -33,6 +33,8 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
     if constexpr (supports_child_key_probe<Records>)
         if (auto key = child_key_without_move(pos, move))
         {
+            // 攻方と同様、局面表の照会と保存手の検証中に経路表の先頭を先読みする。
+            paths.prefetch_bucket_head(key->board);
             bool dominance_hit;
             DefenseChild child{probe_child_record(pos, *key, records, dominance_hit)};
             if (child.record.best_move != Move::none())
