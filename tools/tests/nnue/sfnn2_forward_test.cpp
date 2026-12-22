@@ -28,8 +28,9 @@ int canonical_test_block(int block) {
 
 
 // Check both activation layers at saturation and integer-limit boundaries.
+template<int W, int H2>
 void check_activation_boundaries() {
-    constexpr int W = 1024, H1 = 16, H2 = 32;
+    constexpr int H1 = 16;
     const i32 values[] = {std::numeric_limits<i32>::min() + 1, -16385, -16384,
                           -16383, -8193, -8192, -8191, -129, -128, -127, -1,
                           0, 1, 63, 64, 127, 128, 8191, 8192, 8193,
@@ -41,8 +42,10 @@ void check_activation_boundaries() {
         std::array<i8, H1 * W> w1{};
         std::array<i8, H2 * H1 * 2> w2{};
         std::array<i8, (H1 + H2) * 2> w3{};
-        (layer == 1 ? b1[0] : b2[0]) = value;
-        w3[(layer == 1 ? 0 : H1 * 2) + (linear ? (layer == 1 ? H1 : H2) : 0)] = 1;
+        // Exercise the last lane of the second SIMD tile for 64 outputs.
+        constexpr int lane = H2 == 64 ? 63 : 0;
+        (layer == 1 ? b1[0] : b2[lane]) = value;
+        w3[(layer == 1 ? 0 : H1 * 2 + lane) + (linear ? (layer == 1 ? H1 : H2) : 0)] = 1;
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
         data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
@@ -275,7 +278,8 @@ int main(int argc, char** argv) {
         }
     }
 #endif
-    check_activation_boundaries();
+    check_activation_boundaries<1024, 32>();
+    check_activation_boundaries<1536, 64>();
     check_forward<1024, 16, 32>(rng, 200);
     check_forward<1536, 16, 64>(rng, 100);
     check_forward<66, 3, 5>(rng, 200);
