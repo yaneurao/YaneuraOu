@@ -839,6 +839,9 @@ class FeatureTransformer {
                 entry[c] = select_entry(pos, (*kings)[c][pos.square<KING>(c)], dirty, hit);
             if (reuse[c]) {
                 initial[c] = base->accumulation[c][0];
+                // 直前に移動した駒を同じ升で取り返すとき、中間局面の駒配置は
+                // 加算と減算が相殺する。手駒・成り・Threatの差分は別に反映する。
+                bool skipTo = false;
                 for (auto frame = static_cast<const AccumulatorState*>(st); frame != base; frame = frame->previous) {
                     const auto& d = frame->dirtyPiece;
                     if (!d.count()) continue;
@@ -846,9 +849,15 @@ class FeatureTransformer {
                     const auto mover = color_of(d.pc);
                     record(removes[c], d.from == SQ_NONE ? x.hand(mover, raw_type_of(d.pc), d.handSlot)
                                                        : x.board(d.pc, d.from));
-                    record(adds[c], x.board(d.after, d.to));
+                    if (!skipTo) record(adds[c], x.board(d.after, d.to));
+                    skipTo = false;
                     if (d.captured) {
-                        record(removes[c], x.board(d.captured, d.to));
+#if defined(USE_AVX512)
+                        // 1536/512のAVX2では分岐の追加でNPSが低下した。
+                        if constexpr (CanPackThreat)
+                            skipTo = frame->previous != base && frame->previous->dirtyPiece.to == d.to;
+#endif
+                        if (!skipTo) record(removes[c], x.board(d.captured, d.to));
                         record(adds[c], x.hand(mover, raw_type_of(d.captured), d.handSlot));
                     }
                 }
