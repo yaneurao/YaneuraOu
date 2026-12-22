@@ -828,6 +828,7 @@ class FeatureTransformer {
         const i16* initial[2]{};
         AccumulatorCaches::KingEntry* entry[2]{};
         RowSet adds[2], removes[2];
+        bool exact[2]{};
         int ekBucket[2]{};
         if constexpr (EkRows)
             for (Color c : {BLACK, WHITE}) ekBucket[c] = std::min(7, points(pos, c) / 4);
@@ -852,7 +853,10 @@ class FeatureTransformer {
                     }
                 }
             } else if (hit) {
-                from_king_entry(pos, ctx[c], *entry[c], dirty, adds[c], removes[c]);
+                exact[c] = !dirty && entry[c]->hands[BLACK] == pos.hand_of(BLACK)
+                                   && entry[c]->hands[WHITE] == pos.hand_of(WHITE);
+                if (!exact[c])
+                    from_king_entry(pos, ctx[c], *entry[c], dirty, adds[c], removes[c]);
                 initial[c] = entry[c]->sum;
             } else {
                 Features::IndexList pieces;
@@ -937,8 +941,17 @@ class FeatureTransformer {
         }
         for (Color c : {BLACK, WHITE}) {
             auto* dst = st->accumulation[c][0];
+            if (exact[c]) {
+                std::copy_n(initial[c], HalfDimensions, dst);
+                continue;
+            }
             accumulate(dst, initial[c], adds[c], removes[c]);
-            if (auto* e = entry[c]) {
+            if (entry[c]) {
+                // Keep the closest snapshot for siblings, replacing the other
+                // slot only after applying the delta from the selected entry.
+                auto& bucket = (*kings)[c][pos.square<KING>(c)];
+                if (initial[c]) bucket.last ^= 1;
+                auto* e = &bucket.entries[bucket.last];
                 std::copy_n(dst, HalfDimensions, e->sum);
                 e->board = pos.piece_array();
                 e->occupied = pos.pieces();
