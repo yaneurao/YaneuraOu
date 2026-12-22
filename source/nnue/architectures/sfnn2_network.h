@@ -507,15 +507,16 @@ struct Sfnn2Network {
         // direct loop avoids index loads and permits sequential weight reads.
         if constexpr (InputDims == 1536) {
             if (nnz.count >= InputDims / 4 * 7 / 8) {
-                auto d = _mm512_setzero_si512();
-                for (unsigned j = 0; j < InputDims / 4; j += 4) {
-                    add(j, a);
-                    add(j + 1, b);
-                    add(j + 2, c);
-                    add(j + 3, d);
-                }
-                checked_add_store(_mm512_add_epi32(_mm512_add_epi32(a, b), _mm512_add_epi32(c, d)),
-                                  b1.data(), output);
+                // Spread the dense 1536-input dot product over eight independent VNNI chains.
+                __m512i sums[8]{};
+                for (unsigned j = 0; j < InputDims / 4; j += 8)
+                    for (unsigned k = 0; k < 8; ++k)
+                        add(j + k, sums[k]);
+                for (unsigned k = 0; k < 4; ++k)
+                    sums[k] = _mm512_add_epi32(sums[k], sums[k + 4]);
+                const auto lo = _mm512_add_epi32(sums[0], sums[1]);
+                const auto hi = _mm512_add_epi32(sums[2], sums[3]);
+                checked_add_store(_mm512_add_epi32(lo, hi), b1.data(), output);
                 return;
             }
         }
