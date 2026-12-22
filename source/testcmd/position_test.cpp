@@ -974,6 +974,25 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && !small.used() && !arena.used());
         }
         {
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(64 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gap = arena.allocate(24 * align);
+            void* sentinel = arena.allocate(align);
+            arena.release(gap);
+            void* slots[8];
+            const auto count = arena.allocate_batch<align + 1>(slots);
+            bool ok = count == 8 && arena.used() == 27 * align;
+            arena.release(sentinel);
+            for (auto i : {3, 0, 6, 1, 2, 5, 4, 7})
+                if (std::size_t(i) < count) arena.release(slots[i]);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena batch preserves the tail and coalesces after out-of-order releases",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
             // 64バケット境界、末尾の端数、衝突時の先頭・最後の削除を確認する。
             BoundedArena arena(1024 * 1024);
             bool ok = true;

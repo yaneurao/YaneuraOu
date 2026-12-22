@@ -99,6 +99,29 @@ class BoundedArena {
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
         const auto count = shared_mutex_ && capacity_ - used_ > capacity_ / 8 ? N : 1;
+        // 連続領域があれば空きリストの検索と分割を1回にまとめる。
+        // 各ブロックは従来どおり個別に解放できる。断片化時は小さい空きも使う。
+        if (count > 1 && bytes && bytes <= std::numeric_limits<std::size_t>::max() / N - sizeof(Block) - (Alignment - 1)) {
+            const auto payload = (bytes + Alignment - 1) / Alignment * Alignment;
+            const auto stride = sizeof(Block) + payload;
+            const auto total = stride * N - sizeof(Block);
+            if (free_[LargeBin] && free_[LargeBin]->size() >= total) {
+                auto* first = static_cast<Block*>(allocate_locked(total, false)) - 1;
+                const auto tail = first->size() - (N - 1) * stride;
+                auto* following = next_block(first);
+                first->set_size(payload);
+                blocks[0] = first + 1;
+                auto* prev = first;
+                for (std::size_t i = 1; i < N; ++i) {
+                    auto* location = reinterpret_cast<unsigned char*>(first) + i * stride;
+                    prev = ::new (location) Block{i + 1 == N ? tail : payload, prev};
+                    blocks[i] = prev + 1;
+                }
+                if (following) following->prev = prev;
+                publish_usage();
+                return N;
+            }
+        }
         std::size_t i = 0;
         for (; i < count; ++i) {
             blocks[i] = allocate_locked(bytes, i == 0);
