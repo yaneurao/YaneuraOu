@@ -99,7 +99,19 @@ void check_forward(std::mt19937& rng, int trials) {
                 std::fill_n(x.begin(), Width * 7 / 8 - (trial == 3 ? 4 : 0), 91);
             }
         }
-        const i32 b3 = int(rng() % 20001) - 10000;
+        i32 b3 = int(rng() % 20001) - 10000;
+        if constexpr (H1 == 16 && (H2 == 32 || H2 == 64)) {
+            // All output inputs saturate at 127. Exercise both signs of the
+            // largest packed dot product and a bias near the opposite limit.
+            if (trial == 5 || trial == 6) {
+                w1.fill(0);
+                w2.fill(0);
+                b1.fill(16384);
+                b2.fill(8192);
+                w3.fill(trial == 5 ? 127 : -127);
+                b3 = trial == 5 ? -INT32_MAX : INT32_MAX;
+            }
+        }
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
         data.write(reinterpret_cast<const char*>(w1.data()), w1.size());

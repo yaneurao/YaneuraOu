@@ -257,13 +257,9 @@ struct Sfnn2Network {
             activate<6>(b.h2, a2, Hidden2Dims);
         }
         i64 output;
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater)
-            output = i64(b3) + output_dot_avx512(a1);
-        else
-#elif defined(USE_AVX2)
-        if constexpr (SupportsPackedLater)
-            output = i64(b3) + dot(packedW3.data(), a1, 32) + dot(packedW3.data() + 32, a2, Hidden2Dims * 2);
+            output = i64(b3) + output_dot(a1, a2);
         else
 #endif
             output = i64(b3) + dot(w3.data(), a1, Hidden1Dims * 2)
@@ -287,6 +283,21 @@ struct Sfnn2Network {
         const IndexType packedBlock = sfnn2_avx2_block(block);
 #endif
         return packedBlock * PackedFirstStride + row * AffineChunkSize + input % AffineChunkSize;
+    }
+
+    // Packed networks have at most 160 products of magnitude <= 127 * 127.
+    // Reduce once in i32, keeping the potentially large bias addition in i64.
+    i32 output_dot(const u8* first, const u8* second) const {
+        auto sum = _mm256_setzero_si256();
+        const auto add = [&](const u8* input, const i8* weights) {
+            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights));
+            SIMD::m256_add_dpbusd_epi32(sum, x, w);
+        };
+        add(first, packedW3.data());
+        for (unsigned i = 0; i < Hidden2Dims * 2; i += 32)
+            add(second + i, packedW3.data() + Hidden1Dims * 2 + i);
+        return SIMD::m256_hadd(sum, 0);
     }
 
     static constexpr IndexType canonical_activation_index(IndexType i) {
@@ -451,17 +462,6 @@ struct Sfnn2Network {
         const auto linear = _mm512_srli_epi16(_mm512_max_epi16(words, _mm512_setzero_si512()), 6);
         _mm256_store_si256(reinterpret_cast<__m256i*>(output), _mm512_cvtsepi16_epi8(square));
         _mm256_store_si256(reinterpret_cast<__m256i*>(output + Hidden2Dims), _mm512_cvtsepi16_epi8(linear));
-    }
-
-    // As in Stockfish, use 256-bit dot products for the output layer.
-    i32 output_dot_avx512(const u8* first) const {
-        auto sum = _mm256_setzero_si256();
-        for (unsigned i = 0; i < (Hidden1Dims + Hidden2Dims) * 2; i += 32) {
-            const auto x = _mm256_load_si256(reinterpret_cast<const __m256i*>(first + i));
-            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packedW3.data() + i));
-            SIMD::m256_add_dpbusd_epi32(sum, x, w);
-        }
-        return SIMD::m256_hadd(sum, 0);
     }
 
     static void checked_add_store(__m512i sums, const i32* biases, i32* output) {
