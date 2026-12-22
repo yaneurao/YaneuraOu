@@ -559,6 +559,26 @@ class FeatureTransformer {
         }
     }
 
+    // In the packed layout EK and piece rows span both halves. Specialize
+    // the common one- and two-row deltas once, outside the tile loops.
+    template<int RowsChanged = 0>
+    static void accumulate_packed(i16* dst, const i16* base, const RowSet& added, const RowSet& removed) {
+        constexpr int width = PackedWidth / 2;
+        constexpr int tail = HalfDimensions / 2 - width;
+        constexpr int count = std::min(Regs, width / Lanes);
+        for (unsigned side = 0; side < 2; ++side) {
+            const unsigned start = side * HalfDimensions / 2;
+            accumulate_span<width, true, count>(dst, base, added, removed, start, side * width);
+            const unsigned offset = start + width;
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
+            if constexpr (RowsChanged)
+                accumulate_common<RowsChanged, tail>(dst, base, added, removed, offset);
+            else
+#endif
+                accumulate_span<tail, false>(dst, base, added, removed, offset, 0);
+        }
+    }
+
     void accumulate(i16* dst, const i16* parent, const RowSet& added, const RowSet& removed) const {
 #if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
         // Common one-move deltas need one row removed/added, or two for a capture.
@@ -579,12 +599,14 @@ class FeatureTransformer {
         const auto* base = parent ? parent : biases;
         if constexpr (CanPackThreat) {
             if (packedThreat) {
-                for (unsigned side = 0; side < 2; ++side) {
-                    const unsigned start = side * HalfDimensions / 2;
-                    accumulate_span<PackedWidth / 2, true, std::min(Regs, PackedWidth / 2 / Lanes)>(dst, base, added, removed, start, side * PackedWidth / 2);
-                    accumulate_span<(HalfDimensions - PackedWidth) / 2, false>(
-                      dst, base, added, removed, start + PackedWidth / 2, 0);
-                }
+#if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
+                if (added.piece.count == 1 && removed.piece.count == 1)
+                    accumulate_packed<1>(dst, base, added, removed);
+                else if (added.piece.count == 2 && removed.piece.count == 2)
+                    accumulate_packed<2>(dst, base, added, removed);
+                else
+#endif
+                    accumulate_packed(dst, base, added, removed);
                 return;
             }
         }
@@ -601,9 +623,9 @@ class FeatureTransformer {
     }
 
 #if (defined(USE_AVX512) || defined(USE_AVX2)) && defined(NNUE_SFNN2)
-    template<int Count>
+    template<int Count, int Width = HalfDimensions>
     static void accumulate_common(i16* dst, const i16* parent,
-                                  const RowSet& added, const RowSet& removed) {
+                                  const RowSet& added, const RowSet& removed, unsigned start = 0) {
         const i8* a0 = added.piece.data[0];
         const i8* r0 = removed.piece.data[0];
         // Processing four vectors as a Stockfish-style tile averaged 1,309,518
@@ -611,7 +633,7 @@ class FeatureTransformer {
         // GCC 15.2, 4sb 1024-16-32; five alternating pairs, 2026-12-08).
         // Speeds drifted during the run, so no improvement was established.
         // 4ベクトルをまとめる案はc8aの計測で改善を確認できず、現行を維持。
-        for (unsigned i = 0; i < HalfDimensions; i += Lanes) {
+        for (unsigned i = start; i < start + Width; i += Lanes) {
             auto v = plus(minus(load(parent + i), load(r0 + i)), load(a0 + i));
             if constexpr (Count == 2)
                 v = plus(minus(v, load(removed.piece.data[1] + i)),
