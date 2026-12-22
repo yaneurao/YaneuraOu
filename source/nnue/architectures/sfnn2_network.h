@@ -401,6 +401,14 @@ struct Sfnn2Network {
             for (unsigned base = 0; base < InputDims / 4; base += 64) {
                 u64 bits;
                 std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
+                if constexpr (InputDims == 1536) {
+                    // Dense groups are cheaper to read sequentially than via bit scans.
+                    if (bits == ~u64(0)) {
+                        for (unsigned j = base; j < base + 64; ++j)
+                            add(j, j, lo, hi);
+                        continue;
+                    }
+                }
                 while (bits) {
                     const auto block = unsigned(base + LSB64(bits));
                     bits &= bits - 1;
@@ -495,6 +503,22 @@ struct Sfnn2Network {
             const auto w = _mm512_loadu_si512(packedW1.data() + index * PackedFirstStride);
             SIMD::m512_add_dpbusd_epi32(sum, x, w);
         };
+        // Packed inputs and weights share lane order. For dense inputs the
+        // direct loop avoids index loads and permits sequential weight reads.
+        if constexpr (InputDims == 1536) {
+            if (nnz.count >= InputDims / 4 * 7 / 8) {
+                auto d = _mm512_setzero_si512();
+                for (unsigned j = 0; j < InputDims / 4; j += 4) {
+                    add(j, a);
+                    add(j + 1, b);
+                    add(j + 2, c);
+                    add(j + 3, d);
+                }
+                checked_add_store(_mm512_add_epi32(_mm512_add_epi32(a, b), _mm512_add_epi32(c, d)),
+                                  b1.data(), output);
+                return;
+            }
+        }
         unsigned i = 0;
         for (; i + 3 <= nnz.count; i += 3) {
             add(nnz.nnz[i], a);

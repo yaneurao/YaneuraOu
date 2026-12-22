@@ -92,6 +92,13 @@ void check_forward(std::mt19937& rng, int trials) {
             b2[0] = INT32_MAX;
         }
         if (trial == 2) x.fill(0);
+        if constexpr (Width == 1536) {
+            // Straddle the dense cutoff and include both full and partial AVX2 masks.
+            if (trial == 3 || trial == 4) {
+                x.fill(0);
+                std::fill_n(x.begin(), Width * 7 / 8 - (trial == 3 ? 4 : 0), 91);
+            }
+        }
         const i32 b3 = int(rng() % 20001) - 10000;
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
