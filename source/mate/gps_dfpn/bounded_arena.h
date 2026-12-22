@@ -92,12 +92,16 @@ class BoundedArena {
     // 共有領域に十分な空きがある間だけ先取りし、残り少なければ1件だけ確保する。
     template<std::size_t Bytes, std::size_t N>
     std::size_t allocate_batch(void* (&blocks)[N]) {
+        return allocate_batch(blocks, Bytes);
+    }
+    template<std::size_t N>
+    std::size_t allocate_batch(void* (&blocks)[N], std::size_t bytes) {
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
         const auto count = shared_mutex_ && capacity_ - used_ > capacity_ / 8 ? N : 1;
         std::size_t i = 0;
         for (; i < count; ++i) {
-            blocks[i] = allocate_locked(Bytes, i == 0);
+            blocks[i] = allocate_locked(bytes, i == 0);
             if (!blocks[i]) break;
         }
         if (i) publish_usage();

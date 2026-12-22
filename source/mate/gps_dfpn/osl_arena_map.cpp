@@ -22,9 +22,21 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 namespace detail {
 
+// emplace_front中だけ区画の先取り領域を使う。allocator自体にポインタを
+// 追加すると全盤面のリストが肥大化するため、確保の呼び出し中に限定する。
+static thread_local RecordBatch* current_batch = nullptr;
+struct BatchScope {
+    RecordBatch* previous;
+    explicit BatchScope(RecordBatch* batch) : previous(std::exchange(current_batch, batch)) {}
+    ~BatchScope() { current_batch = previous; }
+};
+
 // 上限付き探索ではリストのノードも予約領域から確保する。満杯ならGCを呼ぶ側に戻す。
 void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate) {
     if (!arena) return allocate(count);
+    if (current_batch && count == 1) {
+        if (void* ptr = current_batch->take(arena, size)) return ptr;
+    }
     if (count <= std::numeric_limits<std::size_t>::max() / size)
         if (void* ptr = arena->allocate(count * size)) return ptr;
     throw std::bad_alloc();
@@ -114,13 +126,16 @@ bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted)
 }
 
 // 本家 List::store / setWorking と同じく、未登録なら再走査せず先頭に追加する。
-bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted) {
+bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (records_.empty() && records_.get_allocator().arena != arena) {
         assert(extras_.empty());
         records_ = Records(detail::ListAllocator<StoredRecord>(arena));
         extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
     }
-    try { records_.emplace_front(); }
+    try {
+        detail::BatchScope scope(batch);
+        records_.emplace_front();
+    }
     catch (const std::bad_alloc&) { return false; }
     if (!assign(records_.front(), value, arena)) { records_.pop_front(); return false; }
     if (inserted) *inserted = true;
@@ -128,7 +143,7 @@ bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inse
 }
 
 bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t leaving,
-                              Record* stored, BoundedArena* arena, bool* inserted) {
+                              Record* stored, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
     if (!records_.empty() && records_.get_allocator().arena != arena) return false;
@@ -159,17 +174,17 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
             if (stored) *stored = std::move(merged);
             return true;
         }
-        if (!stored && !leaving) return insert_new(value, arena, inserted);
+        if (!stored && !leaving) return insert_new(value, arena, inserted, batch);
         Record merged(value);
         merged.working_threads &= ~leaving;
-        if (!insert_new(merged, arena, inserted)) return false;
+        if (!insert_new(merged, arena, inserted, batch)) return false;
         if (stored) *stored = std::move(merged);
         return true;
     } catch (const std::bad_alloc&) { return false; }
 }
 
 bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
-                             const Record* initial, BoundedArena* arena, bool* inserted) {
+                             const Record* initial, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch) {
     if (inserted) *inserted = false;
     if (!records_.empty() && records_.get_allocator().arena != arena) return false;
     for (auto& record : records_) {
@@ -185,7 +200,7 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
         Record record = initial ? *initial : Record(black, white);
         if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
         record.working_threads |= bit;
-        return insert_new(record, arena, inserted);
+        return insert_new(record, arena, inserted, batch);
     } catch (const std::bad_alloc&) { return false; }
 }
 

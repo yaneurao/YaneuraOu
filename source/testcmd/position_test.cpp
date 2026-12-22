@@ -1436,6 +1436,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
         {
+            // 同じ盤面の持駒別記録だけを増やし、盤面索引の追加確保と区別する。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true, true);
+            const HASH_KEY board(42);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;
+            first.node_count = second.node_count = 10;
+            bool ok = table.store(board, BLACK, first);
+            const auto reserved = arena.used();
+            ok &= table.set_working(board, BLACK, pawn, HAND_ZERO, 0, true, &second)
+               && arena.used() == reserved && table.size() == 2
+               && table.collect(1) == 0 && arena.used() < reserved
+               && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read) && read.working_threads == 1
+               && table.set_working(board, BLACK, pawn, HAND_ZERO, 0, false)
+               && table.collect(11) == 2;
+            table.clear();
+            ok &= !arena.used() && table.store(board, BLACK, first);
+            table.clear();
+            tester.test("GPS shared hand records reuse reservations and release them on GC and clear",
+                        ok && !arena.used() && !arena.allocation_failed());
+        }
+        {
             BoundedArena arena(32768);
             ConcurrentPositionRecordTable table(arena, true);
             const HASH_KEY board(0x567b);

@@ -28,6 +28,9 @@ class RecordTable {
    public:
     explicit RecordTable(Color attack, BoundedArena* record_arena = nullptr, std::size_t initial_bucket_limit = SIZE_MAX)
         : attack_(attack), record_arena_(record_arena),
+          // 小さい区画では先取りによる容量圧迫を避ける。盤面索引と同じ4096バケットが境界。
+          record_batch_(initial_bucket_limit >= 4096 && record_arena && record_arena->capacity() >= 4096 * 128
+                          ? record_arena : nullptr),
           tables_(record_arena ? nullptr : std::make_unique<Tables>()), bounded_(record_arena, initial_bucket_limit) {
         assert(attack == BLACK || attack == WHITE);
     }
@@ -59,7 +62,8 @@ class RecordTable {
         RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
         if (!list) return false;
         bool added = false;
-        const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added);
+        const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added,
+                                               parallel ? record_batch_.enabled() : nullptr);
         size_ += added;
         if (inserted) *inserted = added;
         if (!stored && list->empty()) {
@@ -85,7 +89,8 @@ class RecordTable {
         }
         if (!list) return false;
         bool added = false;
-        const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added);
+        const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added,
+                                              record_batch_.enabled());
         size_ += added;
         if (inserted) *inserted = added;
         if (!success && list->empty()) {
@@ -193,6 +198,7 @@ class RecordTable {
     }
 
     std::size_t collect(std::size_t threshold) {
+        record_batch_.clear();
         std::size_t removed = 0;
         if (record_arena_)
             bounded_.erase_if([&](RecordList& list) {
@@ -230,6 +236,7 @@ class RecordTable {
                 table.reserve((count + tables_->size() - 1) / tables_->size());
     }
     void clear() {
+        record_batch_.clear();
         if (record_arena_)
             bounded_.clear();
         else
@@ -251,6 +258,7 @@ class RecordTable {
     const Table& table_for(const HASH_KEY& board) const { return (*tables_)[table_index(board)]; }
     Color attack_;
     BoundedArena* record_arena_;
+    detail::RecordBatch record_batch_;
     // The bounded implementation has its own index and never uses these maps.
     // Keep them out of each shared shard; allocate them only for the unbounded table.
     std::unique_ptr<Tables> tables_;

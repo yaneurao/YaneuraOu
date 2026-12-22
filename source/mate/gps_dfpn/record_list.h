@@ -110,7 +110,7 @@ class RecordList {
         }
     }
     // 同じ先手持駒がないことを呼び出し側で確認済み。
-    bool insert_new(const Record& value, BoundedArena* arena, bool* inserted);
+    bool insert_new(const Record& value, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch = nullptr);
     bool assign(StoredRecord& target, const Record& value, BoundedArena* arena);
 
    public:
@@ -123,9 +123,9 @@ class RecordList {
 
     bool store(const Record& value, BoundedArena* arena = nullptr, bool* inserted = nullptr);
     bool store_merged(const Record& value, bool parallel, std::uint32_t leaving,
-                      Record* stored, BoundedArena* arena, bool* inserted);
+                      Record* stored, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch = nullptr);
     bool set_working(Hand black, Hand white, std::uint32_t bit, bool working,
-                     const Record* initial, BoundedArena* arena, bool* inserted);
+                     const Record* initial, BoundedArena* arena, bool* inserted, detail::RecordBatch* batch = nullptr);
 
     bool has_working() const {
         for (const auto& record : records_) if (record.working_threads) return true;

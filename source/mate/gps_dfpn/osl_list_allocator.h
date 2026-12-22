@@ -11,6 +11,33 @@ using ListAllocate = void* (*)(std::size_t);
 void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate);
 void release_list_node(BoundedArena* arena, void* node) noexcept;
 
+// 同じ局面表の区画内で持駒リストの未構築ノードを共有する。
+// 各ノードの所有者はarenaのまま。区画ロックの外では操作しない。
+class RecordBatch {
+    BoundedArena* arena_;
+    void* slots_[8];
+    std::size_t count_ = 0;
+    std::size_t bytes_ = 0;
+   public:
+    explicit RecordBatch(BoundedArena* arena) : arena_(arena) {}
+    RecordBatch(const RecordBatch&) = delete;
+    RecordBatch& operator=(const RecordBatch&) = delete;
+    ~RecordBatch() { clear(); }
+    RecordBatch* enabled() { return arena_ ? this : nullptr; }
+    void clear() {
+        while (count_) arena_->release(slots_[--count_]);
+    }
+    void* take(BoundedArena* arena, std::size_t bytes) {
+        // リスト内部のノード型とサイズは標準ライブラリごとに異なる。
+        if (arena != arena_ || (count_ && bytes_ != bytes)) return nullptr;
+        if (!count_) {
+            bytes_ = bytes;
+            count_ = arena_->allocate_batch(slots_, bytes);
+        }
+        return count_ ? slots_[--count_] : nullptr;
+    }
+};
+
 template<typename T> struct ListAllocator {
     using value_type = T;
     using propagate_on_container_move_assignment = std::true_type;
