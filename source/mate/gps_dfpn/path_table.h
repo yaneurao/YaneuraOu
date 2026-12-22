@@ -52,7 +52,15 @@ class PathTable {
         const auto* list = find(board);
         return list ? list->probe(black) : nullptr;
     }
-    void prefetch_bucket_head(const HASH_KEY& board) const { table_.prefetch_bucket_head(board); }
+    // 各探索スレッドの経路表は、子の局面表照会中には変化しない。
+    using BucketHead = OslArenaMap<PathList>::BucketHead;
+    BucketHead prefetch_bucket_head(const HASH_KEY& board) const {
+        return table_.prefetch_bucket_head(board);
+    }
+    const PathRecord* probe_from(BucketHead first, const HASH_KEY& board, Hand black) const {
+        const auto* list = table_.find_from(first, board);
+        return list ? list->probe(black) : nullptr;
+    }
 
     Color attack() const { return attack_; }
     bool may_repeat(const HASH_KEY& board, Hand black) const {

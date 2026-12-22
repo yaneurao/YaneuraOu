@@ -116,13 +116,20 @@ class BoundedBoardMap {
         return const_cast<BoundedBoardMap*>(this)->find(key);
     }
 
-    void prefetch_bucket_head(const Key& key) const {
+    // 表の更新を挟まない照会専用。空のバケットも再照会しない。
+    using BucketHead = const Node*;
+    BucketHead prefetch_bucket_head(const Key& key) const {
+        const auto* node = buckets_ ? head(bucket(key)) : nullptr;
 #if !defined(NO_PREFETCH)
-        if (buckets_)
-            if (const auto* node = head(bucket(key))) prefetch(node);
-#else
-        (void) key;
+        if (node) prefetch(node);
 #endif
+        return node;
+    }
+    static const Value* find_from(BucketHead node, const Key& key) {
+        for (; node; node = node->next)
+            if (node->key == key)
+                return &node->value;
+        return nullptr;
     }
 
     Value* get_or_create(const Key& key) {

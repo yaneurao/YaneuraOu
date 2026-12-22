@@ -107,6 +107,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     const Color attack = pos.side_to_move();
     // 戻り値の領域に子を作り、初期値の計算後に記録全体を移し直さない。
     std::optional<AttackChild> result;
+    PathTable::BucketHead first = nullptr;
     if (pos.square<KING>(~attack) == SQ_NB)
         return result;
 
@@ -114,7 +115,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         if (auto key = child_key_without_move(pos, move))
         {
             // 局面表の照会中に経路表のバケット先頭を先読みする。
-            paths.prefetch_bucket_head(key->board);
+            first = paths.prefetch_bucket_head(key->board);
             bool dominance_hit;
             auto& child = result.emplace(pos, *key, records, dominance_hit);
             if (child.record.best_move != Move::none())
@@ -139,6 +140,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     {
         ASSERT_LV5(pos.gives_check(move));
         pos.do_move(move, true);
+        first = paths.prefetch_bucket_head(pos.board_key());
         auto& child = result.emplace(pos, records);
         child.child_key.emplace(move, PredecessorKey{pos.board_key(),
           {pos.hand_of(BLACK), pos.hand_of(WHITE)}, pos.side_to_move()});
@@ -151,7 +153,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache, skip_resolved_path))
         result.reset();
     else if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-        child.path = paths.probe(child.child_key->board, child.child_key->stands[BLACK]);
+        child.path = paths.probe_from(first, child.child_key->board, child.child_key->stands[BLACK]);
     }
     return result;
 }

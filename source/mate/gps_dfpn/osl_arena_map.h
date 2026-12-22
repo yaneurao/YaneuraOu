@@ -24,6 +24,7 @@ class BoundedArena;
 // 呼び出し側は従来どおりnullptrで容量不足を受け取る。
 template<typename Value>
 class OslArenaMap {
+    using FixedMap = BoundedBoardMap<Value, HASH_KEY, BoardSignatureHash>;
     using Pair = std::pair<const HASH_KEY, Value>;
     using Map = std::unordered_map<HASH_KEY, Value, BoardSignatureHash,
                                    std::equal_to<HASH_KEY>, detail::ListAllocator<Pair>>;
@@ -48,17 +49,19 @@ class OslArenaMap {
     const Value* find(const HASH_KEY& key) const {
         return const_cast<OslArenaMap*>(this)->find(key);
     }
-    // 標準のバケットAPIだけを使う。先読みは値の照合には使わない。
-    void prefetch_bucket_head(const HASH_KEY& key) const {
-#if !defined(NO_PREFETCH)
+    using BucketHead = typename FixedMap::BucketHead;
+    BucketHead prefetch_bucket_head(const HASH_KEY& key) const {
         if (fixed_) return fixed_->prefetch_bucket_head(key);
-        if (!map_ || map_->empty()) return;
+#if !defined(NO_PREFETCH)
+        if (!map_ || map_->empty()) return nullptr;
         const auto bucket = map_->bucket(key);
         const auto it = map_->begin(bucket);
         if (it != map_->end(bucket)) prefetch(std::addressof(*it));
-#else
-        (void) key;
 #endif
+        return nullptr;
+    }
+    const Value* find_from(BucketHead first, const HASH_KEY& key) const {
+        return fixed_ ? FixedMap::find_from(first, key) : find(key);
     }
     Value* get_or_create(const HASH_KEY& key);
     bool erase(const HASH_KEY& key);
@@ -86,7 +89,7 @@ class OslArenaMap {
 #endif
     void erase_if_impl(void* context, Predicate predicate);
     bool any_of_impl(void* context, ConstPredicate predicate) const;
-    std::optional<BoundedBoardMap<Value, HASH_KEY, BoardSignatureHash>> fixed_;
+    std::optional<FixedMap> fixed_;
     std::optional<Map> map_;
     bool active_;
 };

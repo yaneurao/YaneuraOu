@@ -34,7 +34,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
         if (auto key = child_key_without_move(pos, move))
         {
             // 攻方と同様、局面表の照会と保存手の検証中に経路表の先頭を先読みする。
-            paths.prefetch_bucket_head(key->board);
+            const auto first = paths.prefetch_bucket_head(key->board);
             bool dominance_hit;
             DefenseChild child{probe_child_record(pos, *key, records, dominance_hit)};
             if (child.record.best_move != Move::none())
@@ -55,7 +55,7 @@ inline DefenseChild probe_defense_child(Position& pos, Move move, const Records&
                 child.working = child.record.working_thread_count();
             if (!child.record.proof_disproof.is_checkmate_fail()
                 && (!skip_mate_path || !child.record.proof_disproof.is_checkmate_success()))
-                child.path = paths.probe(key->board, key->stands[BLACK]);
+                child.path = paths.probe_from(first, key->board, key->stands[BLACK]);
             return child;
         }
     pos.do_move(move);
