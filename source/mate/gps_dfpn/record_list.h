@@ -276,26 +276,32 @@ class RecordList {
             return !record.proof_disproof.is_final() && record.working_threads == 0
                 && record.node_count < threshold;
         };
-        // 本家と同じく先頭以外を走査した後、先頭を検査する。
-        auto current = records_.begin();
-        while (current != records_.end()) {
-            auto next = std::next(current);
-            if (next == records_.end()) break;
-            if (!removable(*next)) ++current;
-            else {
-                if (next->extended) erase_extra(*next);
-                records_.erase_after(current);
+        // 走査時に末尾の直前を覚え、固定表の空き枠を再利用するときの再走査を省く。
+        auto prev = records_.before_begin();
+        auto last = prev;
+        for (auto it = records_.begin(); it != records_.end();) {
+            if (removable(*it)) {
+                if (it->extended) erase_extra(*it);
+                it = records_.erase_after(last);
                 ++removed;
+            } else {
+                prev = last;
+                last = it++;
             }
-        }
-        if (!records_.empty() && removable(records_.front())) {
-            if (records_.front().extended) erase_extra(records_.front());
-            records_.pop_front();
-            ++removed;
         }
         if (first_ && removable(*first_)) {
             if (first_->extended) erase_extra(*first_);
-            first_.reset();
+            if (records_.empty())
+                first_.reset();
+            else {
+                // 固定表の空き枠に最古の生存記録を移す。新しい順の照会を
+                // 保つため、先頭ではなく末尾を取り出す。論理件数は変わらない。
+                *first_ = *last;
+                if (first_->extended)
+                    for (auto& entry : extras_)
+                        if (entry.owner == &*last) entry.owner = &*first_;
+                records_.erase_after(prev);
+            }
             ++removed;
         }
         return removed;

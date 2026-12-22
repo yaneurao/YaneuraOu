@@ -132,8 +132,7 @@ bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inse
         records_ = Records(detail::ListAllocator<StoredRecord>(arena));
         extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
     }
-    // GCで最初の記録だけが消えた場合、古い記録が残っている間は
-    // 先頭への追加を続け、優越判定の順序を変えない。
+    // 固定表では最古の記録を盤面索引に置き、追加記録は先頭に挿入する。
     if (arena && empty()) {
         if (!assign(first_.emplace(), value, arena)) { first_.reset(); return false; }
         if (inserted) *inserted = true;

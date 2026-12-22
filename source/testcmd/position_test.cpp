@@ -7605,6 +7605,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS inline hand record survives move and can be collected independently", ok);
         }
         {
+            BoundedArena arena(4096);
+            const Hand pawn = PIECE_TO_HAND[PAWN], two = Hand(2 * pawn);
+            Record first(HAND_ZERO, two), second(pawn, pawn), third(two, HAND_ZERO), read;
+            first.node_count = second.node_count = 1;
+            second.working_threads = 4;
+            second.solved.set(130);
+            second.dag_moves.set(65);
+            third.node_count = 50;
+            RecordList list;
+            bool ok = list.store(first, &arena) && list.store(second, &arena) && list.store(third, &arena);
+            const auto used = arena.used();
+            ok &= list.collect(5) == 1 && list.size() == 2 && arena.used() < used;
+            RecordList moved(std::move(list));
+            ok &= moved.probe_exact(pawn, pawn, read) && read.working_threads == 4
+               && read.solved.test(130) && read.dag_moves.test(65);
+            second.working_threads = 0;
+            ok &= moved.store(second, &arena) && moved.collect(5) == 1 && !arena.used()
+               && moved.probe_exact(two, HAND_ZERO, read) && read.node_count == 50
+               && !read.solved.has_extended_words() && !read.dag_moves.has_extended_words();
+            tester.test("GPS GC reuses inline storage and preserves extended masks and worker bits", ok);
+        }
+        {
             // 最初の記録自体は盤面索引に収まるが、拡張領域が不足した場合は空に戻す。
             BoundedArena arena(BoundedArena::minimum_capacity());
             bool clean = false;
