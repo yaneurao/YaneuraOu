@@ -1215,6 +1215,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS merged record insertion and replacement isolate extended masks by hand", ok);
         }
         {
+            RecordList list;
+            Record initial(HAND_ZERO, HAND_ZERO), read;
+            initial.working_threads = 2;
+            initial.solved.set(65);
+            initial.dag_moves.set(70);
+            bool added = false;
+            bool ok = !list.set_working(HAND_ZERO, HAND_ZERO, 2, true, &initial, nullptr, &added)
+                   && !added && list.empty()
+                   && list.set_working(HAND_ZERO, HAND_ZERO, 1, true, &initial, nullptr, &added)
+                   && added && initial.working_threads == 2 && initial.solved.test(65) && initial.dag_moves.test(70);
+            initial.solved.reset();
+            initial.dag_moves.reset();
+            tester.test("GPS working insertion preserves other workers and owns both extended masks",
+                        ok && list.probe_exact(HAND_ZERO, HAND_ZERO, read) && read.working_threads == 3
+                        && read.solved.test(65) && read.dag_moves.test(70));
+        }
+        {
             BoundedArena arena(8 * 1024 * 1024);
             ConcurrentPositionRecordTable table(arena, false, true);
             const HASH_KEY boards[] = {HASH_KEY(2), HASH_KEY(0x12345678), HASH_KEY(0x9abcdef0)};

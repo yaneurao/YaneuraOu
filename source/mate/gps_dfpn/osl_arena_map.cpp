@@ -194,14 +194,19 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
         else record.working_threads &= ~bit;
         return true;
     }
-    if (!working || (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white)))
-        return false;
-    try {
-        Record record = initial ? *initial : Record(black, white);
-        if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
-        record.working_threads |= bit;
+    if (!working) return false;
+    if (!initial) {
+        Record record(black, white);
+        record.working_threads = bit;
         return insert_new(record, arena, inserted, batch);
-    } catch (const std::bad_alloc&) { return false; }
+    }
+    if (initial->stands[BLACK] != black || initial->stands[WHITE] != white
+        || initial->proof_disproof.is_loop_detection() || (initial->working_threads & bit))
+        return false;
+    // 拡張マスクを一時 Record に複製せず、表に直接格納してから担当ビットを立てる。
+    if (!insert_new(*initial, arena, inserted, batch)) return false;
+    records_.front().working_threads |= bit;
+    return true;
 }
 
 template<typename Value>
