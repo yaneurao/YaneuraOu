@@ -88,6 +88,10 @@ class BoundedArena {
         return result;
     }
 
+    // 盤面索引と持駒リストで共有する予約数。256区画への先取りが
+    // 小さい表を圧迫しないよう、512MiB未満の領域では従来の8件までとする。
+    static constexpr std::size_t PositionBatchSize = 32;
+
     // 局面表の区画ロックの下で呼ぶ。各ブロックは通常どおり個別に解放できる。
     // 共有領域に十分な空きがある間だけ先取りし、残り少なければ1件だけ確保する。
     template<std::size_t Bytes, std::size_t N>
@@ -98,28 +102,29 @@ class BoundedArena {
     std::size_t allocate_batch(void* (&blocks)[N], std::size_t bytes) {
         std::unique_lock<std::mutex> guard;
         if (shared_mutex_) guard = std::unique_lock<std::mutex>(*shared_mutex_);
-        const auto count = shared_mutex_ && capacity_ - used_ > capacity_ / 8 ? N : 1;
+        const auto limit = capacity_ < 512ULL * 1024 * 1024 ? std::min<std::size_t>(N, 8) : N;
+        const auto count = shared_mutex_ && capacity_ - used_ > capacity_ / 8 ? limit : 1;
         // 連続領域があれば空きリストの検索と分割を1回にまとめる。
         // 各ブロックは従来どおり個別に解放できる。断片化時は小さい空きも使う。
         if (count > 1 && bytes && bytes <= std::numeric_limits<std::size_t>::max() / N - sizeof(Block) - (Alignment - 1)) {
             const auto payload = (bytes + Alignment - 1) / Alignment * Alignment;
             const auto stride = sizeof(Block) + payload;
-            const auto total = stride * N - sizeof(Block);
+            const auto total = stride * count - sizeof(Block);
             if (free_[LargeBin] && free_[LargeBin]->size() >= total) {
                 auto* first = static_cast<Block*>(allocate_locked(total, false)) - 1;
-                const auto tail = first->size() - (N - 1) * stride;
+                const auto tail = first->size() - (count - 1) * stride;
                 auto* following = next_block(first);
                 first->set_size(payload);
                 blocks[0] = first + 1;
                 auto* prev = first;
-                for (std::size_t i = 1; i < N; ++i) {
+                for (std::size_t i = 1; i < count; ++i) {
                     auto* location = reinterpret_cast<unsigned char*>(first) + i * stride;
-                    prev = ::new (location) Block{i + 1 == N ? tail : payload, prev};
+                    prev = ::new (location) Block{i + 1 == count ? tail : payload, prev};
                     blocks[i] = prev + 1;
                 }
                 if (following) following->prev = prev;
                 publish_usage();
-                return N;
+                return count;
             }
         }
         std::size_t i = 0;

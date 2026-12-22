@@ -981,7 +981,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             void* gap = arena.allocate(24 * align);
             void* sentinel = arena.allocate(align);
             arena.release(gap);
-            void* slots[8];
+            void* slots[BoundedArena::PositionBatchSize];
             const auto count = arena.allocate_batch<align + 1>(slots);
             bool ok = count == 8 && arena.used() == 27 * align;
             arena.release(sentinel);

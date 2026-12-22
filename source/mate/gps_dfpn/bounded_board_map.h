@@ -287,7 +287,7 @@ class BoundedBoardMap {
         arena_->release(node);
         --size_;
     }
-    void* reserved_[8];
+    void* reserved_[std::is_same_v<Value, RecordList> ? BoundedArena::PositionBatchSize : 8];
     std::size_t reserved_count_ = 0;
     BoundedArena* arena_ = nullptr;
     Node** buckets_ = nullptr;

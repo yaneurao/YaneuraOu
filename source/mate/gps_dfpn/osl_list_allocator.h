@@ -15,7 +15,7 @@ void release_list_node(BoundedArena* arena, void* node) noexcept;
 // 各ノードの所有者はarenaのまま。区画ロックの外では操作しない。
 class RecordBatch {
     BoundedArena* arena_;
-    void* slots_[8];
+    void* slots_[BoundedArena::PositionBatchSize];
     std::size_t count_ = 0;
     std::size_t bytes_ = 0;
    public:
