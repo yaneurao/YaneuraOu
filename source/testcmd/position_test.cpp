@@ -17522,6 +17522,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
             {
+                FixedProofDagStudy<CountingProofRecords> countedGraph;
+                BoundedArena countedArena(65536);
+                counted.probes = 0;
+                const auto capped = countedGraph.run(*rootPos, counted, root, 20, 2, countedArena);
+                const auto cappedProbes = counted.probes;
+                counted.probes = 0;
+                const auto cycle = countedGraph.run(*rootPos, counted, root, 20, 1000, countedArena);
+                tester.test("GPS graph skips record probes at the node limit and on revisiting the root",
+                            capped.status == FixedDagStatus::NodeLimit && capped.nodes == 2 && cappedProbes == 0
+                            && cycle.status == FixedDagStatus::Cycle && counted.probes == 1
+                            && countedArena.used() == 0 && rootPos->key() == originalKey);
                 FixedProofDagStudy<RecordTable> proof;
                 BoundedArena arena(65536);
                 const auto limited = proof.run<true>(*rootPos, table, storedRoot, 20, 1, arena);
@@ -17758,8 +17769,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && liveGraphResult.graph_attempted && !liveGraphResult.fallback_attempted
                         && liveGraphResult.graph_status == FixedDagStatus::Stopped
                         && liveGraphResult.line.status == ProofLineStatus::Stopped
-                        && liveGraphResult.nodes == 2 && liveGraphResult.graph_nodes == 2
-                        && observedGraphProgress == 102 && liveGraphProgress.load() == 102
+                        && liveGraphResult.nodes == 3 && liveGraphResult.graph_nodes == 3
+                        && observedGraphProgress == 103 && liveGraphProgress.load() == 103
                         && liveGraphResult.line.moves.empty()
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             graphReached.store(false, std::memory_order_relaxed);
@@ -17786,7 +17797,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && !liveAlternateResult.fallback_attempted
                         && liveAlternateResult.line.status == ProofLineStatus::Stopped
                         && liveAlternateResult.graph_status == FixedDagStatus::Stopped
-                        && liveAlternateResult.nodes == 2 && liveGraphProgress.load() == 102
+                        && liveAlternateResult.nodes == 3 && liveGraphProgress.load() == 103
                         && alternateReleased && alternateAfterStop.status == FixedDagStatus::Complete
                         && rootPos->key() == originalKey && rootPos->sfen() == original);
             graphReached.store(false, std::memory_order_relaxed);

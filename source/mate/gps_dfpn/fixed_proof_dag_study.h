@@ -91,7 +91,7 @@ class FixedProofDagStudy {
         sink_ = sink;
 #endif
         int root_depth;
-        result.status = walk(pos, root, 0, root_depth);
+        result.status = walk(pos, root.best_move, 0, root_depth);
         if (result.status == FixedDagStatus::Complete) {
             // 再生時も停止を受け、着手済みの手は必ず元に戻す。
             while (true) {
@@ -129,7 +129,7 @@ class FixedProofDagStudy {
   private:
     static FixedDagKey key(const Position& pos) { return {pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE)}; }
     // Complete の場合だけ検証済みの深さを返し、親で子局面を再照会しない。
-    FixedDagStatus walk(Position& pos, const Record& record, int ply, int& verified_depth) {
+    FixedDagStatus walk(Position& pos, Move move, int ply, int& verified_depth) {
         if (stop_ && stop_->load(std::memory_order_relaxed)) return FixedDagStatus::Stopped;
         if (nodes_ >= limit_) return FixedDagStatus::NodeLimit;
         ++nodes_;
@@ -177,9 +177,8 @@ class FixedProofDagStudy {
             Move best = Move::none();
             for (Move move : escapes) {
                 pos.do_move(move);
-                const Record child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
                 int depth;
-                const auto status = walk(pos, child, ply + 1, depth);
+                const auto status = walk(pos, Move::none(), ply + 1, depth);
                 pos.undo_move(move);
                 if (status != FixedDagStatus::Complete) return status;
                 if (depth > longest) { longest = depth; best = move; }
@@ -191,8 +190,14 @@ class FixedProofDagStudy {
             return FixedDagStatus::Complete;
         }
         if (ply >= max_plies_ || !pos.remaining_state_capacity()) return FixedDagStatus::PlyLimit;
-        Move move = record.best_move;
-        if (!record.proof_disproof.is_checkmate_success() || !well_formed_oracle_move(move)
+        // 根の証明手は呼び出し元から受け取る。合流・循環・上限を判定した後に
+        // 初めて展開する攻方局面だけで共有表を引く。受方には記録手が不要。
+        if (ply != 0) {
+            const auto record = records_->probe(k.board, k.black, k.white);
+            if (stop_ && stop_->load(std::memory_order_relaxed)) return FixedDagStatus::Stopped;
+            if (record.proof_disproof.is_checkmate_success()) move = record.best_move;
+        }
+        if (!well_formed_oracle_move(move)
             || type_of(pos.piece_on(move.to_sq())) == KING || !pos.pseudo_legal(move, true)
             || !pos.legal(move) || !pos.gives_check(move)) {
 #if (defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)) && defined(USE_MATE_1PLY) && !defined(LONG_EFFECT_LIBRARY)
@@ -207,7 +212,7 @@ class FixedProofDagStudy {
         }
         const auto attempt = [&](Move candidate, int& depth) {
             pos.do_move(candidate);
-            const auto status = walk(pos, Record{}, ply + 1, depth);
+            const auto status = walk(pos, Move::none(), ply + 1, depth);
             pos.undo_move(candidate);
             return status;
         };
