@@ -162,9 +162,14 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                 if (stored) materialize_into(previous, *stored);
                 return true;
             }
-            // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
-            if (!parallel && !stored && !previous.working_threads && !value.working_threads)
-                return assign(previous, value, arena);
+            // 戻り値がなく、子の情報を統合しない場合は表へ直接保存する。
+            // 担当ビットは共有表の値を引き継ぎ、保存に成功したときだけ担当を解除する。
+            if (!stored && (!parallel || value.proof_disproof.is_final())) {
+                const auto workers = previous.working_threads & ~leaving;
+                if (!assign(previous, value, arena)) return false;
+                previous.working_threads = workers;
+                return true;
+            }
             auto merge = [&](Record& merged) {
                 merged.working_threads = previous.working_threads & ~leaving;
                 if (parallel && !value.proof_disproof.is_final()) {
