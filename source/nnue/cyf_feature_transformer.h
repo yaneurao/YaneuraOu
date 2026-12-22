@@ -284,7 +284,8 @@ class FeatureTransformer {
     }
 
     struct ThreatTable {
-        unsigned base[2][9][2][9];
+        // Precompute perspective and promoted-minor folding using native piece IDs.
+        unsigned base[COLOR_NB][PIECE_NB][PIECE_NB];
         u16 offset[2][9][SQ_NB][SQ_NB]{};
         Bitboard steps[PIECE_NB][SQ_NB]{};
         ThreatTable() {
@@ -295,6 +296,7 @@ class FeatureTransformer {
                     for (Square sq = SQ_ZERO; sq < SQ_NB; ++sq)
                         steps[pc][sq] = Attacks::attacks_bb(pc, sq, Bitboard(0));
                 }
+            unsigned bases[2][9][2][9];
             unsigned row = PieceRows;
             for (int side = 0; side < 2; ++side)
                 for (int ac = 0; ac < 9; ++ac) {
@@ -306,13 +308,18 @@ class FeatureTransformer {
                             offset[side][ac][from][to] = count++;
                         }
                     }
-                    for (auto& sideBases : base[side][ac])
+                    for (auto& sideBases : bases[side][ac])
                         for (auto& b : sideBases) {
                             b = row;
                             row += count;
                         }
                 }
             assert(row == PieceRows + 216720);
+            for (Color view : {BLACK, WHITE})
+                for (int a = 0; a < PIECE_NB; ++a)
+                    for (int t = 0; t < PIECE_NB; ++t)
+                        base[view][a][t] = bases[color_of(Piece(a)) != view][piece_class(Piece(a))]
+                                                [color_of(Piece(t)) != view][piece_class(Piece(t))];
         }
     };
 
@@ -336,10 +343,8 @@ class FeatureTransformer {
 
     static unsigned edge(const Context& ctx, Piece pc, Square from, Piece target, Square to) {
         const auto& table = threat_table();
-        const int side = color_of(pc) != ctx.perspective;
-        const int ac = piece_class(pc);
-        return table.base[side][ac][color_of(target) != ctx.perspective][piece_class(target)]
-             + table.offset[side][ac][ctx.squares[from]][ctx.squares[to]];
+        return table.base[ctx.perspective][pc][target]
+             + table.offset[color_of(pc) != ctx.perspective][piece_class(pc)][ctx.squares[from]][ctx.squares[to]];
     }
 
     static int points(const Position& pos, Color owner) {
