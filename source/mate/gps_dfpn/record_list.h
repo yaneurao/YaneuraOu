@@ -160,6 +160,21 @@ class RecordList {
         for (const auto& record : *this) if (record.working_threads) return true;
         return false;
     }
+    // 単独探索では盤面に持駒記録が1件だけなら、完全一致を直接返す。
+    // 複数の記録がある場合は照合順・優越判定・ヒントの集計を変えない。
+    Record probe_single(Color attack, Hand black, Hand white, bool* dominance_hit) const {
+        if (!records_.empty() || !first_ || first_->stands[BLACK] != black)
+            return probe(attack, black, white, dominance_hit);
+        if (dominance_hit) *dominance_hit = false;
+        Record result(black, white);
+        if (first_->stands[WHITE] != white) return result;
+        materialize_into(*first_, result);
+        // probe_forと同じく、未展開の記録では返す側の値だけを進める。
+        if (result.proof_disproof == ProofDisproof::unknown()
+            && result.node_count < std::numeric_limits<std::uint32_t>::max())
+            ++result.node_count;
+        return result;
+    }
     Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
         assert(attack == BLACK || attack == WHITE);
         return attack == BLACK ? probe_for<BLACK>(black, white, dominance_hit)

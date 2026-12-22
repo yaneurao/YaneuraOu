@@ -108,6 +108,13 @@ class RecordTable {
         return list ? list->probe(attack_, black, white, dominance_hit) : Record(black, white);
     }
 
+    Record probe_single(const HASH_KEY& board, Hand black, Hand white, bool* dominance_hit) const {
+        const auto* list = find(board);
+        if (list) return list->probe_single(attack_, black, white, dominance_hit);
+        if (dominance_hit) *dominance_hit = false;
+        return Record(black, white);
+    }
+
     bool probe_exact(const HASH_KEY& board, Hand black, Hand white, Record& result) const {
         const auto* list = find(board);
         return list && list->probe_exact(black, white, result);

@@ -193,12 +193,13 @@ class ConcurrentPositionRecordTable {
         if (dominance_hit) *dominance_hit = false;
         if (!valid(attacker)) return Record(black, white);
         auto& shard = shard_for(board, attacker);
-        if (parallel_) {
-            const auto* published = shard.published[attacker].load(std::memory_order_acquire);
-            if (!published || published->definitely_empty(board)) return Record(black, white);
+        if (!parallel_) {
+            const auto& table = shard.records[attacker];
+            return table ? table->probe_single(board, black, white, dominance_hit) : Record(black, white);
         }
-        std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
-        if (parallel_) lock.lock();
+        const auto* published = shard.published[attacker].load(std::memory_order_acquire);
+        if (!published || published->definitely_empty(board)) return Record(black, white);
+        std::lock_guard<std::mutex> lock(shard.mutex);
         const auto& table = shard.records[attacker];
         return table ? table->probe(board, black, white, dominance_hit) : Record(black, white);
     }
