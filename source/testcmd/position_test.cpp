@@ -4844,6 +4844,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && std::is_permutation(partial.begin(), partial.end(), cheapEscapes->begin(), cheapEscapes->end())
                         && std::is_permutation(full->begin(), full->end(), escapeInput.begin(), escapeInput.end()));
         }
+        {
+            // 部分幅では香を優先する。直前手の升で絞ったときも、全幅では
+            // 残りの移動・駒打ちを元の全幅の整列順で一度ずつ追加する。
+            using namespace Mate::GpsDfpn;
+            auto input = escapeInput;
+            bool same = true;
+            for (int pass = 0; pass < 2; ++pass) {
+                for (Square last : {SQ_NB, SQ_96, SQ_78, SQ_87, SQ_58}) {
+                    PreferredDrops drops;
+                    auto all = defense_phase_order(pos, input, nullptr, drops);
+                    order_osl_segments<true>(pos, all);
+                    const auto partial = osl_escape_dfpn_order(pos, nullptr, input, last, false);
+                    const auto full = osl_escape_dfpn_order(pos, nullptr, input, last, true);
+                    if (!partial || !full) { same = false; continue; }
+                    auto expected = *partial;
+                    for (Move move : all)
+                        if (std::find(partial->begin(), partial->end(), move) == partial->end())
+                            expected.push_back(move);
+                    same &= expected == *full;
+                }
+                std::reverse(input.begin(), input.end());
+            }
+            tester.test("GPS native full escape order preserves the delayed complement", same);
+        }
         Mate::GpsDfpn::OslEscapeOrderScratch escapeScratch;
         const auto scratchGenerated = Mate::GpsDfpn::osl_escape_generated_order(pos, escapeInput, &escapeScratch);
         auto invalidEscapeInput = escapeInput;
