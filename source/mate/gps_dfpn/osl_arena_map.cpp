@@ -1,72 +1,29 @@
-// GPS-style unordered board index with a bounded allocator.
-// This translation unit must be built with C++ exceptions enabled.
-
+// GPS df-pn record and path lists.
 #include "../../config.h"
 
 #if defined(USE_MATE_DFPN) || defined(YANEURAOU_MATE_ENGINE)
 
 #include "osl_arena_map.h"
-
-#include <limits>
-#include <new>
-#include <cstdlib>
 #include <tuple>
-#include <type_traits>
-#include <unordered_map>
-#include <utility>
-
-#include "bounded_arena.h"
-#include "path_record.h"
-#include "record_list.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
-namespace detail {
-
-// ノードは本家と同じstd::allocatorで確保し、要求バイト数だけHash予算に計上する。
-void* allocate_list_node(BoundedArena* arena, std::size_t count, std::size_t size, ListAllocate allocate) {
-    if (count > std::numeric_limits<std::size_t>::max() / size)
-        throw std::bad_alloc();
-    const std::size_t bytes = count * size;
-    if (arena && bytes && !arena->reserve_external(bytes)) throw std::bad_alloc();
-    try { return allocate(count); }
-    catch (...) {
-        if (arena && bytes) arena->release_external(bytes);
-        throw;
-    }
-}
-
-void release_list_budget(BoundedArena* arena, std::size_t bytes) noexcept {
-    arena->release_external(bytes);
-}
-
-} // namespace detail
 
 bool TwinList::push_front(const PathEncoding& path, BoundedArena* arena) {
-    static_assert(std::is_nothrow_copy_constructible_v<PathEncoding>);
-    if (paths_.empty() && paths_.get_allocator().arena != arena)
-        paths_ = List(detail::ListAllocator<PathEncoding>(arena));
-    else if (paths_.get_allocator().arena != arena)
-        return false;
-    try { paths_.push_front(path); return true; }
-    catch (const std::bad_alloc&) { return false; }
+    return paths_.emplace_front(arena, path);
 }
 
 PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
                                    BoundedArena* arena, bool* inserted) {
     assert((attack == BLACK || attack == WHITE) && depth >= 0);
     if (inserted) *inserted = false;
-    if (records_.empty() && records_.get_allocator().arena != arena)
-        records_ = List(detail::ListAllocator<Entry>(arena));
-    else if (records_.get_allocator().arena != arena)
-        return nullptr;
+    if (!records_.accepts(arena)) return nullptr;
     Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
     if (found) {
         found->second.distance = std::min(depth, found->second.distance);
         return &found->second;
     }
-    try {
-        records_.emplace_front(std::piecewise_construct, std::forward_as_tuple(black), std::forward_as_tuple());
-    } catch (const std::bad_alloc&) { return nullptr; }
+    if (!records_.emplace_front(arena, std::piecewise_construct, std::forward_as_tuple(black),
+                                std::forward_as_tuple())) return nullptr;
     if (inserted) *inserted = true;
     records_.front().second.distance = depth;
     return &records_.front().second;
@@ -82,9 +39,7 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
                 if (entry.owner == &target) { masks = &entry.masks; break; }
         if (!masks && target.extended) { assert(false && "missing extended child masks"); return false; }
         if (!masks) {
-            if (extras_.get_allocator().arena != arena) return false;
-            try { extras_.emplace_front(); }
-            catch (const std::bad_alloc&) { return false; }
+            if (!extras_.emplace_front(arena)) return false;
             extras_.front().owner = &target;
             masks = &extras_.front().masks;
         }
@@ -105,7 +60,7 @@ bool RecordList::assign(StoredRecord& target, const Record& value, BoundedArena*
 bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
+    if (!records_.accepts(arena)) return false;
     for (auto& record : records_) {
         if (record.stands[BLACK] != value.stands[BLACK]) continue;
         if (record.stands[WHITE] != value.stands[WHITE]) return false;
@@ -116,13 +71,7 @@ bool RecordList::store(const Record& value, BoundedArena* arena, bool* inserted)
 
 // 本家 List::store / setWorking と同じく、未登録なら再走査せず先頭に追加する。
 bool RecordList::insert_new(const Record& value, BoundedArena* arena, bool* inserted) {
-    if (records_.empty() && records_.get_allocator().arena != arena) {
-        assert(extras_.empty());
-        records_ = Records(detail::ListAllocator<StoredRecord>(arena));
-        extras_ = Extras(detail::ListAllocator<ExtraEntry>(arena));
-    }
-    try { records_.emplace_front(); }
-    catch (const std::bad_alloc&) { return false; }
+    if (!records_.emplace_front(arena)) return false;
     if (!assign(records_.front(), value, arena)) { records_.pop_front(); return false; }
     if (inserted) *inserted = true;
     return true;
@@ -132,47 +81,45 @@ bool RecordList::store_merged(const Record& value, bool parallel, std::uint32_t 
                               Record* stored, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
     if (value.proof_disproof.is_loop_detection()) return false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
-    try {
-        for (auto& previous : records_) {
-            if (previous.stands[BLACK] != value.stands[BLACK]) continue;
-            if (previous.stands[WHITE] != value.stands[WHITE]) return false;
-            if (previous.proof_disproof.is_final()) {
-                if (leaving) previous.working_threads &= ~leaving;
-                if (stored) materialize_into(previous, *stored);
-                return true;
-            }
-            // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
-            if (!parallel && !stored && !previous.working_threads && !value.working_threads)
-                return assign(previous, value, arena);
-            Record merged(value);
-            merged.working_threads = previous.working_threads & ~leaving;
-            if (parallel && !value.proof_disproof.is_final()) {
-                merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
-                merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
-                const auto* extra = extra_for(previous);
-                merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
-                merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
-                merged.false_branch |= previous.false_branch;
-                merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
-            }
-            if (!assign(previous, merged, arena)) return false;
-            if (stored) *stored = std::move(merged);
+    if (!records_.accepts(arena)) return false;
+    for (auto& previous : records_) {
+        if (previous.stands[BLACK] != value.stands[BLACK]) continue;
+        if (previous.stands[WHITE] != value.stands[WHITE]) return false;
+        if (previous.proof_disproof.is_final()) {
+            if (leaving) previous.working_threads &= ~leaving;
+            if (stored) materialize_into(previous, *stored);
             return true;
         }
-        if (!stored && !leaving) return insert_new(value, arena, inserted);
+        // 単独使用で担当ビット・戻り値が不要なら、拡張マスクごとの一時コピーも不要。
+        if (!parallel && !stored && !previous.working_threads && !value.working_threads)
+            return assign(previous, value, arena);
         Record merged(value);
-        merged.working_threads &= ~leaving;
-        if (!insert_new(merged, arena, inserted)) return false;
+        merged.working_threads = previous.working_threads & ~leaving;
+        if (parallel && !value.proof_disproof.is_final()) {
+            merged.min_pdp = std::min(merged.min_pdp, previous.min_pdp);
+            merged.pieces_candidate = max_pieces(merged.pieces_candidate, previous.pieces_candidate);
+            const auto* extra = extra_for(previous);
+            merged.solved.merge_bits(previous.solved, extra && extra->has_solved ? &extra->solved : nullptr);
+            merged.dag_moves.merge_bits(previous.dag_moves, extra && extra->has_dag ? &extra->dag : nullptr);
+            merged.false_branch |= previous.false_branch;
+            merged.need_full_width = std::max(merged.need_full_width, previous.need_full_width);
+        }
+        if (!assign(previous, merged, arena)) return false;
         if (stored) *stored = std::move(merged);
         return true;
-    } catch (const std::bad_alloc&) { return false; }
+    }
+    if (!stored && !leaving) return insert_new(value, arena, inserted);
+    Record merged(value);
+    merged.working_threads &= ~leaving;
+    if (!insert_new(merged, arena, inserted)) return false;
+    if (stored) *stored = std::move(merged);
+    return true;
 }
 
 bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool working,
                              const Record* initial, BoundedArena* arena, bool* inserted) {
     if (inserted) *inserted = false;
-    if (!records_.empty() && records_.get_allocator().arena != arena) return false;
+    if (!records_.accepts(arena)) return false;
     for (auto& record : records_) {
         if (record.stands[BLACK] != black) continue;
         if (record.stands[WHITE] != white || bool(record.working_threads & bit) == working) return false;
@@ -182,75 +129,11 @@ bool RecordList::set_working(Hand black, Hand white, std::uint32_t bit, bool wor
     }
     if (!working || (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white)))
         return false;
-    try {
-        Record record = initial ? *initial : Record(black, white);
-        if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
-        record.working_threads |= bit;
-        return insert_new(record, arena, inserted);
-    } catch (const std::bad_alloc&) { return false; }
+    Record record = initial ? *initial : Record(black, white);
+    if (record.proof_disproof.is_loop_detection() || (record.working_threads & bit)) return false;
+    record.working_threads |= bit;
+    return insert_new(record, arena, inserted);
 }
-
-template<typename Value>
-OslArenaMap<Value>::OslArenaMap(BoundedArena* arena, std::size_t)
-    : arena_(arena), map_(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena)),
-      active_(true) {
-    // 49問の比較では、局面表0.375は0.25とほぼ同速度でRSSが少なく、経路表は0.25が短縮した。
-    // バケット増加分もHash予算に計上するため、小さいHashでは回収が早まり得る。
-    if constexpr (std::is_same_v<Value, RecordList>)
-        if (arena_) map_.max_load_factor(0.375f);
-    if constexpr (std::is_same_v<Value, PathList>)
-        if (arena_) map_.max_load_factor(0.25f);
-}
-
-template<typename Value>
-OslArenaMap<Value>::~OslArenaMap() { abandon_for_arena_discard(); }
-
-template<typename Value>
-Value* OslArenaMap<Value>::get_or_create(const HASH_KEY& key) {
-    if (!active_) return nullptr;
-    try { return &map_.try_emplace(key).first->second; }
-    catch (const std::bad_alloc&) { return nullptr; }
-}
-
-template<typename Value>
-bool OslArenaMap<Value>::erase(const HASH_KEY& key) { return active_ && map_.erase(key); }
-
-template<typename Value>
-bool OslArenaMap<Value>::reserve(std::size_t count) {
-    if (!active_) return false;
-    try { map_.reserve(count); return true; }
-    catch (const std::bad_alloc&) { return false; }
-}
-
-template<typename Value>
-void OslArenaMap<Value>::clear() { if (active_) map_.clear(); }
-
-template<typename Value>
-void OslArenaMap<Value>::abandon_for_arena_discard() {
-    if (!active_) return;
-    Map old(0, BoardSignatureHash{}, std::equal_to<HASH_KEY>{}, detail::ListAllocator<Pair>(arena_));
-    map_.swap(old);
-    active_ = false;
-}
-
-template<typename Value>
-void OslArenaMap<Value>::erase_if_impl(void* context, Predicate predicate) {
-    if (!active_) return;
-    for (auto it = map_.begin(); it != map_.end();)
-        if (predicate(context, it->second)) it = map_.erase(it);
-        else ++it;
-}
-
-template<typename Value>
-bool OslArenaMap<Value>::any_of_impl(void* context, ConstPredicate predicate) const {
-    if (!active_) return false;
-    for (const auto& entry : map_)
-        if (predicate(context, entry.second)) return true;
-    return false;
-}
-
-template class OslArenaMap<PathList>;
-template class OslArenaMap<RecordList>;
 
 } // namespace YaneuraOu::Mate::GpsDfpn
 #endif

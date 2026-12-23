@@ -5,7 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
+#include "bounded_board_map.h"
 #include <utility>
 #include <vector>
 
@@ -52,7 +52,9 @@ class HistoryCertificateTable {
         const Move move = certificate[certificate[0].children[0]].move;
         const bool mate_in_one = certificate[certificate[0].children[0]].children.empty();
         const auto slot = static_cast<u64>(root.key());
-        index_[slot].push_back(entries_.size());
+        auto* indices = index_.get_or_create(slot);
+        if (!indices) return {HistoryCertificateTableStatus::Capacity, verifier.nodes_searched()};
+        indices->push_back(entries_.size());
         entries_.push_back({ExactHistoryPosition(root), certificate});
         nodes_ += certificate.size();
         edges_ += edges;
@@ -67,11 +69,11 @@ class HistoryCertificateTable {
         if (verified_certificate) verified_certificate->clear();
         if (stop && stop->load(std::memory_order_relaxed)) return {HistoryCertificateTableStatus::Stopped};
         const auto found = index_.find(static_cast<u64>(root.key()));
-        if (found == index_.end()) return {HistoryCertificateTableStatus::Miss};
+        if (!found) return {HistoryCertificateTableStatus::Miss};
         const ExactHistoryPosition position(root);
         bool rejected = false;
         std::uint64_t used = 0;
-        for (const auto entry_index : found->second) {
+        for (const auto entry_index : *found) {
             const auto& entry = entries_[entry_index];
             if (!(entry.position == position) || entry.position.checked != position.checked) continue;
             HistoryMateCertificateVerifier verifier;
@@ -108,7 +110,7 @@ class HistoryCertificateTable {
     std::size_t max_entries_, max_nodes_, max_edges_, nodes_ = 0, edges_ = 0;
     std::vector<Entry> entries_;
     // 下位キーは候補絞り込みだけに使い、同じキーの候補は保存順に検証する。
-    std::unordered_map<u64, std::vector<std::size_t>> index_;
+    AuxiliaryMap<u64, std::vector<std::size_t>> index_;
 };
 
 } // namespace YaneuraOu::Mate::GpsDfpn

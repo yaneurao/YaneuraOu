@@ -8,7 +8,7 @@
 #include <limits>
 #include <memory>
 #include <string>
-#include <unordered_map>
+#include "bounded_board_map.h"
 #include <utility>
 #include <vector>
 
@@ -128,8 +128,8 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
     std::vector<std::string> positions{root.sfen()};
     std::vector<CycleGraphNode> nodes(1);
     nodes[0].attacking = true;
-    std::unordered_map<std::string, std::size_t> indices;
-    indices.emplace(identity(positions[0]), 0);
+    AuxiliaryMap<std::string, std::size_t> indices;
+    if (!indices.get_or_create(identity(positions[0]), 0u)) return {CycleGraphStatus::Unknown};
     CycleGraphResult result;
     // 不詰局面から攻方の全王手と受方の反証一手をたどる。
     // 結果は呼び出し側で独立した指し手生成を使って検証できる。
@@ -215,8 +215,8 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
             auto next_key = identity(next_sfen);
             const auto it = indices.find(next_key);
             std::size_t child;
-            if (it != indices.end())
-                child = it->second;
+            if (it)
+                child = *it;
             else if (positions.size() >= max_states)
             {
                 child = UnknownGraphEdge;
@@ -225,7 +225,7 @@ inline CycleGraphResult analyze_cycle_graph(const Position& root, std::size_t ma
             else
             {
                 child = positions.size();
-                indices.emplace(std::move(next_key), child);
+                if (!indices.get_or_create(next_key, child)) return {CycleGraphStatus::Unknown};
                 positions.push_back(std::move(next_sfen));
                 nodes.push_back({!attacking, false, {}});
             }

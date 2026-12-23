@@ -14,10 +14,9 @@
 #include <vector>
 
 #if defined(GPS_DFPN_REUSE_STUDY) || defined(GPS_DFPN_CERTIFICATE_STUDY)
-#include <unordered_map>
+#include "bounded_board_map.h"
 #endif // defined(GPS_DFPN_REUSE_STUDY) || defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_STUDY)
-#include <unordered_set>
 #include "history_certificate_table.h"
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #include "bounded_history_certificate_table.h"
@@ -331,19 +330,19 @@ class HistoryDfpnPrototype {
     HistoryCertificateTable certificate_table_{1024, 100000, 100000};
 #if defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
     // 保存済みキーだけで重複を防ぐ。履歴は使用時に必ず再検証する。
-    std::unordered_set<u64> certificate_stored_histories_;
+    AuxiliaryMap<u64, bool> certificate_stored_histories_;
 #else
-    std::unordered_map<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
+    AuxiliaryMap<u64, std::vector<ExactHistoryPosition>> certificate_stored_histories_;
 #endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #if !defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
-    std::unordered_set<const void*> certificate_pending_;
+    AuxiliaryMap<const void*, bool> certificate_pending_;
 #endif // !defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
     mutable CertificateStudyStats certificate_study_;
 #endif // defined(GPS_DFPN_CERTIFICATE_STUDY)
 #if defined(GPS_DFPN_REUSE_STUDY)
     struct ReuseStudyEntry { ExactHistoryPosition position; int remaining; };
-    std::unordered_map<u64, ReuseStudyEntry> study_seen_;
+    AuxiliaryMap<u64, ReuseStudyEntry> study_seen_;
     std::size_t study_repeated_ = 0, study_same_depth_ = 0, study_collisions_ = 0, study_omitted_ = 0;
 #endif // defined(GPS_DFPN_REUSE_STUDY)
     struct Node {
@@ -578,11 +577,11 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
             node.certificate_pending = true;
 #else
-            certificate_pending_.insert(&node);
+            certificate_pending_.get_or_create(&node);
 #endif // defined(GPS_DFPN_CERTIFICATE_NODE_PENDING_STUDY)
 #if !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
             const auto stored = certificate_stored_histories_.find(static_cast<u64>(pos.key()));
-            if (stored != certificate_stored_histories_.end() && !same_exact_history_context(stored->second, history))
+            if (stored && !same_exact_history_context(*stored, history))
                 ++certificate_study_.different_history;
 #endif // !defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
         }
@@ -610,7 +609,7 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
         if (history.empty() || bounded_certificate_table_->contains_key(key)) return;
 #else
-        if (history.empty() || certificate_stored_histories_.count(key)) return;
+        if (history.empty() || certificate_stored_histories_.find(key)) return;
 #endif // defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
 #if defined(GPS_DFPN_CERTIFICATE_SCRATCH_STUDY)
         // まず証明木の大きさと最大手数を調べ、一時領域も証明表のarenaから取る。
@@ -758,9 +757,9 @@ class HistoryDfpnPrototype {
 #if defined(GPS_DFPN_CERTIFICATE_BOUNDED_STUDY)
             // 保存済みキーも制限領域にある証明表で管理する。
 #elif defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
-            certificate_stored_histories_.insert(key);
+            certificate_stored_histories_.get_or_create(key);
 #else
-            certificate_stored_histories_.emplace(key, history);
+            certificate_stored_histories_.get_or_create(key, history);
             certificate_study_.stored_history_positions += history.size();
 #endif // defined(GPS_DFPN_CERTIFICATE_COMPACT_STUDY)
             ++certificate_study_.stored;
@@ -1166,17 +1165,16 @@ class HistoryDfpnPrototype {
             // 下位キーは候補の索引のみ。盤面・手駒・手番も照合する。
             const auto study_key = static_cast<u64>(pos.key());
             const auto found = study_seen_.find(study_key);
-            if (found == study_seen_.end())
+            if (!found)
             {
-                if (study_seen_.size() < 100000)
-                    study_seen_.emplace(study_key, ReuseStudyEntry{ExactHistoryPosition(pos), remaining});
-                else
+                if (study_seen_.size() >= 100000
+                    || !study_seen_.get_or_create(study_key, ReuseStudyEntry{ExactHistoryPosition(pos), remaining}))
                     ++study_omitted_;
             }
-            else if (found->second.position == ExactHistoryPosition(pos))
+            else if (found->position == ExactHistoryPosition(pos))
             {
                 ++study_repeated_;
-                if (found->second.remaining == remaining) ++study_same_depth_;
+                if (found->remaining == remaining) ++study_same_depth_;
             }
             else
                 ++study_collisions_;

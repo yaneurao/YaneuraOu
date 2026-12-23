@@ -271,11 +271,6 @@ endif
 LOCAL_MODULE    := $(ENGINE_NAME)_$(TARGET_ARCH_ABI)
 LOCAL_CXXFLAGS  := -std=c++17 -fno-exceptions -fno-rtti -Wextra -Ofast -MMD -MP -fpermissive -D__STDINT_MACROS -D__STDC_LIMIT_MACROS $(CPPFLAGS)
 LOCAL_CXXFLAGS += -DNDEBUG -fPIE -Wno-unused-parameter -flto
-# ndk-buildでは翻訳単位ごとの例外設定がないため、詰将棋版のみ例外を有効にする。
-ifeq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
-LOCAL_CPP_FEATURES += exceptions
-LOCAL_CXXFLAGS += -fexceptions
-endif
 LOCAL_LDFLAGS += -fPIE -pie -flto
 LOCAL_LDLIBS =
 LOCAL_C_INCLUDES :=

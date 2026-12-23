@@ -6,13 +6,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <forward_list>
-#include <iterator>
 #include <limits>
 #include <utility>
 
 #include "bounded_arena.h"
-#include "osl_list_allocator.h"
+#include "osl_forward_list.h"
 #include "proof_pieces.h"
 #include "record.h"
 
@@ -78,8 +76,8 @@ class RecordList {
         const StoredRecord* owner = nullptr;
         ExtraMasks masks;
     };
-    using Records = std::forward_list<StoredRecord, detail::ListAllocator<StoredRecord>>;
-    using Extras = std::forward_list<ExtraEntry, detail::ListAllocator<ExtraEntry>>;
+    using Records = detail::OslForwardList<StoredRecord>;
+    using Extras = detail::OslForwardList<ExtraEntry>;
 
     const ExtraMasks* extra_for(const StoredRecord& record) const {
         if (!record.extended) return nullptr;
@@ -88,12 +86,8 @@ class RecordList {
         return nullptr;
     }
     void erase_extra(const StoredRecord& record) {
-        auto previous = extras_.before_begin();
-        for (auto it = extras_.begin(); it != extras_.end(); ++it) {
-            if (it->owner == &record) { extras_.erase_after(previous); return; }
-            previous = it;
-        }
-        assert(false && "missing extended child masks");
+        if (!extras_.erase_first([&](const ExtraEntry& entry) { return entry.owner == &record; }))
+            assert(false && "missing extended child masks");
     }
     FORCE_INLINE void materialize_into(const StoredRecord& source, Record& result) const {
         result.stands = source.stands;
@@ -203,7 +197,7 @@ class RecordList {
         return result;
     }
     bool empty() const { return records_.empty(); }
-    std::size_t size() const { return static_cast<std::size_t>(std::distance(records_.begin(), records_.end())); }
+    std::size_t size() const { return records_.size(); }
     bool contains(Hand black) const {
         for (const auto& record : records_) if (record.stands[BLACK] == black) return true;
         return false;
@@ -227,29 +221,12 @@ class RecordList {
         return dominance_max ? maximum : exact;
     }
     std::size_t collect(std::size_t threshold) {
-        std::size_t removed = 0;
-        const auto removable = [threshold](const StoredRecord& record) {
-            return !record.proof_disproof.is_final() && record.working_threads == 0
-                && record.node_count < threshold;
-        };
-        // 本家と同じく先頭以外を走査した後、先頭を検査する。
-        auto current = records_.begin();
-        while (current != records_.end()) {
-            auto next = std::next(current);
-            if (next == records_.end()) break;
-            if (!removable(*next)) ++current;
-            else {
-                if (next->extended) erase_extra(*next);
-                records_.erase_after(current);
-                ++removed;
-            }
-        }
-        if (!records_.empty() && removable(records_.front())) {
-            if (records_.front().extended) erase_extra(records_.front());
-            records_.pop_front();
-            ++removed;
-        }
-        return removed;
+        return records_.collect([&](const StoredRecord& record) {
+            if (record.proof_disproof.is_final() || record.working_threads || record.node_count >= threshold)
+                return false;
+            if (record.extended) erase_extra(record);
+            return true;
+        });
     }
 
    private:

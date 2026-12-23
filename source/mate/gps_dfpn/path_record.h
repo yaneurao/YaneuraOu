@@ -7,22 +7,20 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
-#include <forward_list>
-#include <iterator>
 #include <new>
 #include <type_traits>
 #include <utility>
 
 #include "../../extra/bitop.h"
 #include "bounded_arena.h"
-#include "osl_list_allocator.h"
+#include "osl_forward_list.h"
 #include "path_encoding.h"
 
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // 本家のSimpleTwinListと同じ前方リスト。指定されたarenaは解放まで生存すること。
 class TwinList {
-    using List = std::forward_list<PathEncoding, detail::ListAllocator<PathEncoding>>;
+    using List = detail::OslForwardList<PathEncoding>;
    public:
     TwinList() = default;
     ~TwinList() = default;
@@ -33,7 +31,7 @@ class TwinList {
     bool empty() const { return paths_.empty(); }
     // 件数は回収時にだけ必要なので、各経路記録には保持しない。
     std::size_t size() const {
-        return static_cast<std::size_t>(std::distance(paths_.begin(), paths_.end()));
+        return paths_.size();
     }
     bool contains(const PathEncoding& path) const {
         for (const auto& value : paths_)
@@ -97,7 +95,7 @@ enum class LoopToDominance { None, BadAttackLoop };
 // 探索に限って共有する。並列利用時の同期は所有者が行う。
 class PathList {
     using Entry = std::pair<Hand, PathRecord>;
-    using List = std::forward_list<Entry, detail::ListAllocator<Entry>>;
+    using List = detail::OslForwardList<Entry>;
    public:
     PathList() = default;
     ~PathList() = default;
@@ -143,28 +141,14 @@ class PathList {
     // 本家と同様、先頭以外を走査し、最後に先頭を回収する。
     std::size_t collect(std::size_t threshold, std::size_t* removed_twins = nullptr) {
         assert(threshold >= 10);
-        std::size_t removed = 0;
-        const auto precious = [threshold](const PathRecord& record) {
-            return record.visiting || record.node_count > threshold
-                || (!record.twins.empty() && record.node_count > threshold - 10);
-        };
-        auto current = records_.begin();
-        while (current != records_.end()) {
-            auto next = std::next(current);
-            if (next == records_.end()) break;
-            if (precious(next->second)) ++current;
-            else {
-                if (removed_twins) *removed_twins += next->second.twins.size();
-                records_.erase_after(current);
-                ++removed;
-            }
-        }
-        if (!records_.empty() && !precious(records_.front().second)) {
-            if (removed_twins) *removed_twins += records_.front().second.twins.size();
-            records_.pop_front();
-            ++removed;
-        }
-        return removed;
+        return records_.collect([&](const Entry& entry) {
+            const auto& record = entry.second;
+            if (record.visiting || record.node_count > threshold
+                || (!record.twins.empty() && record.node_count > threshold - 10))
+                return false;
+            if (removed_twins) *removed_twins += record.twins.size();
+            return true;
+        });
     }
 
    private:

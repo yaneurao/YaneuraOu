@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
-#include <unordered_map>
+#include "bounded_board_map.h"
 #include <utility>
 #include <vector>
 
@@ -443,18 +443,18 @@ class BasicProofTreeTraversal {
         if (use_cache)
         {
             const auto it = three_ply_cache_.find(key);
-            if (it != three_ply_cache_.end())
+            if (it)
             {
                 const auto status = take_short_node();
                 if (status != ProofLineStatus::Complete) return {status, {}};
                 ++three_ply_cache_hits_;
-                return it->second;
+                return *it;
             }
         }
         auto line = mate_in_three_uncached(pos, ply, checks);
         if (use_cache && three_ply_cache_.size() < 4096
             && (line.status == ProofLineStatus::Complete || line.status == ProofLineStatus::MissingProof))
-            three_ply_cache_.emplace(key, line);
+            three_ply_cache_.get_or_create(key, line);
         return line;
     }
 
@@ -542,22 +542,22 @@ class BasicProofTreeTraversal {
         if (use_cache)
         {
             const auto it = short_mate_cache_.find(key);
-            if (it != short_mate_cache_.end())
+            if (it)
             {
                 ++short_mate_cache_hits_;
-                if (checks_out && !it->second.is_ok())
+                if (checks_out && !it->is_ok())
                 {
                     *checks_out = generate_check_moves(pos).moves;
                     if (stop_ && stop_->load(std::memory_order_relaxed))
                         return {ProofLineStatus::Stopped, Move::none()};
                 }
-                return {ProofLineStatus::Complete, it->second};
+                return {ProofLineStatus::Complete, *it};
             }
         }
         const auto remember = [&](Move move) {
             constexpr std::size_t MaxCachedPositions = 4096;
             if (use_cache && short_mate_cache_.size() < MaxCachedPositions)
-                short_mate_cache_.emplace(key, move);
+                short_mate_cache_.get_or_create(key, move);
         };
         const Move quick = proof_line_mate_in_one(pos);
         if (stop_ && stop_->load(std::memory_order_relaxed))
@@ -644,8 +644,8 @@ class BasicProofTreeTraversal {
     int max_plies_ = 0;
     std::uint64_t limit_ = 0, nodes_ = 0;
     std::vector<Visit> visited_;
-    std::unordered_map<HASH_KEY, Move> short_mate_cache_;
-    std::unordered_map<HASH_KEY, ProofLine> three_ply_cache_;
+    AuxiliaryMap<HASH_KEY, Move> short_mate_cache_;
+    AuxiliaryMap<HASH_KEY, ProofLine> three_ply_cache_;
     std::uint64_t three_ply_cache_hits_ = 0;
     std::uint64_t descendant_proof_orders_ = 0;
     std::uint64_t short_mate_cache_hits_ = 0;

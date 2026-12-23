@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cstddef>
 #include <memory>
-#include <unordered_map>
 #include <utility>
 
 #include "../../extra/key128.h"
@@ -22,7 +21,7 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 攻方と駒の総数が同じ探索に使う。盤面キーは手番を含み、手駒を含まない。
 // 同期や並列探索時の記録の統合は未実装であり、単一スレッド専用。
 class RecordTable {
-    using Table = std::unordered_map<HASH_KEY, RecordList, BoardSignatureHash>;
+    using Table = OslArenaMap<RecordList>;
     using Tables = std::array<Table, 256>;
 
    public:
@@ -36,19 +35,13 @@ class RecordTable {
         // 手順依存の循環は局面表には保存しない。空のリストも作らない。
         if (record.proof_disproof.is_loop_detection())
             return false;
-        RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
+        RecordList* list = table_for(board).get_or_create(board);
         if (!list)
             return false;
         bool inserted = false;
         const bool stored = list->store(record, record_arena_, &inserted);
         size_ += inserted;
-        if (!stored && list->empty())
-        {
-            if (record_arena_)
-                bounded_.erase(board);
-            else
-                table_for(board).erase(board);
-        }
+        if (!stored && list->empty()) table_for(board).erase(board);
         return stored;
     }
 
@@ -56,42 +49,27 @@ class RecordTable {
                       std::uint32_t leaving, Record* output, bool* inserted) {
         if (inserted) *inserted = false;
         if (value.proof_disproof.is_loop_detection()) return false;
-        RecordList* list = record_arena_ ? bounded_.get_or_create(board) : &table_for(board)[board];
+        RecordList* list = table_for(board).get_or_create(board);
         if (!list) return false;
         bool added = false;
         const bool stored = list->store_merged(value, parallel, leaving, output, record_arena_, &added);
         size_ += added;
         if (inserted) *inserted = added;
-        if (!stored && list->empty()) {
-            if (record_arena_) bounded_.erase(board);
-            else table_for(board).erase(board);
-        }
+        if (!stored && list->empty()) table_for(board).erase(board);
         return stored;
     }
 
     bool set_working(const HASH_KEY& board, Hand black, Hand white, std::uint32_t bit, bool working,
                      const Record* initial, bool* inserted) {
         if (inserted) *inserted = false;
-        RecordList* list = nullptr;
-        if (record_arena_)
-            list = working ? bounded_.get_or_create(board) : bounded_.find(board);
-        else {
-            auto& table = table_for(board);
-            if (working) list = &table[board];
-            else {
-                auto it = table.find(board);
-                if (it != table.end()) list = &it->second;
-            }
-        }
+        auto& table = table_for(board);
+        auto* list = working ? table.get_or_create(board) : table.find(board);
         if (!list) return false;
         bool added = false;
         const bool success = list->set_working(black, white, bit, working, initial, record_arena_, &added);
         size_ += added;
         if (inserted) *inserted = added;
-        if (!success && list->empty()) {
-            if (record_arena_) bounded_.erase(board);
-            else table_for(board).erase(board);
-        }
+        if (!success && list->empty()) table_for(board).erase(board);
         return success;
     }
 
@@ -167,14 +145,7 @@ class RecordTable {
 
     // 不在や確定済みの記録はそのままにする。新しい記録は作らない。
     bool update_predecessor(const HASH_KEY& board, Hand black, Move move, Piece captured, bool dag_terminal) {
-        auto* list = record_arena_ ? bounded_.find(board) : nullptr;
-        if (!record_arena_)
-        {
-            auto& table = table_for(board);
-            const auto it = table.find(board);
-            if (it != table.end())
-                list = &it->second;
-        }
+        auto* list = table_for(board).find(board);
         return list && list->update_predecessor(black, move, captured, dag_terminal);
     }
 
@@ -192,21 +163,12 @@ class RecordTable {
 
     std::size_t collect(std::size_t threshold) {
         std::size_t removed = 0;
-        if (record_arena_)
-            bounded_.erase_if([&](RecordList& list) {
-                removed += list.collect(threshold);
-                return list.empty();
-            });
-        else
-            for (auto& table : *tables_)
-                for (auto it = table.begin(); it != table.end();)
-                {
-                    removed += it->second.collect(threshold);
-                    if (it->second.empty())
-                        it = table.erase(it);
-                    else
-                        ++it;
-                }
+        const auto collect_list = [&](RecordList& list) {
+            removed += list.collect(threshold);
+            return list.empty();
+        };
+        if (record_arena_) bounded_.erase_if(collect_list);
+        else for (auto& table : *tables_) table.erase_if(collect_list);
         assert(removed <= size_);
         size_ -= removed;
         return removed;
@@ -215,11 +177,10 @@ class RecordTable {
     std::size_t size() const { return size_; }
     // 診断用。探索の停止後に担当が残っていないかを確認する。
     bool has_working() const {
-        if (record_arena_)
-            return bounded_.any_of([](const RecordList& list) { return list.has_working(); });
+        const auto working = [](const RecordList& list) { return list.has_working(); };
+        if (record_arena_) return bounded_.any_of(working);
         for (const auto& table : *tables_)
-            for (const auto& entry : table)
-                if (entry.second.has_working()) return true;
+            if (table.any_of(working)) return true;
         return false;
     }
     void reserve(std::size_t count) {
@@ -237,16 +198,12 @@ class RecordTable {
 
    private:
     const RecordList* find(const HASH_KEY& board) const {
-        if (record_arena_)
-            return bounded_.find(board);
-        const auto& table = table_for(board);
-        const auto it = table.find(board);
-        return it == table.end() ? nullptr : &it->second;
+        return table_for(board).find(board);
     }
     // 本家の非TBB構成と同じく盤面キーで256個の表に分割する。
     static std::size_t table_index(const HASH_KEY& board) { return (static_cast<u64>(board) >> 24) & 255; }
-    Table& table_for(const HASH_KEY& board) { return (*tables_)[table_index(board)]; }
-    const Table& table_for(const HASH_KEY& board) const { return (*tables_)[table_index(board)]; }
+    Table& table_for(const HASH_KEY& board) { return record_arena_ ? bounded_ : (*tables_)[table_index(board)]; }
+    const Table& table_for(const HASH_KEY& board) const { return record_arena_ ? bounded_ : (*tables_)[table_index(board)]; }
     Color attack_;
     BoundedArena* record_arena_;
     // The bounded implementation has its own index and never uses these maps.

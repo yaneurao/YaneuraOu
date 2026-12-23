@@ -968,15 +968,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS board-key index supports non-power-of-two bucket counts", ok);
         }
         {
-            // 標準unordered_mapのバケット拡張中も、上限到達は安全に失敗し、既存参照を保つ。
+            // バケット拡張後も、上限到達は安全に失敗し、既存参照を保つ。
             BoundedArena arena(65536);
             bool ok = true;
             {
                 OslArenaMap<PathList> map(&arena);
                 auto* first = map.get_or_create(HASH_KEY(1));
+                const auto used = arena.used();
+                const bool failed_growth = !map.reserve(arena.capacity()) && arena.used() == used
+                                        && map.find(HASH_KEY(1)) == first;
                 unsigned count = first ? 1 : 0;
                 while (count < 10000 && map.get_or_create(HASH_KEY(count + 1))) ++count;
-                ok = first && count > 1 && count < 10000 && map.find(HASH_KEY(1)) == first
+                ok = failed_growth && first && count > 1 && count < 10000 && map.find(HASH_KEY(1)) == first
                   && !map.get_or_create(HASH_KEY(count + 1));
                 for (unsigned key = 1; key <= count && ok; ++key)
                     ok = map.find(HASH_KEY(key)) != nullptr;

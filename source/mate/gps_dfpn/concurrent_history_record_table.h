@@ -10,7 +10,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
-#include <unordered_map>
+#include "bounded_board_map.h"
 #include <vector>
 
 #include "bounded_history_record_table.h"
@@ -25,7 +25,7 @@ class ConcurrentHistoryRecordTable {
     struct Shard {
         mutable std::mutex mutex;
         std::optional<BoundedHistoryRecordTable> records;
-        std::unordered_map<std::uint64_t, std::vector<unsigned>> working;
+        AuxiliaryMap<std::uint64_t, std::vector<unsigned>> working;
         std::uint64_t gc_threshold = 10;
     };
     struct ShardStorage {
@@ -120,7 +120,7 @@ class ConcurrentHistoryRecordTable {
         if (parallel_active_) guard.lock();
         if (working) {
             const auto it = shard.working.find(key);
-            *working = it == shard.working.end() ? 0 : static_cast<unsigned>(it->second.size());
+            *working = !it ? 0 : static_cast<unsigned>(it->size());
         }
         return shard.records && shard.records->probe(context, record);
     }
@@ -172,7 +172,7 @@ class ConcurrentHistoryRecordTable {
                 if (saved.proof_disproof.is_final()) {
                     const auto key = scheduling_key(*context.digest, context.history.size());
                     const auto it = shard.working.find(key);
-                    if (it != shard.working.end()) for (auto id : it->second) {
+                    if (it) for (auto id : *it) {
                         if (id == worker || id >= worker_count_) continue;
                         auto& signal = signals_[id];
                         std::lock_guard<std::mutex> signal_guard(signal.mutex);
@@ -196,22 +196,22 @@ class ConcurrentHistoryRecordTable {
     void enter_work(std::uint64_t key, unsigned id) {
         auto& shard = shards_->shards[index(key)];
         std::lock_guard<std::mutex> guard(shard.mutex);
-        shard.working[key].push_back(id);
+        if (auto* workers = shard.working.get_or_create(key)) workers->push_back(id);
     }
     void leave_work(std::uint64_t key, unsigned id) {
         auto& shard = shards_->shards[index(key)];
         std::lock_guard<std::mutex> guard(shard.mutex);
         auto it = shard.working.find(key);
-        if (it == shard.working.end()) return;
-        const auto worker = std::find(it->second.begin(), it->second.end(), id);
-        if (worker != it->second.end()) it->second.erase(worker);
-        if (it->second.empty()) shard.working.erase(it);
+        if (!it) return;
+        const auto worker = std::find(it->begin(), it->end(), id);
+        if (worker != it->end()) it->erase(worker);
+        if (it->empty()) shard.working.erase(key);
     }
     unsigned working_count(std::uint64_t key) const {
         auto& shard = shards_->shards[index(key)];
         std::lock_guard<std::mutex> guard(shard.mutex);
         const auto it = shard.working.find(key);
-        return it == shard.working.end() ? 0 : static_cast<unsigned>(it->second.size());
+        return !it ? 0 : static_cast<unsigned>(it->size());
     }
     class WorkGuard {
        public:
@@ -240,7 +240,7 @@ class ConcurrentHistoryRecordTable {
     std::size_t collect_locked(Shard& shard) {
         if (!shard.records) return 0;
         const auto working = [&shard](const HistoryDigest& digest, std::size_t size) {
-            return shard.working.find(scheduling_key(digest, size)) != shard.working.end();
+            return shard.working.find(scheduling_key(digest, size)) != nullptr;
         };
         auto removed = shard.records->collect_small_trees(shard.gc_threshold, working);
         if (!removed) {
