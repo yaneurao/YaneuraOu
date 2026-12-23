@@ -18,7 +18,7 @@ struct ChildSearchPolicy {
     std::uint32_t worker = 0;
     std::uint32_t slack = 0;
 
-    bool split_checks = false;
+    bool split_moves = false;
 
     static ChildSearchPolicy native(unsigned id) {
         constexpr std::uint32_t unit = 1u << 16;
@@ -32,6 +32,10 @@ struct ChildSearchPolicy {
     ChildSearchPolicy for_attack(int depth) const {
         const bool deep = worker && depth >= 128;
         return {worker, deep ? 2 * slack : slack, deep && slack != 0};
+    }
+
+    ChildSearchPolicy for_defense(int depth) const {
+        return {worker, slack, worker && depth >= 128 && slack != 0};
     }
 
     // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。

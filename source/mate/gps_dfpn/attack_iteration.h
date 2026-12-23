@@ -176,7 +176,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 // WPNSでは合流を個別に分類せず、最大の反証数以外は各1と数える。
                 // 経路上の循環と解決済みの手はここに来ない。
                 if constexpr (WeakDisproof) {
-                    if (policy.split_checks && !child.state.working && proof < freeProof) {
+                    if (policy.split_moves && !child.state.working && proof < freeProof) {
                         freeProof = proof;
                         freeIndex = i;
                     }

@@ -2411,7 +2411,7 @@ class BasicDfpnSolver {
                 }
             }
         }
-        const auto policy = child_search_policy();
+        const auto policy = child_search_policy().for_defense(depth);
         std::uint64_t average_sum = 0, average_count = 0;
         if (!policy.slack && !defer_grandparent)
             for (const auto& child : node.children)

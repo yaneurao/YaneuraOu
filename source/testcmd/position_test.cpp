@@ -10114,6 +10114,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
               nullptr, true, ChildSearchPolicy::native(1));
             const auto osl = select_defense_iteration<true>(
               pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, true);
+            auto chooseEscape = [&](unsigned id, int depth, unsigned limit) {
+                return select_defense_iteration<true>(
+                  pos, busy, rootPath, 0, ProofDisproof(1000, limit), 1, 0, 10000, false,
+                  nullptr, true, ChildSearchPolicy::native(id).for_defense(depth));
+            };
+            const auto split = chooseEscape(1, 129, 1000);
+            tester.test("GPS deep defense helpers split close escapes within the threshold",
+                        split.next_index == 1 && split.minimum == native.minimum && split.proof_sum == native.proof_sum
+                        && split.child_threshold && split.child_threshold->disproof() > 4
+                        && chooseEscape(1, 129, 4).next_index == 0 && chooseEscape(1, 127, 1000).next_index == 0
+                        && chooseEscape(0, 129, 1000).next_index == 0);
             tester.test("GPS native defense excludes worker count and OSL retains it",
                         native.minimum == 3 && native.next_index == 0
                         && osl.minimum == 4 && osl.next_index == 1);

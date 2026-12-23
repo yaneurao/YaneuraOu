@@ -113,6 +113,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
         return out;
+    std::uint32_t freeDisproof = node.record.min_pdp;
+    std::size_t freeIndex = node.children.size();
     ChildSelection selection(node.record.min_pdp, node.children.size(), policy.worker);
     ChildSelection available(node.record.min_pdp, node.children.size());
     SacrificeBlockContributions blocks;
@@ -186,6 +188,10 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         if (!value.is_final() && use_working && policy.use_worker_cost())
             disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
+        if (policy.split_moves && !value.is_final() && !child.state.working && disproof < freeDisproof) {
+            freeIndex = i;
+            freeDisproof = static_cast<std::uint32_t>(disproof);
+        }
         selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (blocked && !blocked->test(i))
             available.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
@@ -248,8 +254,16 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         out.status = DefenseIterationStatus::NodeLimit;
     else
     {
+        // 攻方と同様、僅差の未担当手があるときだけ補助ワーカーの探索先を変える。
+        // 親の集計は維持し、子の反証閾値は選んだ応手の反証数を超えるようにする。
+        auto second = out.second;
+        if (freeIndex < node.children.size() && freeDisproof <= out.minimum + 2
+            && freeDisproof < out.threshold.disproof() && node.children[out.next_index].state.working) {
+            out.next_index = freeIndex;
+            second = std::max(second, freeDisproof);
+        }
         const auto& chosen = node.children[out.next_index].state.record;
-        out.child_threshold = defense_child_threshold(out.threshold, out.second, policy.margin(out.second, disproof_average),
+        out.child_threshold = defense_child_threshold(out.threshold, second, policy.margin(second, disproof_average),
                                                      sum, chosen.proof_disproof.proof());
         out.status = out.child_threshold ? DefenseIterationStatus::Descend
                                          : DefenseIterationStatus::Unsupported;
