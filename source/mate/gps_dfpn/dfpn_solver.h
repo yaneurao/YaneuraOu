@@ -920,6 +920,23 @@ class BasicDfpnSolver {
             records_collected_ += records.collect(record_collection_.node_threshold);
     }
 
+    // 部分GC後の空きは他ワーカーも使う。再試行に失敗した場合に限り、
+    // 最後に一度だけ全区画を対象に回収してから登録をやり直す。
+    template<typename Retry>
+    bool retry_after_collection(Records& records, Retry retry) {
+        maybe_collect_records(records, true);
+        if (retry()) return true;
+        if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
+            if (worker_id_ && record_collection_.trigger) {
+                ++record_collections_;
+                records_collected_ += shared_records_->collect_if_due(
+                  record_collection_.node_threshold, record_collection_.trigger, true, true);
+                return retry();
+            }
+        }
+        return false;
+    }
+
     void note_position_records(const Records& records) {
         peak_position_records_ = std::max(peak_position_records_, records.size());
     }
@@ -985,8 +1002,7 @@ class BasicDfpnSolver {
         bool stored = records.store(pos.board_key(), record);
         if (!stored)
         {
-            maybe_collect_records(records, true);
-            stored = records.store(pos.board_key(), record);
+            stored = retry_after_collection(records, [&] { return records.store(pos.board_key(), record); });
         }
         note_position_records(records);
         return stored;
@@ -1011,8 +1027,7 @@ class BasicDfpnSolver {
         };
         if (!enter()) {
             working.reset();
-            maybe_collect_records(records, true);
-            if (!enter()) return false;
+            if (!retry_after_collection(records, enter)) return false;
         }
         note_position_records(records);
         return true;
@@ -1070,8 +1085,7 @@ class BasicDfpnSolver {
         if (working && !record.proof_disproof.is_loop_detection()) {
             if (!can_store_record(pos, records, record)) return false;
             if (!working->store_and_leave(record)) {
-                maybe_collect_records(records, true);
-                if (!working->store_and_leave(record)) return false;
+                if (!retry_after_collection(records, [&] { return working->store_and_leave(record); })) return false;
             }
             // 保存時に他ワーカーの確定値が返ることがある。局面hashの完全衝突でも
             // 不正手を返さないよう、通常の局面表照会と同じ検証を行う。

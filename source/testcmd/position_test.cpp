@@ -1239,6 +1239,33 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && table.collect_if_due(10, 16, false) == 17);
         }
         {
+            // 128MiBの局面表では1回128区画。先頭、境界、末尾の再訪を確認。
+            BoundedArena arena(128 * 1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true);
+            Record drop(HAND_ZERO, HAND_ZERO), keep(HAND_ZERO, HAND_ZERO);
+            drop.node_count = 1;
+            keep.node_count = 15;
+            const auto key = [](unsigned i) { return HASH_KEY((i << 24) | 1u); };
+            bool ok = table.store(key(0), BLACK, drop) && table.store(key(127), BLACK, drop)
+                   && table.store(key(128), BLACK, drop) && table.store(key(255), BLACK, drop)
+                   && table.collect_if_due(10, 3, false) == 2 && table.contains(key(128), BLACK, HAND_ZERO)
+                   && table.store(key(1), BLACK, drop) && table.store(key(2), BLACK, drop)
+                   && table.collect_if_due(10, 3, false) == 2 && table.contains(key(1), BLACK, HAND_ZERO)
+                   && table.collect(10) == 2;
+            table.clear();
+            // 強制GCで空の前半を飛ばす。一巡するまで回収閾値は上げない。
+            ok &= table.store(key(255), BLACK, drop) && table.collect_if_due(10, 8, true) == 1;
+            table.clear();
+            ok &= table.store(key(0), BLACK, drop) && table.store(key(128), BLACK, keep)
+               && table.store(key(255), BLACK, drop) && table.collect_if_due(10, 32, true) == 1
+               && table.collect_if_due(10, 32, true) == 1 && table.contains(key(128), BLACK, HAND_ZERO)
+               && table.collect_if_due(10, 32, true) == 1 && !table.size();
+            table.clear();
+            ok &= table.store(key(0), BLACK, drop) && table.store(key(255), BLACK, drop)
+               && table.collect_if_due(10, 8, true, true) == 2 && !table.size();
+            tester.test("GPS partial GC rotates shards and adjusts pressure after a full pass", ok);
+        }
+        {
             RecordList list;
             const Hand pawn = PIECE_TO_HAND[PAWN];
             Record first(HAND_ZERO, pawn), second(pawn, HAND_ZERO), read;

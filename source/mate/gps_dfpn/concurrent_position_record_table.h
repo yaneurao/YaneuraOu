@@ -164,6 +164,7 @@ class ConcurrentPositionRecordTable {
         if (arena_.observes_usage(observer)) arena_.refresh_usage();
     }
     void set_parallel(bool enabled) {
+        if (parallel_ != enabled) reset_collection();
         parallel_ = enabled;
         arena_.set_shared_mutex(enabled ? &arena_mutex_ : nullptr);
     }
@@ -442,43 +443,61 @@ class ConcurrentPositionRecordTable {
     // ワーカーごとに同じ全区画を走査しない。確定済み記録だけで閾値を
     // 超えても、次の通常GCまでは新しい記録が一定数増えるのを待つ。
     // 確保失敗時は進行中のGCを待ち、その結果を使って再試行する。
-    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force) {
+    std::size_t collect_if_due(std::size_t threshold, std::size_t trigger, bool force, bool full = false) {
         if (!force && size() < next_gc_.load(std::memory_order_relaxed)) return 0;
         std::unique_lock<std::mutex> lock(gc_mutex_, std::try_to_lock);
         if (!lock) {
-            if (force) lock.lock();
-            return 0;
+            if (!force) return 0;
+            lock.lock();
+            // 先行した部分GCで空きが足りない場合は、次の区画を回収する。
+            if (!full && has_retry_space()) return 0;
         }
         if (!force && (size() <= trigger || size() < next_gc_.load(std::memory_order_relaxed)))
             return 0;
-        // 強制GCを繰り返すと固定閾値では回収量がゼロに近づく。
-        // 登録に失敗した場合だけ未確定記録の回収範囲を段階的に広げる。
-        // 判定はRecordListに任せ、確定済み・探索中の記録は常に保護する。
+        if (!available()) return 0;
+
+        // 局面表は全区画でarenaを共有する。連続領域ではなく、容量比で
+        // 約64MiBに相当する区画数を巡回する。小さな表・単独探索は全走査。
+        const auto count = shard_count();
+        constexpr std::uint64_t BatchBytes = 64ULL << 20;
+        const auto batch = parallel_ ? std::clamp<std::size_t>(BatchBytes * count / arena_.capacity(), 1, count)
+                                     : count;
         const auto cutoff = force ? std::max(threshold, pressure_threshold_) : threshold;
-        const auto removed = collect(cutoff);
-        if (force && threshold && removed < std::max<std::size_t>(1, trigger / 8))
-            pressure_threshold_ = cutoff + std::min(cutoff, std::numeric_limits<std::size_t>::max() - cutoff);
-        // 並列探索では全区画の走査中も他のワーカーが記録を追加する。
-        // ミクロコスモス（8GiB・32スレッド）では終盤に回収率が約5%まで
-        // 下がったため、通常GCは開始目安の1/4件増えるまで待つ。
-        // 容量不足時の強制GCと、その回収閾値の調整は従来どおり。
-        const auto growth = std::max<std::size_t>(1, trigger / (parallel_ ? 4 : 8));
-        next_gc_.store(size() + growth, std::memory_order_relaxed);
+        // 通常GCが間に入っても強制GCの一巡判定がずれないようにする。
+        auto& cursor = force ? pressure_cursor_ : cursor_;
+        std::size_t removed = 0, scanned = 0;
+        do {
+            const auto step = std::min({batch, count - scanned, count - cursor});
+            const auto freed = collect_shards(cutoff, cursor, step);
+            cursor = (cursor + step) % count;
+            scanned += step;
+            removed += freed;
+
+            // 1区画群だけでは偏りが大きい。強制GCで実際に一巡したときの
+            // 回収量でのみ次回の閾値を決める。確定・探索中の記録は常に保護する。
+            if (force && threshold) {
+                pressure_removed_ += freed;
+                if (!cursor) {
+                    if (pressure_removed_ < std::max<std::size_t>(1, trigger / 8))
+                        pressure_threshold_ = cutoff + std::min(cutoff, std::numeric_limits<std::size_t>::max() - cutoff);
+                    pressure_removed_ = 0;
+                }
+            }
+            if (!force || scanned == count) break;
+            // 削除件数だけでは共有arenaの空きを保証できない。区画ロックを
+            // 解放してから、再試行するワーカー群のための空きを確認する。
+            if (!full && removed && has_retry_space()) break;
+        } while (scanned < count);
+
+        // 一巡あたりの登録件数は全走査時と同じにする。
+        const auto growth = trigger / (parallel_ ? 4 : 8);
+        const auto interval = growth / count * scanned + growth % count * scanned / count;
+        next_gc_.store(size() + std::max<std::size_t>(1, interval), std::memory_order_relaxed);
         return removed;
     }
 
     std::size_t collect(std::size_t threshold) {
-        if (!available()) return 0;
-        std::size_t removed = 0;
-        for (std::size_t i = 0; i < shard_count(); ++i) {
-            auto& shard = shards_[i];
-            std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
-            if (parallel_) lock.lock();
-            for (auto& table : shard.records) if (table) removed += table->collect(threshold);
-            for (auto& table : shard.depth_records) if (table) removed += table->collect(threshold);
-        }
-        size_.fetch_sub(removed, std::memory_order_relaxed);
-        return removed;
+        return available() ? collect_shards(threshold, 0, shard_count()) : 0;
     }
 
     void clear() {
@@ -489,11 +508,35 @@ class ConcurrentPositionRecordTable {
             for (auto& table : shards_[i].depth_records) table.reset();
         }
         size_.store(0, std::memory_order_relaxed);
-        next_gc_.store(0, std::memory_order_relaxed);
-        pressure_threshold_ = 0;
+        reset_collection();
     }
 
    private:
+    // 最大32ワーカーが同時に再試行する場合の目安。連続領域の確保は
+    // 呼び出し側で再試行する。区画ロックを保持したまま呼び出さない。
+    bool has_retry_space() {
+        std::lock_guard<std::mutex> guard(arena_mutex_);
+        return arena_.capacity() - arena_.used() >= 64 * 1024;
+    }
+
+    void reset_collection() {
+        next_gc_.store(0, std::memory_order_relaxed);
+        cursor_ = pressure_cursor_ = pressure_removed_ = pressure_threshold_ = 0;
+    }
+
+    std::size_t collect_shards(std::size_t threshold, std::size_t start, std::size_t count) {
+        std::size_t removed = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& shard = shards_[start + i];
+            std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+            if (parallel_) lock.lock();
+            for (auto& table : shard.records) if (table) removed += table->collect(threshold);
+            for (auto& table : shard.depth_records) if (table) removed += table->collect(threshold);
+        }
+        size_.fetch_sub(removed, std::memory_order_relaxed);
+        return removed;
+    }
+
     std::size_t shard_count() const { return single_shard_ ? 1 : ShardCount; }
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
@@ -524,7 +567,7 @@ class ConcurrentPositionRecordTable {
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
     std::mutex gc_mutex_;
-    std::size_t pressure_threshold_ = 0;
+    std::size_t cursor_ = 0, pressure_cursor_ = 0, pressure_removed_ = 0, pressure_threshold_ = 0;
     std::atomic<std::size_t> next_gc_{0};
     // Record insertions update this across shards. Keep those updates off the
     // cache line used by the shared arena lock.
