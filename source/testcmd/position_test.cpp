@@ -7840,9 +7840,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const Piece captured = predecessorPos->piece_on(move.to_sq());
                     const auto next = successor_key(beforeBoard, beforeHands, beforeTurn, move, captured);
+                    const auto generated = child_key_without_move(*predecessorPos, move);
                     const auto fullNext = successor_position_key(*predecessorPos, move);
                     predecessorPos->do_move(move);
                     predecessorValid &= next && next->board == predecessorPos->board_key()
+                                     && generated && generated->board == next->board
+                                     && generated->stands == next->stands && generated->turn == next->turn
                                      && fullNext && fullNext->key == predecessorPos->key()
                                      && fullNext->position.board == predecessorPos->board_key()
                                      && fullNext->position.stands[BLACK] == predecessorPos->hand_of(BLACK)
