@@ -452,7 +452,7 @@ class BasicDfpnSolver {
         BoundedArena path_arena(table_limits_.path_record_bytes, memory_progress ? &memory_progress->path : nullptr,
                                 nullptr, path_storage);
         PathTable paths(pos.side_to_move(), table_limits_.path_twin_bytes ? &twin_arena : nullptr,
-                        table_limits_.path_record_bytes ? &path_arena : nullptr);
+                        table_limits_.path_record_bytes ? &path_arena : nullptr, true, worker_id_.has_value());
         // 表は反復間で保持し、手順依存の循環記録は毎回クリアする。
         // 各反復の上限とは別に、全反復の合計ノード数をnode_limit以下に抑える。
         std::uint64_t iteration_limit = root_iteration.initial_nodes

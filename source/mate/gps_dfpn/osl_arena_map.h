@@ -22,12 +22,15 @@ namespace YaneuraOu::Mate::GpsDfpn {
 
 class BoundedArena;
 
-// 局面表は区画ごと、経路表はワーカーごとの予算を渡す。大きな表では
+// 局面表は区画ごと、経路表はワーカーごとの予算を渡す。単独探索の大きな表では
 // GC開始の目安（512バイトに1件）に合わせ、64bit版の索引を約1/64に抑える。
 // 小さい表では使用ビットと一括確保を有効にする4096個の境界を割らないよう、
 // 従来の割り当てを上限にする。盤面キーの下位bitは手番なので奇数個にする。
-inline constexpr std::size_t search_bucket_limit(std::size_t bytes) {
+// 並列探索では元の密度を維持する。ミクロコスモス（8GiB・32スレッド）の
+// 序盤8000万ノードでは索引を1/4にすると両表の衝突走査が約4倍に増えた。
+inline constexpr std::size_t search_bucket_limit(std::size_t bytes, bool parallel = false) {
     const auto old_limit = bytes / 128;
+    if (parallel) return old_limit | 1;
     const auto target = bytes / 512;
     return std::min(old_limit, std::max<std::size_t>(4096, target)) | 1;
 }

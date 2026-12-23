@@ -21,9 +21,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 class PathTable {
    public:
     explicit PathTable(Color attack, BoundedArena* twin_arena = nullptr, BoundedArena* record_arena = nullptr,
-                       bool retain_empty_boards = true) :
+                       bool retain_empty_boards = true, bool parallel = false) :
         attack_(attack), twin_arena_(twin_arena), record_arena_(record_arena),
-        table_(record_arena, record_arena ? search_bucket_limit(record_arena->capacity()) : SIZE_MAX),
+        table_(record_arena, record_arena ? search_bucket_limit(record_arena->capacity(), parallel) : SIZE_MAX),
         retain_empty_boards_(retain_empty_boards && !record_arena) {
         assert(attack == BLACK || attack == WHITE);
     }

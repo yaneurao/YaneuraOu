@@ -500,7 +500,7 @@ class ConcurrentPositionRecordTable {
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
         if (!table) {
-            table.emplace(attacker, &arena_, search_bucket_limit(arena_.capacity() / shard_count()));
+            table.emplace(attacker, &arena_, search_bucket_limit(arena_.capacity() / shard_count(), parallel_));
             shard.published[attacker].store(&*table, std::memory_order_release);
         }
         return *table;
