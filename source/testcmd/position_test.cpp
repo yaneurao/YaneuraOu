@@ -7482,6 +7482,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && exactOnly.solved.test(65) && exactOnly.dag_moves.test(130));
         }
         {
+            // 固定表で最初の持駒記録だけがある場合も、汎用照合と同じ結果を返す。
+            BoundedArena arena(4096);
+            RecordList list;
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            Record value(HAND_ZERO, pawn);
+            value.node_count = 12;
+            value.solved.set(65);
+            bool ok = list.store(value, &arena);
+            for (Color attacker : {BLACK, WHITE}) {
+                bool dominance = true;
+                auto hit = list.probe(attacker, HAND_ZERO, pawn, &dominance);
+                ok &= !dominance && hit.node_count == 13 && hit.solved.test(65);
+                auto miss = list.probe(attacker, HAND_ZERO, HAND_ZERO, &dominance);
+                ok &= !dominance && miss.node_count == 0 && !miss.solved.test(65);
+            }
+            Record stored;
+            tester.test("GPS single hand probe validates both hands and increments only the copy",
+                        ok && list.probe_exact(HAND_ZERO, pawn, stored) && stored.node_count == 12);
+        }
+        {
             // 通常の64手と稀な64手超の印を、通常表・固定領域表で独立に保存する。
             BoundedArena arena(65536);
             bool compactRecordValid = true;

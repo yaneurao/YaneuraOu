@@ -160,11 +160,18 @@ class RecordList {
         for (const auto& record : *this) if (record.working_threads) return true;
         return false;
     }
-    // 単独探索では盤面に持駒記録が1件だけなら、完全一致を直接返す。
-    // 複数の記録がある場合は照合順・優越判定・ヒントの集計を変えない。
-    Record probe_single(Color attack, Hand black, Hand white, bool* dominance_hit) const {
+    // 持駒記録が1件だけなら、完全一致時に優越判定は不要。
+    // 共有表でも呼び出し側が区画をロックしている間に照合とコピーを終える。
+    Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
+        assert(attack == BLACK || attack == WHITE);
         if (!records_.empty() || !first_ || first_->stands[BLACK] != black)
-            return probe(attack, black, white, dominance_hit);
+            return attack == BLACK ? probe_for<BLACK>(black, white, dominance_hit)
+                                   : probe_for<WHITE>(black, white, dominance_hit);
+        return probe_inline_record(black, white, dominance_hit);
+    }
+   private:
+    // 戻り値の構築先を一本化し、拡張マスクを含む一時 Record の移動を避ける。
+    Record probe_inline_record(Hand black, Hand white, bool* dominance_hit) const {
         if (dominance_hit) *dominance_hit = false;
         Record result(black, white);
         if (first_->stands[WHITE] != white) return result;
@@ -175,11 +182,7 @@ class RecordList {
             ++result.node_count;
         return result;
     }
-    Record probe(Color attack, Hand black, Hand white, bool* dominance_hit = nullptr) const {
-        assert(attack == BLACK || attack == WHITE);
-        return attack == BLACK ? probe_for<BLACK>(black, white, dominance_hit)
-                               : probe_for<WHITE>(black, white, dominance_hit);
-    }
+   public:
     template<Color Attack>
     Record probe_for(Hand black, Hand white, bool* dominance_hit) const {
         static_assert(Attack == BLACK || Attack == WHITE);

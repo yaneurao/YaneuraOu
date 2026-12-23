@@ -195,7 +195,7 @@ class ConcurrentPositionRecordTable {
         auto& shard = shard_for(board, attacker);
         if (!parallel_) {
             const auto& table = shard.records[attacker];
-            return table ? table->probe_single(board, black, white, dominance_hit) : Record(black, white);
+            return table ? table->probe(board, black, white, dominance_hit) : Record(black, white);
         }
         const auto* published = shard.published[attacker].load(std::memory_order_acquire);
         if (!published || published->definitely_empty(board)) return Record(black, white);
