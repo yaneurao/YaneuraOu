@@ -35,8 +35,9 @@ struct DefenseIteration {
 
 // 対象の応手とその子のbest_moveの後、全て同一局面に合流するかを調べる。
 // 手の適用ができない場合は判定不能。いずれの場合も局面は元に戻す。
+template<std::size_t Capacity>
 inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode& node,
-                                                const std::bitset<MAX_MOVES>& targets) {
+                                                const std::bitset<Capacity>& targets) {
     if (node.children.size() > targets.size())
         return std::nullopt;
     std::optional<HASH_KEY> goal_board;
@@ -122,7 +123,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
     // 合流候補は巡回ごとの一時的な印。64手を超えても追加確保せず、
     // 未選択時は候補の有無をワード単位で判定する。
-    std::bitset<MAX_MOVES> targets;
+    // 固定配列内では候補の印もその容量分だけ用意する。
+    std::bitset<FixedOnly ? ChildFixedCapacity : MAX_MOVES> targets;
     Square king_to = SQ_NB;
     const auto solved = node.record.solved.low_bits();
     for (std::size_t i = 0; i < node.children.size(); ++i)

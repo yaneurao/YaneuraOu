@@ -10234,6 +10234,21 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto result = detect_false_branch(pos, invalidBranch, targets);
             tester.test("GPS false-branch rejects malformed stored continuation", !result && pos.sfen() == before);
         }
+        // 固定配列の最後と拡張領域の先頭で、末尾の1手だけを合流候補に残す。
+        for (std::size_t size : {ChildFixedCapacity, ChildFixedCapacity + 1}) {
+            DefenseNode boundary;
+            for (std::size_t i = 0; i + 1 < size; ++i) {
+                boundary.children.push_back({make_move_drop(GOLD, SQ_57, BLACK), {}, true});
+                boundary.record.solved.set(i);
+            }
+            boundary.children.push_back(potentialFalseBranch.children.front());
+            const auto result = select_defense_iteration<true>(pos, boundary, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS defense convergence target at child " + std::to_string(size),
+                        result.status == DefenseIterationStatus::Descend && result.next_index == size - 1
+                        && result.false_branch && sameDefenseSelection(boundary, false)
+                        && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         const auto pendingFalseBranch = select_defense_iteration(pos, potentialFalseBranch, rootPath, 0,
                                                                 ProofDisproof(1000, 1000), 1, 0, 10000, false);
         tester.test("GPS defense iteration detects false branch and restores position",
