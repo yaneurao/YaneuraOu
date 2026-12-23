@@ -129,7 +129,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             reason_ = "GPS parallel position search with prior history is unsupported";
             return Move::none();
         }
-        if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_)) {
+        if (!executor_ || !workers_ || !position_parallel_arena_plan(table_bytes_, workers_)) {
             reason_ = "GPS parallel worker configuration unavailable";
             return Move::none();
         }

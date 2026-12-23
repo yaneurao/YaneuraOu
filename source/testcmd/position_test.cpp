@@ -11811,6 +11811,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
 
             constexpr std::size_t hashBytes = 8 * 1024 * 1024 + 5;
             const auto plan = position_parallel_arena_plan(hashBytes);
+            constexpr std::size_t mib = 1024 * 1024;
+            const auto below = position_parallel_arena_plan(512 * mib - 1, 4);
+            const auto expanded = position_parallel_arena_plan(512 * mib + 5, 4);
+            const auto single = position_parallel_arena_plan(512 * mib, 1);
+            tester.test("GPS parallel arena expands position storage with sufficient per-worker path space",
+                        below && below->position_record_bytes == 4 * (64 * mib - 1)
+                        && single && single->position_record_bytes == 256 * mib
+                        && expanded && expanded->position_record_bytes == 320 * mib
+                        && expanded->path_record_bytes == 128 * mib && expanded->path_twin_bytes == 64 * mib + 5);
             const auto maxPlan = position_parallel_arena_plan(std::numeric_limits<std::size_t>::max());
             PositionParallelProgress plannedProgress;
             const auto planned = run_position_parallel_with_arena_budget(pos, hashBytes, 4, executor, 5000, 50,

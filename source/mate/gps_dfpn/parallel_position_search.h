@@ -117,13 +117,16 @@ struct PositionParallelResult {
     bool position_allocation_failed = false;
 };
 
-// 既存の試験ソルバーと同じ4:3:1の配分。端数は循環手順表に割り当てる。
+// 局面表:経路表:循環手順表は通常4:3:1。並列時、変更後も各ワーカーの
+// 経路表が32MiB以上なら5:2:1とし、共有局面表の容量不足を緩和する。
+// 32MiBはミクロコスモス（4GiB・32スレッド）で試した値。端数は循環手順表へ。
 // いずれかのarenaを確保できない小さな総枠は拒否する。
-inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total_bytes) {
+inline std::optional<TableLimits> position_parallel_arena_plan(std::size_t total_bytes, std::size_t workers = 1) {
     const auto unit = total_bytes / 8;
     TableLimits limits;
-    limits.position_record_bytes = unit * 4;
-    limits.path_record_bytes = unit * 3;
+    const bool expand = workers > 1 && unit * 2 / workers >= 32 * 1024 * 1024;
+    limits.position_record_bytes = unit * (expand ? 5 : 4);
+    limits.path_record_bytes = unit * (expand ? 2 : 3);
     limits.path_twin_bytes = total_bytes - unit * 7;
     if (limits.position_record_bytes < BoundedArena::minimum_capacity()
         || limits.path_record_bytes < BoundedArena::minimum_capacity()
@@ -283,7 +286,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr,
   ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr, PositionParallelResult previous = {}) {
-    const auto plan = position_parallel_arena_plan(total_arena_bytes);
+    const auto plan = position_parallel_arena_plan(total_arena_bytes, count);
     if (!executor || count == 0 || count > 32 || !plan) {
         if (progress) progress->reset(0);
         return {};
