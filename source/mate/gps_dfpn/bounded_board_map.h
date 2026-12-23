@@ -196,7 +196,7 @@ class BoundedBoardMap {
         // GCとclearでは未使用の先取り分も他の区画へ返す。
         if constexpr (std::is_same_v<Value, RecordList>)
             flush_reserved();
-        for_each_bucket([&](std::size_t i) {
+        for_each_bucket<std::is_same_v<Value, RecordList>>([&](std::size_t i) {
             Node** link = &buckets_[i];
             while (*link)
             {
@@ -261,7 +261,7 @@ class BoundedBoardMap {
             return nullptr;
         return buckets_[i];
     }
-    template<typename F>
+    template<bool PrefetchHeads = false, typename F>
     bool for_each_bucket(F visit) const {
         if (!size_) return false;
         if (occupied_) {
@@ -269,6 +269,17 @@ class BoundedBoardMap {
                 if (!initialized(base / 4096)) continue;
                 for (std::size_t j = 0; j < 64; ++j) {
                     auto bits = occupied_[base / 64 + j].load(std::memory_order_relaxed);
+                    // 局面表のGCでは区画ロック中に使用中の全バケットを走査する。
+                    // 64個分の使用ビットを使い、各先頭ノードの記録と末尾のnextを
+                    // 先読みする。未使用のスロットは未初期化なので参照しない。
+                    if constexpr (PrefetchHeads) {
+                        auto ahead = bits;
+                        while (ahead) {
+                            const auto* node = buckets_[base + j * 64 + pop_lsb(ahead)];
+                            prefetch(node);
+                            prefetch(&node->next);
+                        }
+                    }
                     while (bits)
                         if (visit(base + j * 64 + pop_lsb(bits))) return true;
                 }
