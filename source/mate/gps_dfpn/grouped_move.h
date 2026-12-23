@@ -19,9 +19,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 // 合駒できない利きは隣接８升と桂の跳躍だけなので、中央の駒から表を作れる。
 inline bool has_unblockable_effect(Piece piece, Square from, Square king) {
     assert(piece != NO_PIECE && from < SQ_NB && king < SQ_NB);
-    constexpr auto offset = [](Square sq) { return int(file_of(sq)) * 32 + int(rank_of(sq)); };
-    constexpr int center = offset(SQ_99) - offset(SQ_11);
-    static const auto masks = [offset] {
+    static constexpr auto offset = [](Square sq) { return int(file_of(sq)) * 32 + int(rank_of(sq)); };
+    static constexpr int center = offset(SQ_99) - offset(SQ_11);
+    static const auto masks = [] {
         std::array<std::uint32_t, 2 * center + 1> result{};
         for (Color side : {BLACK, WHITE})
             for (int type = PAWN; type <= DRAGON; ++type)
