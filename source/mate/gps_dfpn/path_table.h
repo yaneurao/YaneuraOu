@@ -55,6 +55,8 @@ class PathTable {
     }
     // 各探索スレッドの経路表は、子の局面表照会中には変化しない。
     using BucketHead = OslArenaMap<PathList>::BucketHead;
+    // 固定表だけは先頭が空なら照会終了。互換表は先読みの戻り値を使えない。
+    bool known_empty(BucketHead first) const { return !first && record_arena_; }
     BucketHead prefetch_bucket_head(const HASH_KEY& board) const {
         return table_.prefetch_bucket_head(board);
     }
