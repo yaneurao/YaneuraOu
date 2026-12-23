@@ -4531,6 +4531,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         sizeof(Mate::GpsDfpn::ChildMask) == sizeof(std::uint64_t)
                         && beforeReset && merged.count() == 0 && copy.count() == 0
                         && moved.test(63) && moved.test(64) && moved.count() == 2);
+            merged.set(599);
+            merged = moved;
+            moved.set(127);
+            const bool independent = merged.count() == 2 && merged.test(63) && merged.test(64);
+            merged = empty;
+            const bool cleared = !merged.count() && merged.has_extended_words();
+            merged = copy;
+            tester.test("GPS extended child mask assignment replaces old bits and keeps ownership separate",
+                        independent && cleared && !merged.count() && !merged.has_extended_words());
 
         }
         emptyOrderRecord.solved.set_extended_words(zeroWords);

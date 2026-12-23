@@ -30,9 +30,16 @@ class ChildMask {
             data_ = other.data_;
     }
     ChildMask& operator=(const ChildMask& other) {
-        if (this != &other) {
-            ChildMask copy(other);
-            std::swap(data_, copy.data_);
+        // 子の再探索で両方が拡張済みなら、既存領域を上書きして再確保を避ける。
+        // 片方だけが拡張済みの場合も所有権は共有しない。
+        if (other.is_extended()) {
+            if (is_extended())
+                *pointer() = *other.pointer();
+            else
+                set_pointer(new Extended(*other.pointer()));
+        } else {
+            if (is_extended()) delete pointer();
+            data_ = other.data_;
         }
         return *this;
     }

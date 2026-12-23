@@ -1801,10 +1801,10 @@ class BasicDfpnSolver {
                     node.record = std::move(restart->record);
                 }
             }
-            const auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
+            auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
                                                      visit.path_record().distance, nullptr, bool(working));
             first = false;
-            node.record.dag_moves = it.dag_moves;
+            node.record.dag_moves = std::move(it.dag_moves);
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
