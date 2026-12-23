@@ -69,11 +69,12 @@ struct Sfnn2Network {
     static constexpr usize BufferSize = sizeof(Buffer);
     static constexpr u32 get_hash_value() { return 0x32534e4eu; }
 #if defined(USE_AVX512) || defined(USE_AVX2)
-    static constexpr bool SupportsNnz = InputDims == 1024 && Hidden1Dims == 16 && GroupCount == 1;
+    static constexpr bool SupportsNnz = (InputDims == 1024 || InputDims == 1536) && Hidden1Dims == 16 && GroupCount == 1;
 #else
     static constexpr bool SupportsNnz = false;
 #endif
-    static constexpr bool SupportsPackedLater = SupportsNnz && Hidden2Dims == 32;
+    static constexpr usize NnzDimensions = SupportsNnz ? InputDims : 1024;
+    static constexpr bool SupportsPackedLater = SupportsNnz && (Hidden2Dims == 32 || Hidden2Dims == 64);
 
     bool read_parameters(std::istream& stream) {
         std::array<i8, SupportsNnz ? usize(Hidden1Dims) * InputDims : 0> firstScratch;
@@ -194,7 +195,7 @@ struct Sfnn2Network {
 
     const OutputType* propagate(const TransformedFeatureType* input, char* buffer
 #if defined(USE_AVX512) || defined(USE_AVX2)
-                                , const NNZInfo<1024>* nnz = nullptr
+                                , const NNZInfo<NnzDimensions>* nnz = nullptr
 #endif
                                 ) const {
         auto& b = *reinterpret_cast<Buffer*>(buffer);
@@ -241,10 +242,12 @@ struct Sfnn2Network {
         if constexpr (SupportsPackedLater) {
 #if defined(USE_AVX512)
             propagate_second_avx512(a1, b.h2);
-            activate_second_avx512(b.h2, a2);
+            for (IndexType i = 0; i < Hidden2Dims; i += 32)
+                activate_second_avx512(b.h2 + i, a2 + i);
 #else
             propagate_second_avx2(a1, b.h2);
-            activate_second_avx2(b.h2, a2);
+            for (IndexType i = 0; i < Hidden2Dims; i += 32)
+                activate_second_avx2(b.h2 + i, a2 + i);
 #endif
         } else
 #endif
@@ -254,13 +257,9 @@ struct Sfnn2Network {
             activate<6>(b.h2, a2, Hidden2Dims);
         }
         i64 output;
-#if defined(USE_AVX512)
+#if defined(USE_AVX512) || defined(USE_AVX2)
         if constexpr (SupportsPackedLater)
-            output = i64(b3) + output_dot_avx512(a1);
-        else
-#elif defined(USE_AVX2)
-        if constexpr (SupportsPackedLater)
-            output = i64(b3) + dot(packedW3.data(), a1, 32) + dot(packedW3.data() + 32, a2, 64);
+            output = i64(b3) + output_dot(a1, a2);
         else
 #endif
             output = i64(b3) + dot(w3.data(), a1, Hidden1Dims * 2)
@@ -286,11 +285,29 @@ struct Sfnn2Network {
         return packedBlock * PackedFirstStride + row * AffineChunkSize + input % AffineChunkSize;
     }
 
+    // Packed networks have at most 160 products of magnitude <= 127 * 127.
+    // Reduce once in i32, keeping the potentially large bias addition in i64.
+    i32 output_dot(const u8* first, const u8* second) const {
+        auto sum = _mm256_setzero_si256();
+        const auto add = [&](const u8* input, const i8* weights) {
+            const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights));
+            SIMD::m256_add_dpbusd_epi32(sum, x, w);
+        };
+        add(first, packedW3.data());
+        for (unsigned i = 0; i < Hidden2Dims * 2; i += 32)
+            add(second + i, packedW3.data() + Hidden1Dims * 2 + i);
+        return SIMD::m256_hadd(sum, 0);
+    }
+
     static constexpr IndexType canonical_activation_index(IndexType i) {
+        // SIMD packing permutes lanes independently within each 32-output tile.
+        const auto base = i / 32 * 32;
+        i %= 32;
 #if defined(USE_AVX512)
-        return ((i / 4) % 2) * 16 + (i / 8) * 4 + i % 4;
+        return base + ((i / 4) % 2) * 16 + (i / 8) * 4 + i % 4;
 #else
-        return ((i / 4) % 4) * 8 + (i / 16) * 4 + i % 4;
+        return base + ((i / 4) % 4) * 8 + (i / 16) * 4 + i % 4;
 #endif
     }
 #endif
@@ -349,7 +366,7 @@ struct Sfnn2Network {
         const auto linearA = _mm256_srli_epi16(_mm256_max_epi16(a, zero), 6);
         const auto linearB = _mm256_srli_epi16(_mm256_max_epi16(b, zero), 6);
         store_layer_avx2(output, _mm256_packs_epi16(squareA, squareB));
-        store_layer_avx2(output + 32, _mm256_packs_epi16(linearA, linearB));
+        store_layer_avx2(output + Hidden2Dims, _mm256_packs_epi16(linearA, linearB));
     }
 
     // Stockfish splits VNNI sums into two dependency chains. On c8a with
@@ -359,23 +376,23 @@ struct Sfnn2Network {
     // single chain; remeasure if the CPU, compiler, or network changes.
     // c8aで2系統に分けた案は平均約1.17%遅く、現行方式を維持した。
     void propagate_second_avx2(const u8* input, i32* output) const {
-        __m256i sums[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
-                           _mm256_setzero_si256(), _mm256_setzero_si256()};
+        constexpr unsigned groups = Hidden2Dims / 8;
+        __m256i sums[groups]{};
         for (unsigned block = 0; block < 8; ++block) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm256_set1_epi32(static_cast<int>(four));
-            for (unsigned group = 0; group < 4; ++group) {
+            for (unsigned group = 0; group < groups; ++group) {
                 const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(
                   packedW2.data() + block * PackedSecondStride + group * sizeof(__m256i)));
                 SIMD::m256_add_dpbusd_epi32(sums[group], x, w);
             }
         }
-        for (unsigned group = 0; group < 4; ++group)
+        for (unsigned group = 0; group < groups; ++group)
             checked_add_store_avx2(sums[group], b2.data() + group * 8, output + group * 8);
     }
 
-    void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<1024>* nnz) const {
+    void propagate_first_avx2(const u8* input, i32* output, const NNZInfo<NnzDimensions>* nnz) const {
         const auto zero = _mm256_setzero_si256();
         auto lo = zero, hi = zero;
 #if defined(USE_AVXVNNI)
@@ -395,6 +412,14 @@ struct Sfnn2Network {
             for (unsigned base = 0; base < InputDims / 4; base += 64) {
                 u64 bits;
                 std::memcpy(&bits, nnz->bitset + base / 8, sizeof(bits));
+                if constexpr (InputDims == 1536) {
+                    // Dense groups are cheaper to read sequentially than via bit scans.
+                    if (bits == ~u64(0)) {
+                        for (unsigned j = base; j < base + 64; ++j)
+                            add(j, j, lo, hi);
+                        continue;
+                    }
+                }
                 while (bits) {
                     const auto block = unsigned(base + LSB64(bits));
                     bits &= bits - 1;
@@ -436,22 +461,7 @@ struct Sfnn2Network {
         const auto square = _mm512_srli_epi16(_mm512_mulhi_epi16(words, words), 3);
         const auto linear = _mm512_srli_epi16(_mm512_max_epi16(words, _mm512_setzero_si512()), 6);
         _mm256_store_si256(reinterpret_cast<__m256i*>(output), _mm512_cvtsepi16_epi8(square));
-        _mm256_store_si256(reinterpret_cast<__m256i*>(output + 32), _mm512_cvtsepi16_epi8(linear));
-    }
-
-    // As in Stockfish, use 256-bit dot products for the output layer.
-    i32 output_dot_avx512(const u8* first) const {
-        const auto* second = first + Hidden1Dims * 2;
-        auto sum = _mm256_setzero_si256();
-        const auto add = [&](const u8* input, const i8* weight) {
-            const auto x = _mm256_load_si256(reinterpret_cast<const __m256i*>(input));
-            const auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weight));
-            SIMD::m256_add_dpbusd_epi32(sum, x, w);
-        };
-        add(first, packedW3.data());
-        add(second, packedW3.data() + 32);
-        add(second + 32, packedW3.data() + 64);
-        return SIMD::m256_hadd(sum, 0);
+        _mm256_store_si256(reinterpret_cast<__m256i*>(output + Hidden2Dims), _mm512_cvtsepi16_epi8(linear));
     }
 
     static void checked_add_store(__m512i sums, const i32* biases, i32* output) {
@@ -467,25 +477,24 @@ struct Sfnn2Network {
     }
 
     void propagate_second_avx512(const u8* input, i32* output) const {
-        __m512i a0 = _mm512_setzero_si512(), a1 = a0, b0 = a0, b1v = a0;
-        auto add = [&](unsigned block, __m512i& lo, __m512i& hi) {
+        constexpr unsigned groups = Hidden2Dims / 16;
+        __m512i sums[2][groups]{};
+        for (unsigned block = 0; block < 8; ++block) {
             u32 four;
             std::memcpy(&four, input + block * 4, sizeof(four));
             const auto x = _mm512_set1_epi32(static_cast<int>(four));
-            const auto w0 = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride);
-            const auto w1v = _mm512_loadu_si512(packedW2.data() + block * PackedSecondStride + sizeof(__m512i));
-            SIMD::m512_add_dpbusd_epi32(lo, x, w0);
-            SIMD::m512_add_dpbusd_epi32(hi, x, w1v);
-        };
-        for (unsigned i = 0; i < 8; i += 2) {
-            add(i, a0, b0);
-            add(i + 1, a1, b1v);
+            for (unsigned group = 0; group < groups; ++group) {
+                const auto w = _mm512_loadu_si512(
+                  packedW2.data() + block * PackedSecondStride + group * sizeof(__m512i));
+                SIMD::m512_add_dpbusd_epi32(sums[block % 2][group], x, w);
+            }
         }
-        checked_add_store(_mm512_add_epi32(a0, a1), b2.data(), output);
-        checked_add_store(_mm512_add_epi32(b0, b1v), b2.data() + 16, output + 16);
+        for (unsigned group = 0; group < groups; ++group)
+            checked_add_store(_mm512_add_epi32(sums[0][group], sums[1][group]),
+                              b2.data() + group * 16, output + group * 16);
     }
 
-    void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<1024>& nnz) const {
+    void propagate_first_avx512_nnz(const u8* input, i32* output, const NNZInfo<NnzDimensions>& nnz) const {
         __m512i a = _mm512_setzero_si512(), b = a, c = a;
         auto add = [&](unsigned index, __m512i& sum) {
             u32 four;
@@ -494,6 +503,23 @@ struct Sfnn2Network {
             const auto w = _mm512_loadu_si512(packedW1.data() + index * PackedFirstStride);
             SIMD::m512_add_dpbusd_epi32(sum, x, w);
         };
+        // Packed inputs and weights share lane order. For dense inputs the
+        // direct loop avoids index loads and permits sequential weight reads.
+        if constexpr (InputDims == 1536) {
+            if (nnz.count >= InputDims / 4 * 7 / 8) {
+                // Spread the dense 1536-input dot product over eight independent VNNI chains.
+                __m512i sums[8]{};
+                for (unsigned j = 0; j < InputDims / 4; j += 8)
+                    for (unsigned k = 0; k < 8; ++k)
+                        add(j + k, sums[k]);
+                for (unsigned k = 0; k < 4; ++k)
+                    sums[k] = _mm512_add_epi32(sums[k], sums[k + 4]);
+                const auto lo = _mm512_add_epi32(sums[0], sums[1]);
+                const auto hi = _mm512_add_epi32(sums[2], sums[3]);
+                checked_add_store(_mm512_add_epi32(lo, hi), b1.data(), output);
+                return;
+            }
+        }
         unsigned i = 0;
         for (; i + 3 <= nnz.count; i += 3) {
             add(nnz.nnz[i], a);

@@ -246,6 +246,30 @@ void test_accumulator(const Network& network, std::istream& stream) {
     }
   }
 #endif
+#if defined(NNUE_SFNN2) && defined(NNUE_CYF_THREATFULL) && !defined(NNUE_SFNN2_GENERIC)
+  // Delay evaluation through a bishop promotion and immediate recapture.
+  // The intermediate horse cancels, but both hands and the Threat rows change.
+  pos.set_hirate();
+  stack->reset();
+  network.featureTransformer.ensure_accumulator(pos, true, current_state(), refreshTable);
+  for (const char* text : {"7g7f", "3c3d", "8h2b+", "3a2b"}) {
+    const Move move = USIEngine::to_move(pos, text);
+    if (move == Move::none() || !pos.legal(move)) {
+      std::cout << "test_accumulator FAILED recapture setup " << text << std::endl;
+      return;
+    }
+    do_move(move);
+  }
+  const Value recapture_score = evaluate();
+  const auto recapture = accumulator_of(current_state());
+  network.featureTransformer.refresh_accumulator_for_test(pos, current_state());
+  if (recapture_score != evaluate()
+      || std::memcmp(recapture.accumulation, accumulator_of(current_state()).accumulation,
+                     sizeof(recapture.accumulation)) != 0) {
+    std::cout << "test_accumulator FAILED delayed recapture" << std::endl;
+    return;
+  }
+#endif
   PRNG prng(20261025);
   u64 moves = 0, pawn_moves = 0, pawn_captures = 0, promotions = 0, king_moves = 0, checksum = 0;
   for (int game = 0; game < games; ++game) {

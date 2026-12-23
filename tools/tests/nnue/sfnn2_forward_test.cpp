@@ -28,8 +28,9 @@ int canonical_test_block(int block) {
 
 
 // Check both activation layers at saturation and integer-limit boundaries.
+template<int W, int H2>
 void check_activation_boundaries() {
-    constexpr int W = 1024, H1 = 16, H2 = 32;
+    constexpr int H1 = 16;
     const i32 values[] = {std::numeric_limits<i32>::min() + 1, -16385, -16384,
                           -16383, -8193, -8192, -8191, -129, -128, -127, -1,
                           0, 1, 63, 64, 127, 128, 8191, 8192, 8193,
@@ -41,8 +42,10 @@ void check_activation_boundaries() {
         std::array<i8, H1 * W> w1{};
         std::array<i8, H2 * H1 * 2> w2{};
         std::array<i8, (H1 + H2) * 2> w3{};
-        (layer == 1 ? b1[0] : b2[0]) = value;
-        w3[(layer == 1 ? 0 : H1 * 2) + (linear ? (layer == 1 ? H1 : H2) : 0)] = 1;
+        // Exercise the last lane of the second SIMD tile for 64 outputs.
+        constexpr int lane = H2 == 64 ? 63 : 0;
+        (layer == 1 ? b1[0] : b2[lane]) = value;
+        w3[(layer == 1 ? 0 : H1 * 2 + lane) + (linear ? (layer == 1 ? H1 : H2) : 0)] = 1;
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
         data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
@@ -89,7 +92,26 @@ void check_forward(std::mt19937& rng, int trials) {
             b2[0] = INT32_MAX;
         }
         if (trial == 2) x.fill(0);
-        const i32 b3 = int(rng() % 20001) - 10000;
+        if constexpr (Width == 1536) {
+            // Straddle the dense cutoff and include both full and partial AVX2 masks.
+            if (trial == 3 || trial == 4) {
+                x.fill(0);
+                std::fill_n(x.begin(), Width * 7 / 8 - (trial == 3 ? 4 : 0), 91);
+            }
+        }
+        i32 b3 = int(rng() % 20001) - 10000;
+        if constexpr (H1 == 16 && (H2 == 32 || H2 == 64)) {
+            // All output inputs saturate at 127. Exercise both signs of the
+            // largest packed dot product and a bias near the opposite limit.
+            if (trial == 5 || trial == 6) {
+                w1.fill(0);
+                w2.fill(0);
+                b1.fill(16384);
+                b2.fill(8192);
+                w3.fill(trial == 5 ? 127 : -127);
+                b3 = trial == 5 ? -INT32_MAX : INT32_MAX;
+            }
+        }
         std::stringstream data(std::ios::in | std::ios::out | std::ios::binary);
         write_little_endian(data, b1.data(), b1.size());
         data.write(reinterpret_cast<const char*>(w1.data()), w1.size());
@@ -157,14 +179,14 @@ void check_forward(std::mt19937& rng, int trials) {
         alignas(64) char buffer[Sfnn2Network<Width, H1, H2, Common, Shard, Groups>::BufferSize];
         assert(*net.propagate(x.data(), buffer) == expected);
 #if defined(USE_AVX2) && !defined(USE_AVX512)
-        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+        if constexpr (decltype(net)::SupportsNnz) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
-                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 64)
+                for (int j = perspective * Width / 2; j < (perspective + 1) * Width / 2; j += 64)
                     cursor.record2(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j)),
                                    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(packed.data() + j + 32)));
             }
@@ -176,14 +198,14 @@ void check_forward(std::mt19937& rng, int trials) {
         }
 #endif
 #if defined(USE_AVX512)
-        if constexpr (Width == 1024 && H1 == 16 && Groups == 1) {
+        if constexpr (decltype(net)::SupportsNnz) {
             NNZInfo<Width> nnz;
             std::array<u8, Width> packed{};
             for (int j = 0; j < Width / 4; ++j)
                 std::copy_n(x.data() + canonical_test_block(j) * 4, 4, packed.data() + j * 4);
             for (int perspective = 0; perspective < 2; ++perspective) {
                 auto cursor = nnz.make_cursor(perspective);
-                for (int j = perspective * 512; j < (perspective + 1) * 512; j += 128) {
+                for (int j = perspective * Width / 2; j < (perspective + 1) * Width / 2; j += 128) {
                     const auto lo = _mm512_loadu_si512(packed.data() + j);
                     const auto hi = _mm512_loadu_si512(packed.data() + j + 64);
                     cursor.record2(lo, hi);
@@ -275,8 +297,10 @@ int main(int argc, char** argv) {
         }
     }
 #endif
-    check_activation_boundaries();
+    check_activation_boundaries<1024, 32>();
+    check_activation_boundaries<1536, 64>();
     check_forward<1024, 16, 32>(rng, 200);
+    check_forward<1536, 16, 64>(rng, 100);
     check_forward<66, 3, 5>(rng, 200);
     check_forward<128, 7, 5>(rng, 100);
     check_forward<128, 17, 33>(rng, 100);
