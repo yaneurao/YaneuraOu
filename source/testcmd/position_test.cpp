@@ -4637,6 +4637,19 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && mergedRecord->dag_moves.test(4) && !mergedRecord->dag_moves.test(65)
                     && mergedRecord->dag_moves.test(78) && mergedRecord->dag_moves.count() == 2
                     && mergedRecord->node_count == 42 && subsetSource.solved.count() == 2);
+        {
+            auto all = canonicalMoves;
+            std::reverse(all.begin(), all.end());
+            const auto mapping = Mate::GpsDfpn::RecordMoveSubset::make(canonicalMoves, all);
+            Mate::GpsDfpn::Record cleared;
+            cleared.node_count = 17;
+            const auto result = mapping ? mapping->merge(subsetSource, cleared) : std::nullopt;
+            const auto partial = subsetOrder ? subsetOrder->merge(subsetSource, cleared) : std::nullopt;
+            tester.test("GPS cleared child masks retain only omitted replies",
+                        result && result->node_count == 17 && !result->solved.count() && !result->dag_moves.count()
+                        && partial && partial->solved.count() == 1 && partial->solved.test(79)
+                        && partial->dag_moves.count() == 1 && partial->dag_moves.test(78));
+        }
         auto duplicateSubset = selectedMoves;
         duplicateSubset[2] = duplicateSubset[0];
         if (selectedRecord) selectedRecord->solved.set(selectedMoves.size());

@@ -179,16 +179,21 @@ class RecordMoveSubset {
         const bool empty = canonical.solved == 0 && canonical.dag_moves == 0;
         if ((!empty && !valid_masks(canonical, total_)) || !valid_masks(selected, size_))
             return std::nullopt;
+        // 部分応手が全手を含めば引き継ぐ印はない。順序が異なる場合も
+        // 選択側に印がなければ、固定順への変換を省ける。
+        const bool preserve = !empty && size_ != total_;
+        if (!preserve && selected.solved == 0 && selected.dag_moves == 0)
+            return selected.copy_without_child_masks();
         Record result = selected.copy_without_child_masks();
         std::bitset<MAX_MOVES> included;
         for (std::size_t i = 0; i < size_; ++i)
         {
             const auto canonical_index = index(i);
-            if (!empty) included[canonical_index] = true;
+            if (preserve) included[canonical_index] = true;
             if (selected.solved.test(i)) result.solved.set(canonical_index);
             if (selected.dag_moves.test(i)) result.dag_moves.set(canonical_index);
         }
-        if (empty) return result;
+        if (!preserve) return result;
         for (std::size_t i = 0; i < total_; ++i)
             if (!included[i])
             {

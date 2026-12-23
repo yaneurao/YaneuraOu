@@ -2035,6 +2035,12 @@ class BasicDfpnSolver {
                                                      nullptr, &defense_order_scratch_, &defense_order_result_scratch_);
                     };
                     history_order = ordered_escapes(!partial_defense);
+                    // 合法応手が唯一で部分幅にも入ったなら、後で追加する手はない。
+                    // 部分幅の証明を未確定に戻して同じ応手を再探索するのを避ける。
+                    // 複数手では全幅への移行時期が探索順に影響するので従来どおり。
+                    if (short_search_.native_move_generation && partial_defense && escapes.moves.size() == 1
+                        && history_order && *history_order == escapes.moves)
+                        partial_defense = false;
                     if (!history_order || (partial_defense && history_order->empty()))
                     {
                         if (partial_defense && history_order && history_order->empty())
