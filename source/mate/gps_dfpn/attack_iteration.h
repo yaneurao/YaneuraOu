@@ -164,7 +164,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 // 証明数の幅で加算し、桁あふれは各加算の直後に検出する。
                 proof += child.state.proof_cost;
                 if (proof < value.proof()) return out;
-                if (use_working)
+                if (use_working && policy.use_worker_cost())
                 {
                     proof += child.state.working;
                     if (proof < child.state.working) return out;

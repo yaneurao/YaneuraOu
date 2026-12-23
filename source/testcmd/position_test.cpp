@@ -9473,6 +9473,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration distinguishes child 64",
                     largeAttack.status == AttackIterationStatus::Descend
                     && largeAttack.next_index == 64 && largeAttack.dag_moves.test(64));
+        manyAttack.children[64].state.working = 31;
+        const auto busyAttackSelection = select_attack_iteration<true, true, true>(
+          pos, manyAttack, rootPath, ProofDisproof(1000, 1000), 1, 0, 10000, false, 0,
+          nullptr, true, false, nullptr, nullptr, false, ChildSearchPolicy::native(0));
+        tester.test("GPS native attack proof excludes worker count",
+                    busyAttackSelection.status == AttackIterationStatus::Descend
+                    && busyAttackSelection.minimum == 2 && busyAttackSelection.next_index == 64);
         manyAttack.record.solved.set(64);
         const auto allAttackSolved = select_attack_iteration(pos, manyAttack, rootPath,
           ProofDisproof(1000, 1000), 1, 0, 10000, false);
@@ -10085,6 +10092,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto busy = groupedDefense;
             busy.children[0].state.working = 2;
+            const auto native = select_defense_iteration<true>(
+              pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false,
+              nullptr, true, ChildSearchPolicy::native(1));
+            const auto osl = select_defense_iteration<true>(
+              pos, busy, rootPath, 0, ProofDisproof(1000, 1000), 1, 0, 10000, false, nullptr, true);
+            tester.test("GPS native defense excludes worker count and OSL retains it",
+                        native.minimum == 3 && native.next_index == 0
+                        && osl.minimum == 4 && osl.next_index == 1);
             tester.test("GPS position-only defense preserves block grouping and working costs",
                         sameDefenseSelection(busy, false) && sameDefenseSelection(busy, true));
             PathTable distancePaths(WHITE);

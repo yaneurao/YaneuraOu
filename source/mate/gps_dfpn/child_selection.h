@@ -25,6 +25,11 @@ struct ChildSearchPolicy {
         return {id, id ? helpers[(id - 1) % 7] : unit / 3};
     }
 
+    // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。
+    // 人数まで足すと一時的な混雑が親の証明数・反証数として表に残り、
+    // 長い一本道で有望な手を避けてしまう。担当ビット自体は再開通知とGCに必要。
+    bool use_worker_cost() const { return slack == 0; }
+
     std::uint32_t margin(std::uint32_t second, std::uint32_t average) const {
         return slack ? std::max(1u, std::uint32_t((std::uint64_t(second) * slack) >> 16)) : average;
     }

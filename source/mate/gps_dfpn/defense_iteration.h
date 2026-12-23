@@ -183,7 +183,8 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         else
             out.max_child_distance = parent_distance + 1;
         std::uint64_t disproof = value.disproof();
-        if (!value.is_final() && use_working) disproof += child.state.working;
+        if (!value.is_final() && use_working && policy.use_worker_cost())
+            disproof += child.state.working;
         if (disproof > std::numeric_limits<std::uint32_t>::max()) return out;
         selection.add(i, static_cast<std::uint32_t>(disproof), proof, value.proof());
         if (blocked && !blocked->test(i))
