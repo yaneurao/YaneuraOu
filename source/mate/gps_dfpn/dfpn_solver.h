@@ -2013,12 +2013,9 @@ class BasicDfpnSolver {
         Square record_last_to = SQ_NB;
         if (piece_numbers_ || short_search_.osl_partial_defense)
         {
-            // 単独使用なら、この局面の照会から準備まで表が変わらない。
-            if constexpr (std::is_same_v<Records, RecordTable>)
+            // 応手の順序と子の印には同じ照会結果を使う。並列時も照会後にロックは保持しない。
+            if constexpr (std::is_same_v<Records, RecordTable> || std::is_same_v<Records, SharedPositionRecordView>)
                 if (pos.checkers())
-                    preprobed_record = records.probe(pos);
-            if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
-                if (!records.parallel_enabled() && pos.checkers())
                     preprobed_record = records.probe(pos);
             // 本家と同じく、確定値があれば応手生成前にノード準備へ渡す。
             const bool skip_escapes = preprobed_record && preprobed_record->proof_disproof.is_final();
@@ -2112,7 +2109,7 @@ class BasicDfpnSolver {
                                          false,
 #endif
                                          &defense_buffer, sequential_defense,
-                                         preprobed_record ? &*preprobed_record : nullptr, reusable_escapes);
+                                         preprobed_record ? &*preprobed_record : nullptr, reusable_escapes, true);
         // 応手と順序の変換結果はnodeが所有する。再帰前に生成用の領域を戻す。
         if (escapes_borrowed) {
             generated_escapes->moves.clear();

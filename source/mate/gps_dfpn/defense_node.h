@@ -358,7 +358,7 @@ inline bool append_defense_child(Position& pos, const Records& records, const Pa
 // 残り0手で逃げがある場合は、指定手数以内の不詰とする。
 // remainingは親局面の残り手数、incoming/capturedは親に至る直前の着手と捕獲駒。
 // defer_childrenは単独表向けで、着手だけ準備し、各子の照会は呼び出し元が順に行う。
-// preprobed_recordは照会後に表が変わらない単独使用時に限り、同じ局面の照会結果を渡す。
+// 並列時のpreprobed_recordは、直前に同じ局面の応手順を決めたコピーに限る。
 template<typename Records>
 inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         const PathTable& paths, const PathEncoding& path, bool osl_order = false,
@@ -370,7 +370,8 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
                                         DefenseChildren* reusable_children = nullptr,
                                         bool defer_children = false,
                                         Record* preprobed_record = nullptr,
-                                        std::vector<Move>* reusable_escapes = nullptr) {
+                                        std::vector<Move>* reusable_escapes = nullptr,
+                                        bool ordered_snapshot = false) {
     assert(path.turn() == pos.side_to_move());
     DefenseNode node;
     if (reusable_children)
@@ -401,7 +402,7 @@ inline DefenseNode prepare_defense_node(Position& pos, const Records& records,
             node.record = std::move(*preprobed_record);
         else if constexpr (std::is_same_v<Records, SharedPositionRecordView>)
         {
-            if (records.parallel_enabled()) {
+            if (records.parallel_enabled() && !ordered_snapshot) {
                 node.status = DefenseNodeStatus::Unsupported;
                 return node;
             }

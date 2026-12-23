@@ -5194,8 +5194,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto concurrentRejected = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
                 withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
                 false, false, nullptr, false, &concurrentProbe);
-            tester.test("GPS defense reuses shared-table probe only when used by one thread",
+            tester.test("GPS defense rejects arbitrary parallel snapshots",
                         sharedSame && concurrentRejected.status == DefenseNodeStatus::Unsupported);
+
+            Record orderedProbe = sharedView.probe(pos);
+            const auto ordered = prepare_defense_node(pos, sharedView, delayPaths, delayPath, false,
+                withDelay ? &*withDelay : nullptr, false, nullptr, nullptr, 0, Move::none(), PIECE_NB,
+                false, false, nullptr, false, &orderedProbe, nullptr, true);
+            bool sameOrder = sharedReady && ordered.status == sharedOriginal.status
+                          && ordered.children.size() == sharedOriginal.children.size();
+            for (std::size_t i = 0; sameOrder && i < ordered.children.size(); ++i)
+                sameOrder = ordered.children[i].move == sharedOriginal.children[i].move
+                         && ordered.record.solved.test(i) == sharedOriginal.record.solved.test(i)
+                         && ordered.record.dag_moves.test(i) == sharedOriginal.record.dag_moves.test(i);
+            tester.test("GPS parallel defense preserves order and flags from the ordering probe", sameOrder);
 
             RecordTable finalRecords(BLACK);
             Record terminal(pos.hand_of(BLACK), pos.hand_of(WHITE));
