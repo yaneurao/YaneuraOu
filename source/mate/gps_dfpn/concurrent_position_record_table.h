@@ -433,6 +433,10 @@ class ConcurrentPositionRecordTable {
         int depth() const { return depth_; }
         int remaining() const { return remaining_; }
 
+        // この担当局面で実際に読んだ合法手。成りと移動後の駒・先後も含めて照合する。
+        void remember_played_move(Move move) { played_ = move; }
+        bool played_move_matches(Move move) const { return played_.to_u32() == move.to_u32(); }
+
         // 結果の保存と担当解除は、他のワーカーから同時に見えるよう同じロックで行う。
         // 保存失敗時は担当を保持し、破棄時に解除する。
         bool store_and_leave(Record& value) {
@@ -465,6 +469,7 @@ class ConcurrentPositionRecordTable {
         unsigned worker_;
         int depth_;
         int remaining_ = -1;
+        Move played_ = Move::none();
         bool active_;
     };
 

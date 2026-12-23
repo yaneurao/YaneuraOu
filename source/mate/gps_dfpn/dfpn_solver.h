@@ -1094,9 +1094,11 @@ class BasicDfpnSolver {
             if (!working->store_and_leave(record)) {
                 if (!retry_after_collection(records, [&] { return working->store_and_leave(record); })) return false;
             }
-            // 保存時に他ワーカーの確定値が返ることがある。局面hashの完全衝突でも
-            // 不正手を返さないよう、通常の局面表照会と同じ検証を行う。
-            if (!valid_stored_move(pos, working->attacker(), record)) {
+            // 自分がこの局面で読んだ生成手と完全一致する場合だけ再検査を省く。
+            // 他ワーカーの確定手など別の手が返った場合は通常の局面表照会と同じ検証が必要。
+            if (working->played_move_matches(record.best_move)) {
+                ASSERT_LV5(valid_stored_move(pos, working->attacker(), record));
+            } else if (!valid_stored_move(pos, working->attacker(), record)) {
                 invalid_shared_move_ = true;
                 return false;
             }
@@ -1906,6 +1908,7 @@ class BasicDfpnSolver {
             const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
+            if (working) working->remember_played_move(move);
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();
@@ -2532,6 +2535,7 @@ class BasicDfpnSolver {
             const auto index = it.next_index;
             const Move move = node.children[index].move;
             node.record.best_move = move;
+            if (working) working->remember_played_move(move);
             PathEncoding next_path = path;
             next_path.push(move);
             const auto path_generation = paths.generation();

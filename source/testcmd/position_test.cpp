@@ -1347,6 +1347,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 ConcurrentPositionRecordTable::WorkingGuard second(table, board, BLACK, HAND_ZERO, pawn, 31);
                 ConcurrentPositionRecordTable::WorkingGuard duplicate(table, board, BLACK, HAND_ZERO, pawn, 0);
                 ConcurrentPositionRecordTable::WorkingGuard invalid(table, board, BLACK, HAND_ZERO, pawn, 32);
+                const Move played = make_move(SQ_54, SQ_53, B_SILVER);
+                first.remember_played_move(played);
+                tester.test("GPS shared position played move matches only the same worker and full move",
+                            first.played_move_matches(played) && !second.played_move_matches(played)
+                            && !first.played_move_matches(make_move(SQ_54, SQ_53, W_SILVER))
+                            && !first.played_move_matches(make_move(SQ_54, SQ_53, B_GOLD))
+                            && !first.played_move_matches(make_move_promote(SQ_54, SQ_53, B_SILVER)));
                 Record wrongHands(pawn, HAND_ZERO), loop(HAND_ZERO, pawn), value(HAND_ZERO, pawn), read;
                 loop.proof_disproof = ProofDisproof::loop_detection();
                 value.proof_disproof = ProofDisproof(3, 4);
