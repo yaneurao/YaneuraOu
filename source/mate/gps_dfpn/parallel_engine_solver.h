@@ -223,6 +223,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         search_config.proof_tree_strict_twofold = true;
         search_config.osl_partial_defense = true;
         search_config.native_move_generation = true;
+        // USIのhashfullはarena使用量から求める。担当登録・保存のたびに
+        // 診断専用の最大件数を求めると、全ワーカーが共有件数を読み直す。
+        search_config.track_position_peak = workers_ <= 1;
 #if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
         // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
         search_config.fixed_proof_graph = true;

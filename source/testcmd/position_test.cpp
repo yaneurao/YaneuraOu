@@ -19060,6 +19060,12 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     limitedRecords.status == DfpnStatus::TableLimit && limitedRecords.nodes > 0
                     && limitedRecords.peak_position_records == 1
                     && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
+        ShortSearchConfig noPeak;
+        noPeak.track_position_peak = false;
+        const auto withoutPeak = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {0, 1}, noPeak);
+        tester.test("GPS position record limit remains active without peak statistics",
+                    withoutPeak.status == DfpnStatus::TableLimit && withoutPeak.peak_position_records == 0
+                    && withoutPeak.nodes == limitedRecords.nodes && pos.key() == multiMateKey && pos.sfen() == multiMateSfen);
         const auto generousLimits = experimental.search(pos, 10000, 20, 0, nullptr, {}, {}, {10000, 10000});
         tester.test("GPS solver retains result and nodes below table limits",
                     generousLimits.status == multiMate.status && generousLimits.nodes == multiMate.nodes

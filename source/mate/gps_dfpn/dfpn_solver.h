@@ -165,6 +165,7 @@ struct ShortSearchConfig {
     bool skip_proof_reconstruction = false; // 初手だけが必要な場合、根の証明後に手順を復元しない。
     bool depth_scoped_records = false; // 研究用。共有局面記録を残り手数ごとに分離する。
     bool depth_frontier_refutation = false; // 研究用。残り0手の枝を制限内の反証として扱う。
+    bool track_position_peak = true; // 診断用の最大局面記録数。無効時は結果に0を返す。
     SharedMateTable* shared_hints = nullptr; // 終端情報と指し手候補を共有する。
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
     const HASH_KEY* hint_trace_key = nullptr;
@@ -945,7 +946,8 @@ class BasicDfpnSolver {
     }
 
     void note_position_records(const Records& records) {
-        peak_position_records_ = std::max(peak_position_records_, records.size());
+        if (short_search_.track_position_peak)
+            peak_position_records_ = std::max(peak_position_records_, records.size());
     }
 
     static std::optional<ProofDisproof> make_value(std::uint64_t proof, std::uint64_t disproof) {
