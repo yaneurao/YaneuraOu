@@ -58,6 +58,11 @@ class PositionRestartSignals {
             }
         }
     }
+    // 通知がある場合だけ探索ループから再開処理に入る。通知内容はロック内で再確認する。
+    bool has_restart(unsigned worker) const {
+        return worker < restart_slots_.size()
+            && restart_slots_[worker].has_pending.load(std::memory_order_acquire);
+    }
     std::optional<RestartSignal> restart_pending(unsigned worker) const {
         if (worker >= restart_slots_.size()) return std::nullopt;
         auto& slot = restart_slots_[worker];

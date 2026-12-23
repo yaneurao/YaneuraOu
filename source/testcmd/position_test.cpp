@@ -11591,13 +11591,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                          pos.hand_of(WHITE), 0, &initial, 1);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 1, initial, held);
+            const auto stale = worker.poll_restart(pos, restartView, restartPaths, 128, initial, held);
+            const bool ignored = !stale && held->active() && !signals.restart_pending(0);
+            NodeVisit ancestor(restartPaths, unrelated, pos.hand_of(BLACK), 0);
+            signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
+            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 128, initial, held);
             const bool unwindRequested = held->active() && unwind && unwind->status == DfpnStatus::Restart
                                       && signals.restart_pending(0);
             held.reset();
             const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
-            tester.test("GPS position worker adopts final restart or unwinds stale target",
-                        finalAdopted && refreshedPending && unwindRequested && !discarded && !signals.restart_pending(0)
+            tester.test("GPS position worker adopts final restart and unwinds only to active ancestors",
+                        finalAdopted && refreshedPending && ignored && unwindRequested && !discarded && !signals.restart_pending(0)
                         && pos.key() == partialKey);
             worker.set_restart_signals(nullptr);
             workerTable.clear();

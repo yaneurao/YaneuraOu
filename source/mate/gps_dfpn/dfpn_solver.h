@@ -404,6 +404,7 @@ class BasicDfpnSolver {
         path_records_collected_ = 0;
         nodes_ = 0;
         invalid_shared_move_ = false;
+        checked_restart_ = 0;
         limit_ = node_limit;
         depth_limit_ = depth_limit;
         Record initial(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -694,7 +695,7 @@ class BasicDfpnSolver {
     }
     // 単独探索では通知を受け取らないため、呼び出し側で結果の生成・破棄ごと省く。
     // 更新通知を受けたら該当局面まで戻り、局面表を再照会する。
-    // 通知が現在の祖先にない場合は根で捨てる。担当はスコープ終了時に解除される。
+    // 経路外の通知は深い局面ではその場で、浅い局面では根で捨てる。担当はスコープ終了時に解除される。
     std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
                                        const Record& current,
                                        std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working) {
@@ -709,6 +710,18 @@ class BasicDfpnSolver {
         }();
         const PositionRestartSignals::RestartKey here{pos.board_key(), pos.hand_of(BLACK), paths.attack(), remaining};
         if (!(signal->key == here)) {
+            // 保存時から通知を受け取る間に、対象局面から既に戻っていることがある。
+            // 長手数では経路外の通知で根まで巻き戻さない。祖先へ戻る間の照会は
+            // 同じ通知につき一度でよい。手数制限付きは残り手数も区別する。
+            if (depth >= 128 && remaining == -1 && signal->sequence != checked_restart_) {
+                const auto* target = paths.probe(signal->key.board, signal->key.black);
+                if (!target || !target->visiting || signal->key.attacker != paths.attack()
+                    || signal->key.remaining != -1) {
+                    restart_signals_->clear_restart(*worker_id_, *signal);
+                    return std::nullopt;
+                }
+                checked_restart_ = signal->sequence;
+            }
             if (depth > 0) return Result{DfpnStatus::Restart, current};
             restart_signals_->clear_restart(*worker_id_, *signal);
             return std::nullopt;
@@ -1831,7 +1844,7 @@ class BasicDfpnSolver {
         {
             if (stopped())
                 return {DfpnStatus::Stopped, node.record};
-            if (worker_id_ && restart_signals_)
+            if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
                 if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
                     if (restart->status != DfpnStatus::Refresh) return *restart;
@@ -2429,7 +2442,7 @@ class BasicDfpnSolver {
         {
             if (stopped())
                 return {DfpnStatus::Stopped, node.record};
-            if (worker_id_ && restart_signals_)
+            if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
                 if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
                     if (restart->status != DfpnStatus::Refresh) return *restart;
@@ -2641,6 +2654,7 @@ class BasicDfpnSolver {
                                                     : ChildSearchPolicy{};
     }
     std::optional<unsigned> worker_id_;
+    std::uint64_t checked_restart_ = 0;
     PositionRestartSignals* restart_signals_ = nullptr;
     bool invalid_shared_move_ = false;
     TableLimits table_limits_;
