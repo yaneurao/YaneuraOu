@@ -7419,15 +7419,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     edgeKing == 0x1f && interiorKing == 0x07);
         pos_init("9/9/4k4/9/4R4/9/9/9/K8 b - 1");
         EffectCountCache rayCache;
-        const auto xray = king_liberty_mask(pos, BLACK, false, &rayCache);
-        tester.test("GPS liberty cache excludes attacks through the king",
+        const auto xray = king_liberty_mask(pos, BLACK, false);
+        tester.test("GPS support cache excludes attacks through the king",
                     rayCache.count(pos, BLACK, SQ_52) == 0 && rayCache.count(pos, BLACK, SQ_54) == 1);
         tester.test("GPS king move exposes slider ray", !(xray & (1u << 6)));
         pos_init("9/9/4k4/9/4r4/9/9/9/K8 b - 1");
         EffectCountCache defenderRay;
-        king_liberty_mask(pos, BLACK, false, &defenderRay);
-        tester.test("GPS liberty cache counts the king but excludes its own rook behind it",
-                    defenderRay.count(pos, WHITE, SQ_52) == 1 && defenderRay.count(pos, WHITE, SQ_54) == 2
+        const auto defended = king_liberty_mask(pos, BLACK, false);
+        tester.test("GPS support cache counts the king but excludes its own rook behind it",
+                    (defended & (1u << 6)) && defenderRay.count(pos, WHITE, SQ_52) == 1 && defenderRay.count(pos, WHITE, SQ_54) == 2
                     && defenderRay.count(pos, WHITE, SQ_43) == 1);
         pos_init("4K4/9/9/9/9/9/9/9/4k4 w - 1");
         tester.test("GPS liberty directions rotate with attacking color",

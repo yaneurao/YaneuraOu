@@ -27,19 +27,6 @@ struct CheckSupport {
 class EffectCountCache {
    public:
     EffectCountCache() { for (auto& by_color : values_) by_color.fill(Empty); }
-    // 玉を除いた占有で逃げ道を調べる。玉を戻すと消え得るのは、移動先と
-    // 玉を結ぶ直線上の利きだけ。玉自身の利きは親局面にもあるので数に含める。
-    bool king_neighbor_attacked(const Position& pos, Color attack, Square king, Square to,
-                                const Bitboard& occupied) {
-        const Bitboard all = pos.attackers_to(to, occupied);
-        const Bitboard direct = all & pos.pieces(attack);
-        if (!(square_bb(king).andnot(all) & Attacks::line_bb(king, to)))
-        {
-            values_[attack][to] = std::uint8_t(direct.popcount());
-            values_[~attack][to] = std::uint8_t((all & pos.pieces(~attack)).popcount());
-        }
-        return bool(direct);
-    }
     unsigned count(const Position& pos, Color color, Square square) {
         auto& value = values_[color][square];
         if (value == Empty) {
@@ -48,7 +35,7 @@ class EffectCountCache {
             assert(count < Empty);
             value = std::uint8_t(count);
 #else
-            // 利き表なしでは玉の逃げ道判定も先後を必ず一緒に保存する。
+            // 利き表なしでは先後を必ず一緒に保存する。
             // 片側が未計算なら両方とも未計算なので、飛角の利きを一度だけ求める。
             ASSERT_LV3(values_[~color][square] == Empty);
             const Bitboard all = pos.attackers_to(square, pos.pieces());

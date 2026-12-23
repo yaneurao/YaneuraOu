@@ -54,8 +54,8 @@ FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild&
     if (child.record.proof_disproof == ProofDisproof::unknown())
     {
         if (liberty_mask_cache && !*liberty_mask_cache)
-            *liberty_mask_cache = king_liberty_mask(pos, pos.side_to_move(), true, effect_cache);
-        const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, pos.side_to_move(), true, effect_cache);
+            *liberty_mask_cache = king_liberty_mask(pos, pos.side_to_move(), true);
+        const auto mask = liberty_mask_cache ? **liberty_mask_cache : king_liberty_mask(pos, pos.side_to_move(), true);
         // 合法な移動王手で、着手先に攻方の利きが１枚しかないときだけ
         // 呼ばれる。その１枚は必ず移動元なので、直接利く駒の再取得は不要。
         // 初期値補正には必ず両側の利きが必要なので、自由度の推定にも渡す。
