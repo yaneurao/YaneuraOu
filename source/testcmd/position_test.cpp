@@ -6675,6 +6675,24 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         PathTable promotionPaths(BLACK);
         const PathEncoding promotionPath(BLACK);
         const auto promotionNode = prepare_attack_node(pos, promotionRecords, promotionPaths, promotionPath);
+        {
+            const auto main = ChildSearchPolicy::native(0);
+            const auto helper = ChildSearchPolicy::native(1);
+            tester.test("GPS proportional child threshold margin",
+                        ChildSearchPolicy{}.margin(100, 7) == 7 && main.margin(100, 7) == 33
+                        && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
+                        && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
+            ChildSelection first(100, 2), second(100, 2, helper.worker);
+            for (auto* selection : {&first, &second}) {
+                selection->add(0, 100, 1, 1);
+                tester.test("GPS unselected sentinel is not a tied move", selection->next_index() == 2);
+                selection->add(0, 5, 1, 1);
+                selection->add(1, 5, 1, 1);
+            }
+            tester.test("GPS workers break ties without changing the second value",
+                        first.next_index() == 0 && second.next_index() == 1
+                        && first.second() == 5 && second.second() == 5);
+        }
         const auto promotionIteration = select_attack_iteration(pos, promotionNode, promotionPath,
                                                                  ProofDisproof(1000, 1000), 1, 0, 10000, false);
         const auto promotionIndex = std::size_t(std::distance(promotionChecks.begin(), promotedIt));

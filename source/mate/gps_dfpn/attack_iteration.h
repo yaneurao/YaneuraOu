@@ -64,14 +64,14 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                                                 bool use_working = false, bool defer_unpromoted = false,
                                                 const ChildMask* study_visited = nullptr,
                                                 const ChildMask* study_dag = nullptr,
-                                                bool study_long_checks = false) {
+                                                bool study_long_checks = false, ChildSearchPolicy policy = {}) {
     // OSL と同じ固定配列に収まる場合、子ごとに拡張領域との参照先を切り替えない。
     // 超過時は先頭から通常の添字で走査し、境界をまたぐ成・不成も同じ順で扱う。
     if constexpr (FixedOnly)
         if (node.children.size() > ChildFixedCapacity)
             return select_attack_iteration<PositionOnly, false, WeakDisproof>(
               pos, node, path, threshold, proof_average, nodes, node_limit, first_iteration,
-              parent_distance, blocked, use_working, defer_unpromoted, study_visited, study_dag, study_long_checks);
+              parent_distance, blocked, use_working, defer_unpromoted, study_visited, study_dag, study_long_checks, policy);
     AttackIteration out;
     out.next_index = node.children.size();
     out.threshold = threshold;
@@ -92,7 +92,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     if (exactHistory && (!node.history.matches(pos, *node.history.context) || node.record.dag_moves.count()
                          || node.record.false_branch))
         return out;
-    ChildSelection selection(node.record.min_pdp, node.children.size());
+    ChildSelection selection(node.record.min_pdp, node.children.size(), policy.worker);
     ChildSelection available(node.record.min_pdp, node.children.size());
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
@@ -231,7 +231,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         const auto& chosen = child.state;
         // WPNSでは選択した子によらず最大値を戻す。restrict_sumで集計が
         // 圧縮された場合も、その分だけ子の閾値を広げて再選択の停滞を防ぐ。
-        out.child_threshold = attack_child_threshold(out.threshold, out.second, proof_average,
+        out.child_threshold = attack_child_threshold(out.threshold, out.second, policy.margin(out.second, proof_average),
                                                     chosen.proof_cost, sum,
                                                     WeakDisproof ? max_disproof : chosen.record.proof_disproof.disproof());
         out.status = out.child_threshold ? AttackIterationStatus::Descend

@@ -1824,7 +1824,8 @@ class BasicDfpnSolver {
                     return {DfpnStatus::TableLimit, node.record};
             }
         }
-        const auto average = attack_frontier_proof_average(node);
+        const auto policy = child_search_policy();
+        const auto average = policy.slack ? 1u : attack_frontier_proof_average(node);
         bool first = true;
         while (true)
         {
@@ -1845,7 +1846,7 @@ class BasicDfpnSolver {
             auto select = [&](auto weak) {
                 return select_attack_iteration<true, true, decltype(weak)::value>(
                   pos, node, path, threshold, average, nodes_, limit_, first,
-                  visit.path_record().distance, nullptr, bool(working));
+                  visit.path_record().distance, nullptr, bool(working), false, nullptr, nullptr, false, policy);
             };
             auto it = short_search_.native_move_generation ? select(std::true_type{}) : select(std::false_type{});
             first = false;
@@ -2403,14 +2404,16 @@ class BasicDfpnSolver {
                 }
             }
         }
+        const auto policy = child_search_policy();
         std::uint64_t average_sum = 0, average_count = 0;
-        for (const auto& child : node.children)
-            if (!child.skipped && !child.state.record.proof_disproof.is_final()
-                && child.state.record.node_count == 0)
-            {
-                average_sum += child.state.record.proof_disproof.disproof();
-                ++average_count;
-            }
+        if (!policy.slack && !defer_grandparent)
+            for (const auto& child : node.children)
+                if (!child.skipped && !child.state.record.proof_disproof.is_final()
+                    && child.state.record.node_count == 0)
+                {
+                    average_sum += child.state.record.proof_disproof.disproof();
+                    ++average_count;
+                }
         const auto average = static_cast<std::uint32_t>(defer_grandparent
           ? (d2_frontier_count ? d2_disproof_sum / d2_frontier_count : 1)
           : (average_count ? average_sum / average_count : 1));
@@ -2452,7 +2455,7 @@ class BasicDfpnSolver {
                 }
             }
             const auto it = select_defense_iteration<true>(pos, node, path, visit.path_record().distance,
-                                                     threshold, average, nodes_, limit_, first, nullptr, bool(working));
+                                                     threshold, average, nodes_, limit_, first, nullptr, bool(working), policy);
             first = false;
             node.record.false_branch = it.false_branch;
             threshold = it.threshold;
@@ -2626,6 +2629,10 @@ class BasicDfpnSolver {
     // 部分応手の結果も再帰前にノードへ移されるので、容量を再利用できる。
     std::vector<Move> defense_order_result_scratch_;
     ConcurrentPositionRecordTable* shared_records_ = nullptr;
+    ChildSearchPolicy child_search_policy() const {
+        return short_search_.native_move_generation ? ChildSearchPolicy::native(worker_id_.value_or(0))
+                                                    : ChildSearchPolicy{};
+    }
     std::optional<unsigned> worker_id_;
     PositionRestartSignals* restart_signals_ = nullptr;
     bool invalid_shared_move_ = false;
