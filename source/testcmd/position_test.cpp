@@ -8251,6 +8251,30 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && paths.collect() == 1 && !paths.twin_count() && !paths.size());
         }
         {
+            BoundedArena arena(65536);
+            PathTable paths(WHITE, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(125);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 0, loop);
+            const auto one = arena.used();
+            auto* second = paths.try_allocate(board, pawn, 1, loop);
+            bool ok = first && second;
+            if (ok) {
+                VisitLock visit(*second);
+                ok = paths.collect() == 1 && paths.probe(board, pawn) == second;
+                second->node_count = 100;
+            }
+            const auto generation = paths.generation();
+            ok = ok && paths.collect() == 0 && paths.generation() == generation
+              && paths.probe(board, pawn) == second && paths.try_allocate(board, HAND_ZERO, 2, loop)
+              && paths.collect() == 1 && paths.size() == 1 && arena.used() == one;
+            const auto* kept = paths.probe(board, pawn);
+            tester.test("GPS path GC reclaims a previously pinned slot only on a generation change",
+                        ok && kept && kept->node_count == 100 && kept->distance == 1);
+        }
+        {
             const auto exerciseRetainedBoard = [&](BoundedArena* arena) {
                 PathTable paths(BLACK, nullptr, arena);
                 const HASH_KEY board(0x12345678);

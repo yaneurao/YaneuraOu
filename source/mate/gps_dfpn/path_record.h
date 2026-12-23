@@ -157,38 +157,39 @@ class PathList {
             return record.visiting || record.node_count > threshold
                 || (!record.twins.empty() && record.node_count > threshold - 10);
         };
-        auto current = records_.begin();
-        while (current != records_.end()) {
-            auto next = std::next(current);
-            if (next == records_.end()) break;
-            if (precious(next->second)) ++current;
-            else {
-                if (removed_twins) *removed_twins += next->second.twins.size();
-                records_.erase_after(current);
+        // 先頭の回収を最後にする順序は保ち、末尾とその直前を同時に求める。
+        auto previous = records_.before_begin();
+        auto last = records_.begin();
+        if (last != records_.end()) {
+            for (auto it = std::next(last); it != records_.end();) {
+                if (precious(it->second)) {
+                    previous = last;
+                    last = it++;
+                } else {
+                    if (removed_twins) *removed_twins += it->second.twins.size();
+                    it = records_.erase_after(last);
+                    ++removed;
+                }
+            }
+            if (!precious(records_.front().second)) {
+                // 残りが1件なら、末尾の直前も削除対象の先頭になる。
+                if (previous == records_.begin()) previous = records_.before_begin();
+                if (removed_twins) *removed_twins += records_.front().second.twins.size();
+                records_.pop_front();
                 ++removed;
             }
-        }
-        if (!records_.empty() && !precious(records_.front().second)) {
-            if (removed_twins) *removed_twins += records_.front().second.twins.size();
-            records_.pop_front();
-            ++removed;
         }
         if (first_ && !precious(first_->second)) {
             if (removed_twins) *removed_twins += first_->second.twins.size();
             first_.reset();
             ++removed;
-            // 回収で世代が変わるときだけ、残った最古の記録を空き枠に移す。
-            // 照合順を保ち、訪問中の記録は VisitLock が参照するため動かさない。
-            if (!records_.empty()) {
-                auto previous = records_.before_begin();
-                auto last = records_.begin();
-                while (std::next(last) != records_.end())
-                    previous = last++;
-                if (!last->second.visiting) {
-                    first_.emplace(std::move(*last));
-                    records_.erase_after(previous);
-                }
-            }
+        }
+        // この回収で世代が変わる場合に限り、前回訪問中で使えなかった枠も再利用する。
+        // 古い順序を保ち、VisitLock が参照する記録は移動しない。
+        if (removed && !first_ && !records_.empty() && records_.get_allocator().arena
+            && !last->second.visiting) {
+            first_.emplace(std::move(*last));
+            records_.erase_after(previous);
         }
         return removed;
     }
