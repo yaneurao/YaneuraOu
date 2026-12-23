@@ -65,6 +65,9 @@
 #include <vector>
 #endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 #include "../../mate/mate.h"
+#if defined(USE_ROOT_DFPN)
+#include "../../mate/gps_dfpn/parallel_engine_solver.h"
+#endif
 
 namespace YaneuraOu {
 
@@ -157,6 +160,56 @@ struct SearchTreeSampleScope {
 }
 #endif // defined(ENABLE_SEARCH_TREE_SAMPLING)
 
+#if defined(USE_ROOT_DFPN)
+namespace Search {
+class RootDfpn {
+   public:
+    explicit RootDfpn(int mb) : hashMb(mb) { solver.alloc(mb); }
+
+    const int hashMb;
+    Mate::GpsDfpn::ParallelPositionEngineSolver solver;
+
+    std::vector<Move> probe(ThreadPool& pool, const Position& pos, int maxPly, TimePoint budget) {
+        if (budget <= 0 || pool.stop || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+            return {};
+
+        // 各ワーカーは根のコピーで探索する。通常探索の局面・履歴・TTは変更しない。
+        solver.set_parallel_executor(pool.size(), [&pool](usize n, const Mate::GpsDfpn::PositionParallelTask& task) {
+            for (usize i = 1; i < n; ++i)
+                pool.run_on_thread(i, [&, i] { task(i); });
+            task(0);
+            pool.wait_for_search_finished();
+        });
+        Mate::Dfpn::MateConfig config;
+        config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
+        config.max_time_ms = budget;
+        config.max_game_ply = maxPly < 100000 ? maxPly : 0;
+        solver.set_config(config);
+        solver.dfpn_stop(false);
+        const auto move = solver.mate_dfpn_timed(pos, &pool.stop);
+        if (!move.is_ok() || pool.stop) return {};
+        return solver.get_pv();
+    }
+};
+
+void SearchOptions::prepare_root_dfpn(const OptionsMap& options) {
+    const int mb = int(options["RootDfpnHash"]);
+    if (!int(options["RootDfpnTime"]))
+        rootDfpn.reset();
+    else if (!rootDfpn || rootDfpn->hashMb != mb)
+    {
+        rootDfpn.reset();
+        rootDfpn = std::make_shared<RootDfpn>(mb);
+        if (!rootDfpn->solver.prepare_storage())
+        {
+            rootDfpn.reset();
+            sync_cout << "info string RootDfpnHash allocation failed" << sync_endl;
+        }
+    }
+}
+} // namespace Search
+#endif
+
 SearchOptions::SearchOptions() {
     max_moves_to_draw        = 100000;
     pv_interval              = 300;
@@ -170,6 +223,11 @@ SearchOptions::SearchOptions() {
 
 // この構造体メンバーに対応するエンジンオプションを生やす
 void SearchOptions::add_options(OptionsMap& options) {
+#if defined(USE_ROOT_DFPN)
+    // 時間はms。0なら無効。表の容量はUSI_Hashとは別枠のMiB。
+    options.add("RootDfpnTime", Option(0, 0, 60000));
+    options.add("RootDfpnHash", Option(64, 1, 2048));
+#endif
     // 引き分けまでの最大手数。256手ルールのときに256を設定すると良い。0なら無制限。
     /*
 		📓 0が設定されていたら、引き分けなしだから100000が代入されることになっている。
@@ -650,6 +708,9 @@ void Search::Worker::start_searching() {
 
     // 探索せずに指し手を返すときの指し手
     Book::ProbeResult probeResult;
+#if defined(USE_ROOT_DFPN)
+    std::vector<Move> matePv;
+#endif
 
 #if defined(SHOGI24)
     // ---------------------
@@ -761,6 +822,29 @@ void Search::Worker::start_searching() {
     probeResult = book.probe(rootPos, main_manager()->updates);
     if (probeResult.bestmove)
         goto SKIP_SEARCH;
+
+#if defined(USE_ROOT_DFPN)
+    // 対局の時間指定時だけ根で一度試す。詰み探索の時間もgoからの経過時間に含め、
+    // 短い持ち時間でも通常探索用に残り時間の半分以上を予約する。
+    if (search_options.rootDfpn && !limits.ponderMode && !limits.stochasticPonderRewound
+        && !limits.infinite && !limits.depth && !limits.nodes && !limits.mate
+        && limits.searchmoves.empty() && int(options["MultiPV"]) == 1)
+    {
+        const auto available = (limits.movetime ? limits.movetime : mainManager.tm.maximum())
+                             - mainManager.tm.elapsed_time();
+        const auto budget = std::min<TimePoint>(int(options["RootDfpnTime"]), available / 2);
+        matePv = search_options.rootDfpn->probe(threads, rootPos, search_options.max_moves_to_draw, budget);
+        if (!matePv.empty() && std::find(rootMoves.begin(), rootMoves.end(), matePv.front()) != rootMoves.end())
+        {
+            probeResult.bestmove = matePv.front();
+            if (matePv.size() > 1)
+                probeResult.pondermove = matePv[1];
+            probeResult.depth = int(matePv.size());
+            probeResult.bestscore = mate_in(probeResult.depth);
+            goto SKIP_SEARCH;
+        }
+    }
+#endif
 #endif
 
     // ---------------------
@@ -993,6 +1077,15 @@ SKIP_SEARCH:
             std::string pv = probeResult.bestmove.to_usi_string();
             if (probeResult.pondermove)
                 pv += " " + probeResult.pondermove.to_usi_string();
+#if defined(USE_ROOT_DFPN)
+            if (!matePv.empty())
+            {
+                info.nodes = search_options.rootDfpn->solver.get_nodes_searched();
+                info.nps = info.nodes * 1000 / time;
+                for (usize i = 2; i < matePv.size(); ++i)
+                    pv += " " + matePv[i].to_usi_string();
+            }
+#endif
             info.pv       = pv;
             info.hashfull = tt.hashfull();
             mainManager.updates.onUpdateFull(info);

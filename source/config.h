@@ -360,6 +360,14 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 	#define USE_TIME_MANAGEMENT
 	#define USE_EVAL
 
+	// 通常探索の根でだけ使うGPSdfpn。盤面のGPS専用利き更新は有効にしない。
+#if (defined(YANEURAOU_ENGINE_SFNN) || defined(YANEURAOU_ENGINE_NNUE)) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(YANEURAOU_ENGINE_DEEP)
+	#define USE_ROOT_DFPN
+	#ifndef USE_MATE_DFPN
+		#define USE_MATE_DFPN
+	#endif
+#endif
+
 	// 定跡関連コマンド
 	#define ENABLE_MAKEBOOK_CMD
 

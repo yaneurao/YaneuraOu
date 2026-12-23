@@ -74,6 +74,10 @@ class SearchManager;
 struct SearchOptions
 {
     SearchOptions();
+#if defined(USE_ROOT_DFPN)
+    std::shared_ptr<class RootDfpn> rootDfpn;
+    void prepare_root_dfpn(const OptionsMap& options);
+#endif
 
     // この構造体メンバーに対応するエンジンオプションを生やす
     void add_options(OptionsMap& options);

@@ -212,6 +212,9 @@ void YaneuraOuEngine::isready() {
 
 	// 派生classがresize_threads()をoverrideした場合も初期化を保証する。
     tt.clear(threads);
+#if defined(USE_ROOT_DFPN)
+    searchOptions.prepare_root_dfpn(options);
+#endif
 
 	// 定跡の読み込み
     book.read_book();

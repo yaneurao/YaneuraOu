@@ -22,11 +22,11 @@
 #if defined(GPS_DFPN_RESEARCH_OPTIONS)
 #include "engine_search.h"
 #endif
-#if defined(YANEURAOU_MATE_ENGINE) && defined(USE_MATE_1PLY)
+#if (defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN)) && defined(USE_MATE_1PLY)
 #include "quick_root_mate.h"
 #endif
 
-#if defined(USE_MATE_DFPN) && defined(YANEURAOU_MATE_ENGINE)
+#if defined(USE_MATE_DFPN) && (defined(YANEURAOU_MATE_ENGINE) || defined(USE_ROOT_DFPN))
 namespace YaneuraOu::Mate::GpsDfpn {
 
 // Executorは既存の待機スレッドを使い、全タスクの終了を待って戻る。
@@ -68,6 +68,22 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
                      ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
     }
+    // 通常対局ではisready時に先に確保できる。詰将棋版は従来どおり遅延確保。
+    bool prepare_storage() {
+        if (!storage_) {
+            const auto alignment = BoundedArena::allocation_alignment();
+            const auto bytes = table_bytes_ - table_bytes_ % alignment;
+            // 通常探索のTTと同じ大ページ対応を使う。端数の切り上げで
+            // USI_Hashを超えないよう、2MiB単位の領域だけを対象にする。
+            constexpr std::size_t page = 2 * 1024 * 1024;
+            if (bytes && bytes % page == 0 && bytes <= std::numeric_limits<std::size_t>::max() - page)
+                storage_.reset(static_cast<unsigned char*>(aligned_large_pages_alloc(bytes)));
+            storage_.get_deleter().large = bool(storage_);
+            if (!storage_)
+                storage_.reset(static_cast<unsigned char*>(std_aligned_alloc(alignment, bytes)));
+        }
+        return bool(storage_);
+    }
     void alloc_by_nodes_limit(std::size_t nodes_limit) override {
         storage_.reset();
         shards_.reset();
@@ -105,7 +121,13 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             reason_ = "GPS parallel worker configuration unavailable";
             return Move::none();
         }
+#if defined(YANEURAOU_MATE_ENGINE)
         const auto capacity = from_root ? Position::MAX_HIST - 1 : root.remaining_state_capacity();
+#else
+        // 通常探索では必ず根を別のPositionの履歴先頭へコピーする。
+        if (!from_root) return Move::none();
+        const auto capacity = Position::MAX_HIST - 1;
+#endif
         if (capacity < 3) {
             reason_ = "GPS depth limit reached";
             return Move::none();
@@ -185,17 +207,18 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // 復元も探索予算に含める。上限なしの場合はワーカーに渡る上限も無制限。
         search_config.proof_tree_uses_search_budget = true;
         search_config.proof_tree_strict_twofold = true;
-        // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
-        search_config.fixed_proof_graph = true;
-        // 安い応手から探索し、記録手で証明できないときは別の王手も試す。
         search_config.osl_partial_defense = true;
         search_config.native_move_generation = true;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+        // 局面表版では固定証明グラフを先に試し、未完成なら従来復元へ戻す。
+        search_config.fixed_proof_graph = true;
 #if !defined(LONG_EFFECT_LIBRARY) && defined(USE_MATE_1PLY)
         // 片玉の近接1手詰め候補。16は難問集での実験値で、浅い部分の
         // 探索順が変わることによる悪化を抑えるための性能上の閾値。
         search_config.single_king_quick_min_depth = 16;
 #endif
         search_config.fixed_proof_alternate_checks = true;
+#endif
         // 明示された手数内の反証は無制限の不詰ではない。表は残り手数と
         // 持駒を分け、返却前の経路を考慮した証明確認も引き続き必須とする。
         if (max_game_ply_ > 0) {
@@ -204,22 +227,10 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         }
         // 短手数で解ける場合は大きな表を確保しない。通常探索に入ったら
         // USI_Hash分の領域だけを次の探索にも使う。表そのものは毎回破棄する。
-        if (!storage_) {
-            const auto alignment = BoundedArena::allocation_alignment();
-            const auto bytes = table_bytes_ - table_bytes_ % alignment;
-            // 通常探索のTTと同じ大ページ対応を使う。端数の切り上げで
-            // USI_Hashを超えないよう、2MiB単位の領域だけを対象にする。
-            constexpr std::size_t page = 2 * 1024 * 1024;
-            if (bytes && bytes % page == 0 && bytes <= std::numeric_limits<std::size_t>::max() - page)
-                storage_.reset(static_cast<unsigned char*>(aligned_large_pages_alloc(bytes)));
-            storage_.get_deleter().large = bool(storage_);
-            if (!storage_)
-                storage_.reset(static_cast<unsigned char*>(std_aligned_alloc(alignment, bytes)));
-            if (!storage_) {
-                out_of_memory_.store(true, std::memory_order_relaxed);
-                reason_ = "GPS table storage allocation failed";
-                return Move::none();
-            }
+        if (!prepare_storage()) {
+            out_of_memory_.store(true, std::memory_order_relaxed);
+            reason_ = "GPS table storage allocation failed";
+            return Move::none();
         }
         const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
                                                                     node_limit, depth,
