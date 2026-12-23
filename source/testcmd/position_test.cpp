@@ -17645,6 +17645,27 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                nullptr, precise);
             std::atomic<bool> stopFive{true};
             const auto stopped = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, &stopFive, precise);
+            // 攻方の記録手だけ欠落。子の詰み記録は候補の選択だけに使い、全応手を検証する。
+            if (direct.moves.size() == 5) {
+                ProofTreeConfig recovery;
+                recovery.strict_twofold = recovery.proof_oracle_fallback = true;
+                const auto missing = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, nullptr, recovery);
+                const auto check = direct.moves.front();
+                fivePos->do_move(check);
+                Record child(fivePos->hand_of(BLACK), fivePos->hand_of(WHITE));
+                child.proof_disproof = ProofDisproof::checkmate();
+                child.set_proof_pieces(fivePos->hand_of(WHITE));
+                const bool stored = emptyRecords.store(fivePos->board_key(), child);
+                fivePos->undo_move(check);
+                const auto recovered = traversal.run(*fivePos, emptyRecords, missingMove, 5, 100000, nullptr, recovery);
+                const auto budget = traversal.nodes_searched();
+                const auto cut = traversal.run(*fivePos, emptyRecords, missingMove, 5, budget ? budget - 1 : 0, nullptr, recovery);
+                tester.test("GPS missing check can use a proven child within the original budget",
+                            stored && missing.status == ProofLineStatus::MissingProof
+                            && recovered.status == ProofLineStatus::Complete && recovered.moves.size() == 5
+                            && recovered.moves.front() == check && cut.status == ProofLineStatus::NodeLimit
+                            && fivePos->key() == key && fivePos->sfen() == before);
+            }
             tester.test("GPS five-ply proof respects limits and restores the position",
                         direct.status == ProofLineStatus::Complete && direct.moves.size() == 5 && required > 0
                         && exact.status == ProofLineStatus::Complete && exact.moves == direct.moves
@@ -17848,6 +17869,28 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         stored && line.status == ProofLineStatus::Cycle && line.moves.size() == 4
                         && limited.status == ProofLineStatus::PlyLimit && limited.moves.size() == 4
                         && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
+        }
+        {
+            // 子の記録が誤って詰みを示していても、同玉で逃れるため採用できない。
+            auto board = std::make_unique<Position>();
+            bool ok = !board->set("4k4/9/9/9/9/9/9/9/4K4 b G 1").has_value();
+            const auto original = board->sfen();
+            RecordTable records(BLACK);
+            Record root(board->hand_of(BLACK), board->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            const auto check = USIEngine::to_move(*board, "G*5b");
+            board->do_move(check);
+            Record child(board->hand_of(BLACK), board->hand_of(WHITE));
+            child.proof_disproof = ProofDisproof::checkmate();
+            child.set_proof_pieces(HAND_ZERO);
+            ok &= records.store(board->board_key(), child);
+            board->undo_move(check);
+            ProofTreeConfig recovery;
+            recovery.strict_twofold = recovery.proof_oracle_fallback = true;
+            ProofTreeTraversal tree;
+            const auto line = tree.run(*board, records, root, 5, 100000, nullptr, recovery);
+            tester.test("GPS missing check rejects a child with an unproven escape",
+                        ok && line.status == ProofLineStatus::MissingProof && board->sfen() == original);
         }
         {
             // 5c5b は合法王手だが、同玉の先に証明手がない。別の王手で詰む。

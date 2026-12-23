@@ -256,6 +256,36 @@ class BasicProofTreeTraversal {
             auto short_line = checked_three ? ProofLine{*checked_three, {}} : mate_in_three(pos, ply, checks);
             if (short_line.status != ProofLineStatus::MissingProof)
                 return short_line;
+            // 王手の記録だけが欠けても、王手後の受方局面に証明が残ることがある。
+            // 表の詰みは候補の絞り込みにだけ使い、現在の経路で全応手を再検証する。
+            // 欠落の補完を入れ子にして探索が膨らまないよう、同じ経路で一度に限る。
+            if (!had_move && config_.strict_twofold && config_.proof_oracle_fallback
+                && !recovering_check_ && max_plies_ - ply >= 5)
+            {
+                for (Move check : checks)
+                {
+                    const auto status = take_short_node();
+                    if (status != ProofLineStatus::Complete) return {status, {}};
+                    pos.do_move(check);
+                    const auto child = records_->probe(pos.board_key(), pos.hand_of(BLACK), pos.hand_of(WHITE));
+                    if (!child.proof_disproof.is_checkmate_success())
+                    {
+                        pos.undo_move(check);
+                        continue;
+                    }
+                    recovering_check_ = true;
+                    auto line = walk(pos, child, ply + 1, check);
+                    recovering_check_ = false;
+                    pos.undo_move(check);
+                    if (line.status == ProofLineStatus::Complete)
+                    {
+                        line.moves.insert(line.moves.begin(), check);
+                        return line;
+                    }
+                    if (line.status == ProofLineStatus::Stopped || line.status == ProofLineStatus::NodeLimit)
+                        return line;
+                }
+            }
             return {had_move ? ProofLineStatus::InvalidMove : ProofLineStatus::MissingProof, {}};
         }
         pos.do_move(move);
@@ -647,6 +677,7 @@ class BasicProofTreeTraversal {
 
     const Records* records_ = nullptr;
     ProofTreeConfig config_;
+    bool recovering_check_ = false;
     const std::atomic<bool>* stop_ = nullptr;
     NodeProgress progress_;
     Color attack_ = BLACK;
