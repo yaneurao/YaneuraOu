@@ -9188,6 +9188,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                    && attackCopy[150].state.child_key->position().board == HASH_KEY(42)
                    && defenseCopy[150].state.child_key->position().board == HASH_KEY(42)
                    && attackCopy[150].skipped && defenseCopy[150].skipped;
+            PathTable paths(BLACK);
+            const auto generation = paths.generation();
+            invalidate_collected_paths(attacks, generation, paths);
+            invalidate_collected_paths(defenses, generation, paths);
+            bool preserved = attacks[149].state.path == &marker && attacks[150].state.path == &marker
+                          && defenses[149].state.path == &marker && defenses[150].state.path == &marker;
+            paths.clear();
+            invalidate_collected_paths(attacks, generation, paths);
+            invalidate_collected_paths(defenses, generation, paths);
+            tester.test("GPS path invalidation covers fixed and overflow children",
+                        preserved && !attacks[149].state.path && !attacks[150].state.path
+                        && !defenses[149].state.path && !defenses[150].state.path);
             attackCopy.resize(149); defenseCopy.resize(149);
             attackCopy.resize(151); defenseCopy.resize(151);
             ok = ok && attackCopy[149].state.record.node_count == 0 && defenseCopy[149].state.record.node_count == 0

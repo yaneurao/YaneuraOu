@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_CHILD_STORAGE_H_INCLUDED
 #define GPS_DFPN_CHILD_STORAGE_H_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,8 @@ struct ChildStorage {
     }
     ~ChildStorage() { clear_records(); }
     std::array<const PathRecord*, ChildFixedCapacity> paths;
+    // 経路表の回収後は、使用中の参照だけを連続領域でまとめて消す。
+    void clear_paths() { std::fill_n(paths.begin(), live_records, nullptr); }
     std::array<std::optional<ChildPositionKey>, ChildFixedCapacity> keys{};
     std::array<std::uint8_t, ChildFixedCapacity> proof_costs;
     std::array<ChildPayload, ChildFixedCapacity> payloads{};

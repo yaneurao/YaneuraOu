@@ -115,6 +115,10 @@ class DefenseChildren {
         assert(i < size_);
         return i < FixedCapacity ? fixed_->moves[i] : overflow_[i - FixedCapacity].move;
     }
+    void clear_paths() {
+        if (fixed_) fixed_->clear_paths();
+        for (auto& child : overflow_) child.state.path = nullptr;
+    }
     void reserve(std::size_t n) {
         if (n && !fixed_) fixed_.reset(new Storage);
         if (n > FixedCapacity) overflow_.reserve(n - FixedCapacity);
