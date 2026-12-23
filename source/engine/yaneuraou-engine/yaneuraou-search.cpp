@@ -169,10 +169,7 @@ class RootDfpn {
     const int hashMb;
     Mate::GpsDfpn::ParallelPositionEngineSolver solver;
 
-    std::vector<Move> probe(ThreadPool& pool, const Position& pos, int maxPly, TimePoint budget) {
-        if (budget <= 0 || pool.stop || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
-            return {};
-
+    bool prepare(ThreadPool& pool) {
         // 各ワーカーは根のコピーで探索する。通常探索の局面・履歴・TTは変更しない。
         solver.set_parallel_executor(pool.size(), [&pool](usize n, const Mate::GpsDfpn::PositionParallelTask& task) {
             for (usize i = 1; i < n; ++i)
@@ -180,6 +177,13 @@ class RootDfpn {
             task(0);
             pool.wait_for_search_finished();
         });
+        return solver.prepare_storage() && solver.prepare_workers();
+    }
+
+    std::vector<Move> probe(ThreadPool& pool, const Position& pos, int maxPly, TimePoint budget) {
+        if (budget <= 0 || pool.stop || pos.square<KING>(~pos.side_to_move()) == SQ_NB)
+            return {};
+
         Mate::Dfpn::MateConfig config;
         config.history = Mate::Dfpn::MateHistoryPolicy::FromRoot;
         config.max_time_ms = budget;
@@ -192,7 +196,7 @@ class RootDfpn {
     }
 };
 
-void SearchOptions::prepare_root_dfpn(const OptionsMap& options) {
+void SearchOptions::prepare_root_dfpn(const OptionsMap& options, ThreadPool& pool) {
     const int mb = int(options["RootDfpnHash"]);
     if (!int(options["RootDfpnTime"]))
         rootDfpn.reset();
@@ -200,11 +204,11 @@ void SearchOptions::prepare_root_dfpn(const OptionsMap& options) {
     {
         rootDfpn.reset();
         rootDfpn = std::make_shared<RootDfpn>(mb);
-        if (!rootDfpn->solver.prepare_storage())
-        {
-            rootDfpn.reset();
-            sync_cout << "info string RootDfpnHash allocation failed" << sync_endl;
-        }
+    }
+    if (rootDfpn && !rootDfpn->prepare(pool))
+    {
+        rootDfpn.reset();
+        sync_cout << "info string RootDfpn allocation failed" << sync_endl;
     }
 }
 } // namespace Search

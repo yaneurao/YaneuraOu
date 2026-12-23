@@ -8,7 +8,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -24,7 +23,7 @@ using PositionParallelTask = std::function<void(std::size_t)>;
 // executorは各番号を一度ずつ実行し、全タスクが終わってから戻る。
 using PositionParallelExecutor = std::function<void(std::size_t, const PositionParallelTask&)>;
 
-// 各ワーカーが専有する局面と子配列の領域。前回の盤面や手順には依存せず、
+// 各ワーカーが専有する局面と探索器。前回の盤面や手順には依存せず、
 // 使用前に必ず探索開始局面をコピーする。サイズ変更は全ワーカー停止中に限る。
 class WorkerPositions {
    public:
@@ -36,27 +35,25 @@ class WorkerPositions {
     }
     Position& operator[](std::size_t i) const { return *positions_[i]; }
     using Worker = BasicDfpnSolver<SharedPositionRecordView>;
-    void lend_children(std::size_t i, Worker& worker) {
-        if (children_[i]) worker.swap_child_buffers(*children_[i]);
+    bool prepare(std::size_t count) {
+        if (count > positions_.size()) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!solvers_[i]) solvers_[i].reset(new (std::nothrow) Worker);
+            if (!solvers_[i] || !get(i)) return false;
+        }
+        return true;
     }
-    void reclaim_children(std::size_t i, Worker& worker) {
-        auto& buffers = children_[i];
-        if (!buffers) buffers.emplace();
-        worker.swap_child_buffers(*buffers);
-        // 長手数の問題で深くなった分は解放する。固定配列は通常1段約21KiB。
-        constexpr std::size_t retainedPlies = 16;
-        if (buffers->size() > retainedPlies) buffers->resize(retainedPlies);
-    }
+    Worker& solver(std::size_t i) const { return *solvers_[i]; }
     void trim(std::size_t count) {
         for (auto i = count; i < positions_.size(); ++i) {
             positions_[i].reset();
-            children_[i].reset();
+            solvers_[i].reset();
         }
     }
 
    private:
     std::array<std::unique_ptr<Position>, 32> positions_;
-    std::array<std::optional<std::deque<ChildBuffers>>, 32> children_;
+    std::array<std::unique_ptr<Worker>, 32> solvers_;
 };
 
 // ワーカーは自分のスロットだけを書き、監視側は読み取り時に合計する。
@@ -155,8 +152,14 @@ inline PositionParallelResult run_position_parallel(
   TableLimits table_limits = {}, ShortSearchConfig short_search = {}, std::size_t total_arena_bytes = 0,
   PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* path_storage = nullptr, unsigned char* twin_storage = nullptr,
-  WorkerPositions* reusable_positions = nullptr, bool contiguous_storage = false) {
-    PositionParallelResult output;
+  WorkerPositions* reusable_positions = nullptr, bool contiguous_storage = false,
+  PositionParallelResult output = {}) {
+    // 呼び出し元から前回の結果を受け取り、配列の容量だけを再利用する。
+    output.started = output.position_allocation_failed = false;
+    output.winner.reset();
+    output.total_nodes = 0;
+    output.workers.clear();
+    output.worker_table_limits.clear();
     // 上限でワーカー数を絞る。失敗時にも前回の進捗を残さない。
     if (progress) {
         progress->reset(0);
@@ -186,14 +189,21 @@ inline PositionParallelResult run_position_parallel(
     // １ワーカーの専有表では担当ビット・mutexは不要。
     if (count > 1 && !records.parallel_enabled()) return output;
     if (progress) progress->reset_workers(count);
-    using Worker = BasicDfpnSolver<SharedPositionRecordView>;
     WorkerPositions local_positions;
     auto& positions = reusable_positions ? *reusable_positions : local_positions;
-    std::vector<std::unique_ptr<Worker>> solvers(count);
+    if (!positions.prepare(count)) return output;
     output.workers.resize(count);
     output.worker_table_limits.resize(count);
     PositionRestartSignals signals;
     std::atomic<bool> group_stop{false};
+    // 局面コピーに失敗したときも、束縛済みの探索器にローカル変数の参照を残さない。
+    struct Bindings {
+        WorkerPositions& positions;
+        std::size_t bound = 0;
+        ~Bindings() {
+            while (bound) positions.solver(--bound).release_parallel_search();
+        }
+    } bindings{positions};
     for (std::size_t i = 0; i < count; ++i) {
         const auto share = [count, i](std::size_t total) {
             return total ? total / count + (i < total % count ? 1 : 0) : 0;
@@ -205,20 +215,18 @@ inline PositionParallelResult run_position_parallel(
         limits.path_record_bytes = share(table_limits.path_record_bytes);
         limits.path_twin_bytes = share(table_limits.path_twin_bytes);
         limits.position_record_bytes = 0; // 共有局面表の領域は呼び出し元が確保済み。
-        auto* pos = positions.get(i);
-        solvers[i].reset(new (std::nothrow) Worker(&records));
-        if (!pos || !solvers[i]
-            || (records.parallel_enabled() && !solvers[i]->set_worker_id(static_cast<unsigned>(i))))
+        auto& pos = positions[i];
+        ++bindings.bound;
+        if (!positions.solver(i).bind_parallel_search(records, signals, static_cast<unsigned>(i)))
             return output;
         if (from_root) {
 #if defined(USE_MATE_DFPN)
-            if (!pos->copy_mate_root_from(root, 0)) return output;
+            if (!pos.copy_mate_root_from(root, 0)) return output;
 #else
             return output;
 #endif
         } else
-            pos->copy_from(root);
-        solvers[i]->set_restart_signals(&signals);
+            pos.copy_from(root);
     }
     // 連続した専用領域がある場合だけ復元をjoin後に回す。32並列で各ワーカーの
     // 手順表だけを使うと、証明グラフが溢れて同じ部分木を何度も検証し得る。
@@ -230,7 +238,7 @@ inline PositionParallelResult run_position_parallel(
     if (defer_proof) short_search.skip_proof_reconstruction = true;
 #endif
     output.started = true;
-    executor(count, [&](std::size_t i) {
+    auto run_worker = [&](std::size_t i) {
         const std::uint64_t worker_limit = node_limit
           ? node_limit / count + (i < node_limit % count ? 1 : 0)
           : std::numeric_limits<std::uint64_t>::max();
@@ -244,20 +252,20 @@ inline PositionParallelResult run_position_parallel(
             const auto offset = total / count * i + std::min(i, total % count);
             return storage + (offset - offset % BoundedArena::allocation_alignment());
         };
-        if (reusable_positions) positions.lend_children(i, *solvers[i]);
-        output.workers[i] = solvers[i]->search(positions[i], worker_limit, depth_limit, proof_tree_node_limit,
+        output.workers[i] = positions.solver(i).search(positions[i], worker_limit, depth_limit, proof_tree_node_limit,
           external_stop, worker_collection, record_collection, output.worker_table_limits[i], short_search,
           progress ? progress->slot(i) : nullptr, progress ? progress->worker_memory(i) : nullptr,
           nullptr, {}, &group_stop, slice(path_storage, table_limits.path_record_bytes),
           slice(twin_storage, table_limits.path_twin_bytes));
-        if (reusable_positions) positions.reclaim_children(i, *solvers[i]);
-    });
+    };
+    // executorは全タスクを待って戻る。大きなラムダ本体をstd::functionへ複製しない。
+    executor(count, std::ref(run_worker));
     for (std::size_t i = 0; i < count; ++i) {
         auto& result = output.workers[i];
         if (defer_proof && result.status == DfpnStatus::Complete && result.record.proof_disproof.is_checkmate_success()) {
             BoundedArena proof_arena(table_limits.path_record_bytes + table_limits.path_twin_bytes,
                                      progress ? &progress->worker_memory(i)->path : nullptr, nullptr, path_storage);
-            solvers[i]->reconstruct_shared(positions[i], result, proof_tree_node_limit, proof_arena);
+            positions.solver(i).reconstruct_shared(positions[i], result, proof_tree_node_limit, proof_arena);
         }
         output.total_nodes += std::min(result.nodes, std::numeric_limits<std::uint64_t>::max() - output.total_nodes);
         if (result.status == DfpnStatus::Complete && result.record.proof_disproof.is_final())
@@ -274,7 +282,7 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
   std::uint64_t proof_tree_node_limit, const std::atomic<bool>* external_stop,
   ShortSearchConfig short_search = {}, PositionParallelProgress* progress = nullptr, bool from_root = false,
   unsigned char* storage = nullptr, WorkerPositions* reusable_positions = nullptr,
-  ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr) {
+  ConcurrentPositionRecordTable::ShardStorage* reusable_shards = nullptr, PositionParallelResult previous = {}) {
     const auto plan = position_parallel_arena_plan(total_arena_bytes);
     if (!executor || count == 0 || count > 32 || !plan) {
         if (progress) progress->reset(0);
@@ -293,7 +301,8 @@ inline PositionParallelResult run_position_parallel_with_arena_budget(
     const RecordCollectionConfig positions{std::max<std::size_t>(1, plan->position_record_bytes / 512), 64, 10};
     auto result = run_position_parallel(root, records, count, executor, node_limit, depth_limit, proof_tree_node_limit,
                                         external_stop, paths, positions, *plan, short_search, total_arena_bytes,
-                                        progress, from_root, path, twin, reusable_positions, storage != nullptr);
+                                        progress, from_root, path, twin, reusable_positions, storage != nullptr,
+                                        std::move(previous));
     result.position_allocation_failed = arena.allocation_failed();
     // 全ワーカーが戻り、この局面表と専用arenaはここで寿命を終える。
     // 再利用する区画からは各表を外し、記録本体はarenaごと解放する。

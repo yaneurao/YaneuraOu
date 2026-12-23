@@ -301,9 +301,33 @@ class BasicDfpnSolver {
     // 同じ根を探索するワーカーだけで共有する。探索中は変更・破棄しない。
     // 異なる根で局面表を共有する場合も、同時使用するワーカー番号は表内で重複させない。
     void set_restart_signals(PositionRestartSignals* signals) { restart_signals_ = signals; }
-    // 探索の前後だけ呼ぶ。ChildBufferLease が全Recordを破棄してから
-    // 空の子配列だけを交換し、探索ごとの表や停止フラグは持ち越さない。
-    void swap_child_buffers(std::deque<ChildBuffers>& buffers) { child_scratch_.swap(buffers); }
+
+    // 探索器と深さ別の作業領域はワーカーに常駐する。共有表・停止通知は
+    // １回の探索だけ有効なので、全ワーカー停止後の証明復元を終えてから外す。
+    bool bind_parallel_search(ConcurrentPositionRecordTable& records, PositionRestartSignals& signals,
+                              unsigned id) {
+        ASSERT_LV3(!shared_records_ && !worker_id_);
+        shared_records_ = &records;
+        restart_signals_ = &signals;
+        return !records.parallel_enabled() || set_worker_id(id);
+    }
+    void release_parallel_search() {
+        shared_records_ = nullptr;
+        restart_signals_ = nullptr;
+        worker_id_.reset();
+        stop_ = nullptr;
+        group_stop_ = nullptr;
+        progress_nodes_ = nullptr;
+        pv_progress_ = nullptr;
+        short_search_ = {};
+        dag_frames_.clear();
+        // 長手数の問題で深くなった分は解放する。子配列は通常1段約21KiB。
+        constexpr std::size_t retainedPlies = 16;
+        if (child_scratch_.size() > retainedPlies) child_scratch_.resize(retainedPlies);
+        if (attack_check_scratch_.size() > retainedPlies) attack_check_scratch_.resize(retainedPlies);
+        if (attack_move_scratch_.size() > retainedPlies) attack_move_scratch_.resize(retainedPlies);
+        if (defense_escape_scratch_.size() > retainedPlies) defense_escape_scratch_.resize(retainedPlies);
+    }
 
     DfpnResult search(Position& pos, std::uint64_t node_limit, int depth_limit,
                               std::uint64_t proof_tree_node_limit = 0,

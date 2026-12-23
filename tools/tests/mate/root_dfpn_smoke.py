@@ -39,13 +39,15 @@ def main(engine, eval_dir):
             send("setoption name " + option)
         easy = "sfen 4k4/9/4P4/9/9/9/9/9/4K4 b G2r2b3g4s4n4l17p 1"
         hard = "sfen 8l/3P4g/3pp1gpn/9/2l4P1/4lk2P/6P+p+B/3L1+p3/7N+p b 2RBSP2g3s2n7p 1"
-        for threads in (1, 4):
+        for threads in (1, 4, 1):
             send(f"setoption name Threads value {threads}")
             send("isready")
             until("readyok")
             lines = search(hard)
             assert any(" seldepth " in x and " seldepth 0 " not in x and " nodes 0 " not in x for x in lines), lines
             search(hard, stop=True)
+            lines = search(hard)
+            assert any(" seldepth " in x and " seldepth 0 " not in x for x in lines), lines
             lines = search(easy)
             assert lines[-1] == "bestmove G*5b" and any(
                 "score mate 1 " in x and " nodes 0 " in x and " pv G*5b" in x for x in lines), lines

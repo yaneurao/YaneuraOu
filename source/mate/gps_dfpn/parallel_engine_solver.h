@@ -60,15 +60,26 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     // 常に根の構造と合計ノード数を検査し、共有arenaは表予算以下に制限する。
     void set_cycle_fallback_study(CycleFallbackConfig config) { cycle_fallback_ = config; }
 #endif
-    void alloc(std::size_t size_mb) override {
-        storage_.reset();
-        shards_.reset();
-        positions_.trim(0);
-        constexpr std::size_t MB = 1024 * 1024;
-        table_bytes_ = size_mb > std::numeric_limits<std::size_t>::max() / MB
-                     ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+    // isreadyで呼ぶ。Threads変更時も残ったワーカーはそのまま使う。
+    bool prepare_workers() {
+        group_.workers.reserve(workers_);
+        group_.worker_table_limits.reserve(workers_);
+        return positions_.prepare(workers_) && shards_.prepare();
     }
-    // 通常対局ではisready時に先に確保できる。詰将棋版は従来どおり遅延確保。
+    void alloc(std::size_t size_mb) override {
+        constexpr std::size_t MB = 1024 * 1024;
+        const auto bytes = size_mb > std::numeric_limits<std::size_t>::max() / MB
+                         ? std::numeric_limits<std::size_t>::max() : size_mb * MB;
+        if (bytes && bytes == table_bytes_) return;
+        storage_.reset();
+        table_bytes_ = bytes;
+        if (!bytes) {
+            shards_.reset();
+            positions_.trim(0);
+            group_ = {};
+        }
+    }
+    // USIではisready時に確保する。直接呼び出す場合は初回探索時にも確保可能。
     bool prepare_storage() {
         if (!storage_) {
             const auto alignment = BoundedArena::allocation_alignment();
@@ -88,6 +99,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         storage_.reset();
         shards_.reset();
         positions_.trim(0);
+        group_ = {};
         constexpr std::size_t BytesPerNode = 512;
         table_bytes_ = nodes_limit > std::numeric_limits<std::size_t>::max() / BytesPerNode
                      ? std::numeric_limits<std::size_t>::max() : nodes_limit * BytesPerNode;
@@ -225,17 +237,16 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
             search_config.depth_scoped_records = true;
             search_config.depth_frontier_refutation = true;
         }
-        // 短手数で解ける場合は大きな表を確保しない。通常探索に入ったら
-        // USI_Hash分の領域だけを次の探索にも使う。表そのものは毎回破棄する。
+        // 表の記録は毎回破棄し、確保済みの領域だけを次の探索にも使う。
         if (!prepare_storage()) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS table storage allocation failed";
             return Move::none();
         }
-        const auto group = run_position_parallel_with_arena_budget(root, table_bytes_, workers_, executor_,
-                                                                    node_limit, depth,
-                                                                    std::numeric_limits<u64>::max(), &stop, search_config,
-                                                                    &progress_, from_root, storage_.get(), &positions_, &shards_);
+        group_ = run_position_parallel_with_arena_budget(
+          root, table_bytes_, workers_, executor_, node_limit, depth, std::numeric_limits<u64>::max(),
+          &stop, search_config, &progress_, from_root, storage_.get(), &positions_, &shards_, std::move(group_));
+        const auto& group = group_;
         if (!group.started) {
             out_of_memory_.store(true, std::memory_order_relaxed);
             reason_ = "GPS parallel worker group could not start";
@@ -421,6 +432,7 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     };
     std::unique_ptr<unsigned char, StorageDeleter> storage_{nullptr, StorageDeleter{}};
     WorkerPositions positions_;
+    PositionParallelResult group_;
     ConcurrentPositionRecordTable::ShardStorage shards_;
     PositionParallelExecutor executor_;
     SharedMateTable* shared_table_ = nullptr;

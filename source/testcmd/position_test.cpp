@@ -11895,6 +11895,8 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 tester.test("GPS parallel incomplete reason distinguishes worker limits", reasonOk);
                 adapter.set_parallel_executor(4, adapterExecutor);
                 adapter.alloc(8);
+                const bool prepared = adapter.prepare_workers() && adapter.prepare_storage();
+                tester.test("GPS prepares workers before search", prepared);
                 Mate::Dfpn::MateConfig mateConfig;
                 mateConfig.max_nodes = 5000;
                 adapter.set_config(mateConfig);
@@ -11906,9 +11908,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 {
                     const auto* storage = adapter.storage_.get();
                     const auto* firstPosition = adapter.positions_.get(0);
-                    bool reused = storage && adapter.mate_dfpn(pos).is_ok()
+                    const auto* firstSolver = prepared ? &adapter.positions_.solver(0) : nullptr;
+                    const auto* results = adapter.group_.workers.data();
+                    const auto* limits = adapter.group_.worker_table_limits.data();
+                    adapter.alloc(8);
+                    adapter.set_parallel_executor(1, adapterExecutor);
+                    bool reused = prepared && storage && adapter.mate_dfpn(pos).is_ok()
+                               && adapter.group_.workers.size() == 1
+                               && &adapter.positions_.solver(0) == firstSolver
+                               && adapter.group_.workers.data() == results
+                               && adapter.group_.worker_table_limits.data() == limits
                                && adapter.storage_.get() == storage && adapter.hashfull() == 0
                                && firstPosition && adapter.positions_.get(0) == firstPosition;
+                    adapter.set_parallel_executor(4, adapterExecutor);
+                    reused = reused && adapter.prepare_workers() && adapter.mate_dfpn(pos).is_ok()
+                          && adapter.group_.workers.size() == 4 && adapter.group_.workers.data() == results
+                          && &adapter.positions_.solver(0) == firstSolver;
+                    tester.test("GPS reuses solver and result buffers across 4/1/4 workers", reused);
                     adapter.alloc_by_nodes_limit(16385);
                     reused &= !adapter.storage_;
                     adapter.set_parallel_executor(3, adapterExecutor);

@@ -120,6 +120,10 @@ class ConcurrentPositionRecordTable {
         friend class ConcurrentPositionRecordTable;
         std::unique_ptr<Shard[]> idle_;
        public:
+        bool prepare() {
+            if (!idle_) idle_.reset(new (std::nothrow) Shard[ShardCount]);
+            return bool(idle_);
+        }
         void reset() { idle_.reset(); }
     };
 

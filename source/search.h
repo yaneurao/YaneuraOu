@@ -76,7 +76,7 @@ struct SearchOptions
     SearchOptions();
 #if defined(USE_ROOT_DFPN)
     std::shared_ptr<class RootDfpn> rootDfpn;
-    void prepare_root_dfpn(const OptionsMap& options);
+    void prepare_root_dfpn(const OptionsMap& options, ThreadPool& pool);
 #endif
 
     // この構造体メンバーに対応するエンジンオプションを生やす

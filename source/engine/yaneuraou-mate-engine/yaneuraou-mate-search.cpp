@@ -659,6 +659,8 @@ class YaneuraOuMateEngine: public Engine {
             task(0);
             mateThreads.wait_for_helpers();
         });
+        if (usePositionParallel && (!positionParallelSolver.prepare_workers() || !positionParallelSolver.prepare_storage()))
+            sync_cout << "info string GPSdfpn worker allocation failed" << sync_endl;
         Generic::resize_with_numa(mateThreads, numaContext.get_numa_config(),
                                   std::string(options["NumaPolicy"]), count, boundNodes);
         mateThreads.set_workers([&](std::size_t i) {
