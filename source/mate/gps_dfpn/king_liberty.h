@@ -45,10 +45,12 @@ inline bool attacks_escape(const Position& pos, Square to, const Bitboard& occup
          | (Attacks::silverEffect<defense>(to) & pos.pieces(SILVER_HDK))
          | (Attacks::goldEffect<defense>(to) & pos.pieces(GOLDS_HDK))) & ours)
         return true;
-    const auto [bishop, rook] = Attacks::both_attacks_bb(to, occupied);
-    return bool(((bishop & pos.pieces(BISHOP_HORSE))
-                 | (rook & (pos.pieces(ROOK_DRAGON)
-                            | (Attacks::lanceStepEffect<defense>(to) & pos.pieces(LANCE))))) & ours);
+    // 遮蔽物を無視しても届かない遠方駒は、占有に依存する利きを求めず除く。
+    const auto bishops = ours & pos.pieces(BISHOP_HORSE) & Attacks::bishopStepEffect(to);
+    const auto rooks = ours & ((pos.pieces(ROOK_DRAGON) & Attacks::rookStepEffect(to))
+                               | (pos.pieces(LANCE) & Attacks::lanceStepEffect<defense>(to)));
+    return (bishops && (Attacks::bishopEffect(to, occupied) & bishops))
+        || (rooks && (Attacks::rookEffect(to, occupied) & rooks));
 }
 
 // 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
