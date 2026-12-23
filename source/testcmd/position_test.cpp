@@ -7417,6 +7417,17 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto interiorKing = king_liberty_mask(pos, BLACK, true);
         tester.test("GPS edge liberty filters outer ranks",
                     edgeKing == 0x1f && interiorKing == 0x07);
+        // ８方向の隣接駒と２枚の桂で同じ升に利く最大ケース。
+        bool maxSupport = true;
+        for (Color side : {BLACK, WHITE}) {
+            pos_init(side == BLACK ? "8k/9/9/3SRS3/3G1G3/3SRS3/3N1N3/9/K8 b - 1"
+                                   : "8k/9/3n1n3/3srs3/3g1g3/3srs3/9/9/K8 w - 1");
+            EffectCountCache cache;
+            const auto support = cache.support(pos, side, SQ_55);
+            maxSupport &= support.attack == 10 && support.defense == 0
+                       && cache.count(pos, side, SQ_55) == 10 && cache.count(pos, ~side, SQ_55) == 0;
+        }
+        tester.test("GPS support cache holds ten attackers for either color", maxSupport);
         pos_init("9/9/4k4/9/4R4/9/9/9/K8 b - 1");
         EffectCountCache rayCache;
         const auto xray = king_liberty_mask(pos, BLACK, false);
