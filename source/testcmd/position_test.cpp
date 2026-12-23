@@ -1092,6 +1092,23 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS OSL arena map preserves entries on allocation failure", ok && arena.used() == 0);
         }
         {
+            // 互換表は登録済みでも先読み時にnullptrを返す。固定表と区別する。
+            BoundedArena arena(65536);
+            PathTable fixed(BLACK, nullptr, &arena), fallback(BLACK);
+            const HASH_KEY board(2);
+            bool ok = fixed.known_empty(fixed.prefetch_bucket_head(board));
+            for (auto* paths : {&fixed, &fallback})
+            {
+                LoopToDominance loop;
+                auto* record = paths->try_allocate(board, HAND_ZERO, 1, loop);
+                const auto head = paths->prefetch_bucket_head(board);
+                ok = ok && record && !paths->known_empty(head)
+                  && paths->probe_from(head, board, HAND_ZERO) == record
+                  && !paths->probe_from(head, board, PIECE_TO_HAND[PAWN]);
+            }
+            tester.test("GPS path prefetch distinguishes an empty bucket from a fallback lookup", ok);
+        }
+        {
             // Same board key and black hand, but a different white hand: a
             // detectable inconsistency must not overwrite or reuse a proof.
             BoundedArena arena(8 * 1024 * 1024);
