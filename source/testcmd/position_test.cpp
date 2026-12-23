@@ -9899,7 +9899,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto invalidBranch = potentialFalseBranch;
             invalidBranch.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
-            std::array<bool, MAX_MOVES> targets{};
+            std::bitset<MAX_MOVES> targets{};
             targets[0] = true;
             const auto before = pos.sfen();
             const auto result = detect_false_branch(pos, invalidBranch, targets);
@@ -9976,7 +9976,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             auto same = potentialFalseBranch;
             same.children[1].move = same.children[0].move;
-            std::array<bool, MAX_MOVES> targets{};
+            std::bitset<MAX_MOVES> targets{};
             targets[0] = targets[1] = true;
             const auto identical = detect_false_branch(pos, same, targets);
             same.children[1].state.record.best_move = make_move(SQ_55, SQ_57, W_ROOK);
@@ -9986,7 +9986,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         }
         potentialFalseBranch.children[0].state.record.best_move = Move::none();
-        std::array<bool, MAX_MOVES> invalidTargets{};
+        std::bitset<MAX_MOVES> invalidTargets{};
         invalidTargets[0] = true;
         const auto invalidContinuation = detect_false_branch(pos, potentialFalseBranch, invalidTargets);
         tester.test("GPS false branch rejects missing continuation and restores position",

@@ -4,7 +4,7 @@
 #define GPS_DFPN_DEFENSE_ITERATION_H_INCLUDED
 
 #include <algorithm>
-#include <array>
+#include <bitset>
 #include <cassert>
 #include <cstdint>
 #include <optional>
@@ -36,7 +36,7 @@ struct DefenseIteration {
 // 対象の応手とその子のbest_moveの後、全て同一局面に合流するかを調べる。
 // 手の適用ができない場合は判定不能。いずれの場合も局面は元に戻す。
 inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode& node,
-                                                const std::array<bool, MAX_MOVES>& targets) {
+                                                const std::bitset<MAX_MOVES>& targets) {
     if (node.children.size() > targets.size())
         return std::nullopt;
     // 受方玉の逃げ先が異なれば、次の攻方の合法手で受方玉の位置は変わらず、
@@ -130,16 +130,16 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     SacrificeBlockContributions blocks;
     std::uint64_t dag_max = 0, max_proof = 0;
     bool possible_false_branch = !exactHistory && !node.record.false_branch;
-    // 本家と同じく、今回の候補手に対応する部分だけ初期化する。
-    // detect_false_branch() も node.children.size() 未満だけを参照する。
-    std::array<bool, MAX_MOVES> targets;
-    std::fill_n(targets.begin(), node.children.size(), false);
+    // 合流候補は巡回ごとの一時的な印。64手を超えても追加確保せず、
+    // 未選択時は候補の有無をワード単位で判定する。
+    std::bitset<MAX_MOVES> targets;
+    const auto solved = node.record.solved.low_bits();
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
         const auto child = FixedOnly ? node.children.fixed_child(i) : node.children[i];
         if (exactHistory && child.state.path) return out;
         if (child.history_blocked && (!exactHistory || !blocked || !blocked->test(i))) return out;
-        if (node.record.solved.test(i))
+        if (i < 64 ? (solved & (std::uint64_t(1) << i)) != 0 : node.record.solved.test(i))
             continue;
         if (child.skipped)
             return out;
@@ -219,9 +219,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
         // OSLは、解決済みの子を除いた後に合流候補が空でも印を立てる。
         // 部分幅から全幅に移る際、この印を局面記録に引き継ぐ。
         // 履歴付き探索では経路依存のため合流補正を使わない。
-        // 候補が空かどうかは未選択時だけ必要。初期化済みの範囲だけ調べる。
-        if (possible_false_branch && selection.next_index() >= node.children.size()
-            && std::none_of(targets.begin(), targets.begin() + node.children.size(), [](bool target) { return target; }))
+        if (possible_false_branch && selection.next_index() >= node.children.size() && targets.none())
             out.false_branch = true;
         out.status = blocked && selection.next_index() < node.children.size()
                    ? DefenseIterationStatus::Blocked : DefenseIterationStatus::NoCandidate;
