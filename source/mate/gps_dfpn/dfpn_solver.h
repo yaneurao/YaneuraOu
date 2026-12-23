@@ -1840,8 +1840,14 @@ class BasicDfpnSolver {
                     node.record = std::move(restart->record);
                 }
             }
-            auto it = select_attack_iteration<true>(pos, node, path, threshold, average, nodes_, limit_, first,
-                                                     visit.path_record().distance, nullptr, bool(working));
+            // 通常のGPSdfpnでは王手の合流による反証数の膨張を抑える。
+            // OSL照合用の探索は従来の合流判定を使う。
+            auto select = [&](auto weak) {
+                return select_attack_iteration<true, true, decltype(weak)::value>(
+                  pos, node, path, threshold, average, nodes_, limit_, first,
+                  visit.path_record().distance, nullptr, bool(working));
+            };
+            auto it = short_search_.native_move_generation ? select(std::true_type{}) : select(std::false_type{});
             first = false;
             node.record.dag_moves = std::move(it.dag_moves);
             threshold = it.threshold;

@@ -6704,6 +6704,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS promotion pair preserves DAG bits across word boundaries", pairBoundary);
         // 既に合流扱いの子と今回初めて印を付ける不成の反証数は最大値で集約。
         // 先に読み終えた成り手だけは、次の巡回から集約に加わる。
+        bool weakSum = true;
         bool pairSum = promotionIndex + 1 < promotionNode.children.size();
         for (std::size_t second : {2u, 63u, 64u, 65u, 149u, 150u, 151u})
         {
@@ -6727,6 +6728,18 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                                                         ProofDisproof(1000, 1000), 1, 0, 10000, false);
             const auto plain = select_attack_iteration<true>(pos, choices, promotionPath,
                                                              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            const auto weak = select_attack_iteration<true, true, true>(
+              pos, choices, promotionPath, ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            weakSum &= weak.status == AttackIterationStatus::Descend && weak.disproof_sum == 9
+                    && weak.next_index == second - 1 && weak.child_threshold
+                    && weak.child_threshold->disproof() == 998;
+            // 反証数の圧縮で、子の既存値が親の閾値を超えていても探索を進める。
+            choices.children[0].state.record.proof_disproof = ProofDisproof(9, 3000);
+            const auto compressed = select_attack_iteration<true, true, true>(
+              pos, choices, promotionPath, ProofDisproof(1000, 2000), 1, 0, 10000, false);
+            weakSum &= compressed.disproof_sum < 2000 && compressed.child_threshold
+                    && compressed.child_threshold->disproof() == 5000 - compressed.disproof_sum;
+            choices.children[0].state.record.proof_disproof = ProofDisproof(9, 7);
             pairSum &= plain.status == first.status && plain.next_index == first.next_index
                     && plain.minimum == first.minimum && plain.second == first.second
                     && plain.disproof_sum == first.disproof_sum && plain.child_threshold == first.child_threshold
@@ -6739,6 +6752,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             pairSum &= first.status == AttackIterationStatus::Descend && first.disproof_sum == 11
                     && next.status == AttackIterationStatus::Descend && next.disproof_sum == 7;
         }
+        tester.test("GPS WPNS counts active checks and bounds a nonmaximum child", weakSum && pairSum);
         tester.test("GPS promotion DAG changes disproof grouping within a pass", pairSum);
         {
             const std::vector<ExactHistoryPosition> history{ExactHistoryPosition(pos)};
