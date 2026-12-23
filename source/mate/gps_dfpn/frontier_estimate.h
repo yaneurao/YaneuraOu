@@ -31,16 +31,20 @@ inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
     // 2枚以上の利きに加点すると短い詰みを後回しにしやすいので省く。
     // 片玉と本家照合用ビルドはOSLの補正を維持する。
     std::uint32_t proof = liberty_proof;
-#if !defined(GPS_DFPN_TRACE_COMPARE)
-    if (!native_order || pos.square<KING>(pos.side_to_move()) == SQ_NB)
+#if defined(GPS_DFPN_TRACE_COMPARE)
+    constexpr bool native_two_king = false;
+#else
+    const bool native_two_king = native_order && pos.square<KING>(pos.side_to_move()) != SQ_NB;
 #endif
+    if (!native_two_king)
         proof += defense_support >= 2;
     std::uint32_t disproof = 1;
     // 未探索の子では同じ着手先の利き数で証明コストも求め、再照会を省く。
     const int attackers = attack_support + int(move.is_drop());
     const bool capture = !move.is_drop() && !pos.empty(to);
+    const auto cost = capture ? 0 : sacrifice_proof_cost(move, attackers, defense_support);
     if (proof_cost)
-        *proof_cost = capture ? 0 : sacrifice_proof_cost(move, attackers, defense_support);
+        *proof_cost = cost;
     if (attackers > defense_support)
         disproof = 2;
     else if (capture)
@@ -51,7 +55,9 @@ inline ProofDisproof attack_frontier_estimate(const Position& pos, Move move,
         else
             ++proof;
     }
-    else
+    // 子選択で proof_cost を加える。双玉の通常生成順では、捨て駒のコストが
+    // 既に付いた王手に、同じ利き不足を理由にさらに1を加えない。
+    else if (!native_two_king || !cost)
         ++proof;
     return ProofDisproof(proof, disproof);
 }

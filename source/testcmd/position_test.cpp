@@ -7178,9 +7178,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS frontier estimate for multiple defending effects",
                     attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(5, 1));
 #if !defined(GPS_DFPN_TRACE_COMPARE)
-        tester.test("GPS native order avoids extra multi-defender penalty with both kings",
+        std::uint8_t sacrificeCost = 0;
+        tester.test("GPS native order charges a defended sacrifice only once",
                     attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
-                                             nullptr, true) == ProofDisproof(4, 1));
+                                             &sacrificeCost, true) == ProofDisproof(3, 1)
+                    && sacrificeCost == 2);
+        tester.test("GPS native estimate is independent of cost output",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             nullptr, true) == ProofDisproof(3, 1));
         pos_init("4k4/9/9/4ps3/9/9/4R4/9/9 b G 1");
         tester.test("GPS native order retains the single-king estimate",
                     attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
@@ -11955,11 +11960,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ShortSearchConfig referenceConfig;
                     referenceConfig.proof_tree_oracle_fallback = true;
                     referenceConfig.proof_tree_strict_twofold = true;
-#if defined(GPS_DFPN_RESEARCH_OPTIONS)
-                    // 比較側も研究用adapterと同じ探索・復元設定にする。
-                    referenceConfig.fixed_proof_graph = true;
+                    // 復元分を別に数える点を除き、製品版でも実際の探索・復元設定を使う。
                     referenceConfig.osl_partial_defense = true;
                     referenceConfig.native_move_generation = true;
+#if defined(YANEURAOU_MATE_ENGINE) || defined(GPS_DFPN_RESEARCH_OPTIONS)
+                    referenceConfig.fixed_proof_graph = true;
+#if !defined(LONG_EFFECT_LIBRARY) && defined(USE_MATE_1PLY)
+                    referenceConfig.single_king_quick_min_depth = 16;
+#endif
                     referenceConfig.fixed_proof_alternate_checks = true;
 #endif
                     const int referenceDepth = std::min<int>(MAX_PLY - 1, int(pos.remaining_state_capacity() - 3));
