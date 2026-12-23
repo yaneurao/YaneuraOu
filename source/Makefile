@@ -795,7 +795,22 @@ endif
 
 .SECONDEXPANSION:
 
-link_cmd = $(COMPILER) -o $@ $(OBJECTS) $(CUDA_OBJECTS) $(OBJC_OBJECTS) $(LDFLAGS) $(CPPFLAGS) $(LIBS)
+link_cppflags = $(CPPFLAGS)
+ifneq (,$(findstring em++,$(COMPILER)))
+ifneq (,$(filter mate/gps_dfpn/osl_arena_map.cpp,$(SOURCES)))
+# osl_arena_map.cpp はメモリ上限到達を例外で処理する。em++ はリンク時にも
+# 例外サポートが必要。ほかの翻訳単位のコンパイルは -fno-exceptions のまま。
+link_cppflags = $(filter-out -fno-exceptions,$(CPPFLAGS)) -fexceptions
+endif
+
+ifeq ($(YANEURAOU_EDITION),YANEURAOU_MATE_ENGINE)
+# 巨大な Position::UnitTest の最適化で emsdk 3.1.43 の wasm-ld が約12GiBを消費する。
+# -fno-lto だけでは clang 側に負荷が移るため、テスト用の翻訳単位だけ最適化を外す。
+$(OBJDIR)/testcmd/position_test.o: override CPPFLAGS += -fno-lto -O0
+endif
+endif
+
+link_cmd = $(COMPILER) -o $@ $(OBJECTS) $(CUDA_OBJECTS) $(OBJC_OBJECTS) $(LDFLAGS) $(link_cppflags) $(LIBS)
 compile_cpp_cmd = $(COMPILER) $(CPPFLAGS) $(INCLUDE) -o $@ -c $*.cpp
 compile_cuda_cmd = nvcc $(NVCC_CPPFLAGS) $(INCLUDE) -o $@ $*.cu
 compile_objc_cmd = $(COMPILER) $(CPPFLAGS) -fobjc-arc $(INCLUDE) -o $@ -c $*.mm

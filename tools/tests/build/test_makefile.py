@@ -53,6 +53,36 @@ class MakeCommandTest(unittest.TestCase):
     def output(self):
         return subprocess.check_output([str(self.root / "engine")], text=True).strip()
 
+    def test_wasm_arena_exceptions(self):
+        arena = "mate/gps_dfpn/osl_arena_map.cpp"
+        (self.source / arena).parent.mkdir(parents=True)
+        (self.source / arena).touch()
+        compiler = self.source / "em++"
+        compiler.write_text('#!/bin/sh\necho "args $*"\n')
+        compiler.chmod(0o755)
+
+        def commands(sources):
+            result = self.make("COMPILER=./em++", "TARGET_CPU=WASM",
+                               "SOURCES=" + sources, goal="tournament")
+            return [line.split() for line in result.stdout.splitlines()
+                    if line.startswith("args ")]
+
+        def exceptions(args):
+            return [arg for arg in args if arg in ("-fexceptions", "-fno-exceptions")]
+
+        for sources in ("probe.cpp", "probe.cpp " + arena):
+            with self.subTest(sources=sources):
+                cmds = commands(sources)
+                link, = [cmd for cmd in cmds if "-c" not in cmd]
+                probe, = [cmd for cmd in cmds if "probe.cpp" in cmd]
+                self.assertEqual(exceptions(probe), ["-fno-exceptions"])
+                if arena in sources:
+                    compile_arena, = [cmd for cmd in cmds if arena in cmd]
+                    self.assertEqual(exceptions(compile_arena)[-1], "-fexceptions")
+                    self.assertEqual(exceptions(link), ["-fexceptions"])
+                else:
+                    self.assertEqual(exceptions(link), ["-fno-exceptions"])
+
     def test_same_settings_and_link_only_changes(self):
         self.make()
         before = self.stamp()
