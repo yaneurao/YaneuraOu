@@ -186,7 +186,8 @@ inline std::optional<std::vector<Move>> osl_escape_dfpn_order(const Position& po
                                                                OslEscapeOrderScratch* scratch = nullptr,
                                                                std::vector<Move>* reusable_result = nullptr) {
     // nullptr のときは駒番号を追跡しない。照合用の経路だけ駒番号表を受け取る。
-    constexpr bool Native = std::is_same_v<Numbers, std::nullptr_t>;
+    // number_and_sort 内の if constexpr でもキャプチャせずに参照できるようにする (MSVC C2131)。
+    static constexpr bool Native = std::is_same_v<Numbers, std::nullptr_t>;
     if constexpr (!Native) {
         if (numbers.turn() != pos.side_to_move())
             return std::nullopt;
