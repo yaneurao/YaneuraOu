@@ -45,9 +45,23 @@ class TwinList {
         return count;
     }
     bool contains(const PathEncoding& path) const {
-        for (const auto& chunk : paths_)
+        for (const auto& chunk : paths_) {
+#if defined(USE_AVX512)
+            // 8～14件なら末尾と先頭の8件ずつで全件を覆える。
+            // 重複部分は一致の有無に影響せず、未使用領域も読み込まない。
+            if (chunk.count >= 8) {
+                static_assert(std::tuple_size_v<decltype(chunk.values)> <= 16);
+                const auto key = _mm512_set1_epi64(static_cast<std::int64_t>(path.value()));
+                const auto* first = chunk.values.data();
+                if (_mm512_cmpeq_epi64_mask(_mm512_loadu_si512(first + (chunk.count - 8)), key)
+                    || _mm512_cmpeq_epi64_mask(_mm512_loadu_si512(first), key))
+                    return true;
+                continue;
+            }
+#endif
             for (auto i = chunk.count; i > 0; --i)
                 if (chunk.values[i - 1] == path.value()) return true;
+        }
         return false;
     }
     bool contains_after_move(const PathEncoding& parent, Move move) const {

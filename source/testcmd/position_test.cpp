@@ -8134,6 +8134,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             retained &= limited.size() == 30 && limited.contains(first) && limited.contains(second);
             limited.clear();
             tester.test("GPS twin lookup crosses chunk boundaries", retained && twinArena.used() == 0);
+            // 各チャンクの先頭・末尾だけでなく、比較範囲の重なる部分も検査する。
+            bool matches = true;
+            std::vector<PathEncoding> signatures;
+            for (int i = 0; i < 30; ++i) {
+                auto path = first;
+                path.push(make_move_drop(ROOK, Square(i), BLACK));
+                matches &= !limited.contains(path) && limited.push_front(path, &twinArena);
+                signatures.push_back(path);
+                for (const auto& known : signatures)
+                    matches &= limited.contains(known);
+                matches &= !limited.contains(first); // 値0も有効な手順。
+            }
+            limited.clear();
+            tester.test("GPS twin lookup covers every occupied slot", matches && twinArena.used() == 0);
             TwinList mixed;
             const bool mixedAdded = mixed.push_front(first) && !mixed.push_front(second, &twinArena);
             const bool mixedFound = mixed.size() == 1 && mixed.contains(first) && !mixed.contains(second);
