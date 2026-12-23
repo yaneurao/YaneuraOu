@@ -40,7 +40,7 @@ class DefenseChildren {
         bool history_blocked = false;
     };
    private:
-    // 本家と同じ150手分の固定配列。超過した場合だけ別領域を使う。
+    // 攻方と共通の固定配列。超過した場合だけ別領域を使う。
     static constexpr std::size_t FixedCapacity = ChildFixedCapacity;
     using Storage = ChildStorage;
     std::unique_ptr<Storage> fixed_;
@@ -53,8 +53,7 @@ class DefenseChildren {
         Ref<Record> record;
         Ref<Path> path;
         Ref<unsigned> working;
-        Ref<std::optional<ChildPositionKey>> child_key;
-        operator DefenseChild() const { return {record, path, working, child_key}; }
+        operator DefenseChild() const { return {record, path, working}; }
     };
     template<bool Const> struct Reference {
         using MoveRef = std::conditional_t<Const, const Move&, Move&>;
@@ -150,7 +149,7 @@ class DefenseChildren {
         push_back(child.move, std::move(child.state), child.skipped, child.history_blocked);
     }
     // 攻方と同様、照会した記録は中間の Child に移さず各配列へ直接渡す。
-    // 通常の展開は reserve 済み。初回確保と151手目以降の処理だけを分離する。
+    // 通常の展開は reserve 済み。初回確保と固定容量を超えた候補の処理だけを分離する。
     FORCE_INLINE void push_back(Move move, DefenseChild&& state, bool skipped = false, bool history_blocked = false) {
         if (!fixed_) reserve(1);
         const auto i = size_;
@@ -164,7 +163,6 @@ class DefenseChildren {
         ::new (static_cast<void*>(&storage.records[i])) Record(std::move(state.record));
         ++storage.live_records;
         storage.paths[i] = state.path;
-        storage.keys[i] = state.child_key;
         storage.payloads[i] = {false, skipped, history_blocked, state.working};
         ++size_;
     }
@@ -180,29 +178,28 @@ class DefenseChildren {
         fixed_->moves[i] = move;
         fixed_->record(i) = std::move(state.record);
         fixed_->paths[i] = state.path;
-        fixed_->keys[i] = state.child_key;
         fixed_->payloads[i] = {false, skipped, history_blocked, state.working};
     }
     Reference<false> operator[](std::size_t i) {
         assert(i < size_);
         if (i >= FixedCapacity) {
             auto& c = overflow_[i - FixedCapacity];
-            return {c.move, {c.state.record, c.state.path, c.state.working, c.state.child_key}, c.skipped, c.history_blocked};
+            return {c.move, {c.state.record, c.state.path, c.state.working}, c.skipped, c.history_blocked};
         }
         auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working}, p.skipped, p.history_blocked};
     }
     // 攻方と同じく、固定配列に収まる巡回では必要な配列だけを直接読む。
     FORCE_INLINE Reference<true> fixed_child(std::size_t i) const {
         assert(i < size_ && i < FixedCapacity);
         const auto& p = fixed_->payloads[i];
-        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working, fixed_->keys[i]}, p.skipped, p.history_blocked};
+        return {fixed_->moves[i], {fixed_->record(i), fixed_->paths[i], p.working}, p.skipped, p.history_blocked};
     }
     Reference<true> operator[](std::size_t i) const {
         assert(i < size_);
         if (i >= FixedCapacity) {
             const auto& c = overflow_[i - FixedCapacity];
-            return {c.move, {c.state.record, c.state.path, c.state.working, c.state.child_key}, c.skipped, c.history_blocked};
+            return {c.move, {c.state.record, c.state.path, c.state.working}, c.skipped, c.history_blocked};
         }
         return fixed_child(i);
     }

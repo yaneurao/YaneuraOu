@@ -8673,14 +8673,13 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         const auto keyOnlyChild = child_key_without_move(pos, checkingDrop);
         pos.do_move(checkingDrop);
-        const bool storedAttackKey = firstChild && firstChild->child_key
-            && firstChild->child_key->move == checkingDrop
-            && firstChild->child_key->position().board == pos.board_key()
-            && firstChild->child_key->position().stands[BLACK] == pos.hand_of(BLACK)
-            && firstChild->child_key->position().stands[WHITE] == pos.hand_of(WHITE)
-            && firstChild->child_key->position().turn == pos.side_to_move();
+        const bool computedAttackKey = keyOnlyChild
+            && keyOnlyChild->board == pos.board_key()
+            && keyOnlyChild->stands[BLACK] == pos.hand_of(BLACK)
+            && keyOnlyChild->stands[WHITE] == pos.hand_of(WHITE)
+            && keyOnlyChild->turn == pos.side_to_move();
         pos.undo_move(checkingDrop);
-        tester.test("GPS attack child stores its position key", storedAttackKey);
+        tester.test("GPS attack child key matches played position", computedAttackKey);
         RecordTable collisionRecords(BLACK);
         pos.do_move(checkingDrop);
         Record wrongTurnRecord(pos.hand_of(BLACK), pos.hand_of(WHITE));
@@ -9321,71 +9320,66 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS split attack children preserve move and record association", splitSafe);
         }
         {
-            // 本家の固定容量150手と、その直後の例外領域をまたいで検査する。
+            // 固定配列の末尾と拡張領域の先頭をまたいで検査する。
+            constexpr auto last = ChildFixedCapacity - 1, extra = ChildFixedCapacity, count = extra + 1;
             AttackChildren attacks;
             DefenseChildren defenses;
             PathRecord marker;
-            for (unsigned i = 0; i < 151; ++i) {
+            for (unsigned i = 0; i < count; ++i) {
                 AttackChild attack;
                 DefenseChild defense;
                 attack.record.node_count = defense.record.node_count = i;
-                if (i >= 149) { attack.record.solved.set(64); defense.record.solved.set(64); }
-                if (i >= 149) {
-                    attack.child_key = ChildPositionKey{Move::none(), {HASH_KEY(42), {HAND_ZERO, HAND_ZERO}, WHITE}};
-                    defense.child_key = attack.child_key;
+                if (i >= last) { attack.record.solved.set(64); defense.record.solved.set(64); }
+                if (i >= last) {
                     attack.path = defense.path = &marker;
                     attack.proof_cost = 3;
                     attack.pawn_foul = true;
                     attack.working = defense.working = 2;
                     attack.before_loop = ProofDisproof::unknown();
                 }
-                const Move move = i == 150 ? checkingDrop : Move::none();
-                attacks.push_back(move, std::move(attack), i >= 149, i == 149);
-                defenses.push_back({move, std::move(defense), i >= 149, i == 149});
+                const Move move = i == extra ? checkingDrop : Move::none();
+                attacks.push_back(move, std::move(attack), i >= last, i == last);
+                defenses.push_back({move, std::move(defense), i >= last, i == last});
             }
             auto attackCopy = attacks;
             auto defenseCopy = defenses;
-            bool ok = attacks.size() == 151 && defenses.size() == 151
-                   && attacks.move_at(149) == attacks[149].move && attacks.move_at(150) == checkingDrop
-                   && defenses.move_at(149) == defenses[149].move && defenses.move_at(150) == checkingDrop
-                   && attacks[149].state.record.node_count == 149 && attacks[150].state.record.node_count == 150
-                   && defenses[149].state.record.node_count == 149 && defenses[150].state.record.node_count == 150
-                   && attacks[149].state.record.solved.test(64) && defenses[149].state.record.solved.test(64)
-                   && attacks[150].state.record.solved.test(64) && defenses[150].state.record.solved.test(64)
-                   && attackCopy[150].state.child_key && defenseCopy[150].state.child_key
-                   && attackCopy[150].state.child_key->position().board == HASH_KEY(42)
-                   && defenseCopy[150].state.child_key->position().board == HASH_KEY(42)
-                   && attackCopy[150].skipped && defenseCopy[150].skipped;
+            bool ok = attacks.size() == count && defenses.size() == count
+                   && attacks.move_at(last) == attacks[last].move && attacks.move_at(extra) == checkingDrop
+                   && defenses.move_at(last) == defenses[last].move && defenses.move_at(extra) == checkingDrop
+                   && attacks[last].state.record.node_count == last && attacks[extra].state.record.node_count == extra
+                   && defenses[last].state.record.node_count == last && defenses[extra].state.record.node_count == extra
+                   && attacks[last].state.record.solved.test(64) && defenses[last].state.record.solved.test(64)
+                   && attacks[extra].state.record.solved.test(64) && defenses[extra].state.record.solved.test(64)
+                   && attackCopy[extra].skipped && defenseCopy[extra].skipped;
             PathTable paths(BLACK);
             const auto generation = paths.generation();
             invalidate_collected_paths(attacks, generation, paths);
             invalidate_collected_paths(defenses, generation, paths);
-            bool preserved = attacks[149].state.path == &marker && attacks[150].state.path == &marker
-                          && defenses[149].state.path == &marker && defenses[150].state.path == &marker;
+            bool preserved = attacks[last].state.path == &marker && attacks[extra].state.path == &marker
+                          && defenses[last].state.path == &marker && defenses[extra].state.path == &marker;
             paths.clear();
             invalidate_collected_paths(attacks, generation, paths);
             invalidate_collected_paths(defenses, generation, paths);
             tester.test("GPS path invalidation covers fixed and overflow children",
-                        preserved && !attacks[149].state.path && !attacks[150].state.path
-                        && !defenses[149].state.path && !defenses[150].state.path);
-            attackCopy.resize(149); defenseCopy.resize(149);
-            attackCopy.resize(151); defenseCopy.resize(151);
-            ok = ok && attackCopy[149].state.record.node_count == 0 && defenseCopy[149].state.record.node_count == 0
-                 && !attackCopy[149].state.path && !defenseCopy[149].state.path
-                 && !attackCopy[149].state.child_key && !defenseCopy[149].state.child_key
-                 && !attackCopy[149].state.proof_cost && !attackCopy[149].state.pawn_foul
-                 && !attackCopy[149].state.working && !defenseCopy[149].state.working
-                 && !attackCopy[149].state.before_loop
-                 && !attackCopy[149].skipped && !defenseCopy[149].skipped
-                 && !attackCopy[149].history_blocked && !defenseCopy[149].history_blocked
-                 && attackCopy[150].state.record.node_count == 0 && defenseCopy[150].state.record.node_count == 0
-                 && !attackCopy[150].skipped && !defenseCopy[150].skipped;
+                        preserved && !attacks[last].state.path && !attacks[extra].state.path
+                        && !defenses[last].state.path && !defenses[extra].state.path);
+            attackCopy.resize(last); defenseCopy.resize(last);
+            attackCopy.resize(count); defenseCopy.resize(count);
+            ok = ok && attackCopy[last].state.record.node_count == 0 && defenseCopy[last].state.record.node_count == 0
+                 && !attackCopy[last].state.path && !defenseCopy[last].state.path
+                 && !attackCopy[last].state.proof_cost && !attackCopy[last].state.pawn_foul
+                 && !attackCopy[last].state.working && !defenseCopy[last].state.working
+                 && !attackCopy[last].state.before_loop
+                 && !attackCopy[last].skipped && !defenseCopy[last].skipped
+                 && !attackCopy[last].history_blocked && !defenseCopy[last].history_blocked
+                 && attackCopy[extra].state.record.node_count == 0 && defenseCopy[extra].state.record.node_count == 0
+                 && !attackCopy[extra].skipped && !defenseCopy[extra].skipped;
             AttackChildren movedAttacks(std::move(attacks));
             DefenseChildren movedDefenses(std::move(defenses));
-            ok = ok && attacks.empty() && defenses.empty() && movedAttacks.size() == 151
-                 && movedDefenses.size() == 151 && movedAttacks[150].state.record.solved.test(64)
-                 && movedDefenses[150].state.record.solved.test(64);
-            tester.test("GPS fixed children preserve entries across 150-move boundary", ok);
+            ok = ok && attacks.empty() && defenses.empty() && movedAttacks.size() == count
+                 && movedDefenses.size() == count && movedAttacks[extra].state.record.solved.test(64)
+                 && movedDefenses[extra].state.record.solved.test(64);
+            tester.test("GPS fixed children preserve entries across the storage boundary", ok);
         }
         {
             // 同じ深さでは攻受で固定領域を再利用し、使用中の領域は奪わない。
@@ -9689,15 +9683,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && context.probe(pos, 5, Move::none(), PIECE_NB, read)
                         && read.solved.test(130) && read.solved.count() == 1 && pos.sfen() == defenseSfen);
         }
+        const auto defenseKeyOnly = child_key_without_move(pos, interpose);
         const auto unknownDefense = probe_defense_child(pos, interpose, defenseRecords, defensePaths);
         pos.do_move(interpose);
-        const bool storedDefenseKey = unknownDefense.child_key && unknownDefense.child_key->move == interpose
-            && unknownDefense.child_key->position().board == pos.board_key()
-            && unknownDefense.child_key->position().stands[BLACK] == pos.hand_of(BLACK)
-            && unknownDefense.child_key->position().stands[WHITE] == pos.hand_of(WHITE)
-            && unknownDefense.child_key->position().turn == pos.side_to_move();
+        const bool computedDefenseKey = defenseKeyOnly
+            && defenseKeyOnly->board == pos.board_key()
+            && defenseKeyOnly->stands[BLACK] == pos.hand_of(BLACK)
+            && defenseKeyOnly->stands[WHITE] == pos.hand_of(WHITE)
+            && defenseKeyOnly->turn == pos.side_to_move();
         pos.undo_move(interpose);
-        tester.test("GPS defense child stores its position key", storedDefenseKey);
+        tester.test("GPS defense child key matches played position", computedDefenseKey);
         {
             // 子局面の保存手が衝突で不正な場合は記録を捨て、合法な王手は維持する。
             RecordTable collisionDefense(WHITE), validDefense(WHITE);

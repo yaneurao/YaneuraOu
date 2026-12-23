@@ -23,10 +23,9 @@ namespace YaneuraOu::Mate::GpsDfpn {
 struct AttackChild {
     AttackChild() = default;
     AttackChild(Record r, const PathRecord* p, std::uint8_t cost, bool foul, unsigned workers = 0,
-                std::optional<ProofDisproof> prior = std::nullopt,
-                std::optional<ChildPositionKey> key = std::nullopt) :
+                std::optional<ProofDisproof> prior = std::nullopt) :
         record(std::move(r)), path(p), proof_cost(cost), pawn_foul(foul), working(workers),
-        before_loop(prior), child_key(key) {}
+        before_loop(prior) {}
 
     // optional の格納先で局面表を照会し、戻り値で record を直接初期化する。
     template<typename Records>
@@ -45,7 +44,6 @@ struct AttackChild {
     unsigned working = 0;
     // 展開時に循環値へ置換する前の値。合流元の追跡は本家と同じくこちらで判定する。
     std::optional<ProofDisproof> before_loop = std::nullopt;
-    std::optional<ChildPositionKey> child_key = std::nullopt;
 };
 
 // 親局面に戻ってから、GPSの子の初期値と打歩詰め変換を適用する。
@@ -109,6 +107,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     // 戻り値の領域に子を作り、初期値の計算後に記録全体を移し直さない。
     std::optional<AttackChild> result;
     PathTable::BucketHead first = nullptr;
+    HASH_KEY board;
+    Hand black;
     if (pos.square<KING>(~attack) == SQ_NB)
         return result;
 
@@ -134,7 +134,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                 if (suspended) pos.gps_end_probe();
 #endif
             }
-            child.child_key.emplace(move, *key);
+            board = key->board;
+            black = key->stands[BLACK];
         }
 
     if (!result)
@@ -142,9 +143,9 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
         ASSERT_LV5(pos.gives_check(move));
         pos.do_move(move, true);
         first = paths.prefetch_bucket_head(pos.board_key());
-        auto& child = result.emplace(pos, records);
-        child.child_key.emplace(move, PredecessorKey{pos.board_key(),
-          {pos.hand_of(BLACK), pos.hand_of(WHITE)}, pos.side_to_move()});
+        result.emplace(pos, records);
+        board = pos.board_key();
+        black = pos.hand_of(BLACK);
         pos.undo_move(move);
     }
 
@@ -154,7 +155,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache, skip_resolved_path, native_order))
         result.reset();
     else if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
-        child.path = paths.probe_from(first, child.child_key->board, child.child_key->stands[BLACK]);
+        child.path = paths.probe_from(first, board, black);
     }
     return result;
 }

@@ -798,10 +798,7 @@ class BasicDfpnSolver {
             // そのため追跡中の表照会は現在のPositionに依存しない。
             // 本家と同じく、盤面を進めず子のキーから合流元を調べる。
             // 子キーが構成できない場合は、従来どおり実着手して調べる。
-            const auto key = child.state.child_key && child.state.child_key->move == child.move
-                           ? std::optional<PredecessorKey>(child.state.child_key->position())
-                           : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
-                                           pos.side_to_move(), child.move, pos.piece_on(child.move.to_sq()));
+            const auto key = child_key_without_move(pos, child.move);
             DagTraceStatus result;
             if (key)
                 result = trace_dag_source(key->board, child.state.record.stands, key->turn,
@@ -846,10 +843,7 @@ class BasicDfpnSolver {
         const Piece captured = pos.piece_on(child.move.to_sq());
         std::optional<PredecessorKey> key;
         if (!needs_position)
-            key = child.state.child_key && child.state.child_key->move == child.move
-                ? std::optional<PredecessorKey>(child.state.child_key->position())
-                : successor_key(pos.board_key(), {pos.hand_of(BLACK), pos.hand_of(WHITE)},
-                                pos.side_to_move(), child.move, captured);
+            key = child_key_without_move(pos, child.move);
         if (!key)
             pos.do_move(child.move);
         ++dag_final_attempts_;

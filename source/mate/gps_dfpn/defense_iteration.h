@@ -87,7 +87,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                                                   std::uint64_t nodes, std::uint64_t node_limit,
                                                   bool first_iteration, const ChildMask* blocked = nullptr,
                                                   bool use_working = false, ChildSearchPolicy policy = {}) {
-    // 150手を超える場合は先頭から拡張領域対応の経路で走査する。
+    // 固定容量を超える場合は先頭から拡張領域対応の経路で走査する。
     // 境界をまたぐ成・不成も隣接したまま判定できる。
     if constexpr (FixedOnly)
         if (node.children.size() > ChildFixedCapacity)
