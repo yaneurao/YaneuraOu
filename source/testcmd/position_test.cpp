@@ -9375,6 +9375,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         tester.test("GPS attack iteration returns child count when all children are solved",
                     allAttackSolved.status == AttackIterationStatus::NoCandidate
                     && allAttackSolved.next_index == manyAttack.children.size());
+        bool widthsOk = slow_increase(0) == 1 && slow_increase(UINT32_MAX) == 32;
+        for (std::uint32_t k = 1; k < 32; ++k)
+        {
+            const auto power = std::uint32_t{1} << k;
+            widthsOk &= slow_increase(power - 1) == k && slow_increase(power) == k + 1;
+        }
+        tester.test("GPS sum restriction counts binary digits at powers of two", widthsOk);
+
         AttackNode groupedNode;
         AttackChild groupedA, groupedB;
         groupedA.record.proof_disproof = ProofDisproof(3, 9);
