@@ -14,6 +14,10 @@
 #include <new>
 #include <mutex>
 
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/mman.h>
+#endif
+
 #include "../../extra/key128.h"
 #include "../../memory.h"
 
@@ -66,6 +70,10 @@ class BoundedArena {
         if (!storage_)
             return;
         capacity_ = bytes;
+#if defined(__linux__) && !defined(__ANDROID__) && defined(MADV_POPULATE_WRITE)
+        if (bytes >= 512ULL * 1024 * 1024 && reinterpret_cast<std::uintptr_t>(storage_) % PageSize == 0)
+            next_page_ = PageSize;
+#endif
         free_.fill(nullptr);
         add_free(::new (storage_) Block{(bytes - sizeof(Block)) | FreeFlag, nullptr});
     }
@@ -124,6 +132,21 @@ class BoundedArena {
                 }
                 if (following) following->prev = prev;
                 publish_usage();
+#if defined(__linux__) && !defined(__ANDROID__) && defined(MADV_POPULATE_WRITE)
+                // 共有表の次の大ページを準備する。分割時に初めて書き込むと、
+                // ページの割り当て中に他の全区画のメモリ確保まで止まってしまう。
+                // 予約位置だけをロック内で進め、OSへの依頼中は共有ロックを離す。
+                if (used_ >= next_page_ - PageSize && next_page_ <= capacity_ - PageSize) {
+                    auto* page = static_cast<unsigned char*>(storage_) + next_page_;
+                    next_page_ += PageSize;
+                    guard.unlock();
+                    if (madvise(page, PageSize, MADV_POPULATE_WRITE) != 0) {
+                        // 未対応のカーネル等では従来の初回書き込みに任せる。
+                        guard.lock();
+                        next_page_ = std::numeric_limits<std::size_t>::max();
+                    }
+                }
+#endif
                 return count;
             }
         }
@@ -283,6 +306,10 @@ class BoundedArena {
         if (next)
             links(next).free_prev = previous;
     }
+#if defined(__linux__) && !defined(__ANDROID__) && defined(MADV_POPULATE_WRITE)
+    static constexpr std::size_t PageSize = 2 * 1024 * 1024;
+    std::size_t next_page_ = std::numeric_limits<std::size_t>::max();
+#endif
     void* storage_ = nullptr;
     // 通常の表ノードはサイズ別に再利用する。大きな連続領域だけを同じリストで扱う。
     static constexpr std::size_t LargeBin = 8;
