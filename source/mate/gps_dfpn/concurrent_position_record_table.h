@@ -458,7 +458,12 @@ class ConcurrentPositionRecordTable {
         const auto removed = collect(cutoff);
         if (force && threshold && removed < std::max<std::size_t>(1, trigger / 8))
             pressure_threshold_ = cutoff + std::min(cutoff, std::numeric_limits<std::size_t>::max() - cutoff);
-        next_gc_.store(size() + std::max<std::size_t>(1, trigger / 8), std::memory_order_relaxed);
+        // 並列探索では全区画の走査中も他のワーカーが記録を追加する。
+        // ミクロコスモス（8GiB・32スレッド）では終盤に回収率が約5%まで
+        // 下がったため、通常GCは開始目安の1/4件増えるまで待つ。
+        // 容量不足時の強制GCと、その回収閾値の調整は従来どおり。
+        const auto growth = std::max<std::size_t>(1, trigger / (parallel_ ? 4 : 8));
+        next_gc_.store(size() + growth, std::memory_order_relaxed);
         return removed;
     }
 

@@ -1215,7 +1215,11 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 ok &= table.store(HASH_KEY(i), BLACK, keep);
             ok &= table.store(HASH_KEY(17), BLACK, drop) && table.collect_if_due(10, 16, false) == 1;
             ok &= table.store(HASH_KEY(18), BLACK, drop) && table.collect_if_due(10, 16, false) == 0;
-            ok &= table.collect_if_due(10, 16, true) == 1 && table.size() == 16;
+            ok &= table.store(HASH_KEY(20), BLACK, drop) && table.collect_if_due(10, 16, false) == 0
+               && table.store(HASH_KEY(21), BLACK, drop) && table.collect_if_due(10, 16, false) == 0
+               && table.store(HASH_KEY(22), BLACK, drop) && table.collect_if_due(10, 16, false) == 4;
+            ok &= table.store(HASH_KEY(18), BLACK, drop)
+               && table.collect_if_due(10, 16, true) == 1 && table.size() == 16;
             Record proven(HAND_ZERO, HAND_ZERO);
             proven.proof_disproof = ProofDisproof::no_checkmate();
             proven.set_disproof_pieces(HAND_ZERO);
