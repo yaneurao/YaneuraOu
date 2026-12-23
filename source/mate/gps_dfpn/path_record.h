@@ -11,6 +11,7 @@
 #include <forward_list>
 #include <iterator>
 #include <new>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -111,7 +112,10 @@ class PathList {
     ~PathList() = default;
     PathList(const PathList&) = delete;
     PathList& operator=(const PathList&) = delete;
-    PathList(PathList&& other) noexcept : records_(std::move(other.records_)) {}
+    PathList(PathList&& other) noexcept :
+        first_(std::move(other.first_)), records_(std::move(other.records_)) {
+        other.first_.reset();
+    }
     PathList& operator=(PathList&&) = delete;
 
     PathRecord* try_allocate(Color attack, Hand black, int depth, LoopToDominance& loop,
@@ -127,26 +131,23 @@ class PathList {
         for (const auto& entry : records_)
             if (entry.first == black)
                 return &entry.second;
-        return nullptr;
+        return first_ && first_->first == black ? &first_->second : nullptr;
     }
 
     bool may_repeat(Color attack, Hand black) const {
         assert(attack == BLACK || attack == WHITE);
+        const auto repeats = [&](const Entry& entry) {
+            if (entry.first == black && !entry.second.twins.empty()) return true;
+            if (!entry.second.visiting) return false;
+            return attack == BLACK ? hand_is_equal_or_superior(entry.first, black)
+                                   : hand_is_equal_or_superior(black, entry.first);
+        };
         for (const auto& entry : records_)
-        {
-            if (entry.first == black && (entry.second.visiting || !entry.second.twins.empty()))
-                return true;
-            if (!entry.second.visiting)
-                continue;
-            if (attack == BLACK && hand_is_equal_or_superior(entry.first, black))
-                return true;
-            if (attack == WHITE && hand_is_equal_or_superior(black, entry.first))
-                return true;
-        }
-        return false;
+            if (repeats(entry)) return true;
+        return first_ && repeats(*first_);
     }
 
-    bool empty() const { return records_.empty(); }
+    bool empty() const { return !first_ && records_.empty(); }
 
     // 本家と同様、先頭以外を走査し、最後に先頭を回収する。
     std::size_t collect(std::size_t threshold, std::size_t* removed_twins = nullptr) {
@@ -172,6 +173,12 @@ class PathList {
             records_.pop_front();
             ++removed;
         }
+        // 訪問中の記録はポインターで参照されるので、空いた枠へ他の記録を移さない。
+        if (first_ && !precious(first_->second)) {
+            if (removed_twins) *removed_twins += first_->second.twins.size();
+            first_.reset();
+            ++removed;
+        }
         return removed;
     }
 
@@ -180,27 +187,31 @@ class PathList {
     Entry* find(Hand black, LoopToDominance& loop) {
         loop = LoopToDominance::None;
         Entry* found = nullptr;
-        for (auto& entry : records_)
-        {
+        const auto examine = [&](Entry& entry) {
             if (entry.first == black)
             {
                 assert(entry.second.distance != PathRecord::MaxDistance);
                 found = &entry;
                 if (loop != LoopToDominance::None || entry.second.visiting)
-                    break;
+                    return true;
             }
             if (!entry.second.visiting)
-                continue;
+                return false;
             if (hand_is_equal_or_superior(entry.first, black)) {
                 if constexpr (Attack == BLACK) loop = LoopToDominance::BadAttackLoop;
             } else if (hand_is_equal_or_superior(black, entry.first)) {
                 if constexpr (Attack == WHITE) loop = LoopToDominance::BadAttackLoop;
             }
-            if (loop != LoopToDominance::None && found)
-                break;
-        }
+            return loop != LoopToDominance::None && found;
+        };
+        for (auto& entry : records_)
+            if (examine(entry)) return found;
+        if (first_) examine(*first_);
         return found;
     }
+    // 固定表の最初の持駒記録を盤面索引に含め、別のリストノード確保を省く。
+    // 後から追加した記録を先に調べ、最古の記録は最後に照合する。
+    std::optional<Entry> first_;
     List records_;
 };
 

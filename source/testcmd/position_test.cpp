@@ -8208,6 +8208,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS path list retains active entry after allocation failure and GC", ok && arena.used() == 0);
         }
         {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(123);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 3, loop);
+            auto* second = paths.try_allocate(board, pawn, 4, loop);
+            bool ok = first && second && paths.add_twin(*first, PathEncoding(BLACK));
+            if (ok) {
+                VisitLock visit(*second);
+                ok = paths.collect() == 1 && paths.twin_count() == 0 && !paths.probe(board, HAND_ZERO)
+                  && paths.probe(board, pawn) == second && paths.may_repeat(board, HAND_ZERO)
+                  && paths.try_allocate(board, HAND_ZERO, 5, loop)
+                  && loop == LoopToDominance::BadAttackLoop && paths.probe(board, pawn) == second;
+            }
+            tester.test("GPS path GC preserves a visiting list entry when the inline record expires",
+                        ok && paths.collect() == 2 && !paths.has_board_entry(board));
+        }
+        {
             const auto exerciseRetainedBoard = [&](BoundedArena* arena) {
                 PathTable paths(BLACK, nullptr, arena);
                 const HASH_KEY board(0x12345678);

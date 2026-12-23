@@ -66,10 +66,18 @@ PathRecord* PathList::try_allocate(Color attack, Hand black, int depth, LoopToDo
                                    BoundedArena* arena, bool* inserted) {
     assert((attack == BLACK || attack == WHITE) && depth >= 0);
     if (inserted) *inserted = false;
-    if (records_.empty() && records_.get_allocator().arena != arena)
+    if (empty() && records_.get_allocator().arena != arena)
         records_ = List(detail::ListAllocator<Entry>(arena));
     else if (records_.get_allocator().arena != arena)
         return nullptr;
+    if (arena && empty()) {
+        loop = LoopToDominance::None;
+        auto& entry = first_.emplace();
+        entry.first = black;
+        entry.second.distance = depth;
+        if (inserted) *inserted = true;
+        return &entry.second;
+    }
     Entry* found = attack == BLACK ? find<BLACK>(black, loop) : find<WHITE>(black, loop);
     if (found) {
         found->second.distance = std::min(depth, found->second.distance);
