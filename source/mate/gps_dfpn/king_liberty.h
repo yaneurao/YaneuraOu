@@ -34,6 +34,23 @@ constexpr auto make_king_direction_mask(bool exclude_edge) {
 inline constexpr auto king_board_direction_mask = make_king_direction_mask(false);
 inline constexpr auto king_interior_direction_mask = make_king_direction_mask(true);
 
+// 玉の逃げ道には利きの有無だけが必要。短い利きで塞がる升では
+// 飛角香の利きを生成しない。馬・龍・玉の近接利きは銀と金に含まれる。
+template<Color Attack>
+inline bool attacks_escape(const Position& pos, Square to, const Bitboard& occupied) {
+    constexpr Color defense = ~Attack;
+    const auto ours = pos.pieces(Attack);
+    if (((Attacks::pawnEffect<defense>(to) & pos.pieces(PAWN))
+         | (Attacks::knightEffect<defense>(to) & pos.pieces(KNIGHT))
+         | (Attacks::silverEffect<defense>(to) & pos.pieces(SILVER_HDK))
+         | (Attacks::goldEffect<defense>(to) & pos.pieces(GOLDS_HDK))) & ours)
+        return true;
+    const auto [bishop, rook] = Attacks::both_attacks_bb(to, occupied);
+    return bool(((bishop & pos.pieces(BISHOP_HORSE))
+                 | (rook & (pos.pieces(ROOK_DRAGON)
+                            | (Attacks::lanceStepEffect<defense>(to) & pos.pieces(LANCE))))) & ours);
+}
+
 // 攻方から見たOSLの方向順 UL,U,UR,L,R,DL,D,DR。
 // 王の移動に伴う遠方駒の利きの伸びも考慮する。
 // exclude_edgeはOSLのEdgeTable::resetEdgeFromLibertyに対応する。
@@ -73,7 +90,10 @@ inline std::uint8_t king_liberty_mask(const Position& pos, Color attack, bool ex
             continue;
         // 逃げ道には攻方の利きの有無だけが必要。先後の利き数は王手の
         // 着手先で必要になったときに、玉を戻した占有で求めて共有する。
-        if (!pos.attackers_to(attack, to, occupied))
+        const bool attacked = attack == BLACK ? attacks_escape<BLACK>(pos, to, occupied)
+                                              : attacks_escape<WHITE>(pos, to, occupied);
+        ASSERT_LV5(attacked == bool(pos.attackers_to(attack, to, occupied)));
+        if (!attacked)
             result |= std::uint8_t(1u << i);
     }
 #if defined(GPS_PACKED_EFFECT_STUDY) && defined(GPS_PACKED_EFFECT_VERIFY)

@@ -7472,6 +7472,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         };
         // 背後の１方向だけを見る実装と、直接利く駒を除いて全利きを引き直す式を照合。
         bool shadowMatches = true;
+        bool escapeAttacksMatch = true;
         for (const char* sfen : {
                "4k4/9/9/9/9/9/9/9/4K4 b - 1",
                "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1",
@@ -7482,6 +7483,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             for (Color side : {BLACK, WHITE})
                 for (Square target : SQ)
                 {
+                    const auto occupied = pos.pieces() ^ pos.square<KING>(~side);
+                    const bool attacked = side == BLACK ? attacks_escape<BLACK>(pos, target, occupied)
+                                                        : attacks_escape<WHITE>(pos, target, occupied);
+                    escapeAttacksMatch &= attacked == bool(pos.attackers_to(side, target, occupied));
                     const auto direct = pos.attackers_to(side, target);
                     auto remaining = direct;
                     bool expected = false;
@@ -7495,6 +7500,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     shadowMatches &= has_additional_attack_from(pos, target, side, direct) == expected;
                 }
         }
+        tester.test("GPS escape attacks match full attack generation for both colors", escapeAttacksMatch);
         tester.test("GPS directional shadow matches full attack recomputation", shadowMatches);
         for (const auto& c : libertyCases)
         {
