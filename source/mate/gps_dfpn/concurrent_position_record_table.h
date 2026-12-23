@@ -392,7 +392,7 @@ class ConcurrentPositionRecordTable {
 
     // 本家のworking_threadsと同じbit集合。0～31のワーカーを区別する。
     bool set_working(const HASH_KEY& board, Color attacker, Hand black, Hand white, unsigned worker, bool working,
-                     const Record* initial = nullptr) {
+                     const Record* initial = nullptr, RecordList** pinned = nullptr) {
         if (!valid(attacker) || worker >= 32) return false;
         if (initial && (initial->stands[BLACK] != black || initial->stands[WHITE] != white
                         || initial->proof_disproof.is_loop_detection())) return false;
@@ -402,20 +402,20 @@ class ConcurrentPositionRecordTable {
         auto& table = get_table(shard, attacker);
         const std::uint32_t bit = std::uint32_t(1) << worker;
         bool inserted = false;
-        if (!table.set_working(board, black, white, bit, working, initial, &inserted)) return false;
+        if (!table.set_working(board, black, white, bit, working, initial, &inserted, pinned)) return false;
         if (inserted) size_.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
     // setWorking後の全ての復帰経路で担当を解除する。表はguardより長く生存し、
-    // guardが残る間はclearやset_parallelを行わない。
+    // guardが残る間はclearやset_parallelを行わず、同じ担当ビットを外部から解除しない。
     class WorkingGuard {
        public:
         WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, Color attacker,
                      Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
               depth_(depth),
-              active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial)) {}
+              active_(table_.set_working(board_, attacker_, black_, white_, worker_, true, initial, &list_)) {}
         WorkingGuard(ConcurrentPositionRecordTable& table, const HASH_KEY& board, int remaining, Color attacker,
                      Hand black, Hand white, unsigned worker, const Record* initial = nullptr, int depth = -1)
             : table_(table), board_(board), attacker_(attacker), black_(black), white_(white), worker_(worker),
@@ -424,7 +424,7 @@ class ConcurrentPositionRecordTable {
         ~WorkingGuard() {
             if (!active_) return;
             if (remaining_ >= 0) table_.set_working_depth(board_, remaining_, attacker_, black_, white_, worker_, false);
-            else table_.set_working(board_, attacker_, black_, white_, worker_, false);
+            else finish(nullptr);
         }
         WorkingGuard(const WorkingGuard&) = delete;
         WorkingGuard& operator=(const WorkingGuard&) = delete;
@@ -439,14 +439,26 @@ class ConcurrentPositionRecordTable {
             if (!active_ || value.stands[BLACK] != black_ || value.stands[WHITE] != white_) return false;
             const bool stored = remaining_ >= 0
                 ? table_.store_depth(board_, remaining_, attacker_, value, static_cast<int>(worker_), &value)
-                : table_.store(board_, attacker_, value, static_cast<int>(worker_), &value);
+                : finish(&value);
             if (!stored) return false;
             active_ = false;
             return true;
         }
 
        private:
+        // 担当ビットが立っている間はGCが盤面を削除しない。持駒別の記録は
+        // GCでリスト内を移動するので、区画をロックしてから毎回照合する。
+        bool finish(Record* value) {
+            auto& shard = table_.shard_for(board_, attacker_);
+            std::unique_lock<std::mutex> lock(shard.mutex, std::defer_lock);
+            if (table_.parallel_) lock.lock();
+            const auto bit = std::uint32_t(1) << worker_;
+            if (!value)
+                return list_->set_working(black_, white_, bit, false, nullptr, &table_.arena_, nullptr);
+            return list_->store_merged(*value, table_.parallel_, bit, value, &table_.arena_, nullptr);
+        }
         ConcurrentPositionRecordTable& table_;
+        RecordList* list_ = nullptr;
         HASH_KEY board_;
         Color attacker_;
         Hand black_, white_;

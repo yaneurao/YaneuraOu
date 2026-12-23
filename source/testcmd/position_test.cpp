@@ -1536,6 +1536,26 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS shared position store returns concurrent final result", ok);
         }
         {
+            // GCで最古の持駒記録が消えると、担当中の記録が固定枠に移る。
+            // 移動後も同じ持駒の記録を更新し、他の担当ビットを残すこと。
+            BoundedArena arena(1024 * 1024);
+            ConcurrentPositionRecordTable table(arena, true, true);
+            const HASH_KEY board(42);
+            const Hand pawn = PIECE_TO_HAND[PAWN];
+            Record old(HAND_ZERO, pawn), update(pawn, HAND_ZERO), read;
+            update.proof_disproof = ProofDisproof(3, 4);
+            bool ok = table.store(board, BLACK, old);
+            {
+                ConcurrentPositionRecordTable::WorkingGuard a(table, board, BLACK, pawn, HAND_ZERO, 0);
+                ConcurrentPositionRecordTable::WorkingGuard b(table, board, BLACK, pawn, HAND_ZERO, 31);
+                ok &= a.active() && b.active() && table.collect(1) == 1 && table.size() == 1
+                   && a.store_and_leave(update) && table.probe_exact(board, BLACK, pawn, HAND_ZERO, read)
+                   && read.proof_disproof == update.proof_disproof && read.working_threads == (1u << 31);
+            }
+            tester.test("GPS working guards survive hand record relocation during GC",
+                        ok && !table.has_working() && table.collect(1) == 1 && table.size() == 0);
+        }
+        {
             // 同じ盤面の持駒別記録だけを増やし、盤面索引の追加確保と区別する。
             BoundedArena arena(1024 * 1024);
             ConcurrentPositionRecordTable table(arena, true, true);

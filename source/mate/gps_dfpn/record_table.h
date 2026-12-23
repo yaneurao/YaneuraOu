@@ -74,7 +74,7 @@ class RecordTable {
     }
 
     bool set_working(const HASH_KEY& board, Hand black, Hand white, std::uint32_t bit, bool working,
-                     const Record* initial, bool* inserted) {
+                     const Record* initial, bool* inserted, RecordList** pinned = nullptr) {
         if (inserted) *inserted = false;
         RecordList* list = nullptr;
         if (record_arena_)
@@ -93,6 +93,7 @@ class RecordTable {
                                               record_batch_.enabled());
         size_ += added;
         if (inserted) *inserted = added;
+        if (success && working && pinned) *pinned = list;
         if (!success && list->empty()) {
             if (record_arena_) bounded_.erase(board);
             else table_for(board).erase(board);
