@@ -421,7 +421,8 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
             node.status = AttackNodeStatus::Unsupported;
             return node;
         }
-        if (!history && !child->record.proof_disproof.is_final() && child->record.node_count == 0)
+        // 通常探索は次点に比例して閾値を広げるので、未探索の子の平均は不要。
+        if (!native_order && !history && !child->record.proof_disproof.is_final() && child->record.node_count == 0)
         {
             frontier_sum += child->record.proof_disproof.proof();
             ++frontier_count;
@@ -460,7 +461,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         if (node.status != AttackNodeStatus::Ready)
             return node;
     }
-    if (!history)
+    if (!native_order && !history)
         node.initial_frontier_average = static_cast<std::uint32_t>(frontier_count ? frontier_sum / frontier_count : 1);
     return node;
 }

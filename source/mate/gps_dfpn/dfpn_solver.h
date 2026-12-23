@@ -1850,7 +1850,8 @@ class BasicDfpnSolver {
             };
             auto it = short_search_.native_move_generation ? select(std::true_type{}) : select(std::false_type{});
             first = false;
-            node.record.dag_moves = std::move(it.dag_moves);
+            if (!short_search_.native_move_generation)
+                node.record.dag_moves = std::move(it.dag_moves);
             threshold = it.threshold;
             if (it.status == AttackIterationStatus::Unsupported)
                 return {DfpnStatus::Unsupported, node.record};
@@ -2298,7 +2299,7 @@ class BasicDfpnSolver {
                     && short_result.status == ShortMateStatus::NotFound)
                 {
                     child.state.record.proof_disproof = osl_attack_estimate(pos);
-                    if (defer_grandparent)
+                    if (defer_grandparent && !short_search_.native_move_generation)
                     {
                         d2_disproof_sum += child.state.record.proof_disproof.disproof();
                         ++d2_frontier_count;

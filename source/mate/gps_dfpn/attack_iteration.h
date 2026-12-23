@@ -75,7 +75,9 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
     AttackIteration out;
     out.next_index = node.children.size();
     out.threshold = threshold;
-    out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
+    // WPNSでは合流の印を集計に使わない。拡張領域の複製も避ける。
+    if constexpr (!WeakDisproof)
+        out.dag_moves = study_dag ? *study_dag : node.record.dag_moves;
     if (node.status != AttackNodeStatus::Ready || node.children.size() > MAX_MOVES
         || threshold.is_final() || threshold.proof() >= ProofDisproof::PROOF_LIMIT
         || threshold.disproof() >= ProofDisproof::DISPROOF_LIMIT || proof_average == 0
@@ -118,7 +120,7 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 if ((!previous.is_promote() || child.move.is_promote())
                     && !(node.allow_duplicate_moves && previous == child.move))
                     return out;
-                if (!exactHistory || study_visited) {
+                if (!WeakDisproof && (!exactHistory || study_visited)) {
                     // 本家同様、隣接する成り・不成の印をまとめて立てる。
                     // 64手目と65手目にまたがる組からは拡張領域も使う。
                     if (i < 64)

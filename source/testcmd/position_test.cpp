@@ -6749,7 +6749,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto weak = select_attack_iteration<true, true, true>(
               pos, choices, promotionPath, ProofDisproof(1000, 1000), 1, 0, 10000, false);
             weakSum &= weak.status == AttackIterationStatus::Descend && weak.disproof_sum == 9
-                    && weak.next_index == second - 1 && weak.child_threshold
+                    && weak.next_index == second - 1 && weak.dag_moves.count() == 0 && weak.child_threshold
                     && weak.child_threshold->disproof() == 998;
             // 反証数の圧縮で、子の既存値が親の閾値を超えていても探索を進める。
             choices.children[0].state.record.proof_disproof = ProofDisproof(9, 3000);
