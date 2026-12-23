@@ -25,6 +25,12 @@ struct ChildSearchPolicy {
         return {id, id ? helpers[(id - 1) % 7] : unit / 3};
     }
 
+    // 深い王手の連続では、補助ワーカーだけ次点との差に余裕を持たせる。
+    // 浅い分岐と受方の探索は従来の閾値で切り替える。
+    ChildSearchPolicy for_attack(int depth) const {
+        return {worker, worker && depth >= 128 ? 2 * slack : slack};
+    }
+
     // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。
     // 人数まで足すと一時的な混雑が親の証明数・反証数として表に残り、
     // 長い一本道で有望な手を避けてしまう。担当ビット自体は再開通知とGCに必要。

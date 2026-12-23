@@ -1824,7 +1824,7 @@ class BasicDfpnSolver {
                     return {DfpnStatus::TableLimit, node.record};
             }
         }
-        const auto policy = child_search_policy();
+        const auto policy = child_search_policy().for_attack(depth);
         const auto average = policy.slack ? 1u : attack_frontier_proof_average(node);
         bool first = true;
         while (true)

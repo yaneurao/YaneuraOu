@@ -6693,6 +6693,9 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const auto helper = ChildSearchPolicy::native(1);
             tester.test("GPS proportional child threshold margin",
                         ChildSearchPolicy{}.margin(100, 7) == 7 && main.margin(100, 7) == 33
+                        && main.for_attack(128).margin(100, 7) == 33
+                        && helper.for_attack(127).margin(100, 7) == 25
+                        && helper.for_attack(128).margin(100, 7) == 50
                         && helper.margin(100, 7) == 25 && helper.margin(1, 7) == 1
                         && helper.margin(ProofDisproof::PROOF_LIMIT, 7) == ProofDisproof::PROOF_LIMIT / 4);
             ChildSelection first(100, 2), second(100, 2, helper.worker);
