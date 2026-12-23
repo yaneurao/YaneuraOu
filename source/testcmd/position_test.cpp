@@ -8228,6 +8228,29 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         ok && paths.collect() == 2 && !paths.has_board_entry(board));
         }
         {
+            BoundedArena arena(65536);
+            PathTable paths(BLACK, nullptr, &arena);
+            LoopToDominance loop;
+            const HASH_KEY board(124);
+            Hand pawn = HAND_ZERO;
+            add_hand(pawn, PAWN);
+            const PathEncoding twin(BLACK);
+            auto* first = paths.try_allocate(board, HAND_ZERO, 3, loop);
+            const auto one = arena.used();
+            auto* second = paths.try_allocate(board, pawn, 4, loop);
+            bool ok = first && second && paths.add_twin(*second, twin);
+            if (ok) {
+                second->node_count = 11;
+                const auto generation = paths.generation();
+                ok = paths.collect() == 1 && paths.generation() != generation && arena.used() == one;
+                const auto* kept = paths.probe(board, pawn);
+                ok = ok && kept && kept->distance == 4 && kept->node_count == 11
+                  && kept->twins.contains(twin) && paths.twin_count() == 1 && paths.size() == 1;
+            }
+            tester.test("GPS path GC reuses the inline slot without losing retained twins",
+                        ok && paths.collect() == 1 && !paths.twin_count() && !paths.size());
+        }
+        {
             const auto exerciseRetainedBoard = [&](BoundedArena* arena) {
                 PathTable paths(BLACK, nullptr, arena);
                 const HASH_KEY board(0x12345678);

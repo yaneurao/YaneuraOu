@@ -173,11 +173,22 @@ class PathList {
             records_.pop_front();
             ++removed;
         }
-        // 訪問中の記録はポインターで参照されるので、空いた枠へ他の記録を移さない。
         if (first_ && !precious(first_->second)) {
             if (removed_twins) *removed_twins += first_->second.twins.size();
             first_.reset();
             ++removed;
+            // 回収で世代が変わるときだけ、残った最古の記録を空き枠に移す。
+            // 照合順を保ち、訪問中の記録は VisitLock が参照するため動かさない。
+            if (!records_.empty()) {
+                auto previous = records_.before_begin();
+                auto last = records_.begin();
+                while (std::next(last) != records_.end())
+                    previous = last++;
+                if (!last->second.visiting) {
+                    first_.emplace(std::move(*last));
+                    records_.erase_after(previous);
+                }
+            }
         }
         return removed;
     }
