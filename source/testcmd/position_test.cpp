@@ -6767,6 +6767,20 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             weakSum &= weak.status == AttackIterationStatus::Descend && weak.disproof_sum == 9
                     && weak.next_index == second - 1 && weak.dag_moves.count() == 0 && weak.child_threshold
                     && weak.child_threshold->disproof() == 998;
+            // 補助ワーカーだけが僅差の未担当手を選ぶ。親の値や探索上限は維持する。
+            choices.children[0].state.working = 1;
+            choices.children[0].state.record.proof_disproof = ProofDisproof(7, 7);
+            auto choose = [&](unsigned id, int depth, unsigned limit) {
+                return select_attack_iteration<true, true, true>(
+                  pos, choices, promotionPath, ProofDisproof(limit, 1000), 1, 0, 10000, false,
+                  0, nullptr, true, false, nullptr, nullptr, false, ChildSearchPolicy::native(id).for_attack(depth));
+            };
+            const auto split = choose(1, 128, 1000);
+            weakSum &= split.next_index == second - 1 && split.minimum == 7 && split.disproof_sum == 9
+                    && split.child_threshold && split.child_threshold->proof() > 9
+                    && choose(0, 128, 1000).next_index == 0 && choose(1, 127, 1000).next_index == 0
+                    && choose(1, 128, 9).next_index == 0;
+            choices.children[0].state.working = 0;
             // 反証数の圧縮で、子の既存値が親の閾値を超えていても探索を進める。
             choices.children[0].state.record.proof_disproof = ProofDisproof(9, 3000);
             const auto compressed = select_attack_iteration<true, true, true>(

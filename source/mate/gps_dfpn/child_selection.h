@@ -18,6 +18,8 @@ struct ChildSearchPolicy {
     std::uint32_t worker = 0;
     std::uint32_t slack = 0;
 
+    bool split_checks = false;
+
     static ChildSearchPolicy native(unsigned id) {
         constexpr std::uint32_t unit = 1u << 16;
         constexpr std::uint32_t helpers[] = {
@@ -28,7 +30,8 @@ struct ChildSearchPolicy {
     // 深い王手の連続では、補助ワーカーだけ次点との差に余裕を持たせる。
     // 浅い分岐と受方の探索は従来の閾値で切り替える。
     ChildSearchPolicy for_attack(int depth) const {
-        return {worker, worker && depth >= 128 ? 2 * slack : slack};
+        const bool deep = worker && depth >= 128;
+        return {worker, deep ? 2 * slack : slack, deep && slack != 0};
     }
 
     // OSL互換探索は担当人数を加算する。通常探索は閾値と同点順位で分散済み。

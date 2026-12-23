@@ -95,6 +95,8 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                          || node.record.false_branch))
         return out;
     ChildSelection selection(node.record.min_pdp, node.children.size(), policy.worker);
+    std::uint32_t freeProof = node.record.min_pdp;
+    std::size_t freeIndex = node.children.size();
     ChildSelection available(node.record.min_pdp, node.children.size());
     LongCheckContributions long_checks;
     std::uint64_t dag_max = 0;
@@ -174,6 +176,10 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
                 // WPNSでは合流を個別に分類せず、最大の反証数以外は各1と数える。
                 // 経路上の循環と解決済みの手はここに来ない。
                 if constexpr (WeakDisproof) {
+                    if (policy.split_checks && !child.state.working && proof < freeProof) {
+                        freeProof = proof;
+                        freeIndex = i;
+                    }
                     max_disproof = std::max(max_disproof, disproof);
                     ++active;
                 }
@@ -229,11 +235,23 @@ inline AttackIteration select_attack_iteration(const Position& pos, const Attack
         out.status = AttackIterationStatus::NodeLimit;
     else
     {
+        // 深い攻方で最小の手を別のワーカーが読んでいれば、証明数が近い
+        // 未担当の王手を補助ワーカーに回す。親に戻す最小値と次点は変えない。
+        auto second = out.second;
+        if constexpr (WeakDisproof) {
+            if (freeIndex < node.children.size() && freeProof <= out.minimum + 2
+                && freeProof < out.threshold.proof() && freeProof < node_limit - nodes
+                && node.children[out.next_index].state.working) {
+                out.next_index = freeIndex;
+                // 選んだ子が直ちに閾値で戻るのを避ける。
+                second = std::max(second, freeProof);
+            }
+        }
         const auto child = node.children[out.next_index];
         const auto& chosen = child.state;
         // WPNSでは選択した子によらず最大値を戻す。restrict_sumで集計が
         // 圧縮された場合も、その分だけ子の閾値を広げて再選択の停滞を防ぐ。
-        out.child_threshold = attack_child_threshold(out.threshold, out.second, policy.margin(out.second, proof_average),
+        out.child_threshold = attack_child_threshold(out.threshold, second, policy.margin(second, proof_average),
                                                     chosen.proof_cost, sum,
                                                     WeakDisproof ? max_disproof : chosen.record.proof_disproof.disproof());
         out.status = out.child_threshold ? AttackIterationStatus::Descend
