@@ -17830,6 +17830,37 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                         && cyclePos->key() == cycleKey && cyclePos->sfen() == cycleSfen);
         }
         {
+            // 5c5b は合法王手だが、同玉の先に証明手がない。別の王手で詰む。
+            auto board = std::make_unique<Position>();
+            const bool ready = !board->set("4k4/9/3LGL3/9/9/9/9/9/4K4 b G 1").has_value();
+            const auto before = board->sfen();
+            RecordTable empty(BLACK);
+            Record root(board->hand_of(BLACK), board->hand_of(WHITE));
+            root.proof_disproof = ProofDisproof::checkmate();
+            root.best_move = USIEngine::to_move(*board, "5c5b");
+            ProofTreeTraversal tree;
+            ProofTreeConfig config;
+            config.strict_twofold = true;
+            const auto missing = tree.run(*board, empty, root, 5, 100000, nullptr, config);
+            config.proof_oracle_fallback = true;
+            const auto repaired = tree.run(*board, empty, root, 5, 100000, nullptr, config);
+            const auto budget = tree.nodes_searched();
+            const auto limited = tree.run(*board, empty, root, 5, budget ? budget - 1 : 0, nullptr, config);
+            bool ok = ready && missing.status == ProofLineStatus::MissingProof
+                   && repaired.status == ProofLineStatus::Complete && repaired.moves.size() == 1
+                   && limited.status == ProofLineStatus::NodeLimit && board->sfen() == before;
+            if (ok) {
+                const auto move = repaired.moves.front();
+                ok = board->pseudo_legal(move, true) && board->legal(move) && board->gives_check(move);
+                if (ok) {
+                    board->do_move(move);
+                    ok = !MoveList<LEGAL_ALL>(*board).size();
+                    board->undo_move(move);
+                }
+            }
+            tester.test("GPS proof recovery retries a mating check after a missing continuation", ok);
+        }
+        {
             // 保存手をたどると4手で元に戻る。両方の攻方局面に1手詰めはない。
             auto board = std::make_unique<Position>();
             bool ok = !board->set("8k/9/4Bp1+R1/5l1Gl/6B1S/9/9/9/K8 b P 1").has_value();

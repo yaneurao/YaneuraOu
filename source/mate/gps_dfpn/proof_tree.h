@@ -284,9 +284,12 @@ class BasicProofTreeTraversal {
                 pos.undo_move(move);
             }
         }
-        // 記録手が循環したときだけ、別の王手による短い詰みを調べる。
+        // 記録手が循環した場合や、その先の証明が欠けた場合に限り、
+        // 残り予算で別の王手による短い詰みを調べる。
         // 厳密な反復判定では祖先を除外し、3手詰めは全応手について確認する。
-        if (config_.proof_oracle_fallback && (first_was_cycle || line.status == ProofLineStatus::Cycle)
+        if (config_.proof_oracle_fallback
+            && (first_was_cycle || line.status == ProofLineStatus::Cycle
+                || (config_.strict_twofold && line.status == ProofLineStatus::MissingProof))
             && line.status != ProofLineStatus::Complete && line.status != ProofLineStatus::NodeLimit
             && line.status != ProofLineStatus::Stopped)
         {
