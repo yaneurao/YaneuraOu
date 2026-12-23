@@ -261,7 +261,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
                                       bool allow_duplicate_moves = false,
                                       bool osl_raw_record_order = false,
                                       std::vector<Move>* reusable_checks = nullptr,
-                                      Record* preprobed_record = nullptr) {
+                                      Record* preprobed_record = nullptr, bool native_order = false) {
     assert(path.turn() == pos.side_to_move());
     AttackNode node;
     node.allow_duplicate_moves = allow_duplicate_moves;
@@ -387,7 +387,7 @@ inline AttackNode prepare_attack_node(Position& pos, const Records& records,
         // 局面表の照会結果で直接初期化する。空の optional への代入では
         // 子ごとに記録・経路・キーの移し替えと一時オブジェクトの破棄が残る。
         auto child = history ? std::optional<AttackChild>{}
-                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache);
+                             : probe_attack_child(pos, move, records, paths, &liberty_mask, true, &effect_cache, native_order);
         if (history)
         {
             auto probed = probe_history_attack_child(pos, move, remaining - 1, *history, &liberty_mask);

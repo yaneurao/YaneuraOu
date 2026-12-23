@@ -52,7 +52,7 @@ struct AttackChild {
 FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild& child,
                                     std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
                                     EffectCountCache* effect_cache = nullptr,
-                                    bool skip_resolved_path = false) {
+                                    bool skip_resolved_path = false, bool native_order = false) {
     if (child.record.proof_disproof == ProofDisproof::unknown())
     {
         if (liberty_mask_cache && !*liberty_mask_cache)
@@ -75,7 +75,7 @@ FORCE_INLINE bool initialize_attack_child(Position& pos, Move move, AttackChild&
 #endif
         }, [&](Color side) { return side == pos.side_to_move() ? support.attack : support.defense; });
         if (!liberty) return false;
-        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, support, &child.proof_cost);
+        child.record.proof_disproof = attack_frontier_estimate(pos, move, *liberty, support, &child.proof_cost, native_order);
         // 初期値は証明数・反証数ともに正なので、NoEscape にはならない。
         child.pawn_foul = false;
         return true;
@@ -101,7 +101,8 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
                                                       const PathTable& paths,
                                                       std::optional<std::uint8_t>* liberty_mask_cache = nullptr,
                                                       bool skip_resolved_path = false,
-                                                      EffectCountCache* effect_cache = nullptr) {
+                                                      EffectCountCache* effect_cache = nullptr,
+                                                      bool native_order = false) {
     assert(move.is_ok() && move.moved_after_piece() != NO_PIECE);
     assert(pos.legal(move) && pos.gives_check(move));
     const Color attack = pos.side_to_move();
@@ -150,7 +151,7 @@ inline std::optional<AttackChild> probe_attack_child(Position& pos, Move move,
     auto& child = *result;
     if constexpr (!std::is_same_v<Records, RecordTable>)
         child.working = child.record.working_thread_count();
-    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache, skip_resolved_path))
+    if (!initialize_attack_child(pos, move, child, liberty_mask_cache, effect_cache, skip_resolved_path, native_order))
         result.reset();
     else if (!skip_resolved_path || !child.record.proof_disproof.is_final()) {
         child.path = paths.probe_from(first, child.child_key->board, child.child_key->stands[BLACK]);

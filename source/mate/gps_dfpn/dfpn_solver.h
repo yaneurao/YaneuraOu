@@ -1733,7 +1733,8 @@ class BasicDfpnSolver {
 #else
                                         false, false,
 #endif
-                                        reusable_checks, preprobed_record ? &*preprobed_record : nullptr);
+                                        reusable_checks, preprobed_record ? &*preprobed_record : nullptr,
+                                        short_search_.native_move_generation);
         // ノード準備後は、生成・並べ替え用の配列を再帰先が参照しない。
         // 本家のノード内配列と同じく、次にこの深さを使うときに再利用する。
         if (hint_checks_borrowed) {

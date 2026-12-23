@@ -7173,6 +7173,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         pos_init("4k4/9/9/4ps3/9/9/4R4/9/4K4 b G 1");
         tester.test("GPS frontier estimate for multiple defending effects",
                     attack_frontier_estimate(pos, goldDrop, 3) == ProofDisproof(5, 1));
+#if !defined(GPS_DFPN_TRACE_COMPARE)
+        tester.test("GPS native order avoids extra multi-defender penalty with both kings",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             nullptr, true) == ProofDisproof(4, 1));
+        pos_init("4k4/9/9/4ps3/9/9/4R4/9/9 b G 1");
+        tester.test("GPS native order retains the single-king estimate",
+                    attack_frontier_estimate(pos, goldDrop, 3, check_support(pos, goldDrop, nullptr),
+                                             nullptr, true) == ProofDisproof(5, 1));
+#endif
         pos_init("k3r4/9/9/9/4p4/4G4/9/9/4K4 b - 1");
         tester.test("GPS frontier estimate for pawn capture",
                     attack_frontier_estimate(pos, goldCapture, 3) == ProofDisproof(4, 1));
