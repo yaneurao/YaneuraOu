@@ -3,6 +3,7 @@
 #ifndef GPS_DFPN_OSL_ARENA_MAP_H_INCLUDED
 #define GPS_DFPN_OSL_ARENA_MAP_H_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -20,6 +21,17 @@
 namespace YaneuraOu::Mate::GpsDfpn {
 
 class BoundedArena;
+
+// 局面表は区画ごと、経路表はワーカーごとの予算を渡す。大きな表では
+// GC開始の目安（512バイトに1件）に合わせ、64bit版の索引を約1/64に抑える。
+// 小さい表では使用ビットと一括確保を有効にする4096個の境界を割らないよう、
+// 従来の割り当てを上限にする。盤面キーの下位bitは手番なので奇数個にする。
+inline constexpr std::size_t search_bucket_limit(std::size_t bytes) {
+    const auto old_limit = bytes / 128;
+    const auto target = bytes / 512;
+    return std::min(old_limit, std::max<std::size_t>(4096, target)) | 1;
+}
+
 // 容量指定時は固定バケットとノードを同じ領域に置く。無制限の互換表だけがunordered_mapを使う。
 // 呼び出し側は従来どおりnullptrで容量不足を受け取る。
 template<typename Value>

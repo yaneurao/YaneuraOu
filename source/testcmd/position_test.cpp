@@ -996,6 +996,10 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         {
             BoundedArena arena(1024 * 1024);
             bool ok = true;
+            ok &= search_bucket_limit(128 * 4096 - 1) == 4095
+               && search_bucket_limit(128 * 4096) == 4097
+               && search_bucket_limit(512 * 4096 - 1) == 4097
+               && search_bucket_limit(512 * 8192) == 8193;
             for (unsigned d : {4096u, 4097u, 8191u}) {
                 BoundedBoardMap<unsigned, HASH_KEY, BoardSignatureHash> map(&arena, d, true);
                 for (unsigned n : {0u, d - 1, d, d + 1, 0x80000000u, 0xffffffffu}) {

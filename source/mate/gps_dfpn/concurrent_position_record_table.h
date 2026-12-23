@@ -497,14 +497,10 @@ class ConcurrentPositionRecordTable {
         (void) attacker;
         return shards_[shard_index(board)];
     }
-    // 固定バケットは区画ごとに予算を等分し、64bit環境で合計約1/16に抑える。
-    // 盤面キーの下位bitは手番。奇数個にして片手番でも全バケットを使う。
-    std::size_t bucket_limit() const { return (arena_.capacity() / shard_count() / 128) | 1; }
-
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
         if (!table) {
-            table.emplace(attacker, &arena_, bucket_limit());
+            table.emplace(attacker, &arena_, search_bucket_limit(arena_.capacity() / shard_count()));
             shard.published[attacker].store(&*table, std::memory_order_release);
         }
         return *table;
@@ -512,7 +508,7 @@ class ConcurrentPositionRecordTable {
 
     DepthRecordTable* get_depth_table(Shard& shard, Color attacker) {
         auto& table = shard.depth_records[attacker];
-        if (!table) table.emplace(attacker, arena_, bucket_limit());
+        if (!table) table.emplace(attacker, arena_, (arena_.capacity() / shard_count() / 128) | 1);
         return &*table;
     }
 
