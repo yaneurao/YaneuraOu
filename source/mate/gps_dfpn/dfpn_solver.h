@@ -1766,11 +1766,22 @@ class BasicDfpnSolver {
         std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
-                auto initial = node.record_for_table();
-                if (!initial) return {DfpnStatus::Unsupported, node.record};
-                initial->last_move = recordedLastMove;
-                initial->last_captured = recordedLastCapture;
-                if (!begin_work(pos, records, paths, working, *initial, depth))
+                // 並べ替えがないときは子の印を含む記録全体の複製を省く。
+                // 担当登録では表に残っていた直前手を使い、探索には今回の手を戻す。
+                bool entered;
+                if (!node.move_order) {
+                    node.record.last_move = recordedLastMove;
+                    node.record.last_captured = recordedLastCapture;
+                    entered = begin_work(pos, records, paths, working, node.record, depth);
+                    node.record.set_last_move(incoming_move, incoming_move.is_ok() ? pos.captured_piece() : PIECE_NB);
+                } else {
+                    auto initial = node.record_for_table();
+                    if (!initial) return {DfpnStatus::Unsupported, node.record};
+                    initial->last_move = recordedLastMove;
+                    initial->last_captured = recordedLastCapture;
+                    entered = begin_work(pos, records, paths, working, *initial, depth);
+                }
+                if (!entered)
                     return {DfpnStatus::TableLimit, node.record};
             }
         }
@@ -2336,10 +2347,15 @@ class BasicDfpnSolver {
         std::optional<ConcurrentPositionRecordTable::WorkingGuard> working;
         if constexpr (std::is_same_v<Records, SharedPositionRecordView>) {
             if (worker_id_) {
-                auto initial = node.record_for_table();
-                if (!initial) return {DfpnStatus::Unsupported, node.record};
-                if (!begin_work(pos, records, paths, working, *initial, depth))
-                    return {DfpnStatus::TableLimit, node.record};
+                if (!node.move_order && !node.move_subset) {
+                    if (!begin_work(pos, records, paths, working, node.record, depth))
+                        return {DfpnStatus::TableLimit, node.record};
+                } else {
+                    auto initial = node.record_for_table();
+                    if (!initial) return {DfpnStatus::Unsupported, node.record};
+                    if (!begin_work(pos, records, paths, working, *initial, depth))
+                        return {DfpnStatus::TableLimit, node.record};
+                }
             }
         }
         std::uint64_t average_sum = 0, average_count = 0;
