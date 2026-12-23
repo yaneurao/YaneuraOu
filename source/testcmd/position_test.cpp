@@ -10105,6 +10105,16 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     && !differentDestinations.false_branch && differentDestinations.proof_sum == 4
                     && pos.key() == defenseKey && pos.sfen() == defenseSfen);
         {
+            auto distinct = potentialFalseBranch;
+            distinct.children[0].state.record.best_move = make_move(Square(127), SQ_55, W_ROOK);
+            distinct.children.push_back({make_move(SQ_59, SQ_48, B_KING), kingEscape, false});
+            const auto result = select_defense_iteration<true>(pos, distinct, rootPath, 0,
+              ProofDisproof(1000, 1000), 1, 0, 10000, false);
+            tester.test("GPS distinct king escapes skip continuations but count all defenses",
+                        result.status == DefenseIterationStatus::Descend && !result.false_branch
+                        && result.proof_sum == 6 && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
+        {
             auto same = potentialFalseBranch;
             same.children[1].move = same.children[0].move;
             std::bitset<MAX_MOVES> targets{};

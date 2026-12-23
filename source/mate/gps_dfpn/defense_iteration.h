@@ -39,18 +39,6 @@ inline std::optional<bool> detect_false_branch(Position& pos, const DefenseNode&
                                                 const std::bitset<MAX_MOVES>& targets) {
     if (node.children.size() > targets.size())
         return std::nullopt;
-    // 受方玉の逃げ先が異なれば、次の攻方の合法手で受方玉の位置は変わらず、
-    // 合流はあり得ない。保存手を使わずに判定できる場合だけ実着手を省く。
-    Square king_to = SQ_NB;
-    for (std::size_t i = 0; i < node.children.size(); ++i)
-    {
-        if (!targets[i]) continue;
-        const Move response = node.children.move_at(i);
-        if (response.is_drop() || type_of(response.moved_after_piece()) != KING) continue;
-        if (king_to != SQ_NB && response.to_sq() != king_to) return false;
-        king_to = response.to_sq();
-    }
-
     std::optional<HASH_KEY> goal_board;
     Hand goal_black = HAND_ZERO;
     for (std::size_t index = 0; index < node.children.size(); ++index)
@@ -133,6 +121,7 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
     // 合流候補は巡回ごとの一時的な印。64手を超えても追加確保せず、
     // 未選択時は候補の有無をワード単位で判定する。
     std::bitset<MAX_MOVES> targets;
+    Square king_to = SQ_NB;
     const auto solved = node.record.solved.low_bits();
     for (std::size_t i = 0; i < node.children.size(); ++i)
     {
@@ -207,7 +196,16 @@ inline DefenseIteration select_defense_iteration(Position& pos, const DefenseNod
                 || type_of(pos.moved_piece(child.move)) != KING || !pos.empty(child.move.to_sq())))
                 possible_false_branch = false;
             else
+            {
+                // 次の攻方の合法手で受方玉は動かない。逃げ先の違いは候補を
+                // 集めながら判定し、合流判定のための再走査を省く。
+                if (!child.move.is_drop() && type_of(child.move.moved_after_piece()) == KING)
+                {
+                    possible_false_branch = king_to == SQ_NB || king_to == child.move.to_sq();
+                    king_to = child.move.to_sq();
+                }
                 targets[i] = true;
+            }
         }
         max_proof = std::max<std::uint64_t>(max_proof, proof);
     }
