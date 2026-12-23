@@ -8731,6 +8731,45 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("GPS retries a child with full-width progress at most once",
                         retry && noSecondRetry && noProgress && outOfRange && retried.test(65) && !retried.test(3));
         }
+        {
+            // 王手駒の移動、駒取り、開き王手、駒打ちに対し、玉の全移動先を実着手と照合する。
+            auto board = std::make_unique<Position>();
+            bool same = true, accepted = false, rejected = false;
+            for (const char* sfen : {"4k4/4p4/3S5/9/4R4/9/9/9/4K4 b RG 1",
+                                     "9/9/9/9/4r4/9/4s4/9/4K4 w bg 1",
+                                     "4k4/9/4B4/9/4R4/9/9/9/4K4 b S 1"})
+            {
+                if (board->set(sfen)) { same = false; break; }
+                const Color attacker = board->side_to_move();
+                const Square king = board->square<KING>(~attacker);
+                const auto original = board->sfen();
+                PathTable paths(attacker);
+                for (Move check : MoveList<LEGAL_ALL>(*board))
+                {
+                    if (!board->gives_check(check)) continue;
+                    auto targets = Attacks::kingEffect(king);
+                    while (targets)
+                    {
+                        const Square to = targets.pop_lsb();
+                        const Move reply = make_move(king, to, ~attacker, KING);
+                        RecordTable records(attacker);
+                        board->do_move(check);
+                        const bool legal = valid_stored_move(*board, reply, attacker);
+                        Record record(board->hand_of(BLACK), board->hand_of(WHITE));
+                        record.best_move = reply;
+                        record.proof_disproof = ProofDisproof(3, 4);
+                        same &= records.store(board->board_key(), record);
+                        board->undo_move(check);
+                        const auto child = probe_attack_child(*board, check, records, paths);
+                        same &= child && child->record.best_move == (legal ? reply : Move::none())
+                             && board->sfen() == original;
+                        accepted |= legal;
+                        rejected |= !legal;
+                    }
+                }
+            }
+            tester.test("GPS king escapes match validation after playing the check", same && accepted && rejected);
+        }
         const auto firstChild = probe_attack_child(pos, checkingDrop, gpsRecords, gpsPaths);
         const auto keyOnlyChild = child_key_without_move(pos, checkingDrop);
         pos.do_move(checkingDrop);
