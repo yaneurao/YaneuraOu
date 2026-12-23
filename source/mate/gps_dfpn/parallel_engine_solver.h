@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../memory.h"
 #include "../mate.h"
 #include "engine_result.h"
 #include "history_bounded_proof.h"
@@ -205,7 +206,15 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         // USI_Hash分の領域だけを次の探索にも使う。表そのものは毎回破棄する。
         if (!storage_) {
             const auto alignment = BoundedArena::allocation_alignment();
-            storage_.reset(static_cast<unsigned char*>(std_aligned_alloc(alignment, table_bytes_ - table_bytes_ % alignment)));
+            const auto bytes = table_bytes_ - table_bytes_ % alignment;
+            // 通常探索のTTと同じ大ページ対応を使う。端数の切り上げで
+            // USI_Hashを超えないよう、2MiB単位の領域だけを対象にする。
+            constexpr std::size_t page = 2 * 1024 * 1024;
+            if (bytes && bytes % page == 0 && bytes <= std::numeric_limits<std::size_t>::max() - page)
+                storage_.reset(static_cast<unsigned char*>(aligned_large_pages_alloc(bytes)));
+            storage_.get_deleter().large = bool(storage_);
+            if (!storage_)
+                storage_.reset(static_cast<unsigned char*>(std_aligned_alloc(alignment, bytes)));
             if (!storage_) {
                 out_of_memory_.store(true, std::memory_order_relaxed);
                 reason_ = "GPS table storage allocation failed";
@@ -393,9 +402,13 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
         return "GPS parallel result could not be validated";
     }
     struct StorageDeleter {
-        void operator()(unsigned char* memory) const { std_aligned_free(memory); }
+        bool large = false;
+        void operator()(unsigned char* memory) const {
+            if (large) aligned_large_pages_free(memory);
+            else std_aligned_free(memory);
+        }
     };
-    std::unique_ptr<unsigned char, StorageDeleter> storage_;
+    std::unique_ptr<unsigned char, StorageDeleter> storage_{nullptr, StorageDeleter{}};
     WorkerPositions positions_;
     ConcurrentPositionRecordTable::ShardStorage shards_;
     PositionParallelExecutor executor_;
