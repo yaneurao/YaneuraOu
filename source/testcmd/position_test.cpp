@@ -10090,6 +10090,22 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         const auto defenseLimited = select_defense_iteration(pos, defenseNode, rootPath, 0,
                                                               ProofDisproof(1000, 1000), 1, 0, 1, true);
         tester.test("GPS defense iteration respects node limit", defenseLimited.status == DefenseIterationStatus::NodeLimit);
+        {
+            // 同じ合法応手を並べ、解決済みの印が64手境界の前後で混ざらないことを調べる。
+            const EscapeMoves repeated{true, std::vector<Move>(66, interpose)};
+            RecordTable records(WHITE);
+            PathTable paths(WHITE);
+            Record saved(pos.hand_of(BLACK), pos.hand_of(WHITE));
+            for (unsigned i : {0u, 62u, 63u, 65u})
+                saved.solved.set(i);
+            const bool stored = records.store(pos.board_key(), saved);
+            const auto node = prepare_defense_node(pos, records, paths, rootPath, false, nullptr, false, &repeated);
+            bool ok = stored && node.status == DefenseNodeStatus::Ready && node.children.size() == repeated.moves.size();
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                ok &= node.children[i].skipped == saved.solved.test(i);
+            tester.test("GPS defense preparation skips solved children across the 64-bit boundary",
+                        ok && pos.key() == defenseKey && pos.sfen() == defenseSfen);
+        }
         DefenseNode manyDefense;
         DefenseChild remainingDefense;
         remainingDefense.record.proof_disproof = ProofDisproof(5, 3);
