@@ -1639,9 +1639,14 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
         }
         {
             ConcurrentPositionRecordTable::ShardStorage storage;
-            const HASH_KEY board(0x4512);
+            constexpr std::size_t gib = 1ULL << 30;
+            tester.test("GPS large parallel shard budget",
+                        ConcurrentPositionRecordTable::planned_shards(gib, true) == 2048
+                        && ConcurrentPositionRecordTable::planned_shards(gib - 1, true) == 256
+                        && ConcurrentPositionRecordTable::planned_shards(gib, false) == 256);
+            const HASH_KEY board(0xffe04512);
             Record value(HAND_ZERO, HAND_ZERO), read;
-            bool ok = true;
+            bool ok = storage.prepare(gib, true);
             for (bool parallel : {true, false, true}) {
                 BoundedArena arena(1024 * 1024);
                 {

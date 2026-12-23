@@ -64,7 +64,9 @@ class ParallelPositionEngineSolver : public Dfpn::MateDfpnSolverInterface {
     bool prepare_workers() {
         group_.workers.reserve(workers_);
         group_.worker_table_limits.reserve(workers_);
-        return positions_.prepare(workers_) && shards_.prepare();
+        const auto plan = position_parallel_arena_plan(table_bytes_, workers_);
+        return positions_.prepare(workers_)
+            && shards_.prepare(plan ? plan->position_record_bytes : 0, workers_ > 1);
     }
     void alloc(std::size_t size_mb) override {
         constexpr std::size_t MB = 1024 * 1024;

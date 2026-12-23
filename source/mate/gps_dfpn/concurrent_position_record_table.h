@@ -102,8 +102,9 @@ class PositionRestartSignals {
 // arenaはこの表より長く生存し、この表だけが共有mutexを設定する。
 // parallelの切り替え・clear・破棄は、全ワーカーが停止した後に行う。
 class ConcurrentPositionRecordTable {
-    // GPS本家の非TBB並列局面表と同じ256区画。
+    // 通常はGPS本家の非TBB版と同じ256区画。大きな並列表では照会のロック競合を減らす。
     static constexpr std::size_t ShardCount = 256;
+    static constexpr std::size_t LargeShardCount = 2048;
     struct Shard {
         mutable std::mutex mutex;
         // 表の構築後に公開する。ワーカー終了までGCでも表そのものは破棄しない。
@@ -114,14 +115,24 @@ class ConcurrentPositionRecordTable {
     };
 
    public:
-    // 問題間で再利用するのは256区画の管理領域とmutexだけ。
+    static constexpr std::size_t planned_shards(std::size_t bytes, bool parallel) {
+        // 並列表の索引は128バイトあたり1個。細分化しても各区画に4096個以上残す。
+        return parallel && bytes / LargeShardCount >= 4096 * 128 ? LargeShardCount : ShardCount;
+    }
+
+    // 問題間で再利用するのは区画の管理領域とmutexだけ。
     // 表より長く生存させ、探索中に別の表から使用しない。
     class ShardStorage {
         friend class ConcurrentPositionRecordTable;
         std::unique_ptr<Shard[]> idle_;
+        std::size_t count_ = 0;
        public:
-        bool prepare() {
-            if (!idle_) idle_.reset(new (std::nothrow) Shard[ShardCount]);
+        bool prepare(std::size_t bytes = 0, bool parallel = false) {
+            const auto count = planned_shards(bytes, parallel);
+            if (!idle_ || count != count_) {
+                idle_.reset(new (std::nothrow) Shard[count]);
+                count_ = count;
+            }
             return bool(idle_);
         }
         void reset() { idle_.reset(); }
@@ -132,16 +143,16 @@ class ConcurrentPositionRecordTable {
         return (BoardSignatureHash{}(board) >> 24) & (ShardCount - 1);
     }
 
-    // single_shardは表の生存中固定する。set_parallel()で同期方式を変更しても
+    // 区画数は表の生存中固定する。set_parallel()で同期方式を変更しても
     // 既存のレコードが別の区画に移ったように見えてはならない。
     explicit ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel = false, bool single_shard = false)
-        : arena_(arena), shards_(new (std::nothrow) Shard[single_shard ? 1 : ShardCount]),
-          single_shard_(single_shard) {
+        : arena_(arena), count_(single_shard ? 1 : planned_shards(arena.capacity(), parallel)),
+          shards_(new (std::nothrow) Shard[count_]) {
         set_parallel(parallel);
     }
     ConcurrentPositionRecordTable(BoundedArena& arena, bool parallel, ShardStorage& storage)
-        : arena_(arena), shards_(std::move(storage.idle_)), storage_(&storage), single_shard_(false) {
-        if (!shards_) shards_.reset(new (std::nothrow) Shard[ShardCount]);
+        : arena_(arena), count_(planned_shards(arena.capacity(), parallel)), storage_(&storage) {
+        if (storage.prepare(arena.capacity(), parallel)) shards_ = std::move(storage.idle_);
         set_parallel(parallel);
     }
     ~ConcurrentPositionRecordTable() {
@@ -537,13 +548,13 @@ class ConcurrentPositionRecordTable {
         return removed;
     }
 
-    std::size_t shard_count() const { return single_shard_ ? 1 : ShardCount; }
+    std::size_t shard_count() const { return count_; }
     bool valid(Color attacker) const { return available() && (attacker == BLACK || attacker == WHITE); }
     Shard& shard_for(const HASH_KEY& board, Color attacker) const {
-        if (single_shard_) return shards_[0];
+        if (count_ == 1) return shards_[0];
         // 攻方別の記録は各区画内で分離する。区画は本家と同様、盤面署名で選ぶ。
         (void) attacker;
-        return shards_[shard_index(board)];
+        return shards_[count_ == LargeShardCount ? BoardSignatureHash{}(board) >> 21 : shard_index(board)];
     }
     RecordTable& get_table(Shard& shard, Color attacker) {
         auto& table = shard.records[attacker];
@@ -561,9 +572,9 @@ class ConcurrentPositionRecordTable {
     }
 
     BoundedArena& arena_;
+    const std::size_t count_;
     std::unique_ptr<Shard[]> shards_;
     ShardStorage* storage_ = nullptr;
-    const bool single_shard_;
     bool parallel_ = false;
     alignas(64) std::mutex arena_mutex_;
     std::mutex gc_mutex_;
