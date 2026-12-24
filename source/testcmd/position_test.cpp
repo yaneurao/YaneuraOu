@@ -994,6 +994,38 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             arena.release(whole);
         }
         {
+            // 同じサイズの空き10個を別々に残し、8個の一括取得と残り2個の
+            // 部分取得を確認する。解放後は区切りも含めて全域が再結合する。
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(110 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gaps[10];
+            void* separators[10];
+            bool ok = true;
+            for (unsigned i = 0; i < 10; ++i) {
+                gaps[i] = arena.allocate(8 * align);
+                separators[i] = arena.allocate(align);
+                ok &= gaps[i] && separators[i];
+            }
+            for (auto* gap : gaps) arena.release(gap);
+            void* first[8];
+            void* last[8];
+            const auto n = arena.allocate_batch<8 * align - 1>(first);
+            ok &= n == 8 && arena.used() == 92 * align;
+            const auto m = arena.allocate_batch<8 * align>(last);
+            ok &= m == 2 && arena.used() == arena.capacity() && !arena.allocation_failed();
+            for (std::size_t j = 0; j < n; ++j) ok &= first[j] == gaps[9 - j];
+            if (m == 2) ok &= last[0] == gaps[1] && last[1] == gaps[0];
+            arena.release_batch(first, n);
+            for (auto* separator : separators) arena.release(separator);
+            arena.release_batch(last, m);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena batches fragmented equal-sized blocks without losing the tail",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
             BoundedArena arena(1024 * 1024);
             bool ok = true;
             ok &= search_bucket_limit(128 * 4096 - 1) == 4095
