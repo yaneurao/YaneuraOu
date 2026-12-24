@@ -11802,7 +11802,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool finalStored = held->active()
                 && workerTable.store(pos.board_key(), pos.side_to_move(), partialMateTree.record);
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const auto adopted = worker.poll_restart(pos, restartView, restartPaths, 0, held);
             Record afterRestart;
             const bool finalAdopted = finalStored && adopted && adopted->status == DfpnStatus::Complete
                 && adopted->record.proof_disproof.is_checkmate_success() && !held && !signals.restart_pending(0)
@@ -11816,7 +11816,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             const bool updatedStored = held->active()
                 && workerTable.store(pos.board_key(), pos.side_to_move(), updated);
             signals.notify_restart({pos.board_key(), pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const auto refreshed = worker.poll_restart(pos, restartView, restartPaths, 0, held);
             const bool refreshedPending = updatedStored && refreshed && refreshed->status == DfpnStatus::Refresh
                 && refreshed->record.proof_disproof == updated.proof_disproof && held->active()
                 && !signals.restart_pending(0);
@@ -11839,15 +11839,15 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             held.emplace(workerTable, pos.board_key(), pos.side_to_move(), pos.hand_of(BLACK),
                          pos.hand_of(WHITE), 0, &initial, 1);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto stale = worker.poll_restart(pos, restartView, restartPaths, 128, initial, held);
+            const auto stale = worker.poll_restart(pos, restartView, restartPaths, 128, held);
             const bool ignored = !stale && held->active() && !signals.restart_pending(0);
             NodeVisit ancestor(restartPaths, unrelated, pos.hand_of(BLACK), 0);
             signals.notify_restart({unrelated, pos.hand_of(BLACK), pos.side_to_move()}, 0, 1);
-            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 128, initial, held);
+            const auto unwind = worker.poll_restart(pos, restartView, restartPaths, 128, held);
             const bool unwindRequested = held->active() && unwind && unwind->status == DfpnStatus::Restart
                                       && signals.restart_pending(0);
             held.reset();
-            const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, initial, held);
+            const auto discarded = worker.poll_restart(pos, restartView, restartPaths, 0, held);
             tester.test("GPS position worker adopts final restart and unwinds only to active ancestors",
                         finalAdopted && refreshedPending && ignored && unwindRequested && !discarded && !signals.restart_pending(0)
                         && pos.key() == partialKey);

@@ -698,7 +698,6 @@ class BasicDfpnSolver {
     // 更新通知を受けたら該当局面まで戻り、局面表を再照会する。
     // 経路外の通知は深い局面ではその場で、浅い局面では根で捨てる。担当はスコープ終了時に解除される。
     std::optional<Result> poll_restart(const Position& pos, Records& records, const PathTable& paths, int depth,
-                                       const Record& current,
                                        std::optional<ConcurrentPositionRecordTable::WorkingGuard>& working) {
         if constexpr (!std::is_same_v<Records, SharedPositionRecordView>) return std::nullopt;
         ASSERT_LV3(worker_id_ && restart_signals_);
@@ -723,7 +722,8 @@ class BasicDfpnSolver {
                 }
                 checked_restart_ = signal->sequence;
             }
-            if (depth > 0) return Result{DfpnStatus::Restart, current};
+            // 巻き戻し中は親が状態だけを見て再選択する。子の記録や拡張マスクは複製しない。
+            if (depth > 0) return Result{DfpnStatus::Restart, {}};
             restart_signals_->clear_restart(*worker_id_, *signal);
             return std::nullopt;
         }
@@ -1844,8 +1844,8 @@ class BasicDfpnSolver {
                 return {DfpnStatus::Stopped, node.record};
             if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
-                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != DfpnStatus::Refresh) return *restart;
+                if (auto restart = poll_restart(pos, records, paths, depth, working)) {
+                    if (restart->status != DfpnStatus::Refresh) return std::move(*restart);
                     if (node.move_order && !node.move_order->to_ordered(restart->record))
                         return {DfpnStatus::Unsupported, node.record};
                     merge_restart_progress(restart->record, node.record);
@@ -2440,8 +2440,8 @@ class BasicDfpnSolver {
                 return {DfpnStatus::Stopped, node.record};
             if (worker_id_ && restart_signals_ && restart_signals_->has_restart(*worker_id_))
             {
-                if (auto restart = poll_restart(pos, records, paths, depth, node.record, working)) {
-                    if (restart->status != DfpnStatus::Refresh) return *restart;
+                if (auto restart = poll_restart(pos, records, paths, depth, working)) {
+                    if (restart->status != DfpnStatus::Refresh) return std::move(*restart);
                     // 他のワーカーが全幅へ移行済みなら、親へ戻して全候補を再生成する。
                     if (partial_defense && restart->record.need_full_width > node.record.need_full_width) {
                         if (node.move_subset) {
