@@ -34,7 +34,11 @@ inline BonaPiece mirror_piece(BonaPiece p) {
 template<Side AssociatedKing>
 inline Square oriented_king_square(const Position& pos, const Color& perspective) {
     const Color target = AssociatedKing == Side::kFriend ? perspective : ~perspective;
-    return perspective == BLACK ? pos.square<KING>(target) : Inv(pos.square<KING>(target));
+    // 単玉の詰将棋で通常探索に戻る場合、不在玉には全計算・差分計算とも
+    // 視点変換後の先頭の列を使う。SQ_NB は特徴量の添字には使えない。
+    const Square sq = pos.square<KING>(target);
+    if (sq == SQ_NB) return SQ_ZERO;
+    return perspective == BLACK ? sq : Inv(sq);
 }
 
 // Enumerate both old and new features, including kings, for HalfKA variants.
@@ -65,7 +69,8 @@ inline void collect_pieces_with_king(const Position& pos, Color perspective,
     const PieceNumber target = (AssociatedKing == Side::kFriend) ?
       static_cast<PieceNumber>(PIECE_NUMBER_KING + perspective) :
       static_cast<PieceNumber>(PIECE_NUMBER_KING + ~perspective);
-    *sq_target_k = static_cast<Square>((pieces[target] - f_king) % SQ_NB);
+    *sq_target_k = pieces[target] == BONA_PIECE_ZERO ? SQ_ZERO
+                                                    : static_cast<Square>((pieces[target] - f_king) % SQ_NB);
 }
 
 // Enumerate all pieces, including kings, in the existing BonaPiece order.

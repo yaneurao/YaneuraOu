@@ -345,7 +345,7 @@ void collect_bona_pieces(const Position& pos, Color perspective, BonaPiece* piec
     std::fill(pieces + size, pieces + PIECE_NUMBER_KING, BONA_PIECE_ZERO);
     for (Color c : {BLACK, WHITE}) {
         const Square s = pos.square<KING>(c);
-        pieces[PIECE_NUMBER_KING + c] = is_ok(s) ? board_bona_piece(make_piece(c, KING), s).from[perspective]
+        pieces[PIECE_NUMBER_KING + c] = s != SQ_NB ? board_bona_piece(make_piece(c, KING), s).from[perspective]
                                  : BONA_PIECE_ZERO;
     }
 }

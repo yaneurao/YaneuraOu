@@ -485,8 +485,7 @@ class FeatureTransformer {
         int removedCount[2]{}, addedCount[2]{};
         for (const Color color : COLOR) {
             if (reset[color]) continue;
-            const Square king = color == BLACK ? pos.square<KING>(color)
-                                               : Inv(pos.square<KING>(color));
+            const Square king = Features::oriented_king_square<Features::Side::kFriend>(pos, color);
             using DirectFeature = std::conditional_t<kUseHalfKAHm2,
               Features::HalfKA_hm2<Features::Side::kFriend>, Features::HalfKA2<Features::Side::kFriend>>;
             const typename DirectFeature::IndexContext indices(king, color);

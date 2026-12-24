@@ -163,7 +163,8 @@ class AccumulatorCaches {
     };
 
     struct Data {
-        using TriggerEntries = std::array<std::array<Entry, SQ_NB>, COLOR_NB>;
+        // 不在玉のキャッシュは実際に盤上に玉がある局面と分ける。
+        using TriggerEntries = std::array<std::array<Entry, SQ_NB_PLUS1>, COLOR_NB>;
         std::array<TriggerEntries, kRefreshTriggers.size()> entries;
     };
 
