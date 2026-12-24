@@ -17170,7 +17170,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                 ConcurrentHistoryRecordTable shared(arena, 64, trace.size(), 8, false);
                 std::array<HistoryDigest, 32> digests{};
                 bool ok = true;
-                for (std::size_t i = 0; i < digests.size(); ++i) {
+                for (std::uint32_t i = 0; i < digests.size(); ++i) {
                     digests[i].first = i * 8192 + (i % 7);
                     digests[i].second = i * 31;
                     auto ctx = recordContext; ctx.digest = &digests[i];
@@ -17178,7 +17178,7 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
                     ok = shared.store(ctx, value) && ok;
                 }
                 ok = ok && shared.size() == digests.size() && shared.activate_parallel();
-                for (std::size_t i = 0; i < digests.size(); ++i) {
+                for (std::uint32_t i = 0; i < digests.size(); ++i) {
                     auto ctx = recordContext; ctx.digest = &digests[i];
                     Record out;
                     ok = shared.probe(ctx, out) && out.node_count == i + 1 && ok;
