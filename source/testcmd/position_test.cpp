@@ -1026,6 +1026,31 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             arena.release(whole);
         }
         {
+            // 先頭の断片だけでは8件を確保できない。連続領域と断片の両方を
+            // 使い切ってから返し、サイズ分類をまたいで全域を再結合できるか確認。
+            std::mutex mutex;
+            constexpr auto align = BoundedArena::allocation_alignment();
+            BoundedArena arena(512 * align);
+            arena.set_shared_mutex(&mutex);
+            void* gap = arena.allocate(9 * align);
+            void* separator = arena.allocate(align);
+            arena.release(gap);
+            void* slots[8];
+            const auto count = arena.allocate_batch<8 * align>(slots);
+            bool ok = gap && separator && count == 8;
+            void* last = arena.allocate(9 * align);
+            void* rest = arena.allocate(arena.capacity() - arena.used() - align);
+            ok &= rest && last && arena.used() == arena.capacity();
+            arena.release(separator);
+            arena.release(rest);
+            arena.release_batch(slots, count);
+            arena.release(last);
+            void* whole = arena.allocate(arena.capacity() - align);
+            tester.test("GPS arena coalesces a batch across large and small free blocks",
+                        ok && whole && !arena.allocation_failed());
+            arena.release(whole);
+        }
+        {
             BoundedArena arena(1024 * 1024);
             bool ok = true;
             ok &= search_bucket_limit(128 * 4096 - 1) == 4095
